@@ -184,6 +184,9 @@ func (m *Manager) rebase(ctx context.Context, rt transferRuntime, sb store.Sandb
 	cleanupCtx, cancel := cleanupContext(ctx)
 	err = m.Runtime.Remove(cleanupCtx, VMName(sb))
 	if err == nil {
+		err = m.finishHandOver(VMName(target))
+	}
+	if err == nil {
 		err = m.Store.EndRebase(cleanupCtx, op)
 	}
 	cancel()
@@ -202,10 +205,15 @@ func rebaseTarget(sb store.Sandbox, op store.RebaseOperation) store.Sandbox {
 	return sb
 }
 
-// rebaseInto builds and fills target, copying Docker's data too when docker is set and the
-// toolchains in /opt/mise when tools is. The target is made, its image pulled, before the
+// rebaseInto builds and fills target, bringing Docker's data too when docker is set and copying
+// the toolchains in /opt/mise when tools is. The target is made, its image pulled, before the
 // source is stopped, so the sandbox stays as it was meanwhile: stopped reports whether the
 // source was touched, which a failure has to undo.
+//
+// A disk whose size stays is handed over: with both VMs stopped it changes VM as it is, in no
+// time however much it holds (planDisks). What is left to copy is copied first, between the two
+// VMs running for it; then the target is stopped, takes the disks, and starts again, which also
+// checks that msb takes them, before the catalog switches.
 func (m *Manager) rebaseInto(ctx context.Context, rt transferRuntime, sb, target store.Sandbox, image *runtime.ImageSource, wasRunning, docker, tools bool) (stopped bool, err error) {
 	clock := m.timePhases(sb.ID)
 	defer func() { clock.finished(err) }()
@@ -230,30 +238,29 @@ func (m *Manager) rebaseInto(ctx context.Context, rt transferRuntime, sb, target
 	if err := m.resetHub(sb.ID); err != nil {
 		return true, err
 	}
-	if err := rt.StartForTransfer(ctx, VMName(sb)); err != nil {
-		return true, err
-	}
-	clock.done("start for the copy")
-	m.advance(sb.ID, StepCopy)
-	report := clock.copies(m.copying(sb.ID))
-	if err := copyTrees(ctx, rt, ownedVM(sb), ownedVM(target), target.WorkspaceMiB, target.HomeMiB, report); err != nil {
-		return true, err
-	}
-	if tools {
-		if err := copyTools(ctx, rt, ownedVM(sb), ownedVM(target), report); err != nil {
+	disks := m.planDisks(sb, target, docker)
+	if disks.copies(tools) {
+		if err := m.copyInto(ctx, rt, sb, target, disks, tools, clock); err != nil {
 			return true, err
 		}
+	} else {
+		m.advance(sb.ID, StepCopy)
 	}
-	if docker {
-		if err := copyDocker(ctx, rt, ownedVM(sb), ownedVM(target), target.DockerMiB, report); err != nil {
+	if len(disks.handOver) > 0 {
+		if err := m.Runtime.Stop(ctx, VMName(target)); err != nil {
 			return true, err
 		}
+		clock.done("stop the new VM")
+		if err := m.handOverDisks(VMName(sb), VMName(target), disks); err != nil {
+			return true, err
+		}
+		m.Log.Info("sandbox disks handed over", "sandbox", sb.ID, "disks", disks.handOver)
+		clock.done("hand over disks")
+		if err := rt.StartForTransfer(ctx, VMName(target)); err != nil {
+			return true, err
+		}
+		clock.done("start the new VM")
 	}
-	clock.done("copy")
-	if err := m.Runtime.Stop(ctx, VMName(sb)); err != nil {
-		return true, err
-	}
-	clock.done("stop after the copy")
 	if wasRunning {
 		m.advance(sb.ID, StepBoot)
 		err := rt.Boot(ctx, VMName(target))
@@ -265,12 +272,50 @@ func (m *Manager) rebaseInto(ctx context.Context, rt transferRuntime, sb, target
 	return true, err
 }
 
+// copyInto copies what disks leaves to copy from sb into target, and the toolchains when tools
+// is set, with sb started for it and stopped again after.
+func (m *Manager) copyInto(ctx context.Context, rt transferRuntime, sb, target store.Sandbox, disks rebaseDisks, tools bool, clock *phaseTimer) error {
+	if err := rt.StartForTransfer(ctx, VMName(sb)); err != nil {
+		return err
+	}
+	clock.done("start for the copy")
+	m.advance(sb.ID, StepCopy)
+	src, dst := ownedVM(sb), ownedVM(target)
+	report := clock.copies(m.copying(sb.ID))
+	if disks.workspace {
+		if err := copyWorkspace(ctx, rt, src, dst, target.WorkspaceMiB, report); err != nil {
+			return err
+		}
+	}
+	if disks.home {
+		if err := copyHome(ctx, rt, src, dst, target.HomeMiB, report); err != nil {
+			return err
+		}
+	}
+	if tools {
+		if err := copyTools(ctx, rt, src, dst, report); err != nil {
+			return err
+		}
+	}
+	if disks.docker {
+		if err := copyDocker(ctx, rt, src, dst, target.DockerMiB, report); err != nil {
+			return err
+		}
+	}
+	clock.done("copy")
+	if err := m.Runtime.Stop(ctx, VMName(sb)); err != nil {
+		return err
+	}
+	clock.done("stop after the copy")
+	return nil
+}
+
 // dropRebaseTarget removes the target VM of a rebase that failed before it stopped the source,
 // and ends the record. The source stays as it was. The record stays for recovery if that fails.
 func (m *Manager) dropRebaseTarget(ctx context.Context, sb store.Sandbox, op store.RebaseOperation, cause error) error {
 	cleanupCtx, cancel := cleanupContext(ctx)
 	defer cancel()
-	if err := m.Runtime.Remove(cleanupCtx, vmNameAtGeneration(sb, op.ToGeneration)); err != nil {
+	if err := m.removeRebaseTarget(cleanupCtx, sb, op); err != nil {
 		return errors.Join(cause, fmt.Errorf("target cleanup failed; rebase recovery retained: %w", err))
 	}
 	if err := m.Store.EndRebase(cleanupCtx, op); err != nil {
@@ -285,7 +330,7 @@ func (m *Manager) dropRebaseTarget(ctx context.Context, sb store.Sandbox, op sto
 func (m *Manager) rollbackRebase(ctx context.Context, sb store.Sandbox, op store.RebaseOperation, wasRunning bool, cause error) error {
 	cleanupCtx, cancel := cleanupContext(ctx)
 	defer cancel()
-	if err := m.Runtime.Remove(cleanupCtx, vmNameAtGeneration(sb, op.ToGeneration)); err != nil {
+	if err := m.removeRebaseTarget(cleanupCtx, sb, op); err != nil {
 		return errors.Join(cause, fmt.Errorf("target cleanup failed; rebase recovery retained: %w", err))
 	}
 	if err := m.Runtime.Stop(cleanupCtx, vmNameAtGeneration(sb, op.FromGeneration)); err != nil {
@@ -317,8 +362,19 @@ func (m *Manager) rollbackRebase(ctx context.Context, sb store.Sandbox, op store
 	return cause
 }
 
+// removeRebaseTarget removes the target VM of a rebase that didn't switch the catalog, once it
+// gave back any disks the source handed over to it.
+func (m *Manager) removeRebaseTarget(ctx context.Context, sb store.Sandbox, op store.RebaseOperation) error {
+	target := vmNameAtGeneration(sb, op.ToGeneration)
+	if err := m.undoHandOver(ctx, vmNameAtGeneration(sb, op.FromGeneration), target); err != nil {
+		return err
+	}
+	return m.Runtime.Remove(ctx, target)
+}
+
 // recoverRebase finishes an interrupted rebase from its record: before the catalog switch
-// it removes the target and stops the source, after it it removes the source.
+// it removes the target, which gives back any disks the source handed over, and stops the
+// source; after it it removes the source and keeps the disks handed over.
 func (m *Manager) recoverRebase(ctx context.Context, sb store.Sandbox, op store.RebaseOperation) error {
 	if op.SandboxID != sb.ID || op.EnvironmentID != sb.EnvironmentID || op.ToGeneration != op.FromGeneration+1 {
 		return errors.New("rebase record does not match sandbox")
@@ -327,7 +383,7 @@ func (m *Manager) recoverRebase(ctx context.Context, sb store.Sandbox, op store.
 	defer cancel()
 	switch sb.Generation {
 	case op.FromGeneration:
-		if err := m.Runtime.Remove(cleanupCtx, vmNameAtGeneration(sb, op.ToGeneration)); err != nil {
+		if err := m.removeRebaseTarget(cleanupCtx, sb, op); err != nil {
 			return err
 		}
 		if err := m.Runtime.Stop(cleanupCtx, vmNameAtGeneration(sb, op.FromGeneration)); err != nil {
@@ -335,6 +391,9 @@ func (m *Manager) recoverRebase(ctx context.Context, sb store.Sandbox, op store.
 		}
 	case op.ToGeneration:
 		if err := m.Runtime.Remove(cleanupCtx, vmNameAtGeneration(sb, op.FromGeneration)); err != nil {
+			return err
+		}
+		if err := m.finishHandOver(vmNameAtGeneration(sb, op.ToGeneration)); err != nil {
 			return err
 		}
 	default:

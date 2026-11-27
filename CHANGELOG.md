@@ -13,6 +13,10 @@
   Studio's developers. Studio takes out the names, addresses and paths it knows; you read and
   edit the report on its card, and **Open on GitHub…** opens a new issue filled in, for you to
   send under your own account. Nothing is sent otherwise.
+- A rebase or disk resize no longer copies a disk that keeps its size: the new computer takes
+  it over as it is, in seconds however much it holds. Before, a 15 GB workspace and a 20 GB
+  Docker disk took about 20 minutes. A disk that changes size is still copied, as is every
+  disk on Windows. A rebase that fails afterwards gives the disks back to the old computer.
 
 ## v0.30.0 — 2026-11-26
 

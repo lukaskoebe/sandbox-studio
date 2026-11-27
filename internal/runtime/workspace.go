@@ -13,6 +13,13 @@ import (
 // HomePath is the agent user's home in the guest.
 const HomePath = "/home/agent"
 
+// WorkspacePath and DockerPath are where the workspace and Docker's disks are mounted in the
+// guest.
+const (
+	WorkspacePath = "/workspace"
+	DockerPath    = "/var/lib/docker"
+)
+
 // Tree is a directory that fork, rebase and export copy between VMs.
 type Tree string
 

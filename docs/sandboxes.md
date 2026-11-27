@@ -150,8 +150,8 @@ is on:
 |---|---|
 | `pull` | the image; the view carries layers and bytes while the pull reports them |
 | `vm` | the VM starts |
-| `prepare` | the sandbox stops and starts again for the copy (rebase and disk resize), once its new VM runs |
-| `copy` | the workspace and home copy (fork and rebase), the tools a rebase keeps and Docker's data for a disk resize; the view carries the tree and its bytes |
+| `prepare` | the sandbox stops, and starts again for the copy when anything is left to copy (rebase and disk resize), once its new VM runs |
+| `copy` | the workspace and home copy (fork, and rebase for a disk it can't hand over), the tools a rebase keeps and Docker's data for a disk resize, then a rebase's [disk hand-over](rebase.md#disk-hand-over); the view carries the tree and its bytes |
 | `boot` | `studio-agent boot` runs |
 | `services` | the supervisor starts containerd, Docker and the agent |
 | `agent` | the agent answers requests |
@@ -266,8 +266,9 @@ runtime boots with room for twice its size).
 The workspace, Docker and home disks keep the size they were made with: msb 0.7.8 can grow a
 VM's root disk but not its other volumes. `PUT /api/environments/{env}/sandboxes/{id}/disks`
 with any of `workspaceMiB`, `dockerMiB` and `homeMiB` (each at least 1024) gives them new
-sizes as a rebase onto the sandbox's own template does, and copies Docker's data too: see
-[disk resize](rebase.md#disk-resize). The **Disks** item in the computer's menu opens its
+sizes as a rebase onto the sandbox's own template does, and brings Docker's data along too:
+see [disk resize](rebase.md#disk-resize). Only the resized disks are copied; the others are
+handed over as they are. The **Disks** item in the computer's menu opens its
 dialog, and so does the **Resize disks…** button on the strip that says a disk is nearly full.
 
 ### Live use
@@ -448,7 +449,8 @@ Studio therefore keeps suspend in place.
 ## Fork, rebase, export and import
 
 - [Fork and rebase](rebase.md): the workspace is copied as a zstd tar over msb exec between
-  two VMs, and the home at the same time where there is a home disk. A fork can also copy Docker's
+  two VMs, and the home at the same time where there is a home disk. A rebase hands each disk
+  that keeps its size over to the new VM instead ([disk hand-over](rebase.md#disk-hand-over)). A fork can also copy Docker's
   data, from a stopped source, and a fork or rebase the tools from `mise use -g` in `/opt/mise`
   ([keeping tools](rebase.md#keeping-tools)). The rest of the root disk isn't copied: apt packages
   and `/etc` changes. A base is a sandbox whose forks take defaults for these ([fork](rebase.md#fork)).

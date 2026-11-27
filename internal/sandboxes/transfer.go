@@ -65,12 +65,22 @@ func (m *Manager) transfer() (transferRuntime, error) {
 // a sandbox from a legacy template keeps there. The copies run one after the other: the
 // runtime runs one command per VM at a time, and a second gets runtime.ErrRunPending.
 func copyTrees(ctx context.Context, rt transferRuntime, src, dst runtime.OwnedVM, workspaceMiB, homeMiB int, report copyReport) error {
-	if err := copyTree(ctx, rt, src, dst, runtime.TreeWorkspace, &limitWriter{left: int64(workspaceMiB) << 20, err: ErrWorkspaceTooLarge}, report); err != nil {
+	if err := copyWorkspace(ctx, rt, src, dst, workspaceMiB, report); err != nil {
 		return err
 	}
 	if homeMiB == 0 {
 		return nil
 	}
+	return copyHome(ctx, rt, src, dst, homeMiB, report)
+}
+
+// copyWorkspace copies the workspace of src into dst's of workspaceMiB.
+func copyWorkspace(ctx context.Context, rt transferRuntime, src, dst runtime.OwnedVM, workspaceMiB int, report copyReport) error {
+	return copyTree(ctx, rt, src, dst, runtime.TreeWorkspace, &limitWriter{left: int64(workspaceMiB) << 20, err: ErrWorkspaceTooLarge}, report)
+}
+
+// copyHome copies the home of src into dst's home disk of homeMiB.
+func copyHome(ctx context.Context, rt transferRuntime, src, dst runtime.OwnedVM, homeMiB int, report copyReport) error {
 	return copyTree(ctx, rt, src, dst, runtime.TreeHome, &limitWriter{left: int64(homeMiB) << 20, err: ErrHomeTooLarge}, report)
 }
 

@@ -172,9 +172,9 @@ func (r *Runtime) create(ctx context.Context, name string, spec Spec, agentSocke
 		image = spec.BaseImage
 	}
 	mounts := map[string]msb.MountConfig{
-		"/workspace":      msb.Mount.Owned(msb.OwnedVolumeOptions{Kind: msb.VolumeKindDisk, SizeMiB: spec.WorkspaceMiB}),
-		"/var/lib/docker": msb.Mount.Owned(msb.OwnedVolumeOptions{Kind: msb.VolumeKindDisk, SizeMiB: spec.DockerMiB}),
-		"/opt/studio":     msb.Mount.Bind(r.opts.GuestDir, msb.MountOptions{Readonly: true}),
+		WorkspacePath: msb.Mount.Owned(msb.OwnedVolumeOptions{Kind: msb.VolumeKindDisk, SizeMiB: spec.WorkspaceMiB}),
+		DockerPath:    msb.Mount.Owned(msb.OwnedVolumeOptions{Kind: msb.VolumeKindDisk, SizeMiB: spec.DockerMiB}),
+		"/opt/studio": msb.Mount.Bind(r.opts.GuestDir, msb.MountOptions{Readonly: true}),
 	}
 	if spec.HomeMiB > 0 {
 		mounts[HomePath] = msb.Mount.Owned(msb.OwnedVolumeOptions{Kind: msb.VolumeKindDisk, SizeMiB: spec.HomeMiB})
@@ -455,7 +455,13 @@ func (r *Runtime) Resume(ctx context.Context, name string) error {
 // refuses to remove it while the VM's process holds it. So a removal msb refuses because the
 // sandbox still runs is tried again for a while, killing the VM first, as `msb remove --force`
 // does; a record left behind would hold the disks and block msb self repair.
+//
+// A VM that holds disks another VM handed over is refused (ErrDisksHandedOver) until
+// UndoHandOver or FinishHandOver settles them.
 func (r *Runtime) Remove(ctx context.Context, name string) error {
+	if handedOver(name) {
+		return fmt.Errorf("remove %s: %w", name, ErrDisksHandedOver)
+	}
 	err := r.stop(ctx, name, false)
 	for try := 0; ; try++ {
 		if err == nil {

@@ -2,12 +2,14 @@
 
 All three move `/workspace` from one VM to another, and `/home/agent` too when the sandbox has
 a home disk ([sandboxes](sandboxes.md#storage-and-mounts)); a disk resize moves Docker's data
-as well. None uses msb restore or msb fork.
+as well. A fork copies what the disks hold. A rebase and a disk resize hand each disk whose
+size stays over to the new VM as it is, in no time ([disk hand-over](#disk-hand-over)), and
+copy the others. None uses msb restore or msb fork.
 Restore drops Studio's DNS and proxy egress
 ([#1736](https://github.com/superradcompany/microsandbox/issues/1736)).
 A rebase and a disk resize take a sandbox in any state with a VM: they make the new VM first,
-and then the copy stops the old one and starts it for itself, as both trees must be read from a
-running guest. One that was running
+and then stop the old one. When anything is left to copy, they start the old one again for
+the copy, as a tree must be read from a running guest. One that was running
 restarts on the new generation, and any other stays stopped, a suspended one losing what it had
 in memory. A fork needs a running or stopped sandbox; a suspended one is refused until it is
 resumed.
@@ -113,6 +115,57 @@ resumed.
 - Transfer mode creates or starts a VM without `studio-agent boot`, so no guest services
   or containers run. `Boot` starts them afterwards.
 
+## Disk hand-over
+
+A rebase and a disk resize hand a disk over instead of copying what it holds when it keeps
+its size. With both VMs stopped, Studio renames the disk's folders in microsandbox's home from
+the old VM's to the new VM's (`internal/runtime/handover.go`), which takes milliseconds however
+much the disk holds. Copies on Studio's development machine ran at 25–33 MiB/s, so a 15 GB
+workspace and a 20 GB Docker disk take about 20 minutes to copy. msb has no call for this
+([#2076](https://github.com/superradcompany/microsandbox/issues/2076)), so Studio relies on this
+much of msb's layout, checked on msb 0.7.15:
+
+- `sandboxes/<vm>/owned-volumes/<id>/` holds a disk: `disk.raw`, and after a checkpoint the
+  qcow2 layers over it. A checkpoint shares the sealed layers by hard link, so the old
+  generation's checkpoints keep theirs.
+- `sandboxes/<vm>/owned-disks/<id>/disk.json` (schema `microsandbox.runtime-owned-disk/1`),
+  when there, lists those layers by paths under `owned-volumes/<id>/`. So they resolve in
+  whichever VM's folder holds them.
+- `<id>` follows from the guest path alone (`workspace_c52ddf65` for `/workspace`), so it is
+  the same in both VMs.
+- msb checks at start that a raw disk's length, or each layer's size in a chain, is the size
+  the VM was made with.
+
+On msb 0.7.15 a new VM booted a disk handed over this way, both a lone `disk.raw` and a
+checkpointed chain. It then took a checkpoint of it. msb removed the old VM without its disks,
+and the old VM's checkpoint still restored after that.
+
+A disk is handed over when three things hold:
+
+- The old VM's disk has a layout Studio knows.
+- The new VM's disk has the same size.
+- Both VMs' folders are on the file system of microsandbox's home.
+
+Any other disk is copied as above, and Studio's log says why (`sandbox disk copied`). So a
+rebase onto a template with a bigger disk copies that disk, and a resize copies the disks it
+resizes. A sandbox without a home disk has its home copied from its root disk. Docker's disk
+goes over only with `keepDocker` or in a resize; otherwise the new VM keeps its own empty one.
+Windows copies every disk for now.
+
+The hand-over is journaled so that it can always be undone:
+
+1. It writes a journal of its renames to `studio-rebase/<new VM>/moves.json` in microsandbox's
+   home, before the first rename.
+2. It puts the new VM's own empty disks aside in that folder.
+3. The renames run with each disk's `.disk-owner` lock held, which a running VM holds, so
+   neither VM can start meanwhile.
+
+A rename that fails is undone at once. While the journal is there, Studio refuses to remove
+the new VM, since that would take the disks with it. A rollback, or the recovery at startup,
+first stops both VMs and puts every disk back where the journal says. That also works after an
+undo was cut short. After the catalog switch, Studio removes the old VM, whose folders no
+longer hold the disks, and then the journal and the disks put aside.
+
 ## Rebase
 
 `POST /api/environments/{env}/sandboxes/{id}/rebase` with `{"templateId": "..."}`
@@ -155,18 +208,23 @@ sandbox, and Studio runs them one after another; a request that fails is listed 
 3. It creates generation `n+1` from the new template in transfer mode, pulling its image. The
    source stays as it was meanwhile, so the pull isn't downtime; the new VM runs no agent yet,
    so it can share the source's agent socket.
-4. It stops the source gracefully and starts it again in transfer mode.
-5. It copies the workspace and the home, the tools unless `keepTools` is false (below), and
-   with `keepDocker` Docker's data, as a disk resize does. A rebase that keeps Docker's data may
-   take as long as a disk resize: up to 15 minutes for 10 GB.
-6. It stops the source. A sandbox that was running is booted; a stopped one is stopped.
+4. It stops the source gracefully. If anything is left to copy, it starts the source again in
+   transfer mode.
+5. It copies the tools unless `keepTools` is false (below), and each disk it can't
+   [hand over](#disk-hand-over): the workspace, the home, and with `keepDocker` Docker's data,
+   as a disk resize does. Copying Docker's data may take as long as a disk resize: up to 15
+   minutes for 10 GB.
+6. It stops the source. If it hands disks over, it stops the new VM, hands them over and starts
+   the new VM again in transfer mode, so that msb checks them before anything is committed. A
+   sandbox that was running is booted; a stopped one is stopped.
 7. One catalog update switches generation, template, resources and the base it records.
-8. Studio removes the old VM and ends the record.
+8. Studio removes the old VM, drops what the hand-over put aside, and ends the record.
 
-Studio's log says how long each phase took (`sandbox copy phase`: the new VM, the stop, the
-start for the copy, the copy, the stop after it and the boot), each tree's copy with its bytes
-and MiB/s (`sandbox copy tree`), and the whole (`sandbox copy finished`), so a slow rebase or
-resize shows where its time went.
+Studio's log says how long each phase took (`sandbox copy phase`). The phases are the new VM,
+the stop, the start for the copy, the copy and the stop after it, then the new VM's stop, the
+hand-over and its start, and the boot. It also logs each tree's copy with its bytes and MiB/s
+(`sandbox copy tree`), the disks handed over (`sandbox disks handed over`) and the whole
+(`sandbox copy finished`). So a slow rebase or resize shows where its time went.
 
 A failed rebase leaves the sandbox on its old template and base, in its old status. Its view keeps
 `progress` with `operation: rebase`, `state: failed`, the step and the error: the workspace
@@ -175,11 +233,12 @@ shows a note naming the failed step, with a Dismiss button
 the report.
 
 If the new VM can't be made (step 3), Studio removes what there is of it and ends the record;
-the source was never touched. If a later step before the commit fails, Studio removes the
-target, stops the source and ends the record. A sandbox that was running is then started again through the normal start
+the source was never touched. If a later step before the commit fails, Studio gives back any
+disks handed over, removes the target, stops the source and ends the record. A sandbox that was running is then started again through the normal start
 path. If that start fails, both errors are returned and the sandbox stays stopped. At
-startup, a leftover record is resolved by generation: before the commit the target is
-removed and the source stays stopped, after it the source is removed. Lifecycle actions on
+startup, a leftover record is resolved by generation: before the commit the disks go back and
+the target is removed, and the source stays stopped; after it the source is removed and the
+hand-over is finished. Lifecycle actions on
 that sandbox are refused until this succeeds.
 
 Unless `keepDocker` is set, Docker images, containers and volumes are lost: they live on the
@@ -228,8 +287,10 @@ template, or onto the default image for a sandbox without one, with other disk s
 
 - It keeps the sandbox's CPUs and memory, not the template's, so a sandbox resized after it
   was made keeps that.
-- After the workspace and the home, it copies Docker's images, containers and volumes, so
-  they survive. Containers with a restart policy start again when Docker does.
+- Docker's images, containers and volumes come along with the workspace and the home, so they
+  survive. Containers with a restart policy start again when Docker does. Each disk the
+  resize doesn't change is [handed over](#disk-hand-over), and only the resized ones are
+  copied.
 - A disk may shrink as long as what it holds fits; a copy that doesn't fit fails and rolls
   back. A request that changes nothing or a size under 1024 MiB is refused with 422 before
   anything changes.
@@ -245,7 +306,8 @@ template, or onto the default image for a sandbox without one, with other disk s
 
 As with a rebase, what was installed outside the three disks is lost, the root disk is new,
 and tmux sessions end. A sandbox without a template moves to the current base image, as a
-fork does. While the copy runs, the copied data takes its space twice on the host. The dialog
+fork does. While the copy runs, the copied data takes its space twice on the host; a disk
+handed over doesn't. The dialog
 shows each disk's size, and its free space where the guest reported the disk nearly full.
 
 The Docker archive's whiteouts, FIFOs and xattrs are covered by a unit test that runs as a normal

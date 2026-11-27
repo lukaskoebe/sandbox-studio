@@ -73,7 +73,9 @@ Measured:
   a plain `dd` of 1 GiB on the host, with no VM, took 143 s, and 256 MB took 53 s (5–7 MB/s),
   with the NVMe at 80 °C, 88% full and 80% IO pressure. A copy writes every byte once, as
   `docker load` does, so it can't beat the disk. Copying the Docker disk image on the host
-  would write as much or more, since ext4 has no reflinks. If a copy is slow again, check
+  would write as much or more, since ext4 has no reflinks. A rebase or resize now hands a disk
+  of unchanged size over by rename instead (docs/rebase.md#disk-hand-over), so only a resized
+  disk, or one a template makes bigger, is still copied. If a copy is slow again, check
   `cat /proc/pressure/io` and the drive's temperature first; and compare `docker system df`
   with what `docker save` wrote, since the copy also carries build cache, containers and volumes.
 
