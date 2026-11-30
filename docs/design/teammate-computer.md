@@ -92,7 +92,9 @@ A computer that is creating shows its progress on the screen.
 - `components/computer/terminals.tsx`: the session state and the chip, from `sandbox-workspace.tsx`.
 - `components/computer/changes.tsx`: the Files tab, and the Changes tab: waiting pushes, git's
   view of each repository (`git-changes.tsx`), and what the thread changed. Files was a chip of
-  Changes until the feedback of 2026-11-12 split them.
+  Changes until the feedback of 2026-11-12 split them. A file Files can't show has Download
+  twice on purpose: in the header, where every file has it, and as a button in the body, which
+  otherwise says only that the file can't be shown.
 - `components/teammate/page.tsx`, `home.tsx` (Now card, cards, events, waiting, composer),
   `thread.tsx` and `profile.tsx` with its `tasks.tsx`, `memory.tsx` and `settings.tsx`.
   `header.tsx` went with Q3; its presence line is the Now card's.
