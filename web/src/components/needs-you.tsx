@@ -329,7 +329,7 @@ function NeedsYouRow({
         aria-expanded={open}
         onClick={onToggle}
         className={cn(
-          "grid min-w-0 justify-items-start gap-1 rounded-sm text-left text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "grid min-w-0 cursor-pointer justify-items-start gap-1 rounded-sm text-left text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
           open && "col-span-full"
         )}
       >
@@ -373,7 +373,7 @@ function NeedsYouRow({
           <button
             type="button"
             onClick={onToggle}
-            className="justify-self-end px-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            className="cursor-pointer justify-self-end px-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
           >
             Show less
           </button>
