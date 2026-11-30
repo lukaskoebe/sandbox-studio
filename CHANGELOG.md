@@ -60,6 +60,9 @@
   background, and a model change no longer restarts Claude Code. Agents are also told to
   start a server that should keep running detached, as Claude Code stops its own background
   commands after a time limit.
+- Needs you shows the pointer over all of a card that opens something. Files chosen for a page's
+  file input just as its browser view connects no longer fail with "Studio can't reach this
+  page's debugging port".
 
 ## v0.30.0 — 2026-11-26
 
