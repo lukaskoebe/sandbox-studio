@@ -31,7 +31,7 @@ import {
 import { PlanCard } from "@/components/chat/plan-card"
 import { StepRun } from "@/components/chat/step-run"
 import { foldSteps, type Entry } from "@/components/chat/step-runs"
-import { ToolCallCard } from "@/components/chat/tool-call-card"
+import { ToolCallCard, toolPicture } from "@/components/chat/tool-call-card"
 import { QueuedPrompts } from "@/components/chat/queued-prompts"
 import { TurnFooter } from "@/components/chat/turn-footer"
 import {
@@ -178,6 +178,10 @@ function ChatLog({
     : undefined
   const openItems = open ? items.filter((i) => i.turnId === open.id) : []
   const liveId = openItems.at(-1)?.id
+  // Between a message and the agent's next step (its first, its next tool call), nothing else
+  // shows the turn goes on: the steps before the message have folded as done.
+  const last = openItems.at(-1)
+  const between = last?.kind === "user" || last?.kind === "agent"
   const pinned = [...openItems].reverse().find((i) => i.kind === "plan")
 
   // The steps between the agent's messages fold into a row each, unless every step is to
@@ -313,7 +317,16 @@ function ChatLog({
                               }
                             />
                           ) : entry.ended && entry.item.tool ? (
-                            <ToolCallCard tool={entry.item.tool} defaultOpen />
+                            <ToolCallCard
+                              tool={entry.item.tool}
+                              defaultOpen
+                              picture={toolPicture(
+                                entry.item.tool,
+                                env,
+                                chat.id,
+                                entry.item.id
+                              )}
+                            />
                           ) : (
                             <ChatItemView
                               item={entry.item}
@@ -348,10 +361,13 @@ function ChatLog({
                       <SendingMessage prompt={sending.prompt} />
                     </MessageScrollerItem>
                   )}
-                  {running && !liveId && !sending && (
+                  {running && !sending && (!liveId || between) && (
                     <MessageScrollerItem>
-                      <p className="shimmer text-xs text-muted-foreground">
-                        {teammateName} is starting…
+                      <p
+                        className="shimmer text-xs text-muted-foreground"
+                        data-testid="chat-working"
+                      >
+                        {teammateName} is {liveId ? "working" : "starting"}…
                       </p>
                     </MessageScrollerItem>
                   )}

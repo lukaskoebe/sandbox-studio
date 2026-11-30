@@ -207,3 +207,47 @@ func TestAPictureSteeredAfterTheTurnIsKeptOnce(t *testing.T) {
 		t.Fatalf("the queued message's picture: %v", err)
 	}
 }
+
+func TestAPictureTheAgentReadIsKept(t *testing.T) {
+	f := newFixture(t, &acptest.Agent{Turns: []acptest.Turn{{
+		Steps: steps(`{"sessionUpdate":"tool_call","toolCallId":"r1","title":"Read /tmp/shot.png","kind":"read","status":"in_progress","locations":[{"path":"/tmp/shot.png"}]}`,
+			`{"sessionUpdate":"tool_call_update","toolCallId":"r1","status":"completed"}`,
+			`{"sessionUpdate":"tool_call","toolCallId":"r2","title":"Read /workspace/a.txt","kind":"read","status":"completed","locations":[{"path":"/workspace/a.txt"}]}`),
+	}}})
+	f.s.Images = t.TempDir()
+	shot := png(2*agentproto.MaxRangeBytes + 1)
+	f.g.pics = map[string][]byte{"/tmp/shot.png": shot}
+	turn := f.send(t, "Look at it")
+	_, log := f.wait(t, turn.ID)
+	read, text := log.Items[1], log.Items[2]
+	if read.Tool == nil || ToolPicture(*read.Tool) != "/tmp/shot.png" || text.Tool == nil || ToolPicture(*text.Tool) != "" {
+		t.Fatalf("reads %+v %+v", read.Tool, text.Tool)
+	}
+	ctx := context.Background()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		img, err := f.s.Store.ChatImage(ctx, read.ID, "/tmp/shot.png")
+		if err == nil && img.File != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not kept: %+v %v", img, err)
+		}
+	}
+	// It is the copy, made when the read was done.
+	f.g.mu.Lock()
+	f.g.pics["/tmp/shot.png"] = png(10)
+	f.g.mu.Unlock()
+	file, mimeType, err := f.s.Image(ctx, f.sb.EnvironmentID, f.chat.ID, read.ID, "/tmp/shot.png")
+	if err != nil || mimeType != "image/png" {
+		t.Fatalf("image %q %q %v", file, mimeType, err)
+	}
+	if b, err := os.ReadFile(file); err != nil || !bytes.Equal(b, shot) {
+		t.Fatalf("copy of %d bytes, want %d: %v", len(b), len(shot), err)
+	}
+	if _, _, err := f.s.Image(ctx, f.sb.EnvironmentID, f.chat.ID, read.ID, "/etc/passwd"); err != store.ErrNotFound {
+		t.Fatalf("a path it didn't read: %v", err)
+	}
+	if _, _, err := f.s.Image(ctx, f.sb.EnvironmentID, f.chat.ID, text.ID, "/workspace/a.txt"); err != store.ErrNotFound {
+		t.Fatalf("a read of no picture: %v", err)
+	}
+}

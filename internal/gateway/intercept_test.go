@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -929,5 +930,25 @@ func TestVirtualHosts(t *testing.T) {
 		if strings.HasSuffix(r.Host, "studio.internal") {
 			t.Fatalf("asked the policy about %s", r.Host)
 		}
+	}
+}
+
+func TestUpstreamFailureOffline(t *testing.T) {
+	lookup := &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "Temporary failure in name resolution", Name: "api.anthropic.com", IsTemporary: true}}
+	if !offline(lookup) {
+		t.Error("a lookup that couldn't reach a resolver is offline")
+	}
+	if offline(&net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "nope.example", IsNotFound: true}}) {
+		t.Error("a name that doesn't exist isn't offline")
+	}
+	if !offline(&net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ENETUNREACH)}) {
+		t.Error("no route is offline")
+	}
+	if offline(&net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}) {
+		t.Error("a refused connection isn't offline")
+	}
+	msg := upstreamFailure("api.anthropic.com", lookup.Error(), true)
+	if !strings.HasPrefix(msg, "Sandbox Studio could not reach api.anthropic.com: the machine Studio runs on seems to be offline (") {
+		t.Errorf("message %q", msg)
 	}
 }

@@ -210,3 +210,47 @@ function restoreScrollPositions(
     // Retain the element scroll restoration if window scrolling is unavailable.
   }
 }
+
+/**
+ * Copy the picture at url to the system clipboard as a PNG, the type every app pastes. A
+ * web view's own Copy Image puts the picture's address there too, which for a picture of
+ * Studio's (a blob: or signed-in URL) no other app can open, and Studio's composer then
+ * takes the address instead of the picture.
+ */
+export async function copyPicture(url: string): Promise<void> {
+  const clipboard = (navigator as Partial<Navigator>).clipboard
+  if (
+    typeof clipboard?.write !== "function" ||
+    typeof ClipboardItem === "undefined"
+  )
+    throw new Error(
+      "This browser doesn't let Studio copy pictures here: download it instead."
+    )
+  // The item takes the picture still to come, so the copy counts as the click's in browsers
+  // that allow it only right then (Safari).
+  const png = fetch(url)
+    .then((r) => {
+      if (!r.ok) throw new Error(`Studio answered ${r.status}.`)
+      return r.blob()
+    })
+    .then((b) => (b.type === "image/png" ? b : asPNG(b)))
+  await clipboard.write([new ClipboardItem({ "image/png": png })])
+}
+
+async function asPNG(picture: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(picture)
+  const canvas = document.createElement("canvas")
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0)
+  bitmap.close()
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (b) =>
+        b
+          ? resolve(b)
+          : reject(new Error("The picture couldn't be converted.")),
+      "image/png"
+    )
+  )
+}

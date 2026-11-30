@@ -23,7 +23,7 @@ import (
 // Pictures in agents' messages. An agent shows the user a picture, such as a screenshot of
 // what it changed, by writing it into its message as markdown: ![what it shows](/a/path.png).
 // Once the message is written Studio copies each such file out of the sandbox into its
-// chat-images folder (Service.Images), so the thread keeps the picture after the file changes
+// chat-images folder (Service.Images), as it does a picture the agent read (ToolPicture), so the thread keeps the picture after the file changes
 // or the sandbox is stopped or gone. The web shows it from there (Image); one not copied, as
 // when the sandbox was stopped, is tried again when someone looks at it.
 
@@ -53,6 +53,22 @@ func ImageSources(text string) []string {
 	return out
 }
 
+// pictureFile matches the names of the files a picture is kept from.
+var pictureFile = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|webp)$`)
+
+// ToolPicture is the picture a finished read of the agent's shows, kept like those of its
+// messages under the file's path: the file it read, when its name says it is a picture.
+func ToolPicture(b ToolBody) string {
+	if b.Kind != "read" || b.Status != "completed" || len(b.Locations) == 0 {
+		return ""
+	}
+	p := b.Locations[0].Path
+	if !strings.HasPrefix(p, "/") || !pictureFile.MatchString(p) {
+		return ""
+	}
+	return p
+}
+
 // imagePath is where a picture's src is in the sandbox: as written when it is absolute, after
 // file://, and in /workspace otherwise; "" for a URL.
 func imagePath(src string) string {
@@ -71,9 +87,9 @@ type imageError string
 
 func (e imageError) Error() string { return string(e) }
 
-// keepImages copies the pictures of an agent's finished message, in the background.
-func (s *Service) keepImages(chatID, sandboxID, itemID, text string) {
-	srcs := ImageSources(text)
+// keepImages copies the pictures srcs of an agent's finished message or read, in the
+// background.
+func (s *Service) keepImages(chatID, sandboxID, itemID string, srcs []string) {
 	if len(srcs) == 0 || s.Images == "" {
 		return
 	}
@@ -102,7 +118,9 @@ func (s *Service) Image(ctx context.Context, envID, chatID, itemID, src string) 
 	}
 	v := ItemView(it)
 	user := it.Kind == KindUser && v.User != nil && attached(*v.User, src)
-	if !user && (it.Kind != KindAgent || v.Text == nil || !slices.Contains(ImageSources(v.Text.Text), src)) {
+	shown := it.Kind == KindAgent && v.Text != nil && slices.Contains(ImageSources(v.Text.Text), src) ||
+		it.Kind == KindTool && v.Tool != nil && src != "" && ToolPicture(*v.Tool) == src
+	if !user && !shown {
 		return "", "", store.ErrNotFound
 	}
 	if s.Images == "" {

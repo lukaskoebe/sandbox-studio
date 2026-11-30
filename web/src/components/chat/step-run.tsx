@@ -16,7 +16,11 @@ import {
   stepSummary,
   type Run,
 } from "@/components/chat/step-runs"
-import { LineCounts, ToolCallCard } from "@/components/chat/tool-call-card"
+import {
+  LineCounts,
+  ToolCallCard,
+  toolPicture,
+} from "@/components/chat/tool-call-card"
 import {
   Collapsible,
   CollapsibleContent,
@@ -209,7 +213,14 @@ const answered: Record<string, string> = {
  */
 function Step({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
   if (item.kind === "tool" && item.tool)
-    return <ToolCallCard tool={item.tool} line live={ctx.live} />
+    return (
+      <ToolCallCard
+        tool={item.tool}
+        line
+        live={ctx.live}
+        picture={toolPicture(item.tool, ctx.env, ctx.chatId, item.id)}
+      />
+    )
   if (item.kind === "thought" && item.text)
     return <ThoughtLine text={item.text.text} live={ctx.live} />
   if (item.kind === "permission" && item.permission) {

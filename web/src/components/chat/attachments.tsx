@@ -99,7 +99,7 @@ function Shown({
               />
             }
           />
-          <LargePicture src={f.picture} alt={f.name} />
+          <LargePicture src={f.picture} alt={f.name} name={f.name} />
         </Dialog>
         {remove}
       </Attachment>

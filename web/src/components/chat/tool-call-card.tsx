@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/collapsible"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
+import { ChatPicture, chatPictureURL } from "@/components/chat/chat-picture"
 import { CodeBlock } from "@/components/chat/markdown"
 import { Tokens, useDiffTokens } from "@/components/code-view"
 import type { components } from "@/lib/api/schema.gen"
@@ -28,6 +29,29 @@ import type { ToolBody } from "@/lib/chats"
 import { cn } from "@/lib/utils"
 
 type ToolContent = components["schemas"]["ToolCallContent"]
+
+const pictureFile = /\.(png|jpe?g|gif|webp)$/i
+
+/**
+ * Where the picture a finished read of the agent's showed it is kept, as Studio copies it when
+ * the read is done (chat.ToolPicture): the file it read, when its name says it is a picture.
+ */
+export function toolPicture(
+  tool: ToolBody,
+  env: string,
+  chatId: string,
+  itemId: string
+) {
+  const path = tool.locations?.[0]?.path ?? ""
+  if (
+    tool.kind !== "read" ||
+    tool.status !== "completed" ||
+    !path.startsWith("/") ||
+    !pictureFile.test(path)
+  )
+    return undefined
+  return chatPictureURL(env, chatId, itemId, path)
+}
 type Location = components["schemas"]["ToolCallLocation"]
 
 /** What each ACP tool kind does, in words and as an icon. */
@@ -73,12 +97,15 @@ export function ToolCallCard({
   line = false,
   live = false,
   defaultOpen = false,
+  picture,
 }: {
   tool: ToolBody
   line?: boolean
   /** The step a fold is on now: its title shimmers while the call runs. */
   live?: boolean
   defaultOpen?: boolean
+  /** Where Studio's copy of the picture a read showed the agent is (toolPicture). */
+  picture?: string
 }) {
   const kind = toolKind(tool.kind)
   const status = statuses[tool.status ?? "pending"]
@@ -161,6 +188,14 @@ export function ToolCallCard({
             {content.map((c, i) => (
               <ToolContentView key={i} content={c} />
             ))}
+            {picture && !content.some((c) => c.content?.type === "image") && (
+              <ChatPicture
+                url={picture}
+                src={tool.locations?.[0]?.path ?? ""}
+                alt=""
+                writing={false}
+              />
+            )}
             {tool.truncated && (
               <p className="text-muted-foreground">
                 The rest was too long to keep.

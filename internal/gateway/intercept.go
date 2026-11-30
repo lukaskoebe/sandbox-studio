@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/caddyrule"
@@ -217,7 +218,7 @@ func (g *Gateway) intercept(c net.Conn, br *bufio.Reader, envID, host string, po
 			if errors.Is(err, context.Canceled) { // the sandbox went away
 				return
 			}
-			ic.refuse(w, r, http.StatusBadGateway, fmt.Sprintf("Sandbox Studio could not complete the request to %s: %s", host, ic.mask(err.Error())))
+			ic.refuse(w, r, http.StatusBadGateway, upstreamFailure(host, ic.mask(err.Error()), offline(err)))
 		},
 		ErrorLog: slog.NewLogLogger(g.Log.Handler(), slog.LevelDebug),
 	}
@@ -882,4 +883,23 @@ func hostOnly(hostport string) string {
 		hostport = h
 	}
 	return policy.Normalize(strings.TrimSuffix(strings.TrimPrefix(hostport, "["), "]"))
+}
+
+// upstreamFailure says why a request the gateway sent on got no answer: plainly when the
+// machine Studio runs on has no network, which agents pass on to the user as it is.
+func upstreamFailure(host, why string, offline bool) string {
+	if offline {
+		return fmt.Sprintf("Sandbox Studio could not reach %s: the machine Studio runs on seems to be offline (%s). Try again once its network is back.", host, why)
+	}
+	return fmt.Sprintf("Sandbox Studio could not complete the request to %s: %s", host, why)
+}
+
+// offline reports whether a dial failed for want of any network: a name lookup that couldn't
+// reach a resolver, or no route at all. A name that doesn't exist is no sign of it.
+func offline(err error) bool {
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return !dns.IsNotFound && (dns.IsTemporary || dns.IsTimeout)
+	}
+	return errors.Is(err, syscall.ENETUNREACH)
 }

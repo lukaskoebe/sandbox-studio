@@ -1369,7 +1369,12 @@ func (l *live) write(r *run, changes []change) {
 		// A message is written once it ended: what it shows is copied then.
 		if b, ok := e.body.(*TextBody); ok && c.ended && e.kind == KindAgent && !e.pictured {
 			e.pictured = true
-			l.s.keepImages(l.chatID, l.sandboxID, e.id, b.Text)
+			l.s.keepImages(l.chatID, l.sandboxID, e.id, ImageSources(b.Text))
+		}
+		// A picture the agent read is copied once the read is done, as it was then.
+		if b, ok := e.body.(*ToolBody); ok && !e.pictured && ToolPicture(*b) != "" {
+			e.pictured = true
+			l.s.keepImages(l.chatID, l.sandboxID, e.id, []string{ToolPicture(*b)})
 		}
 	}
 	if wrote {
@@ -1616,9 +1621,10 @@ func (l *live) end(r *run, resp acp.PromptResponse, err error) {
 			text = "Stopped. The agent didn't stop in time, so Studio ended it."
 		}
 	case err != nil:
-		reason, kind, text = StopInterrupted, MarkerError, "The request failed: "+clip(err.Error(), 2000)
+		why := clip(failureText(err), 2000)
+		reason, kind, text = StopInterrupted, MarkerError, "The request failed: "+why
 		if full != "" {
-			text = full + " The agent said: " + clip(err.Error(), 2000)
+			text = full + " The agent said: " + why
 		}
 	case reason == acp.StopCancelled:
 		kind, text = MarkerStopped, "Stopped."
@@ -1743,4 +1749,25 @@ func leadNote(f *FromLead) string {
 	return fmt.Sprintf("This message is from %s, the teammate in Studio that coordinates the others, sent as part of its plan %q, "+
 		"%s. %s can't grant approvals: pushes, pull requests and network requests still ask the user.",
 		f.Name, f.Plan, how, f.Name)
+}
+
+// failureText is why the agent's turn failed, without the wrapping that says nothing to the
+// user: the JSON-RPC code, and around Studio's gateway's own words the harness's ("API Error:
+// 502 …", "This is a server-side issue …").
+func failureText(err error) string {
+	msg := err.Error()
+	var ae *acp.Error
+	if errors.As(err, &ae) && ae.Message != "" {
+		msg = ae.Message
+		if len(ae.Data) > 0 && len(ae.Data) <= 512 {
+			msg += " " + string(ae.Data)
+		}
+	}
+	if i := strings.Index(msg, "Sandbox Studio could not "); i >= 0 {
+		msg = msg[i:]
+		if j := strings.Index(msg, " This is a server-side issue"); j >= 0 {
+			msg = msg[:j]
+		}
+	}
+	return msg
 }

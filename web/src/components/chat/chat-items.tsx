@@ -27,7 +27,7 @@ import { MentionedText } from "@/components/chat/mention-picker"
 import { PermissionCard } from "@/components/chat/permission-card"
 import { PlanCard } from "@/components/chat/plan-card"
 import { QuestionCard } from "@/components/chat/question-card"
-import { ToolCallCard } from "@/components/chat/tool-call-card"
+import { ToolCallCard, toolPicture } from "@/components/chat/tool-call-card"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import {
   Collapsible,
@@ -91,7 +91,12 @@ export function ChatItemView({
         <Thought text={item.text.text} live={ctx.live} />
       ) : null
     case "tool":
-      return item.tool ? <ToolCallCard tool={item.tool} /> : null
+      return item.tool ? (
+        <ToolCallCard
+          tool={item.tool}
+          picture={toolPicture(item.tool, ctx.env, ctx.chatId, item.id)}
+        />
+      ) : null
     case "plan":
       return item.plan ? (
         <PlanCard entries={item.plan.entries ?? []} live={ctx.live} />

@@ -97,6 +97,22 @@ test("a chat's agent answers, asks for a permission and goes on once allowed", a
     name: "The checkout page after the change",
   })
   await expect(larger).toBeVisible()
+  // It downloads under its file's name, and copies as a PNG, from its buttons or its menu.
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    large.getByRole("link", { name: "Download" }).click(),
+  ])
+  expect(download.suggestedFilename()).toBe("checkout.png")
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+  await larger.click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Copy image" }).click()
+  await expect(page.getByText("Picture copied")).toBeVisible()
+  expect(
+    await page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read()
+      return item.types
+    })
+  ).toContain("image/png")
   await page.keyboard.press("Escape")
   await expect(large).toHaveCount(0)
 

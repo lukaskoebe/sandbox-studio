@@ -1,5 +1,10 @@
-import { useEffect, useState } from "react"
-import { ImageIcon, WarningIcon } from "@phosphor-icons/react"
+import { useEffect, useState, type ReactElement } from "react"
+import {
+  CopyIcon,
+  DownloadSimpleIcon,
+  ImageIcon,
+  WarningIcon,
+} from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -7,6 +12,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu"
+import { copyPicture } from "@/lib/clipboard"
+import { announceDownload } from "@/lib/downloads"
+import { toast } from "sonner"
 
 /**
  * Whether src is a file on the computer, which Studio copies out of it, and not a picture on
@@ -134,31 +148,141 @@ export function ChatPicture({
             />
           }
         >
-          <img
-            src={now.picture}
-            alt={alt || src}
-            className="block max-h-80 max-w-full object-contain"
-          />
+          <PictureMenu url={now.picture!} name={pictureFileName(src)}>
+            <img
+              src={now.picture}
+              alt={alt || src}
+              className="block max-h-80 max-w-full object-contain"
+            />
+          </PictureMenu>
         </DialogTrigger>
-        <LargePicture src={now.picture} alt={alt || src} />
+        <LargePicture
+          src={now.picture}
+          alt={alt || src}
+          name={pictureFileName(src)}
+        />
       </Dialog>
       {caption}
     </span>
   )
 }
 
-/** A picture shown large, in a dialog its thumbnail opens. */
-export function LargePicture({ src, alt }: { src?: string; alt: string }) {
+/** Copies a picture, saying how that went. */
+export function copyPictureToast(url: string) {
+  copyPicture(url).then(
+    () => toast.success("Picture copied"),
+    (e: unknown) =>
+      toast.error("The picture wasn't copied", {
+        description: e instanceof Error ? e.message : String(e),
+      })
+  )
+}
+
+/** A picture's menu at the pointer: right-click it to copy or download it. */
+export function PictureMenu({
+  url,
+  name,
+  children,
+}: {
+  url: string
+  /** The file name it downloads as. */
+  name: string
+  /** The picture; it takes the menu's trigger props. */
+  children: ReactElement
+}) {
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={children} />
+      <ContextMenuContent className="w-44" aria-label="Picture">
+        <ContextMenuItem onClick={() => copyPictureToast(url)}>
+          <CopyIcon />
+          Copy image
+        </ContextMenuItem>
+        <ContextMenuItem
+          onClick={() => {
+            const a = document.createElement("a")
+            a.href = url
+            a.download = name
+            a.click()
+            announceDownload(name)
+          }}
+        >
+          <DownloadSimpleIcon />
+          Download
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  )
+}
+
+/** A picture shown large, in a dialog its thumbnail opens, with ways to copy and download it. */
+export function LargePicture({
+  src,
+  alt,
+  name,
+}: {
+  src?: string
+  alt: string
+  /** The file name it downloads as. */
+  name: string
+}) {
   return (
     // As wide as the picture, up to the screen's width: with w-auto the dialog, fixed at the
     // screen's middle, would only have the right half of the screen to fit into.
     <DialogContent bare className="w-max p-2 pt-10 sm:max-w-[calc(100vw-4rem)]">
       <DialogTitle className="sr-only">{alt}</DialogTitle>
-      <img
-        src={src}
-        alt={alt}
-        className="block max-h-[calc(100dvh-6rem)] max-w-full rounded-md object-contain"
-      />
+      {src && (
+        <div className="absolute top-2 left-2 flex gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            render={
+              <a
+                href={src}
+                download={name}
+                onClick={() => announceDownload(name)}
+              />
+            }
+          >
+            <DownloadSimpleIcon />
+            Download
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => copyPictureToast(src)}
+          >
+            <CopyIcon />
+            Copy
+          </Button>
+        </div>
+      )}
+      {src ? (
+        <PictureMenu url={src} name={name}>
+          <img
+            src={src}
+            alt={alt}
+            className="block max-h-[calc(100dvh-6rem)] max-w-full rounded-md object-contain"
+          />
+        </PictureMenu>
+      ) : (
+        <img
+          alt={alt}
+          className="block max-h-[calc(100dvh-6rem)] max-w-full rounded-md object-contain"
+        />
+      )}
     </DialogContent>
+  )
+}
+
+/** The name a picture the agent showed downloads as: its file's. */
+export function pictureFileName(src: string) {
+  return (
+    src
+      .replace(/^file:\/\//, "")
+      .split(/[?#]/)[0]
+      .split("/")
+      .filter(Boolean)
+      .at(-1) || "picture"
   )
 }
