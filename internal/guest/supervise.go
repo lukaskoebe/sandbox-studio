@@ -52,6 +52,10 @@ func Boot(self string) error {
 		// The command is a convenience; the agent works without it.
 		fmt.Fprintf(os.Stderr, "studio-agent: link %s: %v\n", CommandLink, err)
 	}
+	if err := openKVM(kvmDevice); err != nil {
+		// Only VMs of the computer's own need it; everything else works without.
+		fmt.Fprintf(os.Stderr, "studio-agent: %s: %v\n", kvmDevice, err)
+	}
 	if comm, _ := os.ReadFile("/proc/1/comm"); strings.TrimSpace(string(comm)) == "systemd" {
 		return nil
 	}

@@ -2066,6 +2066,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/sandboxes/{id}/files/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a file of a sandbox
+         * @description Streams a file of the sandbox's workspace, its /tmp or anywhere on the computer, of any size and type, in parts of 128 KiB. A PNG, JPEG, GIF or WebP picture is served inline unless download is set; anything else is an attachment. A file that grows while it is sent is cut at the size it had when the download began; one that shrinks ends the response early.
+         */
+        get: operations["downloadFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/sandboxes/{id}/files/space": {
         parameters: {
             query?: never;
@@ -2619,7 +2639,7 @@ export interface paths {
         /** @description The secrets of an environment, of every scope. A sandbox sees the name of each secret of its environment, its teammate and its own as an environment variable holding the placeholder; of secrets sharing a name the most specific wins. */
         get: operations["listSecrets"];
         put?: never;
-        /** @description The scope is fixed at creation. */
+        /** @description The secret covers the environment, the sandboxes of teammateIds, or the sandbox sandboxId. updateSecret can change its name and scope later. */
         post: operations["createSecret"];
         delete?: never;
         options?: never;
@@ -2635,7 +2655,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description The name and scope are fixed at creation. Omitting value keeps the stored value. */
+        /** @description Omitting value keeps the stored value; omitting name and scope keeps them. A secret that moves or is renamed reaches its new sandboxes when they are next configured, in moments for a running one. */
         put: operations["updateSecret"];
         post?: never;
         delete: operations["deleteSecret"];
@@ -3629,6 +3649,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/nested-virt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say whether sandboxes can have nested virtualization on this host
+         * @description microsandbox says so for the host's hypervisor: Linux and Windows on x86-64 with nested virtualization turned on, and Macs with an M3 or later and macOS 15. A sandbox gets it when it is created (nestedVirt) or by a rebase.
+         */
+        get: operations["getNestedVirt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/previews": {
         parameters: {
             query?: never;
@@ -4520,6 +4560,8 @@ export interface components {
             /** Format: int64 */
             memoryMiB?: number;
             name: string;
+            /** @description Let the VM run VMs of its own (nested virtualization); refused on a host without it, see getNestedVirt */
+            nestedVirt?: boolean;
             /** @description The teammate that owns the sandbox; omit for an unowned sandbox */
             teammateId?: string;
             /** Format: int64 */
@@ -4556,7 +4598,7 @@ export interface components {
         CreateSecretInBody: {
             /** @description Lets the teammate's agents use the browser login without asking */
             agentMayUse?: boolean;
-            /** @description Makes it a browser login of teammateId: Studio fills it into pages of its hosts and sends it to them as HTTP Basic credentials, and no sandbox sees it */
+            /** @description Makes it a browser login of teammateIds: Studio fills it into pages of its hosts and sends it to them as HTTP Basic credentials, and no sandbox sees it */
             browserOnly?: boolean;
             /** @description The kind's other fields, by name */
             fields?: {
@@ -4571,8 +4613,13 @@ export interface components {
             note?: string;
             /** @description Limits the secret to one sandbox of this environment */
             sandboxId?: string;
-            /** @description Limits the secret to the sandboxes one teammate of this environment owns; excludes sandboxId */
+            /**
+             * @deprecated
+             * @description One teammate, as teammateIds with one ID
+             */
             teammateId?: string;
+            /** @description Limits the secret to the sandboxes these teammates of this environment own; excludes sandboxId */
+            teammateIds?: string[] | null;
             /** @description A browser login's username */
             username?: string;
             /** @description The secret value. It is sealed on arrival and never returned. */
@@ -4580,6 +4627,8 @@ export interface components {
         };
         CreateTemplateSandboxInBody: {
             name: string;
+            /** @description Let the VM run VMs of its own (nested virtualization); refused on a host without it, see getNestedVirt */
+            nestedVirt?: boolean;
             /** @description The teammate that owns the sandbox; omit for an unowned sandbox */
             teammateId?: string;
         };
@@ -5183,6 +5232,8 @@ export interface components {
             name: string;
             note?: string;
             teammate?: string;
+            /** @description For a secret of several teammates: their names */
+            teammates?: string[] | null;
         };
         FileSpace: {
             /**
@@ -6394,6 +6445,12 @@ export interface components {
             /** @description Absolute http or https URL to open while the user has taken over */
             url: string;
         };
+        NestedVirt: {
+            /** @description Why it can't, and what would make it possible */
+            reason?: string;
+            /** @description Whether a sandbox can have nested virtualization here, so it can run VMs of its own */
+            supported: boolean;
+        };
         NetworkRequest: {
             /**
              * @description How the request was decided without asking; empty when the user decided it
@@ -7129,6 +7186,8 @@ export interface components {
             keepDocker?: boolean;
             /** @description Keep the toolchains in /opt/mise, what mise use installed, which is the default: versions the new template lacks are copied, and the global pins it doesn't have are kept in /opt/mise/config/conf.d/studio-kept-tools.toml. false leaves them out */
             keepTools?: boolean;
+            /** @description Turn the new VM's nested virtualization on or off; absent keeps the sandbox's. Turning it on is refused on a host without it, see getNestedVirt */
+            nestedVirt?: boolean;
             /** @description A ready template in the same environment; empty or absent for the default image, the base new sandboxes get, keeping the sandbox's resources */
             templateId?: string;
         };
@@ -7301,6 +7360,8 @@ export interface components {
             /** Format: int64 */
             memoryMiB: number;
             name: string;
+            /** @description The VM can run VMs of its own (nested virtualization); changed by a rebase */
+            nestedVirt?: boolean;
             /** @description microsandbox keeps the sandbox's disks in its layout from before 0.7.12 and won't start or copy the sandbox until moveSandboxDisks moves them; a running one runs as the older microsandbox started it */
             oldDiskLayout?: boolean;
             /** @description The create or fork that runs or failed */
@@ -7703,8 +7764,8 @@ export interface components {
             /** @description Set for a secret only this sandbox sees */
             sandboxId?: string;
             studioOnly: boolean;
-            /** @description Set for a secret every sandbox of this teammate sees */
-            teammateId?: string;
+            /** @description Set for a secret every sandbox of these teammates sees, sorted */
+            teammateIds?: string[] | null;
             /** Format: date-time */
             updatedAt: string;
             /** @description A browser login's username, sent with it as HTTP Basic credentials */
@@ -8397,8 +8458,8 @@ export interface components {
             name: string;
             /** @description For providerKey: the provider to add the key to */
             providerId?: string;
-            /** @description For secret: the teammate it is scoped to */
-            teammate?: string;
+            /** @description For secret: the names of the teammates it is scoped to */
+            teammates?: string[] | null;
         };
         ToggleInBody: {
             enabled: boolean;
@@ -8523,7 +8584,18 @@ export interface components {
             };
             /** @description Host patterns the value may be sent to */
             hosts: string[] | null;
+            /** @description A new name; omit it to keep the name */
+            name?: string;
             note?: string;
+            /** @description With scope sandbox: the sandbox */
+            sandboxId?: string;
+            /**
+             * @description A new scope: the environment, the sandboxes of teammateIds, or the sandbox sandboxId; omit it to keep the scope
+             * @enum {string}
+             */
+            scope?: "environment" | "teammates" | "sandbox";
+            /** @description With scope teammates: the teammates */
+            teammateIds?: string[] | null;
             /** @description A browser login's username; omit it to keep the stored one */
             username?: string;
             /** @description A new value. Omit it to keep the stored one. */
@@ -8653,6 +8725,8 @@ export interface components {
             /** Format: int64 */
             memoryMiB: number;
             name: string;
+            /** @description The VM can run VMs of its own (nested virtualization); changed by a rebase */
+            nestedVirt?: boolean;
             /** @description microsandbox keeps the sandbox's disks in its layout from before 0.7.12 and won't start or copy the sandbox until moveSandboxDisks moves them; a running one runs as the older microsandbox started it */
             oldDiskLayout?: boolean;
             /** @description The create or fork that runs or failed */
@@ -14015,6 +14089,47 @@ export interface operations {
             };
         };
     };
+    downloadFile: {
+        parameters: {
+            query?: {
+                /** @description Relative to the root */
+                path?: string;
+                /** @description The folder path is relative to: /workspace (the default), /tmp, or / (fs, the whole computer) */
+                root?: "workspace" | "tmp" | "fs";
+                /** @description Serve the file as an attachment, also a picture */
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Sandbox ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     fileSpace: {
         parameters: {
             query?: {
@@ -17775,6 +17890,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MoveDisksOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getNestedVirt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NestedVirt"];
                 };
             };
             /** @description Error */

@@ -18,6 +18,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { NestedVirtChoice } from "@/components/nested-virt-choice"
 import {
   Select,
   SelectContent,
@@ -50,6 +51,7 @@ export function CreateSandboxDialog({
     teammate || undefined
   )
   const [startFrom, setStartFrom] = useState(emptyStart)
+  const [nestedVirt, setNestedVirt] = useState(false)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const sandboxes = $api.useQuery("get", "/api/environments/{env}/sandboxes", {
@@ -67,6 +69,7 @@ export function CreateSandboxDialog({
       setName("")
       setTeammateId(undefined)
       setStartFrom(emptyStart)
+      setNestedVirt(false)
       navigate({ to: "/e/$env/sandboxes/$id", params: { env, id: sb.id } })
     },
     onError: (err: unknown) =>
@@ -106,7 +109,11 @@ export function CreateSandboxDialog({
             }
             create.mutate({
               params: { path: { env } },
-              body: { name, teammateId: owner || undefined },
+              body: {
+                name,
+                teammateId: owner || undefined,
+                nestedVirt: nestedVirt || undefined,
+              },
             })
           }}
         >
@@ -179,6 +186,14 @@ export function CreateSandboxDialog({
                 : undefined
             }
           />
+          {/* A copy of a base gets the base's. */}
+          {!base && (
+            <NestedVirtChoice
+              checked={nestedVirt}
+              onCheckedChange={setNestedVirt}
+              disabled={pending}
+            />
+          )}
           <DialogFooter>
             <Button
               type="submit"

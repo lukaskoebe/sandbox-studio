@@ -91,6 +91,19 @@ func (s *Server) registerSystem(api huma.API) {
 		return &struct{ Body DoctorReport }{doctorReport(s.System.Doctor(ctx))}, nil
 	})
 
+	type nestedVirt struct {
+		Supported bool   `json:"supported" doc:"Whether a sandbox can have nested virtualization here, so it can run VMs of its own"`
+		Reason    string `json:"reason,omitempty" doc:"Why it can't, and what would make it possible"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "getNestedVirt", Method: http.MethodGet, Path: "/api/system/nested-virt", Tags: []string{"system"},
+		Summary:     "Say whether sandboxes can have nested virtualization on this host",
+		Description: "microsandbox says so for the host's hypervisor: Linux and Windows on x86-64 with nested virtualization turned on, and Macs with an M3 or later and macOS 15. A sandbox gets it when it is created (nestedVirt) or by a rebase.",
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body nestedVirt }, error) {
+		ok, why := s.Sandboxes.NestedVirtSupport(ctx)
+		return &struct{ Body nestedVirt }{nestedVirt{Supported: ok, Reason: why}}, nil
+	})
+
 	huma.Register(api, huma.Operation{
 		OperationID: "getAutostart", Method: http.MethodGet, Path: "/api/system/autostart", Tags: []string{"system"},
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body AutostartStatus }, error) {

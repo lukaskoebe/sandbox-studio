@@ -2068,6 +2068,10 @@
           "name": {
             "type": "string"
           },
+          "nestedVirt": {
+            "description": "Let the VM run VMs of its own (nested virtualization); refused on a host without it, see getNestedVirt",
+            "type": "boolean"
+          },
           "teammateId": {
             "description": "The teammate that owns the sandbox; omit for an unowned sandbox",
             "type": "string"
@@ -2161,7 +2165,7 @@
             "type": "boolean"
           },
           "browserOnly": {
-            "description": "Makes it a browser login of teammateId: Studio fills it into pages of its hosts and sends it to them as HTTP Basic credentials, and no sandbox sees it",
+            "description": "Makes it a browser login of teammateIds: Studio fills it into pages of its hosts and sends it to them as HTTP Basic credentials, and no sandbox sees it",
             "type": "boolean"
           },
           "fields": {
@@ -2201,8 +2205,20 @@
             "type": "string"
           },
           "teammateId": {
-            "description": "Limits the secret to the sandboxes one teammate of this environment owns; excludes sandboxId",
+            "deprecated": true,
+            "description": "One teammate, as teammateIds with one ID",
             "type": "string"
+          },
+          "teammateIds": {
+            "description": "Limits the secret to the sandboxes these teammates of this environment own; excludes sandboxId",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "username": {
             "description": "A browser login's username",
@@ -2229,6 +2245,10 @@
             "maxLength": 40,
             "minLength": 1,
             "type": "string"
+          },
+          "nestedVirt": {
+            "description": "Let the VM run VMs of its own (nested virtualization); refused on a host without it, see getNestedVirt",
+            "type": "boolean"
           },
           "teammateId": {
             "description": "The teammate that owns the sandbox; omit for an unowned sandbox",
@@ -3893,6 +3913,17 @@
           "teammate": {
             "maxLength": 64,
             "type": "string"
+          },
+          "teammates": {
+            "description": "For a secret of several teammates: their names",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -7488,6 +7519,23 @@
         ],
         "type": "object"
       },
+      "NestedVirt": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "Why it can't, and what would make it possible",
+            "type": "string"
+          },
+          "supported": {
+            "description": "Whether a sandbox can have nested virtualization here, so it can run VMs of its own",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "supported"
+        ],
+        "type": "object"
+      },
       "NetworkRequest": {
         "additionalProperties": false,
         "properties": {
@@ -9672,6 +9720,10 @@
             "description": "Keep the toolchains in /opt/mise, what mise use installed, which is the default: versions the new template lacks are copied, and the global pins it doesn't have are kept in /opt/mise/config/conf.d/studio-kept-tools.toml. false leaves them out",
             "type": "boolean"
           },
+          "nestedVirt": {
+            "description": "Turn the new VM's nested virtualization on or off; absent keeps the sandbox's. Turning it on is refused on a host without it, see getNestedVirt",
+            "type": "boolean"
+          },
           "templateId": {
             "description": "A ready template in the same environment; empty or absent for the default image, the base new sandboxes get, keeping the sandbox's resources",
             "type": "string"
@@ -10106,6 +10158,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "nestedVirt": {
+            "description": "The VM can run VMs of its own (nested virtualization); changed by a rebase",
+            "type": "boolean"
           },
           "oldDiskLayout": {
             "description": "microsandbox keeps the sandbox's disks in its layout from before 0.7.12 and won't start or copy the sandbox until moveSandboxDisks moves them; a running one runs as the older microsandbox started it",
@@ -11230,9 +11286,15 @@
           "studioOnly": {
             "type": "boolean"
           },
-          "teammateId": {
-            "description": "Set for a secret every sandbox of this teammate sees",
-            "type": "string"
+          "teammateIds": {
+            "description": "Set for a secret every sandbox of these teammates sees, sorted",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "updatedAt": {
             "format": "date-time",
@@ -13182,9 +13244,15 @@
             "description": "For providerKey: the provider to add the key to",
             "type": "string"
           },
-          "teammate": {
-            "description": "For secret: the teammate it is scoped to",
-            "type": "string"
+          "teammates": {
+            "description": "For secret: the names of the teammates it is scoped to",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13554,9 +13622,38 @@
               "null"
             ]
           },
+          "name": {
+            "description": "A new name; omit it to keep the name",
+            "maxLength": 64,
+            "type": "string"
+          },
           "note": {
             "maxLength": 500,
             "type": "string"
+          },
+          "sandboxId": {
+            "description": "With scope sandbox: the sandbox",
+            "type": "string"
+          },
+          "scope": {
+            "description": "A new scope: the environment, the sandboxes of teammateIds, or the sandbox sandboxId; omit it to keep the scope",
+            "enum": [
+              "environment",
+              "teammates",
+              "sandbox"
+            ],
+            "type": "string"
+          },
+          "teammateIds": {
+            "description": "With scope teammates: the teammates",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "username": {
             "description": "A browser login's username; omit it to keep the stored one",
@@ -13893,6 +13990,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "nestedVirt": {
+            "description": "The VM can run VMs of its own (nested virtualization); changed by a rebase",
+            "type": "boolean"
           },
           "oldDiskLayout": {
             "description": "microsandbox keeps the sandbox's disks in its layout from before 0.7.12 and won't start or copy the sandbox until moveSandboxDisks moves them; a running one runs as the older microsandbox started it",
@@ -22424,6 +22525,90 @@
         ]
       }
     },
+    "/api/environments/{env}/sandboxes/{id}/files/raw": {
+      "get": {
+        "description": "Streams a file of the sandbox's workspace, its /tmp or anywhere on the computer, of any size and type, in parts of 128 KiB. A PNG, JPEG, GIF or WebP picture is served inline unless download is set; anything else is an attachment. A file that grows while it is sent is cut at the size it had when the download began; one that shrinks ends the response early.",
+        "operationId": "downloadFile",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Relative to the root",
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "maxLength": 4096,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The folder path is relative to: /workspace (the default), /tmp, or / (fs, the whole computer)",
+            "in": "query",
+            "name": "root",
+            "schema": {
+              "enum": [
+                "workspace",
+                "tmp",
+                "fs"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Serve the file as an attachment, also a picture",
+            "in": "query",
+            "name": "download",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download a file of a sandbox",
+        "tags": [
+          "chats"
+        ]
+      }
+    },
     "/api/environments/{env}/sandboxes/{id}/files/space": {
       "get": {
         "description": "The free space on the disk of a folder of the sandbox's workspace: how large a file an upload there can be. A sandbox whose agent is from an older Studio answers 409: it takes uploads of at most 100 MiB until it restarts.",
@@ -24551,7 +24736,7 @@
         ]
       },
       "post": {
-        "description": "The scope is fixed at creation.",
+        "description": "The secret covers the environment, the sandboxes of teammateIds, or the sandbox sandboxId. updateSecret can change its name and scope later.",
         "operationId": "createSecret",
         "parameters": [
           {
@@ -24647,7 +24832,7 @@
         ]
       },
       "put": {
-        "description": "The name and scope are fixed at creation. Omitting value keeps the stored value.",
+        "description": "Omitting value keeps the stored value; omitting name and scope keeps them. A secret that moves or is renamed reaches its new sandboxes when they are next configured, in moments for a running one.",
         "operationId": "updateSecret",
         "parameters": [
           {
@@ -28477,6 +28662,38 @@
         "summary": "Move the disks microsandbox keeps in its old layout, for every sandbox listDisksToMove lists",
         "tags": [
           "sandboxes"
+        ]
+      }
+    },
+    "/api/system/nested-virt": {
+      "get": {
+        "description": "microsandbox says so for the host's hypervisor: Linux and Windows on x86-64 with nested virtualization turned on, and Macs with an M3 or later and macOS 15. A sandbox gets it when it is created (nestedVirt) or by a rebase.",
+        "operationId": "getNestedVirt",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NestedVirt"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Say whether sandboxes can have nested virtualization on this host",
+        "tags": [
+          "system"
         ]
       }
     },

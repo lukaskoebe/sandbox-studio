@@ -639,3 +639,55 @@ test("a stopped computer gets another teammate from its Details", async ({
   await dialog.getByRole("button", { name: "Change" }).click()
   await expect(page).toHaveURL(new RegExp(`/e/${env}/sandboxes/${id}`))
 })
+
+// Nested virtualization is asked for when a computer is made, shows in its Details, and a rebase
+// turns it off. The fake host has it; the fake runtime copies no disks, so the rebase is only
+// checked to ask for it.
+test("a computer made with nested virtualization says so, and a rebase can turn it off", async ({
+  page,
+  env,
+}) => {
+  const name = sandboxName("nested")
+  await page.goto(`/e/${env}`)
+  await page
+    .locator("[data-sidebar=sidebar]")
+    .getByRole("button", { name: "New computer" })
+    .click()
+  await page.getByRole("menuitem", { name: /^New computer/ }).click()
+  const create = page.getByRole("dialog", { name: "New computer" })
+  await create.getByLabel("Name").fill(name)
+  const nested = create.getByRole("checkbox", {
+    name: /Nested virtualization/,
+  })
+  await expect(nested).not.toBeChecked()
+  await nested.click()
+  const created = page.waitForRequest(
+    (r) =>
+      r.method() === "POST" &&
+      new URL(r.url()).pathname === `/api/environments/${env}/sandboxes`
+  )
+  await create.getByRole("button", { name: "Create" }).click()
+  expect((await created).postDataJSON()).toMatchObject({
+    name,
+    nestedVirt: true,
+  })
+
+  const screen = page.getByRole("region", { name: `${name}'s screen` })
+  await expect(
+    screen.getByRole("tablist", { name: `${name}'s screen` })
+  ).toBeVisible()
+  const details = await detailsOf(screen, name)
+  await expect(details).toContainText("nested virtualization is on")
+
+  await details
+    .getByRole("region", { name: "Maintenance" })
+    .getByRole("button", { name: "Rebase…" })
+    .click()
+  const dialog = page.getByRole("dialog", { name: `Rebase ${name}` })
+  const keep = dialog.getByRole("checkbox", { name: /Nested virtualization/ })
+  await expect(keep).toBeChecked()
+  await keep.click()
+  const rebased = page.waitForRequest(/\/rebase$/)
+  await dialog.getByRole("button", { name: "Rebase", exact: true }).click()
+  expect((await rebased).postDataJSON()).toMatchObject({ nestedVirt: false })
+})

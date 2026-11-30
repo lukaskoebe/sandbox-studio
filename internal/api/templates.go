@@ -123,6 +123,7 @@ func (s *Server) registerTemplates(api huma.API) {
 		Body struct {
 			Name       string `json:"name" minLength:"1" maxLength:"40"`
 			TeammateID string `json:"teammateId,omitempty" doc:"The teammate that owns the sandbox; omit for an unowned sandbox"`
+			NestedVirt bool   `json:"nestedVirt,omitempty" doc:"Let the VM run VMs of its own (nested virtualization); refused on a host without it, see getNestedVirt"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -137,7 +138,7 @@ func (s *Server) registerTemplates(api huma.API) {
 		// catalog pin whenever exact VM absence cannot be established.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
 		defer cancel()
-		view, err := s.Sandboxes.CreateFromTemplateFor(ctx, in.Env, in.ID, in.Body.Name, in.Body.TeammateID)
+		view, err := s.Sandboxes.CreateFromTemplateWith(ctx, in.Env, in.ID, in.Body.Name, in.Body.TeammateID, in.Body.NestedVirt)
 		return &sandboxOut{view}, templateAPIError(err)
 	})
 }

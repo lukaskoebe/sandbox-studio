@@ -54,7 +54,7 @@ func (m *Manager) ResizeDisks(ctx context.Context, envID, id string, sizes DiskS
 			Kind: store.RebaseDisks, SandboxID: sb.ID, EnvironmentID: envID, TemplateID: sb.TemplateID,
 			CPUs: sb.CPUs, MemoryMiB: sb.MemoryMiB, MaxMemoryMiB: sb.MaxMemoryMiB,
 			WorkspaceMiB: workspace, DockerMiB: docker, HomeMiB: home,
-			BaseImage: m.BaseImage, BaseVersion: m.BaseVersion,
+			BaseImage: m.BaseImage, BaseVersion: m.BaseVersion, NestedVirt: sb.NestedVirt,
 		}, nil
 	})
 }

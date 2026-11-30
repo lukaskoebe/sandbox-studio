@@ -62,6 +62,8 @@ type Spec struct {
 	// HomeMiB is the size of the owned disk mounted at /home/agent; 0 leaves the home on
 	// the root disk (browser and template build VMs).
 	HomeMiB uint32
+	// NestedVirt lets the VM run VMs of its own; see NestedVirt for the hosts that can.
+	NestedVirt bool
 	// Image selects a private, environment-scoped image source for internal
 	// builder VMs. It is host-side SDK configuration and is never serialized.
 	Image *ImageSource `json:"-"`
@@ -193,6 +195,9 @@ func (r *Runtime) create(ctx context.Context, name string, spec Spec, agentSocke
 		msb.WithProxy(proxy),
 		msb.WithLabels(labels),
 		msb.WithDetached(),
+	}
+	if spec.NestedVirt {
+		options = append(options, msb.WithNestedVirt(true))
 	}
 	options = append(options, imageOptions...)
 	report := func(p Progress) {

@@ -537,6 +537,7 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 		// New sandboxes record the base they're made from; one on another base is outdated.
 		BaseImage:   image,
 		BaseVersion: version.Version,
+		NestedVirt:  nestedVirt,
 	}
 	hub.OnConnect = mgr.Configure
 	// Kinds reads integs when called, by when every integration is in it.

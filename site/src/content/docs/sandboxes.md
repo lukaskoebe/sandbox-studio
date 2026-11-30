@@ -10,7 +10,8 @@ A computer is a Linux microVM with Docker, a persistent `/workspace`, and its ow
 1. Choose **+** next to **Your computers** in the sidebar, then **New computer**, or **New computer** on the **Computers** page. For a teammate, choose **Give Iris a computer** on its page, or **Give Iris another computer…** in the computer menu at the top of its page.
 2. Enter a name of up to 40 lowercase letters, digits, and dashes.
 3. Optionally choose a teammate. You can change it later on the computer's **Details** tab, while the computer is stopped. If you have [bases](#a-fresh-computer-per-task), **Start from** picks one, or **An empty computer**.
-4. Select **Create**. Studio opens the computer's screen while it boots. The screen lists the creation steps and shows the progress of the image download. If a step fails, it shows the error and a **Delete** button.
+4. Optionally tick **Nested virtualization** to let the computer run VMs of its own, such as KVM guests, an Android emulator or microsandbox itself: `/dev/kvm` is there for every user and for containers started with `--device /dev/kvm`. It needs Linux or Windows on x86-64 with nested virtualization turned on in the host's hypervisor, or a Mac with an M3 or later and macOS 15; elsewhere the box says what is missing. A rebase turns it on or off later, and a fork keeps its source's.
+5. Select **Create**. Studio opens the computer's screen while it boots. The screen lists the creation steps and shows the progress of the image download. If a step fails, it shows the error and a **Delete** button.
 
 ![The New computer dialog, with a name and an optional teammate](../../assets/screenshots/new-sandbox.jpg)
 

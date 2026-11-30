@@ -203,6 +203,20 @@ generation from the template, so it resets the CPUs and memory as well. A templa
 names no home size keeps the sandbox's on a rebase. An export carries the sandbox's own
 resources, which an import keeps even where they differ from its template's.
 
+**Nested virtualization.** A sandbox created with `nestedVirt` boots with
+`msb.WithNestedVirt(true)` and can run VMs of its own. msb fixes it when it makes the VM
+(`Modify` can't change it), so the sandbox stores it (`sandboxes.nested_virt`, migration 073),
+a fork and a disk resize keep it, and a rebase keeps it or changes it (`nestedVirt` on the
+rebase, stored with the operation). Studio asks msb whether the host can
+(`runtime.NestedVirt`, which runs `msb __launch-protocol` and reads its `nested_virt`: msb
+asks the hypervisor) and refuses a create or rebase with it on a host without it, with 422 and
+the reason; `GET /api/system/nested-virt` tells the web. It works on Linux and Windows on x86-64
+with the hypervisor's nested virtualization on, and on M3 or later Macs with macOS 15; msb has
+none on ARM64 Linux or Windows. An export doesn't carry it. The guest kernel makes `/dev/kvm`
+0600 for root and no udev runs in the guest, so the agent's boot makes it 0666, as udev's
+default rule does (`guest.openKVM`): the agent user, and a container given `--device
+/dev/kvm`, start VMs without sudo.
+
 **Boot-time room.** msb 0.7.8 resizes a running VM live, but only up to the CPU maximum and
 the memory ceiling it booted with. So Studio boots every VM with room to grow
 (`internal/runtime/capacity.go`):

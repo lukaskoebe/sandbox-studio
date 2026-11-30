@@ -79,6 +79,9 @@ type Manager struct {
 	// DisksEvery is how often WatchDisks asks the guests how full their disks are; 0 is a
 	// minute.
 	DisksEvery time.Duration
+	// NestedVirt says whether the host can give a VM nested virtualization, and why not when it
+	// can't; nil can't.
+	NestedVirt func(context.Context) (bool, string)
 	// StorageEvery is how long views trust what msb last said of the layout of the VMs' disks;
 	// 0 is 30 seconds. A move, or a start refused for the layout, asks again at once.
 	StorageEvery time.Duration
@@ -171,6 +174,30 @@ type CreateRequest struct {
 	DockerMiB    int    `json:"dockerMiB,omitempty"`
 	HomeMiB      int    `json:"homeMiB,omitempty" doc:"The size of the home disk at /home/agent; 4096 when omitted"`
 	TeammateID   string `json:"teammateId,omitempty" doc:"The teammate that owns the sandbox; omit for an unowned sandbox"`
+	NestedVirt   bool   `json:"nestedVirt,omitempty" doc:"Let the VM run VMs of its own (nested virtualization); refused on a host without it, see getNestedVirt"`
+}
+
+// ErrNoNestedVirt means the host can't give a VM nested virtualization; the error says why.
+var ErrNoNestedVirt = errors.New("this computer can't give a sandbox nested virtualization")
+
+// NestedVirtSupport says whether the host can give a VM nested virtualization, and why not
+// when it can't.
+func (m *Manager) NestedVirtSupport(ctx context.Context) (bool, string) {
+	if m.NestedVirt == nil {
+		return false, "This Studio can't give a sandbox nested virtualization."
+	}
+	return m.NestedVirt(ctx)
+}
+
+// checkNestedVirt refuses nested virtualization, when want asks for it, on a host without it.
+func (m *Manager) checkNestedVirt(ctx context.Context, want bool) error {
+	if !want {
+		return nil
+	}
+	if ok, why := m.NestedVirtSupport(ctx); !ok {
+		return fmt.Errorf("%w. %s", ErrNoNestedVirt, why)
+	}
+	return nil
 }
 
 // VMName is the microsandbox name of the current generation of sb.
@@ -307,7 +334,10 @@ func (m *Manager) Create(ctx context.Context, envID string, req CreateRequest) (
 	if err := runtime.ValidName(req.Name); err != nil {
 		return View{}, err
 	}
-	rec, err := m.createOwnedRecord(ctx, envID, req.Name, resolved, int(resolved.Home()), "", req.TeammateID)
+	if err := m.checkNestedVirt(ctx, req.NestedVirt); err != nil {
+		return View{}, err
+	}
+	rec, err := m.createOwnedRecord(ctx, envID, req.Name, resolved, int(resolved.Home()), "", req.TeammateID, req.NestedVirt)
 	if err != nil {
 		return View{}, err
 	}
@@ -319,7 +349,15 @@ func (m *Manager) Create(ctx context.Context, envID string, req CreateRequest) (
 // registry metadata is resolved or the VM is allocated. The runtime receives credentials
 // only in its host-side image options.
 func (m *Manager) CreateFromTemplateFor(ctx context.Context, envID, templateID, name, teammateID string) (View, error) {
+	return m.CreateFromTemplateWith(ctx, envID, templateID, name, teammateID, false)
+}
+
+// CreateFromTemplateWith is CreateFromTemplateFor, with nested virtualization when nested is set.
+func (m *Manager) CreateFromTemplateWith(ctx context.Context, envID, templateID, name, teammateID string, nested bool) (View, error) {
 	if err := runtime.ValidName(name); err != nil {
+		return View{}, err
+	}
+	if err := m.checkNestedVirt(ctx, nested); err != nil {
 		return View{}, err
 	}
 	resolved, err := m.templateResources(ctx, envID, templateID)
@@ -330,7 +368,7 @@ func (m *Manager) CreateFromTemplateFor(ctx context.Context, envID, templateID, 
 	if err != nil {
 		return View{}, err
 	}
-	rec, err := m.createOwnedRecord(ctx, envID, name, resolved, home, templateID, teammateID)
+	rec, err := m.createOwnedRecord(ctx, envID, name, resolved, home, templateID, teammateID, nested)
 	if err != nil {
 		return View{}, err
 	}
@@ -436,7 +474,7 @@ func (m *Manager) bootSandbox(ctx context.Context, rec store.Sandbox, resolved r
 	spec := runtime.Spec{
 		CPUs: uint8(resolved.CPUs), MemoryMiB: uint32(resolved.MemoryMiB), MaxMemoryMiB: uint32(resolved.MaxMemoryMiB),
 		WorkspaceMiB: uint32(rec.WorkspaceMiB), DockerMiB: uint32(rec.DockerMiB), HomeMiB: uint32(rec.HomeMiB),
-		Image: image, Egress: egress, Progress: m.runtimeProgress(rec.ID),
+		NestedVirt: rec.NestedVirt, Image: image, Egress: egress, Progress: m.runtimeProgress(rec.ID),
 	}
 	labels := sandboxLabels(rec)
 	m.background(rec, createTimeout, unlock, func(ctx context.Context) error {

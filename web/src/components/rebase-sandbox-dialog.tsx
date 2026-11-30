@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
+import { NestedVirtChoice } from "@/components/nested-virt-choice"
 import { Spinner } from "@/components/ui/spinner"
 import { formatMiB } from "@/components/sandbox-details"
 import { TemplateResources } from "@/components/template-resources"
@@ -109,13 +110,14 @@ function RebaseForm({
    */
   onSubmit: (
     templateId: string,
-    keep: { keepTools: boolean; keepDocker: boolean }
+    keep: { keepTools: boolean; keepDocker: boolean; nestedVirt?: boolean }
   ) => void
   onCancel: () => void
 }) {
   const [picked, setPicked] = useState<string>()
   const [keepTools, setKeepTools] = useState(true)
   const [keepDocker, setKeepDocker] = useState(false)
+  const [nestedVirt, setNestedVirt] = useState(!!sandbox.nestedVirt)
   const templates = $api.useQuery("get", "/api/environments/{env}/templates", {
     params: { path: { env } },
   })
@@ -137,7 +139,13 @@ function RebaseForm({
       onSubmit={(event) => {
         event.preventDefault()
         if (!ready || pending || choice === undefined) return
-        onSubmit(choice, { keepTools, keepDocker })
+        onSubmit(choice, {
+          keepTools,
+          keepDocker,
+          // Sent only to change it: the rebase keeps the computer's otherwise.
+          nestedVirt:
+            nestedVirt !== !!sandbox.nestedVirt ? nestedVirt : undefined,
+        })
       }}
     >
       <DialogHeader>
@@ -280,6 +288,11 @@ function RebaseForm({
         keepDocker={keepDocker}
         onKeepTools={setKeepTools}
         onKeepDocker={setKeepDocker}
+        disabled={pending}
+      />
+      <NestedVirtChoice
+        checked={nestedVirt}
+        onCheckedChange={setNestedVirt}
         disabled={pending}
       />
       <p className="text-muted-foreground">

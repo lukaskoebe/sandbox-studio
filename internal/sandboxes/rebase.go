@@ -54,11 +54,18 @@ func (m *Manager) Rebase(ctx context.Context, envID, id, templateID string, keep
 		if targetHome == 0 {
 			return store.RebaseOperation{}, ErrTemplateWithoutHome
 		}
+		nested := sb.NestedVirt
+		if keep.NestedVirt != nil {
+			nested = *keep.NestedVirt
+		}
+		if err := m.checkNestedVirt(ctx, nested); err != nil {
+			return store.RebaseOperation{}, err
+		}
 		return store.RebaseOperation{
 			Kind: store.RebaseTemplate, SandboxID: sb.ID, EnvironmentID: envID, TemplateID: templateID,
 			CPUs: int(resolved.CPUs), MemoryMiB: int(resolved.MemoryMiB), MaxMemoryMiB: int(resolved.MaxMemoryMiB),
 			WorkspaceMiB: int(resolved.WorkspaceMiB), DockerMiB: int(resolved.DockerMiB), HomeMiB: targetHome,
-			BaseImage: m.BaseImage, BaseVersion: m.BaseVersion,
+			BaseImage: m.BaseImage, BaseVersion: m.BaseVersion, NestedVirt: nested,
 		}, nil
 	})
 }
@@ -70,6 +77,9 @@ type RebaseOptions struct {
 	// KeepDocker copies Docker's images, containers and volumes, which takes a while for many
 	// images.
 	KeepDocker bool
+	// NestedVirt, if set, turns the new VM's nested virtualization on or off; nil keeps the
+	// sandbox's. A disk resize always keeps it.
+	NestedVirt *bool
 }
 
 // startRebase runs a rebase or a disk resize, operation, of a sandbox in any state with a VM to
@@ -202,6 +212,7 @@ func rebaseTarget(sb store.Sandbox, op store.RebaseOperation) store.Sandbox {
 	sb.BaseImage, sb.BaseVersion = op.BaseImage, op.BaseVersion
 	sb.CPUs, sb.MemoryMiB, sb.MaxMemoryMiB = op.CPUs, op.MemoryMiB, op.MaxMemoryMiB
 	sb.WorkspaceMiB, sb.DockerMiB, sb.HomeMiB = op.WorkspaceMiB, op.DockerMiB, op.HomeMiB
+	sb.NestedVirt = op.NestedVirt
 	return sb
 }
 

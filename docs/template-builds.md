@@ -51,8 +51,8 @@ setup: |
 The editor's **Insert example** menu also has **Studio dev**
 (`web/src/lib/studio-dev-template.yaml`), for working on Sandbox Studio itself: Go 1.26,
 Node.js 22 with pnpm 11, and Debian's `chromium` for the end-to-end tests, on 4 CPUs and
-8 GiB. A sandbox can't run VMs of its own yet (microsandbox turns nested virtualisation
-off), so Studio runs there as its e2e build, with in-process fakes for the VMs and the guest
+8 GiB. A sandbox runs VMs of its own only with nested virtualization, which the host may
+lack, so Studio runs there as its e2e build, with in-process fakes for the VMs and the guest
 agent ([end-to-end tests](frontend.md#end-to-end-tests)). In a sandbox from it, with the
 repository cloned:
 

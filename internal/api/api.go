@@ -537,6 +537,8 @@ func apiError(err error) error {
 		errors.Is(err, agentchan.ErrHomeFull),
 		errors.Is(err, lead.ErrPlanChanged), errors.Is(err, lead.ErrPlanClosed), errors.Is(err, lead.ErrPlanBusy):
 		return huma.Error409Conflict(err.Error())
+	case errors.Is(err, sandboxes.ErrNoNestedVirt):
+		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, sandboxes.ErrTransferUnsupported):
 		return huma.Error503ServiceUnavailable(err.Error())
 	case errors.Is(err, agentchan.ErrNotConnected):

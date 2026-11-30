@@ -53,6 +53,9 @@ const storageEvery = time.Millisecond
 
 func ensureRuntime(context.Context) (*runtime.Upgrade, error) { return nil, nil }
 
+// nestedVirt has the fake host give VMs nested virtualization, which the fake runtime ignores.
+func nestedVirt(context.Context) (bool, string) { return true, "" }
+
 func repairMSBDB(context.Context, *slog.Logger) {}
 
 // prepareMSBHome leaves msb's home alone: the e2e build has no msb.

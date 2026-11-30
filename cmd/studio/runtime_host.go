@@ -41,6 +41,9 @@ func ensureRuntime(ctx context.Context) (*runtime.Upgrade, error) { return runti
 
 func newRuntime(opts runtime.Options, _ *slog.Logger) studioRuntime { return runtime.New(opts) }
 
+// nestedVirt is what msb says of the host's nested virtualization.
+func nestedVirt(ctx context.Context) (bool, string) { return runtime.NestedVirt(ctx) }
+
 // msbVMs is vmHost on the real microsandbox.
 type msbVMs struct{ rt *runtime.Runtime }
 

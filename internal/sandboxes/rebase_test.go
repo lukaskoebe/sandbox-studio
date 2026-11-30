@@ -1004,7 +1004,7 @@ func TestReconcileLearnsTheBaseOfOlderSandboxes(t *testing.T) {
 func TestNewSandboxesRecordTheirBase(t *testing.T) {
 	f := newCheckpointFixture(t)
 	f.manager.BaseImage, f.manager.BaseVersion = "sandbox-studio-base:dev", "v0.8.1"
-	rec, err := f.manager.createOwnedRecord(f.ctx, f.env.ID, "fresh", rebaseResources, DefaultHomeMiB, "", "")
+	rec, err := f.manager.createOwnedRecord(f.ctx, f.env.ID, "fresh", rebaseResources, DefaultHomeMiB, "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

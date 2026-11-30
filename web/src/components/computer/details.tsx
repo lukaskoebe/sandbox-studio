@@ -281,6 +281,12 @@ export function ComputerDetails({
             <p className="font-mono text-muted-foreground tabular-nums">
               {sizeLabel(sb)}
             </p>
+            {sb.nestedVirt && (
+              <p className="text-muted-foreground">
+                Runs VMs of its own: nested virtualization is on. A rebase turns
+                it off.
+              </p>
+            )}
             {running && usage.data && <Meters usage={usage.data} />}
           </Card>
           <Card

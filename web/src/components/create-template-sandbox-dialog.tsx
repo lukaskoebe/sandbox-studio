@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { NestedVirtChoice } from "@/components/nested-virt-choice"
 import { TeammateField } from "@/components/teammate-field"
 import { TemplateResources } from "@/components/template-resources"
 import { $api, errorMessage } from "@/lib/api/client"
@@ -38,6 +39,7 @@ export function CreateTemplateSandboxDialog({
   const [name, setName] = useState("")
   const [teammateId, setTeammateId] = useState("")
   const [serverError, setServerError] = useState<string | null>(null)
+  const [nestedVirt, setNestedVirt] = useState(false)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const template = $api.useQuery(
@@ -56,6 +58,7 @@ export function CreateTemplateSandboxDialog({
         })
         setName("")
         setTeammateId("")
+        setNestedVirt(false)
         setServerError(null)
         onOpenChange(false)
         navigate({
@@ -92,7 +95,11 @@ export function CreateTemplateSandboxDialog({
             setServerError(null)
             create.mutate({
               params: { path: { env, id: templateId } },
-              body: { name, teammateId: teammateId || undefined },
+              body: {
+                name,
+                teammateId: teammateId || undefined,
+                nestedVirt: nestedVirt || undefined,
+              },
             })
           }}
         >
@@ -166,6 +173,14 @@ export function CreateTemplateSandboxDialog({
                   setTeammateId(id)
                   setServerError(null)
                 }}
+              />
+              <NestedVirtChoice
+                checked={nestedVirt}
+                onCheckedChange={(on) => {
+                  setNestedVirt(on)
+                  setServerError(null)
+                }}
+                disabled={pending}
               />
               {serverError && (
                 <p role="alert" className="text-destructive">

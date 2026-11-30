@@ -27,6 +27,7 @@ func (s *Server) registerTransfers(api huma.API) {
 			TemplateID string `json:"templateId,omitempty" doc:"A ready template in the same environment; empty or absent for the default image, the base new sandboxes get, keeping the sandbox's resources"`
 			KeepTools  *bool  `json:"keepTools,omitempty" doc:"Keep the toolchains in /opt/mise, what mise use installed, which is the default: versions the new template lacks are copied, and the global pins it doesn't have are kept in /opt/mise/config/conf.d/studio-kept-tools.toml. false leaves them out"`
 			KeepDocker bool   `json:"keepDocker,omitempty" doc:"Also copy Docker's images, containers and volumes. It takes a while for many images, and the sandbox is stopped for the copy as for any rebase"`
+			NestedVirt *bool  `json:"nestedVirt,omitempty" doc:"Turn the new VM's nested virtualization on or off; absent keeps the sandbox's. Turning it on is refused on a host without it, see getNestedVirt"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -47,7 +48,10 @@ func (s *Server) registerTransfers(api huma.API) {
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 		defer cancel()
-		keep := sandboxes.RebaseOptions{KeepTools: in.Body.KeepTools == nil || *in.Body.KeepTools, KeepDocker: in.Body.KeepDocker}
+		keep := sandboxes.RebaseOptions{
+			KeepTools: in.Body.KeepTools == nil || *in.Body.KeepTools, KeepDocker: in.Body.KeepDocker,
+			NestedVirt: in.Body.NestedVirt,
+		}
 		view, err := s.Sandboxes.Rebase(ctx, in.Env, in.ID, in.Body.TemplateID, keep)
 		if err != nil || !in.Wait {
 			return &sandboxOut{view}, apiError(err)
