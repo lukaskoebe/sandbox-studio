@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.31.0 — 2026-11-30
 
 - A push to a repository with gigabytes of files in its history no longer fails with "could
   not fetch the repository from the forge: context deadline exceeded". From GitHub, GitLab,
