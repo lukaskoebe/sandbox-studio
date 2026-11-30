@@ -93,8 +93,10 @@ func TestACPPipesAndExits(t *testing.T) {
 func TestACPKilledWhenStreamCloses(t *testing.T) {
 	var slots acpSlots
 	pidFile := filepath.Join(t.TempDir(), "child")
+	// The trap comes first: a SIGTERM between the PID file and the trap would end the shell
+	// without the line the test looks for.
 	host, _, done, logPath := startACP(t, &slots, "c1",
-		`sleep 60 & echo $! > `+pidFile+`; trap 'echo terminated >&2; kill $!; exit 0' TERM; while :; do sleep 0.05; done`)
+		`trap 'echo terminated >&2; kill $!; exit 0' TERM; sleep 60 & echo $! > `+pidFile+`; while :; do sleep 0.05; done`)
 	waitFile(t, pidFile)
 	host.Close()
 	select {

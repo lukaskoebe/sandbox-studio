@@ -172,6 +172,10 @@ func (s *Service) watchPageOnce(ctx context.Context, st *state, pg *page, envID,
 	defer conn.CloseNow()
 	conn.SetReadLimit(cdpReadLimit)
 	w := &pageWatch{conn: conn, calls: map[int64]chan cdpReply{}}
+	// The view gets the watch before any of the page's events: a request for files the page
+	// sends while interception is turned on must find the watch it came on to be answered.
+	vf.set(w)
+	defer vf.set(nil)
 	done := make(chan error, 1)
 	go func() {
 		done <- w.read(ctx, func(method string, params json.RawMessage) {
@@ -191,8 +195,6 @@ func (s *Service) watchPageOnce(ctx context.Context, st *state, pg *page, envID,
 			return err
 		}
 	}
-	vf.set(w)
-	defer vf.set(nil)
 	for {
 		select {
 		case err := <-done:
