@@ -6,19 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
 
 // Secret is a named value sandboxes see as a placeholder environment variable. The value
-// is sealed by the vault; the store only keeps the sealed bytes. Like a rule, a secret
-// covers the environment, the sandboxes of one teammate or one sandbox; at most one of
-// TeammateID and SandboxID is set, and the scope never changes.
+// is sealed by the vault; the store only keeps the sealed bytes. A secret covers the
+// environment, the sandboxes of some teammates or one sandbox; at most one of TeammateIDs and
+// SandboxID is set. Its name and scope can change.
 type Secret struct {
 	ID            string   `json:"id"`
 	EnvironmentID string   `json:"environmentId"`
 	SandboxID     string   `json:"sandboxId,omitempty" doc:"Set for a secret only this sandbox sees"`
-	TeammateID    string   `json:"teammateId,omitempty" doc:"Set for a secret every sandbox of this teammate sees"`
+	TeammateIDs   []string `json:"teammateIds,omitempty" doc:"Set for a secret every sandbox of these teammates sees, sorted"`
 	Name          string   `json:"name"`
 	Sealed        []byte   `json:"-"`
 	Hosts         []string `json:"hosts"`
@@ -41,20 +42,35 @@ type Secret struct {
 	Fields    map[string]string `json:"fields,omitempty" doc:"The kind's fields other than its secret one, such as an AWS access key ID"`
 	CreatedAt time.Time         `json:"createdAt"`
 	UpdatedAt time.Time         `json:"updatedAt"`
+	// teammates is set for a secret scoped to teammates, as stored: one whose list came back
+	// empty is seen by no one rather than by the environment.
+	teammates bool
+}
+
+// ForTeammates says whether sec is scoped to teammates.
+func (sec Secret) ForTeammates() bool { return sec.teammates || len(sec.TeammateIDs) > 0 }
+
+// ForTeammate says whether sec is scoped to teammates, teammateID among them.
+func (sec Secret) ForTeammate(teammateID string) bool {
+	return teammateID != "" && sec.ForTeammates() && slices.Contains(sec.TeammateIDs, teammateID)
 }
 
 // secretCols are the columns inserted; selects also read studio_only and the scope.
 const secretCols = "id, environment_id, name, value, hosts, placeholder, note, created_at, updated_at"
 
-const secretSelect = secretCols + ", studio_only, IFNULL(teammate_id, ''), IFNULL(sandbox_id, ''), browser_only, username, agent_may_use, kind, fields"
+const secretSelect = secretCols + ", studio_only, teammates, IFNULL((SELECT group_concat(teammate_id) FROM secret_teammates WHERE secret_id = secrets.id), ''), IFNULL(sandbox_id, ''), browser_only, username, agent_may_use, kind, fields"
 
 func scanSecret(row interface{ Scan(...any) error }) (Secret, error) {
 	var s Secret
-	var hosts, fields string
+	var hosts, fields, teammates string
 	var created, updated int64
-	err := row.Scan(&s.ID, &s.EnvironmentID, &s.Name, &s.Sealed, &hosts, &s.Placeholder, &s.Note, &created, &updated, &s.StudioOnly, &s.TeammateID, &s.SandboxID, &s.BrowserOnly, &s.Username, &s.AgentMayUse, &s.Kind, &fields)
+	err := row.Scan(&s.ID, &s.EnvironmentID, &s.Name, &s.Sealed, &hosts, &s.Placeholder, &s.Note, &created, &updated, &s.StudioOnly, &s.teammates, &teammates, &s.SandboxID, &s.BrowserOnly, &s.Username, &s.AgentMayUse, &s.Kind, &fields)
 	if hosts != "" {
 		s.Hosts = strings.Split(hosts, ",")
+	}
+	if teammates != "" {
+		s.TeammateIDs = strings.Split(teammates, ",")
+		slices.Sort(s.TeammateIDs)
 	}
 	if err == nil && fields != "" && fields != "{}" {
 		err = json.Unmarshal([]byte(fields), &s.Fields)
@@ -68,17 +84,84 @@ func scanSecret(row interface{ Scan(...any) error }) (Secret, error) {
 func (s *Store) CreateSecret(ctx context.Context, sec Secret) (Secret, error) {
 	t := now()
 	sec.CreatedAt, sec.UpdatedAt = time.Unix(t, 0), time.Unix(t, 0)
+	sec.TeammateIDs = teammateSet(sec.TeammateIDs)
+	sec.teammates = len(sec.TeammateIDs) > 0
 	fields, err := fieldsJSON(sec.Fields)
 	if err != nil {
 		return sec, err
 	}
-	_, err = s.db.ExecContext(ctx, "INSERT INTO secrets ("+secretCols+", studio_only, teammate_id, sandbox_id, browser_only, username, agent_may_use, kind, fields) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		sec.ID, sec.EnvironmentID, sec.Name, sec.Sealed, strings.Join(sec.Hosts, ","), sec.Placeholder, sec.Note, t, t,
-		sec.StudioOnly, nullable(sec.TeammateID), nullable(sec.SandboxID), sec.BrowserOnly, sec.Username, sec.AgentMayUse, sec.Kind, fields)
-	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
-		return sec, fmt.Errorf("a secret named %q: %w", sec.Name, ErrExists)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return sec, err
 	}
-	return sec, err
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, "INSERT INTO secrets ("+secretCols+", studio_only, teammates, sandbox_id, browser_only, username, agent_may_use, kind, fields) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		sec.ID, sec.EnvironmentID, sec.Name, sec.Sealed, strings.Join(sec.Hosts, ","), sec.Placeholder, sec.Note, t, t,
+		sec.StudioOnly, sec.teammates, nullable(sec.SandboxID), sec.BrowserOnly, sec.Username, sec.AgentMayUse, sec.Kind, fields)
+	if err == nil {
+		err = addSecretTeammates(ctx, tx, sec.ID, sec.TeammateIDs)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	return sec, secretNameTaken(err, sec.Name)
+}
+
+// SetSecretScope renames a secret and moves it to the sandboxes of teammateIDs, to the sandbox
+// sandboxID, or, with neither, to the environment.
+func (s *Store) SetSecretScope(ctx context.Context, envID, id, name string, teammateIDs []string, sandboxID string) (Secret, error) {
+	teammateIDs = teammateSet(teammateIDs)
+	if len(teammateIDs) > 0 && sandboxID != "" {
+		return Secret{}, errors.New("a secret is scoped to teammates or to a sandbox, not both")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Secret{}, err
+	}
+	defer tx.Rollback()
+	// The teammates go first: each one added below is checked for a secret of the new name.
+	if _, err := tx.ExecContext(ctx, "DELETE FROM secret_teammates WHERE secret_id = ?", id); err != nil {
+		return Secret{}, err
+	}
+	res, err := tx.ExecContext(ctx, "UPDATE secrets SET name = ?, teammates = ?, sandbox_id = ?, updated_at = ? WHERE environment_id = ? AND id = ?",
+		name, len(teammateIDs) > 0, nullable(sandboxID), now(), envID, id)
+	if err != nil {
+		return Secret{}, secretNameTaken(err, name)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Secret{}, ErrNotFound
+	}
+	if err := addSecretTeammates(ctx, tx, id, teammateIDs); err != nil {
+		return Secret{}, secretNameTaken(err, name)
+	}
+	if err := tx.Commit(); err != nil {
+		return Secret{}, err
+	}
+	return s.SecretByID(ctx, envID, id)
+}
+
+// teammateSet is ids sorted, without duplicates or empty ones.
+func teammateSet(ids []string) []string {
+	out := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == "" })
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func addSecretTeammates(ctx context.Context, tx *sql.Tx, secretID string, teammateIDs []string) error {
+	for _, tm := range teammateIDs {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO secret_teammates (secret_id, teammate_id) VALUES (?, ?)", secretID, tm); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// secretNameTaken turns a uniqueness failure into ErrExists.
+func secretNameTaken(err error, name string) error {
+	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+		return fmt.Errorf("a secret named %q: %w", name, ErrExists)
+	}
+	return err
 }
 
 // fieldsJSON is a kind's fields as stored.
@@ -91,7 +174,7 @@ func fieldsJSON(fields map[string]string) (string, error) {
 }
 
 // UpdateSecret replaces the hosts, note, username and fields of a secret. A nil Sealed keeps the
-// stored value. The name, scope, kind and placeholder never change.
+// stored value. SetSecretScope changes the name and scope; the kind and placeholder never change.
 func (s *Store) UpdateSecret(ctx context.Context, sec Secret) (Secret, error) {
 	var value any // an untyped nil binds as NULL, and COALESCE keeps the stored value then
 	if sec.Sealed != nil {
@@ -178,8 +261,8 @@ func SecretRank(sec Secret, sandboxID, teammateID string) int {
 			return 3
 		}
 		return 0
-	case sec.TeammateID != "":
-		if teammateID != "" && sec.TeammateID == teammateID {
+	case sec.ForTeammates():
+		if sec.ForTeammate(teammateID) {
 			return 2
 		}
 		return 0
@@ -191,7 +274,7 @@ func SecretRank(sec Secret, sandboxID, teammateID string) int {
 func BrowserLogins(list []Secret, teammateID string) []Secret {
 	out := []Secret{}
 	for _, sec := range list {
-		if sec.BrowserOnly && teammateID != "" && sec.TeammateID == teammateID {
+		if sec.BrowserOnly && sec.ForTeammate(teammateID) {
 			out = append(out, sec)
 		}
 	}

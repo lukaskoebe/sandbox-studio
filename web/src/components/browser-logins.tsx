@@ -18,6 +18,7 @@ import {
   setNeverOffered,
   type TypedPassword,
 } from "@/lib/browser-logins"
+import { forTeammate } from "@/lib/secrets"
 import { copyText } from "@/lib/clipboard"
 
 type SignIn = components["schemas"]["SignIn"]
@@ -66,7 +67,7 @@ async function saveLogin(
       name: fields.name,
       value: fields.password,
       hosts: [host],
-      teammateId: teammate,
+      teammateIds: [teammate],
       browserOnly: true,
       username: fields.username || undefined,
       agentMayUse: fields.agentMayUse,
@@ -264,7 +265,7 @@ export function SignInStrip({
   const secrets = useSecrets(env)
   const invalidate = useInvalidateSecrets()
   const login = (secrets.data ?? []).find(
-    (s) => s.browserOnly && s.teammateId === teammate && s.name === signIn.login
+    (s) => s.browserOnly && forTeammate(s, teammate) && s.name === signIn.login
   )
   const [form, setForm] = useState(false)
   const [username, setUsername] = useState<string>()

@@ -14,13 +14,13 @@ import (
 // and fill_credential fills it there; another teammate's login is neither named nor filled.
 func TestBrowserLoginIsOfferedAndFilled(t *testing.T) {
 	f := newFixture(t)
-	login, err := f.st.CreateSecret(f.ctx, store.Secret{ID: "login-ada", EnvironmentID: f.env, TeammateID: f.ada.ID, Name: "EXAMPLE_COM", Sealed: []byte("sealed"),
+	login, err := f.st.CreateSecret(f.ctx, store.Secret{ID: "login-ada", EnvironmentID: f.env, TeammateIDs: []string{f.ada.ID}, Name: "EXAMPLE_COM", Sealed: []byte("sealed"),
 		Hosts: []string{"example.com"}, Placeholder: "studio-login-ada", BrowserOnly: true, Username: "ada@example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.keys[login.ID] = "ada-password"
-	other, err := f.st.CreateSecret(f.ctx, store.Secret{ID: "login-bob", EnvironmentID: f.env, TeammateID: f.bob.ID, Name: "BOB_SHOP", Sealed: []byte("sealed"),
+	other, err := f.st.CreateSecret(f.ctx, store.Secret{ID: "login-bob", EnvironmentID: f.env, TeammateIDs: []string{f.bob.ID}, Name: "BOB_SHOP", Sealed: []byte("sealed"),
 		Hosts: []string{"example.com"}, Placeholder: "studio-login-bob", BrowserOnly: true})
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestBrowserLoginIsOfferedAndFilled(t *testing.T) {
 // it was filled.
 func TestBrowserLoginAgentsMayUseIsFilledWithoutAsking(t *testing.T) {
 	f := newFixture(t)
-	login, err := f.st.CreateSecret(f.ctx, store.Secret{ID: "login-ada", EnvironmentID: f.env, TeammateID: f.ada.ID, Name: "EXAMPLE_COM", Sealed: []byte("sealed"),
+	login, err := f.st.CreateSecret(f.ctx, store.Secret{ID: "login-ada", EnvironmentID: f.env, TeammateIDs: []string{f.ada.ID}, Name: "EXAMPLE_COM", Sealed: []byte("sealed"),
 		Hosts: []string{"example.com"}, Placeholder: "studio-login-ada", BrowserOnly: true, Username: "ada", AgentMayUse: true})
 	if err != nil {
 		t.Fatal(err)

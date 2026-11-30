@@ -295,7 +295,7 @@ func TestMigrateSecretScopes(t *testing.T) {
 	if err != nil || len(list) != 2 {
 		t.Fatalf("secrets: %+v %v", list, err)
 	}
-	if k := list[1]; k.ID != "key" || string(k.Sealed) != "\x01" || k.Placeholder != "studio-key" || k.Note != "n" || k.UpdatedAt.Unix() != 2 || k.TeammateID != "" || k.SandboxID != "" {
+	if k := list[1]; k.ID != "key" || string(k.Sealed) != "\x01" || k.Placeholder != "studio-key" || k.Note != "n" || k.UpdatedAt.Unix() != 2 || k.TeammateIDs != nil || k.SandboxID != "" {
 		t.Fatalf("provider key: %+v", k)
 	}
 	if f := list[0]; f.ID != "tok" || !f.StudioOnly {
@@ -453,7 +453,7 @@ func TestMigrateTeammateSettings(t *testing.T) {
 	if sb, err := s.Sandbox(ctx, "env", "sb1"); err != nil || sb.TeammateID != "ada" {
 		t.Fatalf("sandbox %+v %v", sb, err)
 	}
-	if sec, err := s.SecretByID(ctx, "env", "sec"); err != nil || sec.TeammateID != "ada" {
+	if sec, err := s.SecretByID(ctx, "env", "sec"); err != nil || !slices.Equal(sec.TeammateIDs, []string{"ada"}) {
 		t.Fatalf("secret %+v %v", sec, err)
 	}
 	if rules, err := s.Rules(ctx, "env"); err != nil || len(rules) != 1 || rules[0].TeammateID != "ada" {
@@ -914,5 +914,72 @@ func TestMigrateSessionSpansUnique(t *testing.T) {
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO session_spans (id, environment_id, sandbox_id, kind, key, opened_at) VALUES ('a4', 'env', 'sb', 'terminal', 'main@1', 400)`); err == nil {
 		t.Error("a second open copy was accepted")
+	}
+}
+
+// Secrets of a teammate move to secret_teammates with their browser logins, and the other
+// scopes, the provider keys and the triggers naming secrets stay as they were.
+func TestMigrateSecretTeammates(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", "file::memory:?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	t.Cleanup(func() { s.Close() })
+	if err := s.migrateTo(ctx, 71); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO environments (id, name, created_at) VALUES ('env', 'Work', 1)`,
+		`INSERT INTO secrets (id, environment_id, name, value, hosts, placeholder, created_at, updated_at) VALUES ('key', 'env', 'PROVIDER_A_KEY', x'01', 'api.anthropic.com', 'studio-key', 1, 1)`,
+		`INSERT INTO providers (id, environment_id, name, kind, secret_id, created_at, updated_at) VALUES ('prov', 'env', 'A', 'anthropic_api', 'key', 1, 1)`,
+		`INSERT INTO teammates (id, environment_id, name, role, soul, harness, model, git_name, git_email, created_at, updated_at, provider_id)
+		 VALUES ('ada', 'env', 'Ada', '', '', 'claude', '', 'Ada', 'ada@agents.invalid', 1, 1, 'prov')`,
+		`INSERT INTO sandboxes (id, environment_id, name, cpus, memory_mib, workspace_mib, docker_mib, created_at) VALUES ('sb', 'env', 'sb', 1, 512, 1024, 1024, 1)`,
+		`INSERT INTO secrets (id, environment_id, teammate_id, name, value, hosts, placeholder, created_at, updated_at) VALUES ('tm', 'env', 'ada', 'TOKEN', x'02', 'a.com', 'studio-tm', 1, 1)`,
+		`INSERT INTO secrets (id, environment_id, teammate_id, name, value, hosts, placeholder, created_at, updated_at, browser_only, username, agent_may_use) VALUES ('login', 'env', 'ada', 'SHOP', x'03', 'shop.test', 'studio-login', 1, 1, 1, 'ada', 1)`,
+		`INSERT INTO secrets (id, environment_id, sandbox_id, name, value, hosts, placeholder, created_at, updated_at) VALUES ('box', 'env', 'sb', 'TOKEN', x'04', 'a.com', 'studio-box', 1, 1)`,
+		`INSERT INTO secrets (id, environment_id, name, value, hosts, placeholder, created_at, updated_at, kind, fields) VALUES ('aws', 'env', 'AWS', x'05', 'aws.amazon.com', 'studio-aws', 1, 1, 'aws', '{"accessKeyId":"AKIA"}')`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := s.migrateTo(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Secret{}
+	list, err := s.Secrets(ctx, "env")
+	if err != nil || len(list) != 5 {
+		t.Fatalf("secrets: %+v %v", list, err)
+	}
+	for _, sec := range list {
+		got[sec.ID] = sec
+	}
+	if tm := got["tm"]; !slices.Equal(tm.TeammateIDs, []string{"ada"}) || string(tm.Sealed) != "\x02" || tm.Placeholder != "studio-tm" {
+		t.Fatalf("teammate secret: %+v", tm)
+	}
+	if l := got["login"]; !slices.Equal(l.TeammateIDs, []string{"ada"}) || !l.BrowserOnly || l.Username != "ada" || !l.AgentMayUse {
+		t.Fatalf("browser login: %+v", l)
+	}
+	if b := got["box"]; b.SandboxID != "sb" || b.ForTeammates() {
+		t.Fatalf("sandbox secret: %+v", b)
+	}
+	if a := got["aws"]; a.Kind != "aws" || a.Fields["accessKeyId"] != "AKIA" || a.ForTeammates() {
+		t.Fatalf("aws secret: %+v", a)
+	}
+	if p, err := s.SecretProvider(ctx, "env", "key"); err != nil || p != "A" {
+		t.Fatalf("provider of the key: %q %v", p, err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO forges (id, environment_id, name, kind, base_url, secret_id, created_at, updated_at) VALUES ('fg', 'env', 'gh', 'github', 'https://github.com', 'key', 1, 1)`); err == nil {
+		t.Fatal("a forge took a secret that isn't studio-only")
+	}
+	if err := s.DeleteTeammate(ctx, "env", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.Secrets(ctx, "env"); len(list) != 3 {
+		t.Fatalf("after ada: %+v", list)
 	}
 }

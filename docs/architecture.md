@@ -75,7 +75,7 @@ Non-goals:
   through. See [network](network.md).
 - **Rule.** A network policy entry (`allow`, `proxy`, `caddy`, `deny`) scoped to a sandbox,
   a teammate or the environment.
-- **Secret.** A named credential in the vault, scoped to the environment, one teammate or one
+- **Secret.** A named credential in the vault, scoped to the environment, some teammates or one
   sandbox, and bound to the hosts allowed to receive it.
 - **Approval.** A typed request waiting for the user. See [approvals](approvals.md).
 - **Memory.** Facts, pages and sources in two scopes: `teammate:<id>` and `shared`. See

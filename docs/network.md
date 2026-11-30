@@ -680,16 +680,19 @@ rule.
 - Each secret has hosts it is bound to: at least one, never a bare `*`.
 - Sandboxes see the secret's name as an env var holding a placeholder,
   `studio-` plus 32 base32 characters (160 bits), generated once.
-- Like a rule, a secret is scoped to the environment, to one teammate (every sandbox it
-  owns) or to one sandbox. The scope is fixed at creation, and a name is unique per scope
-  (migration `022_secret_scopes.sql`). A sandbox sees its environment's secrets, its
+- A secret is scoped to the environment, to teammates (every sandbox they own; the
+  `secret_teammates` table) or to one sandbox. A name is unique per scope, and a teammate has
+  one secret of each name, its own or shared (migrations `022_secret_scopes.sql`,
+  `072_secret_teammates.sql`). The name and scope can change (`PUT …/secrets/{id}` with
+  `name`, `scope`); the placeholder never does. A sandbox sees its environment's secrets, its
   teammate's and its own; of secrets sharing a name the most specific wins (sandbox over
   teammate over environment). `Vault.Env` and `Vault.Bindings` resolve this per sandbox, the
   gateway refuses the placeholder of any other secret, and a write reconfigures only the
-  sandboxes its scope covers. The browser's `fill_credential` uses the same visibility for
+  sandboxes its scope covers (all of the environment's after a rename or a move). A secret
+  goes with its last teammate. The browser's `fill_credential` uses the same visibility for
   the sandbox driving it.
 - A teammate's browser logins (`browserOnly`, with an optional username) are secrets no
-  sandbox sees; only that teammate's browser uses them, and their value can be read back
+  sandbox sees; only its teammates' browsers use them, and their value can be read back
   (`GET …/secrets/{id}/value`). See [browser logins](browser.md#browser-logins).
 - Provider API keys and forge tokens are secrets too, managed by their owner (the secrets
   API answers 409 for them). They always belong to the environment.

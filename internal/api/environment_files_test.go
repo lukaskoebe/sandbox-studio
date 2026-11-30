@@ -21,7 +21,7 @@ func TestEnvironmentFileRoundTrip(t *testing.T) {
 	local := createProvider(t, h, work, `{"name":"Local","kind":"openai_compatible","apiKey":"sk-local-key","baseUrl":"https://llm.example.com/v1","model":"qwen3-coder","images":true}`)
 	teammateURL := testOrigin + "/api/environments/" + work.ID + "/teammates"
 	ada := decode[store.Teammate](t, do(h, "POST", teammateURL, `{"name":"Ada","role":"Reviewer","avatar":"🦊","approvalScope":"teammate","soul":"# Ada\nCareful.","harness":"claude","providerId":"`+anthropic.ID+`","model":"claude-sonnet-5-5","gitName":"Ada (agent)","gitEmail":"ada@agents.invalid","useHostGitIdentity":true}`))
-	do(h, "POST", teammateURL, `{"name":"Bob","harness":"opencode","providerId":"`+local.ID+`"}`)
+	bob := decode[store.Teammate](t, do(h, "POST", teammateURL, `{"name":"Bob","harness":"opencode","providerId":"`+local.ID+`"}`))
 
 	rulesURL := testOrigin + "/api/environments/" + work.ID + "/rules"
 	for _, body := range []string{
@@ -45,7 +45,10 @@ func TestEnvironmentFileRoundTrip(t *testing.T) {
 	if _, err := s.Vault.Create(ctx, store.Secret{EnvironmentID: work.ID, SandboxID: dev.ID, Name: "DEV_ONLY", Hosts: []string{"dev.example.net"}}, "dev-value"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Vault.Create(ctx, store.Secret{EnvironmentID: work.ID, TeammateID: ada.ID, Name: "ADA_TOKEN", Hosts: []string{"api.github.com"}}, "ada-value"); err != nil {
+	if _, err := s.Vault.Create(ctx, store.Secret{EnvironmentID: work.ID, TeammateIDs: []string{ada.ID}, Name: "ADA_TOKEN", Hosts: []string{"api.github.com"}}, "ada-value"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Vault.Create(ctx, store.Secret{EnvironmentID: work.ID, TeammateIDs: []string{ada.ID, bob.ID}, Name: "TEAM_TOKEN", Hosts: []string{"api.github.com"}}, "team-value"); err != nil {
 		t.Fatal(err)
 	}
 	createReadyAPITemplate(t, s.Store, work.ID)
@@ -56,7 +59,7 @@ func TestEnvironmentFileRoundTrip(t *testing.T) {
 		t.Fatalf("export: %d %v %s", rec.Code, rec.Header(), rec.Body)
 	}
 	exported := rec.Body.String()
-	for _, private := range []string{"tok-env-value", "ada-value", "dev-value", "sk-local-key", providerKey, dev.ID, "dev.example.com", "DEV_ONLY", "PROVIDER_"} {
+	for _, private := range []string{"tok-env-value", "ada-value", "team-value", "dev-value", "sk-local-key", providerKey, dev.ID, "dev.example.com", "DEV_ONLY", "PROVIDER_"} {
 		if strings.Contains(exported, private) {
 			t.Errorf("export carries %q", private)
 		}
@@ -65,7 +68,7 @@ func TestEnvironmentFileRoundTrip(t *testing.T) {
 	if file.Format != environmentFormat || file.Version != environmentVersion || file.Name != "work" {
 		t.Fatalf("file header: %+v", file)
 	}
-	if len(file.Providers) != 2 || len(file.Teammates) != 2 || len(file.Rules) != 3 || len(file.Secrets) != 2 || len(file.Templates) != 1 {
+	if len(file.Providers) != 2 || len(file.Teammates) != 2 || len(file.Rules) != 3 || len(file.Secrets) != 3 || len(file.Templates) != 1 {
 		t.Fatalf("file content: %d providers, %d teammates, %d rules, %d secrets, %d templates",
 			len(file.Providers), len(file.Teammates), len(file.Rules), len(file.Secrets), len(file.Templates))
 	}
@@ -149,12 +152,12 @@ func TestEnvironmentFileRoundTrip(t *testing.T) {
 		case "providerKey":
 			keys = append(keys, item.Name)
 		case "secret":
-			secretNames = append(secretNames, item.Name+"@"+item.Teammate)
+			secretNames = append(secretNames, item.Name+"@"+strings.Join(item.Teammates, "+"))
 		}
 	}
 	slices.Sort(keys)
 	slices.Sort(secretNames)
-	if !slices.Equal(keys, []string{"Anthropic", "Local"}) || !slices.Equal(secretNames, []string{"ADA_TOKEN@Ada", "TOKEN@"}) {
+	if !slices.Equal(keys, []string{"Anthropic", "Local"}) || !slices.Equal(secretNames, []string{"ADA_TOKEN@Ada", "TEAM_TOKEN@Ada+Bob", "TOKEN@"}) {
 		t.Fatalf("to add: %+v", imported.ToAdd)
 	}
 	if len(imported.Templates) != 1 {

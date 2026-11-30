@@ -9,6 +9,7 @@ import { toast } from "sonner"
 import { EyeIcon, EyeSlashIcon, XIcon } from "@phosphor-icons/react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -66,13 +67,35 @@ function duration(d: string) {
 }
 
 /** What a scope means for the sandboxes that see the secret. */
-function scopeHelp(scope: string) {
+function scopeHelp(scope: string, teammates: number) {
   if (scope === "environment")
     return "Every computer sees it, unless a narrower secret has the same name."
-  if (scope.startsWith("teammate:"))
-    return "Every computer the teammate owns sees it, unless a narrower secret has the same name."
+  if (scope === "teammates")
+    return teammates === 0
+      ? "Pick the teammates whose computers see it."
+      : `Every computer ${teammates > 1 ? "these teammates own" : "this teammate owns"} sees it, unless a narrower secret has the same name.`
   return "Only this computer sees it."
 }
+
+/**
+ * The scope the form starts with: "environment", "teammates" with the teammates picked, or a
+ * sandbox ID.
+ */
+function startingScope(secret?: Secret, initial?: string) {
+  if (secret?.sandboxId) return { scope: secret.sandboxId, picked: [] }
+  if (secret?.teammateIds?.length)
+    return { scope: "teammates", picked: secret.teammateIds }
+  if (secret) return { scope: "environment", picked: [] }
+  if (initial?.startsWith("teammate:"))
+    return {
+      scope: "teammates",
+      picked: initial.slice("teammate:".length).split(",").filter(Boolean),
+    }
+  return { scope: initial ?? "environment", picked: [] as string[] }
+}
+
+const sameSet = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((x) => b.includes(x))
 
 export function SecretDialog({
   env,
@@ -86,8 +109,8 @@ export function SecretDialog({
   /** The secret to edit; absent for a new one. */
   secret?: Secret
   /**
-   * The scope a new secret starts with: "environment", a sandbox ID, or "teammate:" and a
-   * teammate ID. Absent means the environment.
+   * The scope a new secret starts with: "environment", a sandbox ID, or "teammate:" and
+   * teammate IDs, separated by commas. Absent means the environment.
    */
   scope?: string
   sandboxes: Sandbox[]
@@ -127,25 +150,19 @@ function SecretForm({
   const queryClient = useQueryClient()
   const hostInput = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(secret?.name ?? "")
-  // "environment", a sandbox ID, or "teammate:" and a teammate ID, as in the rule dialog.
-  const [scope, setScope] = useState(
-    secret?.sandboxId ??
-      (secret?.teammateId
-        ? `teammate:${secret.teammateId}`
-        : secret
-          ? "environment"
-          : (initialScope ?? "environment"))
-  )
+  const [start] = useState(() => startingScope(secret, initialScope))
+  // "environment", "teammates", or a sandbox ID.
+  const [scope, setScope] = useState(start.scope)
+  // The teammates of the teammates scope.
+  const [picked, setPicked] = useState<string[]>(start.picked)
   const teammates = $api.useQuery("get", "/api/environments/{env}/teammates", {
     params: { path: { env } },
   })
   const teammateList = teammates.data ?? []
   const scopeLabels: Record<string, string> = {
     environment: "Environment",
+    teammates: "Teammates",
     ...Object.fromEntries(sandboxes.map((sb) => [sb.id, sb.name])),
-    ...Object.fromEntries(
-      teammateList.map((p) => [`teammate:${p.id}`, `Teammate ${p.name}`])
-    ),
   }
   const kinds = useSecretKinds().data ?? []
   // "" is a plain secret, swapped in for its placeholder; a kind's name is issued credentials.
@@ -175,6 +192,7 @@ function SecretForm({
   const canSave =
     name.trim() !== "" &&
     allHosts.length > 0 &&
+    (scope !== "teammates" || picked.length > 0) &&
     (secret !== undefined || value !== "") &&
     otherFields.every((f) => f.optional || (fields[f.name] ?? "").trim())
   const kindFields = kind
@@ -220,6 +238,12 @@ function SecretForm({
     setSaving(true)
     setServerError(undefined)
     try {
+      const sandboxId =
+        scope === "environment" || scope === "teammates" ? undefined : scope
+      const teammateIds = scope === "teammates" ? picked : undefined
+      const moved =
+        scope !== start.scope ||
+        (scope === "teammates" && !sameSet(picked, start.picked))
       // Sent directly rather than through a mutation: a mutation cache would keep the value after the dialog closes.
       const result = secret
         ? await fetchClient.PUT("/api/environments/{env}/secrets/{id}", {
@@ -229,6 +253,16 @@ function SecretForm({
               note: note.trim(),
               value: value || undefined,
               fields: kindFields,
+              name: name !== secret.name ? name : undefined,
+              ...(moved && {
+                scope: sandboxId
+                  ? ("sandbox" as const)
+                  : teammateIds
+                    ? ("teammates" as const)
+                    : ("environment" as const),
+                sandboxId,
+                teammateIds,
+              }),
             },
           })
         : await fetchClient.POST("/api/environments/{env}/secrets", {
@@ -237,13 +271,8 @@ function SecretForm({
               name,
               value,
               hosts: allHosts,
-              sandboxId:
-                scope === "environment" || scope.startsWith("teammate:")
-                  ? undefined
-                  : scope,
-              teammateId: scope.startsWith("teammate:")
-                ? scope.slice("teammate:".length)
-                : undefined,
+              sandboxId,
+              teammateIds,
               note: note.trim() || undefined,
               kind: kind?.name,
               fields: kindFields,
@@ -325,23 +354,19 @@ function SecretForm({
       )}
       <Field>
         <FieldLabel htmlFor="secret-name">Name</FieldLabel>
-        {secret ? (
-          <Input id="secret-name" className="font-mono" value={name} readOnly />
-        ) : (
-          <Input
-            id="secret-name"
-            className="font-mono"
-            autoFocus
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            value={name}
-            onChange={(e) => setName(e.target.value.toUpperCase())}
-          />
-        )}
+        <Input
+          id="secret-name"
+          className="font-mono"
+          autoFocus={!secret}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          value={name}
+          onChange={(e) => setName(e.target.value.toUpperCase())}
+        />
         <FieldDescription>
-          {secret
-            ? "The name can't change."
+          {secret && name !== secret.name
+            ? `Computers see ${name || "the new name"} in programs started after you save; ones running keep ${secret.name}.`
             : kind
               ? "Letters, digits and _; e.g. AWS_PROD"
               : "Letters, digits and _; e.g. OPENAI_API_KEY"}
@@ -447,35 +472,51 @@ function SecretForm({
       )}
       <Field>
         <FieldLabel htmlFor="secret-scope">Scope</FieldLabel>
-        {secret ? (
-          <Input id="secret-scope" value={scopeLabels[scope] ?? ""} readOnly />
-        ) : (
-          <Select
-            value={scope}
-            onValueChange={(v) => setScope(v ?? "environment")}
-            items={scopeLabels}
+        <Select
+          value={scope}
+          onValueChange={(v) => setScope(v ?? "environment")}
+          items={scopeLabels}
+        >
+          <SelectTrigger id="secret-scope" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="environment">Environment</SelectItem>
+            {teammateList.length > 0 && (
+              <SelectItem value="teammates">Teammates</SelectItem>
+            )}
+            {sandboxes.map((sb) => (
+              <SelectItem key={sb.id} value={sb.id}>
+                {sb.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {scope === "teammates" && (
+          <div
+            role="group"
+            aria-label="Teammates who see it"
+            className="flex flex-wrap gap-x-4 gap-y-2 rounded-md border border-input px-2.5 py-2"
           >
-            <SelectTrigger id="secret-scope" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="environment">Environment</SelectItem>
-              {sandboxes.map((sb) => (
-                <SelectItem key={sb.id} value={sb.id}>
-                  {sb.name}
-                </SelectItem>
-              ))}
-              {teammateList.map((p) => (
-                <SelectItem key={p.id} value={`teammate:${p.id}`}>
-                  Teammate {p.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            {teammateList.map((p) => (
+              <label
+                key={p.id}
+                className="flex cursor-pointer items-center gap-1.5 text-xs"
+              >
+                <Checkbox
+                  checked={picked.includes(p.id)}
+                  onCheckedChange={(on) =>
+                    setPicked((prev) =>
+                      on ? [...prev, p.id] : prev.filter((id) => id !== p.id)
+                    )
+                  }
+                />
+                {p.name}
+              </label>
+            ))}
+          </div>
         )}
-        <FieldDescription>
-          {secret ? "The scope can't change." : scopeHelp(scope)}
-        </FieldDescription>
+        <FieldDescription>{scopeHelp(scope, picked.length)}</FieldDescription>
       </Field>
       <Field>
         <FieldLabel htmlFor="secret-note">Note</FieldLabel>

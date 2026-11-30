@@ -1,35 +1,49 @@
 import type { Secret } from "@/lib/api/client"
 
 /**
- * The scope a secret applies in: the whole environment, one teammate's sandboxes or one sandbox,
- * or one teammate's browser, for a browser login, which no sandbox sees.
+ * The scope a secret applies in: the whole environment, some teammates' sandboxes or one
+ * sandbox, or some teammates' browsers, for a browser login, which no sandbox sees.
  */
 export type SecretScope =
   | { kind: "environment" }
-  | { kind: "teammate"; id: string }
+  | { kind: "teammate"; ids: string[] }
   | { kind: "sandbox"; id: string }
-  | { kind: "browser"; id: string }
+  | { kind: "browser"; ids: string[] }
 
 export function scopeOf(s: Secret): SecretScope {
-  if (s.browserOnly && s.teammateId)
-    return { kind: "browser", id: s.teammateId }
+  const ids = s.teammateIds ?? []
+  if (s.browserOnly && ids.length) return { kind: "browser", ids }
   if (s.sandboxId) return { kind: "sandbox", id: s.sandboxId }
-  if (s.teammateId) return { kind: "teammate", id: s.teammateId }
+  if (ids.length) return { kind: "teammate", ids }
   return { kind: "environment" }
 }
 
-/** The value the secret dialog's scope select uses for a scope. */
+/** Whether secret s is scoped to teammates, teammateId among them. */
+export function forTeammate(s: Secret, teammateId: string | undefined) {
+  return !!teammateId && (s.teammateIds ?? []).includes(teammateId)
+}
+
+/**
+ * The value the secret dialog's scope starts from for a scope: "environment", a sandbox ID, or
+ * "teammate:" and teammate IDs, separated by commas.
+ */
 export function scopeValue(scope: SecretScope) {
-  if (scope.kind === "teammate") return `teammate:${scope.id}`
+  if (scope.kind === "teammate") return `teammate:${scope.ids.join(",")}`
   if (scope.kind === "sandbox") return scope.id
-  if (scope.kind === "browser") return `browser:${scope.id}`
+  if (scope.kind === "browser") return `browser:${scope.ids.join(",")}`
   return "environment"
+}
+
+/** Names as people list them: "Ada", "Ada and Bob", "Ada, Bob and Cy". */
+export function listNames(names: string[]) {
+  if (names.length < 2) return names[0] ?? ""
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
 }
 
 export type SecretGroup = {
   key: string
   scope: SecretScope
-  /** The teammate's or sandbox's name; empty for the environment. */
+  /** The teammates' names, listed, or the sandbox's name; empty for the environment. */
   name: string
   secrets: Secret[]
 }
@@ -53,7 +67,11 @@ export function groupByScope(
     if (!group) {
       const name =
         scope.kind === "teammate" || scope.kind === "browser"
-          ? (teammates.get(scope.id) ?? "")
+          ? listNames(
+              scope.ids
+                .map((id) => teammates.get(id) ?? "…")
+                .sort((a, b) => a.localeCompare(b))
+            )
           : scope.kind === "sandbox"
             ? (sandboxes.get(scope.id) ?? "")
             : ""
@@ -85,9 +103,10 @@ export type TeammateSecret = {
 }
 
 /**
- * The secrets a teammate's sandboxes see: its own, its sandboxes', and the environment's it
- * inherits. Studio-only secrets never reach a sandbox, so they are left out. The teammate's
- * come first, then its sandboxes', then the inherited ones, each by name.
+ * The secrets a teammate's sandboxes see: its own (also those it shares with other teammates),
+ * its sandboxes', and the environment's it inherits. Studio-only secrets never reach a sandbox,
+ * so they are left out. The teammate's come first, then its sandboxes', then the inherited
+ * ones, each by name.
  */
 export function teammateSecrets(
   list: Secret[],
@@ -95,10 +114,12 @@ export function teammateSecrets(
   sandboxIds: Set<string>
 ): TeammateSecret[] {
   const own = list.filter(
-    (s) => s.teammateId === teammateId && !s.sandboxId && !s.browserOnly
+    (s) => forTeammate(s, teammateId) && !s.sandboxId && !s.browserOnly
   )
   const sandbox = list.filter((s) => s.sandboxId && sandboxIds.has(s.sandboxId))
-  const env = list.filter((s) => !s.teammateId && !s.sandboxId && !s.studioOnly)
+  const env = list.filter(
+    (s) => !s.teammateIds?.length && !s.sandboxId && !s.studioOnly
+  )
   const ownNames = new Set(own.map((s) => s.name))
   const envNames = new Set(env.map((s) => s.name))
   const byName = (a: Secret, b: Secret) => a.name.localeCompare(b.name)

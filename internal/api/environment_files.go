@@ -96,12 +96,21 @@ type FileRule struct {
 }
 
 // FileSecret is a secret without its value: the name a sandbox sees, the hosts it may be sent
-// to, and the teammate it is scoped to (empty for the environment).
+// to, and the teammates it is scoped to (none for the environment). A secret of one teammate
+// names it in Teammate, as files from before secrets of several teammates do.
 type FileSecret struct {
-	Name     string   `json:"name" minLength:"1" maxLength:"64"`
-	Hosts    []string `json:"hosts" minItems:"1" maxItems:"32"`
-	Note     string   `json:"note,omitempty" maxLength:"500"`
-	Teammate string   `json:"teammate,omitempty" maxLength:"64"`
+	Name      string   `json:"name" minLength:"1" maxLength:"64"`
+	Hosts     []string `json:"hosts" minItems:"1" maxItems:"32"`
+	Note      string   `json:"note,omitempty" maxLength:"500"`
+	Teammate  string   `json:"teammate,omitempty" maxLength:"64"`
+	Teammates []string `json:"teammates,omitempty" maxItems:"64" doc:"For a secret of several teammates: their names"`
+}
+
+// teammates are the names of the teammates fs is scoped to, sorted.
+func (fs FileSecret) teammates() []string {
+	names := slices.DeleteFunc(append([]string{fs.Teammate}, fs.Teammates...), func(n string) bool { return n == "" })
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // FileTemplate is a template specification, in YAML.
@@ -123,7 +132,7 @@ type ToAdd struct {
 	Name       string   `json:"name"`
 	ProviderID string   `json:"providerId,omitempty" doc:"For providerKey: the provider to add the key to"`
 	Hosts      []string `json:"hosts,omitempty" doc:"For secret: the hosts the value may be sent to"`
-	Teammate   string   `json:"teammate,omitempty" doc:"For secret: the teammate it is scoped to"`
+	Teammates  []string `json:"teammates,omitempty" doc:"For secret: the names of the teammates it is scoped to"`
 }
 
 // buildEnvironmentFile returns the file for environment envID.
@@ -198,7 +207,14 @@ func (s *Server) buildEnvironmentFile(ctx context.Context, envID string) (Enviro
 		if sec.StudioOnly || sec.SandboxID != "" || sec.BrowserOnly || providerKeys[sec.ID] {
 			continue
 		}
-		f.Secrets = append(f.Secrets, FileSecret{Name: sec.Name, Hosts: sec.Hosts, Note: sec.Note, Teammate: teammateName[sec.TeammateID]})
+		fs := FileSecret{Name: sec.Name, Hosts: sec.Hosts, Note: sec.Note}
+		for _, id := range sec.TeammateIDs {
+			fs.Teammates = append(fs.Teammates, teammateName[id])
+		}
+		if len(fs.Teammates) == 1 {
+			fs.Teammate, fs.Teammates = fs.Teammates[0], nil
+		}
+		f.Secrets = append(f.Secrets, fs)
 	}
 	seen := map[string]bool{}
 	for _, tpl := range templates {
@@ -464,17 +480,24 @@ func (s *Server) checkEnvironmentFile(f EnvironmentFile) (importPlan, error) {
 		if err != nil {
 			return plan, apiError(err)
 		}
-		if fs.Teammate != "" {
-			if _, ok := teammateIDs[fs.Teammate]; !ok {
-				return plan, bad("secret %s is scoped to teammate %q, which the file does not list", fs.Name, fs.Teammate)
+		names := fs.teammates()
+		for _, tm := range names {
+			if _, ok := teammateIDs[tm]; !ok {
+				return plan, bad("secret %s is scoped to teammate %q, which the file does not list", fs.Name, tm)
 			}
 		}
-		if scopes[scope{fs.Teammate, fs.Name}] {
-			return plan, bad("two secrets named %s in the same scope", fs.Name)
+		keys := names // the scopes the name takes: its teammates', or the environment's
+		if len(keys) == 0 {
+			keys = []string{""}
 		}
-		scopes[scope{fs.Teammate, fs.Name}] = true
+		for _, tm := range keys {
+			if scopes[scope{tm, fs.Name}] {
+				return plan, bad("two secrets named %s in the same scope", fs.Name)
+			}
+			scopes[scope{tm, fs.Name}] = true
+		}
 		fileSecrets = append(fileSecrets, store.Secret{Name: fs.Name, Hosts: hosts})
-		plan.toAdd = append(plan.toAdd, ToAdd{Kind: "secret", Name: fs.Name, Hosts: hosts, Teammate: fs.Teammate})
+		plan.toAdd = append(plan.toAdd, ToAdd{Kind: "secret", Name: fs.Name, Hosts: hosts, Teammates: names})
 	}
 
 	for _, fr := range f.Rules {

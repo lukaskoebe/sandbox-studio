@@ -454,7 +454,7 @@ func TestScopedBindingsAndEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adaToken, err := v.Create(ctx, store.Secret{EnvironmentID: env, TeammateID: "ada", Name: "GH_TOKEN", Hosts: []string{"api.github.com"}}, "ada-token")
+	adaToken, err := v.Create(ctx, store.Secret{EnvironmentID: env, TeammateIDs: []string{"ada"}, Name: "GH_TOKEN", Hosts: []string{"api.github.com"}}, "ada-token")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -615,15 +615,15 @@ func TestBrowserLogin(t *testing.T) {
 
 	for _, bad := range []store.Secret{
 		{EnvironmentID: env, Name: "SHOP", Hosts: []string{"shop.test"}, BrowserOnly: true},
-		{EnvironmentID: env, TeammateID: "ada", Name: "SHOP", Hosts: []string{"shop.test"}, BrowserOnly: true, Username: "a:b"},
-		{EnvironmentID: env, TeammateID: "ada", Name: "SHOP", Hosts: []string{"shop.test"}, BrowserOnly: true, Username: "a\nb"},
-		{EnvironmentID: env, TeammateID: "ada", Name: "SHOP", Hosts: []string{"shop.test"}, Username: "ada"},
+		{EnvironmentID: env, TeammateIDs: []string{"ada"}, Name: "SHOP", Hosts: []string{"shop.test"}, BrowserOnly: true, Username: "a:b"},
+		{EnvironmentID: env, TeammateIDs: []string{"ada"}, Name: "SHOP", Hosts: []string{"shop.test"}, BrowserOnly: true, Username: "a\nb"},
+		{EnvironmentID: env, TeammateIDs: []string{"ada"}, Name: "SHOP", Hosts: []string{"shop.test"}, Username: "ada"},
 	} {
 		if _, err := v.Create(ctx, bad, "pw"); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%+v: %v", bad, err)
 		}
 	}
-	login, err := v.Create(ctx, store.Secret{EnvironmentID: env, TeammateID: "ada", Name: "SHOP", Hosts: []string{"shop.test"}, BrowserOnly: true, Username: "ada@example.com"}, "hunter2")
+	login, err := v.Create(ctx, store.Secret{EnvironmentID: env, TeammateIDs: []string{"ada"}, Name: "SHOP", Hosts: []string{"shop.test"}, BrowserOnly: true, Username: "ada@example.com"}, "hunter2")
 	if err != nil {
 		t.Fatal(err)
 	}

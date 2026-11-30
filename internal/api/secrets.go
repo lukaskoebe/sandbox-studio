@@ -11,6 +11,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/credentials"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/secrets"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -44,14 +45,15 @@ func (s *Server) registerSecrets(api huma.API) {
 	type createSecretIn struct {
 		Env  string `path:"env" doc:"Environment ID"`
 		Body struct {
-			Name       string   `json:"name" maxLength:"64" doc:"Environment variable name sandboxes see, e.g. OPENAI_API_KEY. Unique per scope."`
-			Value      string   `json:"value" writeOnly:"true" doc:"The secret value. It is sealed on arrival and never returned."`
-			Hosts      []string `json:"hosts" minItems:"1" doc:"Host patterns the value may be sent to, e.g. api.openai.com or *.example.com"`
-			SandboxID  string   `json:"sandboxId,omitempty" doc:"Limits the secret to one sandbox of this environment"`
-			TeammateID string   `json:"teammateId,omitempty" doc:"Limits the secret to the sandboxes one teammate of this environment owns; excludes sandboxId"`
-			Note       string   `json:"note,omitempty" maxLength:"500"`
-			// A browser login: only the teammate's browser uses it, never a sandbox.
-			BrowserOnly bool   `json:"browserOnly,omitempty" doc:"Makes it a browser login of teammateId: Studio fills it into pages of its hosts and sends it to them as HTTP Basic credentials, and no sandbox sees it"`
+			Name        string   `json:"name" maxLength:"64" doc:"Environment variable name sandboxes see, e.g. OPENAI_API_KEY. Unique per scope."`
+			Value       string   `json:"value" writeOnly:"true" doc:"The secret value. It is sealed on arrival and never returned."`
+			Hosts       []string `json:"hosts" minItems:"1" doc:"Host patterns the value may be sent to, e.g. api.openai.com or *.example.com"`
+			SandboxID   string   `json:"sandboxId,omitempty" doc:"Limits the secret to one sandbox of this environment"`
+			TeammateIDs []string `json:"teammateIds,omitempty" maxItems:"64" doc:"Limits the secret to the sandboxes these teammates of this environment own; excludes sandboxId"`
+			TeammateID  string   `json:"teammateId,omitempty" deprecated:"true" doc:"One teammate, as teammateIds with one ID"`
+			Note        string   `json:"note,omitempty" maxLength:"500"`
+			// A browser login: only the teammates' browsers use it, never a sandbox.
+			BrowserOnly bool   `json:"browserOnly,omitempty" doc:"Makes it a browser login of teammateIds: Studio fills it into pages of its hosts and sends it to them as HTTP Basic credentials, and no sandbox sees it"`
 			Username    string `json:"username,omitempty" maxLength:"200" doc:"A browser login's username"`
 			AgentMayUse bool   `json:"agentMayUse,omitempty" doc:"Lets the teammate's agents use the browser login without asking"`
 			// A secret with a kind: sandboxes get credentials made from it.
@@ -62,16 +64,20 @@ func (s *Server) registerSecrets(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "createSecret", Method: http.MethodPost, Path: "/api/environments/{env}/secrets", Tags: []string{"secrets"},
 		DefaultStatus: http.StatusCreated,
-		Description:   "The scope is fixed at creation.",
+		Description:   "The secret covers the environment, the sandboxes of teammateIds, or the sandbox sandboxId. updateSecret can change its name and scope later.",
 	}, func(ctx context.Context, in *createSecretIn) (*struct{ Body store.Secret }, error) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
 		}
-		if err := s.checkScope(ctx, in.Env, in.Body.TeammateID, in.Body.SandboxID); err != nil {
+		teammateIDs := in.Body.TeammateIDs
+		if in.Body.TeammateID != "" {
+			teammateIDs = append(teammateIDs, in.Body.TeammateID)
+		}
+		if err := s.checkScope(ctx, in.Env, teammateIDs, in.Body.SandboxID); err != nil {
 			return nil, err
 		}
-		if in.Body.BrowserOnly && in.Body.TeammateID == "" {
-			return nil, huma.Error422UnprocessableEntity("a browser login belongs to a teammate: set teammateId")
+		if in.Body.BrowserOnly && len(teammateIDs) == 0 {
+			return nil, huma.Error422UnprocessableEntity("a browser login belongs to teammates: set teammateIds")
 		}
 		fields := map[string]string(nil)
 		if in.Body.Kind != "" {
@@ -82,7 +88,7 @@ func (s *Server) registerSecrets(api huma.API) {
 		} else if len(in.Body.Fields) > 0 {
 			return nil, huma.Error422UnprocessableEntity("only a secret with a kind has fields")
 		}
-		sec, err := s.Vault.Create(ctx, store.Secret{EnvironmentID: in.Env, TeammateID: in.Body.TeammateID, SandboxID: in.Body.SandboxID,
+		sec, err := s.Vault.Create(ctx, store.Secret{EnvironmentID: in.Env, TeammateIDs: teammateIDs, SandboxID: in.Body.SandboxID,
 			Name: in.Body.Name, Hosts: in.Body.Hosts, Note: in.Body.Note, BrowserOnly: in.Body.BrowserOnly, Username: in.Body.Username, AgentMayUse: in.Body.AgentMayUse,
 			Kind: in.Body.Kind, Fields: fields}, in.Body.Value)
 		if err != nil {
@@ -99,6 +105,11 @@ func (s *Server) registerSecrets(api huma.API) {
 			Value *string  `json:"value,omitempty" writeOnly:"true" doc:"A new value. Omit it to keep the stored one."`
 			Hosts []string `json:"hosts" minItems:"1" doc:"Host patterns the value may be sent to"`
 			Note  string   `json:"note,omitempty" maxLength:"500"`
+			// Name and the scope fields change the name and scope; omitted, they stay.
+			Name        string   `json:"name,omitempty" maxLength:"64" doc:"A new name; omit it to keep the name"`
+			Scope       string   `json:"scope,omitempty" enum:"environment,teammates,sandbox" doc:"A new scope: the environment, the sandboxes of teammateIds, or the sandbox sandboxId; omit it to keep the scope"`
+			TeammateIDs []string `json:"teammateIds,omitempty" maxItems:"64" doc:"With scope teammates: the teammates"`
+			SandboxID   string   `json:"sandboxId,omitempty" doc:"With scope sandbox: the sandbox"`
 			// Username is a browser login's; omitted, it stays.
 			Username *string `json:"username,omitempty" maxLength:"200" doc:"A browser login's username; omit it to keep the stored one"`
 			// AgentMayUse is a browser login's; omitted, it stays.
@@ -109,22 +120,57 @@ func (s *Server) registerSecrets(api huma.API) {
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "updateSecret", Method: http.MethodPut, Path: "/api/environments/{env}/secrets/{id}", Tags: []string{"secrets"},
-		Description: "The name and scope are fixed at creation. Omitting value keeps the stored value.",
+		Description: "Omitting value keeps the stored value; omitting name and scope keeps them. A secret that moves or is renamed reaches its new sandboxes when they are next configured, in moments for a running one.",
 	}, func(ctx context.Context, in *updateSecretIn) (*struct{ Body store.Secret }, error) {
 		if err := s.checkUnmanaged(ctx, in.Env, in.ID); err != nil {
 			return nil, err
 		}
-		var fields map[string]string
-		if in.Body.Fields != nil {
-			cur, err := s.Store.SecretByID(ctx, in.Env, in.ID)
-			if err != nil {
+		cur, err := s.Store.SecretByID(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		// The new name and scope, checked before anything changes.
+		name, teammateIDs, sandboxID := cur.Name, cur.TeammateIDs, cur.SandboxID
+		if in.Body.Name != "" {
+			name = in.Body.Name
+		}
+		switch in.Body.Scope {
+		case "environment":
+			teammateIDs, sandboxID = nil, ""
+		case "teammates":
+			if len(in.Body.TeammateIDs) == 0 {
+				return nil, huma.Error422UnprocessableEntity("scope teammates needs teammateIds")
+			}
+			teammateIDs, sandboxID = in.Body.TeammateIDs, ""
+		case "sandbox":
+			if in.Body.SandboxID == "" {
+				return nil, huma.Error422UnprocessableEntity("scope sandbox needs sandboxId")
+			}
+			teammateIDs, sandboxID = nil, in.Body.SandboxID
+		}
+		moved := in.Body.Scope != "" || name != cur.Name
+		if moved {
+			if err := s.checkScope(ctx, in.Env, teammateIDs, sandboxID); err != nil {
+				return nil, err
+			}
+		}
+		if !cur.StudioOnly {
+			if _, err := secrets.Hosts(in.Body.Hosts); err != nil {
 				return nil, apiError(err)
 			}
+		}
+		var fields map[string]string
+		if in.Body.Fields != nil {
 			if cur.Kind == "" {
 				return nil, huma.Error422UnprocessableEntity("only a secret with a kind has fields")
 			}
 			if fields, err = credentials.CheckSecret(cur.Kind, in.Body.Fields); err != nil {
 				return nil, huma.Error422UnprocessableEntity(err.Error())
+			}
+		}
+		if moved {
+			if _, err := s.Vault.SetScope(ctx, in.Env, in.ID, name, teammateIDs, sandboxID); err != nil {
+				return nil, apiError(err)
 			}
 		}
 		sec, err := s.Vault.Update(ctx, in.Env, in.ID, in.Body.Value, in.Body.Hosts, in.Body.Note, in.Body.Username)
@@ -144,7 +190,11 @@ func (s *Server) registerSecrets(api huma.API) {
 				return nil, apiError(err)
 			}
 		}
-		s.publishSecret(sec)
+		if moved {
+			s.publishSecrets(in.Env) // the sandboxes it left, too
+		} else {
+			s.publishSecret(sec)
+		}
 		return &struct{ Body store.Secret }{sec}, nil
 	})
 
@@ -202,14 +252,18 @@ func (s *Server) publishSecrets(envID string) {
 
 // publishSecret announces a change of sec, for the sandboxes of its scope only.
 func (s *Server) publishSecret(sec store.Secret) {
-	s.Bus.Publish(events.Event{Topic: events.TopicSecrets, EnvironmentID: sec.EnvironmentID, TeammateID: sec.TeammateID, SandboxID: sec.SandboxID})
+	e := events.Event{Topic: events.TopicSecrets, EnvironmentID: sec.EnvironmentID, SandboxID: sec.SandboxID}
+	if len(sec.TeammateIDs) == 1 {
+		e.TeammateID = sec.TeammateIDs[0]
+	}
+	s.Bus.Publish(e)
 }
 
-// checkScope answers 422 unless the teammate or sandbox a secret is scoped to belongs to
-// environment env; at most one of them may be set.
-func (s *Server) checkScope(ctx context.Context, env, teammateID, sandboxID string) error {
-	if teammateID != "" && sandboxID != "" {
-		return huma.Error422UnprocessableEntity("the scope is a sandbox or a teammate, not both")
+// checkScope answers 422 unless the teammates or sandbox a secret is scoped to belong to
+// environment env; teammates and a sandbox exclude each other.
+func (s *Server) checkScope(ctx context.Context, env string, teammateIDs []string, sandboxID string) error {
+	if len(teammateIDs) > 0 && sandboxID != "" {
+		return huma.Error422UnprocessableEntity("the scope is a sandbox or teammates, not both")
 	}
 	if sandboxID != "" {
 		_, err := s.publicSandbox(ctx, env, sandboxID)
@@ -220,7 +274,12 @@ func (s *Server) checkScope(ctx context.Context, env, teammateID, sandboxID stri
 			return apiError(err)
 		}
 	}
-	return s.checkTeammate(ctx, env, teammateID)
+	for _, id := range teammateIDs {
+		if err := s.checkTeammate(ctx, env, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // checkUnmanaged answers 409 if a provider owns the secret: its key is changed and removed

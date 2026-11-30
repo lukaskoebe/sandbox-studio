@@ -6,7 +6,7 @@ type Secret = {
   id: string
   name: string
   hosts?: string[]
-  teammateId?: string
+  teammateIds?: string[]
   browserOnly: boolean
   username?: string
   agentMayUse: boolean
@@ -36,7 +36,7 @@ async function signInPage(page: Page, api: Api, env: string) {
     (await api.json<Secret[]>(
       "GET",
       `/api/environments/${env}/secrets`
-    ))!.filter((s) => s.browserOnly && s.teammateId === tm)
+    ))!.filter((s) => s.browserOnly && s.teammateIds?.includes(tm))
   return { name, host, tm, base, logins }
 }
 

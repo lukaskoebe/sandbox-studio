@@ -358,7 +358,7 @@ func TestCopyTeammate(t *testing.T) {
 	if _, err := s.Store.CreateSandbox(ctx, store.Sandbox{EnvironmentID: work.ID, Name: "ada-dev", CPUs: 1, TeammateID: ada.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Vault.Create(ctx, store.Secret{EnvironmentID: work.ID, TeammateID: ada.ID, Name: "ADA_TOKEN", Hosts: []string{"api.example.com"}}, "tok"); err != nil {
+	if _, err := s.Vault.Create(ctx, store.Secret{EnvironmentID: work.ID, TeammateIDs: []string{ada.ID}, Name: "ADA_TOKEN", Hosts: []string{"api.example.com"}}, "tok"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Store.SetApprovalPattern(ctx, work.ID, ada.ID, "wildcard"); err != nil {

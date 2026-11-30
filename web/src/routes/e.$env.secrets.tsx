@@ -8,6 +8,7 @@ import {
   PencilSimpleIcon,
   PlusIcon,
   UserIcon,
+  UsersIcon,
 } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/empty-state"
@@ -175,15 +176,22 @@ function SecretsPage() {
   )
 }
 
-/** A scope's heading: the environment, a teammate or a sandbox, by name. */
+/** A scope's heading: the environment, teammates or a sandbox, by name. */
 function groupHeading(group: SecretGroup) {
   const name = group.name || "…"
   switch (group.scope.kind) {
     case "teammate":
-      return { label: `Teammate ${name}`, title: null, icon: UserIcon }
+      return {
+        label: `${group.scope.ids.length > 1 ? "Teammates" : "Teammate"} ${name}`,
+        title: null,
+        icon: group.scope.ids.length > 1 ? UsersIcon : UserIcon,
+      }
     case "browser":
       return {
-        label: `${name}'s browser logins`,
+        label:
+          group.scope.ids.length > 1
+            ? `Browser logins of ${name}`
+            : `${name}'s browser logins`,
         title: null,
         icon: GlobeSimpleIcon,
       }
@@ -243,8 +251,8 @@ function ScopeSection({
       {logins && (
         <p className="text-xs/relaxed text-muted-foreground">
           Filled into pages of their hosts, and sent to hosts that ask for a
-          username and password, in {group.name || "the teammate"}'s browser
-          alone. No computer sees them.
+          username and password, in the browser of{" "}
+          {group.name || "the teammate"} alone. No computer sees them.
         </p>
       )}
       <div className="rounded-lg ring-1 ring-foreground/10">

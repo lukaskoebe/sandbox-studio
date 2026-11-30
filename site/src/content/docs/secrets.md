@@ -3,7 +3,7 @@ title: Secrets
 description: Store API keys and other credentials on the host and limit where Studio can use them.
 ---
 
-Secrets belong to an environment, a teammate or a single computer, and stay on the host. Studio encrypts them in its vault. Their master key is kept in the OS keychain when available, or in an owner-only file otherwise. While the keychain is locked, Studio waits for it ([Troubleshooting](../troubleshooting/#studio-asks-you-to-unlock-your-keychain)).
+Secrets belong to an environment, some teammates or a single computer, and stay on the host. Studio encrypts them in its vault. Their master key is kept in the OS keychain when available, or in an owner-only file otherwise. While the keychain is locked, Studio waits for it ([Troubleshooting](../troubleshooting/#studio-asks-you-to-unlock-your-keychain)).
 
 ## Add a secret
 
@@ -13,7 +13,7 @@ Open **Secrets** under **Environment** in the sidebar and choose **Add secret**,
 - **Name:** the environment variable name a computer will see, such as `SERVICE_TOKEN`, in capitals, digits and `_`;
 - **Value:** the actual key or credential, sealed on arrival and never shown again;
 - **Hosts:** the hosts where Studio is allowed to send the value, such as `api.example.com`;
-- **Scope:** the computers that see it: every computer in the environment, every computer of one teammate, or one computer;
+- **Scope:** the computers that see it: every computer in the environment, every computer of the teammates you tick under **Teammates**, or one computer;
 - **Note:** an optional reminder.
 
 The list's **Placeholder** column shows what computers get in place of the value.
@@ -41,15 +41,15 @@ Kinds for other services that sign their requests will follow.
 
 ## Scopes
 
-A computer sees the secrets of its environment, of the teammate that owns it, and those scoped to the computer itself. When the same name is set at several scopes, the computer gets the most specific one, so each teammate can have its own `GITHUB_TOKEN`. A request that uses the placeholder of a secret the computer doesn't see is refused.
+A computer sees the secrets of its environment, those of the teammate that owns it, and those scoped to the computer itself. A teammate's secret can be shared with other teammates: one `DEPLOY_TOKEN` for the teammates that deploy, without giving it to the whole environment. When the same name is set at several scopes, the computer gets the most specific one, so each teammate can have its own `GITHUB_TOKEN`; a teammate has at most one secret of each name, its own or shared. A request that uses the placeholder of a secret the computer doesn't see is refused.
 
-The **Secrets** page lists them in a section per scope: **Environment** first, then each teammate and each computer by name, and each teammate's [browser logins](../browser/#save-logins), which only its browser uses and which show the username instead of a placeholder, with **Copy password**. The **+** button of a section adds a secret with that scope already chosen.
+The **Secrets** page lists them in a section per scope: **Environment** first, then each teammate, or teammates sharing secrets, and each computer by name, and each teammate's [browser logins](../browser/#save-logins), which only its browser uses and which show the username instead of a placeholder, with **Copy password**. The **+** button of a section adds a secret with that scope already chosen.
 
 In a teammate's settings, **Secrets** under **Routine and access** lists everything its computers see: the teammate's own secrets, those of its computers, and the environment's ones, marked **Inherited**. A teammate's secret that has the same name as an environment one says that it replaces it, and the inherited one shows which teammate secret replaces it. **Add secret** there adds a secret for that teammate.
 
 ## Change a secret
 
-Use the edit control to replace a value, change its allowed hosts, or update its note. The name and scope stay the same; to change them, delete the secret and add it again. Deleting it removes it from the environment. The placeholder stays the same too, so a new value applies from the computer's next request.
+Use the edit control to replace a value, change its allowed hosts or its note, rename it, or change its scope: tick more teammates to share it, or pick the environment or a computer. A running computer gets the change in moments; a new name reaches the programs started after it, as with any environment variable. Deleting a secret removes it from the environment. The placeholder stays the same through every edit, so a new value applies from the computer's next request.
 
 When a host answers **401 Unauthorized** three times within ten minutes to requests that carried a secret, Home shows a card saying the host keeps refusing it: the value is probably wrong or expired, which the computer can't tell because it only sees the placeholder. **Update secret** opens the secret's edit dialog; for a provider's API key, **Update key** opens **Settings → AI providers**. **Not now** stops asking about that secret and host for a day.
 

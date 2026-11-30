@@ -225,8 +225,8 @@ func (v *Vault) Unseal(sealed, aad []byte) ([]byte, error) {
 }
 
 // Create seals value and stores sec, a secret of sec.EnvironmentID covering the whole
-// environment, the sandboxes of sec.TeammateID or the sandbox sec.SandboxID. Its
-// placeholder is generated here; it and the scope never change.
+// environment, the sandboxes of sec.TeammateIDs or the sandbox sec.SandboxID. Its
+// placeholder is generated here and never changes.
 func (v *Vault) Create(ctx context.Context, sec store.Secret, value string) (store.Secret, error) {
 	if err := checkName(sec.Name); err != nil {
 		return store.Secret{}, err
@@ -235,8 +235,8 @@ func (v *Vault) Create(ctx context.Context, sec store.Secret, value string) (sto
 	if err != nil {
 		return store.Secret{}, err
 	}
-	if sec.BrowserOnly && (sec.TeammateID == "" || sec.SandboxID != "" || sec.StudioOnly) {
-		return store.Secret{}, fmt.Errorf("%w: a browser login belongs to a teammate", ErrInvalid)
+	if sec.BrowserOnly && (len(sec.TeammateIDs) == 0 || sec.SandboxID != "" || sec.StudioOnly) {
+		return store.Secret{}, fmt.Errorf("%w: a browser login belongs to teammates", ErrInvalid)
 	}
 	if err := checkUsername(sec.Username, sec.BrowserOnly); err != nil {
 		return store.Secret{}, err
@@ -254,7 +254,7 @@ func (v *Vault) Create(ctx context.Context, sec store.Secret, value string) (sto
 		return store.Secret{}, fmt.Errorf("%w: a credential kind is for sandboxes", ErrInvalid)
 	}
 	sec = store.Secret{
-		ID: id, EnvironmentID: sec.EnvironmentID, TeammateID: sec.TeammateID, SandboxID: sec.SandboxID,
+		ID: id, EnvironmentID: sec.EnvironmentID, TeammateIDs: sec.TeammateIDs, SandboxID: sec.SandboxID,
 		Name: sec.Name, Sealed: v.Seal([]byte(value), []byte(id)), Hosts: hosts, Placeholder: newPlaceholder(), Note: sec.Note,
 		StudioOnly: sec.StudioOnly, BrowserOnly: sec.BrowserOnly, Username: sec.Username, AgentMayUse: sec.AgentMayUse && sec.BrowserOnly,
 		Kind: sec.Kind, Fields: sec.Fields,
@@ -297,6 +297,30 @@ func (v *Vault) Update(ctx context.Context, envID, id string, value *string, hos
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	out, err := v.st.UpdateSecret(ctx, sec)
+	delete(v.bindings, envID)
+	return out, err
+}
+
+// SetScope renames a secret and moves it to the sandboxes of teammateIDs, to the sandbox
+// sandboxID, or, with neither, to the environment. A browser login stays with teammates, and
+// Studio's own secrets with the environment.
+func (v *Vault) SetScope(ctx context.Context, envID, id, name string, teammateIDs []string, sandboxID string) (store.Secret, error) {
+	cur, err := v.st.SecretByID(ctx, envID, id)
+	if err != nil {
+		return store.Secret{}, err
+	}
+	if err := checkName(name); err != nil {
+		return store.Secret{}, err
+	}
+	switch {
+	case cur.BrowserOnly && (len(teammateIDs) == 0 || sandboxID != ""):
+		return store.Secret{}, fmt.Errorf("%w: a browser login belongs to teammates", ErrInvalid)
+	case cur.StudioOnly && (len(teammateIDs) > 0 || sandboxID != ""):
+		return store.Secret{}, fmt.Errorf("%w: Studio's own secrets belong to the environment", ErrInvalid)
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	out, err := v.st.SetSecretScope(ctx, envID, id, name, teammateIDs, sandboxID)
 	delete(v.bindings, envID)
 	return out, err
 }
@@ -393,7 +417,7 @@ func (v *Vault) BrowserLogins(ctx context.Context, envID, teammateID string) ([]
 	}
 	out := []BrowserLogin{}
 	for _, u := range all {
-		if u.sec.BrowserOnly && teammateID != "" && u.sec.TeammateID == teammateID {
+		if u.sec.BrowserOnly && u.sec.ForTeammate(teammateID) {
 			out = append(out, BrowserLogin{Name: u.sec.Name, Hosts: u.sec.Hosts, Username: u.sec.Username, Value: u.value, AgentMayUse: u.sec.AgentMayUse})
 		}
 	}

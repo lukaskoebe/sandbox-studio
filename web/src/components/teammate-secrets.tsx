@@ -24,7 +24,7 @@ import {
 } from "@/components/secret-parts"
 import { SectionHeader } from "@/components/section-header"
 import { $api, type Secret, type Teammate } from "@/lib/api/client"
-import { teammateSecrets, type TeammateSecret } from "@/lib/secrets"
+import { listNames, teammateSecrets, type TeammateSecret } from "@/lib/secrets"
 import { cn } from "@/lib/utils"
 
 /**
@@ -46,6 +46,12 @@ export function TeammateSecrets({
   const sandboxes = $api.useQuery("get", "/api/environments/{env}/sandboxes", {
     params: { path: { env } },
   })
+  const teammates = $api.useQuery("get", "/api/environments/{env}/teammates", {
+    params: { path: { env } },
+  })
+  const teammateNames = new Map(
+    (teammates.data ?? []).map((p) => [p.id, p.name])
+  )
   const managed = useManagedSecrets(env)
   const own = (sandboxes.data ?? []).filter(
     (sb) => sb.teammateId === teammate.id
@@ -110,7 +116,8 @@ export function TeammateSecrets({
                   <TableCell className="whitespace-normal">
                     <ScopeNote
                       row={row}
-                      teammate={teammate.name}
+                      teammate={teammate}
+                      teammates={teammateNames}
                       sandboxes={sandboxNames}
                     />
                   </TableCell>
@@ -169,14 +176,24 @@ export function TeammateSecrets({
 /** Where a row's secret comes from, and what it replaces or what replaces it. */
 function ScopeNote({
   row,
-  teammate,
+  teammate: { id, name: teammate },
+  teammates,
   sandboxes,
 }: {
   row: TeammateSecret
-  teammate: string
+  teammate: Teammate
+  teammates: Map<string, string>
   sandboxes: Map<string, string>
 }) {
   const { scope } = row
+  // A secret it shares names the teammates it shares it with.
+  const others =
+    scope.kind === "teammate"
+      ? scope.ids
+          .filter((other) => other !== id)
+          .map((other) => teammates.get(other) ?? "…")
+          .sort((a, b) => a.localeCompare(b))
+      : []
   if (row.inherited)
     return (
       <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -203,6 +220,11 @@ function ScopeNote({
         </span>
       ) : (
         <span>{teammate}</span>
+      )}
+      {others.length > 0 && (
+        <span className="text-muted-foreground">
+          shared with {listNames(others)}
+        </span>
       )}
       {replaces && <span className="text-muted-foreground">{replaces}</span>}
     </span>

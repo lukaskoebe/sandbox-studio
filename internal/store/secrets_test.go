@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -150,11 +149,11 @@ func TestSecretScopes(t *testing.T) {
 	}
 	for _, sec := range []Secret{
 		{EnvironmentID: work.ID, Name: "KEY"},
-		{EnvironmentID: work.ID, TeammateID: "ada", Name: "KEY"},
-		{EnvironmentID: work.ID, TeammateID: "bob", Name: "KEY"},
+		{EnvironmentID: work.ID, TeammateIDs: []string{"ada"}, Name: "KEY"},
+		{EnvironmentID: work.ID, TeammateIDs: []string{"bob"}, Name: "KEY"},
 		{EnvironmentID: work.ID, SandboxID: adaBox.ID, Name: "KEY"},
 		{EnvironmentID: work.ID, SandboxID: bobBox.ID, Name: "KEY"},
-		{EnvironmentID: work.ID, TeammateID: "ada", Name: "ADA_ONLY"},
+		{EnvironmentID: work.ID, TeammateIDs: []string{"ada"}, Name: "ADA_ONLY"},
 		{EnvironmentID: work.ID, SandboxID: loose.ID, Name: "LOOSE_ONLY"},
 	} {
 		if err := create(sec); err != nil {
@@ -164,7 +163,7 @@ func TestSecretScopes(t *testing.T) {
 	// A name is unique per scope.
 	for _, sec := range []Secret{
 		{EnvironmentID: work.ID, Name: "KEY"},
-		{EnvironmentID: work.ID, TeammateID: "ada", Name: "KEY"},
+		{EnvironmentID: work.ID, TeammateIDs: []string{"ada"}, Name: "KEY"},
 		{EnvironmentID: work.ID, SandboxID: adaBox.ID, Name: "KEY"},
 	} {
 		if err := create(sec); !errors.Is(err, ErrExists) {
@@ -173,8 +172,8 @@ func TestSecretScopes(t *testing.T) {
 	}
 	// One scope, and in the same environment.
 	for _, sec := range []Secret{
-		{EnvironmentID: work.ID, TeammateID: "ada", SandboxID: adaBox.ID, Name: "BOTH"},
-		{EnvironmentID: work.ID, TeammateID: "eve", Name: "FOREIGN"},
+		{EnvironmentID: work.ID, TeammateIDs: []string{"ada"}, SandboxID: adaBox.ID, Name: "BOTH"},
+		{EnvironmentID: work.ID, TeammateIDs: []string{"eve"}, Name: "FOREIGN"},
 		{EnvironmentID: work.ID, SandboxID: elsewhere.ID, Name: "FOREIGN"},
 		{EnvironmentID: other.ID, SandboxID: adaBox.ID, Name: "FOREIGN"},
 	} {
@@ -183,27 +182,28 @@ func TestSecretScopes(t *testing.T) {
 		}
 	}
 	// Studio's own secrets and providers' keys belong to the environment.
-	if _, err := s.db.ExecContext(ctx, "INSERT INTO secrets ("+secretCols+", studio_only, teammate_id) VALUES ('so', ?, 'FORGE_X_TOKEN', x'00', 'a.com', 'studio-so', '', 1, 1, 1, 'ada')", work.ID); err == nil {
+	if err := create(Secret{EnvironmentID: work.ID, TeammateIDs: []string{"ada"}, Name: "FORGE_X_TOKEN", StudioOnly: true}); err == nil {
 		t.Fatal("a studio-only secret was scoped to a teammate")
 	}
 	if _, err := s.db.ExecContext(ctx, "INSERT INTO providers (id, environment_id, name, kind, secret_id, created_at, updated_at) VALUES ('p3', ?, 'scoped', 'anthropic_api', 's2', 1, 1)", work.ID); err == nil {
 		t.Fatal("a provider took a teammate's secret as its key")
 	}
-	// The scope never changes.
-	for _, q := range []string{"UPDATE secrets SET teammate_id = NULL WHERE id = 's2'", "UPDATE secrets SET sandbox_id = '" + loose.ID + "' WHERE id = 's1'", "UPDATE secrets SET teammate_id = 'bob' WHERE id = 's2'"} {
-		if _, err := s.db.ExecContext(ctx, q); err == nil || !strings.Contains(err.Error(), "immutable") {
-			t.Fatalf("%s: %v", q, err)
-		}
+	if _, err := s.SetSecretScope(ctx, work.ID, "pk", "PROVIDER_ANTHROPIC_KEY", []string{"ada"}, ""); err == nil {
+		t.Fatal("a provider's key moved to a teammate")
+	}
+	// A secret stays in its environment.
+	if _, err := s.db.ExecContext(ctx, "UPDATE secrets SET environment_id = ? WHERE id = 's1'", other.ID); err == nil {
+		t.Fatal("a secret moved to another environment")
 	}
 
 	list, err := s.Secrets(ctx, work.ID)
 	if err != nil || len(list) != 8 {
 		t.Fatalf("list: %d %v", len(list), err)
 	}
-	if got, _ := s.SecretByID(ctx, work.ID, "s2"); got.TeammateID != "ada" || got.SandboxID != "" {
+	if got, _ := s.SecretByID(ctx, work.ID, "s2"); !slices.Equal(got.TeammateIDs, []string{"ada"}) || got.SandboxID != "" {
 		t.Fatalf("teammate scope read back as %+v", got)
 	}
-	if got, _ := s.SecretByID(ctx, work.ID, "s4"); got.SandboxID != adaBox.ID || got.TeammateID != "" {
+	if got, _ := s.SecretByID(ctx, work.ID, "s4"); got.SandboxID != adaBox.ID || got.TeammateIDs != nil {
 		t.Fatalf("sandbox scope read back as %+v", got)
 	}
 
@@ -250,5 +250,95 @@ func TestSecretScopes(t *testing.T) {
 	}
 	if list, _ := s.Secrets(ctx, work.ID); len(list) != 5 {
 		t.Errorf("%d secrets left, want 5", len(list))
+	}
+}
+
+// A secret can cover several teammates, and its name and scope can change: a name stays unique
+// for each teammate, and a secret goes once its last teammate does.
+func TestSecretForSeveralTeammates(t *testing.T) {
+	ctx := context.Background()
+	s, work, _ := openTeammateStore(t)
+	if _, err := s.CreateProvider(ctx, Provider{ID: "p1", EnvironmentID: work.ID, Name: "anthropic", Kind: "anthropic_api"}, providerSecret(work.ID, "pk", "PROVIDER_ANTHROPIC_KEY")); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"ada", "bob", "cy"} {
+		if _, err := s.CreateTeammate(ctx, Teammate{ID: id, EnvironmentID: work.ID, Name: id, Harness: "claude", ProviderID: "p1", GitName: id, GitEmail: id + "@agents.invalid"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	box, err := s.CreateSandbox(ctx, Sandbox{EnvironmentID: work.ID, Name: "box", TeammateID: "cy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(id, name string, teammates ...string) error {
+		_, err := s.CreateSecret(ctx, Secret{ID: id, EnvironmentID: work.ID, Name: name, Sealed: []byte("x"), Hosts: []string{"a.com"}, Placeholder: "studio-" + id, TeammateIDs: teammates})
+		return err
+	}
+	if err := create("shared", "TOKEN", "bob", "ada", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.SecretByID(ctx, work.ID, "shared"); !slices.Equal(got.TeammateIDs, []string{"ada", "bob"}) {
+		t.Fatalf("teammates %v", got.TeammateIDs)
+	}
+	if err := create("again", "TOKEN", "bob", "cy"); !errors.Is(err, ErrExists) {
+		t.Fatalf("a second TOKEN for bob: %v", err)
+	}
+	if err := create("cys", "TOKEN", "cy"); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := s.Secrets(ctx, work.ID)
+	for tm, want := range map[string]string{"ada": "shared", "bob": "shared", "cy": "cys"} {
+		got := VisibleSecrets(list, "", tm)
+		if len(got) != 2 || got[1].ID != want && got[0].ID != want {
+			t.Errorf("%s sees %+v", tm, got)
+		}
+	}
+
+	// Renamed and moved: cy joins once the name no longer clashes.
+	if _, err := s.SetSecretScope(ctx, work.ID, "shared", "TOKEN", []string{"ada", "cy"}, ""); !errors.Is(err, ErrExists) {
+		t.Fatalf("moved onto cy's TOKEN: %v", err)
+	}
+	if got, _ := s.SecretByID(ctx, work.ID, "shared"); !slices.Equal(got.TeammateIDs, []string{"ada", "bob"}) {
+		t.Fatalf("a refused move changed the teammates to %v", got.TeammateIDs)
+	}
+	got, err := s.SetSecretScope(ctx, work.ID, "shared", "API_TOKEN", []string{"ada", "cy"}, "")
+	if err != nil || got.Name != "API_TOKEN" || !slices.Equal(got.TeammateIDs, []string{"ada", "cy"}) {
+		t.Fatalf("moved: %+v %v", got, err)
+	}
+	if _, err := s.SetSecretScope(ctx, work.ID, "cys", "API_TOKEN", []string{"cy"}, ""); !errors.Is(err, ErrExists) {
+		t.Fatalf("renamed onto a name cy has: %v", err)
+	}
+	// To a sandbox, to the environment, and back to teammates.
+	if got, err = s.SetSecretScope(ctx, work.ID, "shared", "API_TOKEN", nil, box.ID); err != nil || got.SandboxID != box.ID || got.ForTeammates() {
+		t.Fatalf("to the sandbox: %+v %v", got, err)
+	}
+	if got, err = s.SetSecretScope(ctx, work.ID, "shared", "PROVIDER_ANTHROPIC_KEY", nil, ""); !errors.Is(err, ErrExists) {
+		t.Fatalf("to the environment onto the provider's key name: %+v %v", got, err)
+	}
+	if got, err = s.SetSecretScope(ctx, work.ID, "shared", "API_TOKEN", nil, ""); err != nil || got.SandboxID != "" || got.ForTeammates() {
+		t.Fatalf("to the environment: %+v %v", got, err)
+	}
+	if _, err := s.SetSecretScope(ctx, work.ID, "shared", "API_TOKEN", []string{"ada"}, box.ID); err == nil {
+		t.Fatal("scoped to a teammate and a sandbox")
+	}
+	if _, err = s.SetSecretScope(ctx, work.ID, "shared", "API_TOKEN", []string{"ada", "bob"}, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// A teammate's deletion leaves a secret others have, and takes one only it had.
+	if err := s.DeleteTeammate(ctx, work.ID, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.SecretByID(ctx, work.ID, "shared"); !slices.Equal(got.TeammateIDs, []string{"bob"}) {
+		t.Fatalf("after ada: %v", got.TeammateIDs)
+	}
+	if err := s.DeleteTeammate(ctx, work.ID, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SecretByID(ctx, work.ID, "shared"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("outlived its last teammate: %v", err)
+	}
+	if _, err := s.SecretByID(ctx, work.ID, "cys"); err != nil {
+		t.Fatalf("cy's secret: %v", err)
 	}
 }

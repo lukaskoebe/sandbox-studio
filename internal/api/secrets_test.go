@@ -210,7 +210,7 @@ func TestScopedSecrets(t *testing.T) {
 	expectEvent(t, ch, events.Event{Topic: events.TopicSecrets, EnvironmentID: env.ID, TeammateID: ada.ID})
 	sandboxSecret := create(`,"sandboxId":"` + adaBox.ID + `"`)
 	expectEvent(t, ch, events.Event{Topic: events.TopicSecrets, EnvironmentID: env.ID, SandboxID: adaBox.ID})
-	if envSecret.TeammateID != "" || envSecret.SandboxID != "" || teammateSecret.TeammateID != ada.ID || sandboxSecret.SandboxID != adaBox.ID {
+	if envSecret.TeammateIDs != nil || envSecret.SandboxID != "" || !slices.Equal(teammateSecret.TeammateIDs, []string{ada.ID}) || sandboxSecret.SandboxID != adaBox.ID {
 		t.Fatalf("scopes: %+v %+v %+v", envSecret, teammateSecret, sandboxSecret)
 	}
 
@@ -235,7 +235,7 @@ func TestScopedSecrets(t *testing.T) {
 	raw := decode[[]map[string]any](t, do(h, "GET", base, ""))
 	var teammates, sandboxes int
 	for _, r := range raw {
-		if r["teammateId"] == ada.ID {
+		if ids, _ := r["teammateIds"].([]any); len(ids) == 1 && ids[0] == ada.ID {
 			teammates++
 		}
 		if r["sandboxId"] == adaBox.ID {
@@ -246,18 +246,47 @@ func TestScopedSecrets(t *testing.T) {
 		t.Fatalf("list hides the scopes: %v", raw)
 	}
 
-	// The scope is fixed: an update naming one is refused, and nothing changes.
-	if rec := do(h, "PUT", base+"/"+teammateSecret.ID, `{"hosts":["api.github.com"],"sandboxId":"`+loose.ID+`"}`); rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("update with a scope: %d %s", rec.Code, rec.Body)
-	}
 	// Editing keeps the scope; only the affected sandboxes hear of it.
 	if rec := do(h, "PUT", base+"/"+teammateSecret.ID, `{"hosts":["api.github.com"],"note":"n"}`); rec.Code != http.StatusOK {
 		t.Fatalf("update: %d %s", rec.Code, rec.Body)
 	}
-	if got, _ := s.Store.SecretByID(ctx, env.ID, teammateSecret.ID); got.TeammateID != ada.ID || got.SandboxID != "" || got.Note != "n" {
+	if got, _ := s.Store.SecretByID(ctx, env.ID, teammateSecret.ID); !slices.Equal(got.TeammateIDs, []string{ada.ID}) || got.SandboxID != "" || got.Note != "n" {
 		t.Fatalf("update changed the scope or dropped the note: %+v", got)
 	}
 	expectEvent(t, ch, events.Event{Topic: events.TopicSecrets, EnvironmentID: env.ID, TeammateID: ada.ID})
+
+	// A move or a rename is checked before anything changes, and every sandbox hears of one.
+	for _, tc := range []struct {
+		body string
+		code int
+	}{
+		{`"scope":"sandbox","sandboxId":"` + adaBox.ID + `"`, http.StatusConflict}, // adaBox has its own GH_TOKEN
+		{`"scope":"environment"`, http.StatusConflict},
+		{`"scope":"sandbox","sandboxId":"` + elsewhere.ID + `"`, http.StatusUnprocessableEntity},
+		{`"scope":"teammates"`, http.StatusUnprocessableEntity},
+		{`"scope":"teammates","teammateIds":["nobody"]`, http.StatusUnprocessableEntity},
+		{`"name":"no spaces"`, http.StatusUnprocessableEntity},
+	} {
+		if rec := do(h, "PUT", base+"/"+teammateSecret.ID, `{"hosts":["changed.example"],`+tc.body+`}`); rec.Code != tc.code {
+			t.Errorf("%s: %d %s", tc.body, rec.Code, rec.Body)
+		}
+	}
+	if got, _ := s.Store.SecretByID(ctx, env.ID, teammateSecret.ID); got.Hosts[0] != "api.github.com" || got.Name != "GH_TOKEN" || !slices.Equal(got.TeammateIDs, []string{ada.ID}) {
+		t.Fatalf("a refused move changed the secret: %+v", got)
+	}
+	rec := do(h, "PUT", base+"/"+teammateSecret.ID, `{"hosts":["api.github.com"],"name":"LOOSE_TOKEN","scope":"sandbox","sandboxId":"`+loose.ID+`"}`)
+	if moved := decode[store.Secret](t, rec); rec.Code != http.StatusOK || moved.Name != "LOOSE_TOKEN" || moved.SandboxID != loose.ID || moved.TeammateIDs != nil {
+		t.Fatalf("move: %d %+v", rec.Code, moved)
+	}
+	expectEvent(t, ch, events.Event{Topic: events.TopicSecrets, EnvironmentID: env.ID})
+	if e, _ := s.Vault.Env(ctx, loose); e["LOOSE_TOKEN"] != teammateSecret.Placeholder {
+		t.Fatalf("loose sees %v", e)
+	}
+	rec = do(h, "PUT", base+"/"+teammateSecret.ID, `{"hosts":["api.github.com"],"name":"GH_TOKEN","scope":"teammates","teammateIds":["`+ada.ID+`"]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("move back: %d %s", rec.Code, rec.Body)
+	}
+	expectEvent(t, ch, events.Event{Topic: events.TopicSecrets, EnvironmentID: env.ID})
 
 	// Each sandbox resolves GH_TOKEN to its most specific scope.
 	sees := func(sb store.Sandbox, want store.Secret) {

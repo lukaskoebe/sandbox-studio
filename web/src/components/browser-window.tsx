@@ -107,6 +107,7 @@ import { useClaimApprovals } from "@/lib/approval-claims"
 import { isBrowserAsk } from "@/lib/approval-kinds"
 import { normalizeBrowserAddress } from "@/lib/browser-address"
 import { neverOffered, type TypedPassword } from "@/lib/browser-logins"
+import { forTeammate } from "@/lib/secrets"
 import {
   fitPreferred,
   pageSizes,
@@ -1908,7 +1909,7 @@ function Asleep({
   const logins = [
     ...new Set(
       (secrets.data ?? [])
-        .filter((s) => s.browserOnly && s.teammateId === w.teammate)
+        .filter((s) => s.browserOnly && forTeammate(s, w.teammate))
         .flatMap((s) => s.hosts ?? [])
     ),
   ].sort()

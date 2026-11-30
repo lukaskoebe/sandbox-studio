@@ -74,6 +74,7 @@ import {
   type UpdateMode,
   type UpdateState,
 } from "@/lib/api/client"
+import { listNames } from "@/lib/secrets"
 import { formatAge } from "@/lib/utils"
 
 /** Switches for the whole of Studio on this machine, in every environment and browser. */
@@ -453,7 +454,7 @@ function ImportReport({
             </li>
           ))}
           {secrets.map((item) => (
-            <li key={`secret-${item.name}-${item.teammate ?? ""}`}>
+            <li key={`secret-${item.name}-${(item.teammates ?? []).join(",")}`}>
               <Link
                 to="/e/$env/secrets"
                 params={{ env }}
@@ -464,7 +465,9 @@ function ImportReport({
               <span className="text-muted-foreground">
                 {" "}
                 for {item.hosts?.join(", ")}
-                {item.teammate ? `, ${item.teammate}'s computers` : ""}
+                {item.teammates?.length
+                  ? `, the computers of ${listNames(item.teammates)}`
+                  : ""}
               </span>
             </li>
           ))}

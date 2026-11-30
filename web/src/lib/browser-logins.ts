@@ -1,4 +1,5 @@
 import { fetchClient, type Secret } from "@/lib/api/client"
+import { forTeammate } from "@/lib/secrets"
 
 /**
  * A teammate's browser logins are secrets of its own with browserOnly set: no sandbox sees
@@ -23,7 +24,7 @@ export function loginsFor(list: Secret[], teammate: string, host: string) {
     .filter(
       (s) =>
         s.browserOnly &&
-        s.teammateId === teammate &&
+        forTeammate(s, teammate) &&
         (s.hosts ?? []).some((p) => covers(p, host))
     )
     .sort((a, b) => a.name.localeCompare(b.name))

@@ -91,7 +91,7 @@ test("secrets are grouped by scope, and a teammate's settings list what its sand
     })
   await add(shared, {})
   await add(plain, {})
-  await add(shared, { teammateId })
+  await add(shared, { teammateIds: [teammateId] })
   await add(own, { sandboxId })
 
   // The Secrets page has a section per scope, named after its teammate or sandbox.
@@ -130,7 +130,12 @@ test("secrets are grouped by scope, and a teammate's settings list what its sand
   const added = `E2E_MINE_${suffix.toUpperCase()}`
   await secrets.getByRole("button", { name: "Add secret" }).click()
   const dialog = page.getByRole("dialog", { name: "Add secret" })
-  await expect(dialog.getByLabel("Scope")).toContainText(`Teammate ${teammate}`)
+  await expect(dialog.getByLabel("Scope")).toContainText("Teammates")
+  await expect(
+    dialog
+      .getByRole("group", { name: "Teammates who see it" })
+      .getByRole("checkbox", { name: teammate })
+  ).toBeChecked()
   await dialog.getByLabel("Name", { exact: true }).fill(added)
   await dialog.getByLabel("Value", { exact: true }).fill("e2e-value")
   await dialog.getByLabel("Hosts", { exact: true }).fill("api.example.com")
@@ -138,11 +143,97 @@ test("secrets are grouped by scope, and a teammate's settings list what its sand
   await expect(dialog).toBeHidden()
   await expect(rows.filter({ hasText: added })).toContainText(teammate)
   const list = await api.json<
-    { name: string; teammateId?: string; sandboxId?: string }[]
+    { name: string; teammateIds?: string[]; sandboxId?: string }[]
   >("GET", `/api/environments/${env}/secrets`)
   const created = list!.find((s) => s.name === added)!
-  expect(created.teammateId).toBe(teammateId)
+  expect(created.teammateIds).toEqual([teammateId])
   expect(created.sandboxId).toBeFalsy()
+})
+
+test("a secret is renamed and shared with a second teammate, then moved to the environment", async ({
+  page,
+  api,
+  env,
+}) => {
+  const suffix = Math.random().toString(36).slice(2, 8)
+  const [ada, bob] = [`Ada${suffix}`, `Bob${suffix}`]
+  const adaId = await addTeammate(api, env, ada)
+  const bobId = await addTeammate(api, env, bob)
+  const name = `E2E_ONE_${suffix.toUpperCase()}`
+  const renamed = `E2E_BOTH_${suffix.toUpperCase()}`
+  const created = (await api.json<{ id: string; placeholder: string }>(
+    "POST",
+    `/api/environments/${env}/secrets`,
+    {
+      name,
+      value: "e2e-value",
+      hosts: ["api.example.com"],
+      teammateIds: [adaId],
+    }
+  ))!
+  const read = async () =>
+    (await api.json<
+      {
+        id: string
+        name: string
+        teammateIds?: string[]
+        placeholder: string
+      }[]
+    >("GET", `/api/environments/${env}/secrets`))!.find(
+      (s) => s.id === created.id
+    )!
+
+  await page.goto(`/e/${env}/secrets`)
+  const section = (label: string) => page.getByRole("region", { name: label })
+  await section(`Teammate ${ada}`)
+    .getByRole("row", { name })
+    .getByRole("button", { name: "Edit secret" })
+    .click()
+  const dialog = page.getByRole("dialog", { name: "Edit secret" })
+  await dialog.getByLabel("Name", { exact: true }).fill(renamed)
+  await expect(dialog).toContainText("in programs started after you save")
+  await dialog
+    .getByRole("group", { name: "Teammates who see it" })
+    .getByRole("checkbox", { name: bob })
+    .click()
+  await dialog.getByRole("button", { name: "Save" }).click()
+  await expect(dialog).toBeHidden()
+  await expect(
+    section(`Teammates ${ada} and ${bob}`).getByRole("row", { name: renamed })
+  ).toBeVisible()
+  await expect(section(`Teammate ${ada}`)).toHaveCount(0)
+  let now = await read()
+  expect(now.name).toBe(renamed)
+  expect([...(now.teammateIds ?? [])].sort()).toEqual([adaId, bobId].sort())
+  expect(now.placeholder).toBe(created.placeholder)
+
+  // Bob's settings list it as shared with Ada.
+  await page.goto(`/e/${env}/teammates/${bobId}?profile=settings&open=secrets`)
+  await expect(
+    page
+      .getByRole("region", { name: "Secrets" })
+      .getByRole("row")
+      .filter({ hasText: renamed })
+  ).toContainText(`shared with ${ada}`)
+
+  // To the environment: no teammates left to pick.
+  await page.goto(`/e/${env}/secrets`)
+  await section(`Teammates ${ada} and ${bob}`)
+    .getByRole("row", { name: renamed })
+    .getByRole("button", { name: "Edit secret" })
+    .click()
+  await dialog.getByLabel("Scope").click()
+  await page.getByRole("option", { name: "Environment" }).click()
+  await expect(
+    dialog.getByRole("group", { name: "Teammates who see it" })
+  ).toHaveCount(0)
+  await dialog.getByRole("button", { name: "Save" }).click()
+  await expect(dialog).toBeHidden()
+  await expect(
+    section("Environment").getByRole("row", { name: renamed })
+  ).toBeVisible()
+  now = await read()
+  expect(now.teammateIds ?? []).toEqual([])
 })
 
 // A host that keeps answering 401 to a secret's value raises a card; Update secret opens it.
