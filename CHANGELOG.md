@@ -29,6 +29,37 @@
     ([microsandbox#2121](https://github.com/superradcompany/microsandbox/issues/2121)). Until
     its fix ships, a computer it starts runs a copy of Studio's tools, made as it boots, so a
     Studio update reaches that computer when it restarts.
+- **Download** in Files takes any file, of any size, also one Files can't show, and it
+  streams: Studio no longer holds the file in memory. Pictures larger than 1 MiB, up to
+  32 MiB, now show in Files too, and a picture shown large in the chat has **Download**. A
+  toast says a download started, as the app saves downloads without a word.
+- A picture in the chat or in Files has **Copy image** on a right-click, and **Copy** when
+  shown large. It copies the picture itself, which other apps and Studio's composer paste:
+  the web view's own Copy Image left only an address no one else could open.
+- A long error in the chat wraps instead of making the conversation scroll sideways. When the
+  machine Studio runs on is offline, the error says so, without the JSON-RPC code and Claude
+  Code's "This is a server-side issue" around it.
+- While an agent works, "… is working…" shows after its last message until its next step
+  appears, so a turn no longer looks finished in between. A Claude subscription's tool call
+  shows as soon as the model starts writing it, not once its whole input is written.
+- A Read of a picture shows the picture when its step is opened. Studio keeps a copy, made
+  when the read was done.
+- A computer can run VMs of its own: tick **Nested virtualization** when you create it, or in
+  its rebase dialog. Studio asks microsandbox whether the host can, and says what is missing
+  when it can't: Linux and Windows on x86-64 need nested virtualization turned on in the
+  hypervisor, and a Mac an M3 or later with macOS 15. Its `/dev/kvm` works for every user and
+  in a container started with `--device /dev/kvm`.
+- A secret can be shared by several teammates: tick them under **Teammates** in its scope, and
+  every computer of theirs sees it, without the rest of the environment. A secret's name and
+  scope can now change after it is added, from its edit dialog; its placeholder stays the
+  same. An environment file carries a shared secret's teammates. In the secrets API, a secret
+  lists `teammateIds` in place of `teammateId`, which creating one still takes.
+- A server or another command a Claude subscription's agent runs in the background no longer
+  stops when its chat sits idle for 30 minutes, when a fifth chat needs room, or when the
+  chat's model changes: Studio keeps the agent running while it runs something in the
+  background, and a model change no longer restarts Claude Code. Agents are also told to
+  start a server that should keep running detached, as Claude Code stops its own background
+  commands after a time limit.
 
 ## v0.30.0 — 2026-11-26
 
