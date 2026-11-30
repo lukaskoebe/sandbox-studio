@@ -67,8 +67,9 @@ shape as a browser command's:
   246 KB.
 
 Other replies can exceed these limits too (file reads go up to 1 MiB), so keep new replies
-small or move their bytes to msb exec. Pictures in chat messages come by `read-range`, in parts
-of at most 128 KiB (`agentproto.MaxRangeBytes`), each reply within one window.
+small or move their bytes to msb exec. Pictures in chat messages and file downloads (`GET …/files/raw`) come by `read-range`, in
+parts of at most 128 KiB (`agentproto.MaxRangeBytes`), each reply within one window; a download
+writes each part to the response as it arrives, so Studio holds one part at a time.
 
 ## Subcommands
 

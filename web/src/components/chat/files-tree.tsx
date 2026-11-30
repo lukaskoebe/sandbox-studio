@@ -81,6 +81,23 @@ export function filesQuery(place: string) {
   return { path: place }
 }
 
+/**
+ * Where the file at a place streams from (GET …/files/raw): of any size and type, a picture
+ * shown inline unless download is set.
+ */
+export function rawFileURL(
+  env: string,
+  sandboxId: string,
+  place: string,
+  download = false
+) {
+  const { path, root } = filesQuery(place)
+  const q = new URLSearchParams({ path })
+  if (root) q.set("root", root)
+  if (download) q.set("download", "1")
+  return `/api/environments/${encodeURIComponent(env)}/sandboxes/${encodeURIComponent(sandboxId)}/files/raw?${q}`
+}
+
 /** The folders above a path and the path itself, as "web", "web/src", … */
 export function ancestors(path: string) {
   const parts = path ? path.split("/") : []

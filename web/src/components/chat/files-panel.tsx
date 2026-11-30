@@ -27,6 +27,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { PictureMenu } from "@/components/chat/chat-picture"
 import { CodeView } from "@/components/code-view"
 import {
   absolutePath,
@@ -38,6 +39,7 @@ import {
   outside,
   parentOf,
   placeOf,
+  rawFileURL,
   tmpRoot,
 } from "@/components/chat/files-tree"
 import {
@@ -62,6 +64,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { toast } from "sonner"
 import { $api, errorMessage, fetchClient } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
+import { announceDownload } from "@/lib/downloads"
 import { languageName } from "@/lib/highlight"
 import {
   olderGuestUploadBytes,
@@ -988,15 +991,18 @@ function FileView({
               .filter(Boolean)
               .join(" · ")}
         </span>
-        {c?.data && (
+        {c && !c.unreadable && (
           <Button
             variant="ghost"
             size="icon-xs"
             title="Download"
             render={
-              <a
-                href={`data:${c.mimeType || "application/octet-stream"};base64,${c.data}`}
-                download={name}
+              <DownloadLink
+                env={env}
+                sandboxId={sandboxId}
+                path={path}
+                name={name}
+                size={c.size}
               />
             }
           >
@@ -1032,7 +1038,16 @@ function FileView({
         </p>
       )}
       <div ref={body} className="flex min-h-0 min-w-0 flex-col">
-        {c && <FileBody file={c} name={name} path={path} />}
+        {c && (
+          <FileBody
+            key={path}
+            file={c}
+            name={name}
+            path={path}
+            env={env}
+            sandboxId={sandboxId}
+          />
+        )}
       </div>
     </div>
   )
@@ -1054,32 +1069,117 @@ function selectedLines(el: HTMLElement | null): [number, number] | undefined {
   return [Math.min(a, b), Math.max(a, b)]
 }
 
+/** The largest picture shown from the stream rather than with the file's data. */
+const maxStreamedPicture = 32 << 20
+
+const pictureName = /\.(png|jpe?g|gif|webp)$/i
+
+/**
+ * A link that downloads the file: streamed from the sandbox, so of any size. The browser saves
+ * it where it saves downloads.
+ */
+function DownloadLink({
+  env,
+  sandboxId,
+  path,
+  name,
+  size,
+  ...props
+}: {
+  env: string
+  sandboxId: string
+  path: string
+  name: string
+  size: number
+} & React.ComponentProps<"a">) {
+  return (
+    <a
+      {...props}
+      href={rawFileURL(env, sandboxId, path, true)}
+      download={name}
+      onClick={(e) => {
+        props.onClick?.(e)
+        announceDownload(name, size)
+      }}
+    />
+  )
+}
+
 function FileBody({
   file: c,
   name,
   path,
+  env,
+  sandboxId,
 }: {
   file: FileContent
   name: string
   path: string
+  env: string
+  sandboxId: string
 }) {
-  const note = (text: string) => <p className="text-muted-foreground">{text}</p>
+  const [streamFailed, setStreamFailed] = useState(false)
+  const note = (text: string, download = false) => (
+    <div className="flex flex-col items-start gap-2">
+      <p className="text-muted-foreground">{text}</p>
+      {download && (
+        <Button
+          variant="outline"
+          size="sm"
+          render={
+            <DownloadLink
+              env={env}
+              sandboxId={sandboxId}
+              path={path}
+              name={name}
+              size={c.size}
+            />
+          }
+        >
+          <DownloadSimpleIcon />
+          Download ({formatBytes(c.size)})
+        </Button>
+      )}
+    </div>
+  )
   if (c.unreadable)
     return note("This file is locked: not even your teammate can read it.")
+  // A picture too large to come with the file's data streams instead.
+  if (
+    c.tooLarge &&
+    !streamFailed &&
+    pictureName.test(name) &&
+    c.size <= maxStreamedPicture
+  )
+    return (
+      <ScrollArea className="min-h-0">
+        <PictureMenu url={rawFileURL(env, sandboxId, path)} name={name}>
+          <img
+            src={rawFileURL(env, sandboxId, path)}
+            alt={name}
+            onError={() => setStreamFailed(true)}
+            className="max-w-full rounded-md ring-1 ring-foreground/10 [image-rendering:auto]"
+          />
+        </PictureMenu>
+      </ScrollArea>
+    )
   if (c.tooLarge)
     return note(
-      `At ${formatBytes(c.size)} this file is too large to show here (the limit is 1 MiB).`
+      `At ${formatBytes(c.size)} this file is too large to show here.`,
+      true
     )
   if (c.binary || c.data === undefined)
-    return note("This kind of file can't be shown here.")
+    return note("This kind of file can't be shown here.", true)
   if (c.mimeType?.startsWith("image/")) {
     return (
       <ScrollArea className="min-h-0">
-        <img
-          src={`data:${c.mimeType};base64,${c.data}`}
-          alt={name}
-          className="max-w-full rounded-md ring-1 ring-foreground/10 [image-rendering:auto]"
-        />
+        <PictureMenu url={`data:${c.mimeType};base64,${c.data}`} name={name}>
+          <img
+            src={`data:${c.mimeType};base64,${c.data}`}
+            alt={name}
+            className="max-w-full rounded-md ring-1 ring-foreground/10 [image-rendering:auto]"
+          />
+        </PictureMenu>
       </ScrollArea>
     )
   }

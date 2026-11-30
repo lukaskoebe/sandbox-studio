@@ -3,12 +3,19 @@
 package e2e
 
 import (
+	"bytes"
 	_ "embed"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 )
@@ -106,6 +113,25 @@ var tmp = map[string]string{
 //go:embed checkout.png
 var checkoutShot string
 
+// widePicture is a picture larger than a file read carries (agentproto.MaxReadBytes), which
+// Files shows from the stream instead.
+var widePicture = sync.OnceValue(func() string {
+	img := image.NewNRGBA(image.Rect(0, 0, 720, 480))
+	seed := uint32(1)
+	for i := range img.Pix {
+		seed = seed*1664525 + 1013904223 // noise doesn't compress, so the file stays large
+		img.Pix[i] = byte(seed >> 24)
+	}
+	for x := range 720 {
+		img.Set(x, 240, color.NRGBA{A: 255})
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		panic(err)
+	}
+	return b.String()
+})
+
 // computer is every e2e sandbox's whole file system: /workspace, /tmp and a few more.
 func computer() map[string]string {
 	all := map[string]string{
@@ -113,6 +139,8 @@ func computer() map[string]string {
 		"etc/os-release":                "PRETTY_NAME=\"Ubuntu 24.04 LTS\"\n",
 		"home/agent/.bashrc":            "export EDITOR=vi\n",
 		"home/agent/shots/checkout.png": checkoutShot,
+		"home/agent/shots/wide.png":     widePicture(),
+		"usr/local/bin/shop":            "\x7fELF\x02\x01\x01\x00" + strings.Repeat("\x00\x01", 512),
 	}
 	for p, data := range workspace {
 		all["workspace/"+p] = data
@@ -204,7 +232,7 @@ func browseIn(req agentproto.FilesRequest) (agentproto.FilesReply, error) {
 		if !ok {
 			return agentproto.FilesReply{}, errors.New("no such file or directory")
 		}
-		return agentproto.FilesReply{Size: int64(len(data)), MimeType: "text/plain; charset=utf-8", Data: []byte(data)}, nil
+		return readReply(data), nil
 	case agentproto.FilesReadRange:
 		data, ok := workspace[name]
 		if !ok {
@@ -215,4 +243,24 @@ func browseIn(req agentproto.FilesRequest) (agentproto.FilesReply, error) {
 		return agentproto.FilesReply{Size: int64(len(data)), Data: []byte(data[from:to])}, nil
 	}
 	return agentproto.FilesReply{}, errors.New("unknown files op")
+}
+
+// readReply is a FilesRead's reply for a file, as the guest sorts files (guest/files.go).
+func readReply(data string) agentproto.FilesReply {
+	reply := agentproto.FilesReply{Size: int64(len(data))}
+	if len(data) > agentproto.MaxReadBytes {
+		reply.TooLarge = true
+		return reply
+	}
+	reply.MimeType = http.DetectContentType([]byte(data))
+	switch {
+	case utf8.ValidString(data) && !strings.ContainsRune(data, 0):
+		reply.MimeType = "text/plain; charset=utf-8"
+		reply.Data = []byte(data)
+	case slices.Contains([]string{"image/png", "image/jpeg", "image/gif", "image/webp"}, reply.MimeType):
+		reply.Data = []byte(data)
+	default:
+		reply.Binary = true
+	}
+	return reply
 }

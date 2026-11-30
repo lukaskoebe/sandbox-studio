@@ -239,3 +239,53 @@ test("Files goes to any path typed, a folder or a file, and / finds a file from 
     screen.getByRole("combobox", { name: /Go to file/ })
   ).toBeFocused()
 })
+
+test("Files shows a picture larger than 1 MiB and downloads any file, also one it can't show", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = sandboxName("files-download")
+  const id = await api.createSandbox(name)
+  await page.goto(`/e/${env}/sandboxes/${id}?tab=files`)
+  const screen = page.getByRole("region", { name: `${name}'s screen` })
+  const path = screen.getByRole("navigation", { name: "Path" })
+  const field = screen.getByRole("textbox", { name: "Path to go to" })
+  const go = async (to: string) => {
+    await path.getByRole("button", { name: /^Go to a path/ }).click()
+    await field.fill(to)
+    await field.press("Enter")
+    await expect(path).toHaveAttribute("title", to)
+  }
+
+  // Too large to come with the file's data, the picture streams.
+  await go("/home/agent/shots/wide.png")
+  const picture = screen.getByRole("img", { name: "wide.png" })
+  await expect(picture).toBeVisible()
+  await expect
+    .poll(() => picture.evaluate((i: HTMLImageElement) => i.naturalWidth))
+    .toBe(720)
+
+  // A file it can't show still downloads, whole.
+  await go("/usr/local/bin/shop")
+  await expect(
+    screen.getByText("This kind of file can't be shown here.")
+  ).toBeVisible()
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    screen.getByRole("link", { name: /^Download \(/ }).click(),
+  ])
+  expect(download.suggestedFilename()).toBe("shop")
+  const file = await download.path()
+  const { statSync } = await import("node:fs")
+  expect(statSync(file).size).toBe(8 + 1024)
+  await expect(page.getByText("Downloading shop")).toBeVisible()
+
+  // The header's Download takes the picture as a file.
+  await go("/home/agent/shots/wide.png")
+  const [picked] = await Promise.all([
+    page.waitForEvent("download"),
+    screen.getByRole("link", { name: "Download", exact: true }).click(),
+  ])
+  expect(picked.suggestedFilename()).toBe("wide.png")
+})

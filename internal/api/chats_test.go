@@ -2,6 +2,7 @@ package api
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,13 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
+
+// rangeFiles are the files chatGuest's read-range reads: one of several parts and a picture.
+var rangeFiles = map[string][]byte{
+	"big.bin":       bytes.Repeat([]byte("0123456789abcdef"), 20<<10), // 320 KiB, three parts
+	"shots/a b.png": []byte("\x89PNG\r\n\x1a\n0000"),
+	"shrinks.bin":   bytes.Repeat([]byte("0123456789abcdef"), 20<<10), // cut to 200 KiB after its first part
+}
 
 // chatGuest serves chats' ACP streams with a scripted agent.
 type chatGuest struct {
@@ -74,6 +82,16 @@ func (g *chatGuest) Files(_ context.Context, _ string, req agentproto.FilesReque
 		return agentproto.FilesReply{Free: 1 << 30}, nil
 	case req.Op == agentproto.FilesRead && req.Path == "a.txt":
 		return agentproto.FilesReply{Size: 2, MimeType: "text/plain; charset=utf-8", Data: []byte("2\n")}, nil
+	case req.Op == agentproto.FilesReadRange && rangeFiles[req.Path] != nil:
+		data := rangeFiles[req.Path]
+		if req.Path == "shrinks.bin" && req.Offset > 0 {
+			data = data[:200<<10]
+		}
+		from := min(req.Offset, int64(len(data)))
+		to := min(from+min(req.Limit, agentproto.MaxRangeBytes), int64(len(data)))
+		return agentproto.FilesReply{Size: int64(len(data)), Data: data[from:to]}, nil
+	case req.Op == agentproto.FilesReadRange && req.Path == "locked.bin":
+		return agentproto.FilesReply{Size: 9, Unreadable: true}, nil
 	}
 	return agentproto.FilesReply{}, errors.New("the path goes through a symlink")
 }

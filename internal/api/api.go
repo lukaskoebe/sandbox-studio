@@ -124,6 +124,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerTransfers(api)
 	s.registerMerges(api)
 	s.registerExports(api, mux)
+	s.registerRawFile(api, mux)
 	s.registerUploads(api, mux)
 	s.registerPreviews(api)
 	s.registerTools(api)
