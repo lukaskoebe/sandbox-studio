@@ -2,8 +2,6 @@ package runtime
 
 import (
 	"context"
-
-	msb "github.com/superradcompany/microsandbox/sdk/go"
 )
 
 // Usage is a running VM's resource use, as msb last sampled it.
@@ -20,10 +18,11 @@ type Usage struct {
 // Usage returns the resource use of the running VM name. msb only reports it for a VM that
 // runs or drains.
 func (r *Runtime) Usage(ctx context.Context, name string) (Usage, error) {
-	h, err := msb.GetSandbox(ctx, name)
+	h, err := lookup(ctx, name)
 	if err != nil {
 		return Usage{}, err
 	}
+	defer func() { _ = release(ctx, h) }()
 	m, err := h.Metrics(ctx)
 	if err != nil {
 		return Usage{}, err

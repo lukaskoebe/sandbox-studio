@@ -17,7 +17,7 @@ import (
 )
 
 func TestOwnedDiskIDMatchesMicrosandbox(t *testing.T) {
-	// The ids msb 0.7.15 gave these mounts on disk.
+	// The ids msb 0.7.15 and 0.8.3 give these mounts on disk.
 	for guest, want := range map[string]string{
 		"/workspace":      "workspace_c52ddf65",
 		"/var/lib/docker": "var_lib_doc_ce73cd33",

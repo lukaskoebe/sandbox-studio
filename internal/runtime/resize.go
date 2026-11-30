@@ -32,9 +32,6 @@ type Resized struct {
 	MemoryMiB Applied
 }
 
-// dispositionLive is the disposition msb gives a change the running VM takes now.
-const dispositionLive = "live"
-
 // resizeChange is one resource's change, as a dry run of msb's modify reports it.
 type resizeChange struct {
 	changed bool // the value differs from the one the VM is configured with
@@ -44,7 +41,7 @@ type resizeChange struct {
 // readResizePlan reads the CPU and memory changes of a dry run.
 func readResizePlan(changes []msb.PlannedChange) (cpus, memory resizeChange) {
 	for _, change := range changes {
-		c := resizeChange{changed: true, live: change.Disposition == dispositionLive}
+		c := resizeChange{changed: true, live: change.Disposition == msb.ModificationDispositionLive}
 		switch change.Field {
 		case "cpus":
 			cpus = c
@@ -58,10 +55,11 @@ func readResizePlan(changes []msb.PlannedChange) (cpus, memory resizeChange) {
 // PlanResize says how Resize would change each resource, from msb's dry run, and changes
 // nothing.
 func (r *Runtime) PlanResize(ctx context.Context, name string, size Size) (Resized, error) {
-	h, err := msb.GetSandbox(ctx, name)
+	h, err := lookup(ctx, name)
 	if err != nil {
 		return Resized{}, err
 	}
+	defer func() { _ = release(ctx, h) }()
 	cpus, memory, err := planResize(ctx, h, size)
 	if err != nil {
 		return Resized{}, err
@@ -79,7 +77,7 @@ func (c resizeChange) applied() Applied {
 	return AppliedNextStart
 }
 
-func planResize(ctx context.Context, h *msb.SandboxHandle, size Size) (cpus, memory resizeChange, err error) {
+func planResize(ctx context.Context, h *msb.Sandbox, size Size) (cpus, memory resizeChange, err error) {
 	plan, err := h.Modify(ctx, msb.ModifyOptions{CPUs: size.CPUs, MemoryMiB: size.MemoryMiB, DryRun: true})
 	if err != nil {
 		return cpus, memory, fmt.Errorf("plan resize: %w", err)
@@ -97,10 +95,11 @@ func planResize(ctx context.Context, h *msb.SandboxHandle, size Size) (cpus, mem
 // never restarts the VM. A failed step leaves the earlier ones in effect: the returned Resized
 // says what was applied, and the error names the step that failed.
 func (r *Runtime) Resize(ctx context.Context, name string, size Size) (Resized, error) {
-	h, err := msb.GetSandbox(ctx, name)
+	h, err := lookup(ctx, name)
 	if err != nil {
 		return Resized{}, err
 	}
+	defer func() { _ = release(ctx, h) }()
 	cpus, memory, err := planResize(ctx, h, size)
 	if err != nil {
 		return Resized{}, err
@@ -136,12 +135,21 @@ func (r *Runtime) Resize(ctx context.Context, name string, size Size) (Resized, 
 	if next.CPUs != 0 || next.MemoryMiB != 0 {
 		// The next start also gets the headroom of the new size, so that a VM created before
 		// Studio booted VMs with headroom, or one that outgrew it, resizes live afterwards.
-		if cfg, err := h.Config(); err == nil {
-			maxCPUs, ceiling := bootCapacity(size.CPUs, size.MemoryMiB, cfg.MaxMemoryMiB)
-			if maxCPUs > cfg.MaxCPUs {
+		if cfg, err := h.Config(ctx); err == nil {
+			res := cfg.Spec.Resources
+			var cfgMaxCPUs uint8
+			var cfgMaxMemory uint32
+			if res.MaxCPUs != nil {
+				cfgMaxCPUs = *res.MaxCPUs
+			}
+			if res.MaxMemoryMiB != nil {
+				cfgMaxMemory = *res.MaxMemoryMiB
+			}
+			maxCPUs, ceiling := bootCapacity(size.CPUs, size.MemoryMiB, cfgMaxMemory)
+			if maxCPUs > cfgMaxCPUs {
 				next.MaxCPUs = maxCPUs
 			}
-			if ceiling > cfg.MaxMemoryMiB {
+			if ceiling > cfgMaxMemory {
 				next.MaxMemoryMiB = ceiling
 			}
 		}

@@ -123,7 +123,7 @@ the old VM's to the new VM's (`internal/runtime/handover.go`), which takes milli
 much the disk holds. Copies on Studio's development machine ran at 25–33 MiB/s, so a 15 GB
 workspace and a 20 GB Docker disk take about 20 minutes to copy. msb has no call for this
 ([#2076](https://github.com/superradcompany/microsandbox/issues/2076)), so Studio relies on this
-much of msb's layout, checked on msb 0.7.15:
+much of msb's layout, checked on msb 0.7.15 and 0.8.3:
 
 - `sandboxes/<vm>/owned-volumes/<id>/` holds a disk: `disk.raw`, and after a checkpoint the
   qcow2 layers over it. A checkpoint shares the sealed layers by hard link, so the old
@@ -138,7 +138,9 @@ much of msb's layout, checked on msb 0.7.15:
 
 On msb 0.7.15 a new VM booted a disk handed over this way, both a lone `disk.raw` and a
 checkpointed chain. It then took a checkpoint of it. msb removed the old VM without its disks,
-and the old VM's checkpoint still restored after that.
+and the old VM's checkpoint still restored after that. On msb 0.8.3 a rebase and a disk resize
+handed disks over the same way, a checkpointed chain included, and the new VM took checkpoints
+after.
 
 A disk is handed over when three things hold:
 

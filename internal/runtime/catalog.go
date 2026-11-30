@@ -61,12 +61,17 @@ func catalogError(err error) error {
 // CheckCatalog makes a cheap msb call that reads its database. It returns a *CatalogError if
 // the database is unusable, nil if the call succeeds, and other failures as they are.
 func CheckCatalog(ctx context.Context) error {
-	_, err := msb.ListSandboxesWith(ctx, msb.WithListLimit(1))
+	page, err := msb.ListSandboxesWith(ctx, msb.WithListLimit(1))
+	if err == nil && page != nil {
+		for _, sb := range page.Sandboxes {
+			_ = sb.Close()
+		}
+	}
 	return catalogError(err)
 }
 
 // ReindexSnapshots rebuilds msb's index of the snapshots on disk, which hold the
 // checkpoints, after its database was rebuilt. It returns how many it indexed.
 func ReindexSnapshots(ctx context.Context) (uint32, error) {
-	return msb.Snapshot.Reindex(ctx, "")
+	return msb.ReindexSnapshots(ctx, "")
 }

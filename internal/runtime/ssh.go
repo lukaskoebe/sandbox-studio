@@ -17,16 +17,12 @@ type SSHKeys struct {
 // ProxyCommand does, until the client disconnects. The session's user is the one the client
 // logs in as; SFTP is on, and so are local and dynamic port forwards to the VM's ports.
 func ServeSSH(ctx context.Context, name string, keys SSHKeys) error {
-	h, err := msb.GetSandbox(ctx, name)
+	// A stopped VM is refused: an SSH call on its handle would start it without Studio's boot.
+	sb, err := connectRunning(ctx, name)
 	if err != nil {
 		return err
 	}
-	sb, err := h.Connect(ctx)
-	if err != nil {
-		return err
-	}
-	// Detach, not Close, which would stop the VM.
-	defer func() { _ = sb.Detach(context.WithoutCancel(ctx)) }()
+	defer func() { _ = release(ctx, sb) }()
 	srv, err := sb.SSH().PrepareServer(ctx,
 		msb.WithSSHHostKeyPath(keys.HostKey),
 		msb.WithSSHAuthorizedKeysPath(keys.AuthorizedKeys),

@@ -8,7 +8,7 @@ import (
 
 func TestReadResizePlan(t *testing.T) {
 	change := func(field, disposition string) msb.PlannedChange {
-		return msb.PlannedChange{Kind: "config", Field: field, Change: "updated", Disposition: disposition}
+		return msb.PlannedChange{Kind: msb.PlannedChangeKindConfig, Field: field, Change: "updated", Disposition: msb.ModificationDisposition(disposition)}
 	}
 	tests := []struct {
 		name         string

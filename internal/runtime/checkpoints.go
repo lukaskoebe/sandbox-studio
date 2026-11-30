@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,41 +34,100 @@ func upgradeError(err error) error {
 }
 
 // CheckpointRestoreSupported reports whether a restored sandbox can keep its egress. SDK
-// v0.7.7 restores a disk snapshot with msb's default network: restore accepts policy rules
-// and vsock routes but neither the resolver nor the gateway proxy, and inheriting resources
-// covers mounts only. Keep restore disabled until upstream issue #1736 is fixed:
+// v0.8.3 restores a disk snapshot with msb's default network: restore accepts policy rules,
+// vsock routes and (since v0.8) the gateway proxy but not the resolver, and inheriting
+// resources covers mounts only. Keep restore disabled until upstream issue #1736 is fixed:
 // https://github.com/superradcompany/microsandbox/issues/1736.
 func (*Runtime) CheckpointRestoreSupported() bool { return false }
 
-// CreateCheckpoint captures the disk state of a sandbox into its deterministic
-// snapshot group. A running sandbox is frozen while its filesystems are flushed, which
+// CreateCheckpoint captures the disk state of a sandbox into the snapshot group of its VM (see
+// vmCheckpointGroup). A running sandbox is frozen while its filesystems are flushed, which
 // needs agentd as PID 1; sandboxes created with systemd must be stopped first.
 // Force is deliberately false so a retry cannot replace an existing artifact.
 func (r *Runtime) CreateCheckpoint(ctx context.Context, vmName, sandboxID, checkpointID string) error {
-	h, err := msb.GetSandbox(ctx, vmName)
+	h, err := lookup(ctx, vmName)
 	if err != nil {
 		return fmt.Errorf("look up sandbox for checkpoint: %w", err)
 	}
-	if statusOf(h.Status()) == StatusRunning {
-		var config struct {
-			Init json.RawMessage `json:"init"`
-		}
-		if err := json.Unmarshal([]byte(h.ConfigJSON()), &config); err != nil {
-			return fmt.Errorf("read sandbox configuration: %w", err)
-		}
-		if len(config.Init) > 0 && string(config.Init) != "null" {
-			return ErrLiveCheckpointUnsupported
+	s, err := statusNow(ctx, h)
+	if err == nil && s == StatusRunning {
+		var cfg *msb.SandboxConfigInspection
+		if cfg, err = h.Config(ctx); err == nil && len(cfg.Spec.Init) > 0 && string(cfg.Spec.Init) != "null" {
+			err = ErrLiveCheckpointUnsupported
 		}
 	}
-	_, err = msb.Snapshot.Create(ctx, msb.SnapshotCreateOptions{
-		FromSandbox: vmName,
-		Group:       checkpointGroup(sandboxID),
-		Name:        checkpointID,
-		Full:        false,
-		Force:       false,
-	})
+	if releaseErr := release(ctx, h); err == nil {
+		err = releaseErr
+	}
+	if errors.Is(err, ErrLiveCheckpointUnsupported) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("read sandbox configuration: %w", err)
+	}
+	for attempt := 0; ; attempt++ {
+		_, err = msb.CreateSnapshot(ctx, msb.SnapshotCreateOptions{
+			FromSandbox: vmName,
+			Group:       vmCheckpointGroup(sandboxID, vmName, attempt),
+			Name:        checkpointID,
+			Full:        false,
+			Force:       false,
+		})
+		if err == nil || !groupBoundElsewhere(err) || attempt == maxGroupAttempts-1 {
+			break
+		}
+	}
 	if err != nil {
 		return upgradeError(fmt.Errorf("create checkpoint: %w", err))
+	}
+	return nil
+}
+
+// Since msb 0.8 a snapshot group captures from one VM only: the first one it captured from,
+// as msb's catalog knows it. So each VM generation of a sandbox has a group of its own,
+// sbx-<sandbox>.<VM>, where msb 0.7 kept one group, sbx-<sandbox>, for all of them; msb 0.8
+// still lists and removes the checkpoints in that one, but adds none to it.
+//
+// A VM's group can be bound to another VM of its name, after msb's catalog was rebuilt or the
+// VM was made again (a rebase's target after a failed one): it then gets the next free one of
+// sbx-<sandbox>.<VM>.2 to sbx-<sandbox>.<VM>.<maxGroupAttempts>.
+const maxGroupAttempts = 8
+
+func vmCheckpointGroup(sandboxID, vmName string, attempt int) string {
+	group := checkpointGroup(sandboxID) + "." + vmName
+	if attempt > 0 {
+		group += "." + strconv.Itoa(attempt+1)
+	}
+	return group
+}
+
+// groupBoundElsewhere reports whether msb refused a capture into a group because the group
+// belongs to another VM or catalog, or predates msb 0.8; msb's message then asks for a new
+// group.
+func groupBoundElsewhere(err error) bool {
+	return msb.IsKind(err, msb.ErrInvalidConfig) && strings.Contains(err.Error(), "create a new group")
+}
+
+// checkpointSandbox returns the Studio sandbox whose checkpoints group holds, if any.
+func checkpointSandbox(group string) (string, bool) {
+	id, ok := strings.CutPrefix(group, "sbx-")
+	if !ok || id == "" {
+		return "", false
+	}
+	id, _, _ = strings.Cut(id, ".")
+	return id, true
+}
+
+// findCheckpoint returns the checkpoint checkpointID of the sandbox in indexed, or nil. A
+// checkpoint's name is its Studio ID, which is unique.
+func findCheckpoint(indexed []*msb.Checkpoint, sandboxID, checkpointID string) *msb.Checkpoint {
+	for _, cp := range indexed {
+		if cp == nil || cp.Group() == nil || cp.Name() == nil || *cp.Name() != checkpointID {
+			continue
+		}
+		if id, ok := checkpointSandbox(*cp.Group()); ok && id == sandboxID {
+			return cp
+		}
 	}
 	return nil
 }
@@ -77,27 +137,16 @@ func (r *Runtime) CreateCheckpoint(ctx context.Context, vmName, sandboxID, check
 // target's parent (or another member in the same Studio-owned group). A singleton head is
 // removed directly; the SDK clears that group head.
 func (r *Runtime) RemoveCheckpoint(ctx context.Context, sandboxID, checkpointID string) error {
-	group := checkpointGroup(sandboxID)
-	handle, err := msb.Snapshot.Get(ctx, checkpointSelector(sandboxID, checkpointID))
-	if err != nil {
-		if msb.IsKind(err, msb.ErrSnapshotNotFound) {
-			return nil
-		}
-		return fmt.Errorf("look up checkpoint for removal: %w", err)
-	}
-	if handle == nil {
-		return errors.New("look up checkpoint for removal: SDK returned an empty handle")
-	}
-	handleGroup := handle.Group()
-	if handleGroup == nil || *handleGroup != group {
-		return errors.New("look up checkpoint for removal: checkpoint is outside its Studio-owned snapshot group")
-	}
-
-	indexed, err := msb.Snapshot.List(ctx)
+	indexed, err := msb.ListSnapshots(ctx)
 	if err != nil {
 		return fmt.Errorf("list indexed checkpoints for removal: %w", err)
 	}
-	records, err := checkpointRecords(indexed)
+	handle := findCheckpoint(indexed, sandboxID, checkpointID)
+	if handle == nil {
+		return nil
+	}
+	group := *handle.Group()
+	records, err := checkpointRecords(ctx, indexed, group)
 	if err != nil {
 		return fmt.Errorf("inspect indexed checkpoints for removal: %w", err)
 	}
@@ -106,15 +155,15 @@ func (r *Runtime) RemoveCheckpoint(ctx context.Context, sandboxID, checkpointID 
 		return err
 	}
 
-	currentHead, err := msb.Snapshot.GroupHead(ctx, group)
+	currentHead, err := msb.SnapshotGroupHead(ctx, group)
 	if err != nil {
 		return fmt.Errorf("read checkpoint group head: %w", err)
 	}
-	if currentHead == nil || currentHead.Group != group {
-		return errors.New("read checkpoint group head: SDK returned an invalid group head")
+	if currentHead == nil {
+		return errors.New("read checkpoint group head: the group has no head")
 	}
 
-	nextHead := checkpointRemovalHead(records, group, handle.ID(), parentID, currentHead.Head)
+	nextHead := checkpointRemovalHead(records, group, handle.ID(), parentID, *currentHead)
 	headMoved := false
 	if nextHead != "" {
 		if err := selectCheckpointGroupHead(ctx, group, nextHead); err != nil {
@@ -128,7 +177,7 @@ func (r *Runtime) RemoveCheckpoint(ctx context.Context, sandboxID, checkpointID 
 	// msb v0.7.7 by restoring a third snapshot after force-removing the two before it).
 	// The SDK refuses a parent without force, which would keep scheduled checkpoints from
 	// pruning their oldest.
-	if err := handle.Remove(ctx, true); err != nil {
+	if _, err := handle.Remove(ctx, msb.CheckpointRemoveOptions{Force: true}); err != nil {
 		if msb.IsKind(err, msb.ErrSnapshotNotFound) {
 			return nil
 		}
@@ -154,20 +203,28 @@ type checkpointRecord struct {
 	parentID string
 }
 
-func checkpointRecords(handles []*msb.SnapshotHandle) ([]checkpointRecord, error) {
+// checkpointRecords returns the indexed checkpoints with their groups, and the parents of
+// those in group. Since SDK v0.8 a parent is a lookup per checkpoint, so other groups skip it.
+func checkpointRecords(ctx context.Context, handles []*msb.Checkpoint, group string) ([]checkpointRecord, error) {
 	records := make([]checkpointRecord, 0, len(handles))
 	for _, handle := range handles {
 		if handle == nil {
 			return nil, errors.New("SDK returned an empty indexed checkpoint")
 		}
 		record := checkpointRecord{id: handle.ID()}
-		if group := handle.Group(); group != nil {
-			record.group = *group
+		if g := handle.Group(); g != nil {
+			record.group = *g
 		}
-		// The v0.7.7 field is named ParentDigest but contains the parent snapshot
-		// ID, which is also the member selector accepted by GroupHead.
-		if parentID := handle.ParentDigest(); parentID != nil {
-			record.parentID = *parentID
+		if record.group == group {
+			// The field is named ParentDigest but holds the parent snapshot's ID (v0.7.7
+			// through v0.8.3), which is also the member SetSnapshotGroupHead takes.
+			parentID, err := handle.ParentDigest(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if parentID != nil {
+				record.parentID = *parentID
+			}
 		}
 		records = append(records, record)
 	}
@@ -223,27 +280,24 @@ func checkpointRemovalHead(records []checkpointRecord, group, targetID, parentID
 }
 
 func selectCheckpointGroupHead(ctx context.Context, group, memberID string) error {
-	update, err := msb.Snapshot.GroupHead(ctx, group+":"+memberID)
+	update, err := msb.SetSnapshotGroupHead(ctx, group, memberID)
 	if err != nil {
 		return err
 	}
-	if update == nil || update.Group != group || update.Head != memberID {
+	if update == nil || update.Group != group || update.Head == nil || *update.Head != memberID {
 		return errors.New("SDK did not select the requested checkpoint group head")
 	}
 	return nil
 }
 
 func restoreCheckpointGroupHead(ctx context.Context, group, selectedHeadID, previousHeadID string) error {
-	current, err := msb.Snapshot.GroupHead(ctx, group)
+	current, err := msb.SnapshotGroupHead(ctx, group)
 	if err != nil {
 		return err
 	}
-	if current == nil || current.Group != group {
-		return errors.New("SDK returned an invalid checkpoint group head during rollback")
-	}
 	// Do not overwrite a newer head choice made by another SDK process after
 	// Studio selected selectedHeadID.
-	if current.Head != selectedHeadID {
+	if current == nil || *current != selectedHeadID {
 		return nil
 	}
 	return selectCheckpointGroupHead(ctx, group, previousHeadID)
@@ -263,12 +317,13 @@ func (r *Runtime) RestoreCheckpoint(ctx context.Context, sandboxID, checkpointID
 		return ErrCheckpointRestoreUnavailable
 	}
 
-	handle, err := msb.Snapshot.Get(ctx, checkpointSelector(sandboxID, checkpointID))
+	indexed, err := msb.ListSnapshots(ctx)
 	if err != nil {
 		return fmt.Errorf("look up checkpoint for restore: %w", err)
 	}
+	handle := findCheckpoint(indexed, sandboxID, checkpointID)
 	if handle == nil {
-		return errors.New("look up checkpoint for restore: SDK returned an empty handle")
+		return errors.New("look up checkpoint for restore: microsandbox has no such checkpoint")
 	}
 
 	sandbox, err := msb.RestoreSandbox(ctx, handle, newVMName, msb.WithDangerouslyInheritResources())
@@ -281,9 +336,13 @@ func (r *Runtime) RestoreCheckpoint(ctx context.Context, sandboxID, checkpointID
 
 	// Without its network policy, resolver and gateway proxy the candidate would reach the
 	// internet directly. The manager removes a refused candidate.
-	restored, err := msb.GetSandbox(ctx, newVMName)
+	restored, err := lookup(ctx, newVMName)
 	if err == nil {
-		err = checkEgress(restored.ConfigJSON(), egress)
+		var spec json.RawMessage
+		if spec, err = specJSON(ctx, restored); err == nil {
+			err = checkEgress(spec, egress)
+		}
+		err = errors.Join(err, release(ctx, restored))
 	}
 	if err != nil {
 		detachCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -308,9 +367,28 @@ func (r *Runtime) RestoreCheckpoint(ctx context.Context, sandboxID, checkpointID
 	return nil
 }
 
-// checkEgress verifies that msb's stored configuration of a sandbox sends its traffic
-// through egress, as Create configures it.
-func checkEgress(configJSON string, egress Egress) error {
+// specJSON returns msb's stored configuration of the local VM sb, the spec of its ConfigJSON.
+func specJSON(ctx context.Context, sb *msb.Sandbox) (json.RawMessage, error) {
+	raw, err := sb.ConfigJSON(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var inspection struct {
+		Kind string          `json:"kind"`
+		Spec json.RawMessage `json:"spec"`
+	}
+	if err := json.Unmarshal([]byte(raw), &inspection); err != nil {
+		return nil, fmt.Errorf("read sandbox configuration: %w", err)
+	}
+	if inspection.Kind != "local" || len(inspection.Spec) == 0 {
+		return nil, fmt.Errorf("read sandbox configuration: not a local sandbox (%q)", inspection.Kind)
+	}
+	return inspection.Spec, nil
+}
+
+// checkEgress verifies that msb's stored configuration of a sandbox (its spec) sends its
+// traffic through egress, as Create configures it.
+func checkEgress(configJSON []byte, egress Egress) error {
 	var config struct {
 		Network struct {
 			Policy *struct {
@@ -346,7 +424,7 @@ func checkEgress(configJSON string, egress Egress) error {
 			} `json:"outbound_proxy"`
 		} `json:"network"`
 	}
-	if err := json.Unmarshal([]byte(configJSON), &config); err != nil {
+	if err := json.Unmarshal(configJSON, &config); err != nil {
 		return fmt.Errorf("read sandbox configuration: %w", err)
 	}
 	n := config.Network
@@ -397,18 +475,21 @@ func checkEgress(configJSON string, egress Egress) error {
 // RemoveCheckpoints removes every checkpoint of these sandboxes and leaves other snapshots alone,
 // another Studio's included, for an uninstall that keeps microsandbox.
 func RemoveCheckpoints(ctx context.Context, sandboxIDs []string) error {
-	groups := make(map[string]bool, len(sandboxIDs))
+	ids := make(map[string]bool, len(sandboxIDs))
 	for _, id := range sandboxIDs {
-		groups[checkpointGroup(id)] = true
+		ids[id] = true
 	}
-	indexed, err := msb.Snapshot.List(ctx)
+	indexed, err := msb.ListSnapshots(ctx)
 	if err != nil {
 		return err
 	}
 	var failed []error
 	for _, handle := range indexed {
-		if group := handle.Group(); group != nil && groups[*group] {
-			if err := handle.Remove(ctx, true); err != nil && !msb.IsKind(err, msb.ErrSnapshotNotFound) {
+		if handle == nil || handle.Group() == nil {
+			continue
+		}
+		if id, ok := checkpointSandbox(*handle.Group()); ok && ids[id] {
+			if _, err := handle.Remove(ctx, msb.CheckpointRemoveOptions{Force: true}); err != nil && !msb.IsKind(err, msb.ErrSnapshotNotFound) {
 				failed = append(failed, err)
 			}
 		}
@@ -418,11 +499,4 @@ func RemoveCheckpoints(ctx context.Context, sandboxIDs []string) error {
 
 func checkpointGroup(sandboxID string) string {
 	return "sbx-" + sandboxID
-}
-
-// The SDK's installed group/member selector syntax uses a colon. Studio keeps
-// the corresponding opaque identity as sbx-<sandboxID>/<checkpointID> at its
-// higher layers and derives this SDK-only selector from the same components.
-func checkpointSelector(sandboxID, checkpointID string) string {
-	return checkpointGroup(sandboxID) + ":" + checkpointID
 }

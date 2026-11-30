@@ -1231,52 +1231,57 @@ func terminalVMStatus(status Status) bool {
 type sdkRunBackend struct{}
 
 func (sdkRunBackend) lookup(ctx context.Context, name string) (runVM, error) {
-	handle, err := msb.GetSandbox(ctx, name)
+	seen, err := see(ctx, name)
 	if err != nil {
 		if msb.IsKind(err, msb.ErrSandboxNotFound) {
 			return nil, errOwnedVMNotFound
 		}
 		return nil, err
 	}
-	if handle == nil {
-		return nil, errors.New("microsandbox returned an empty sandbox handle")
-	}
-	return sdkRunVM{handle: handle}, nil
+	return sdkRunVM{seen}, nil
 }
 
-type sdkRunVM struct{ handle *msb.SandboxHandle }
+// sdkRunVM is a VM as a lookup saw it; each call looks it up again (seenVM.do).
+type sdkRunVM struct{ seenVM }
 
-func (v sdkRunVM) name() string   { return v.handle.Name() }
-func (v sdkRunVM) id() string     { return v.handle.ID() }
-func (v sdkRunVM) status() Status { return statusOf(v.handle.Status()) }
-func (v sdkRunVM) labels(context.Context) (map[string]string, error) {
-	config, err := v.handle.Config()
+func (v sdkRunVM) name() string   { return v.vmName }
+func (v sdkRunVM) id() string     { return v.vmID }
+func (v sdkRunVM) status() Status { return v.vmStatus }
+func (v sdkRunVM) labels(ctx context.Context) (map[string]string, error) {
+	var labels map[string]string
+	err := v.do(ctx, func(h *msb.Sandbox) error {
+		config, err := h.Config(ctx)
+		if err == nil {
+			labels = cloneLabels(config.Spec.Labels)
+		}
+		return err
+	})
+	return labels, err
+}
+func (v sdkRunVM) connect(ctx context.Context) (runConnection, error) {
+	sandbox, err := connectRunning(ctx, v.vmName)
 	if err != nil {
 		return nil, err
 	}
-	return cloneLabels(config.Labels), nil
-}
-func (v sdkRunVM) connect(ctx context.Context) (runConnection, error) {
-	sandbox, err := v.handle.Connect(ctx)
-	if sandbox == nil {
-		if err != nil {
-			return nil, err
-		}
-		return nil, errors.New("microsandbox returned an empty connected sandbox")
+	if sandbox.ID() != v.vmID {
+		return nil, errors.Join(v.replaced(), release(ctx, sandbox))
 	}
-	connection := sdkRunConnection{sandbox: sandbox}
-	return connection, err
+	return sdkRunConnection{sandbox: sandbox}, nil
 }
 func (v sdkRunVM) kill(ctx context.Context) error {
-	return v.handle.Kill(ctx, msb.WithKillTimeout(runVMKillTimeout))
+	return v.do(ctx, func(h *msb.Sandbox) error { return h.Kill(ctx, msb.WithKillTimeout(runVMKillTimeout)) })
 }
-func (v sdkRunVM) remove(ctx context.Context) error { return v.handle.Remove(ctx) }
+
+// remove deletes the stopped VM; Destroy refuses one that replaced it under its name.
+func (v sdkRunVM) remove(ctx context.Context) error {
+	return v.do(ctx, func(h *msb.Sandbox) error { return h.Destroy(ctx) })
+}
 
 type sdkRunConnection struct{ sandbox *msb.Sandbox }
 
 func (c sdkRunConnection) id() string { return c.sandbox.ID() }
 func (c sdkRunConnection) detach(ctx context.Context) error {
-	return c.sandbox.Detach(ctx)
+	return release(ctx, c.sandbox)
 }
 func (c sdkRunConnection) execStream(ctx context.Context, command RunCommand) (runExec, error) {
 	options := make([]msb.ExecOption, 0, 5)
@@ -1295,7 +1300,11 @@ func (c sdkRunConnection) execStream(ctx context.Context, command RunCommand) (r
 	if command.Stdin != nil {
 		options = append(options, msb.WithExecStdinPipe())
 	}
-	handle, err := c.sandbox.ExecStream(ctx, command.Path, append([]string(nil), command.Args...), options...)
+	path, args := command.Path, append([]string(nil), command.Args...)
+	if path == AgentPath {
+		path, args = agentCommand(args)
+	}
+	handle, err := c.sandbox.ExecStream(ctx, path, args, options...)
 	if err != nil {
 		return nil, err
 	}

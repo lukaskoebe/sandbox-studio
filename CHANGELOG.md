@@ -17,6 +17,18 @@
   it over as it is, in seconds however much it holds. Before, a 15 GB workspace and a 20 GB
   Docker disk took about 20 minutes. A disk that changes size is still copied, as is every
   disk on Windows. A rebase that fails afterwards gives the disks back to the old computer.
+- Studio uses microsandbox 0.8.3. It copies microsandbox's database to
+  `msb.db.before-msb-0.8.3` before the new version first opens it, and running computers keep
+  running through the update.
+  - An older Studio can't drive microsandbox 0.8. To go back to one, stop Studio and run
+    `msb self downgrade 0.7.15` first. The older Studio doesn't see the checkpoints taken
+    since: deleting one there leaves its disk space taken.
+  - Each computer now takes its checkpoints into a group of its own, as microsandbox 0.8
+    needs. Checkpoints from before the update are still listed and can be deleted.
+  - microsandbox 0.8.3 can't run programs from a folder the host shares
+    ([microsandbox#2121](https://github.com/superradcompany/microsandbox/issues/2121)). Until
+    its fix ships, a computer it starts runs a copy of Studio's tools, made as it boots, so a
+    Studio update reaches that computer when it restarts.
 
 ## v0.30.0 — 2026-11-26
 

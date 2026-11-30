@@ -619,14 +619,21 @@ func (sdkTemplateBaseEngine) inspectImage(ctx context.Context, reference string)
 }
 
 func (sdkTemplateBaseEngine) lookupSandbox(ctx context.Context, name string) (prewarmRecord, error) {
-	handle, err := msb.GetSandbox(ctx, name)
+	var labels map[string]string
+	seen, err := see(ctx, name, func(h *msb.Sandbox) error {
+		config, err := h.Config(ctx)
+		if err == nil {
+			labels = cloneLabels(config.Spec.Labels)
+		}
+		return err
+	})
 	if err != nil {
 		if msb.IsKind(err, msb.ErrSandboxNotFound) {
 			return nil, errPrewarmNotFound
 		}
 		return nil, err
 	}
-	return sdkPrewarmRecord{handle: handle}, nil
+	return sdkPrewarmRecord{seenVM: seen, vmLabels: labels}, nil
 }
 
 func (sdkTemplateBaseEngine) removeSandbox(ctx context.Context, name string) error {
@@ -643,26 +650,27 @@ func (s sdkPrewarmVM) id() string { return s.sandbox.ID() }
 func (s sdkPrewarmVM) stop(ctx context.Context) error {
 	return s.sandbox.StopWithTimeout(ctx, prewarmStopTimeout)
 }
-func (s sdkPrewarmVM) close() error                     { return s.sandbox.Close() }
-func (s sdkPrewarmVM) detach(ctx context.Context) error { return s.sandbox.Detach(ctx) }
+func (s sdkPrewarmVM) close() error { return s.sandbox.Close() }
 
-type sdkPrewarmRecord struct{ handle *msb.SandboxHandle }
+// detach lets go of the handle and leaves the VM running, for recovery to find.
+func (s sdkPrewarmVM) detach(ctx context.Context) error { return release(ctx, s.sandbox) }
 
-func (s sdkPrewarmRecord) name() string   { return s.handle.Name() }
-func (s sdkPrewarmRecord) id() string     { return s.handle.ID() }
-func (s sdkPrewarmRecord) status() string { return string(s.handle.Status()) }
+// sdkPrewarmRecord is a VM as a lookup saw it, labels included; stop and remove look it up
+// again (seenVM.do).
+type sdkPrewarmRecord struct {
+	seenVM
+	vmLabels map[string]string
+}
+
+func (s sdkPrewarmRecord) name() string   { return s.vmName }
+func (s sdkPrewarmRecord) id() string     { return s.vmID }
+func (s sdkPrewarmRecord) status() string { return string(s.vmStatus) }
 func (s sdkPrewarmRecord) labels() (map[string]string, error) {
-	config, err := s.handle.Config()
-	if err != nil {
-		return nil, err
-	}
-	labels := make(map[string]string, len(config.Labels))
-	for key, value := range config.Labels {
-		labels[key] = value
-	}
-	return labels, nil
+	return cloneLabels(s.vmLabels), nil
 }
 func (s sdkPrewarmRecord) stop(ctx context.Context) error {
-	return s.handle.StopWithTimeout(ctx, prewarmStopTimeout)
+	return s.do(ctx, func(h *msb.Sandbox) error { return h.StopWithTimeout(ctx, prewarmStopTimeout) })
 }
-func (s sdkPrewarmRecord) remove(ctx context.Context) error { return s.handle.Remove(ctx) }
+func (s sdkPrewarmRecord) remove(ctx context.Context) error {
+	return s.do(ctx, func(h *msb.Sandbox) error { return h.Destroy(ctx) })
+}

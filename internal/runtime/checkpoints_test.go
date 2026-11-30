@@ -80,7 +80,7 @@ const storedConfig = `{"init":null,"network":{
 
 func TestCheckEgress(t *testing.T) {
 	egress := Egress{Nameserver: "127.0.0.1:17102", Proxy: "127.0.0.1:7879", User: "cakcsogfdpwb4", PasswordEnv: "STUDIO_GW_CAKCSOGFDPWB4"}
-	if err := checkEgress(storedConfig, egress); err != nil {
+	if err := checkEgress([]byte(storedConfig), egress); err != nil {
 		t.Fatalf("Create's configuration refused: %v", err)
 	}
 	for name, edit := range map[string][2]string{
@@ -121,7 +121,7 @@ func TestCheckEgress(t *testing.T) {
 		if !json.Valid([]byte(config)) {
 			t.Fatalf("%s: generated invalid JSON: %s", name, config)
 		}
-		if err := checkEgress(config, egress); err == nil {
+		if err := checkEgress([]byte(config), egress); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

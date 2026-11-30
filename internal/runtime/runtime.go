@@ -214,19 +214,17 @@ func (r *Runtime) create(ctx context.Context, name string, spec Spec, agentSocke
 	}
 	sb := result.Sandbox
 	if result.Err != nil {
-		if sb != nil {
-			_ = sb.Detach(ctx)
-		}
+		_ = release(ctx, sb)
 		return fmt.Errorf("create sandbox: %w", explainPull(ctx, result.Err))
 	}
 	if sb == nil {
 		return errors.New("create sandbox: microsandbox returned no sandbox")
 	}
 	if !bootGuest {
-		return sb.Detach(ctx)
+		return release(ctx, sb)
 	}
 	report(Progress{Phase: PhaseBoot})
-	return errors.Join(boot(ctx, sb), sb.Detach(ctx))
+	return errors.Join(boot(ctx, sb), release(ctx, sb))
 }
 
 // privateImageSourceOptions validates and translates private registry
@@ -304,7 +302,7 @@ func (r *Runtime) Start(ctx context.Context, name string) error {
 	if err != nil {
 		return moveError(catalogError(err))
 	}
-	return errors.Join(boot(ctx, sb), sb.Detach(ctx))
+	return errors.Join(boot(ctx, sb), release(ctx, sb))
 }
 
 // StartForTransfer starts a stopped sandbox in transfer mode, without its services.
@@ -314,37 +312,31 @@ func (r *Runtime) StartForTransfer(ctx context.Context, name string) error {
 	if err != nil {
 		return moveError(catalogError(err))
 	}
-	return sb.Detach(ctx)
+	return release(ctx, sb)
 }
 
 // ImageOf returns the OCI reference of the image a VM was made from, as msb's catalog has it.
 func (r *Runtime) ImageOf(ctx context.Context, name string) (string, error) {
-	h, err := msb.GetSandbox(ctx, name)
+	h, err := lookup(ctx, name)
 	if err != nil {
 		return "", err
 	}
-	cfg, err := h.Config()
+	defer func() { _ = release(ctx, h) }()
+	cfg, err := h.Config(ctx)
 	if err != nil {
 		return "", err
 	}
-	return cfg.Image, nil
+	return imageReference(cfg.Spec.Image)
 }
 
 // Boot starts the services of a running sandbox that was created or started in
 // transfer mode.
 func (r *Runtime) Boot(ctx context.Context, name string) error {
-	h, err := msb.GetSandbox(ctx, name)
+	sb, err := connectRunning(ctx, name)
 	if err != nil {
 		return catalogError(err)
 	}
-	sb, err := h.Connect(ctx)
-	if err != nil {
-		return catalogError(err)
-	}
-	if sb == nil {
-		return errors.New("boot guest: SDK returned an empty sandbox")
-	}
-	return errors.Join(boot(ctx, sb), sb.Detach(ctx))
+	return errors.Join(boot(ctx, sb), release(ctx, sb))
 }
 
 // AgentPath is the agent's path in the guest, under Options.GuestDir.
@@ -357,7 +349,7 @@ const loginShellPath = "/opt/studio/bin/login-shell"
 // boot starts the guest's services. Sandboxes have no init system, so that microsandbox
 // can freeze all of their processes; see guest.Boot.
 func boot(ctx context.Context, sb *msb.Sandbox) error {
-	out, err := sb.Exec(ctx, AgentPath, []string{"boot"}, msb.WithExecUser("root"), msb.WithExecTimeout(30*time.Second))
+	out, err := agentExec(ctx, sb, []string{"boot"}, msb.WithExecUser("root"), msb.WithExecTimeout(30*time.Second))
 	if err != nil {
 		return fmt.Errorf("boot guest: %w", err)
 	}
@@ -374,14 +366,18 @@ func (r *Runtime) Stop(ctx context.Context, name string) error {
 }
 
 func (r *Runtime) stop(ctx context.Context, name string, graceful bool) error {
-	h, err := msb.GetSandbox(ctx, name)
+	h, err := lookup(ctx, name)
 	if err != nil {
 		if msb.IsKind(err, msb.ErrSandboxNotFound) {
 			return nil
 		}
 		return catalogError(err)
 	}
-	s := statusOf(h.Status())
+	defer func() { _ = release(ctx, h) }()
+	s, err := statusNow(ctx, h)
+	if err != nil {
+		return catalogError(err)
+	}
 	if s == StatusStopped || s == StatusCrashed || s == StatusCreated {
 		return nil
 	}
@@ -402,28 +398,19 @@ func (r *Runtime) stop(ctx context.Context, name string, graceful bool) error {
 	return catalogError(errors.Join(shutdownErr, stopErr))
 }
 
-func shutdownGuest(ctx context.Context, h *msb.SandboxHandle) error {
-	sb, err := h.Connect(ctx)
-	if err != nil {
-		return fmt.Errorf("connect for graceful guest shutdown: %w", err)
-	}
-	if sb == nil {
-		return errors.New("connect for graceful guest shutdown: SDK returned an empty sandbox")
-	}
-	out, execErr := sb.Exec(ctx, AgentPath, []string{"shutdown"},
+// shutdownGuest runs the guest's shutdown in the running VM h names.
+func shutdownGuest(ctx context.Context, h *msb.Sandbox) error {
+	out, err := agentExec(ctx, h, []string{"shutdown"},
 		msb.WithExecUser("root"), msb.WithExecTimeout(guestShutdownExecTimeout))
-	detachErr := sb.Detach(ctx)
-	if execErr != nil {
-		execErr = fmt.Errorf("run graceful guest shutdown: %w", execErr)
-	} else if out == nil {
-		execErr = errors.New("run graceful guest shutdown: SDK returned no command result")
-	} else if !out.Success() {
-		execErr = fmt.Errorf("run graceful guest shutdown: exit code %d: %s", out.ExitCode(), strings.TrimSpace(out.Stderr()))
+	switch {
+	case err != nil:
+		return fmt.Errorf("run graceful guest shutdown: %w", err)
+	case out == nil:
+		return errors.New("run graceful guest shutdown: SDK returned no command result")
+	case !out.Success():
+		return fmt.Errorf("run graceful guest shutdown: exit code %d: %s", out.ExitCode(), strings.TrimSpace(out.Stderr()))
 	}
-	if detachErr != nil {
-		detachErr = fmt.Errorf("detach after graceful guest shutdown: %w", detachErr)
-	}
-	return errors.Join(execErr, detachErr)
+	return nil
 }
 
 // Pause suspends a running sandbox in place: its vCPUs stop, while the VM process, its
@@ -431,20 +418,22 @@ func shutdownGuest(ctx context.Context, h *msb.SandboxHandle) error {
 // or restore. Guest flush "auto" skips the optional filesystem writeback, which a pause
 // that is never captured doesn't need. A paused VM does not survive a host reboot.
 func (r *Runtime) Pause(ctx context.Context, name string) error {
-	h, err := msb.GetSandbox(ctx, name)
+	h, err := lookup(ctx, name)
 	if err != nil {
 		return catalogError(err)
 	}
+	defer func() { _ = release(ctx, h) }()
 	// The handle carries the VM's identity, so a VM replaced under the same name is refused.
 	return h.PauseWithGuestFlush(ctx, msb.GuestFlushAuto)
 }
 
 // Resume continues a paused sandbox; msb corrects the guest's wall clock first.
 func (r *Runtime) Resume(ctx context.Context, name string) error {
-	h, err := msb.GetSandbox(ctx, name)
+	h, err := lookup(ctx, name)
 	if err != nil {
 		return catalogError(err)
 	}
+	defer func() { _ = release(ctx, h) }()
 	return h.Resume(ctx)
 }
 
@@ -502,14 +491,19 @@ func stillHeld(err error) bool {
 
 // kill force-stops name unless msb has it stopped already.
 func (r *Runtime) kill(ctx context.Context, name string) error {
-	h, err := msb.GetSandbox(ctx, name)
+	h, err := lookup(ctx, name)
 	if err != nil {
 		if msb.IsKind(err, msb.ErrSandboxNotFound) {
 			return nil
 		}
 		return err
 	}
-	switch statusOf(h.Status()) {
+	defer func() { _ = release(ctx, h) }()
+	s, err := statusNow(ctx, h)
+	if err != nil {
+		return err
+	}
+	switch s {
 	case StatusStopped, StatusCrashed, StatusCreated:
 		return nil
 	}
@@ -524,10 +518,10 @@ func (r *Runtime) kill(ctx context.Context, name string) error {
 func (r *Runtime) Status(ctx context.Context, name string) (Status, error) {
 	var err error
 	for try := 0; ; try++ {
-		var h *msb.SandboxHandle
-		h, err = msb.GetSandbox(ctx, name)
+		var s Status
+		s, err = statusOf1(ctx, name)
 		if err == nil {
-			return statusOf(h.Status()), nil
+			return s, nil
 		}
 		if msb.IsKind(err, msb.ErrSandboxNotFound) {
 			return StatusAbsent, nil
@@ -549,6 +543,16 @@ func (r *Runtime) Status(ctx context.Context, name string) (Status, error) {
 		}
 	}
 	return "", catalogError(err)
+}
+
+// statusOf1 looks the VM name up and returns its state.
+func statusOf1(ctx context.Context, name string) (Status, error) {
+	h, err := lookup(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = release(ctx, h) }()
+	return statusNow(ctx, h)
 }
 
 // busyBackoff is how long Status waits before each new try on a busy catalog.
@@ -579,10 +583,20 @@ func (r *Runtime) Statuses(ctx context.Context, prefix string) (map[string]Statu
 		if err != nil {
 			return nil, catalogError(err)
 		}
+		var failed error
 		for _, h := range page.Sandboxes {
-			if strings.HasPrefix(h.Name(), prefix) {
-				out[h.Name()] = statusOf(h.Status())
+			if failed == nil && strings.HasPrefix(h.Name(), prefix) {
+				var s Status
+				if s, failed = statusNow(ctx, h); failed == nil {
+					out[h.Name()] = s
+				} else if msb.IsKind(failed, msb.ErrSandboxNotFound) {
+					failed = nil // removed since the list
+				}
 			}
+			_ = h.Close()
+		}
+		if failed != nil {
+			return nil, catalogError(failed)
 		}
 		if page.NextCursor == nil || *page.NextCursor == "" {
 			return out, nil

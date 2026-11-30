@@ -129,6 +129,15 @@ See [network](network.md) for what happens at the gateway.
   supervisor already runs.
 - Before a stop Studio runs `studio-agent shutdown`, because msb gives the guest two seconds
   before it kills every process. Stop resumes a suspended VM first.
+- msb 0.7.16 to 0.8.3 can't run a binary from a host mount ([#2121](https://github.com/superradcompany/microsandbox/issues/2121),
+  fix in PR #2125, unreleased on 2026-11-27): exec fails with EACCES, while scripts run. So
+  Studio runs the agent from a shell script (`agentShell` in `internal/runtime/handle.go`). When
+  `/opt/studio/bin/studio-agent` can't run, the script copies `/opt/studio/bin` to
+  `/run/studio-bin` on the guest's root disk, replacing the last boot's copy, and binds it over
+  `/opt/studio/bin` until the VM stops. The kernel's boot ID in `/run/studio-agent.boot` lets
+  later calls in the same boot skip the check, which takes about 24 ms. VMs that the older msb started run the agent from the mount as before. In a VM
+  running the copy, an update of Studio reaches hooks, the git helper and `studio` only when the
+  VM restarts; the guest agent itself always kept its binary until then.
 
 Runtime statuses: `absent`, `created`, `starting`, `running`, `draining`, `suspended`,
 `stopped`, `crashed`. The API adds `creating` and `failed` for a create or fork (below).
@@ -294,8 +303,13 @@ So `memoryBytes` follows the guest's own use, not the host's, but it is not exac
 
 ## Checkpoints
 
-- A checkpoint is a disk snapshot in the group `sbx-<id>`: root, workspace, Docker and home
-  disks, of a running or a stopped sandbox.
+- A checkpoint is a disk snapshot of the root, workspace, Docker and home disks, of a running
+  or a stopped sandbox. Since msb 0.8 a snapshot group takes checkpoints of the one VM that
+  made its first, so a sandbox has a group per VM: `sbx-<id>.<VM>`, as `sbx-<id>.ss-<id>-g3`,
+  and a new one at the next rebase or resize. A group bound to another VM of that name, as after
+  msb's catalog was rebuilt, makes Studio use `sbx-<id>.<VM>.2`, then `.3`, up to `.8`. Studio
+  finds a checkpoint by its name, its own ID, in any group of the sandbox. Checkpoints that msb
+  0.7 took, in the one group `sbx-<id>` it had per sandbox, are still listed and can be deleted.
 - A running guest is frozen while msb flushes its filesystems, so the capture is
   crash-consistent at the filesystem level, not at the application level.
 - Sandboxes created with systemd as init must be stopped first
@@ -380,6 +394,9 @@ vsock routes as 0.7.8's already did. The open pull requests near it don't close 
 either: #1888 (keep a sandbox's safe configuration in its snapshots) is a draft, and #1951
 and #1954 add DNS rebind protection and strict hostname mode to restore, not a proxy or
 resolver. So 0.7.11 alone doesn't unblock restore or copy-on-write forks.
+
+msb 0.8.3 (2026-11-26) restores with a proxy (`WithRestoreProxy`) but still refuses DNS
+settings in a restore's network policy, so restore stays off.
 
 When a release adds restore options for the proxy and resolver,
 the bump updates the `sdk/go` module in `go.mod` and `go.sum` and the msb runtime that
