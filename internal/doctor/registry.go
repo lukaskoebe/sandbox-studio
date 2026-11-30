@@ -32,28 +32,64 @@ var manifestTypes = strings.Join([]string{
 // ghcr.io/owner/image@sha256:… or ghcr.io/owner/image:tag, getting an anonymous pull
 // token first when the registry asks for one.
 func (r *Registry) Pullable(ctx context.Context, ref string) error {
-	host, repo, reference, err := splitRef(ref)
+	resp, err := r.manifest(ctx, http.MethodHead, ref)
 	if err != nil {
 		return err
+	}
+	resp.Body.Close()
+	return manifestStatus(resp)
+}
+
+// maxManifest bounds the manifest Manifest reads: an index of every platform is a few KiB.
+const maxManifest = 4 << 20
+
+// Manifest fetches the manifest or index ref names, anonymously like Pullable, and returns
+// its media type and bytes.
+func (r *Registry) Manifest(ctx context.Context, ref string) (string, []byte, error) {
+	resp, err := r.manifest(ctx, http.MethodGet, ref)
+	if err != nil {
+		return "", nil, err
+	}
+	defer resp.Body.Close()
+	if err := manifestStatus(resp); err != nil {
+		return "", nil, err
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxManifest+1))
+	if err != nil {
+		return "", nil, err
+	}
+	if len(body) > maxManifest {
+		return "", nil, errors.New("the registry sent a manifest of more than 4 MiB")
+	}
+	mediaType, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
+	return strings.TrimSpace(mediaType), body, nil
+}
+
+// manifest requests ref's manifest with method, with an anonymous token when the registry
+// asks for one. The caller closes the body.
+func (r *Registry) manifest(ctx context.Context, method, ref string) (*http.Response, error) {
+	host, repo, reference, err := splitRef(ref)
+	if err != nil {
+		return nil, err
 	}
 	scheme := r.Scheme
 	if scheme == "" {
 		scheme = "https"
 	}
 	manifest := fmt.Sprintf("%s://%s/v2/%s/manifests/%s", scheme, host, repo, reference)
-	resp, err := r.head(ctx, manifest, "")
+	resp, err := r.request(ctx, method, manifest, "")
+	if err != nil || resp.StatusCode != http.StatusUnauthorized {
+		return resp, err
+	}
+	resp.Body.Close()
+	token, err := r.token(ctx, resp.Header.Get("WWW-Authenticate"), repo)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		token, err := r.token(ctx, resp.Header.Get("WWW-Authenticate"), repo)
-		if err != nil {
-			return err
-		}
-		if resp, err = r.head(ctx, manifest, token); err != nil {
-			return err
-		}
-	}
+	return r.request(ctx, method, manifest, token)
+}
+
+func manifestStatus(resp *http.Response) error {
 	switch {
 	case resp.StatusCode/100 == 2:
 		return nil
@@ -65,8 +101,8 @@ func (r *Registry) Pullable(ctx context.Context, ref string) error {
 	return fmt.Errorf("the registry answered %s", resp.Status)
 }
 
-func (r *Registry) head(ctx context.Context, u, token string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u, nil)
+func (r *Registry) request(ctx context.Context, method, u, token string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, u, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -74,12 +110,7 @@ func (r *Registry) head(ctx context.Context, u, token string) (*http.Response, e
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := r.Client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	resp.Body.Close()
-	return resp, nil
+	return r.Client.Do(req)
 }
 
 // token gets an anonymous pull token from the realm named in a Bearer challenge.

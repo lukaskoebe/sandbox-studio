@@ -11,7 +11,8 @@ each time under an install lease of 30 minutes. A call cancelled during that ope
 lease held by Studio's own, live process, and msb refused every later call with "microsandbox
 install operation in progress" until it ran out. A test keeps those calls out of the code. A
 refusal drops the context, so that the next call opens the database again and msb takes back
-a lease that a dead process left.
+a lease that a dead process left. msb's image calls (`msb.Image.Get`, `Inspect`) have no
+context to be made on, so they run uncancelled instead.
 
 ## Identity and generations
 
@@ -657,6 +658,14 @@ agent's home as the skeleton that home disks are seeded from. No init system. Re
 publish it to `ghcr.io/lukaskoebe/sandbox-studio-base` and pin it by digest
 (`version.BaseImage`); dev builds use `sandbox-studio-base:dev` from `make image`. Templates
 build on top of it: [template builds](template-builds.md).
+
+A release pins the digest of the image's multi-platform index, which msb 0.8.1 to 0.8.3 refuse
+to pull ("digest mismatch for layer", microsandbox#2182, fixed upstream but not released).
+Until an msb release has the fix, `msbImage` (`internal/runtime/imagepin.go`) gives msb the pin
+of the index's linux/GOARCH manifest instead: Studio fetches the index anonymously and checks
+it against its pin, and msb checks the manifest as it pulls. An image msb already has, one
+pinned by a manifest's digest, and one Studio can't fetch anonymously go to msb as they are.
+Studio's records keep the index pin; msb's catalog has the platform's.
 
 Studio passes no credentials for its own public images, and microsandbox then uses the first
 login it finds: its own, then Docker's config and credential helpers, with no anonymous

@@ -173,6 +173,9 @@ func (r *Runtime) create(ctx context.Context, name string, spec Spec, agentSocke
 	if spec.BaseImage != "" {
 		image = spec.BaseImage
 	}
+	if spec.Image == nil { // a template's image, from Studio's registry, is an image's manifest
+		image = msbImage(ctx, image)
+	}
 	mounts := map[string]msb.MountConfig{
 		WorkspacePath: msb.Mount.Owned(msb.OwnedVolumeOptions{Kind: msb.VolumeKindDisk, SizeMiB: spec.WorkspaceMiB}),
 		DockerPath:    msb.Mount.Owned(msb.OwnedVolumeOptions{Kind: msb.VolumeKindDisk, SizeMiB: spec.DockerMiB}),

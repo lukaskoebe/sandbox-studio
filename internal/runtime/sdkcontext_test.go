@@ -24,6 +24,10 @@ var ownContextCall = regexp.MustCompile(`\bmsb\.(` + strings.Join([]string{
 	"StartSandboxDetached", "CreateSandbox",
 }, "|") + `)\(`)
 
+// msb's image calls open the database in a context of their own too; sdkcontext.go makes
+// them uncancelled.
+var imageCall = regexp.MustCompile(`\bmsb\.Image\.\w+\(`)
+
 func TestCatalogCallsUseStudioContext(t *testing.T) {
 	for _, dir := range []string{"../../internal", "../../cmd"} {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -37,6 +41,9 @@ func TestCatalogCallsUseStudioContext(t *testing.T) {
 			for n, line := range strings.Split(string(src), "\n") {
 				if m := ownContextCall.FindString(line); m != "" {
 					t.Errorf("%s:%d calls %s: make it on Studio's context, sdkContext in internal/runtime", path, n+1, strings.TrimSuffix(m, "("))
+				}
+				if m := imageCall.FindString(line); m != "" && filepath.Base(path) != "sdkcontext.go" {
+					t.Errorf("%s:%d calls %s: make it uncancelled, as sdkcontext.go in internal/runtime does", path, n+1, strings.TrimSuffix(m, "("))
 				}
 			}
 			return nil
