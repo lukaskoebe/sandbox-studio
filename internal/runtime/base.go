@@ -537,7 +537,7 @@ func prewarmCleanupError(name string, err error) error {
 type sdkTemplateBaseEngine struct{}
 
 func (sdkTemplateBaseEngine) createPrewarm(ctx context.Context, request prewarmRequest) (prewarmVM, error) {
-	progress, results := msb.CreateSandboxWithProgress(ctx, request.Name, prewarmSandboxOptions(request)...)
+	progress, results := createSandboxWithProgress(ctx, request.Name, prewarmSandboxOptions(request)...)
 	_ = progress // Progress is best-effort; the result channel is authoritative on cancellation.
 	result, ok := <-results
 	if !ok {
@@ -637,7 +637,7 @@ func (sdkTemplateBaseEngine) lookupSandbox(ctx context.Context, name string) (pr
 }
 
 func (sdkTemplateBaseEngine) removeSandbox(ctx context.Context, name string) error {
-	err := msb.RemoveSandbox(ctx, name)
+	err := removeSandbox(ctx, name)
 	if err != nil && msb.IsKind(err, msb.ErrSandboxNotFound) {
 		return nil
 	}

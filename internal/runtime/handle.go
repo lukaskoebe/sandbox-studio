@@ -16,7 +16,7 @@ import (
 
 // lookup returns msb's handle on the VM name. The caller lets go of it with release.
 func lookup(ctx context.Context, name string) (*msb.Sandbox, error) {
-	sb, err := msb.GetSandbox(ctx, name)
+	sb, err := getSandbox(ctx, name)
 	if err != nil {
 		return nil, err
 	}

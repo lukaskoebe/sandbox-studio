@@ -4,6 +4,15 @@ A sandbox is a microsandbox microVM that persists across stop and start. Code:
 `internal/runtime` (the only package that imports the microsandbox Go SDK, which needs CGO),
 `internal/sandboxes` (lifecycle, catalog, agent channel), `internal/resources` (limits).
 
+Every call to msb's catalog goes through one SDK context per process (`sdkContext` in
+`internal/runtime/sdkcontext.go`), which opens msb's database once and with a context no
+caller can cancel. msb 0.8.3's package-level calls, `msb.GetSandbox` and the like, open it anew
+each time under an install lease of 30 minutes. A call cancelled during that opening left the
+lease held by Studio's own, live process, and msb refused every later call with "microsandbox
+install operation in progress" until it ran out. A test keeps those calls out of the code. A
+refusal drops the context, so that the next call opens the database again and msb takes back
+a lease that a dead process left.
+
 ## Identity and generations
 
 - A Studio sandbox has a stable ID. Its VM is named `ss-<id>-g<generation>`

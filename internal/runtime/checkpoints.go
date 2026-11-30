@@ -66,7 +66,7 @@ func (r *Runtime) CreateCheckpoint(ctx context.Context, vmName, sandboxID, check
 		return fmt.Errorf("read sandbox configuration: %w", err)
 	}
 	for attempt := 0; ; attempt++ {
-		_, err = msb.CreateSnapshot(ctx, msb.SnapshotCreateOptions{
+		_, err = createSnapshot(ctx, msb.SnapshotCreateOptions{
 			FromSandbox: vmName,
 			Group:       vmCheckpointGroup(sandboxID, vmName, attempt),
 			Name:        checkpointID,
@@ -137,7 +137,7 @@ func findCheckpoint(indexed []*msb.Checkpoint, sandboxID, checkpointID string) *
 // target's parent (or another member in the same Studio-owned group). A singleton head is
 // removed directly; the SDK clears that group head.
 func (r *Runtime) RemoveCheckpoint(ctx context.Context, sandboxID, checkpointID string) error {
-	indexed, err := msb.ListSnapshots(ctx)
+	indexed, err := listSnapshots(ctx)
 	if err != nil {
 		return fmt.Errorf("list indexed checkpoints for removal: %w", err)
 	}
@@ -155,7 +155,7 @@ func (r *Runtime) RemoveCheckpoint(ctx context.Context, sandboxID, checkpointID 
 		return err
 	}
 
-	currentHead, err := msb.SnapshotGroupHead(ctx, group)
+	currentHead, err := snapshotGroupHead(ctx, group)
 	if err != nil {
 		return fmt.Errorf("read checkpoint group head: %w", err)
 	}
@@ -280,7 +280,7 @@ func checkpointRemovalHead(records []checkpointRecord, group, targetID, parentID
 }
 
 func selectCheckpointGroupHead(ctx context.Context, group, memberID string) error {
-	update, err := msb.SetSnapshotGroupHead(ctx, group, memberID)
+	update, err := setSnapshotGroupHead(ctx, group, memberID)
 	if err != nil {
 		return err
 	}
@@ -291,7 +291,7 @@ func selectCheckpointGroupHead(ctx context.Context, group, memberID string) erro
 }
 
 func restoreCheckpointGroupHead(ctx context.Context, group, selectedHeadID, previousHeadID string) error {
-	current, err := msb.SnapshotGroupHead(ctx, group)
+	current, err := snapshotGroupHead(ctx, group)
 	if err != nil {
 		return err
 	}
@@ -317,7 +317,7 @@ func (r *Runtime) RestoreCheckpoint(ctx context.Context, sandboxID, checkpointID
 		return ErrCheckpointRestoreUnavailable
 	}
 
-	indexed, err := msb.ListSnapshots(ctx)
+	indexed, err := listSnapshots(ctx)
 	if err != nil {
 		return fmt.Errorf("look up checkpoint for restore: %w", err)
 	}
@@ -479,7 +479,7 @@ func RemoveCheckpoints(ctx context.Context, sandboxIDs []string) error {
 	for _, id := range sandboxIDs {
 		ids[id] = true
 	}
-	indexed, err := msb.ListSnapshots(ctx)
+	indexed, err := listSnapshots(ctx)
 	if err != nil {
 		return err
 	}

@@ -206,7 +206,7 @@ func (r *Runtime) create(ctx context.Context, name string, spec Spec, agentSocke
 		}
 	}
 	report(Progress{Phase: PhasePull})
-	events, results := msb.CreateSandboxWithProgress(ctx, name, options...)
+	events, results := createSandboxWithProgress(ctx, name, options...)
 	var counter pullCounter
 	for e := range events {
 		if p, ok := counter.observe(e); ok {
@@ -303,7 +303,7 @@ func validImageSourceID(id string) bool {
 // Start boots a stopped sandbox in detached mode.
 func (r *Runtime) Start(ctx context.Context, name string) error {
 	r.beforeBoot(ctx)
-	sb, err := msb.StartSandboxDetached(ctx, name)
+	sb, err := startSandboxDetached(ctx, name)
 	if err != nil {
 		return moveError(catalogError(err))
 	}
@@ -313,7 +313,7 @@ func (r *Runtime) Start(ctx context.Context, name string) error {
 // StartForTransfer starts a stopped sandbox in transfer mode, without its services.
 func (r *Runtime) StartForTransfer(ctx context.Context, name string) error {
 	r.beforeBoot(ctx)
-	sb, err := msb.StartSandboxDetached(ctx, name)
+	sb, err := startSandboxDetached(ctx, name)
 	if err != nil {
 		return moveError(catalogError(err))
 	}
@@ -429,7 +429,10 @@ func (r *Runtime) Pause(ctx context.Context, name string) error {
 	}
 	defer func() { _ = release(ctx, h) }()
 	// The handle carries the VM's identity, so a VM replaced under the same name is refused.
-	return h.PauseWithGuestFlush(ctx, msb.GuestFlushAuto)
+	err = h.PauseWithGuestFlush(ctx, msb.GuestFlushAuto)
+	// msb checks its install lease on every pause.
+	forgetOnRefusal(err)
+	return err
 }
 
 // Resume continues a paused sandbox; msb corrects the guest's wall clock first.
@@ -459,7 +462,7 @@ func (r *Runtime) Remove(ctx context.Context, name string) error {
 	err := r.stop(ctx, name, false)
 	for try := 0; ; try++ {
 		if err == nil {
-			err = msb.RemoveSandbox(ctx, name)
+			err = removeSandbox(ctx, name)
 			if err != nil && msb.IsKind(err, msb.ErrSandboxNotFound) {
 				return nil
 			}
@@ -584,7 +587,7 @@ func (r *Runtime) Statuses(ctx context.Context, prefix string) (map[string]Statu
 		if cursor != nil {
 			opts = append(opts, msb.WithListCursor(*cursor))
 		}
-		page, err := msb.ListSandboxesWith(ctx, opts...)
+		page, err := listSandboxes(ctx, opts...)
 		if err != nil {
 			return nil, catalogError(err)
 		}
