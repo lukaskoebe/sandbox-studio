@@ -364,7 +364,8 @@ function SecretForm({
           value={name}
           onChange={(e) => setName(e.target.value.toUpperCase())}
         />
-        <FieldDescription>
+        {/* A long name breaks anywhere: unbroken, it would widen the form past a phone's screen. */}
+        <FieldDescription className="wrap-anywhere">
           {secret && name !== secret.name
             ? `Computers see ${name || "the new name"} in programs started after you save; ones running keep ${secret.name}.`
             : kind

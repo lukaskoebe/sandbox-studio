@@ -113,7 +113,8 @@ export function TeammateSecrets({
                       <SecretName secret={row.secret} managed={managed} />
                     </span>
                   </TableCell>
-                  <TableCell className="whitespace-normal">
+                  {/* Scope and hosts keep a width of their own on a narrow card, which scrolls instead. */}
+                  <TableCell className="min-w-44 whitespace-normal">
                     <ScopeNote
                       row={row}
                       teammate={teammate}
@@ -121,7 +122,7 @@ export function TeammateSecrets({
                       sandboxes={sandboxNames}
                     />
                   </TableCell>
-                  <TableCell className="whitespace-normal">
+                  <TableCell className="min-w-48 whitespace-normal">
                     <SecretHosts secret={row.secret} />
                   </TableCell>
                   <TableCell className={stickyEndOnCard}>

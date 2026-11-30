@@ -192,6 +192,17 @@ test("a secret is renamed and shared with a second teammate, then moved to the e
   const dialog = page.getByRole("dialog", { name: "Edit secret" })
   await dialog.getByLabel("Name", { exact: true }).fill(renamed)
   await expect(dialog).toContainText("in programs started after you save")
+  // On a phone, a long name in that line wraps instead of widening the dialog.
+  const viewport = page.viewportSize()!
+  await page.setViewportSize({ width: 390, height: 844 })
+  await dialog
+    .getByLabel("Name", { exact: true })
+    .fill(`${renamed}_${"WITH_A_VERY_LONG_NAME".repeat(4)}`)
+  await expect
+    .poll(() => dialog.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(0)
+  await page.setViewportSize(viewport)
+  await dialog.getByLabel("Name", { exact: true }).fill(renamed)
   await dialog
     .getByRole("group", { name: "Teammates who see it" })
     .getByRole("checkbox", { name: bob })

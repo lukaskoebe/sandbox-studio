@@ -283,7 +283,7 @@ function ScopeSection({
                     </p>
                   )}
                 </TableCell>
-                <TableCell className="whitespace-normal">
+                <TableCell className="min-w-48 whitespace-normal">
                   <SecretHosts secret={s} />
                 </TableCell>
                 <TableCell>
