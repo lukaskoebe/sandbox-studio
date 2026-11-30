@@ -305,9 +305,10 @@ func TestInstructionsNameTheSandboxes(t *testing.T) {
 // browser left the MCP server, whose instructions and 18 tool schemas described it: this
 // section is now the only place that says what Studio's command can do; 6200 since pictures
 // in messages, which agents can't guess the chat shows; 6400 since reports, which agents don't
-// offer unless told they can.
+// offer unless told they can; 6600 since detached servers, which agents otherwise start as their
+// tool's background commands, which end with the session.
 func TestInstructionsStayShort(t *testing.T) {
-	const max = 6400
+	const max = 6600
 	p := teammate
 	p.Soul = ""
 	if n := len(instructions(p, Sandbox{Name: "api"}).Content); n > max {

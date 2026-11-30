@@ -210,8 +210,10 @@ SIGKILL after 5 s) and runs at most 4 per sandbox, one per chat; its stderr goes
 `/run/studio-agent/acp-<chat>.log`, capped at 256 KiB.
 
 Studio stops a chat's agent after 30 minutes without a turn, and when a fifth chat of the
-sandbox needs one it stops the agent that sat idle longest. An agent that works or waits on
-the user is never stopped; with four of those, the fifth chat is told to wait. The next
+sandbox needs one it stops the agent that sat idle longest. An agent that works, waits on
+the user, or runs something in the background (an async task of the `background` type, which
+Studio's Claude shim reports, as the task would end with the agent's process) is never
+stopped; with four of those, the fifth chat is told to wait. The next
 message to a stopped chat starts its agent again and resumes the session. A session the
 agent no longer finds ends the chat (orphaned), unless the agent never answered in it, as
 when its first message was stopped: then the chat starts a new one. "No longer finds" is
@@ -257,7 +259,7 @@ harness; the agent's session goes on with its history.
 | Harness | Value | What it takes (adapter sources checked 2026-11-12) |
 |---|---|---|
 | Claude (`claude-agent-acp` 0.107.3) | the model id; `default` for Claude Code's own default | aliases and full ids |
-| Claude subscription (`studio-agent claude-acp`) | the same | restarts `claude -p` with `--model` once the process is idle, resuming the session |
+| Claude subscription (`studio-agent claude-acp`) | the same | a `set_model` control request to the running `claude -p`, so its background tasks go on; a Claude Code that refuses it is restarted with `--model` once idle, resuming the session |
 | Codex (`codex-acp` 2.1.1) | the model id | only models in Codex's own model list; with an OpenAI-compatible provider it may refuse every other model |
 | OpenCode | `<provider>/<model>`: `anthropic`, `openai`, or `studio` for a compatible provider | for a compatible provider, only models in `opencode.json`'s provider models, which Studio fills with the default and the offered ones |
 
@@ -285,10 +287,12 @@ Claude Code's output becomes ACP updates:
 | Claude Code | ACP |
 |---|---|
 | `stream_event` text and thinking deltas | `agent_message_chunk`, `agent_thought_chunk` |
-| `assistant` message with a `tool_use` block (complete input) | `tool_call`, pending; the title and kind come from the tool, with its input and the files it touches |
+| `stream_event` `content_block_start` of a `tool_use` block | `tool_call`, `pending`, titled by the tool alone: the model may take a while to write the input (a long file) |
+| `assistant` message with a `tool_use` block (complete input) | `tool_call_update` (or `tool_call` when its start didn't stream), `in_progress`; the title and kind come from the tool, with its input and the files it touches |
 | `user` message with a `tool_result` | `tool_call_update`, `completed` or `failed` (`is_error`), with the result's text |
 | `assistant` `TodoWrite` | `plan` |
 | `system` `compact_boundary` | `compaction_update`; its `post_tokens` are what the context holds now |
+| `system` `background_tasks_changed` (every background command and agent that runs) | `async_task_spawned` of the `background` type for each new task, `async_task_state_update` `completed` for each one gone, and for all when the process ends |
 | `result` | the prompt's response: `end_turn`, `max_tokens`, `refusal` or `max_turn_requests`; an error result fails the prompt; a `usage_update` with `total_cost_usd` as its cost and, once `modelUsage` names the model's `contextWindow`, `used` (the last top-level assistant message's input, output and cache tokens, as `claude-agent-acp` counts them) and `size` |
 
 Text that streamed as deltas isn't shown again from the complete message. Messages of

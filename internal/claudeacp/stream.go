@@ -14,7 +14,8 @@ import (
 // assistant (one message per completed content block, all with the API message's id), user
 // (tool results) and result (the end of a turn). Text and thinking stream as deltas and
 // become chunks; the complete messages repeat them, so they are only shown where they didn't
-// stream. A tool call is shown when its tool_use block completes, with its input, and its
+// stream. A tool call is shown pending as its tool_use block starts, as the model may take a
+// while to write its input; the complete block gives it its title and input, and its
 // tool_result completes it. TodoWrite is shown as the plan instead of a tool call.
 // Messages of subagents aren't shown.
 
@@ -48,6 +49,10 @@ type streamMessage struct {
 		Name   string `json:"name"`
 		Status string `json:"status"`
 	} `json:"mcp_servers"`
+	// Tasks are a background_tasks_changed's: every background task that runs.
+	Tasks []backgroundTask `json:"tasks"`
+	// Response is a control_response's answer.
+	Response json.RawMessage `json:"response"`
 }
 
 // answered are the uuids of the user messages a result answers.
@@ -81,10 +86,11 @@ type mapper struct {
 	message  string          // the API message the stream events belong to
 	streamed map[string]bool // "<message id>/text" and "<message id>/thinking" that streamed
 	tools    map[string]bool // the tool calls shown
+	started  map[string]bool // the tool calls shown as their block started, still without input
 }
 
 func newMapper() *mapper {
-	return &mapper{streamed: map[string]bool{}, tools: map[string]bool{}}
+	return &mapper{streamed: map[string]bool{}, tools: map[string]bool{}, started: map[string]bool{}}
 }
 
 // stream maps one raw API stream event.
@@ -99,13 +105,19 @@ func (m *mapper) stream(event json.RawMessage) []acp.SessionUpdate {
 			Text     string `json:"text"`
 			Thinking string `json:"thinking"`
 		} `json:"delta"`
+		ContentBlock contentBlock `json:"content_block"`
 	}
 	if json.Unmarshal(event, &e) != nil {
 		return nil
 	}
+	b := e.ContentBlock
 	switch {
 	case e.Type == "message_start":
 		m.message = e.Message.ID
+	case e.Type == "content_block_start" && b.Type == "tool_use" && b.ID != "" && b.Name != "TodoWrite" && !m.tools[b.ID]:
+		m.tools[b.ID], m.started[b.ID] = true, true
+		title, kind, _ := toolCall(b.Name, nil)
+		return []acp.SessionUpdate{{Kind: acp.UpdateToolCall, ToolCallID: b.ID, Title: &title, ToolKind: kind, Status: "pending"}}
 	case e.Type == "content_block_delta" && e.Delta.Type == "text_delta" && e.Delta.Text != "":
 		m.streamed[m.message+"/text"] = true
 		return []acp.SessionUpdate{chunk(acp.UpdateAgentMessageChunk, e.Delta.Text)}
@@ -139,12 +151,17 @@ func (m *mapper) assistant(raw json.RawMessage) []acp.SessionUpdate {
 		case "tool_use":
 			if b.Name == "TodoWrite" {
 				out = append(out, planUpdate(b.Input))
-			} else if !m.tools[b.ID] {
+			} else if !m.tools[b.ID] || m.started[b.ID] {
+				kindOf := acp.UpdateToolCall
+				if m.started[b.ID] {
+					kindOf = acp.UpdateToolCallUpdate
+				}
 				m.tools[b.ID] = true
+				delete(m.started, b.ID)
 				title, kind, locations := toolCall(b.Name, b.Input)
 				// Claude Code runs a call once it is in a message; one that needs the user
 				// asks through the prompt tool, which shows as its own card.
-				out = append(out, acp.SessionUpdate{Kind: acp.UpdateToolCall, ToolCallID: b.ID, Title: &title,
+				out = append(out, acp.SessionUpdate{Kind: kindOf, ToolCallID: b.ID, Title: &title,
 					ToolKind: kind, Status: "in_progress", Locations: locations, RawInput: b.Input})
 			}
 		}

@@ -96,6 +96,23 @@ func fakeClaude() {
 	}
 	for read() {
 		line := sc.Bytes()
+		// A set_model control request is taken, but for a model that names itself refused.
+		var control struct {
+			Type      string `json:"type"`
+			RequestID string `json:"request_id"`
+			Request   struct {
+				Subtype string  `json:"subtype"`
+				Model   *string `json:"model"`
+			} `json:"request"`
+		}
+		if json.Unmarshal(line, &control) == nil && control.Type == "control_request" {
+			if control.Request.Subtype == "set_model" && (control.Request.Model == nil || !strings.Contains(*control.Request.Model, "refused")) {
+				fmt.Printf(`{"type":"control_response","response":{"subtype":"success","request_id":%q}}`+"\n", control.RequestID)
+			} else {
+				fmt.Printf(`{"type":"control_response","response":{"subtype":"error","request_id":%q,"error":"not here"}}`+"\n", control.RequestID)
+			}
+			continue
+		}
 		text, answers := promptText(line), stdinMessage(line).UUID
 		// Results name what they answer, as Claude Code's do.
 		emit := func(fixture string, replace ...string) {
@@ -104,6 +121,13 @@ func fakeClaude() {
 		}
 		writeTranscript(session)
 		switch {
+		case strings.HasPrefix(text, "serve"):
+			// A server goes on in the background after the turn, until "stop serving".
+			fmt.Printf(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"npm run dev"}],"session_id":%q}`+"\n", session)
+			emit("doc-text.jsonl")
+		case strings.HasPrefix(text, "stop serving"):
+			fmt.Printf(`{"type":"system","subtype":"background_tasks_changed","tasks":[],"session_id":%q}`+"\n", session)
+			emit("doc-text.jsonl")
 		case strings.HasPrefix(text, "say"):
 			emit("doc-text.jsonl", `"total_cost_usd":0.0021`,
 				`"total_cost_usd":0.0021,"modelUsage":{"claude-sonnet-5":{"inputTokens":12,"outputTokens":2,"contextWindow":200000}}`)
@@ -463,6 +487,16 @@ func (s *shim) nextPermission(t *testing.T) acp.RequestPermissionRequest {
 }
 
 // argvs are the arguments of each start of the fake Claude Code.
+// stdin is every line the fake Claude Code read, over all its runs.
+func (s *shim) stdin(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(s.argv + ".in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 func (s *shim) argvs(t *testing.T) [][]string {
 	t.Helper()
 	b, err := os.ReadFile(s.argv)
@@ -596,7 +630,8 @@ func TestPermissionAllowRunsTheToolCall(t *testing.T) {
 	var started, completed, text bool
 	for _, n := range s.drain() {
 		switch {
-		case n.Update.Kind == acp.UpdateToolCall && n.Update.ToolCallID == testToolID && n.Update.Status == "in_progress":
+		case n.Update.ToolCallID == testToolID && n.Update.Status == "in_progress":
+			// Shown pending as its block started, the call runs once its input is complete.
 			started = true
 		case n.Update.Kind == acp.UpdateToolCallUpdate && n.Update.ToolCallID == testToolID && n.Update.Status == "completed":
 			completed = true
@@ -874,8 +909,9 @@ func TestSteeringWithoutATurnLeavesTheMessage(t *testing.T) {
 }
 
 // TestSetModelRestartsClaudeOnIt: a switch stops the waiting process, and the next prompt
-// resumes the session with --model; "default" goes back to the settings' model.
-func TestSetModelRestartsClaudeOnIt(t *testing.T) {
+// takes the model with set_model, without a restart; "default" goes back to the settings'
+// model. Claude Code that refuses the request is restarted on the model.
+func TestSetModelSwitchesTheRunningClaude(t *testing.T) {
 	setHome(t)
 	s := startShim(t)
 	id := s.open(t)
@@ -884,25 +920,60 @@ func TestSetModelRestartsClaudeOnIt(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
 	defer cancel()
-	for _, step := range []struct{ model, want string }{{"claude-opus-5-5", "claude-opus-5-5"}, {"default", ""}} {
-		if err := s.conn.SetModel(ctx, id, step.model); err != nil {
+	for _, model := range []string{"claude-opus-5-5", "default"} {
+		if err := s.conn.SetModel(ctx, id, model); err != nil {
 			t.Fatal(err)
 		}
 		if resp := s.prompt(t, id, "say again"); resp.StopReason != acp.StopEndTurn {
-			t.Fatalf("on %s: %+v", step.model, resp)
-		}
-		argv := s.argvs(t)
-		last := argv[len(argv)-1]
-		if flagOf(last, "--resume") != id || flagOf(last, "--model") != step.want || (step.want == "" && slices.Contains(last, "--model")) {
-			t.Fatalf("on %s: %q", step.model, argv)
+			t.Fatalf("on %s: %+v", model, resp)
 		}
 	}
-	if n := len(s.argvs(t)); n != 3 {
+	if n := len(s.argvs(t)); n != 1 {
 		t.Fatalf("%d starts", n)
+	}
+	in := s.stdin(t)
+	if !strings.Contains(in, `{"model":"claude-opus-5-5","subtype":"set_model"}`) || !strings.Contains(in, `{"model":null,"subtype":"set_model"}`) {
+		t.Fatalf("stdin: %s", in)
+	}
+	if err := s.conn.SetModel(ctx, id, "claude-refused-5"); err != nil {
+		t.Fatal(err)
+	}
+	if resp := s.prompt(t, id, "say again"); resp.StopReason != acp.StopEndTurn {
+		t.Fatalf("refused: %+v", resp)
+	}
+	argv := s.argvs(t)
+	if last := argv[len(argv)-1]; len(argv) != 2 || flagOf(last, "--resume") != id || flagOf(last, "--model") != "claude-refused-5" {
+		t.Fatalf("restart: %q", argv)
 	}
 	var ae *acp.Error
 	if err := s.conn.SetModel(ctx, id, "--evil"); !errors.As(err, &ae) {
 		t.Fatalf("a flag as the model: %v", err)
+	}
+}
+
+// Claude Code's background tasks reach Studio as async tasks of the background type, which
+// end when the list no longer has them.
+func TestBackgroundTasksAreReported(t *testing.T) {
+	setHome(t)
+	s := startShim(t)
+	id := s.open(t)
+	s.prompt(t, id, "serve the app")
+	var spawned bool
+	for _, n := range s.drain() {
+		u := n.Update
+		spawned = spawned || u.Kind == acp.UpdateAsyncTaskSpawned && u.AsyncTaskID == "b1" && u.TaskType == acp.TaskBackground && u.Name == "npm run dev"
+	}
+	if !spawned {
+		t.Fatal("no background task")
+	}
+	s.prompt(t, id, "stop serving")
+	var ended bool
+	for _, n := range s.drain() {
+		u := n.Update
+		ended = ended || u.Kind == acp.UpdateAsyncTaskState && u.AsyncTaskID == "b1" && u.State == acp.TaskCompleted
+	}
+	if !ended {
+		t.Fatal("the task didn't end")
 	}
 }
 

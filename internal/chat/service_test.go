@@ -1187,3 +1187,29 @@ func TestModelSwitchGoesWithTheNextPrompt(t *testing.T) {
 		t.Fatalf("%d agent starts going back to an unnamed default; want %d", len(f.g.opens), opens+1)
 	}
 }
+
+// An agent that runs something in the background, such as a server, isn't retired: its
+// process would take the server with it. Once the task ends, it rests again.
+func TestAgentWithBackgroundTasksIsNotRetired(t *testing.T) {
+	f := newFixture(t, &acptest.Agent{SessionID: "ses_1", Turns: []acptest.Turn{
+		{Steps: steps(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"The app runs."}}`,
+			`{"sessionUpdate":"async_task_spawned","asyncTaskId":"b1","taskType":"background","name":"npm run dev"}`)},
+		{Steps: steps(`{"sessionUpdate":"async_task_state_update","asyncTaskId":"b1","taskType":"background","state":"completed"}`,
+			`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Stopped it."}}`)},
+	}})
+	f.wait(t, f.send(t, "Start the app").ID)
+	l := f.s.get(f.chat.ID)
+	if l == nil {
+		t.Fatal("no agent")
+	}
+	if f.s.retire(l) {
+		t.Fatal("an agent with a server in the background was retired")
+	}
+	_, log := f.wait(t, f.send(t, "Stop it").ID)
+	if n := len(log.Items); n != 4 {
+		t.Fatalf("%d items: the task's updates aren't the turn's", n)
+	}
+	if !f.s.retire(l) {
+		t.Fatal("the agent wasn't retired once its task ended")
+	}
+}

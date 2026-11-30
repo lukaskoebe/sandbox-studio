@@ -75,13 +75,17 @@ const (
 )
 
 // Background work, in the session updates of the AIR extension of Anthropic's Claude adapter.
-// Studio follows only the task of a turn the agent runs without a prompt (TaskTurn), which
-// Studio's Claude shim reports for a model cycle Claude Code starts on its own.
+// Studio follows the task of a turn the agent runs without a prompt (TaskTurn), which Studio's
+// Claude shim reports for a model cycle Claude Code starts on its own, and the shim's
+// background tasks (TaskBackground), during which Studio keeps the agent running.
 const (
 	UpdateAsyncTaskSpawned = "async_task_spawned"
 	UpdateAsyncTaskState   = "async_task_state_update"
 
 	TaskTurn = "turn"
+	// TaskBackground is a command or agent Claude Code runs in the background, which ends
+	// with its process.
+	TaskBackground = "background"
 
 	TaskCompleted = "completed"
 	TaskFailed    = "failed"

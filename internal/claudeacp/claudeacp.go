@@ -413,6 +413,12 @@ type session struct {
 	// asking counts the permission requests waiting on Studio: a message steered in meanwhile
 	// waits for the answer rather than interrupting the tool call that asked.
 	asking int
+	// background are the tasks Claude Code runs in the background, by ID: commands run with
+	// run_in_background and background agents, from its background_tasks_changed. Ending the
+	// process ends them, so the shim only does that when asked to stop.
+	background map[string]string
+	// controls wait for the answers to the control requests sent, by request ID.
+	controls map[string]chan controlResponse
 	// context is what the conversation holds, as claude-agent-acp reports it: the tokens of the
 	// last top-level assistant message (or what a compaction left), the model it came from,
 	// and the model's window from the last result.
@@ -594,9 +600,10 @@ func (s *session) userMessage(content []any, id, priority string) ([]byte, error
 		SessionID: s.id, UUID: id, Priority: priority, Origin: &messageOrigin{Kind: "human"}})
 }
 
-// setModel runs the session's next turns on model, "default" being the settings' own. Claude Code
-// takes its model when it starts, so a process that waits for a prompt stops, and the next prompt
-// resumes the session in a new one; a running turn ends on the model it started with.
+// setModel runs the session's next turns on model, "default" being the settings' own. A running
+// Claude Code takes it with a set_model control request, so its background work goes on; one
+// too old for that stops once it waits for a prompt, and the next prompt resumes the session
+// in a new one; a running turn ends on the model it started with.
 func (s *session) setModel(model string) error {
 	if model == "default" {
 		model = ""
@@ -608,14 +615,93 @@ func (s *session) setModel(model string) error {
 	changed := s.model != model
 	s.model = model
 	p := s.proc
+	s.mu.Unlock()
+	if !changed || p == nil {
+		return nil
+	}
+	var to any // null: the settings' model
+	if model != "" {
+		to = model
+	}
+	err := s.control(p, map[string]any{"subtype": "set_model", "model": to})
+	if err == nil {
+		return nil
+	}
+	fmt.Fprintf(s.a.opts.Log, "claude-acp: set_model: %v; restarting Claude Code on it\n", err)
+	s.mu.Lock()
 	idle := s.turn == nil
 	s.mu.Unlock()
-	if changed && idle && p != nil {
+	if idle {
 		p.stdin.Close()
 		p.terminate()
 		<-p.exited
 	}
 	return nil
+}
+
+// controlTimeout is how long a control request waits for Claude Code's answer.
+var controlTimeout = 10 * time.Second
+
+// controlResponse is Claude Code's answer to a control request.
+type controlResponse struct {
+	Subtype   string `json:"subtype"`
+	RequestID string `json:"request_id"`
+	Error     string `json:"error"`
+}
+
+// control sends Claude Code a control request and waits for its answer.
+func (s *session) control(p *process, request map[string]any) error {
+	id, err := newSessionID()
+	if err != nil {
+		return err
+	}
+	reply := make(chan controlResponse, 1)
+	s.mu.Lock()
+	if s.controls == nil {
+		s.controls = map[string]chan controlResponse{}
+	}
+	s.controls[id] = reply
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.controls, id)
+		s.mu.Unlock()
+	}()
+	line, err := json.Marshal(map[string]any{"type": "control_request", "request_id": id, "request": request})
+	if err != nil {
+		return err
+	}
+	if err := p.write(line); err != nil {
+		return err
+	}
+	select {
+	case r := <-reply:
+		if r.Subtype != "success" {
+			return fmt.Errorf("claude code refused: %s", r.Error)
+		}
+		return nil
+	case <-p.exited:
+		return errors.New("claude code ended")
+	case <-time.After(controlTimeout):
+		return errors.New("no answer from claude code")
+	}
+}
+
+// answer hands a control response to the request that waits for it.
+func (s *session) answer(raw json.RawMessage) {
+	var r controlResponse
+	if json.Unmarshal(raw, &r) != nil {
+		return
+	}
+	s.mu.Lock()
+	reply := s.controls[r.RequestID]
+	s.mu.Unlock()
+	if reply != nil {
+		select {
+		case reply <- r:
+		default:
+		}
+	}
 }
 
 // cancel ends the running turn and the cycle Claude Code runs on its own. Claude Code is
@@ -739,6 +825,8 @@ func (s *session) handle(p *process, m streamMessage) {
 		s.updates(p.mapper.user(m.Message))
 	case "result":
 		s.result(m)
+	case "control_response":
+		s.answer(m.Response)
 	}
 }
 
@@ -761,7 +849,43 @@ func (s *session) system(m streamMessage) {
 		s.context.used = used
 		s.mu.Unlock()
 		s.updates([]acp.SessionUpdate{{Kind: acp.UpdateCompaction, Status: "completed"}})
+	case "background_tasks_changed":
+		s.backgroundTasks(m.Tasks)
 	}
+}
+
+// backgroundTask is one of the tasks a background_tasks_changed lists: all that run.
+type backgroundTask struct {
+	TaskID      string `json:"task_id"`
+	TaskType    string `json:"task_type"`
+	Description string `json:"description"`
+}
+
+// backgroundTasks reports the tasks that started and ended since the last list, as async
+// tasks of the background type: Studio keeps a chat's agent running while one runs.
+func (s *session) backgroundTasks(tasks []backgroundTask) {
+	now := map[string]string{}
+	for _, t := range tasks {
+		if t.TaskID != "" {
+			now[t.TaskID] = firstNonEmpty(t.Description, t.TaskType)
+		}
+	}
+	s.mu.Lock()
+	before := s.background
+	s.background = now
+	s.mu.Unlock()
+	var out []acp.SessionUpdate
+	for id, name := range now {
+		if _, ok := before[id]; !ok {
+			out = append(out, acp.SessionUpdate{Kind: acp.UpdateAsyncTaskSpawned, AsyncTaskID: id, TaskType: acp.TaskBackground, Name: name})
+		}
+	}
+	for id := range before {
+		if _, ok := now[id]; !ok {
+			out = append(out, acp.SessionUpdate{Kind: acp.UpdateAsyncTaskState, AsyncTaskID: id, TaskType: acp.TaskBackground, State: acp.TaskCompleted})
+		}
+	}
+	s.updates(out)
 }
 
 // begin notes the init of a model cycle. One that starts while no turn runs and names no
@@ -931,8 +1055,15 @@ func (s *session) exited(p *process, err error) {
 	if s.proc == p {
 		s.proc = nil
 	}
+	current := s.proc == nil // no newer process runs, whose tasks these would be
 	t, c := s.turn, s.cycle
 	s.turn, s.cycle = nil, nil
+	s.mu.Unlock()
+	if current {
+		// The process took its background tasks with it.
+		s.backgroundTasks(nil)
+	}
+	s.mu.Lock()
 	turnCancelled := t != nil && t.cancelled
 	cycleCancelled := c != nil && c.cancelled
 	s.mu.Unlock()

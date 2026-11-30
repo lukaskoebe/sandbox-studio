@@ -869,8 +869,11 @@ type live struct {
 	next   *run    // a turn the agent started on its own, waiting for its row (see claim)
 	replay *folder // collects session/load's replay
 	asks   map[string]*ask
-	used   time.Time   // when the last turn started or ended
-	idle   *time.Timer // retires the agent after idleTimeout without a turn
+	used   time.Time // when the last turn started or ended
+	// background are the agent's background tasks that run (acp.TaskBackground): a server
+	// or a background agent, which would end with it, so the agent isn't retired meanwhile.
+	background map[string]bool
+	idle       *time.Timer // retires the agent after idleTimeout without a turn
 }
 
 // run is a running turn.
@@ -994,7 +997,7 @@ func (s *Service) openACP(ctx context.Context, c store.Chat, req agentproto.Star
 		// wait for that rather than retire another.
 		if time.Since(retired) > slotWait {
 			if !s.makeRoom(c) {
-				return nil, Conflict(fmt.Sprintf("this sandbox already runs %d chats that are busy; wait for one to finish or stop it", agentproto.MaxACPProcesses))
+				return nil, Conflict(fmt.Sprintf("this sandbox already runs %d chats that are busy or run something in the background, such as a server; wait for one to finish or stop it", agentproto.MaxACPProcesses))
 			}
 			retired = time.Now()
 		}
@@ -1051,11 +1054,34 @@ func (s *Service) retire(l *live) bool {
 	return true
 }
 
-// resting says whether l runs no turn and waits on no answer.
+// resting says whether l runs no turn, waits on no answer and runs nothing in the background.
 func (l *live) resting() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.turn == nil && l.next == nil && l.replay == nil && len(l.asks) == 0
+	return l.turn == nil && l.next == nil && l.replay == nil && len(l.asks) == 0 && len(l.background) == 0
+}
+
+// backgroundTask notes a background task of the agent's that started or ended. Once the last
+// one ends with no turn running, the agent rests again, to be retired after idleTimeout. l.mu
+// is held.
+func (l *live) backgroundTask(u acp.SessionUpdate) {
+	if u.AsyncTaskID == "" {
+		return
+	}
+	if u.Kind == acp.UpdateAsyncTaskSpawned {
+		if l.background == nil {
+			l.background = map[string]bool{}
+		}
+		l.background[u.AsyncTaskID] = true
+		return
+	}
+	if !l.background[u.AsyncTaskID] || u.State == "" || u.State == "running" {
+		return
+	}
+	delete(l.background, u.AsyncTaskID)
+	if len(l.background) == 0 && l.turn == nil && l.next == nil {
+		l.rest()
+	}
 }
 
 func (l *live) lastUsed() time.Time {
@@ -1228,6 +1254,10 @@ func (l *live) SessionUpdate(n acp.SessionNotification) {
 		return
 	}
 	u := n.Update
+	if u.TaskType == acp.TaskBackground && (u.Kind == acp.UpdateAsyncTaskSpawned || u.Kind == acp.UpdateAsyncTaskState) {
+		l.backgroundTask(u)
+		return
+	}
 	if u.Kind == acp.UpdateAsyncTaskSpawned && u.TaskType == acp.TaskTurn && l.next == nil && (l.turn == nil || l.turn.task != u.AsyncTaskID) {
 		l.claim(u.AsyncTaskID)
 		return
