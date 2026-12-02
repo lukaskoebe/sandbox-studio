@@ -20,8 +20,7 @@ import {
   turnUsage,
 } from "@/components/chat/chat-items"
 import { Composer, type Prompt } from "@/components/chat/composer"
-import { PreviewSandbox } from "@/components/chat/markdown"
-import { OpenWorkspaceFile } from "@/components/chat/mention-picker"
+import { OpenWorkspaceFile, PreviewSandbox } from "@/components/chat/markdown"
 import { ModelPicker } from "@/components/chat/model-picker"
 import {
   ContextMeter,

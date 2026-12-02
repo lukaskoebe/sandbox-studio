@@ -81,6 +81,10 @@ A teammate can show you a picture in its message, such as a screenshot of a page
 - A picture on the web stays a link: loading it would tell its server who reads the chat.
 - The [terminal UI](../tui/) names a picture and its path instead.
 
+## Files your teammate names
+
+A Markdown file your teammate names in its message, such as `docs/plan.md` or `/workspace/app/NOTES.md`, is a link: select it to open the file in **Files**, beside the chat. A path that isn't in `/workspace` itself, as when the teammate names a file from inside a repository there, opens the workspace file whose path ends in it.
+
 ## Undo a change
 
 Each finished request that changed files shows **Changed N files** and **Undo** below it. Undo puts the files in the computer's `/workspace` back to how they were before that message.

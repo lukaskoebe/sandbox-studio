@@ -25,6 +25,9 @@ const (
 	ACPTable = "\n\n| Package | Result |\n| --- | :---: |\n| `./... | tee` | ok |\n"
 	// ACPPreview ends the message with a link to a server in the sandbox, as agents write them.
 	ACPPreview = "\nThe app runs at http://localhost:5173/login."
+	// ACPNotes names Markdown files as agents do: by a path from where the agent is, in a code
+	// span or not.
+	ACPNotes = " The plan is in `launch-plan.md`, next to README.md."
 	// ACPPicture shows a screenshot from the computer, as a reviewer does.
 	ACPPicture = "\n\n![The checkout page after the change](/home/agent/shots/checkout.png)"
 	// ACPContextUsed is how many tokens each turn adds to the agent's context of ACPContextSize.
@@ -64,6 +67,7 @@ func acpTurns(n int) []acptest.Turn {
 			{Update: text(ACPDone)},
 			{Update: text(ACPTable)},
 			{Update: text(ACPPreview)},
+			{Update: text(ACPNotes)},
 			{Update: text(ACPPicture)},
 			// How full the context is: ACPContextUsed more each turn.
 			{Update: raw(map[string]any{"sessionUpdate": "usage_update", "used": ACPContextUsed * (i + 1), "size": ACPContextSize})},

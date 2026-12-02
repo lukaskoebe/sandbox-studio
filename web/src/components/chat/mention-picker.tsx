@@ -1,5 +1,4 @@
 import {
-  createContext,
   useContext,
   useLayoutEffect,
   useMemo,
@@ -10,7 +9,7 @@ import {
 import { createPortal } from "react-dom"
 import { Link } from "@tanstack/react-router"
 import { FileIcon, FolderIcon } from "@phosphor-icons/react"
-import { PreviewSandbox } from "@/components/chat/markdown"
+import { OpenWorkspaceFile, PreviewSandbox } from "@/components/chat/markdown"
 import { Spinner } from "@/components/ui/spinner"
 import { $api, errorMessage } from "@/lib/api/client"
 import {
@@ -318,14 +317,6 @@ export function MentionBackdrop({
     </div>
   )
 }
-
-/**
- * Opens a mentioned file where the chat is: the teammate page's computer shows it in Files.
- * Without it, a mention links to the sandbox's page.
- */
-export const OpenWorkspaceFile = createContext<((path: string) => void) | null>(
-  null
-)
 
 /** A sent message's text with its mentions as links to the files. */
 export function MentionedText({

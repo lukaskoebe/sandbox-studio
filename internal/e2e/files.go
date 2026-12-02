@@ -23,8 +23,9 @@ import (
 // workspace is every e2e sandbox's /workspace as the file browser sees it: a few files in
 // the languages Files highlights.
 var workspace = map[string]string{
-	"README.md": "# Webshop\n\nA *small* shop with coupons.\n",
-	"main.go":   "package main\n\nimport \"fmt\"\n\n// main greets.\nfunc main() {\n\tfmt.Println(\"hello\", 3)\n}\n",
+	"README.md":           "# Webshop\n\nA *small* shop with coupons.\n",
+	"wiki/launch-plan.md": "# Launch plan\n\n1. Coupons\n2. Checkout\n",
+	"main.go":             "package main\n\nimport \"fmt\"\n\n// main greets.\nfunc main() {\n\tfmt.Println(\"hello\", 3)\n}\n",
 	"web/package.json": `{
   "name": "web",
   "private": true

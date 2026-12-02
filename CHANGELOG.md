@@ -5,6 +5,8 @@
 - In the Linux app, a screenshot or other picture pasted into a message attaches to it, and
   one pasted into a terminal goes into the computer. The app's web view hands a paste no
   files, so a pasted picture did nothing; Studio now reads it from the clipboard.
+- A Markdown file a teammate names in a message, such as `docs/plan.md`, is a link that opens
+  it in **Files**. A path from inside a repository finds the file in it.
 
 ## v0.31.0 — 2026-11-30
 

@@ -6,7 +6,10 @@ import {
   useMemo,
   type ReactNode,
 } from "react"
-import { BroadcastIcon } from "@phosphor-icons/react"
+import { BroadcastIcon, FileMdIcon } from "@phosphor-icons/react"
+import { useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
+import { $api } from "@/lib/api/client"
 import { openPreviewTab, parseSandboxLocalLink } from "@/lib/previews"
 import { cn } from "@/lib/utils"
 
@@ -19,6 +22,15 @@ export const PreviewSandbox = createContext<{
   sandboxId: string
   enabled: boolean
 } | null>(null)
+
+/**
+ * Opens a file of the chat's computer where the chat is: the teammate page's computer shows
+ * it in Files. The path is relative to /workspace, or absolute outside it. Without it, a
+ * mention or a file the agent names links to the sandbox's page.
+ */
+export const OpenWorkspaceFile = createContext<((path: string) => void) | null>(
+  null
+)
 
 /**
  * Renders [[slug]] and [[slug|text]] links, as memory pages write them. Without it they stay
@@ -41,7 +53,8 @@ export const Pictures = createContext<
  * A small markdown renderer for agent messages: headings, paragraphs, lists, quotes, code
  * blocks, tables, rules, and inline code, bold, italics, links and pictures. It builds React elements and
  * never HTML, so agent text can't inject markup. Anything it doesn't know stays plain text.
- * Links to localhost:<port> open the sandbox's preview inside a PreviewSandbox.
+ * Links to localhost:<port> open the sandbox's preview inside a PreviewSandbox, and the
+ * Markdown files it names, such as `docs/plan.md`, open in its Files.
  *
  * A chat renders again on every event its stream sends, so a message parses only when its own
  * text changes, and the message being written parses behind what the user does, a frame late
@@ -338,12 +351,13 @@ export function CodeBlock({
 // Inline code first, so markup inside backticks stays literal. A link to localhost comes before
 // other URLs, so http://localhost:5173 is one. A picture, last, is found as the chat service
 // finds it (internal/chat/images.go): ![alt](src), ![alt](<src with spaces>), either with a
-// "title"; its ! comes before the [ a link would start at. What a span holds is capped, at
+// "title"; its ! comes before the [ a link would start at. A Markdown file's path, such as
+// docs/plan.md, is last: one in a URL or a word is part of those. What a span holds is capped, at
 // 1000 characters for code and 500 for the rest, so that an opener nothing closes looks only
 // that far ahead: unbounded, each scanned to the paragraph's end, quadratic in its length.
 // A longer span shows its markers as written.
 const inlinePattern =
-  /(`+)([\s\S]{0,1000}?[^`])\1(?!`)|\*\*([\s\S]{1,500}?)\*\*|__([\s\S]{1,500}?)__|(?<![\w*])\*(?!\s)([\s\S]{1,500}?)(?<!\s)\*(?!\w)|(?<!\w)_(?!\s)([\s\S]{1,500}?)(?<!\s)_(?!\w)|\[([^\]]{1,500})\]\(([^)\s]+)\)|(?<![\w./@:-])((?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d{1,5}(?:\/(?:[^\s<>()]*[^\s<>().,;:!?'"])?)?)(?![\w:])|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\[\[([^[\]|\n]{1,128})(?:\|([^[\]\n]{1,200}))?\]\]|!\[([^\]\n]{0,500})\]\((?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\)/
+  /(`+)([\s\S]{0,1000}?[^`])\1(?!`)|\*\*([\s\S]{1,500}?)\*\*|__([\s\S]{1,500}?)__|(?<![\w*])\*(?!\s)([\s\S]{1,500}?)(?<!\s)\*(?!\w)|(?<!\w)_(?!\s)([\s\S]{1,500}?)(?<!\s)_(?!\w)|\[([^\]]{1,500})\]\(([^)\s]+)\)|(?<![\w./@:-])((?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d{1,5}(?:\/(?:[^\s<>()]*[^\s<>().,;:!?'"])?)?)(?![\w:])|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\[\[([^[\]|\n]{1,128})(?:\|([^[\]\n]{1,200}))?\]\]|!\[([^\]\n]{0,500})\]\((?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\)|(?<![\w./~@:%+-])((?:~\/|\.{1,2}\/|\/)?(?:[\w@%+-][\w.@%+-]*\/)*[\w@%+-][\w.@%+-]*\.(?:[mM][dD]x?|markdown))(?!\.?[\w/-])/
 
 // Longer text stays plain: even linear, the pattern takes a while over it, and a paragraph that
 // long is a pasted log or file rather than prose.
@@ -372,11 +386,16 @@ function inline(text: string): ReactNode[] {
         </code>
       )
       const local = parseSandboxLocalLink(m[2])
+      const file = local ? undefined : markdownFile(m[2])
       out.push(
         local ? (
           <PreviewLink key={k} {...local}>
             {code}
           </PreviewLink>
+        ) : file ? (
+          <FileLink key={k} path={file}>
+            {code}
+          </FileLink>
         ) : (
           code
         )
@@ -387,11 +406,16 @@ function inline(text: string): ReactNode[] {
       out.push(<em key={k}>{inline(m[5] ?? m[6] ?? "")}</em>)
     } else if (m[7] !== undefined) {
       const local = parseSandboxLocalLink(m[8] ?? "")
+      const file = local ? undefined : markdownFile(m[8] ?? "")
       out.push(
         local ? (
           <PreviewLink key={k} {...local} href={m[8]}>
             {inline(m[7])}
           </PreviewLink>
+        ) : file ? (
+          <FileLink key={k} path={file}>
+            {inline(m[7])}
+          </FileLink>
         ) : (
           <SafeLink key={k} href={m[8] ?? ""}>
             {inline(m[7])}
@@ -414,6 +438,17 @@ function inline(text: string): ReactNode[] {
         <SafeLink key={k} href={m[10]}>
           {m[10]}
         </SafeLink>
+      )
+    } else if (m[16] !== undefined) {
+      const file = markdownFile(m[16])
+      out.push(
+        file ? (
+          <FileLink key={k} path={file}>
+            {m[16]}
+          </FileLink>
+        ) : (
+          m[16]
+        )
       )
     } else if (m[13] !== undefined) {
       out.push(
@@ -507,6 +542,101 @@ function PreviewLink({
       className="inline-flex max-w-full items-center gap-1 rounded-md border bg-muted/40 px-1 align-baseline underline-offset-3 hover:bg-muted hover:underline [&_code]:bg-transparent [&_code]:p-0"
     >
       <BroadcastIcon className="size-3 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 truncate">{children}</span>
+    </button>
+  )
+}
+
+/**
+ * The path Files opens for a Markdown file an agent names: relative to /workspace, where
+ * agents work, or absolute outside it. A link's file:// and #section, and a :line, go; a
+ * URL, a command or any other file gives undefined.
+ */
+export function markdownFile(raw: string): string | undefined {
+  const p = raw
+    .trim()
+    .replace(/^file:\/\//i, "")
+    .replace(/#.*$/, "")
+    .replace(/:\d+(?::\d+)?$/, "")
+  if (!/\.(?:mdx?|markdown)$/i.test(p) || /\s/.test(p)) return undefined
+  if (/^[a-z][\w+.-]*:/i.test(p)) return undefined
+  const from = p.startsWith("~/")
+    ? `/home/agent/${p.slice(2)}`
+    : p.startsWith("/")
+      ? p
+      : `/workspace/${p}`
+  const parts: string[] = []
+  for (const part of from.split("/")) {
+    if (part === "..") parts.pop()
+    else if (part && part !== ".") parts.push(part)
+  }
+  const path = "/" + parts.join("/")
+  return path.startsWith("/workspace/")
+    ? path.slice("/workspace/".length)
+    : path
+}
+
+/**
+ * Where a file named from /workspace is: there, or else, as an agent names a file from the
+ * repository it works in, the workspace file whose path ends in it (the shortest of several).
+ * A file the workspace's index doesn't list opens as named, for Files to say so.
+ */
+async function locateFile(
+  queryClient: QueryClient,
+  env: string,
+  sandbox: string,
+  file: string
+): Promise<string> {
+  if (file.startsWith("/")) return file
+  const index = await queryClient
+    .fetchQuery({
+      ...$api.queryOptions(
+        "get",
+        "/api/environments/{env}/sandboxes/{id}/files/index",
+        { params: { path: { env, id: sandbox } } }
+      ),
+      staleTime: 30_000,
+      retry: false,
+    })
+    .catch(() => undefined)
+  const paths = index?.paths ?? []
+  if (paths.includes(file)) return file
+  const ends = paths.filter((p) => p.endsWith(`/${file}`))
+  return ends.sort((a, b) => a.length - b.length)[0] ?? file
+}
+
+/**
+ * A Markdown file the agent names, which opens in the computer's Files: beside the chat on
+ * a teammate's page, or on the computer's own page. Outside a chat it stays as written.
+ */
+function FileLink({ path, children }: { path: string; children: ReactNode }) {
+  const sandbox = useContext(PreviewSandbox)
+  const open = useContext(OpenWorkspaceFile)
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  if (!sandbox) return <>{children}</>
+  const go = async () => {
+    const file = await locateFile(
+      queryClient,
+      sandbox.env,
+      sandbox.sandboxId,
+      path
+    )
+    if (open) return open(file)
+    void navigate({
+      to: "/e/$env/sandboxes/$id",
+      params: { env: sandbox.env, id: sandbox.sandboxId },
+      search: { tab: "files", file },
+    })
+  }
+  return (
+    <button
+      type="button"
+      title={`${path.startsWith("/") ? path : `/workspace/${path}`}\nOpens in the computer's Files`}
+      onClick={() => void go()}
+      className="inline-flex max-w-full items-center gap-1 rounded-md border bg-muted/40 px-1 align-baseline underline-offset-3 hover:bg-muted hover:underline [&_code]:bg-transparent [&_code]:p-0"
+    >
+      <FileMdIcon className="size-3 shrink-0 text-muted-foreground" />
       <span className="min-w-0 truncate">{children}</span>
     </button>
   )

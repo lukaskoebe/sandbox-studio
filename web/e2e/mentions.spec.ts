@@ -105,3 +105,45 @@ test("@ mentions a workspace file: the agent gets links, and the message opens t
   await screen.getByRole("button", { name: "Mention in chat" }).click()
   await expect(box).toHaveValue("@web/src/checkout/coupon.ts:3-4 ")
 })
+
+test("Markdown files the agent names open in Files, found from where it works", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const teammate = await addTeammate(
+    api,
+    env,
+    `Planner ${Math.random().toString(36).slice(2, 6)}`
+  )
+  const sb = sandboxName("notes")
+  const id = await api.createSandbox(sb, teammate)
+  await api.guestReady(id)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  await page.goto(
+    `/e/${env}/teammates/${teammate}?thread=${chat.id}&tab=changes`
+  )
+  const box = page.getByRole("textbox", { name: "Message" })
+  await box.fill("Where is the plan?")
+  await box.press("Enter")
+  // The scripted reply: "The plan is in `launch-plan.md`, next to README.md."
+  const message = page.getByRole("log").or(page.getByLabel("Messages"))
+  await message.getByRole("button", { name: "Allow once", exact: true }).click()
+  const plan = message.getByRole("button", { name: "launch-plan.md" })
+  await expect(plan).toHaveAttribute(
+    "title",
+    "/workspace/launch-plan.md\nOpens in the computer's Files"
+  )
+  const screen = page.getByRole("region", { name: `${sb}'s screen` })
+  // Not in /workspace itself: the one file whose path ends in it.
+  await plan.click()
+  await expect(page).toHaveURL(/file=wiki%2Flaunch-plan\.md/)
+  await expect(screen.locator("pre:visible")).toContainText("Launch plan")
+  await message.getByRole("button", { name: "README.md" }).click()
+  await expect(page).toHaveURL(/file=README\.md/)
+  await expect(screen.locator("pre:visible")).toContainText("Webshop")
+})
