@@ -17,6 +17,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ArrowSquareOutIcon,
+  BrowsersIcon,
   CaretLeftIcon,
   CaretRightIcon,
   ClockCounterClockwiseIcon,
@@ -1126,7 +1127,11 @@ function TabStrip({ w }: { w: Win }) {
       {w.sessions.map((s) =>
         tab(
           s.id,
-          <DetectiveIcon className="size-3.5" />,
+          s.logins ? (
+            <BrowsersIcon className="size-3.5" />
+          ) : (
+            <DetectiveIcon className="size-3.5" />
+          ),
           w.sessionID === s.id ? w.pageURL : s.url,
           s.logins
             ? `A tab of its own an agent in ${s.sandbox} opened, with a copy of ${w.name}'s logins: a temporary profile that is gone when it closes`
@@ -1451,7 +1456,10 @@ function Driver({ w }: { w: Win }) {
     )
 
   const waiting = w.asksHere.length > 0
-  const face = w.session ? (
+  // A tab of its own has a copy of the logins, so it doesn't look like a throwaway session's.
+  const face = w.session?.logins ? (
+    <BrowsersIcon className="size-3.5 shrink-0 text-muted-foreground" />
+  ) : w.session ? (
     <DetectiveIcon className="size-3.5 shrink-0 text-muted-foreground" />
   ) : (
     <span className="relative shrink-0">
