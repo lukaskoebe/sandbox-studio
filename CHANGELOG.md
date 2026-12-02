@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.32.0 — 2026-12-02
 
 - In the Linux app, a screenshot or other picture pasted into a message attaches to it, and
   one pasted into a terminal goes into the computer. The app's web view hands a paste no
