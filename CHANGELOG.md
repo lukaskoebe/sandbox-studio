@@ -15,6 +15,9 @@
   which starts with a copy of the browser's logins, instead of waiting for you to hand it back.
   The tab shows in the browser window and ends like a throwaway session. Turn off **Tabs of
   their own** under **Browser** in the teammate's settings to have agents wait as before.
+- **Ctrl+F** (**⌘F** on a Mac) finds in the file open in **Files**, also in the desktop app,
+  as does its **Find in file** button: the matches are marked, **Enter** and **Shift+Enter**
+  step through them, and **Aa** matches case.
 
 ## v0.31.0 — 2026-11-30
 

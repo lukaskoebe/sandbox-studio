@@ -289,3 +289,63 @@ test("Files shows a picture larger than 1 MiB and downloads any file, also one i
   ])
   expect(picked.suggestedFilename()).toBe("wide.png")
 })
+
+// Ctrl+F (⌘F on a Mac) finds in the file shown, as the desktop app's web view has no find of
+// its own: the matches are marked, Enter and Shift+Enter step through them, and Escape closes.
+test("Ctrl+F finds in the file shown", async ({ page, api, env }) => {
+  const name = sandboxName("find")
+  const id = await api.createSandbox(name)
+  await page.goto(`/e/${env}/sandboxes/${id}?tab=files&file=main.go`)
+  const screen = page.getByRole("region", { name: `${name}'s screen` })
+  const code = screen.locator("pre")
+  await expect(code).toContainText("fmt.Println")
+
+  await code.click()
+  await page.keyboard.press("ControlOrMeta+f")
+  const find = screen.getByRole("textbox", { name: "Find in file" })
+  await expect(find).toBeFocused()
+  await find.fill("main")
+  const search = screen.getByRole("search")
+  await expect(search).toContainText("1 of 3")
+  await expect(code.locator("mark")).toHaveCount(3)
+  const current = code.locator("[data-find-current]")
+  await expect(current).toHaveCount(1)
+  await expect(code.locator('[data-line="1"] [data-find-current]')).toHaveText(
+    "main"
+  )
+  await find.press("Enter")
+  await expect(search).toContainText("2 of 3")
+  await expect(code.locator('[data-line="5"] [data-find-current]')).toHaveText(
+    "main"
+  )
+  await find.press("Shift+Enter")
+  await expect(search).toContainText("1 of 3")
+  // A match inside a highlighted token keeps the token's colour.
+  await find.fill("fmt")
+  await expect(search).toContainText("1 of 2")
+  await expect(code.locator('[data-line="3"] mark.tok-string')).toHaveText(
+    "fmt"
+  )
+
+  await find.fill("Main")
+  await expect(search).toContainText("1 of 3")
+  await screen.getByRole("button", { name: "Match case" }).click()
+  await expect(search).toContainText("No results")
+  await expect(code.locator("mark")).toHaveCount(0)
+
+  await find.press("Escape")
+  await expect(search).toBeHidden()
+  await screen.getByRole("button", { name: "Find in file" }).click()
+  await expect(find).toBeFocused()
+  await expect(find).toHaveValue("Main")
+  await find.press("Escape")
+
+  // From the tree, Ctrl+F finds in the next file picked there, from its first match.
+  const tree = screen.getByRole("tree", { name: "Workspace" })
+  await tree.getByRole("treeitem", { name: /^README\.md( |$)/ }).click()
+  await expect(code).toContainText("small")
+  await page.keyboard.press("ControlOrMeta+f")
+  await expect(find).toBeFocused()
+  await find.fill("shop")
+  await expect(search).toContainText("1 of 2")
+})

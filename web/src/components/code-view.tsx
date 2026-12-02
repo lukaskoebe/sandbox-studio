@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area"
 import type { DiffLine as FullLine } from "@/components/review-feedback"
 import { highlightLines, languageOf, type Token } from "@/lib/highlight"
@@ -22,11 +22,101 @@ export function Tokens({ tokens }: { tokens: Token[] }) {
   )
 }
 
+/** What to find in a CodeView, and which of the matches is the current one. */
+export type Find = { query: string; matchCase: boolean; current: number }
+
+/** A match of a find: its line's index and where it starts and ends there. */
+type Match = { line: number; start: number; end: number }
+
+/** At most this many matches are marked: past it a find counts no further. */
+export const maxMatches = 5000
+
+/** The matches of query in each line, in order, without overlaps. */
+function findMatches(texts: string[], find: Find): Match[] {
+  const out: Match[] = []
+  const query = find.matchCase ? find.query : find.query.toLowerCase()
+  if (!query) return out
+  for (let line = 0; line < texts.length; line++) {
+    const text = find.matchCase ? texts[line] : texts[line].toLowerCase()
+    for (
+      let at = text.indexOf(query);
+      at >= 0;
+      at = text.indexOf(query, at + query.length)
+    ) {
+      out.push({ line, start: at, end: at + query.length })
+      if (out.length === maxMatches) return out
+    }
+  }
+  return out
+}
+
+/** A line's tokens with its matches marked; current is the index of the current one in marks. */
+function MarkedTokens({
+  tokens,
+  marks,
+  current,
+}: {
+  tokens: Token[]
+  marks: Match[]
+  current: number
+}) {
+  const out: ReactNode[] = []
+  let at = 0
+  let m = 0
+  tokens.forEach((t, ti) => {
+    const end = at + t.text.length
+    let from = at
+    while (from < end) {
+      while (m < marks.length && marks[m].end <= from) m++
+      const mark =
+        m < marks.length && marks[m].start <= from ? marks[m] : undefined
+      const to = Math.min(
+        end,
+        mark ? mark.end : m < marks.length ? marks[m].start : end
+      )
+      const piece = t.text.slice(from - at, to - at)
+      const key = `${ti}:${from}`
+      if (mark) {
+        const isCurrent = m === current
+        out.push(
+          <mark
+            key={key}
+            data-find-current={isCurrent || undefined}
+            className={`${t.cls} rounded-[2px] text-inherit ${isCurrent ? "bg-orange-400/70 ring-1 ring-orange-500" : "bg-yellow-300/50 dark:bg-yellow-400/35"}`}
+          >
+            {piece}
+          </mark>
+        )
+      } else if (t.cls) {
+        out.push(
+          <span key={key} className={t.cls}>
+            {piece}
+          </span>
+        )
+      } else out.push(piece)
+      from = to
+    }
+    at = end
+  })
+  return out
+}
+
 /**
  * A text file, highlighted by its language, with line numbers. It is as tall as its lines, and
- * scrolls once its parent, a flex column, has no more room.
+ * scrolls once its parent, a flex column, has no more room. With find, the matches are marked,
+ * the current one scrolled to, and onMatches hears how many there are.
  */
-export function CodeView({ path, text }: { path: string; text: string }) {
+export function CodeView({
+  path,
+  text,
+  find,
+  onMatches,
+}: {
+  path: string
+  text: string
+  find?: Find
+  onMatches?: (count: number) => void
+}) {
   const parser = useParsers([path])(path)
   const lines = useMemo(() => {
     const out = highlightLines(text, parser)
@@ -34,27 +124,69 @@ export function CodeView({ path, text }: { path: string; text: string }) {
     if (out.length > 1 && out.at(-1)?.every((t) => !t.text)) out.pop()
     return out
   }, [text, parser])
+  const texts = useMemo(
+    () => lines.map((l) => l.map((t) => t.text).join("")),
+    [lines]
+  )
+  const query = find?.query ?? ""
+  const matchCase = find?.matchCase ?? false
+  const matches = useMemo(
+    () => findMatches(texts, { query, matchCase, current: 0 }),
+    [texts, query, matchCase]
+  )
+  const byLine = useMemo(() => {
+    const out = new Map<number, { first: number; marks: Match[] }>()
+    matches.forEach((m, i) => {
+      const l = out.get(m.line)
+      if (l) l.marks.push(m)
+      else out.set(m.line, { first: i, marks: [m] })
+    })
+    return out
+  }, [matches])
+  const count = matches.length
+  useEffect(() => onMatches?.(count), [onMatches, count])
+  const current =
+    count > 0 && find ? ((find.current % count) + count) % count : -1
+  const pre = useRef<HTMLPreElement>(null)
+  useEffect(() => {
+    if (current < 0) return
+    pre.current
+      ?.querySelector("[data-find-current]")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" })
+  }, [current, matches])
   const gutter = `${String(lines.length).length + 1}ch`
   return (
     <ScrollArea className="flex min-h-0 flex-col rounded-md bg-muted/40 ring-1 ring-foreground/10">
       <pre
+        ref={pre}
         data-language={parser ? "highlighted" : undefined}
         className="py-2 font-mono text-caption/[1.45]"
       >
-        {lines.map((l, i) => (
-          <div key={i} data-line={i + 1} className="flex">
-            <span
-              aria-hidden
-              className="shrink-0 pr-3 pl-2 text-right text-muted-foreground/60 select-none"
-              style={{ width: `calc(${gutter} + 1.25rem)` }}
-            >
-              {i + 1}
-            </span>
-            <span className="pr-2 whitespace-pre">
-              <Tokens tokens={l} />
-            </span>
-          </div>
-        ))}
+        {lines.map((l, i) => {
+          const marked = byLine.get(i)
+          return (
+            <div key={i} data-line={i + 1} className="flex">
+              <span
+                aria-hidden
+                className="shrink-0 pr-3 pl-2 text-right text-muted-foreground/60 select-none"
+                style={{ width: `calc(${gutter} + 1.25rem)` }}
+              >
+                {i + 1}
+              </span>
+              <span className="pr-2 whitespace-pre">
+                {marked ? (
+                  <MarkedTokens
+                    tokens={l}
+                    marks={marked.marks}
+                    current={current - marked.first}
+                  />
+                ) : (
+                  <Tokens tokens={l} />
+                )}
+              </span>
+            </div>
+          )
+        })}
       </pre>
       <ScrollBar orientation="horizontal" />
     </ScrollArea>

@@ -10,8 +10,10 @@ import {
   ArrowClockwiseIcon,
   AtIcon,
   CaretDownIcon,
+  CaretUpIcon,
   DownloadSimpleIcon,
   FileIcon,
+  MagnifyingGlassIcon,
   SidebarSimpleIcon,
   TextboxIcon,
   UploadSimpleIcon,
@@ -28,7 +30,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { PictureMenu } from "@/components/chat/chat-picture"
-import { CodeView } from "@/components/code-view"
+import { CodeView, maxMatches, type Find } from "@/components/code-view"
 import {
   absolutePath,
   ancestors,
@@ -58,6 +60,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
@@ -79,6 +82,7 @@ import {
   watchMentionTargets,
   type Mention,
 } from "@/lib/mentions"
+import { hasModKey, modKey } from "@/lib/keys"
 import { cn, formatBytes } from "@/lib/utils"
 
 type FileEntry = components["schemas"]["FileEntry"]
@@ -193,6 +197,7 @@ export function FilesPanel({
   return (
     <div
       ref={root}
+      data-files-panel
       className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-2", className)}
       onKeyDown={(e) => {
         if (e.key === "Escape" && narrow && over) setOver(false)
@@ -966,6 +971,48 @@ function FileView({
     useSyncExternalStore(watchMentionTargets, () => canMentionIn(sandboxId)) &&
     !outside(path)
   const body = useRef<HTMLDivElement>(null)
+  const view = useRef<HTMLDivElement>(null)
+  const findInput = useRef<HTMLInputElement>(null)
+  const [finding, setFinding] = useState(false)
+  const [find, setFind] = useState<Find>({
+    query: "",
+    matchCase: false,
+    current: 0,
+  })
+  const [matches, setMatches] = useState(0)
+  // The query stays for the next file, from its first match.
+  const [findIn, setFindIn] = useState(path)
+  if (findIn !== path) {
+    setFindIn(path)
+    setFind((f) => ({ ...f, current: 0 }))
+  }
+  const openFind = () => {
+    setFinding(true)
+    requestAnimationFrame(() => findInput.current?.select())
+  }
+  // Ctrl+F (⌘F on a Mac) finds in the file while it shows, with the keys in Files (its tree
+  // too) or in nothing, but not in something else that takes them, such as the chat's composer
+  // or a terminal.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!hasModKey(e) || e.key.toLowerCase() !== "f") return
+      const el = view.current
+      if (!el?.querySelector("pre") || !el.checkVisibility()) return
+      const t = e.target
+      const panel = el.closest("[data-files-panel]") ?? el
+      if (
+        !(t instanceof Node && panel.contains(t)) &&
+        t !== document.body &&
+        t !== document.documentElement
+      )
+        return
+      e.preventDefault()
+      setFinding(true)
+      requestAnimationFrame(() => findInput.current?.select())
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
   const mention = () => {
     const m: Mention = { path }
     const lines = selectedLines(body.current)
@@ -973,8 +1020,9 @@ function FileView({
     mentionInChat(sandboxId, m)
   }
 
+  const text = c && !c.unreadable && !c.tooLarge && !c.binary && c.data
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+    <div ref={view} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
       <div className="flex min-w-0 shrink-0 items-center gap-1">
         <span
           className={cn(
@@ -1009,6 +1057,17 @@ function FileView({
             <DownloadSimpleIcon />
           </Button>
         )}
+        {text && !c.mimeType?.startsWith("image/") && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            title={`Find in file (${modKey}F)`}
+            aria-label="Find in file"
+            onClick={openFind}
+          >
+            <MagnifyingGlassIcon />
+          </Button>
+        )}
         {canMention && (
           <Button
             variant="ghost"
@@ -1037,6 +1096,15 @@ function FileView({
           Can't show this file: {errorMessage(content.error)}
         </p>
       )}
+      {finding && (
+        <FindBar
+          input={findInput}
+          find={find}
+          matches={matches}
+          onFind={setFind}
+          onClose={() => setFinding(false)}
+        />
+      )}
       <div ref={body} className="flex min-h-0 min-w-0 flex-col">
         {c && (
           <FileBody
@@ -1046,9 +1114,113 @@ function FileView({
             path={path}
             env={env}
             sandboxId={sandboxId}
+            find={finding ? find : undefined}
+            onMatches={setMatches}
           />
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * Find in the file shown: what to find, how many matches there are and which is current.
+ * Enter goes to the next match, Shift+Enter to the one before, and Escape closes it.
+ */
+function FindBar({
+  input,
+  find,
+  matches,
+  onFind,
+  onClose,
+}: {
+  input: RefObject<HTMLInputElement | null>
+  find: Find
+  matches: number
+  onFind: (f: Find) => void
+  onClose: () => void
+}) {
+  const step = (by: number) =>
+    matches > 0 &&
+    onFind({
+      ...find,
+      current: (((find.current + by) % matches) + matches) % matches,
+    })
+  const shown =
+    matches > 0 ? (((find.current % matches) + matches) % matches) + 1 : 0
+  return (
+    <div role="search" className="flex shrink-0 items-center gap-1">
+      <Input
+        ref={input}
+        autoFocus
+        aria-label="Find in file"
+        placeholder="Find in file"
+        value={find.query}
+        onChange={(e) => onFind({ ...find, query: e.target.value, current: 0 })}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault()
+            step(e.shiftKey ? -1 : 1)
+          } else if (e.key === "Escape") {
+            e.preventDefault()
+            e.stopPropagation()
+            onClose()
+          }
+        }}
+        className="h-7 min-w-0 flex-1 text-xs"
+      />
+      <span
+        aria-live="polite"
+        className="shrink-0 text-caption whitespace-nowrap text-muted-foreground tabular-nums"
+      >
+        {!find.query
+          ? ""
+          : matches === 0
+            ? "No results"
+            : `${shown} of ${matches}${matches >= maxMatches ? "+" : ""}`}
+      </span>
+      <Button
+        variant={find.matchCase ? "secondary" : "ghost"}
+        size="icon-xs"
+        aria-pressed={find.matchCase}
+        aria-label="Match case"
+        title="Match case"
+        onClick={() =>
+          onFind({ ...find, matchCase: !find.matchCase, current: 0 })
+        }
+        className="font-mono text-[0.6875rem]"
+      >
+        Aa
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Previous match"
+        title="Previous match (Shift+Enter)"
+        disabled={matches === 0}
+        onClick={() => step(-1)}
+      >
+        <CaretUpIcon />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Next match"
+        title="Next match (Enter)"
+        disabled={matches === 0}
+        onClick={() => step(1)}
+      >
+        <CaretDownIcon />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Close find"
+        title="Close (Esc)"
+        onClick={onClose}
+      >
+        <XIcon />
+      </Button>
     </div>
   )
 }
@@ -1111,12 +1283,16 @@ function FileBody({
   path,
   env,
   sandboxId,
+  find,
+  onMatches,
 }: {
   file: FileContent
   name: string
   path: string
   env: string
   sandboxId: string
+  find?: Find
+  onMatches: (count: number) => void
 }) {
   const [streamFailed, setStreamFailed] = useState(false)
   const note = (text: string, download = false) => (
@@ -1185,5 +1361,5 @@ function FileBody({
   }
   const text = decodeText(c.data)
   if (!text) return note("This file is empty.")
-  return <CodeView path={path} text={text} />
+  return <CodeView path={path} text={text} find={find} onMatches={onMatches} />
 }
