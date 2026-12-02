@@ -157,7 +157,7 @@ var viewportScale = regexp.MustCompile(`^[1-4](\.[0-9]{1,2})?$`)
 // checkBrowserSession picks the command's session. close is allowed only as the whole
 // command on an ephemeral slot, where it ends the session; the profile is never closed.
 func checkBrowserSession(req agentproto.BrowserCommand) (browserSlot, bool, error) {
-	if req.Ephemeral < 0 || req.Ephemeral > agentproto.MaxBrowserEphemeral || (req.Fresh && req.Ephemeral == 0) {
+	if req.Ephemeral < 0 || req.Ephemeral > agentproto.MaxBrowserEphemeral || (req.Fresh && req.Ephemeral == 0) || (req.Logins && !req.Fresh) {
 		return browserSlot{}, false, errors.New("bad browser session")
 	}
 	slot := browserSlotFor(req.Ephemeral)
@@ -286,6 +286,7 @@ func (a *Agent) browser(st net.Conn, br *bufio.Reader) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	logins := false
 	switch {
 	case req.Fresh:
 		if err := a.endEphemeral(slot); err != nil {
@@ -294,6 +295,13 @@ func (a *Agent) browser(st net.Conn, br *bufio.Reader) error {
 		if err := a.beginEphemeral(slot); err != nil {
 			return replyError(st, err)
 		}
+		if req.Logins {
+			if err := a.copyLogins(ctx, slot); err != nil {
+				_ = a.endEphemeral(slot)
+				return replyError(st, fmt.Errorf("copying the browser's logins: %w", err))
+			}
+			logins = true
+		}
 	case slot.ephemeral:
 		// Only Fresh creates an ephemeral profile: a missing one means the session ended,
 		// and a command must not quietly start an empty browser in its place.
@@ -301,24 +309,69 @@ func (a *Agent) browser(st net.Conn, br *bufio.Reader) error {
 			return replyError(st, errors.New(agentproto.ErrBrowserEphemeralGone))
 		}
 	default:
-		for _, dir := range []string{browserProfile, browserDownload} {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return replyError(st, err)
-			}
-			if err := os.Chown(dir, int(a.user.uid), int(a.user.gid)); err != nil {
-				return replyError(st, err)
-			}
+		if err := a.makeProfileDirs(); err != nil {
+			return replyError(st, err)
 		}
 	}
 	out, err := a.runBrowser(ctx, slot, args, req.Stdin)
 	if err != nil {
 		return replyError(st, err)
 	}
-	res := agentproto.BrowserResult{Output: out}
+	res := agentproto.BrowserResult{Output: out, Logins: logins}
 	if req.Screenshot {
 		res.Screenshot = a.browserScreenshot(ctx, slot)
 	}
 	return agentproto.WriteJSONLine(st, res)
+}
+
+// makeProfileDirs makes the persistent profile's folders, owned by the browser's user.
+func (a *Agent) makeProfileDirs() error {
+	for _, dir := range []string{browserProfile, browserDownload} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		if err := os.Chown(dir, int(a.user.uid), int(a.user.gid)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// copyLogins gives a fresh ephemeral slot the persistent profile's logins: agent-browser
+// saves the profile's cookies and site storage to a file in the slot's folder on the tmpfs,
+// which only the browser's user can read, the slot's browser loads it, and the file goes.
+// Saving reads other sites' storage in a tab of its own, so the page the user may be
+// driving stays as it is.
+func (a *Agent) copyLogins(ctx context.Context, slot browserSlot) error {
+	file := filepath.Join(slot.dir(), "logins.json")
+	defer os.Remove(file)
+	if err := a.makeProfileDirs(); err != nil {
+		return err
+	}
+	profile := browserSlotFor(0)
+	profile.stealth = slot.stealth
+	if err := browserSucceeded(a.runBrowser(ctx, profile, []string{"state", "save", file}, "")); err != nil {
+		return err
+	}
+	return browserSucceeded(a.runBrowser(ctx, slot, []string{"state", "load", file}, ""))
+}
+
+// browserSucceeded turns agent-browser's reply with success false into an error.
+func browserSucceeded(out json.RawMessage, err error) error {
+	if err != nil {
+		return err
+	}
+	var reply struct {
+		Success bool   `json:"success"`
+		Error   string `json:"error"`
+	}
+	if err := json.Unmarshal(out, &reply); err != nil {
+		return errors.New("agent-browser's reply was not understood")
+	}
+	if !reply.Success {
+		return errors.New(reply.Error)
+	}
+	return nil
 }
 
 // beginEphemeral creates an empty profile for an ephemeral slot on the tmpfs.

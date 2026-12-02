@@ -8,8 +8,9 @@ import { $api, errorMessage, type Teammate } from "@/lib/api/client"
 
 /**
  * The teammate's browser switches: stealth mode (docs/browser.md#stealth-mode), for sites
- * that turn automated browsers away, and whether its agents hear which pages the browser was
- * on while the user drove it.
+ * that turn automated browsers away, whether its agents may open tabs of their own with a copy
+ * of the browser's logins (docs/browser.md#tabs-of-their-own), and whether they hear which
+ * pages the browser was on while the user drove it.
  */
 export function BrowserSettings({
   env,
@@ -51,6 +52,17 @@ export function BrowserSettings({
         }),
     }
   )
+  const ownTab = $api.useMutation(
+    "put",
+    "/api/environments/{env}/teammates/{teammate}/browser/own-tab",
+    {
+      onSuccess: refresh,
+      onError: (err) =>
+        toast.error("Could not change tabs of their own", {
+          description: errorMessage(err),
+        }),
+    }
+  )
   const path = { env, teammate: teammate.id }
   return (
     <section className="space-y-3">
@@ -68,15 +80,26 @@ export function BrowserSettings({
         look deeper can still tell.
       </Toggle>
       <Toggle
+        label="Tabs of their own"
+        checked={teammate.browserOwnTab}
+        disabled={ownTab.isPending}
+        onChange={(on) => ownTab.mutate({ params: { path }, body: { on } })}
+      >
+        Agents may open a tab of their own with a copy of the browser's logins,
+        also while you drive it, so they keep working instead of waiting for
+        you. What they log into there isn't kept. Off, they wait for you to hand
+        the browser back.
+      </Toggle>
+      <Toggle
         label="Tell agents where you browsed"
         checked={teammate.browserSharePages}
         disabled={share.isPending}
         onChange={(on) => share.mutate({ params: { path }, body: { on } })}
       >
-        While you drive the browser, agents can't use or see it. When you hand
-        it back they hear how long you drove, the downloads you sent them and
-        the page it is on now. With this on, they also hear the pages it was on
-        while you drove. What you click or type is never passed on.
+        While you drive the browser, agents can't use or see your tab. When you
+        hand it back they hear how long you drove, the downloads you sent them
+        and the page it is on now. With this on, they also hear the pages it was
+        on while you drove. What you click or type is never passed on.
       </Toggle>
     </section>
   )

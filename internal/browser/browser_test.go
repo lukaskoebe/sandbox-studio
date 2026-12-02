@@ -304,6 +304,7 @@ func TestIdentityFromChannel(t *testing.T) {
 
 func TestPausedGate(t *testing.T) {
 	f := newFixture(t)
+	f.waitForHandback()
 	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
 	adaVM, _ := f.st.BrowserSandbox(f.ctx, f.env, f.ada.ID)
 	if err := f.svc.SetTakeover(f.ctx, f.env, f.ada.ID, "", true); err != nil {
@@ -506,6 +507,7 @@ func TestNavigateWaitIsCancelableAndRechecksTakeover(t *testing.T) {
 
 func TestHandbackWaitsForUserNavigation(t *testing.T) {
 	f := newFixture(t)
+	f.waitForHandback()
 	if err := f.svc.Start(f.ctx, f.env, f.ada.ID); err != nil {
 		t.Fatal(err)
 	}

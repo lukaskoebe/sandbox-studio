@@ -581,6 +581,8 @@ func (b *browserVM) command(req agentproto.BrowserCommand) (agentproto.BrowserRe
 		t = newTab()
 		t.fetch, t.visit = b.fetch, b.visit
 		b.tabs[req.Ephemeral] = t
+		// A tab of an agent's own: the fake has no cookies to copy, so it only says it did.
+		res.Logins = req.Logins
 	case t == nil && req.Ephemeral > 0:
 		return res, errors.New(agentproto.ErrBrowserEphemeralGone)
 	case t == nil:

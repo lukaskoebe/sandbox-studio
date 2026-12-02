@@ -40,6 +40,11 @@ var (
 	ErrPaused     = errors.New("the user took over the browser and still has control of it, so your browser calls are paused. " +
 		"Tell the user what you want to do in the browser and that they still have control; they hand it back with Hand back on the Browser page. " +
 		"`studio browser request-control` asks them with a notification. Call again once they have handed it back")
+	// ErrPausedOwnTab is ErrPaused for a teammate whose agents may open a tab of their own.
+	ErrPausedOwnTab = errors.New("the user took over the browser and still has control of it, so your calls to it are paused. " +
+		"Meanwhile you can work in a tab of your own: `studio browser open --tab <url>` opens one with a copy of the browser's logins, " +
+		"and prints its session ID to pass as --session to the other browser commands. " +
+		"Or `studio browser request-control` asks the user for the browser back")
 	ErrNotLive    = errors.New("the browser is not running")
 	ErrNoTakeover = errors.New("take over the browser before navigating")
 	ErrBadURL     = errors.New("url must be an absolute http or https URL with a host, no userinfo, and at most 4000 characters")
@@ -162,8 +167,11 @@ type page struct {
 	opened   time.Time
 	used     time.Time
 	takeover bool
-	resumed  chan struct{} // closed when the user hands back
-	turn     *userTurn     // what the user did while taking over
+	// logins marks an agent's tab of its own: an ephemeral session that started with a copy
+	// of the profile's logins.
+	logins  bool
+	resumed chan struct{} // closed when the user hands back
+	turn    *userTurn     // what the user did while taking over
 	// handback tells the next agent call what the user's turn changed; see userTurn.note.
 	// handbackPages is the same with the pages the browser was on, for a teammate whose
 	// user shares them.
@@ -379,6 +387,9 @@ func (s *Service) exec(ctx context.Context, st *state, pg *page, cmd agentproto.
 	cmd.Ephemeral = pg.slot
 	res, err := s.run(ctx, st, vm, cmd)
 	if err != nil {
+		if cmd.Logins && strings.Contains(err.Error(), "copying the browser's logins") {
+			return nil, nil, userError{errors.New(Scrub(err.Error(), secrets))}
+		}
 		if pg.slot > 0 && strings.Contains(err.Error(), agentproto.ErrBrowserEphemeralGone) {
 			// The VM restarted under the session: its profile is gone, and so is the session.
 			s.mu.Lock()
@@ -387,6 +398,11 @@ func (s *Service) exec(ctx context.Context, st *state, pg *page, cmd agentproto.
 			return nil, nil, refuse("ephemeral session %s ended with its browser; open a new one with `studio browser open --ephemeral`", pg.id)
 		}
 		return nil, nil, lostReply{errors.New(Scrub(err.Error(), secrets))}
+	}
+	if cmd.Logins && res.Logins {
+		s.mu.Lock()
+		pg.logins = true
+		s.mu.Unlock()
 	}
 	if len(cmd.Args) > 0 && cmd.Args[0] == "batch" {
 		return res.Output, res.Screenshot, nil

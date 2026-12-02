@@ -768,6 +768,10 @@
           "id": {
             "type": "string"
           },
+          "logins": {
+            "description": "An agent's tab of its own: the session started with a copy of the profile's logins",
+            "type": "boolean"
+          },
           "opened": {
             "format": "date-time",
             "type": "string"
@@ -797,6 +801,7 @@
           "id",
           "sandbox",
           "takeover",
+          "logins",
           "opened"
         ],
         "type": "object"
@@ -12587,6 +12592,10 @@
             "description": "One emoji, sprite:\u003cname\u003e for a drawn sprite, shape:\u003cname\u003e for a generated shape, initials, or empty for a sprite picked from the name",
             "type": "string"
           },
+          "browserOwnTab": {
+            "description": "Agents may open a tab of their own with a copy of the browser's logins, also while the user drives it",
+            "type": "boolean"
+          },
           "browserSharePages": {
             "description": "After the user hands the browser back, agents hear which pages it was on while the user drove",
             "type": "boolean"
@@ -12698,6 +12707,7 @@
           "securityLevel",
           "browserStealth",
           "browserSharePages",
+          "browserOwnTab",
           "memoryLearn",
           "memoryDream"
         ],
@@ -26990,6 +27000,69 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BrowserStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "browser"
+        ]
+      }
+    },
+    "/api/environments/{env}/teammates/{teammate}/browser/own-tab": {
+      "put": {
+        "description": "Sets whether the teammate's agents may open a tab of their own: a throwaway session that starts with a copy of the browser's logins, also while the user drives the browser. Off, an agent waits for the browser back, or opens an empty throwaway session.",
+        "operationId": "setBrowserOwnTab",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "teammate",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetStealthInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Teammate"
                 }
               }
             },

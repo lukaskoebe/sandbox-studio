@@ -43,6 +43,15 @@ func (f *fixture) openEphemeral(sb store.Sandbox, url string) string {
 	return res["session"]
 }
 
+// waitForHandback turns off Ada's tabs of their own, so that a call to her browser while the
+// user drives it waits for the handback, as it did before them.
+func (f *fixture) waitForHandback() {
+	f.t.Helper()
+	if _, err := f.st.SetTeammateBrowserOwnTab(f.ctx, f.env, f.ada.ID, false); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 // lastCommand is the browser command that reached the VM last.
 func (f *fixture) lastCommand() agentproto.BrowserCommand {
 	f.t.Helper()
@@ -313,4 +322,59 @@ func TestEphemeralApprovals(t *testing.T) {
 	if list, _ := f.st.Approvals(f.ctx, f.env, store.StatusPending, 10); len(list) != 0 {
 		t.Errorf("pending approvals left: %v", list)
 	}
+}
+
+// A tab of an agent's own is an ephemeral session whose first command copies the profile's
+// logins. While the user drives the profile, a call to it says to open one at once instead
+// of waiting; with the teammate's switch off, the call waits as before and --tab is refused.
+func TestOwnTab(t *testing.T) {
+	f := newFixture(t)
+	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
+	if err := f.svc.SetTakeover(f.ctx, f.env, f.ada.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, err := f.call(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
+	if !errors.Is(err, ErrPausedOwnTab) || time.Since(start) > 200*time.Millisecond {
+		t.Fatalf("a call to the profile while the user drives: %v after %v", err, time.Since(start))
+	}
+
+	res, ok := f.mustCall(f.sbAda, agentproto.MethodBrowserOpen, `{"url":"https://example.com/a","tab":true}`).(map[string]string)
+	if !ok || !IsEphemeral(res["session"]) || !strings.Contains(res["note"], "copy of your browser's logins") {
+		t.Fatalf("open --tab: %#v", res)
+	}
+	id := res["session"]
+	first := f.fb.allCommands()
+	var opened agentproto.BrowserCommand
+	for _, c := range first {
+		if c.Fresh {
+			opened = c
+		}
+	}
+	if !opened.Logins || opened.Ephemeral == 0 || strings.Join(opened.Args, " ") != "open https://example.com/a" {
+		t.Errorf("the tab's first command: %+v", opened)
+	}
+	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{"session":"`+id+`"}`)
+	if c := f.lastCommand(); c.Logins || c.Fresh {
+		t.Errorf("a later command copied logins again: %+v", c)
+	}
+	st, err := f.svc.Status(f.ctx, f.env, f.ada.ID)
+	if err != nil || len(st.Sessions) != 1 || !st.Sessions[0].Logins {
+		t.Errorf("status: %+v, %v", st.Sessions, err)
+	}
+	if _, err := f.call(f.sbAda, agentproto.MethodBrowserOpen, `{"url":"https://example.com/a","tab":true,"session":"`+id+`"}`); err == nil {
+		t.Error("tab and session together were taken")
+	}
+
+	// Switched off: the call to the profile waits for the handback, and --tab is refused.
+	if _, err := f.st.SetTeammateBrowserOwnTab(f.ctx, f.env, f.ada.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.call(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`); !errors.Is(err, ErrPaused) {
+		t.Errorf("switched off, a call to the profile: %v", err)
+	}
+	if _, err := f.call(f.sbAda, agentproto.MethodBrowserOpen, `{"url":"https://example.com/b","tab":true}`); err == nil || !strings.Contains(err.Error(), "turned off tabs of your own") {
+		t.Errorf("switched off, open --tab: %v", err)
+	}
+	f.openEphemeral(f.sbAda, "https://example.com/c")
 }

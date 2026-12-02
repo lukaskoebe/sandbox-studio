@@ -11,6 +11,10 @@
   the port, as Ctrl+C would in its terminal, and the preview goes on to the next port. A
   program that runs as root, such as Docker's proxy for a container, is left alone, and a
   computer started before this version needs a restart first.
+- While you drive a teammate's browser, its agents can keep working in a tab of their own,
+  which starts with a copy of the browser's logins, instead of waiting for you to hand it back.
+  The tab shows in the browser window and ends like a throwaway session. Turn off **Tabs of
+  their own** under **Browser** in the teammate's settings to have agents wait as before.
 
 ## v0.31.0 — 2026-11-30
 

@@ -22,12 +22,14 @@ show it to the user in your message as ![what it shows](<the path>). To see a pa
 or a laptop shows it, set viewport phone (or tablet, laptop, desktop, 375x667) first.
 
 For a throwaway browser that keeps no cookies or storage, open --ephemeral, pass the session it
-prints to the other commands as --session, and close it when done. When you have built
+prints to the other commands as --session, and close it when done. open --tab does the same with
+a copy of your browser's logins: a tab of your own, also while the user drives your browser.
+When you have built
 something the user can see, show it to them with show rather than describing it.`
 
 // session is the optional session argument of every browser tool.
 func session() map[string]any {
-	return str("An ephemeral session from `studio browser open --ephemeral`; omit it to use your persistent profile", "pattern", `^eph-[0-9a-f]{8}$`)
+	return str("An ephemeral session from `studio browser open --ephemeral` or `--tab`; omit it to use your persistent profile", "pattern", `^eph-[0-9a-f]{8}$`)
 }
 
 // withSession adds the session argument to a tool's schema.
@@ -43,11 +45,13 @@ func ref() map[string]any {
 
 func init() {
 	tools := []Tool{
-		{agentproto.MethodBrowserOpen, "Open a URL in your browser. The result is text: read the page with `studio browser snapshot`. localhost and 127.0.0.1 are this sandbox: a server you run here on any port opens in the browser. With --ephemeral it starts a new throwaway session and prints its ID.",
+		{agentproto.MethodBrowserOpen, "Open a URL in your browser. The result is text: read the page with `studio browser snapshot`. localhost and 127.0.0.1 are this sandbox: a server you run here on any port opens in the browser. With --ephemeral it starts a new throwaway session and prints its ID; --tab starts one with a copy of your browser's logins.",
 			obj([]string{"url"}, map[string]any{
 				"url": str("An http or https URL", "maxLength", 4000),
 				"ephemeral": map[string]any{"type": "boolean", "description": "Open in a new ephemeral session: an empty profile whose cookies and storage are deleted by `studio browser close`, " +
 					"after 10 minutes unused, or when the browser stops. Not together with --session."},
+				"tab": map[string]any{"type": "boolean", "description": "Open in a tab of your own: an ephemeral session that starts with a copy of your browser's logins " +
+					"(cookies and site storage), also while the user drives your browser. What you log into there isn't kept. Not together with --session."},
 			})},
 		{agentproto.MethodBrowserSnapshot, "The page as an accessibility tree with element refs: interactive elements only, unless --full. Sensitive field values are redacted.",
 			obj(nil, map[string]any{"full": map[string]any{"type": "boolean", "description": "Every node with the page's text, not only interactive ones"}})},

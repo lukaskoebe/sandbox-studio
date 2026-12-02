@@ -45,6 +45,9 @@ type BrowserCommand struct {
 	// Fresh, on an ephemeral slot, ends whatever ran there and starts an empty profile
 	// before the command runs.
 	Fresh bool `json:"fresh,omitempty"`
+	// Logins, with Fresh, starts the new profile with a copy of the persistent profile's
+	// cookies and site storage: an agent's tab of its own (docs/browser.md#tabs-of-their-own).
+	Logins bool `json:"logins,omitempty"`
 	// Stdin feeds `batch`, which keeps values such as credentials out of the process list.
 	Stdin string `json:"stdin,omitempty"`
 	// Screenshot asks for a JPEG of the viewport after the command, for the action log.
@@ -77,6 +80,8 @@ const BrowserDevToolsPort = "devtools-port"
 type BrowserResult struct {
 	Output     json.RawMessage `json:"output"`
 	Screenshot []byte          `json:"screenshot,omitempty"`
+	// Logins says the command's Logins were copied; a guest older than Logins leaves it out.
+	Logins bool `json:"logins,omitempty"`
 }
 
 // Browser tool methods: the calls `studio-agent mcp` forwards for the browser tools. Like

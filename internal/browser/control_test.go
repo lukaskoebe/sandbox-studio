@@ -100,6 +100,7 @@ func TestRequestControl(t *testing.T) {
 // to get it back.
 func TestPausedCallsSayTheUserHasControl(t *testing.T) {
 	f := newFixture(t)
+	f.waitForHandback()
 	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
 	if err := f.svc.SetTakeover(f.ctx, f.env, f.ada.ID, "", true); err != nil {
 		t.Fatal(err)

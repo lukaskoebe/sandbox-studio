@@ -43,6 +43,7 @@ func newSessionID() string {
 type address struct {
 	session   string // "" for the persistent profile
 	ephemeral bool   // browser_open: start a new ephemeral session
+	tab       bool   // browser_open: start a tab of the agent's own, an ephemeral session with the profile's logins
 }
 
 // takeSession removes the session arguments from a call's params: session on every tool,
@@ -71,8 +72,17 @@ func takeSession(method string, params json.RawMessage) (address, json.RawMessag
 		}
 		delete(m, "ephemeral")
 	}
+	if raw, ok := m["tab"]; ok && method == agentproto.MethodBrowserOpen {
+		if err := json.Unmarshal(raw, &t.tab); err != nil {
+			return t, nil, refuse("tab must be true or false")
+		}
+		delete(m, "tab")
+		if t.tab {
+			t.ephemeral = true
+		}
+	}
 	if t.ephemeral && t.session != "" {
-		return t, nil, refuse("give ephemeral to open a new session, or session to use one, not both")
+		return t, nil, refuse("give ephemeral or tab to open a new session, or session to use one, not both")
 	}
 	rest, err := json.Marshal(m)
 	return t, rest, err
@@ -350,6 +360,7 @@ type BrowserSession struct {
 	Sandbox  string    `json:"sandbox" doc:"Name of the agent sandbox that opened it"`
 	URL      string    `json:"url,omitempty" doc:"The page the broker last saw"`
 	Takeover bool      `json:"takeover" doc:"The user drives this session; agent calls to it are paused"`
+	Logins   bool      `json:"logins" doc:"An agent's tab of its own: the session started with a copy of the profile's logins"`
 	Opened   time.Time `json:"opened"`
 	Blocked  *Blocked  `json:"blocked,omitempty" doc:"The deny rule that refused the page's host"`
 	SignIn   *SignIn   `json:"signIn,omitempty" doc:"The page asks for a username and password"`

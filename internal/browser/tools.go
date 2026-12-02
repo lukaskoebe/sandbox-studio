@@ -27,6 +27,9 @@ type call struct {
 	sb store.Sandbox
 	// fresh is set on a new ephemeral session until its first command ran.
 	fresh bool
+	// tab asks browser_open for a tab of the agent's own: a new ephemeral session that
+	// starts with a copy of the profile's logins.
+	tab bool
 }
 
 // userError is a refusal the agent should read as is.
@@ -85,6 +88,25 @@ func (s *Service) HandleCall(ctx context.Context, sandboxID, method string, para
 			return nil, err
 		}
 	}
+	if addr.tab || (pg != nil && pg.slot == 0) {
+		s.mu.Lock()
+		driving := pg != nil && pg.takeover
+		s.mu.Unlock()
+		if addr.tab || driving {
+			tm, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
+			if err != nil {
+				return nil, err
+			}
+			switch {
+			case addr.tab && !tm.BrowserOwnTab:
+				return nil, refuse("the user turned off tabs of your own for this browser: open an empty throwaway session with --ephemeral, " +
+					"or use your browser itself")
+			case driving && tm.BrowserOwnTab:
+				// Waiting for the handback is no use when the agent can work in a tab of its own.
+				return nil, ErrPausedOwnTab
+			}
+		}
+	}
 	release, err := s.acquire(ctx, st, pg)
 	if err != nil {
 		return nil, err
@@ -116,19 +138,20 @@ func (s *Service) HandleCall(ctx context.Context, sandboxID, method string, para
 		pg.handback, pg.handbackPages = "", ""
 	}
 	s.mu.Unlock()
-	res, err := s.callTool(ctx, t, st, pg, sb, method, params)
+	res, err := s.callTool(ctx, t, st, pg, sb, method, params, addr.tab)
 	return withHandback(res, err, handback)
 }
 
-// callTool runs tool t for the agent once it holds the browser.
-func (s *Service) callTool(ctx context.Context, t tool, st *state, pg *page, sb store.Sandbox, method string, params json.RawMessage) (any, error) {
+// callTool runs tool t for the agent once it holds the browser. tab is browser_open's ask for
+// a tab of the agent's own.
+func (s *Service) callTool(ctx context.Context, t tool, st *state, pg *page, sb store.Sandbox, method string, params json.RawMessage, tab bool) (any, error) {
 	sandboxID := sb.ID
 	if err := s.boot(ctx, st); err != nil {
 		s.log().Warn("browser VM unavailable", "teammate", sb.TeammateID, "err", err)
 		return nil, errors.New("the browser could not be started; the user can look at the Browser page in Studio")
 	}
 	s.forward(ctx, st, sb)
-	c := &call{s: s, st: st, pg: pg, sb: sb}
+	c := &call{s: s, st: st, pg: pg, sb: sb, tab: tab}
 	res, err := t(c, ctx, params)
 	if err != nil {
 		var secrets []string
@@ -168,7 +191,7 @@ func (c *call) run(ctx context.Context, args []string, shot bool) (json.RawMessa
 	if paused {
 		return nil, nil, ErrPaused
 	}
-	data, shotData, err := c.s.exec(ctx, c.st, c.pg, agentproto.BrowserCommand{Args: args, Screenshot: shot, Fresh: c.fresh})
+	data, shotData, err := c.s.exec(ctx, c.st, c.pg, agentproto.BrowserCommand{Args: args, Screenshot: shot, Fresh: c.fresh, Logins: c.fresh && c.tab})
 	c.fresh = false
 	return data, shotData, err
 }
@@ -421,8 +444,18 @@ func (c *call) open(ctx context.Context, params json.RawMessage) (any, error) {
 			return nil, err
 		}
 		opened = true
-		return map[string]string{"session": pg.id, "result": res,
-			"note": "Pass it as --session to the other browser commands to use it; without it they drive your persistent profile. Close it with `studio browser close --session <id>` when you are done; nothing it stores is kept."}, nil
+		note := "Pass it as --session to the other browser commands to use it; without it they drive your persistent profile. Close it with `studio browser close --session <id>` when you are done; nothing it stores is kept."
+		if c.tab {
+			c.s.mu.Lock()
+			copied := pg.logins
+			c.s.mu.Unlock()
+			note = "This is a tab of your own. It started with a copy of your browser's logins, cookies and site storage as they were now; " +
+				"what you log into here isn't kept in your browser. " + note
+			if !copied {
+				note = "This tab started empty: the browser runs an older Studio agent that can't copy its logins until the browser restarts. " + note
+			}
+		}
+		return map[string]string{"session": pg.id, "result": res, "note": note}, nil
 	}
 	return c.openPage(ctx, in.URL, origin)
 }

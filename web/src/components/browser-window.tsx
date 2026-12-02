@@ -1128,7 +1128,9 @@ function TabStrip({ w }: { w: Win }) {
           s.id,
           <DetectiveIcon className="size-3.5" />,
           w.sessionID === s.id ? w.pageURL : s.url,
-          `A throwaway session an agent in ${s.sandbox} opened: a temporary profile that is gone when it closes`
+          s.logins
+            ? `A tab of its own an agent in ${s.sandbox} opened, with a copy of ${w.name}'s logins: a temporary profile that is gone when it closes`
+            : `A throwaway session an agent in ${s.sandbox} opened: a temporary profile that is gone when it closes`
         )
       )}
     </div>
@@ -1466,7 +1468,9 @@ function Driver({ w }: { w: Win }) {
   const [said, title] = w.session
     ? [
         words(`From ${w.session.sandbox}`, "text-muted-foreground"),
-        `An agent in ${w.session.sandbox} uses this throwaway session: a temporary profile, so nothing reaches ${w.name}'s. It ends when closed, with its chat or after a while unused.`,
+        w.session.logins
+          ? `An agent in ${w.session.sandbox} uses this tab of its own. It started with a copy of ${w.name}'s logins, in a temporary profile, so nothing reaches ${w.name}'s. It ends when closed, with its chat or after a while unused.`
+          : `An agent in ${w.session.sandbox} uses this throwaway session: a temporary profile, so nothing reaches ${w.name}'s. It ends when closed, with its chat or after a while unused.`,
       ]
     : waiting
       ? [

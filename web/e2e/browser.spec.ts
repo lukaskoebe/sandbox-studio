@@ -979,3 +979,41 @@ test("stealth mode is switched in the settings and reaches the browser", async (
   await call("browser_snapshot", {})
   expect((await fake())!.browser!.stealth).toBe(true)
 })
+
+// While the user drives, an agent's call to the browser says to open a tab of its own, which
+// starts with the browser's logins and shows as a tab of the window. Switched off in the
+// teammate's settings, --tab is refused.
+test("while you drive, an agent works in a tab of its own, unless switched off", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { tm, base, call } = await browsing(page, api, env)
+  await call("browser_open", { url: "https://example.com/" })
+  await api.json("PUT", `${base}/takeover`, { on: true })
+  const paused = (await call("browser_snapshot", {}))!
+  expect(paused.error).toContain("studio browser open --tab")
+
+  const opened = (await call("browser_open", {
+    url: "https://example.org/",
+    tab: true,
+  }))!
+  expect(JSON.stringify(opened.result)).toContain(
+    "copy of your browser's logins"
+  )
+  const tab = page.getByRole("tab", { name: "example.org" })
+  await expect(tab).toBeVisible()
+  await tab.click()
+  await expect(page.getByTitle(/uses this tab of its own/)).toBeVisible()
+
+  await page.goto(`/e/${env}/teammates/${tm}?profile=settings&open=browser`)
+  const own = page.getByRole("switch", { name: "Tabs of their own" })
+  await expect(own).toBeChecked()
+  await own.click()
+  await expect(own).not.toBeChecked()
+  const refused = (await call("browser_open", {
+    url: "https://example.net/",
+    tab: true,
+  }))!
+  expect(refused.error).toContain("turned off tabs of your own")
+})

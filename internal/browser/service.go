@@ -112,7 +112,7 @@ func (st *state) statusLocked(vm string) BrowserStatus {
 	out := BrowserStatus{TeammateID: st.teammate, VM: vm, Takeover: st.takeover, SessionID: st.session, URL: st.url,
 		Driver: st.driver.Name, Sessions: []BrowserSession{}, Viewport: copyOf(st.size)}
 	for _, pg := range st.eph {
-		out.Sessions = append(out.Sessions, BrowserSession{ID: pg.id, Sandbox: pg.owner.Name, URL: pg.url, Takeover: pg.takeover, Opened: pg.opened, Viewport: copyOf(pg.size)})
+		out.Sessions = append(out.Sessions, BrowserSession{ID: pg.id, Sandbox: pg.owner.Name, URL: pg.url, Takeover: pg.takeover, Opened: pg.opened, Viewport: copyOf(pg.size), Logins: pg.logins})
 	}
 	slices.SortFunc(out.Sessions, func(a, b BrowserSession) int { return cmp.Or(a.Opened.Compare(b.Opened), strings.Compare(a.ID, b.ID)) })
 	return out

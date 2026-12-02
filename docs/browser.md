@@ -715,6 +715,33 @@ An agent can open a throwaway session next to the persistent profile:
 Two agent-browser sessions in one VM have not run live yet; see
 [Verified vs pending live](#verified-vs-pending-live).
 
+### Tabs of their own
+
+An agent's tab of its own is an ephemeral session that starts with a copy of the persistent
+profile's logins (`browser_open(url, tab: true)`, `studio browser open --tab`):
+
+- **Copy.** The session's first command carries `Logins` with `Fresh`. After it makes the
+  slot's empty profile, the guest runs `state save` on the profile's agent-browser session into
+  `logins.json` in the slot's folder on the tmpfs (mode 0700, the browser user's), then
+  `state load` on the new session, and deletes the file. `state save` takes every cookie of
+  the profile's Chromium and the local and session storage of the origins its daemon visited.
+  It reads the other origins in a temporary target of its own (agent-browser 0.39,
+  `collect_storage_via_temp_target`), which the profile's session does not adopt, so the page
+  the user drives stays as it is (checked against agent-browser 0.39.0 and Chromium: one tab,
+  still active, after the save). The guest says `logins` in its reply; a guest without the
+  field opens the session empty, and the agent's note says so.
+- **While the user drives.** With the teammate's `browser_own_tab` on (the default), an agent
+  call to the persistent profile while the user drives it returns at once with
+  `ErrPausedOwnTab`, which names `open --tab` and `request-control`, instead of waiting
+  `PauseWait` for the handback. Off, the call waits as before, and `tab: true` is refused.
+- **Not a Chromium tab.** A real second tab of the profile's Chromium would share its live
+  logins, but agent-browser's profile session follows a tab another client opens (an unpinned
+  session adopts discovered targets), so the user's live view would jump to the agent's tab.
+  Pinning the profile session (`--pin-tab`) would stop it from following a page's own popups.
+  A copy keeps the user's tab alone; logins made later in either don't reach the other.
+- **Everything else** is an ephemeral session's: the slot limit, ownership, approvals, the
+  idle end, the live view's tab (`BrowserSession.logins` marks it there) and the action log.
+
 ## Downloads
 
 A file the browser saves lands in its session's downloads folder: `/workspace/downloads` for
@@ -940,8 +967,15 @@ Directly against that Chromium, Elements, Styles, Console (evaluating in the pag
 Sources and Network worked in WebKitGTK with the shim. Without it, only the Elements tree
 drew. macOS's WebKit wasn't tried.
 
+**Verified with agent-browser 0.39.0 and Playwright's Chromium 1243 (2026-12-02):** tabs of
+their own, outside a VM. A session on a persistent profile that logged in (a cookie and a
+localStorage item) and had visited a second origin ran `state save`; a second session with its
+own profile ran `state load` and found both. The first session still had one tab, active on
+its page, after the save.
+
 **Pending a live run:**
 
+- Tabs of their own in a browser VM, through the guest's `copyLogins` as the browser user.
 - DevTools in a browser VM: Debian's `chromium` is assumed to ship the frontend in its
   resources, as Playwright's build does.
 

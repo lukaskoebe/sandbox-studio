@@ -169,6 +169,7 @@ func (f *fakeBrowser) Browser(ctx context.Context, vm string, cmd agentproto.Bro
 	f.commands = append(f.commands, cmd)
 	f.vms = append(f.vms, vm)
 	var res agentproto.BrowserResult
+	res.Logins = cmd.Fresh && cmd.Logins
 	if f.unreachable {
 		return res, io.EOF
 	}
