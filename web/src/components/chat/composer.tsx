@@ -20,6 +20,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import type { components } from "@/lib/api/schema.gen"
 import { maxAttachmentBytes, readBase64 } from "@/lib/chats"
+import { pastedFiles } from "@/lib/clipboard"
 import { loadDraft, saveDraft } from "@/lib/drafts"
 import {
   activeQuery,
@@ -290,11 +291,16 @@ export function Composer({
       void send(e.altKey)
     }
   }
+  // A paste in the Linux app reads its pictures a moment later; they join what is there then.
+  const addLater = useRef(add)
+  addLater.current = add
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const pasted = [...e.clipboardData.files]
-    if (pasted.length === 0 || !canAttach) return
+    if (!canAttach) return
+    const pasted = pastedFiles(e.nativeEvent)
+    if (!pasted) return
     e.preventDefault()
-    add(pasted)
+    if (Array.isArray(pasted)) add(pasted)
+    else void pasted.then((f) => addLater.current(f))
   }
 
   if (disabled) {

@@ -254,3 +254,34 @@ async function asPNG(picture: Blob): Promise<Blob> {
     )
   )
 }
+
+/** The pictures on the clipboard, as files named like a browser names a pasted one. */
+export async function clipboardImages(clipboard: Clipboard): Promise<File[]> {
+  const files: File[] = []
+  for (const item of await clipboard.read()) {
+    const type = item.types.find((t) => t.startsWith("image/"))
+    if (!type) continue
+    const ext = type.slice("image/".length).replace(/\+.*/, "")
+    files.push(new File([await item.getType(type)], `image.${ext}`, { type }))
+  }
+  return files
+}
+
+/**
+ * The files a paste brings, or undefined when it brings text instead. WebKit other than
+ * Apple's, as in the Linux app, never hands a paste its files (webkit.org/b/271957): a
+ * screenshot pastes as neither files nor text. The clipboard API still reads it, allowed by
+ * the paste key, so only when asked from inside the paste event; this gives those pictures.
+ */
+export function pastedFiles(
+  event: ClipboardEvent
+): File[] | Promise<File[]> | undefined {
+  const data = event.clipboardData
+  if (!data) return undefined
+  const files = [...data.files]
+  if (files.length > 0) return files
+  if (data.getData("text/plain")) return undefined
+  const clipboard = (navigator as Partial<Navigator>).clipboard
+  if (typeof clipboard?.read !== "function") return undefined
+  return clipboardImages(clipboard).catch(() => [])
+}

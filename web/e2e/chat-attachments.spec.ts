@@ -109,3 +109,59 @@ test("attached pictures show as thumbnails in the composer and the thread, and l
   await main.getByRole("button", { name: "Allow once", exact: true }).click()
   await expect(main).toContainText("The tests passed.")
 })
+
+test("a screenshot pasted where the paste brings no files, as in the Linux app, still attaches", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const teammate = await addTeammate(api, env, `Paster ${sandboxName("")}`)
+  const id = await api.createSandbox(sandboxName("paste"), teammate)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const main = page.getByRole("main")
+  const box = main.getByRole("textbox", { name: "Message" })
+  // WebKitGTK hands a paste neither files nor text; its clipboard API has the screenshot.
+  await page.evaluate((b64) => {
+    const w = window as unknown as { reads: number }
+    w.reads = 0
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    Object.defineProperty(navigator.clipboard, "read", {
+      value: async () => {
+        w.reads++
+        return [
+          new ClipboardItem({
+            "image/png": new Blob([bytes], { type: "image/png" }),
+          }),
+        ]
+      },
+    })
+  }, png(48, 32).toString("base64"))
+  const paste = (text?: string) =>
+    box.evaluate((ta, text) => {
+      const data = new DataTransfer()
+      if (text) data.setData("text/plain", text)
+      ta.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData: data,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    }, text)
+  const reads = () =>
+    page.evaluate(() => (window as unknown as { reads: number }).reads)
+
+  // Text is the paste's own: the clipboard isn't asked.
+  await paste("plain words")
+  expect(await reads()).toBe(0)
+  await expect(main.getByRole("img", { name: "image.png" })).toHaveCount(0)
+
+  await paste()
+  await loaded(main.getByRole("img", { name: "image.png" }))
+  expect(await reads()).toBe(1)
+})

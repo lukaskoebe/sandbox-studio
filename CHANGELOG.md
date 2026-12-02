@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- In the Linux app, a screenshot or other picture pasted into a message attaches to it, and
+  one pasted into a terminal goes into the computer. The app's web view hands a paste no
+  files, so a pasted picture did nothing; Studio now reads it from the clipboard.
+
 ## v0.31.0 — 2026-11-30
 
 - A push to a repository with gigabytes of files in its history no longer fails with "could

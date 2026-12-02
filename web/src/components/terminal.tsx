@@ -19,7 +19,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 import { errorMessage } from "@/lib/api/client"
-import { copyText } from "@/lib/clipboard"
+import { clipboardImages, copyText, pastedFiles } from "@/lib/clipboard"
 import { inApp, openExternal } from "@/lib/desktop"
 import {
   setTerminalsDark,
@@ -164,17 +164,6 @@ function terminalClipboard(
       return copyText(text).then(onCopied, () => undefined)
     },
   }
-}
-
-/** The images on the clipboard, as files. */
-async function clipboardImages(clipboard: Clipboard): Promise<File[]> {
-  const files: File[] = []
-  for (const item of await clipboard.read()) {
-    const type = item.types.find((t) => t.startsWith("image/"))
-    if (type)
-      files.push(new File([await item.getType(type)], "image", { type }))
-  }
-  return files
 }
 
 /**
@@ -503,11 +492,13 @@ export function Terminal({
       if (event.target !== terminalTextarea) return
       // A pasted file, such as a screenshot, never reaches xterm, which would paste the
       // text that may come with it instead.
-      const files = [...(event.clipboardData?.files ?? [])]
-      if (files.length > 0 && onPasteFileRef.current) {
+      const files = onPasteFileRef.current ? pastedFiles(event) : undefined
+      if (files) {
         event.preventDefault()
         event.stopImmediatePropagation()
-        void pasteFiles(files)
+        void Promise.resolve(files).then((f) => {
+          if (f.length > 0) void pasteFiles(f)
+        })
         return
       }
       pasteEventPendingRef.current = true
