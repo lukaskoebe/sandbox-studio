@@ -1,7 +1,7 @@
 import { test as base, expect, type Page } from "@playwright/test"
 
 // One pass through Studio on a real VM: create a computer, run a container in it, approve a
-// host it asks for, and open a preview of a server it runs. See playwright.config.ts.
+// host it asks for, and open a preview of a server it runs, then close it. See playwright.config.ts.
 
 const test = base.extend({
   // The session global-setup.ts logged in with. Playwright wants an object pattern for
@@ -145,9 +145,28 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
       preview.getByRole("heading", { name: "Live preview works" })
     ).toBeVisible({ timeout: 60_000 })
 
+    // Close preview stops the server, which runs as the agent user, and its port goes.
+    await page.bringToFront()
+    await screen.getByRole("button", { name: "Close preview" }).click()
+    await expect(page.getByText("Closed the preview of port 5173")).toBeVisible(
+      {
+        timeout: 30_000,
+      }
+    )
+    await expect
+      .poll(
+        async () =>
+          ((await (
+            await page.request.get(
+              `/api/environments/${env}/sandboxes/${id}/ports`
+            )
+          ).json()) ?? []) as { port: number }[],
+        { timeout: 30_000 }
+      )
+      .not.toContainEqual(expect.objectContaining({ port: 5173 }))
+
     // Details lists the harnesses' versions and what mise has, which the guest agent asks
     // mise for as the agent user.
-    await page.bringToFront()
     await page
       .getByRole("tablist", { name: `${name}'s screen` })
       .getByRole("tab", { name: "Details" })
