@@ -200,6 +200,8 @@ func (a *Agent) handle(st net.Conn) {
 		err = a.replySessions(st)
 	case agentproto.KindPorts:
 		err = replyPorts(st)
+	case agentproto.KindStopPort:
+		err = stopPort(st, h.Port)
 	case agentproto.KindDisk:
 		err = a.replyDisks(st)
 	case agentproto.KindTools:

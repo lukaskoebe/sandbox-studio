@@ -848,6 +848,15 @@ func (m *Manager) Ports(ctx context.Context, envID, id string) ([]agentproto.Por
 	return m.Hub.Ports(ctx, id)
 }
 
+// StopPort stops the programs listening on a port of a sandbox, which closes its preview,
+// and names them.
+func (m *Manager) StopPort(ctx context.Context, envID, id string, port int) ([]string, error) {
+	if _, err := m.PublicSandbox(ctx, envID, id); err != nil {
+		return nil, err
+	}
+	return m.Hub.StopPort(ctx, id, port)
+}
+
 // PublicSandbox returns one sandbox that belongs to envID unless it is reserved for a
 // private build job. Builder sandboxes are catalogued for the worker and gateway, but are
 // not part of the user-facing sandbox API.

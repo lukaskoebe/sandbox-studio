@@ -666,6 +666,13 @@ func (h *Hub) Ports(ctx context.Context, id string) ([]agentproto.Port, error) {
 	return out, err
 }
 
+// StopPort stops the programs listening on a TCP port in the guest and names them.
+func (h *Hub) StopPort(ctx context.Context, id string, port int) ([]string, error) {
+	var out agentproto.StoppedPort
+	err := h.request(ctx, id, agentproto.Header{Kind: agentproto.KindStopPort, Port: port}, nil, &out)
+	return out.Programs, err
+}
+
 // Disks says how full the guest's home and workspace disks are.
 func (h *Hub) Disks(ctx context.Context, id string) ([]agentproto.Disk, error) {
 	var out []agentproto.Disk

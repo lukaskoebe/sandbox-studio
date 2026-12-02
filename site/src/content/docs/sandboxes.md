@@ -129,11 +129,13 @@ A fork made before Studio 0.6 doesn't know what it started from, so every file t
 
 Previews are off unless you turn on **Previews** under **Settings → General**, for every environment at once. While they are off, the screen has no **Preview** tab, links to a computer's ports in an agent's messages are plain text, and a preview opened from a link says previews are off, with a way to turn them on.
 
-If a web server is listening on a computer's port, open the screen's **Preview** tab and choose the port, or choose **Preview** next to it under **Ports and previews** on the **Details** tab. The preview has a bar of its own: Back, Forward and Reload, the port, which switches to another, a path to type after it, the pages visited in this preview, **Reload fresh**, and **Open in new tab** for apps that refuse to be framed. A link to another port of the computer switches to that port. Studio opens a host-scoped `.localhost` link through the agent channel. The link is meant for the browser on the machine running Studio. A site that asks for a password gets a sign-in prompt.
+If a web server is listening on a computer's port, open the screen's **Preview** tab and choose the port, or choose **Preview** next to it under **Ports and previews** on the **Details** tab. The preview has a bar of its own: Back, Forward and Reload, the port, which switches to another, a path to type after it, the pages visited in this preview, **Reload fresh**, **Open in new tab** for apps that refuse to be framed, and **Close preview** (×). A link to another port of the computer switches to that port. Studio opens a host-scoped `.localhost` link through the agent channel. The link is meant for the browser on the machine running Studio. A site that asks for a password gets a sign-in prompt.
 
 Studio removes its own authentication cookies before forwarding preview requests and filters Studio cookies from preview responses. The preview app's own cookies are retained. Preview links do not expose the computer to your LAN.
 
 Service workers work in previews, module workers included, such as the one Vite's PWA plugin registers during development.
+
+**Close preview** stops the program listening on the port, as Ctrl+C would in the terminal it runs in, and the preview goes on to the next port, or says nothing runs. A program that doesn't stop within 5 seconds is killed. Studio leaves a program that runs as root alone and says so, such as Docker's proxy for a container's published port: stop that one in a terminal, with `docker stop` for a container. A computer started before Studio 0.32 needs a restart before its previews can be closed.
 
 Each port keeps its own browser storage, so a service worker an app registered stays after the app stops, and may keep serving it to whatever runs on the port next. **Reload fresh** clears the preview's caches, storage and service workers before it opens again. Its cookies stay.
 

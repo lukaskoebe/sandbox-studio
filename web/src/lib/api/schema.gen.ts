@@ -2270,6 +2270,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/sandboxes/{id}/ports/{port}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop what listens on a port, which closes its preview
+         * @description Sends SIGTERM to the programs listening on the port, and SIGKILL to them if it still listens 5 s later. A program run as root, such as Docker's proxy for a container's port, is left alone and the call answers 409.
+         */
+        post: operations["stopPort"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/sandboxes/{id}/previews/{port}/basic-auth": {
         parameters: {
             query?: never;
@@ -8111,6 +8131,10 @@ export interface components {
             kind: "user" | "verified" | "document" | "inferred" | "consolidation";
             scope: string;
             sessionRef?: string;
+        };
+        StoppedPort: {
+            /** @description The names of the programs that listened on the port */
+            programs: string[] | null;
         };
         SubmitInBody: {
             /** @description Template specification in YAML */
@@ -14484,6 +14508,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreviewPort"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    stopPort: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Sandbox ID */
+                id: string;
+                port: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoppedPort"];
                 };
             };
             /** @description Error */

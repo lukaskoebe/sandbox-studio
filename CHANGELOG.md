@@ -7,6 +7,10 @@
   files, so a pasted picture did nothing; Studio now reads it from the clipboard.
 - A Markdown file a teammate names in a message, such as `docs/plan.md`, is a link that opens
   it in **Files**. A path from inside a repository finds the file in it.
+- A preview has a **Close preview** button (×) in its bar. It stops the program listening on
+  the port, as Ctrl+C would in its terminal, and the preview goes on to the next port. A
+  program that runs as root, such as Docker's proxy for a container, is left alone, and a
+  computer started before this version needs a restart first.
 
 ## v0.31.0 — 2026-11-30
 

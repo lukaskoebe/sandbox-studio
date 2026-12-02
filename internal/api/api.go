@@ -299,6 +299,17 @@ type PreviewPort struct {
 	URL  string `json:"url"`
 }
 
+// StoppedPort names what stopping a port stopped.
+type StoppedPort struct {
+	Programs []string `json:"programs" doc:"The names of the programs that listened on the port"`
+}
+
+type portPath struct {
+	Env  string `path:"env" doc:"Environment ID"`
+	ID   string `path:"id" doc:"Sandbox ID"`
+	Port int    `path:"port" minimum:"1" maximum:"65535"`
+}
+
 func (s *Server) registerSandboxes(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "listSandboxes", Method: http.MethodGet, Path: "/api/environments/{env}/sandboxes", Tags: []string{"sandboxes"},
@@ -495,6 +506,26 @@ func (s *Server) registerSandboxes(api huma.API) {
 			out = append(out, PreviewPort{Port: p.Port, URL: s.previewURL(in.ID, p.Port)})
 		}
 		return &struct{ Body []PreviewPort }{out}, apiError(err)
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "stopPort", Method: http.MethodPost, Path: "/api/environments/{env}/sandboxes/{id}/ports/{port}/stop", Tags: []string{"previews"},
+		Summary: "Stop what listens on a port, which closes its preview",
+		Description: "Sends SIGTERM to the programs listening on the port, and SIGKILL to them if it still listens 5 s later. " +
+			"A program run as root, such as Docker's proxy for a container's port, is left alone and the call answers 409.",
+	}, func(ctx context.Context, in *portPath) (*struct{ Body StoppedPort }, error) {
+		programs, err := s.Sandboxes.StopPort(ctx, in.Env, in.ID, in.Port)
+		switch {
+		case err == nil:
+			return &struct{ Body StoppedPort }{StoppedPort{Programs: orEmpty(programs)}}, nil
+		case strings.Contains(err.Error(), "unknown stream kind"):
+			return nil, huma.Error409Conflict("restart the computer to close its previews here: its agent is from an older Studio")
+		case errors.Is(err, store.ErrNotFound), errors.Is(err, agentchan.ErrNotConnected), ctx.Err() != nil:
+			return nil, apiError(err)
+		default:
+			// The guest's refusal: nothing listens there, or root's program does.
+			return nil, huma.Error409Conflict(err.Error())
+		}
 	})
 
 	huma.Register(api, huma.Operation{

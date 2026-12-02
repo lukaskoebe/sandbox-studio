@@ -421,3 +421,46 @@ test("previews: the address bar follows the page and keeps its links in the prev
     })
   }
 })
+
+// Closing a preview stops what listens on its port; the panel goes on to the next port, and
+// after the last says nothing runs.
+test("previews: Close stops the app on the port and the next one shows", async ({
+  page,
+  api,
+  env,
+}) => {
+  const previews = await api.json<{ enabled: boolean }>(
+    "GET",
+    "/api/system/previews"
+  )
+  await api.json("PUT", "/api/system/previews", { enabled: true })
+  try {
+    const id = await api.createSandbox(sandboxName("close-preview"))
+    await api.guestReady(id)
+    await api.json("PUT", `/api/e2e/sandboxes/${id}/ports`, {
+      ports: [3000, 5173],
+    })
+    await page.goto(`/e/${env}/sandboxes/${id}?tab=preview&port=3000`)
+    const port = page.getByRole("combobox", { name: "Port" })
+    await expect(port).toContainText("localhost:3000")
+
+    await page.getByRole("button", { name: "Close preview" }).click()
+    await expect(
+      page.getByText("Closed the preview of port 3000")
+    ).toBeVisible()
+    await expect(page.getByText("Stopped node.")).toBeVisible()
+    await expect(port).toContainText("localhost:5173")
+
+    await page.getByRole("button", { name: "Close preview" }).click()
+    await expect(page.getByText("Nothing to preview yet")).toBeVisible()
+    const left = await api.json<unknown[]>(
+      "GET",
+      `/api/environments/${env}/sandboxes/${id}/ports`
+    )
+    expect(left).toEqual([])
+  } finally {
+    await api.json("PUT", "/api/system/previews", {
+      enabled: previews?.enabled ?? false,
+    })
+  }
+})

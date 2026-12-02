@@ -8,6 +8,8 @@
 //   - KindPTY (host → guest): framed in both directions (see WriteFrame).
 //   - KindTCP (host → guest): raw bytes to a guest loopback port.
 //   - KindSessions, KindPorts, KindKill, KindDisk, KindTools (host → guest): one JSON reply line.
+//   - KindStopPort (host → guest): stops what listens on Header.Port; one StoppedPort line or
+//     an Error.
 //   - KindHarnessUpdate (host → guest): the host writes a HarnessUpdate line; the guest replies
 //     with one Tools line once the harness is installed (see tools.go).
 //   - KindConfig (host → guest): the host writes a Config line; the guest applies it and
@@ -49,6 +51,8 @@ const (
 	KindSessions = "sessions"
 	KindPorts    = "ports"
 	KindKill     = "kill" // ends the tmux session named in Header.Session
+	// KindStopPort stops the programs listening on Header.Port, as closing a preview does.
+	KindStopPort = "stop-port"
 	KindConfig   = "config"
 	// KindHomeFiles writes harness config files into the terminal user's home.
 	KindHomeFiles = "home-files"
@@ -69,7 +73,7 @@ type Header struct {
 	Session string `json:"session,omitempty"` // KindPTY, KindKill, KindTitle: tmux session name
 	Cols    uint16 `json:"cols,omitempty"`
 	Rows    uint16 `json:"rows,omitempty"`
-	Port    int    `json:"port,omitempty"` // KindTCP, KindForward: loopback port
+	Port    int    `json:"port,omitempty"` // KindTCP, KindForward, KindStopPort: loopback port
 }
 
 // Config is what a sandbox gets from its environment. The host sends it whenever the guest
@@ -360,6 +364,11 @@ type CallReply struct {
 // Port is a TCP port listening in the guest.
 type Port struct {
 	Port int `json:"port"`
+}
+
+// StoppedPort is what KindStopPort stopped: the names of the programs that listened.
+type StoppedPort struct {
+	Programs []string `json:"programs"`
 }
 
 // Error is the reply when a request fails.

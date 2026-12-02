@@ -37,11 +37,11 @@ var DefaultPorts = []int{3000}
 
 // Guest is a fake guest agent. It dials its sandbox's agent socket like studio-agent does
 // over vsock, says hello, and serves the host's streams: config, pty (an echoing
-// shell), sessions, kill, ports, tcp, home-files, start-session, acp (a scripted ACP agent in
-// place of the harness's), and in a browser VM browser and browser-downloads (browser.go). It
-// records what the host sent, for the tests to read through the control API, and makes calls
-// to Studio as `studio-agent mcp` would. It also pushes to git remotes through the gateway
-// (Push).
+// shell), sessions, kill, ports, stop-port (the port stops listening), tcp, home-files,
+// start-session, acp (a scripted ACP agent in place of the harness's), and in a browser VM
+// browser and browser-downloads (browser.go). It records what the host sent, for the tests
+// to read through the control API, and makes calls to Studio as `studio-agent mcp` would. It
+// also pushes to git remotes through the gateway (Push).
 type Guest struct {
 	id  string
 	log *slog.Logger
@@ -232,6 +232,18 @@ func (g *Guest) handle(st net.Conn) {
 		}
 		g.mu.Unlock()
 		err = agentproto.WriteJSONLine(st, ports)
+	case agentproto.KindStopPort:
+		g.mu.Lock()
+		i := slices.Index(g.ports, h.Port)
+		if i >= 0 {
+			g.ports = slices.Delete(g.ports, i, i+1)
+		}
+		g.mu.Unlock()
+		if i < 0 {
+			err = agentproto.WriteJSONLine(st, agentproto.Error{Error: fmt.Sprintf("nothing listens on port %d", h.Port)})
+		} else {
+			err = agentproto.WriteJSONLine(st, agentproto.StoppedPort{Programs: []string{"node"}})
+		}
 	case agentproto.KindDisk:
 		g.mu.Lock()
 		disks := g.disks

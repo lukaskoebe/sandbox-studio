@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import {
+  XIcon,
   ArrowClockwiseIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -10,6 +11,7 @@ import {
   LockKeyIcon,
   LockSimpleIcon,
 } from "@phosphor-icons/react"
+import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -143,6 +145,7 @@ export function PreviewPanel({
             <ArrowSquareOutIcon />
             Open in new tab
           </Button>
+          <ClosePreview env={env} sandboxId={sandboxId} port={port} />
         </div>
         <p className="text-muted-foreground">
           Previews only open on the machine running Studio.
@@ -165,6 +168,56 @@ export function PreviewPanel({
       }}
       reloadKey={String(reloadKey)}
     />
+  )
+}
+
+/**
+ * Closes the preview of a port: what listens on it stops, as Ctrl+C would stop it in its
+ * terminal, and the panel goes on to another port or says nothing runs.
+ */
+function ClosePreview({
+  env,
+  sandboxId,
+  port,
+}: {
+  env: string
+  sandboxId: string
+  port: number
+}) {
+  const queryClient = useQueryClient()
+  const stop = $api.useMutation(
+    "post",
+    "/api/environments/{env}/sandboxes/{id}/ports/{port}/stop",
+    {
+      onSuccess: ({ programs }) => {
+        toast.success(`Closed the preview of port ${port}`, {
+          description: programs?.length
+            ? `Stopped ${programs.join(", ")}.`
+            : undefined,
+        })
+        void queryClient.invalidateQueries({
+          queryKey: ["get", "/api/environments/{env}/sandboxes/{id}/ports"],
+        })
+      },
+      onError: (err) =>
+        toast.error(`Can't close the preview of port ${port}`, {
+          description: errorMessage(err),
+        }),
+    }
+  )
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Close preview"
+      title={`Close preview: stops what runs on port ${port}`}
+      disabled={stop.isPending}
+      onClick={() =>
+        stop.mutate({ params: { path: { env, id: sandboxId, port } } })
+      }
+    >
+      {stop.isPending ? <Spinner /> : <XIcon />}
+    </Button>
   )
 }
 
@@ -654,6 +707,7 @@ function PreviewFrame({
         >
           <ArrowSquareOutIcon />
         </Button>
+        <ClosePreview env={env} sandboxId={sandboxId} port={port} />
       </div>
       {error ? (
         <p className="text-muted-foreground">Can't open the preview: {error}</p>

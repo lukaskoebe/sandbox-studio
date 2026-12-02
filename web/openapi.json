@@ -12247,6 +12247,25 @@
         ],
         "type": "object"
       },
+      "StoppedPort": {
+        "additionalProperties": false,
+        "properties": {
+          "programs": {
+            "description": "The names of the programs that listened on the port",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "programs"
+        ],
+        "type": "object"
+      },
       "SubmitInBody": {
         "additionalProperties": false,
         "properties": {
@@ -23261,6 +23280,71 @@
             "description": "Error"
           }
         },
+        "tags": [
+          "previews"
+        ]
+      }
+    },
+    "/api/environments/{env}/sandboxes/{id}/ports/{port}/stop": {
+      "post": {
+        "description": "Sends SIGTERM to the programs listening on the port, and SIGKILL to them if it still listens 5 s later. A program run as root, such as Docker's proxy for a container's port, is left alone and the call answers 409.",
+        "operationId": "stopPort",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Sandbox ID",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "port",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoppedPort"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop what listens on a port, which closes its preview",
         "tags": [
           "previews"
         ]
