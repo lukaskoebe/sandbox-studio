@@ -705,12 +705,25 @@ func (e *Engine) decideOnce(ctx context.Context, a store.Approval, allow bool) (
 	return e.Store.Approval(ctx, a.EnvironmentID, a.ID)
 }
 
+// browserRequest decodes a network approval's payload and reports whether it is a browser's
+// request. The one other request that asks is a sandbox's write to a read-only host of the
+// curated list. Its card names the sandbox, as a browser's names the sandbox that drives the
+// browser, so only Write tells them apart. A write is never answered for the browser session:
+// that would let the sandbox's own push through without a rule.
+func browserRequest(a store.Approval) (NetworkRequest, bool) {
+	var n NetworkRequest
+	if a.Kind != KindRequest || json.Unmarshal(a.Payload, &n) != nil || n.Write {
+		return n, false
+	}
+	return n, true
+}
+
 // decideSite approves the site a browser navigation goes to, for the browser session: no rule is
 // made. Pending requests of that site that the browser made from its page are approved with it,
 // so the page's requests don't ask again.
 func (e *Engine) decideSite(ctx context.Context, a store.Approval) (store.Approval, error) {
-	var req NetworkRequest
-	if a.Kind != KindRequest || json.Unmarshal(a.Payload, &req) != nil || !req.Navigation || req.Site == "" {
+	req, ok := browserRequest(a)
+	if !ok || !req.Navigation || req.Site == "" {
 		return a, ErrNotSite
 	}
 	teammate, err := e.teammate(ctx, a.EnvironmentID, a.SandboxID)
@@ -736,8 +749,8 @@ func (e *Engine) decideSite(ctx context.Context, a store.Approval) (store.Approv
 		return a, err
 	}
 	for _, p := range pending {
-		var pr NetworkRequest
-		if p.Kind != KindRequest || owners[p.SandboxID] != teammate || json.Unmarshal(p.Payload, &pr) != nil || pr.Navigation || pr.Site != req.Site {
+		pr, ok := browserRequest(p)
+		if !ok || owners[p.SandboxID] != teammate || pr.Navigation || pr.Site != req.Site {
 			continue
 		}
 		if err := e.Store.DecideApproval(ctx, a.EnvironmentID, p.ID, store.StatusApproved, ""); err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -749,12 +762,12 @@ func (e *Engine) decideSite(ctx context.Context, a store.Approval) (store.Approv
 }
 
 // decideSession allows the hosts pattern covers (the requested host if empty) in the browser for
-// the browser session: no rule is made, so the sandboxes' own connections to them still ask, and
-// the allow ends with the browser VM. Pending requests of the teammate's browser to those hosts
-// are approved with it.
+// the browser session: no rule is made, so the sandboxes' own connections and writes to them still
+// ask, and the allow ends with the browser VM. Pending requests of the teammate's browser to those
+// hosts are approved with it.
 func (e *Engine) decideSession(ctx context.Context, a store.Approval, pattern string) (store.Approval, error) {
-	var req NetworkRequest
-	if a.Kind != KindRequest || json.Unmarshal(a.Payload, &req) != nil {
+	req, ok := browserRequest(a)
+	if !ok {
 		return a, ErrNotBrowser
 	}
 	if pattern == "" {
@@ -790,8 +803,8 @@ func (e *Engine) decideSession(ctx context.Context, a store.Approval, pattern st
 		return a, err
 	}
 	for _, p := range pending {
-		var pr NetworkRequest
-		if p.Kind != KindRequest || owners[p.SandboxID] != teammate || json.Unmarshal(p.Payload, &pr) != nil || !Covers(pattern, pr.Host) {
+		pr, ok := browserRequest(p)
+		if !ok || owners[p.SandboxID] != teammate || !Covers(pattern, pr.Host) {
 			continue
 		}
 		if err := e.Store.DecideApproval(ctx, a.EnvironmentID, p.ID, store.StatusApproved, ""); err != nil && !errors.Is(err, store.ErrNotFound) {

@@ -328,8 +328,12 @@ The card's Options choose who a rule covers ("<teammate>'s browser", "All browse
 picked on the card) allows the hosts the pattern covers in the teammate's browser until the
 session ends, whichever page asks (`browser.ApproveHost`), and makes no rule: the sandboxes'
 own connections to the hosts still ask, as do other teammates' browsers. The teammate's pending
-browser requests the pattern covers are approved with it. A sandbox's connection can't be
-allowed this way (`ErrNotBrowser`, 422). Denying for the session denies once.
+browser requests the pattern covers are approved with it. A sandbox's connection, or its write
+to a read-only host of the [curated list](#curated-list), can't be allowed this way
+(`ErrNotBrowser`, 422), nor its write for a site (`ErrNotSite`), and neither answer approves
+the sandbox's pending writes: a write's card names the sandbox, as a browser request's names the
+sandbox that drives the browser, and only its `write` flag tells them apart
+(`policy.browserRequest`). Denying for the session denies once.
 
 60 s comes from spike S6: it covers curl, git, npm and apt, and pip succeeds on retry. Node
 `fetch` gives up after 10 s, so the UI must show the request quickly.

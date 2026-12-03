@@ -369,6 +369,84 @@ func TestBrowserSessionAndBrowserOnlyAllows(t *testing.T) {
 	}
 }
 
+// A sandbox's write to a read-only host of the curated list names the sandbox, as the requests of
+// the browser it drives do, but it is never answered for the browser session: not when the user
+// allows the browser's request to a host the pattern covers, and not on its own card, even if it
+// claims to be a navigation.
+func TestBrowserSessionLeavesTheSandboxesWrites(t *testing.T) {
+	ctx := context.Background()
+	e, env, _, sb, _ := newTeammateEngine(t) // the browser's teammate owns sb, which drives it
+	if err := e.Store.SetSecurityLevel(ctx, env.ID, store.LevelGuarded); err != nil {
+		t.Fatal(err)
+	}
+	e.Browsers = &fakeSites{page: "github.com", approved: map[string]map[string]bool{}}
+	held := make(chan heldResult, 4)
+	write := func(path string, nav bool) {
+		http := &HTTPRequest{Method: "POST", Path: path, FullPath: path}
+		if nav {
+			http.Navigation, http.Site = true, "github.com"
+		}
+		r, err := e.Decide(ctx, Request{EnvironmentID: env.ID, SandboxID: sb.ID, Host: "github.com", Port: 443, Curated: true, RulesOnly: true, HTTP: http})
+		held <- heldResult{r, err}
+	}
+	go write("/o/r.git/git-receive-pack", false)
+	go write("/o/s.git/git-receive-pack", true)
+	go func() {
+		r, err := e.Decide(ctx, Request{EnvironmentID: env.ID, SandboxID: sb.ID, Host: "api.github.com", Port: 443, Browser: true, Deferred: true, HTTP: &HTTPRequest{Method: "GET", Path: "/user"}})
+		held <- heldResult{r, err}
+	}()
+	pending := waitPending(t, e, env.ID, 3)
+	push, ok := pending["github.com:443 POST /o/r.git/git-receive-pack"]
+	nav, ok2 := pending["github.com:443 POST /o/s.git/git-receive-pack"]
+	api, ok3 := pending["api.github.com:443 github.com"]
+	if !ok || !ok2 || !ok3 {
+		t.Fatalf("subjects: %v", pending)
+	}
+
+	// Neither write's card can be allowed for the browser session.
+	if _, err := e.Resolve(ctx, env.ID, push.ID, Decision{Action: ActionAllowSession, Host: "*.github.com"}); !errors.Is(err, ErrNotBrowser) {
+		t.Errorf("a write was allowed for the browser session: %v", err)
+	}
+	if _, err := e.Resolve(ctx, env.ID, nav.ID, Decision{Action: ActionAllowSite}); !errors.Is(err, ErrNotSite) {
+		t.Errorf("a write that claims to navigate was allowed for its site: %v", err)
+	}
+
+	// The browser's request is answered; the writes still wait.
+	if _, err := e.Resolve(ctx, env.ID, api.ID, Decision{Action: ActionAllowSession, Host: "*.github.com"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-held:
+		if r.err != nil || r.rule.Action != store.ActionAllow || r.rule.Host != "api.github.com" {
+			t.Errorf("the browser's request: %+v %v", r.rule, r.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the browser's request was not answered")
+	}
+	for _, w := range []store.Approval{push, nav} {
+		if a, _ := e.Store.Approval(ctx, env.ID, w.ID); a.Status != store.StatusPending {
+			t.Errorf("the browser session answered the write %s: %+v", w.Subject, a)
+		}
+	}
+
+	// The writes get what the user answers on their own cards.
+	for _, w := range []store.Approval{push, nav} {
+		if _, err := e.Resolve(ctx, env.ID, w.ID, Decision{Action: ActionDenyOnce}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		select {
+		case r := <-held:
+			if !errors.Is(r.err, ErrDenied) {
+				t.Errorf("a held write: %+v %v", r.rule, r.err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a held write was not answered")
+		}
+	}
+}
+
 // A navigation the user allowed with a rule approves its site for the browser session, and the
 // page it loads is on that site at once: its requests to other hosts pass without asking. One
 // allowed once, or by the AI reviewer's rule, moves the page but approves nothing.
