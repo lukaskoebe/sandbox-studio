@@ -18,3 +18,14 @@ export function hasModKey(e: {
     !e.shiftKey
   )
 }
+
+/**
+ * Whether a key event goes to something that takes every key itself: a terminal, or a page of
+ * the browser's live view while the user drives (data-own-keys). Studio's own shortcuts, such
+ * as ⌘K, leave those keys to it.
+ */
+export function ownKeys(target: EventTarget | null) {
+  return (
+    target instanceof Element && !!target.closest(".xterm, [data-own-keys]")
+  )
+}

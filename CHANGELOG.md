@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- While you drive a page in the live view, **⌘K** (Ctrl+K) and **Ctrl+B** go to the page,
+  as other keys do, instead of opening Studio's search or folding its sidebar.
+- Notes on the browser's live view stay while you look at another tab or page of Studio,
+  on the page as it was when you made them. While there are notes, Back, Forward, Reload,
+  the address bar and the page size wait until you send or clear them.
 - **@** in a chat's message box also offers your other chats. A chat you pick goes to the
   agent with the message: its conversation, condensed, and whose chat it is and on which
   computer. In the sent message it's a link to that chat.

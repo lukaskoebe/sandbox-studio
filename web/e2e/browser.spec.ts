@@ -435,6 +435,23 @@ test("a click on the live view lands on the right page coordinates", async ({
   )!
   expect(Math.abs(press.x! - 120)).toBeLessThanOrEqual(2)
   expect(Math.abs(press.y! - 306)).toBeLessThanOrEqual(2)
+
+  // Studio's shortcuts leave the keys to the page you drive: ⌘K and Ctrl+B reach it, and
+  // neither the palette nor the sidebar moves.
+  await canvas.focus()
+  const sidebar = page.locator('[data-slot="sidebar"][data-state]').first()
+  const before = await sidebar.getAttribute("data-state")
+  await page.keyboard.press("ControlOrMeta+k")
+  await page.keyboard.press("ControlOrMeta+b")
+  await expect
+    .poll(async () =>
+      (await api.json<FakeBrowser>("GET", `/api/e2e/teammates/${tm}/browser`))!
+        .browser!.inputs.filter((i) => i.type === "input_keyboard")
+        .map((i) => i.key?.toLowerCase())
+    )
+    .toEqual(expect.arrayContaining(["k", "b"]))
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  expect(await sidebar.getAttribute("data-state")).toBe(before)
 })
 
 // A page that asks for files gets the ones picked on this computer, from the card over the

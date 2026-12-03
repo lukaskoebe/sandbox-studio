@@ -60,7 +60,7 @@ import {
   type ScreenTab,
   type TeammateSearch,
 } from "@/lib/computer"
-import { hasModKey } from "@/lib/keys"
+import { hasModKey, ownKeys } from "@/lib/keys"
 import { rank } from "@/lib/mentions"
 import { setPaletteOpen, usePaletteOpen } from "@/lib/palette"
 import { newThreadWith } from "@/lib/new-thread"
@@ -276,11 +276,12 @@ export function CommandPalette({
   const listId = useId()
   const listRef = useRef<HTMLDivElement>(null)
 
-  // ⌘K opens and closes it from anywhere but a terminal, where Ctrl+K is the shell's.
+  // ⌘K opens and closes it from anywhere but a terminal, where Ctrl+K is the shell's, or a
+  // page the user drives in the live view, whose own it is.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== "k" || !hasModKey(e)) return
-      if (e.target instanceof Element && e.target.closest(".xterm")) return
+      if (ownKeys(e.target)) return
       e.preventDefault()
       setPaletteOpen(!open)
     }

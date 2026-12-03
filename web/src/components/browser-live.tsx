@@ -1300,6 +1300,7 @@ export function BrowserLive({
           width={1280}
           height={577}
           tabIndex={canDrive ? 0 : -1}
+          data-own-keys={canDrive || undefined}
           aria-label="Live view of the browser"
           style={
             {
@@ -1434,6 +1435,7 @@ export function BrowserLive({
         rows={1}
         spellCheck={false}
         tabIndex={-1}
+        data-own-keys
         onFocus={() => setKeyboardShown(true)}
         onBlur={() => {
           clearMobileBuffer()
