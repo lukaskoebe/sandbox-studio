@@ -246,14 +246,14 @@ func TestConflictsCloseWhenAFactLeaves(t *testing.T) {
 	}
 
 	// Forget both retracts both.
-	a, b, c := pair()
+	_, _, c := pair()
 	r, err := f.svc.ResolveConflict(ctx, f.env, c.ID, ConflictResolution{Resolution: "forget_both"})
 	if err != nil || r.Resolution != "forget_both" || r.FactA.Status != StatusRetracted || r.FactB.Status != StatusRetracted {
 		t.Fatalf("forget_both %+v %v", r, err)
 	}
 
 	// Retracting, deleting or superseding one fact closes the conflict and frees the other.
-	a, b, c = pair()
+	a, b, c := pair()
 	if _, err := f.svc.SetFactStatus(ctx, f.env, a.ID, StatusRetracted); err != nil {
 		t.Fatal(err)
 	}

@@ -68,7 +68,9 @@ func TestCallerChat(t *testing.T) {
 		host, _, done, _ := startACP(t, &a.acp, chat, script)
 		t.Cleanup(func() { host.Close(); <-done })
 	}
-	ln.(*net.UnixListener).SetDeadline(time.Now().Add(30 * time.Second))
+	if err := ln.(*net.UnixListener).SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		c, err := ln.Accept()
 		if err != nil {
