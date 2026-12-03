@@ -79,7 +79,10 @@ func (s *Service) Go(ctx context.Context, envID, teammateID, session, computer, 
 // action, and returns the status with the page it lands on. fallbackURL is logged when the
 // browser cannot say where it is.
 func (s *Service) drive(ctx context.Context, envID, teammateID, session, computer string, args []string, action, fallbackURL string) (BrowserStatus, error) {
-	st := s.state(envID, teammateID)
+	st, err := s.state(envID, teammateID)
+	if err != nil {
+		return BrowserStatus{}, err
+	}
 	s.mu.Lock()
 	pg := st.pageFor(session)
 	takingOver := pg != nil && pg.takeover
@@ -182,7 +185,10 @@ func (s *Service) CloseSession(ctx context.Context, envID, teammateID, session s
 	if !IsEphemeral(session) {
 		return ErrNoSession
 	}
-	st := s.state(envID, teammateID)
+	st, err := s.state(envID, teammateID)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	pg := st.eph[session]
 	s.mu.Unlock()
@@ -204,7 +210,6 @@ func (s *Service) CloseSession(ctx context.Context, envID, teammateID, session s
 	if !current {
 		return nil
 	}
-	var err error
 	if vm != "" {
 		_, err = s.run(ctx, st, vm, agentproto.BrowserCommand{Args: []string{"close"}, Ephemeral: pg.slot, TimeoutMS: 20000})
 	}

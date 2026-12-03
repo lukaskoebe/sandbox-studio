@@ -246,7 +246,7 @@ func TestDevTools(t *testing.T) {
 	ws.CloseNow()
 
 	// A page that shows a credential opens no DevTools and no new socket to it.
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	f.svc.mu.Lock()
 	st.visible = true
 	f.svc.mu.Unlock()

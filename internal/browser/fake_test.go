@@ -484,6 +484,16 @@ func (f *fixture) call(sb store.Sandbox, method string, params string) (any, err
 	return f.svc.HandleCall(f.ctx, sb.ID, method, json.RawMessage(params))
 }
 
+// state is the broker's state of a teammate's browser in the fixture's environment.
+func (f *fixture) state(teammateID string) *state {
+	f.t.Helper()
+	st, err := f.svc.state(f.env, teammateID)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return st
+}
+
 func (f *fixture) mustCall(sb store.Sandbox, method string, params string) any {
 	f.t.Helper()
 	res, err := f.call(sb, method, params)

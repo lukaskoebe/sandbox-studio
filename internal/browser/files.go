@@ -46,7 +46,10 @@ func (s *Service) PasteFile(ctx context.Context, envID, teammateID, session, nam
 	if _, err := s.Store.Teammate(ctx, envID, teammateID); err != nil {
 		return "", err
 	}
-	st := s.state(envID, teammateID)
+	st, err := s.state(envID, teammateID)
+	if err != nil {
+		return "", err
+	}
 	s.mu.Lock()
 	pg := st.pageFor(session)
 	vm := st.vm

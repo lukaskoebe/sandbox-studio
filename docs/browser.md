@@ -24,7 +24,10 @@ Code:
 ## One browser VM per teammate
 
 Each teammate gets one browser VM: a sandbox row of kind `browser`, named `browser-<teammate>`.
-The API, terminals and previews hide it.
+The API, terminals and previews hide it. The broker keeps its state of the browser by teammate,
+and a teammate belongs to one environment for good: a path that names the teammate under another
+environment finds no browser (404) and leaves the browser's run, takeover and sessions as they
+are.
 
 Why per teammate:
 

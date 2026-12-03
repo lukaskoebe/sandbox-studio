@@ -78,7 +78,10 @@ func (s *Service) SendDownload(ctx context.Context, envID, teammateID, session, 
 	if _, err := s.Store.Teammate(ctx, envID, teammateID); err != nil {
 		return agentproto.UploadReply{}, err
 	}
-	st := s.state(envID, teammateID)
+	st, err := s.state(envID, teammateID)
+	if err != nil {
+		return agentproto.UploadReply{}, err
+	}
 	select {
 	case st.run <- struct{}{}:
 	case <-ctx.Done():
@@ -173,7 +176,7 @@ func (s *Service) callerState(sb store.Sandbox) (*state, error) {
 	if sb.TeammateID == "" {
 		return nil, ErrNoTeammate
 	}
-	return s.state(sb.EnvironmentID, sb.TeammateID), nil
+	return s.state(sb.EnvironmentID, sb.TeammateID)
 }
 
 // vmOf is the browser VM of st, once it has been started.

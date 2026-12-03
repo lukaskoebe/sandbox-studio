@@ -81,7 +81,10 @@ func (s *Service) HandleCall(ctx context.Context, sandboxID, method string, para
 	if err != nil {
 		return nil, err
 	}
-	st := s.state(sb.EnvironmentID, sb.TeammateID)
+	st, err := s.state(sb.EnvironmentID, sb.TeammateID)
+	if err != nil {
+		return nil, err
+	}
 	var pg *page
 	if !addr.ephemeral {
 		if pg, err = s.agentPage(st, addr.session, sb); err != nil {

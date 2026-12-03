@@ -169,7 +169,10 @@ type streamOf struct {
 // streamTarget finds the running browser VM of a teammate's session, adopting it as the
 // browser's VM.
 func (s *Service) streamTarget(ctx context.Context, envID, teammateID, session string) (streamOf, error) {
-	st := s.state(envID, teammateID)
+	st, err := s.state(envID, teammateID)
+	if err != nil {
+		return streamOf{}, err
+	}
 	// Watching must not wait for an agent command or approval. Remember this run so a
 	// concurrent Stop cannot be undone by adopting the VM from a stale status response.
 	s.mu.Lock()
@@ -214,7 +217,10 @@ const (
 // stream and reads one. Neither counts as using the browser, so a picture on show doesn't keep
 // the browser from idling out, and a browser with no page yet has no frame (ErrNotLive).
 func (s *Service) Frame(ctx context.Context, envID, teammateID, session string) ([]byte, error) {
-	st := s.state(envID, teammateID)
+	st, err := s.state(envID, teammateID)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	pg := st.pageFor(session)
 	var cached []byte

@@ -157,7 +157,10 @@ func (s *Service) Start(ctx context.Context, envID, teammateID string) error {
 	if _, err := s.Store.Teammate(ctx, envID, teammateID); err != nil {
 		return err
 	}
-	st := s.state(envID, teammateID)
+	st, err := s.state(envID, teammateID)
+	if err != nil {
+		return err
+	}
 	select {
 	case st.run <- struct{}{}:
 	case <-ctx.Done():
@@ -183,7 +186,13 @@ func (s *Service) Start(ctx context.Context, envID, teammateID string) error {
 
 // Stop stops a teammate's browser VM; its profile stays.
 func (s *Service) Stop(ctx context.Context, envID, teammateID string) error {
-	st := s.state(envID, teammateID)
+	if _, err := s.Store.Teammate(ctx, envID, teammateID); err != nil {
+		return err
+	}
+	st, err := s.state(envID, teammateID)
+	if err != nil {
+		return err
+	}
 	select {
 	case st.run <- struct{}{}:
 	case <-ctx.Done():
@@ -204,7 +213,10 @@ func (s *Service) Stop(ctx context.Context, envID, teammateID string) error {
 // Remove deletes a teammate's browser VM with its profile (cookies and logins). The
 // action log stays.
 func (s *Service) Remove(ctx context.Context, envID, teammateID string) error {
-	st := s.state(envID, teammateID)
+	st, err := s.state(envID, teammateID)
+	if err != nil {
+		return err
+	}
 	select {
 	case st.run <- struct{}{}:
 	case <-ctx.Done():
@@ -246,7 +258,10 @@ func (s *Service) SetTakeover(ctx context.Context, envID, teammateID, session st
 	if _, err := s.Store.Teammate(ctx, envID, teammateID); err != nil {
 		return err
 	}
-	st := s.state(envID, teammateID)
+	st, err := s.state(envID, teammateID)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	pg := st.pageFor(session)
 	s.mu.Unlock()

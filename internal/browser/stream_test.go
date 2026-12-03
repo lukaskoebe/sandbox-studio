@@ -65,7 +65,7 @@ func TestRelay(t *testing.T) {
 	}
 	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
 	// An agent waiting for approval holds the command slot. Watching must still work.
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	st.run <- struct{}{}
 	release := sync.OnceFunc(func() { <-st.run })
 	defer release()
@@ -159,7 +159,7 @@ func TestActiveTabsURLAndStaleStream(t *testing.T) {
 
 	f := newFixture(t)
 	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	f.svc.mu.Lock()
 	vmID, sessionID := st.vm, st.session
 	st.visible = true
@@ -217,7 +217,7 @@ func TestFrame(t *testing.T) {
 		t.Errorf("an unknown session: %v", err)
 	}
 	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	f.svc.mu.Lock()
 	used := st.lastUsed
 	f.svc.mu.Unlock()

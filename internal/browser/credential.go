@@ -309,7 +309,10 @@ func printText(raw json.RawMessage) string {
 }
 
 func (s *Service) fillApproved(ctx context.Context, envID string, p CredentialPayload) error {
-	st := s.state(envID, p.TeammateID)
+	st, err := s.state(envID, p.TeammateID)
+	if err != nil {
+		return err
+	}
 	select {
 	case st.run <- struct{}{}:
 	case <-ctx.Done():

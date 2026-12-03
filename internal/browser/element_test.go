@@ -17,7 +17,7 @@ import (
 func TestElementAtNamesTheElementWithoutTouchingRefs(t *testing.T) {
 	f := newFixture(t)
 	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	f.svc.mu.Lock()
 	refs := len(st.refs)
 	session := st.session
@@ -121,7 +121,7 @@ func TestElementAtRefusals(t *testing.T) {
 	}
 
 	// A credential that shows on the page keeps its text in, like its picture.
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	f.svc.mu.Lock()
 	st.visible = true
 	f.svc.mu.Unlock()
@@ -232,7 +232,7 @@ func TestCursorAt(t *testing.T) {
 		}
 	}
 
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	f.svc.mu.Lock()
 	st.visible = true
 	f.svc.mu.Unlock()

@@ -162,7 +162,7 @@ func TestRelayFiles(t *testing.T) {
 
 	// The agent drives: its click on a file input gets nothing, as before. (Called here, as
 	// an event the socket sent now could be read after the takeover below.)
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	f.svc.mu.Lock()
 	vm, session := st.vm, st.session
 	f.svc.mu.Unlock()
@@ -252,7 +252,7 @@ func TestPasteFile(t *testing.T) {
 	if err != nil || p != "/tmp/studio-pastes/a.txt" {
 		t.Fatalf("pasted to %q, %v", p, err)
 	}
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	f.svc.mu.Lock()
 	vm := st.vm
 	f.svc.mu.Unlock()

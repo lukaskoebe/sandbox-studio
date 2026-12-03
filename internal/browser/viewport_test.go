@@ -16,7 +16,7 @@ import (
 func TestResizeSetsTheViewport(t *testing.T) {
 	f := newFixture(t)
 	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	f.svc.mu.Lock()
 	session := st.session
 	f.svc.mu.Unlock()

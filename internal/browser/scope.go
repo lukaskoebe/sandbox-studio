@@ -77,6 +77,9 @@ func (s *Service) Approve(_ context.Context, envID, teammateID, site string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.stateLocked(envID, teammateID)
+	if st == nil {
+		return
+	}
 	if !slices.Contains(st.sites, site) {
 		st.sites = append(st.sites, site)
 	}
@@ -88,6 +91,9 @@ func (s *Service) ApproveHost(_ context.Context, envID, teammateID, pattern stri
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.stateLocked(envID, teammateID)
+	if st == nil {
+		return
+	}
 	if !slices.Contains(st.hosts, pattern) {
 		st.hosts = append(st.hosts, pattern)
 	}
@@ -101,6 +107,9 @@ func (s *Service) Navigating(_ context.Context, envID, teammateID, site string) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.stateLocked(envID, teammateID)
+	if st == nil {
+		return
+	}
 	var last *page
 	for _, pg := range st.pages() {
 		if last == nil || pg.used.After(last.used) {

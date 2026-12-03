@@ -45,7 +45,7 @@ func TestDownloadsListAndCopyToTheCallersWorkspace(t *testing.T) {
 	f.fb.saveDownload(0, "report.pdf", "%PDF body", now.Add(-time.Hour))
 	f.fb.saveDownload(0, "data.csv", "a,b", now.Add(-time.Minute))
 	session := f.openEphemeral(f.sbAda, "https://example.com/")
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	f.svc.mu.Lock()
 	slot := st.pageFor(session).slot
 	f.svc.mu.Unlock()

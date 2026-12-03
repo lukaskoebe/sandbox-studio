@@ -151,7 +151,10 @@ func (s *Service) pointLookup(ctx context.Context, envID, teammateID, session, c
 	if _, err := s.Store.Teammate(ctx, envID, teammateID); err != nil {
 		return nil, nil, err
 	}
-	st := s.state(envID, teammateID)
+	st, err := s.state(envID, teammateID)
+	if err != nil {
+		return nil, nil, err
+	}
 	s.mu.Lock()
 	pg := st.pageFor(session)
 	hidden := pg != nil && pg.visible

@@ -14,7 +14,7 @@ func TestTopLevelNamesThePageUsedLast(t *testing.T) {
 	if got := s.TopLevel(ctx, "env", "tm"); got != "" {
 		t.Fatalf("a browser that never ran has a page: %q", got)
 	}
-	st := s.state("env", "tm")
+	st, _ := s.state("env", "tm")
 	s.mu.Lock()
 	st.url, st.used = "https://docs.example.com/guides", time.Now().Add(-time.Minute)
 	st.eph = map[string]*page{"eph-1": {id: "eph-1", url: "https://news.example.org/a", used: time.Now()}}
@@ -46,7 +46,7 @@ func TestSiteApprovalsLastTheBrowserSession(t *testing.T) {
 	}
 
 	s.Approve(ctx, env, tm, "example.com")
-	st := s.state(env, tm)
+	st, _ := s.state(env, tm)
 	s.mu.Lock()
 	st.url = "https://docs.example.com/guides"
 	st.eph = map[string]*page{"eph-1": {id: "eph-1", url: "about:blank"}}
@@ -91,7 +91,7 @@ func TestHostApprovalsLastTheBrowserSession(t *testing.T) {
 		t.Fatal("a browser with nothing approved allowed a request")
 	}
 	s.ApproveHost(ctx, env, tm, "*.example.net")
-	st := s.state(env, tm)
+	st, _ := s.state(env, tm)
 	s.mu.Lock()
 	st.url = "https://unapproved.example/"
 	s.mu.Unlock()
@@ -117,7 +117,7 @@ func TestLoadingPageBelongsToItsNavigation(t *testing.T) {
 	const env, tm = "env", "tm"
 	req := policy.HTTPRequest{Method: "GET", Path: "/app.js"}
 	s.Approve(ctx, env, tm, "example.com")
-	st := s.state(env, tm)
+	st, _ := s.state(env, tm)
 	s.mu.Lock()
 	st.url, st.used = "", time.Now() // a command is running
 	st.eph = map[string]*page{"eph-1": {id: "eph-1", url: "about:blank", used: time.Now().Add(-time.Minute)}}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -364,7 +365,7 @@ func TestStartRetainsBlankURLAndUserNavigation(t *testing.T) {
 		t.Fatalf("start status %+v, error %v", started, err)
 	}
 	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	f.svc.mu.Lock()
 	refsBefore := len(st.refs)
 	f.svc.mu.Unlock()
@@ -463,7 +464,7 @@ func TestNavigateWaitIsCancelableAndRechecksTakeover(t *testing.T) {
 	if err := f.svc.SetTakeover(f.ctx, f.env, f.ada.ID, "", true); err != nil {
 		t.Fatal(err)
 	}
-	st := f.svc.state(f.env, f.ada.ID)
+	st := f.state(f.ada.ID)
 	st.run <- struct{}{}
 	before := len(f.fb.allCommands())
 	canceled, cancel := context.WithCancel(f.ctx)
@@ -1067,6 +1068,49 @@ func TestIdleStop(t *testing.T) {
 	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
 	if st, _ := f.svc.Status(f.ctx, f.env, f.ada.ID); st.VM != "running" || st.SessionID == "" {
 		t.Errorf("status %+v", st)
+	}
+}
+
+// A teammate's browser is reached only through its own environment: stopping it, or the
+// policy's calls, through another environment's path leave the user's takeover, the
+// throwaway sessions and the run as they were.
+func TestAnotherEnvironmentCannotReachTheBrowser(t *testing.T) {
+	f := newFixture(t)
+	other, err := f.st.CreateEnvironment(f.ctx, "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Start(f.ctx, f.env, f.ada.ID); err != nil {
+		t.Fatal(err)
+	}
+	eph := f.openEphemeral(f.sbAda, "https://example.com/a")
+	if err := f.svc.SetTakeover(f.ctx, f.env, f.ada.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Approve(f.ctx, f.env, f.ada.ID, "example.com")
+	before, _ := f.svc.Status(f.ctx, f.env, f.ada.ID)
+
+	if err := f.svc.Stop(f.ctx, other.ID, f.ada.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("stop through another environment: %v", err)
+	}
+	if err := f.svc.Remove(f.ctx, other.ID, f.ada.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("remove through another environment: %v", err)
+	}
+	if _, err := f.svc.state(other.ID, f.ada.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("state of another environment: %v", err)
+	}
+	f.svc.Approve(f.ctx, other.ID, f.ada.ID, "example.org")
+	f.svc.Navigating(f.ctx, other.ID, f.ada.ID, "example.org")
+
+	after, err := f.svc.Status(f.ctx, f.env, f.ada.ID)
+	if err != nil || !after.Takeover || after.SessionID != before.SessionID || len(after.Sessions) != 1 || after.Sessions[0].ID != eph {
+		t.Fatalf("status after calls through another environment %+v, %v; before %+v", after, err, before)
+	}
+	if f.vms.stops != 0 {
+		t.Errorf("the browser VM was stopped %d times", f.vms.stops)
+	}
+	if f.svc.Allows(f.ctx, f.env, f.ada.ID, "example.org", policy.HTTPRequest{Navigation: true, Site: "example.org"}) {
+		t.Error("a site approved through another environment counts")
 	}
 }
 

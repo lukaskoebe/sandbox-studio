@@ -230,20 +230,30 @@ func or[T comparable](v, def T) T {
 	return v
 }
 
-func (s *Service) state(envID, teammateID string) *state {
+// state is a teammate's browser, made on first use. A teammate belongs to one environment for
+// good, so a path that pairs it with another environment finds no browser (store.ErrNotFound),
+// and the browser of its own environment stays as it is: its takeover, sessions and run.
+func (s *Service) state(envID, teammateID string) (*state, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.stateLocked(envID, teammateID)
+	if st := s.stateLocked(envID, teammateID); st != nil {
+		return st, nil
+	}
+	return nil, store.ErrNotFound
 }
 
+// stateLocked is state for a caller that holds s.mu; it is nil for another environment's path.
 func (s *Service) stateLocked(envID, teammateID string) *state {
 	if s.states == nil {
 		s.states = map[string]*state{}
 	}
 	st := s.states[teammateID]
-	if st == nil || st.env != envID {
+	if st == nil {
 		st = &state{env: envID, teammate: teammateID, run: make(chan struct{}, 1), lastUsed: s.now()}
 		s.states[teammateID] = st
+	}
+	if st.env != envID {
+		return nil
 	}
 	return st
 }
@@ -557,6 +567,9 @@ func (s *Service) addGrant(envID, teammateID, session string, r Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.stateLocked(envID, teammateID)
+	if st == nil {
+		return
+	}
 	now := s.now()
 	live := st.grants[:0]
 	for _, g := range st.grants {
@@ -604,8 +617,9 @@ func (s *Service) Run(ctx context.Context) {
 	if rows, err := s.Store.BrowserSandboxes(ctx); err == nil {
 		s.mu.Lock()
 		for _, sb := range rows {
-			st := s.stateLocked(sb.EnvironmentID, sb.TeammateID)
-			st.vm = sb.ID
+			if st := s.stateLocked(sb.EnvironmentID, sb.TeammateID); st != nil {
+				st.vm = sb.ID
+			}
 		}
 		s.mu.Unlock()
 	}
