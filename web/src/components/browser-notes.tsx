@@ -1,4 +1,10 @@
-import { useCallback, useRef, useState, type RefObject } from "react"
+import {
+  useCallback,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { ChatCircleTextIcon, PaperPlaneTiltIcon } from "@phosphor-icons/react"
@@ -22,14 +28,19 @@ import { $api, errorMessage, fetchClient } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
 import {
   composeNotes,
+  copyCanvas,
   drawNotes,
   elementBox,
   elementLabel,
   noteTargets,
   targetKey,
   writtenNotes,
+  keptNotes,
+  notesKey,
+  updateNotes,
+  watchNotes,
   type BrowserNote,
-  type NoteElement,
+  type KeptNotes,
   type NoteHints,
   type NoteSpot,
 } from "@/lib/browser-notes"
@@ -45,19 +56,26 @@ const lookupTimeout = 3000
  *
  * A new note opens at once, and Studio asks the page for the element under it meanwhile
  * (GET …/browser/element). A note whose lookup fails or takes too long keeps its point alone.
+ *
+ * The notes are kept outside the window, with a copy of the frame the first was made on, from
+ * canvas: a window shown again, after Studio showed another tab or page, finds them on it.
  */
 export function useBrowserNotes(
   env: string,
   teammate: string,
-  session: string
+  session: string,
+  canvas: RefObject<HTMLCanvasElement | null>
 ) {
-  const [notes, setNotes] = useState<BrowserNote[]>([])
-  const [open, setOpen] = useState<number>()
-  const nextID = useRef(1)
-  // The lookups still running, and the elements found, by note: Send waits for the first and
-  // reads the second, as the notes it holds are from before the answers came.
-  const lookups = useRef(new Map<number, Promise<void>>())
-  const found = useRef(new Map<number, NoteElement>())
+  const key = notesKey(env, teammate, session)
+  const entry = useSyncExternalStore(watchNotes, () => keptNotes(key))
+  const update = useCallback(
+    (f: (k: KeptNotes) => KeptNotes) => updateNotes(key, f),
+    [key]
+  )
+  const setNotes = (f: (ns: BrowserNote[]) => BrowserNote[]) =>
+    update((k) => ({ ...k, notes: f(k.notes) }))
+  const setOpen = (f: (o: number | undefined) => number | undefined) =>
+    update((k) => ({ ...k, open: f(k.open) }))
   const lookUp = (id: number, spot: NoteSpot) => {
     const lookup = fetchClient
       .GET("/api/environments/{env}/teammates/{teammate}/browser/element", {
@@ -70,46 +88,56 @@ export function useBrowserNotes(
       .then(
         ({ data }) => {
           if (!data) return
-          found.current.set(id, data)
           setNotes((ns) =>
             ns.map((n) => (n.id === id ? { ...n, element: data } : n))
           )
         },
         () => undefined
       )
-      .finally(() => lookups.current.delete(id))
-    lookups.current.set(id, lookup)
+      .finally(() => lookups.delete(id))
+    lookups.set(id, lookup)
   }
   const keep = (id?: number) => (n: BrowserNote) =>
     n.id === id || !!n.text.trim()
-  const clear = useCallback(() => {
-    setNotes([])
-    setOpen(undefined)
-    found.current.clear()
-  }, [])
+  const clear = useCallback(() => update(() => ({ notes: [] })), [update])
   return {
-    notes,
-    open,
+    notes: entry.notes,
+    open: entry.open,
+    /** The frame the notes are on, for the live view to show again. */
+    frame: entry.frame,
     add: (spot: NoteSpot) => {
-      const id = nextID.current++
-      setNotes((ns) => [...ns.filter(keep()), { ...spot, id, text: "" }])
-      setOpen(id)
+      const id = nextNote++
+      // The first note holds the frame the view shows, which the others are on too.
+      const c = canvas.current
+      update((k) => ({
+        notes: [...k.notes.filter(keep()), { ...spot, id, text: "" }],
+        open: id,
+        frame:
+          k.frame ??
+          (c
+            ? { image: copyCanvas(c), view: spot.view, url: spot.url }
+            : undefined),
+      }))
       // A page that moved on from the frame would name what is there now.
       if (spot.fresh) lookUp(id, spot)
     },
     /** ns with the elements found for them, once the lookups still running are done. */
     withElements: async (ns: BrowserNote[]) => {
-      await Promise.all(lookups.current.values())
-      return ns.map((n) => ({ ...n, element: found.current.get(n.id) }))
+      await Promise.all(ns.map((n) => lookups.get(n.id)))
+      const now = keptNotes(key).notes
+      return ns.map((n) => ({
+        ...n,
+        element: now.find((m) => m.id === n.id)?.element ?? n.element,
+      }))
     },
-    show: (id: number) => {
-      setNotes((ns) => ns.filter(keep(id)))
-      setOpen(id)
-    },
-    close: (id: number) => {
-      setNotes((ns) => ns.filter((n) => n.id !== id || n.text.trim()))
-      setOpen((o) => (o === id ? undefined : o))
-    },
+    show: (id: number) =>
+      update((k) => ({ ...k, notes: k.notes.filter(keep(id)), open: id })),
+    close: (id: number) =>
+      update((k) => ({
+        ...k,
+        notes: k.notes.filter((n) => n.id !== id || n.text.trim()),
+        open: k.open === id ? undefined : k.open,
+      })),
     write: (id: number, text: string) =>
       setNotes((ns) => ns.map((n) => (n.id === id ? { ...n, text } : n))),
     remove: (id: number) => {
@@ -119,6 +147,10 @@ export function useBrowserNotes(
     clear,
   }
 }
+
+// Notes are numbered across views, and their lookups kept with them, outside the windows.
+let nextNote = 1
+const lookups = new Map<number, Promise<void>>()
 
 export type BrowserNotes = ReturnType<typeof useBrowserNotes>
 

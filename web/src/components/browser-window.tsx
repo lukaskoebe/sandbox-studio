@@ -63,6 +63,7 @@ import {
   NotesBar,
   useBrowserNotes,
 } from "@/components/browser-notes"
+import { forgetNotes } from "@/lib/browser-notes"
 import { KindChip } from "@/components/kind-chip"
 import {
   ResizeHandle,
@@ -228,7 +229,13 @@ export function BrowserWindow({
   const liveView = running && !replay
 
   // The tab the window shows: "" is the profile; a picked session that has ended falls back.
-  const [picked, setPicked] = useState("")
+  // It is kept for the teammate while Studio shows another tab or page.
+  const tabKey = `${env}/${teammate}`
+  const [picked, setPickedState] = useState(() => pickedTabs.get(tabKey) ?? "")
+  const setPicked = (id: string) => {
+    pickedTabs.set(tabKey, id)
+    setPickedState(id)
+  }
   const sessions = st?.sessions ?? []
   const session = sessions.find((s) => s.id === picked)
   const sessionID = session?.id ?? ""
@@ -335,12 +342,22 @@ export function BrowserWindow({
     return () => clearTimeout(t)
   }, [streamURL, refetchStatus])
 
-  // The user's notes on the live view, on the frame they hold; they belong to that view.
-  const notes = useBrowserNotes(env, teammate, sessionID)
+  // The user's notes on the live view, on the frame they hold; they belong to that view, and
+  // stay while Studio shows something else. They go with their page: when the browser stops
+  // or their session ends.
   const frame = useRef<HTMLCanvasElement>(null)
+  const notes = useBrowserNotes(env, teammate, sessionID, frame)
   const noting = notes.notes.length > 0 && running && !replay
-  const clearNotes = notes.clear
-  useEffect(() => clearNotes(), [sessionID, running, clearNotes])
+  const vm = st?.vm
+  const openSessions = sessions.map((s) => s.id).join(" ")
+  useEffect(() => {
+    if (!vm) return
+    forgetNotes(
+      env,
+      teammate,
+      vm === "running" ? ["", ...openSessions.split(" ")] : []
+    )
+  }, [env, teammate, vm, openSessions])
   // The keys the page can't get from a keyboard, under the frame while you drive.
   const [keys, setKeys] = useState(false)
   // Whether the page takes the size of the view, a choice of this computer's; the view's
@@ -544,6 +561,7 @@ export function BrowserWindow({
     asksHere,
     replay,
     busy,
+    noting,
     pick: (id) => {
       setPicked(id)
       setAddressError("")
@@ -604,8 +622,14 @@ export function BrowserWindow({
               size="icon-sm"
               variant="ghost"
               aria-label="Back"
-              title={driving ? "Back" : `Back: takes the wheel from ${name}`}
-              disabled={!running || busy}
+              title={
+                noting
+                  ? notingTitle
+                  : driving
+                    ? "Back"
+                    : `Back: takes the wheel from ${name}`
+              }
+              disabled={!running || busy || noting}
               onClick={() => go("back")}
             >
               <ArrowLeftIcon />
@@ -615,9 +639,13 @@ export function BrowserWindow({
               variant="ghost"
               aria-label="Forward"
               title={
-                driving ? "Forward" : `Forward: takes the wheel from ${name}`
+                noting
+                  ? notingTitle
+                  : driving
+                    ? "Forward"
+                    : `Forward: takes the wheel from ${name}`
               }
-              disabled={!running || busy}
+              disabled={!running || busy || noting}
               className="@max-[34rem]/bw:hidden"
               onClick={() => go("forward")}
             >
@@ -628,9 +656,13 @@ export function BrowserWindow({
               variant="ghost"
               aria-label="Reload"
               title={
-                driving ? "Reload" : `Reload: takes the wheel from ${name}`
+                noting
+                  ? notingTitle
+                  : driving
+                    ? "Reload"
+                    : `Reload: takes the wheel from ${name}`
               }
-              disabled={!running || busy}
+              disabled={!running || busy || noting}
               onClick={() => go("reload")}
             >
               {navigate.isPending || move.isPending ? (
@@ -695,7 +727,7 @@ export function BrowserWindow({
             name={name}
             fit={fit}
             kept={kept}
-            disabled={busy || keep.isPending || unkeep.isPending}
+            disabled={busy || noting || keep.isPending || unkeep.isPending}
             onChoose={chooseSize}
           />
         )}
@@ -947,6 +979,7 @@ export function BrowserWindow({
               pageURL={pageURL}
               onPageURL={setStreamURL}
               frozen={noting}
+              restore={notes.frame}
               onNote={notes.add}
               overlay={<NoteMarkers notes={notes} name={name} />}
               canvasRef={frame}
@@ -1028,6 +1061,12 @@ const devtoolsSplit = {
 }
 
 /** What the window's parts share. */
+// The tab each teammate's window shows, by environment and teammate, kept while it is away.
+const pickedTabs = new Map<string, string>()
+
+const notingTitle =
+  "Send or clear your notes first: the page stays as they show it"
+
 type Win = {
   env: string
   teammate: string
@@ -1044,6 +1083,8 @@ type Win = {
   asksHere: Approval[]
   replay: BrowserReplay | null
   busy: boolean
+  /** The user takes notes on the page: it stays where it is until they are sent or cleared. */
+  noting: boolean
   pick: (session: string) => void
   open: (raw: string) => Promise<boolean>
   go: (to: "back" | "forward" | "reload") => Promise<void>
@@ -1195,7 +1236,7 @@ function Address({
   const [draft, setDraft] = useState<string | null>(null)
   const [focused, setFocused] = useState(false)
   const input = useRef<HTMLInputElement>(null)
-  const editable = !w.replay
+  const editable = !w.replay && !w.noting
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!editable || w.busy) return
@@ -1225,6 +1266,7 @@ function Address({
         placeholder="Search or enter an address"
         value={shown}
         readOnly={!editable}
+        title={w.noting ? notingTitle : undefined}
         spellCheck={false}
         onFocus={(e) => {
           setFocused(true)

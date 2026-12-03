@@ -31,7 +31,7 @@ import {
   type DrawnFrame,
   type FrameMetadata,
 } from "@/lib/browser-coords"
-import type { NoteSpot } from "@/lib/browser-notes"
+import type { HeldFrame, NoteSpot } from "@/lib/browser-notes"
 import { useFitPage, type PageSize } from "@/lib/browser-fit"
 import { PasswordCapture, type TypedPassword } from "@/lib/browser-logins"
 import { usePageCursor, type CursorLookup } from "@/lib/page-cursor"
@@ -126,6 +126,7 @@ export function BrowserLive({
   pageURL,
   onPageURL,
   frozen = false,
+  restore,
   onNote,
   overlay,
   canvasRef,
@@ -149,6 +150,11 @@ export function BrowserLive({
   onPageURL?: (url: string) => void
   /** Holds the frame on the canvas, and the input, while the user takes notes on it. */
   frozen?: boolean
+  /**
+   * The frame the notes are on, to show again when the view mounts frozen, as after Studio
+   * showed another tab: the notes stay on what they were made on, not on the page as it is now.
+   */
+  restore?: HeldFrame
   /** A right-click on the frame: it pins a note there instead of reaching the page. */
   onNote?: (spot: NoteSpot) => void
   /** Drawn over the frame, in a box of the frame's size: the notes' markers. */
@@ -256,7 +262,15 @@ export function BrowserLive({
   // The height of the controls under the frame, which wrap on a narrow window.
   const [controlsHeight, setControlsHeight] = useState(0)
   // The page's size in CSS pixels, from the frames, and their device pixels per CSS pixel.
-  const [frameSize, setFrameSize] = useState<PageSize>()
+  const [frameSize, setFrameSize] = useState<PageSize | undefined>(() =>
+    frozen && restore
+      ? {
+          width: restore.view.deviceWidth,
+          height: Math.round(restore.view.deviceHeight),
+          scale: restore.image.width / restore.view.deviceWidth,
+        }
+      : undefined
+  )
   const canDrive = driving && inputEnabled && !frozen
   // The page's request for files, files on their way to it, and files dragged over the frame.
   const [fileRequest, setFileRequest] = useState<FileRequest>()
@@ -312,6 +326,27 @@ export function BrowserLive({
   const heldView = useRef<
     { url?: string; metadata: FrameMetadata } | undefined
   >(undefined)
+  // Mounted frozen, the view shows the frame the notes are on again until it thaws; the
+  // page's frames wait behind it, as they do while frozen.
+  const restored = useRef(false)
+  useLayoutEffect(() => {
+    if (restored.current) return
+    restored.current = true
+    const c = canvas.current
+    const context = c?.getContext("2d")
+    if (!frozen || !restore || !c || !context) return
+    const { image, view } = restore
+    c.width = image.width
+    c.height = image.height
+    c.style.setProperty("--aspect", String(image.width / image.height))
+    context.drawImage(image, 0, 0)
+    drawnFrame.current = {
+      width: image.width,
+      height: image.height,
+      metadata: view,
+    }
+    drawnPageURL.current = restore.url
+  }, [frozen, restore])
   useLayoutEffect(() => {
     frozenRef.current = frozen
     if (frozen) return

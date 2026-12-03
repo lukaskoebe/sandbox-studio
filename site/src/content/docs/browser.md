@@ -45,7 +45,7 @@ A drop-down list on the page opens its options in a menu under it while you driv
 
 Pasting into the page asks first: the text goes to the page as typing, and the dialog says what the teammate can see of it, which is nothing in a password, one-time code or card field. On a phone or tablet, a row of keys under the page adds Esc, Tab, Ctrl, the arrows, Backspace and Enter, and the keyboard button brings up the system's keyboard.
 
-To point the teammate at something on the page, right-click it to pin a note there and write what you mean. The page holds still until you send the notes or clear them; send them to one of the computer's chats, after its turn if it is busy, or to a new chat.
+To point the teammate at something on the page, right-click it to pin a note there and write what you mean. The page holds still until you send the notes or clear them, and so do Back, Reload and the address bar; send them to one of the computer's chats, after its turn if it is busy, or to a new chat. Notes stay, on the page as they show it, while you look at another tab or page of Studio, until the browser stops or you reload Studio.
 
 When the teammate has something to show you, such as the login page it just built, it opens the page and you get a card on Home and over the other pages with the page's full address and what to look at. **Watch** opens the browser, **Take the wheel** opens it with you driving, and **Ignore** clears the card. The page opens like any other the teammate opens, through the browser's network rules, so a host no rule or level allows still asks you first.
 

@@ -558,7 +558,16 @@ clears the local input buffer.
   their spot as the window resizes.
   - While notes are open the view holds still: frames are acknowledged but not painted, and
     input is off, so the screenshot shows what the notes point at. The newest frame is
-    painted when the notes are sent or cleared.
+    painted when the notes are sent or cleared. Back, Forward, Reload, the address and the
+    page size wait too ("Send or clear your notes first"), as each would move the page from
+    under the notes; the agent can still act on the page meanwhile.
+  - The notes outlive the window: they are kept per environment, teammate and session outside
+    it (`KeptNotes` in `lib/browser-notes.ts`), with a copy of the canvas from when the first
+    note was made. A window mounted again, after Studio showed another tab of the computer, a
+    replay or another page, finds them, and the live view, mounted frozen, paints that copy
+    (`restore`) and holds the page's frames behind it as before. They go when the browser
+    stops or their session ends, and with a reload of Studio. The session tab the window
+    shows is kept per teammate the same way.
   - Each note names the element under it. When a note is made, Studio asks the page for it
     (`GET …/browser/element?x=&y=&session=`, `Service.ElementAt` in
     `internal/browser/element.go`) while the popover is already open, and the popover then

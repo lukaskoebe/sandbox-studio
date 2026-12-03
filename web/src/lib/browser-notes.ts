@@ -265,3 +265,68 @@ export function noteTargets(
   )
   return { targets, more: targets.length < all.length }
 }
+
+/** A copy of the frame notes were made on, for a live view mounted again to show. */
+export type HeldFrame = {
+  image: HTMLCanvasElement
+  view: FrameMetadata
+  /** The page the frame showed. */
+  url?: string
+}
+
+/** A view's notes as they are kept: the notes, the one open, and the frame they are on. */
+export type KeptNotes = {
+  notes: BrowserNote[]
+  open?: number
+  frame?: HeldFrame
+}
+
+// The notes of each view, by environment, teammate and session, outside the components: a
+// window unmounted, as when Studio shows another tab or page, finds them again, on their
+// frame. They go when the last one does, and with the page (forgetNotes).
+const kept = new Map<string, KeptNotes>()
+const keptListeners = new Set<() => void>()
+const noNotes: KeptNotes = { notes: [] }
+
+export const notesKey = (env: string, teammate: string, session: string) =>
+  JSON.stringify([env, teammate, session])
+
+export function keptNotes(key: string) {
+  return kept.get(key) ?? noNotes
+}
+
+export function updateNotes(key: string, f: (k: KeptNotes) => KeptNotes) {
+  const next = f(keptNotes(key))
+  if (next.notes.length === 0) kept.delete(key)
+  else kept.set(key, next)
+  keptListeners.forEach((l) => l())
+}
+
+export function watchNotes(fn: () => void) {
+  keptListeners.add(fn)
+  return () => {
+    keptListeners.delete(fn)
+  }
+}
+
+/** Forgets the teammate's notes on the sessions not in keep: the page they were on is gone. */
+export function forgetNotes(env: string, teammate: string, keep: string[]) {
+  let changed = false
+  for (const key of kept.keys()) {
+    const [e, t, s] = JSON.parse(key) as string[]
+    if (e === env && t === teammate && !keep.includes(s)) {
+      kept.delete(key)
+      changed = true
+    }
+  }
+  if (changed) keptListeners.forEach((l) => l())
+}
+
+/** A copy of what the canvas shows. */
+export function copyCanvas(c: HTMLCanvasElement) {
+  const out = document.createElement("canvas")
+  out.width = c.width
+  out.height = c.height
+  out.getContext("2d")?.drawImage(c, 0, 0)
+  return out
+}

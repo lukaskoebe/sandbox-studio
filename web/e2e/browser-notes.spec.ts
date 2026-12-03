@@ -359,6 +359,61 @@ test("Remove takes one note away, and Clear the rest", async ({
   await expect(page.getByText("2 notes", { exact: true })).toBeHidden()
 })
 
+// Notes stay, on the frame they were made on, while Studio shows another tab or page, and the
+// page stays as they show it: Back, Reload, the address and the page size wait until the notes
+// are sent or cleared.
+test("notes outlast Studio's other tabs and pages, and hold the page", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { base } = await browsing(page, api, env)
+  await signInPage(page, api, base)
+  const canvas = page.getByLabel("Live view of the browser")
+  await rightClick(page, 100, 100)
+  await page.getByRole("textbox", { name: "Note 1" }).fill("Too small")
+  await page.keyboard.press("Enter")
+  await expect(page.getByText("1 note", { exact: true })).toBeVisible()
+  const reload = page.getByRole("button", { name: "Reload" })
+  await expect(reload).toBeDisabled()
+  await expect(
+    page.getByRole("button", { name: "Back", exact: true })
+  ).toBeDisabled()
+  await expect(page.getByLabel("Browser address")).toHaveAttribute(
+    "readonly",
+    ""
+  )
+  const held = await canvas.evaluate((c: HTMLCanvasElement) => c.toDataURL())
+
+  // Another tab of the computer's screen, and back.
+  await page.getByRole("tab", { name: "Files" }).click()
+  await expect(canvas).toBeHidden()
+  await page.getByRole("tab", { name: "Browser" }).click()
+  await expect(
+    page.getByRole("button", { name: "Note 1: Too small" })
+  ).toBeVisible()
+  await expect(reload).toBeDisabled()
+  await expect
+    .poll(() => canvas.evaluate((c: HTMLCanvasElement) => c.toDataURL()))
+    .toBe(held)
+
+  // Another page of Studio, and back.
+  await page.getByRole("link", { name: "Network" }).click()
+  await expect(canvas).toBeHidden()
+  await page.goBack()
+  await expect(
+    page.getByRole("button", { name: "Note 1: Too small" })
+  ).toBeVisible()
+  await page.waitForTimeout(500) // frames that came meanwhile wait behind the notes
+  expect(await canvas.evaluate((c: HTMLCanvasElement) => c.toDataURL())).toBe(
+    held
+  )
+
+  await page.getByRole("button", { name: "Clear", exact: true }).click()
+  await expect(page.getByRole("button", { name: /^Note \d/ })).toHaveCount(0)
+  await expect(reload).toBeEnabled()
+})
+
 // Notes go by default to the chat whose agent drove the browser, which the guest tells. The
 // list shows the likeliest chats; More chats lists the rest, with the list left open.
 test("notes go to the chat that drove the browser, from a short list", async ({
