@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useId,
   useImperativeHandle,
   useRef,
@@ -136,6 +137,25 @@ export function FilesTree({
   changed: Set<string>
 }) {
   const tree = useRef<HTMLDivElement>(null)
+  // One row takes the focus from Tab: the place shown, or, while the tree has no row for it,
+  // as when its folder is folded or it is the top, the first row.
+  const [placeShown, setPlaceShown] = useState(false)
+  useEffect(() => {
+    const el = tree.current
+    if (!el) return
+    const check = () =>
+      setPlaceShown(
+        !!place &&
+          !!el.querySelector(
+            `[role="treeitem"][data-path="${CSS.escape(place)}"]`
+          )
+      )
+    check()
+    // Folders list as they load and go as they fold.
+    const rows = new MutationObserver(check)
+    rows.observe(el, { childList: true, subtree: true })
+    return () => rows.disconnect()
+  }, [place])
 
   // The keys of a tree: ↑↓ move, → opens or steps in, ← closes or steps out, Enter opens.
   const onKeyDown = (e: KeyboardEvent) => {
@@ -187,6 +207,7 @@ export function FilesTree({
         sandboxId={sandboxId}
         dir={outside(place) ? "/" : ""}
         level={1}
+        firstTabs={!placeShown}
         place={place}
         expanded={expanded}
         onToggle={onToggle}
@@ -202,6 +223,7 @@ function TreeFolder({
   sandboxId,
   dir,
   level,
+  firstTabs = false,
   place,
   expanded,
   onToggle,
@@ -212,6 +234,8 @@ function TreeFolder({
   sandboxId: string
   dir: string
   level: number
+  /** Whether the first row takes the focus from Tab, the place having no row. */
+  firstTabs?: boolean
   place: string
   expanded: Set<string>
   onToggle: (dir: string, open: boolean) => void
@@ -276,8 +300,7 @@ function TreeFolder({
               aria-expanded={folder ? isOpen : undefined}
               aria-selected={selected}
               aria-disabled={!openable || undefined}
-              // One row takes the focus: the place shown, or the first.
-              tabIndex={selected || (!place && level === 1 && i === 0) ? 0 : -1}
+              tabIndex={selected || (firstTabs && i === 0) ? 0 : -1}
               title={
                 e.type === "symlink"
                   ? "A link to another place; links aren't followed"

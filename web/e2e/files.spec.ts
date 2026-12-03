@@ -75,6 +75,18 @@ test("Files highlights a file, shows the tree beside it, goes to a file by name,
   await page.keyboard.press("ArrowRight")
   await expect(item("checkout")).toHaveAttribute("aria-expanded", "true")
 
+  // Folded away, the file shown leaves Tab's stop to the first row, and takes it back.
+  const tabStop = tree.locator('[role="treeitem"][tabindex="0"]')
+  await item("coupon\\.ts").click()
+  await expect(tabStop).toHaveCount(1)
+  await item("web").focus()
+  await page.keyboard.press("ArrowLeft")
+  await expect(item("coupon\\.ts")).toHaveCount(0)
+  await expect(tabStop).toHaveCount(1)
+  await page.keyboard.press("ArrowRight")
+  await expect(tabStop).toHaveCount(1)
+  await expect(item("coupon\\.ts")).toHaveAttribute("tabindex", "0")
+
   // Go to file: / from anywhere in Files, then the best match opens.
   await page.keyboard.press("/")
   const find = screen.getByRole("combobox", { name: "Go to file" })
