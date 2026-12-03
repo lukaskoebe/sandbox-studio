@@ -114,7 +114,17 @@ func (f *fakeStudio) handler(t *testing.T) http.Handler {
 					Commits: []gitreview.Commit{{SHA: "0123456789abcdef", Author: "Finn", Subject: "Add the login page"}},
 					Files:   2, Additions: 30, Deletions: 4,
 				}},
+			}, {
+				Approval: store.Approval{ID: "ap5", EnvironmentID: envID, SandboxID: sbID, Kind: "git.push", Subject: "acme/api rebased", Status: "pending", CreatedAt: time.Now()},
+				Git: &gitreview.GitDetail{Review: &gitreview.PushReview{
+					Teammate: "Finn", Sandbox: "finn", Forge: "GitHub", Owner: "acme", Repo: "api", Branch: "rebased", Old: "fedcba9876543210", Forced: true,
+					Dropped: []gitreview.Commit{{SHA: "fedcba9876543210", Author: "Ada", Subject: "Old work"}},
+					Commits: []gitreview.Commit{{SHA: "0123456789abcdef", Author: "Finn", Subject: "Rebased work"}},
+					Files:   1, Additions: 3, Deletions: 1,
+				}},
 			}})
+		case "POST /api/environments/env1/approvals/ap5/decide":
+			reply(w, api.ApprovalView{Approval: store.Approval{ID: "ap5", Status: "approved", Subject: "acme/api rebased"}})
 		case "POST /api/environments/env1/approvals/ap4/decide":
 			reply(w, api.ApprovalView{Approval: store.Approval{ID: "ap4", Status: "approved", Subject: "acme/api feature"}})
 		case "POST /api/environments/env1/approvals/ap1/decide":
@@ -297,6 +307,38 @@ func TestApprovePushShowsItsCommitsAndAsks(t *testing.T) {
 	}
 	if status, _, errOut := f.run(t, "", false, "deny", "ap4"); status != ExitOK || !jsonEqual(f.bodies[decide], map[string]any{"action": "deny"}) {
 		t.Fatalf("deny: %d %s", status, errOut)
+	}
+}
+
+// A push that rewrites its branch is allowed with force, as the card's Force-push: a yes to
+// its question, or --yes with --force.
+func TestApproveForcedPushSendsForce(t *testing.T) {
+	f := &fakeStudio{}
+	const decide = "POST /api/environments/env1/approvals/ap5/decide"
+	status, out, errOut := f.run(t, "y\n", true, "approve", "ap5")
+	if status != ExitOK || !strings.Contains(out, "approved") || !jsonEqual(f.bodies[decide], map[string]any{"action": "allow", "force": true}) {
+		t.Fatalf("approve answered yes: %d %s %s %v", status, out, errOut, f.bodies[decide])
+	}
+	for _, want := range []string{"rewrites the branch, dropping 1 commit", "Force-push it?"} {
+		if !strings.Contains(errOut, want) {
+			t.Fatalf("approve shows no %q:\n%s", want, errOut)
+		}
+	}
+	delete(f.bodies, decide)
+	if status, _, errOut := f.run(t, "", false, "approve", "--yes", "ap5"); status != ExitUsage || !strings.Contains(errOut, "--force") || f.bodies[decide] != nil {
+		t.Fatalf("approve --yes without --force: %d %s", status, errOut)
+	}
+	if status, _, errOut := f.run(t, "", false, "approve", "ap5"); status != ExitUsage || !strings.Contains(errOut, "--yes --force") || f.bodies[decide] != nil {
+		t.Fatalf("approve without a terminal: %d %s", status, errOut)
+	}
+	if status, _, errOut := f.run(t, "", false, "approve", "--yes", "--force", "ap5"); status != ExitOK || !jsonEqual(f.bodies[decide], map[string]any{"action": "allow", "force": true}) {
+		t.Fatalf("approve --yes --force: %d %s %v", status, errOut, f.bodies[decide])
+	}
+	if status, _, errOut := f.run(t, "", false, "deny", "ap5"); status != ExitOK || !jsonEqual(f.bodies[decide], map[string]any{"action": "deny"}) {
+		t.Fatalf("deny: %d %s", status, errOut)
+	}
+	if status, _, _ := f.run(t, "", false, "approve", "--force", "ap1"); status != ExitUsage {
+		t.Fatalf("--force on a network request: %d", status)
 	}
 }
 

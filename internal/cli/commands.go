@@ -499,6 +499,7 @@ type decideOpts struct {
 	once      bool
 	scope     string
 	sandboxes bool
+	force     bool
 }
 
 func decideFlags(fs *flag.FlagSet, c *call) {
@@ -508,6 +509,7 @@ func decideFlags(fs *flag.FlagSet, c *call) {
 	fs.StringVar(&o.scope, "scope", "", "for a network rule: sandbox, teammate or environment (default: the teammate's usual scope)")
 	fs.BoolVar(&o.sandboxes, "sandboxes", false, "for a browser request: the rule also covers the sandboxes' own connections")
 	fs.BoolVar(&c.yes, "yes", false, "for a push: allow it without showing its commits and asking first")
+	fs.BoolVar(&o.force, "force", false, "for a push that rewrites its branch: allow it to drop the commits it drops, with --yes")
 }
 
 // decide answers an approval of any environment: the ID is enough to find it. A browser
@@ -531,14 +533,25 @@ func decide(action string) func(*call, []string) error {
 		if found == nil {
 			return fmt.Errorf("no pending approval %q; `studio approvals` lists them", rest[0])
 		}
+		body := map[string]any{"action": action}
 		// Allowing a push sends the commits out, so it shows them and asks, as a card shows
-		// them before its Push button.
+		// them before its Push button. One that rewrites its branch takes force, as the card's
+		// Force-push: a yes to its question, or --force beside --yes.
 		if action == "allow" && found.Git != nil && found.Git.Review != nil {
-			if err := c.confirmPush(found.Git.Review); err != nil {
+			r := found.Git.Review
+			if r.Forced && c.yes && !o.force {
+				dropped := len(r.Dropped) + r.MoreDropped
+				return usagef("the push rewrites %s and drops %d %s it has now: add --force to allow that", clean(r.Branch), dropped, plural(dropped, "commit", "commits"))
+			}
+			if err := c.confirmPush(r); err != nil {
 				return err
 			}
+			if r.Forced {
+				body["force"] = true
+			}
+		} else if o.force {
+			return usagef("--force is for allowing a push that rewrites its branch")
 		}
-		body := map[string]any{"action": action}
 		network := found.Network != nil
 		// A sandbox's write to a host of the curated list names its method too, but is decided
 		// like a connection, as on the web card.
@@ -587,6 +600,9 @@ func (c *call) confirmPush(r *gitreview.PushReview) error {
 		return nil
 	}
 	if !c.opts.Interactive {
+		if r.Forced {
+			return usagef("allowing this push rewrites its branch and drops commits: add --yes --force to allow it without seeing them, or run it in a terminal")
+		}
 		return usagef("allowing a push sends its commits out: add --yes to allow it without seeing them, or run it in a terminal")
 	}
 	w := c.opts.Stderr
@@ -611,7 +627,11 @@ func (c *call) confirmPush(r *gitreview.PushReview) error {
 	if r.MoreCommits > 0 {
 		fmt.Fprintf(w, "    and %d more\n", r.MoreCommits)
 	}
-	fmt.Fprint(w, "Push it? [y/N] ")
+	if r.Forced {
+		fmt.Fprint(w, "Force-push it? [y/N] ")
+	} else {
+		fmt.Fprint(w, "Push it? [y/N] ")
+	}
 	line, _ := bufio.NewReader(c.opts.Stdin).ReadString('\n')
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "y", "yes":
