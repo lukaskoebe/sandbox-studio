@@ -25,6 +25,8 @@ type fakeGitLab struct {
 	drafts        int  // the token's user's pending draft comments
 	publishStatus int  // what /draft_notes/bulk_publish answers instead of succeeding
 	thirdThread   bool // a second open thread, d3
+	failComment   int  // the line comment, counted from 1, whose discussion GitLab refuses
+	comments      int  // the discussions posted
 }
 
 const gitlabMR = "/api/v4/projects/group%2Fsub%2Fweb/merge_requests/7"
@@ -48,6 +50,17 @@ func newFakeGitLab(t *testing.T) (*GitLab, *fakeGitLab) {
 				w.WriteHeader(http.StatusUnauthorized)
 				write(w, map[string]any{"message": "401 Unauthorized"})
 				return
+			}
+			if strings.HasSuffix(path, "/discussions") {
+				f.mu.Lock()
+				f.comments++
+				fail := f.comments == f.failComment
+				f.mu.Unlock()
+				if fail {
+					w.WriteHeader(http.StatusInternalServerError)
+					write(w, map[string]any{"message": "500 Internal Server Error"})
+					return
+				}
 			}
 			if strings.HasSuffix(path, "/uploads") {
 				file, h, err := r.FormFile("file")
@@ -257,6 +270,35 @@ func TestGitLabPostsAReviewAsApprovalDiscussionsAndANote(t *testing.T) {
 	}
 	if f.bodies[4]["body"] != "Nice" || url != "https://gitlab.example/group/sub/web/-/merge_requests/7#note_99" {
 		t.Errorf("note %v, url %s", f.bodies[4], url)
+	}
+}
+
+// A review that fails partway says how many line comments went out; posting it again leaves
+// out those the user already has, on the same line with the same text.
+func TestGitLabPostingAgainLeavesOutTheCommentsThatWentOut(t *testing.T) {
+	g, f := newFakeGitLab(t)
+	f.failComment = 3
+	post := ReviewPost{Verdict: VerdictComment, Body: "Nice", CommitID: "head1", Comments: []ReviewComment{
+		{Path: "a.go", Line: 1, Side: "new", Body: "kept"},
+		{Path: "a.go", Line: 3, Side: "new", Body: "added"},
+		{Path: "a.go", Line: 2, Side: "old", Body: "Gone"},
+	}}
+	_, err := g.PostReview(context.Background(), "t", "group/sub", "web", 7, post)
+	if err == nil || !strings.Contains(err.Error(), "comment 3: ") || !strings.Contains(err.Error(), "2 line comments went out before") {
+		t.Fatalf("err %v", err)
+	}
+	if fmt.Sprint(f.posted) != "[POST /discussions POST /discussions]" {
+		t.Fatalf("posted %v", f.posted)
+	}
+
+	// bob's notes have "Gone" on old line 2 of a.go, and the fake lists no others: posting
+	// again as bob leaves that one out.
+	f.me, f.posted, f.bodies, f.failComment = "bob", nil, nil, 0
+	if _, err := g.PostReview(context.Background(), "t", "group/sub", "web", 7, post); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(f.posted) != "[POST /discussions POST /discussions POST /notes]" || f.bodies[0]["body"] != "kept" || f.bodies[1]["body"] != "added" {
+		t.Fatalf("posted %v %v", f.posted, f.bodies)
 	}
 }
 

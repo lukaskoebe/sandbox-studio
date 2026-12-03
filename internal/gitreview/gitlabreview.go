@@ -347,6 +347,10 @@ type gitlabVersion struct {
 // again doesn't repeat the comments. GitLab sets it only on publishing a review, which also
 // publishes the user's own pending draft comments, so a user who has some is asked to deal with
 // them first.
+//
+// The comments go one by one, so a review can fail with some of them out. Its error says how
+// many, and posting it again leaves out a comment the user already has on the same line with
+// the same text.
 func (g *GitLab) PostReview(ctx context.Context, token, owner, repo string, number int, r ReviewPost) (string, error) {
 	mr := g.mr(owner, repo, number)
 	body := r.Body
@@ -388,6 +392,7 @@ func (g *GitLab) PostReview(ctx context.Context, token, owner, repo string, numb
 	}
 
 	var webURL string
+	posted := 0 // line comments that went out
 	if len(r.Comments) > 0 {
 		var versions []gitlabVersion
 		if err := g.call(ctx, token, http.MethodGet, mr+"/versions", nil, &versions); err != nil {
@@ -422,9 +427,19 @@ func (g *GitLab) PostReview(ctx context.Context, token, owner, repo string, numb
 			if side == "" {
 				side = "new"
 			}
-			e, ok := paths[side+"\x00"+c.Path]
-			if !ok {
+			if _, ok := paths[side+"\x00"+c.Path]; !ok {
 				return "", fmt.Errorf("comment %d: %s is not in the merge request's diff", i+1, c.Path)
+			}
+		}
+		had := g.myLineComments(ctx, token, mr)
+		for i, c := range r.Comments {
+			side := c.Side
+			if side == "" {
+				side = "new"
+			}
+			e := paths[side+"\x00"+c.Path]
+			if had[lineCommentKey(side, c.Path, c.Line, c.Body)] {
+				continue // an earlier try posted it
 			}
 			pos := map[string]any{"position_type": "text", "base_sha": v.BaseSHA, "start_sha": v.StartSHA, "head_sha": v.HeadSHA,
 				"old_path": e.OldPath, "new_path": e.NewPath}
@@ -437,8 +452,9 @@ func (g *GitLab) PostReview(ctx context.Context, token, owner, repo string, numb
 				}
 			}
 			if err := g.call(ctx, token, http.MethodPost, mr+"/discussions", map[string]any{"body": c.Body, "position": pos}, nil); err != nil {
-				return "", fmt.Errorf("comment %d: %w", i+1, err)
+				return "", fmt.Errorf("comment %d: %w%s", i+1, err, wentOut(posted))
 			}
+			posted++
 		}
 	}
 	if body != "" {
@@ -446,7 +462,7 @@ func (g *GitLab) PostReview(ctx context.Context, token, owner, repo string, numb
 			ID int64 `json:"id"`
 		}
 		if err := g.call(ctx, token, http.MethodPost, mr+"/notes", map[string]any{"body": body}, &note); err != nil {
-			return "", err
+			return "", fmt.Errorf("the summary: %w%s", err, wentOut(posted))
 		}
 		var m struct {
 			WebURL string `json:"web_url"`
@@ -456,6 +472,66 @@ func (g *GitLab) PostReview(ctx context.Context, token, owner, repo string, numb
 		}
 	}
 	return webURL, nil
+}
+
+// wentOut says how many of a review's line comments went out before it failed: posting it
+// again leaves those out.
+func wentOut(n int) string {
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return "; 1 line comment went out before, which posting the review again leaves out"
+	default:
+		return fmt.Sprintf("; %d line comments went out before, which posting the review again leaves out", n)
+	}
+}
+
+// lineCommentKey names a line comment by where it is and what it says.
+func lineCommentKey(side, path string, line int, body string) string {
+	return side + "\x00" + path + "\x00" + strconv.Itoa(line) + "\x00" + body
+}
+
+// myLineComments are the line comments the token's user has on the merge request, by
+// lineCommentKey, from its newest notes. Without them, as when GitLab doesn't answer, nothing
+// is left out.
+func (g *GitLab) myLineComments(ctx context.Context, token, mr string) map[string]bool {
+	had := map[string]bool{}
+	var me gitlabUser
+	if g.call(ctx, token, http.MethodGet, "/user", nil, &me) != nil || me.Username == "" {
+		return had
+	}
+	for page := 1; page <= 10; page++ {
+		var notes []struct {
+			Body     string     `json:"body"`
+			Author   gitlabUser `json:"author"`
+			Type     string     `json:"type"`
+			Position *struct {
+				NewPath string `json:"new_path"`
+				OldPath string `json:"old_path"`
+				NewLine int    `json:"new_line"`
+				OldLine int    `json:"old_line"`
+			} `json:"position"`
+		}
+		header, err := g.get(ctx, token, fmt.Sprintf("%s/notes?sort=desc&order_by=created_at&per_page=100&page=%d", mr, page), &notes, gitlabMaxAnswer)
+		if err != nil {
+			return had
+		}
+		for _, n := range notes {
+			if n.Type != "DiffNote" || n.Position == nil || n.Author.Username != me.Username {
+				continue
+			}
+			if n.Position.NewLine != 0 {
+				had[lineCommentKey("new", n.Position.NewPath, n.Position.NewLine, n.Body)] = true
+			} else {
+				had[lineCommentKey("old", n.Position.OldPath, n.Position.OldLine, n.Body)] = true
+			}
+		}
+		if header.Get("X-Next-Page") == "" {
+			break
+		}
+	}
+	return had
 }
 
 // approvedByMe says whether the token's user already approved the merge request.

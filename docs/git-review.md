@@ -577,6 +577,10 @@ A comment on someone else's pull request is a review with the verdict `comment`.
   then opens a discussion per line comment (`POST …/discussions` with a text position on the
   diff version of the reviewed head: `new_line` for an added line, `old_line` for a removed
   one, both for a kept one), then posts the summary as a note, whose link the review keeps.
+  These go one by one, so a review can fail partway: its result then says how many line
+  comments went out, and posting it again, as a new draft, leaves out a line comment the
+  token's user already has on the same line with the same text (among the newest 1000 notes;
+  a comment with a picture gets a new upload link each time, so it is posted again).
   A request for changes starts that note with **Changes requested.** and first sets the
   reviewer state (`POST …/draft_notes/bulk_publish` with `reviewer_state: requested_changes`,
   the only REST call that sets it). GitLab publishes the user's pending draft comments with
