@@ -608,6 +608,49 @@ test("a sandbox's write to a read-only curated host has a card of its own", asyn
   await expect(third).resolves.toEqual({ outcome: "denied" })
 })
 
+// A write whose headers name another method could be any method upstream, so an allow of its
+// own method doesn't cover it: its card starts at the host, which Studio takes.
+test("a write whose headers name another method starts as an allow of the host", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const id = await api.createSandbox(sandboxName("override"))
+  const path = `/${freshLabel()}/image/manifests/latest`
+  await page.goto(`/e/${env}`)
+  const decided = api.json<{ outcome: string }>("POST", "/api/e2e/requests", {
+    sandboxId: id,
+    host: "quay.io",
+    port: 443,
+    method: "GET",
+    path,
+    curated: true,
+    override: true,
+  })
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: path })
+  await openRow(card)
+  await expect(card).toContainText("The curated list allows only reads")
+  const level = card.getByRole("group", { name: "Host pattern" })
+  await expect(level.getByRole("button", { pressed: true })).toHaveText(
+    "quay.io"
+  )
+  await card.getByRole("button", { name: "Always allow", exact: true }).click()
+  await expect(card).toBeHidden()
+  await expect(decided).resolves.toEqual({ outcome: "allowed" })
+
+  type Rule = { id: string; host: string; method?: string }
+  const rules = (await api.json<Rule[]>(
+    "GET",
+    `/api/environments/${env}/rules`
+  ))!.filter((r) => r.host === "quay.io")
+  expect(rules.map((r) => r.method ?? "")).toEqual([""])
+  for (const r of rules)
+    await api.json("DELETE", `/api/environments/${env}/rules/${r.id}`)
+})
+
 // A page's CORS preflight asks as the request it announces, and Once lets that request follow.
 test("a CORS preflight asks as its request, and Once lets the request follow", async ({
   page,

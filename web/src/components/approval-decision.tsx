@@ -561,8 +561,10 @@ export function initialDecision(approval: Approval) {
     pattern:
       patterns.find((p) => patternLevel(p) === owner?.patternLevel) ??
       patterns[0],
-    // A write starts as an allow of writes like it, not of every write to the host.
-    requestLevel: !!net?.write && !!net.pathPattern,
+    // A write starts as an allow of writes like it, not of every write to the host. One whose
+    // headers name another method could be any method upstream, which an allow of its own
+    // method doesn't cover, so it starts at the host.
+    requestLevel: !!net?.write && !!net.pathPattern && !net.override,
     // A teammate's sandbox starts with the scope its teammate sets, the environment otherwise.
     scope: owner?.approvalScope ?? "environment",
     reach: defaultReach(approval),

@@ -78,9 +78,10 @@ var SetBase func(ctx context.Context, sandboxID, image, version string) error
 //	                                    file (after any earlier ones) and pushes; answers with
 //	                                    Pushed once git is done
 //	POST /api/e2e/requests                {"sandboxId", "host", "port", "method", "path", "navigation",
-//	                                    "site", "curated"}: decides one browser request, as the gateway
-//	                                    would, or with curated a sandbox's request on a connection the
-//	                                    curated list allowed, and answers with the outcome once it is decided
+//	                                    "site", "curated", "preflight", "override"}: decides one browser
+//	                                    request, as the gateway would, or with curated a sandbox's
+//	                                    request on a connection the curated list allowed, and answers
+//	                                    with the outcome once it is decided
 //	POST /api/e2e/rejected                {"sandboxId", "host", "names"}: a 401 to a request that
 //	                                    carried those secrets, as the gateway reports it
 //	PUT  /api/e2e/upstream/{repo...}      (re)creates the upstream bare repository <host>/<path> with
@@ -229,12 +230,13 @@ func (r *Runtime) Control() http.Handler {
 			Site       string `json:"site"`
 			Curated    bool   `json:"curated"`
 			Preflight  string `json:"preflight"` // the method an OPTIONS asks about
+			Override   bool   `json:"override"`  // the headers name another method
 		}
 		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil || body.SandboxID == "" || body.Host == "" {
-			http.Error(w, "want {sandboxId, host, port, method, path, navigation, site, curated, preflight}", http.StatusBadRequest)
+			http.Error(w, "want {sandboxId, host, port, method, path, navigation, site, curated, preflight, override}", http.StatusBadRequest)
 			return
 		}
-		rq := policy.HTTPRequest{Method: body.Method, Path: body.Path, Navigation: body.Navigation, Site: body.Site, Preflight: body.Preflight}
+		rq := policy.HTTPRequest{Method: body.Method, Path: body.Path, Navigation: body.Navigation, Site: body.Site, Preflight: body.Preflight, Override: body.Override}
 		rule, err := Requests(req.Context(), body.SandboxID, body.Host, body.Port, body.Curated, rq)
 		outcome := "allowed"
 		switch {
