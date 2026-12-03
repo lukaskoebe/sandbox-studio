@@ -173,6 +173,43 @@ test("a password typed into the live view is saved as a browser login", async ({
   })
   await expect(section).toContainText(loginName)
   await expect(section).toContainText("ada")
+
+  // As in WebKit, the clipboard takes a write only within the click, not once the password
+  // has come: Copy password starts its write there.
+  await page.evaluate(() => navigator.clipboard.writeText(""))
+  await page.route("**/secrets/*/value", async (route) => {
+    await new Promise((r) => setTimeout(r, 300))
+    await route.fallback()
+  })
+  await page.evaluate(() => {
+    let inClick = false
+    addEventListener(
+      "click",
+      () => {
+        inClick = true
+        setTimeout(() => (inClick = false))
+      },
+      true
+    )
+    const c = navigator.clipboard
+    const refused = () =>
+      Promise.reject(new DOMException("Not allowed", "NotAllowedError"))
+    const writeText = c.writeText.bind(c)
+    const write = c.write.bind(c)
+    c.writeText = (t) => (inClick ? writeText(t) : refused())
+    c.write = (items) => (inClick ? write(items) : refused())
+    const exec = document.execCommand.bind(document)
+    document.execCommand = (...a) => inClick && exec(...a)
+  })
+  await section
+    .getByRole("button", { name: `Copy the password of ${loginName}` })
+    .click()
+  await expect(
+    page.getByText(`Copied the password of ${loginName}`)
+  ).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "hunter2"
+  )
   await api.json("DELETE", `/api/environments/${env}/secrets/${login.id}`)
 })
 

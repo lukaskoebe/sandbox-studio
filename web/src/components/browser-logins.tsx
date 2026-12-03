@@ -19,7 +19,7 @@ import {
   type TypedPassword,
 } from "@/lib/browser-logins"
 import { forTeammate } from "@/lib/secrets"
-import { copyText } from "@/lib/clipboard"
+import { copyTextLater } from "@/lib/clipboard"
 
 type SignIn = components["schemas"]["SignIn"]
 
@@ -487,7 +487,8 @@ export function SiteLogins({
 
 export async function copyPassword(env: string, login: Secret) {
   try {
-    await copyText(await loginPassword(env, login.id))
+    // The write starts within the click, before the password comes, as WebKit needs.
+    await copyTextLater(loginPassword(env, login.id))
     toast.success(`Copied the password of ${login.name}`)
   } catch (err) {
     toast.error("Could not copy the password", {

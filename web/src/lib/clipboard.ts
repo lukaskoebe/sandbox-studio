@@ -19,6 +19,32 @@ export async function copyText(text: string): Promise<void> {
   copyTextWithExecCommand(text)
 }
 
+/**
+ * Write text that is still on its way, such as a secret fetched on a click. WebKit takes a
+ * write only within the click, so a ClipboardItem that holds the promise starts it there and
+ * fills it when the text comes; where that is refused, the text is written once it is here.
+ */
+export async function copyTextLater(text: Promise<string>): Promise<void> {
+  const clipboard =
+    typeof navigator !== "undefined"
+      ? (navigator as Partial<Navigator>).clipboard
+      : undefined
+  if (
+    typeof ClipboardItem !== "undefined" &&
+    typeof clipboard?.write === "function"
+  ) {
+    try {
+      const blob = text.then((t) => new Blob([t], { type: "text/plain" }))
+      await clipboard.write([new ClipboardItem({ "text/plain": blob })])
+      return
+    } catch {
+      // The text not coming is the error to show; a refused write tries the other way.
+      await text
+    }
+  }
+  await copyText(await text)
+}
+
 function copyTextWithExecCommand(text: string): void {
   if (typeof document === "undefined") {
     throw new Error("Clipboard access is unavailable")
