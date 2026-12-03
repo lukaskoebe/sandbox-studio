@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -229,8 +230,25 @@ func (h *Hub) awaitHello(id string, nc net.Conn) (agentproto.Hello, *yamux.Sessi
 	return hello, sess, true
 }
 
-// maxGuestCalls bounds the calls one guest has in flight; more wait in the guest's queue.
+// maxGuestCalls bounds the streams of one guest whose header Studio reads, and the calls it
+// has in flight that don't wait on the user; more wait in the guest's queue.
 const maxGuestCalls = 8
+
+// maxHeldCalls bounds the calls one guest has in flight that can wait on the user for long
+// (heldCall). They have slots of their own, so calls that answer at once still get through
+// while they wait.
+const maxHeldCalls = 8
+
+// heldCall says whether a call of method can wait on the user: a tool's credential helper
+// awaiting the user's answer (up to 100 s), or a browser action on a new site awaiting
+// approval.
+func heldCall(method string) bool {
+	return method == agentproto.MethodCredential || strings.HasPrefix(method, agentproto.BrowserMethodPrefix)
+}
+
+// callPools are the slots of a guest's calls in flight: held for those heldCall names,
+// calls for the rest.
+type callPools struct{ calls, held chan struct{} }
 
 // callTimeout bounds one call; hooks give up well before it (agentcall.HookDeadline).
 const callTimeout = 2 * time.Minute
@@ -242,7 +260,8 @@ const maxGuestForwards = 64
 func (h *Hub) acceptCalls(id string, sess *yamux.Session) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	slots := make(chan struct{}, maxGuestCalls)
+	admit := make(chan struct{}, maxGuestCalls)
+	pools := callPools{calls: make(chan struct{}, maxGuestCalls), held: make(chan struct{}, maxHeldCalls)}
 	forwards := make(chan struct{}, maxGuestForwards)
 	for {
 		st, err := sess.AcceptStream()
@@ -250,29 +269,30 @@ func (h *Hub) acceptCalls(id string, sess *yamux.Session) {
 			return
 		}
 		select {
-		case slots <- struct{}{}:
+		case admit <- struct{}{}:
 		case <-sess.CloseChan():
 			st.Close()
 			return
 		}
 		go func() {
-			held := true
+			admitted := true
 			release := func() {
-				if held {
-					held = false
-					<-slots
+				if admitted {
+					admitted = false
+					<-admit
 				}
 			}
 			defer release()
-			h.serveStream(ctx, id, st, release, forwards)
+			h.serveStream(ctx, id, st, release, pools, forwards)
 		}()
 	}
 }
 
-// serveStream reads the header of a stream the guest opened and serves it. A forward gives
-// its call slot back with release once its header is read: it lasts as long as the
-// connection, under its own bound.
-func (h *Hub) serveStream(ctx context.Context, id string, st net.Conn, release func(), forwards chan struct{}) {
+// serveStream reads the header of a stream the guest opened and serves it. The stream gives
+// its admission back with release once it is under a bound of its own: a call once it holds
+// a slot of its pool, a forward once its header is read, as it lasts as long as the
+// connection.
+func (h *Hub) serveStream(ctx context.Context, id string, st net.Conn, release func(), pools callPools, forwards chan struct{}) {
 	defer st.Close()
 	st.SetReadDeadline(time.Now().Add(10 * time.Second))
 	br := bufio.NewReader(st)
@@ -283,7 +303,7 @@ func (h *Hub) serveStream(ctx context.Context, id string, st net.Conn, release f
 	}
 	switch hdr.Kind {
 	case agentproto.KindCall:
-		h.serveCall(ctx, id, st, br)
+		h.serveCall(ctx, id, st, br, release, pools)
 	case agentproto.KindForward:
 		release()
 		select {
@@ -299,13 +319,26 @@ func (h *Hub) serveStream(ctx context.Context, id string, st net.Conn, release f
 	}
 }
 
-func (h *Hub) serveCall(ctx context.Context, id string, st net.Conn, br *bufio.Reader) {
+// serveCall reads a call and answers it under a slot of its pool. A call waits for its slot
+// still admitted, so a guest can't have more than maxGuestCalls waiting.
+func (h *Hub) serveCall(ctx context.Context, id string, st net.Conn, br *bufio.Reader, release func(), pools callPools) {
 	var call agentproto.Call
 	if err := agentproto.ReadJSONLineLimit(br, &call, agentproto.MaxCallLine); err != nil {
 		_ = agentproto.WriteJSONLine(st, agentproto.CallReply{Error: "bad call: " + err.Error()})
 		return
 	}
 	st.SetReadDeadline(time.Time{})
+	pool := pools.calls
+	if heldCall(call.Method) {
+		pool = pools.held
+	}
+	select {
+	case pool <- struct{}{}:
+		defer func() { <-pool }()
+	case <-ctx.Done():
+		return
+	}
+	release()
 	if h.OnCall == nil {
 		_ = agentproto.WriteJSONLine(st, agentproto.CallReply{Error: "calls are not available"})
 		return

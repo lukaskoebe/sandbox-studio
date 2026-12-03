@@ -310,7 +310,9 @@ Code: `internal/agentmem` (host), `internal/agentcall` and `internal/agenthook` 
 
 **Identity.** Hooks and tools run `studio-agent`, which sends a call through
 `/run/studio-agent/call.sock` to the guest daemon and on over the sandbox's own vsock
-channel (stream kind `call`, at most 8 at once, 1 MiB each). Studio takes the sandbox,
+channel (stream kind `call`, at most 8 at once, 1 MiB each; calls that can wait on the user,
+a credential helper's or a browser action's, have 8 more slots of their own, so they never
+hold up the others). Studio takes the sandbox,
 environment and teammate from the channel, never from the payload. A teammate reads `shared`
 and its own scope and writes only its own; tool arguments with unknown fields are refused.
 A sandbox without a teammate gets no memory: hooks answer empty, tools fail.

@@ -354,6 +354,94 @@ func TestHubCalls(t *testing.T) {
 	}
 }
 
+// Calls that wait on the user, as many as the guest may have, leave room for the calls that
+// answer at once; one more waits for a slot of its own kind.
+func TestHeldCallsLeaveRoomForOthers(t *testing.T) {
+	h := NewHub(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	waiting := make(chan string, 2*maxHeldCalls)
+	answer := make(chan struct{})
+	h.OnCall = func(ctx context.Context, _, method string, _ json.RawMessage) (any, error) {
+		if heldCall(method) {
+			waiting <- method
+			select {
+			case <-answer:
+			case <-ctx.Done():
+			}
+		}
+		return method, nil
+	}
+	sock := filepath.Join(t.TempDir(), "a.sock")
+	if err := h.Listen("sbx-a", sock); err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close("sbx-a")
+	sess := fakeGuest(t, sock, nil)
+	defer sess.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.WaitConnected(ctx, "sbx-a"); err != nil {
+		t.Fatal(err)
+	}
+	call := func(method string) <-chan agentproto.CallReply {
+		replies := make(chan agentproto.CallReply, 1)
+		st, err := sess.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			defer st.Close()
+			var r agentproto.CallReply
+			if agentproto.WriteJSONLine(st, agentproto.Header{Kind: agentproto.KindCall}) != nil ||
+				agentproto.WriteJSONLine(st, agentproto.Call{Method: method}) != nil ||
+				agentproto.ReadJSONLine(bufio.NewReader(st), &r) != nil {
+				r.Error = "no reply"
+			}
+			replies <- r
+		}()
+		return replies
+	}
+	var held []<-chan agentproto.CallReply
+	for i := range maxHeldCalls {
+		method := agentproto.MethodCredential
+		if i%2 == 1 {
+			method = agentproto.MethodBrowserOpen
+		}
+		held = append(held, call(method))
+	}
+	for range maxHeldCalls {
+		select {
+		case <-waiting:
+		case <-ctx.Done():
+			t.Fatal("the held calls didn't all reach Studio")
+		}
+	}
+	select {
+	case r := <-call("hook"):
+		if r.Error != "" || string(r.Result) != `"hook"` {
+			t.Fatalf("hook reply %+v", r)
+		}
+	case <-ctx.Done():
+		t.Fatal("a hook waited behind calls that wait on the user")
+	}
+	extra := call(agentproto.MethodCredential)
+	select {
+	case m := <-waiting:
+		t.Fatalf("a %s call ran beyond the held calls' slots", m)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(answer)
+	for _, r := range append(held, extra) {
+		select {
+		case got := <-r:
+			if got.Error != "" {
+				t.Fatalf("held call: %+v", got)
+			}
+		case <-ctx.Done():
+			t.Fatal("a held call was never answered")
+		}
+	}
+}
+
 func TestOpenACP(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "s.sock")
