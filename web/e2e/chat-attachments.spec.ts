@@ -264,3 +264,43 @@ test("files attached on a teammate's home go with a task, and teaching says they
   expect(prompt).toContain("Fix the Safari login")
   expect(prompt).toContain("TypeError at login.ts:12")
 })
+
+test("what is typed while a message's files are read stays in the box", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const teammate = await addTeammate(api, env, `Typer ${sandboxName("")}`)
+  const id = await api.createSandbox(sandboxName("typer"), teammate)
+  await api.guestReady(id)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const main = page.getByRole("main")
+  const box = main.getByRole("textbox", { name: "Message" })
+  await expect(box).toBeVisible()
+  // A large file takes its time to read.
+  await page.evaluate(() => {
+    const read = FileReader.prototype.readAsDataURL
+    FileReader.prototype.readAsDataURL = function (this: FileReader, b) {
+      setTimeout(() => read.call(this, b), 1500)
+    }
+  })
+  await main
+    .locator('input[type="file"]')
+    .setInputFiles([
+      { name: "big.log", mimeType: "text/plain", buffer: Buffer.from("log") },
+    ])
+  await box.fill("Look at this log")
+  await box.press("Enter")
+  // The next message is typed at once, while the file is read.
+  await box.pressSequentially("And at the config")
+  await expect(main.getByText("Look at this log").first()).toBeVisible()
+  await expect
+    .poll(async () => JSON.stringify((await api.guest(id)).acp[0]?.prompts))
+    .toContain("file:///attachments/big.log")
+  await expect(box).toHaveValue("And at the config")
+})

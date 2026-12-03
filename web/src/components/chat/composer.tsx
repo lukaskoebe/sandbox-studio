@@ -256,6 +256,12 @@ export function Composer({
       setFiles((f) => [...sentDraft.files, ...f])
       setMentions((m) => [...sentDraft.mentions, ...m])
     }
+    const sent = keptMentions(text, mentions)
+    // It leaves before its files are read, so what is typed meanwhile stays.
+    setText("")
+    setFiles([])
+    setMentions([])
+    setProblem(undefined)
     try {
       const attachments = await Promise.all(
         files.map(async (f) => ({
@@ -264,11 +270,6 @@ export function Composer({
           data: await readBase64(f),
         }))
       )
-      const sent = keptMentions(text, mentions)
-      setText("")
-      setFiles([])
-      setMentions([])
-      setProblem(undefined)
       const ok = await onSend(
         {
           text: text.trim() || undefined,
