@@ -311,8 +311,11 @@ export function ChangesView({
   const pushed = usePushed(env, sb.id)
   const approval =
     reviews.find((a) => a.id === review) ?? pushed.find((a) => a.id === review)
-  // The tab decides the review in view, so the floating stack leaves its card out.
-  useClaimApprovals(approval?.status === "pending" ? [approval.id] : [])
+  // The tab decides the review in view, so the floating stack leaves its card out; kept
+  // behind another tab, the tab shows nothing, and the card floats again.
+  useClaimApprovals(
+    approval?.status === "pending" && !hidden ? [approval.id] : []
+  )
   useRefreshOnTurnEnd(thread, gitPaths)
   const turn =
     changedTurns.find((t) => t.id === thread?.turnId) ?? changedTurns.at(0)

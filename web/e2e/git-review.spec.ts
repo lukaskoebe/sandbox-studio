@@ -1,6 +1,7 @@
 import {
   addTeammate,
   approvals,
+  approvalsButton,
   expect,
   layoutButton,
   openApprovals,
@@ -1181,10 +1182,14 @@ test("a review keeps its note, comments and place across another tab and a reloa
     .getByRole("textbox", { name: "Note for the agent" })
     .fill("Mostly fine")
 
-  // Another tab and back: all of it is where it was.
+  // Another tab and back: all of it is where it was. Behind the other tab the review is out
+  // of sight, so the top bar's list has it again.
+  await expect(approvalsButton(page)).toHaveCount(0)
   await page.getByRole("tab", { name: "Terminal", exact: true }).click()
   await expect(pane).toBeHidden()
+  await expect(approvalsButton(page)).toBeVisible()
   await page.getByRole("tab", { name: /^Changes/ }).click()
+  await expect(approvalsButton(page)).toHaveCount(0)
   await expect(
     pane.getByRole("textbox", { name: "Note for the agent" })
   ).toHaveValue("Mostly fine")
