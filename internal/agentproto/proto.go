@@ -324,6 +324,17 @@ const (
 // https://git.studio.internal/<forge>/<repository>.git (docs/git-review.md).
 const GitHost = "git.studio.internal"
 
+// GitChatHeader names the chat whose agent's git talks to GitHost. The guest agent has each
+// chat's git send it (GitChatConfig), so that Studio tells which chat a push came from.
+const GitChatHeader = "X-Studio-Chat"
+
+// GitChatConfig is the GIT_CONFIG_PARAMETERS the guest agent gives chat's agent: git sends
+// GitChatHeader to GitHost alone. The variable, unlike GIT_CONFIG_KEY_<n>, has no KEY in its
+// name, which Codex strips from its tools' environment.
+func GitChatConfig(chat string) string {
+	return "'http.https://" + GitHost + "/.extraheader=" + GitChatHeader + ": " + chat + "'"
+}
+
 // ParseGitRemote reads a remote's URL through GitHost, https://git.studio.internal/<forge>/<path>.git,
 // into its forge and repository path.
 func ParseGitRemote(raw string) (forge, repo string, ok bool) {

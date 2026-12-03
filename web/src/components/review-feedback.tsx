@@ -463,13 +463,68 @@ export type FeedbackTarget = string
 /** The target that starts a chat in the sandbox with the feedback as its first prompt. */
 export const newChatTarget = "new"
 
+/** The target of a chat. */
+export const chatTarget = (id: string): FeedbackTarget => `chat:${id}`
+
 /**
  * The sandbox's chats and agent terminals that can take review feedback right away, and a
- * new chat when the sandbox has a teammate to run it. A terminal counts when an agent runs
- * in it, whether Studio started it or someone did by hand; a chat continued in the terminal
- * is reached through that terminal. A plain shell is left out, as text typed into it would
- * run as commands.
+ * new chat when the sandbox has a teammate to run it, by target. A terminal counts when an
+ * agent runs in it, whether Studio started it or someone did by hand; a chat continued in
+ * the terminal is reached through that terminal. A plain shell is left out, as text typed
+ * into it would run as commands. loaded is false until the chats are known.
  */
+export function useFeedbackTargets(
+  env: string,
+  sandboxId: string,
+  newChat?: boolean
+) {
+  const path = { params: { path: { env, id: sandboxId } } }
+  const chats = $api.useQuery(
+    "get",
+    "/api/environments/{env}/sandboxes/{id}/chats",
+    path,
+    { enabled: !!sandboxId }
+  )
+  const terminals = $api.useQuery(
+    "get",
+    "/api/environments/{env}/sandboxes/{id}/terminals",
+    path,
+    { retry: false, enabled: !!sandboxId }
+  )
+  const labels: Record<string, string | undefined> = harnessLabels
+  const label = (harness: string) => labels[harness] ?? harness
+  const options: Record<string, string> = {
+    "": "Its next fetch or prompt",
+  }
+  if (newChat) options[newChatTarget] = "A new chat"
+  for (const c of chats.data ?? []) {
+    if (c.state !== "idle" && c.state !== "running") continue
+    options[chatTarget(c.id)] =
+      `Chat “${c.title || "Untitled"}” · ${label(c.harness)}` +
+      (c.state === "running" ? " (after its turn)" : "")
+  }
+  for (const t of terminals.data ?? []) {
+    if (!t.agent) continue
+    options[`terminal:${t.name}`] =
+      `Terminal ${t.name} · ${label(t.harness || t.program || "")}`
+  }
+  return { options, loaded: chats.isSuccess }
+}
+
+/**
+ * The target to use: value while it is offered or not yet known to be gone, else fallback,
+ * as a chat that ended since the draft was made can't take the feedback.
+ */
+export function offeredTarget(
+  targets: { options: Record<string, string>; loaded: boolean },
+  value: FeedbackTarget,
+  fallback: FeedbackTarget
+) {
+  if (!targets.loaded || value in targets.options) return value
+  return fallback in targets.options ? fallback : ""
+}
+
+/** Picks where review feedback goes, from useFeedbackTargets. */
 export function FeedbackTargetSelect({
   env,
   sandboxId,
@@ -483,35 +538,7 @@ export function FeedbackTargetSelect({
   value: FeedbackTarget
   onChange: (value: FeedbackTarget) => void
 }) {
-  const path = { params: { path: { env, id: sandboxId } } }
-  const chats = $api.useQuery(
-    "get",
-    "/api/environments/{env}/sandboxes/{id}/chats",
-    path
-  )
-  const terminals = $api.useQuery(
-    "get",
-    "/api/environments/{env}/sandboxes/{id}/terminals",
-    path,
-    { retry: false }
-  )
-  const labels: Record<string, string | undefined> = harnessLabels
-  const label = (harness: string) => labels[harness] ?? harness
-  const options: Record<string, string> = {
-    "": "Its next fetch or prompt",
-  }
-  if (newChat) options[newChatTarget] = "A new chat"
-  for (const c of chats.data ?? []) {
-    if (c.state !== "idle" && c.state !== "running") continue
-    options[`chat:${c.id}`] =
-      `Chat “${c.title || "Untitled"}” · ${label(c.harness)}` +
-      (c.state === "running" ? " (after its turn)" : "")
-  }
-  for (const t of terminals.data ?? []) {
-    if (!t.agent) continue
-    options[`terminal:${t.name}`] =
-      `Terminal ${t.name} · ${label(t.harness || t.program || "")}`
-  }
+  const { options } = useFeedbackTargets(env, sandboxId, newChat)
   if (Object.keys(options).length === 1) return null
   return (
     <div className="flex min-w-0 items-center gap-2 text-xs">

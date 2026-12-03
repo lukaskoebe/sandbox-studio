@@ -5560,6 +5560,8 @@ export interface components {
         };
         GitPush: {
             approvalId: string;
+            /** @description The chat whose agent pushed, when Studio could tell */
+            chatId?: string;
             /** Format: date-time */
             createdAt: string;
             defaultBranch?: string;

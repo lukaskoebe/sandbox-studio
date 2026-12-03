@@ -105,6 +105,10 @@ no agent's, name none. Studio keeps the chat only if it is the calling sandbox's
 broker gives a session the chat that opened it and shows the chat that drove the browser
 last ([browser](browser.md#live-view-and-takeover)).
 
+git doesn't go through the call socket, so a chat's agent gets `GIT_CONFIG_PARAMETERS`
+instead, which has its git name the chat to Studio's git remote
+([git review](git-review.md#which-chat-pushed)).
+
 ## Terminals and previews
 
 - Terminals: xterm.js ↔ WebSocket (`internal/api/terminal.go`) ↔ Studio ↔ `pty` stream ↔

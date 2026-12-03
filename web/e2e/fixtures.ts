@@ -162,6 +162,8 @@ export class Api {
       message: string
       /** Commits made before that one, in order, for a push of several. */
       earlier?: { file: string; content: string; message: string }[]
+      /** The chat whose agent pushes, as its git tells Studio. */
+      chat?: string
     }
   ) {
     return (await this.json<Pushed>(

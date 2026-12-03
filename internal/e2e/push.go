@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -28,7 +29,8 @@ import (
 // repository at URL, usually https://git.studio.internal/<forge>/<path>.git. From starts a
 // new branch from another one, and Amend replaces the branch's last commit instead, which
 // makes the push a forced one. Earlier are commits made before that one, in order, for a
-// push of several.
+// push of several. Chat is the chat whose agent pushes, sent as a chat's git sends it
+// (agentproto.GitChatHeader).
 type Push struct {
 	URL     string       `json:"url"`
 	Branch  string       `json:"branch"`
@@ -38,6 +40,7 @@ type Push struct {
 	Content string       `json:"content"`
 	Message string       `json:"message"`
 	Earlier []PushCommit `json:"earlier"`
+	Chat    string       `json:"chat"`
 }
 
 // PushCommit is one commit of a push that writes File.
@@ -129,13 +132,24 @@ func (g *Guest) Push(ctx context.Context, p Push) Pushed {
 	if p.Amend {
 		ref = "+" + ref
 	}
-	err = repo.PushContext(ctx, &git.PushOptions{RefSpecs: []config.RefSpec{ref}, Force: p.Amend, CABundle: ca, ProxyOptions: proxy, Progress: &progress})
+	opts := &git.PushOptions{RefSpecs: []config.RefSpec{ref}, Force: p.Amend, CABundle: ca, ProxyOptions: proxy, Progress: &progress}
+	if p.Chat != "" {
+		opts.Auth = chatHeader(p.Chat)
+	}
+	err = repo.PushContext(ctx, opts)
 	out.Output = progress.String()
 	if err != nil {
 		return fail(err)
 	}
 	return out
 }
+
+// chatHeader has go-git send the header a chat's git sends; go-git has no other way to add one.
+type chatHeader string
+
+func (h chatHeader) Name() string            { return "chat-header" }
+func (h chatHeader) String() string          { return "chat-header" }
+func (h chatHeader) SetAuth(r *http.Request) { r.Header.Set(agentproto.GitChatHeader, string(h)) }
 
 // gateway is how git in the guest reaches Studio: the sandbox's gateway as a SOCKS proxy, and
 // the environment CA from the guest's config, which git.studio.internal is served with.

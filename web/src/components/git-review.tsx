@@ -59,6 +59,9 @@ import {
   DiffFrameText,
   FeedbackTargetSelect,
   ReviewKeys,
+  chatTarget,
+  offeredTarget,
+  useFeedbackTargets,
   ReviewScroll,
   UnifiedDiff,
   ViewedCount,
@@ -482,12 +485,15 @@ function PushReview({
   // What the reader wrote and where they were in the diff outlive the review: another tab, a
   // folded screen or a reload finds them again. Line comments sit on the diff's lines, so a diff
   // that changed keeps only the note and where it goes.
+  // Feedback goes to the chat that pushed, when Studio knows it and it still takes prompts;
+  // else to a new chat of the teammate, or the push's next fetch.
+  const fallback = git?.push.teammateName ? newChatTarget : ""
   const saved = useReviewDraft<PushDraft>(
     approval.id,
     () => ({
       note: "",
       comments: [],
-      target: git?.push.teammateName ? newChatTarget : "",
+      target: git?.push.chatId ? chatTarget(git.push.chatId) : fallback,
     }),
     {
       base: draftBase(review?.diff),
@@ -495,7 +501,13 @@ function PushReview({
       off: !pending,
     }
   )
-  const { note, comments, target } = saved.draft
+  const targets = useFeedbackTargets(
+    approval.environmentId,
+    approval.sandboxId ?? "",
+    !!git?.push.teammateName
+  )
+  const target = offeredTarget(targets, saved.draft.target, fallback)
+  const { note, comments } = saved.draft
   // The note opens under the decision when asked, and by itself when it has text.
   const [noteOpen, setNoteOpen] = useState<boolean>()
   const setNote = (v: string) => saved.change({ note: v })

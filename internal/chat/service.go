@@ -115,10 +115,10 @@ type Service struct {
 	Guest Guest
 	Bus   *events.Bus
 	Log   *slog.Logger
-	// PromptNote, when set, returns what a sandbox's next prompt starts with besides the undo
+	// PromptNote, when set, returns what a chat's next prompt starts with besides the undo
 	// note: what an integration must tell the agent, such as a rejected push. sent is called
 	// once the prompt went out, so a note that didn't go out is given again.
-	PromptNote func(ctx context.Context, envID, sandboxID string) (text string, sent func(), err error)
+	PromptNote func(ctx context.Context, envID, sandboxID, chatID string) (text string, sent func(), err error)
 	// OnIdle, when set, is told that a chat became idle again: a turn ended, or the chat came
 	// back from the terminal. Memory extracts the new turns once the chat stays idle.
 	OnIdle func(envID, chatID string)
@@ -1452,7 +1452,7 @@ func (s *Service) promptNotes(ctx context.Context, c store.Chat) (string, func()
 	if s.PromptNote == nil {
 		return note, func() {}, nil
 	}
-	text, sent, err := s.PromptNote(ctx, c.EnvironmentID, c.SandboxID)
+	text, sent, err := s.PromptNote(ctx, c.EnvironmentID, c.SandboxID, c.ID)
 	if err != nil {
 		return "", nil, err
 	}

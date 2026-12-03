@@ -255,12 +255,12 @@ func TestReviewDraftWaitsForApprovalAndPostsTheEdits(t *testing.T) {
 	if again, _ = callReviewTool(t, svc.toolPullRequestReview, sb, keyed); again["status"] != "posted" {
 		t.Fatalf("again once posted: %v", again)
 	}
-	note, done, err := svc.PromptNote(ctx, sb.EnvironmentID, sb.ID)
+	note, done, err := svc.PromptNote(ctx, sb.EnvironmentID, sb.ID, "")
 	if err != nil || !strings.Contains(note, "your review of acme/web#42 on forge was posted: https://forge.example/acme/web/pulls/42#review-7") {
 		t.Fatalf("prompt note: %q %v", note, err)
 	}
 	done()
-	if note, _, _ := svc.PromptNote(ctx, sb.EnvironmentID, sb.ID); note != "" {
+	if note, _, _ := svc.PromptNote(ctx, sb.EnvironmentID, sb.ID, ""); note != "" {
 		t.Fatalf("the note repeats: %q", note)
 	}
 }
@@ -300,7 +300,7 @@ func TestADiscardedReviewTellsTheAgentWithTheNote(t *testing.T) {
 		t.Fatalf("feedback: %q %v", text, err)
 	}
 	sent()
-	if note, _, _ := svc.PromptNote(ctx, sb.EnvironmentID, sb.ID); note != "" {
+	if note, _, _ := svc.PromptNote(ctx, sb.EnvironmentID, sb.ID, ""); note != "" {
 		t.Fatalf("the prompt repeats what the feedback said: %q", note)
 	}
 }

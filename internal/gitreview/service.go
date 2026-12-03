@@ -168,6 +168,7 @@ type target struct {
 	owner, repo string
 	op          string // info/refs, git-upload-pack or git-receive-pack
 	service     string // the service asked for
+	chat        string // the chat the request says it comes from, unchecked; see pushChat
 }
 
 // path is the repository's path on the forge, without .git.
@@ -213,7 +214,7 @@ func (s *Service) Serve(sb store.Sandbox) http.Handler {
 }
 
 func (s *Service) parse(r *http.Request, sb store.Sandbox) (target, int, string) {
-	t := target{sb: sb}
+	t := target{sb: sb, chat: r.Header.Get(agentproto.GitChatHeader)}
 	const usage = "Use https://" + Host + "/<forge>/<path>.git"
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	// The operation is the last one or two segments; the repository path is in between.
@@ -408,16 +409,23 @@ func (s *Service) undelivered(ctx context.Context, t target) string {
 	return b.String()
 }
 
-// PromptNote is the note a chat prompt of a sandbox starts with: its rejected or failed pushes,
-// the comments on pushes that wait or were pushed, and its reviews that were posted,
+// PromptNote is the note a prompt of chat in a sandbox starts with: its rejected or failed
+// pushes, the comments on pushes that wait or were pushed, and its reviews that were posted,
 // discarded or failed, that no prompt has carried yet
-// (docs/git-review.md). The note is empty when there is nothing to tell. done records that the
-// prompt went out with it, so the note is given once; the chat calls it only then.
-func (s *Service) PromptNote(ctx context.Context, envID, sandboxID string) (string, func(), error) {
+// (docs/git-review.md). A push goes to the chat that pushed while that chat takes prompts,
+// else to the sandbox's next. The note is empty when there is nothing to tell. done records
+// that the prompt went out with it, so the note is given once; the chat calls it only then.
+func (s *Service) PromptNote(ctx context.Context, envID, sandboxID, chatID string) (string, func(), error) {
 	s.httpClient()
-	list, err := s.Store.UnnotifiedGitPushes(ctx, envID, sandboxID)
+	all, err := s.Store.UnnotifiedGitPushes(ctx, envID, sandboxID)
 	if err != nil {
 		return "", func() {}, err
+	}
+	var list []store.GitPush
+	for _, p := range all {
+		if p.ChatID == "" || p.ChatID == chatID || !s.takesPrompts(ctx, envID, p.ChatID) {
+			list = append(list, p)
+		}
 	}
 	reviewLines, reviews := s.reviewNotes(ctx, envID, sandboxID)
 	if len(list) == 0 && len(reviews) == 0 {
@@ -485,6 +493,13 @@ func (s *Service) PromptNote(ctx context.Context, envID, sandboxID string) (stri
 		}
 	}
 	return b.String(), done, nil
+}
+
+// takesPrompts reports whether a chat is there and its agent takes prompts: it isn't orphaned
+// or continued in the terminal.
+func (s *Service) takesPrompts(ctx context.Context, envID, chatID string) bool {
+	c, err := s.Store.Chat(ctx, envID, chatID)
+	return err == nil && (c.State == store.ChatIdle || c.State == store.ChatRunning)
 }
 
 func short(sha string) string {

@@ -434,12 +434,13 @@ test("review comments are sent to the agent's chat, terminal or a new chat", asy
     `/api/environments/${env}/sandboxes/${id}/sessions`
   ))!
 
-  const review = async (file: string, message: string) => {
+  const review = async (file: string, message: string, by?: string) => {
     const pushed = await api.push(id, {
       url: forge.url,
       file,
       content: `${message}\n`,
       message,
+      chat: by,
     })
     expect(pushed.error, pushed.output).toBeUndefined()
     await page.goto(`/e/${env}`)
@@ -451,8 +452,8 @@ test("review comments are sent to the agent's chat, terminal or a new chat", asy
     return page.getByTestId("git-review")
   }
 
-  // A line comment, sent to the chat with the rejection.
-  let pane = await review("greeting.txt", "Add a greeting")
+  // A line comment, sent with the rejection to the chat that pushed, which is the default.
+  let pane = await review("greeting.txt", "Add a greeting", chat.id)
   await commentOn(pane, pane.locator("[data-line]").first())
   await pane
     .getByRole("textbox", { name: "Comment on greeting.txt:1" })
@@ -468,8 +469,9 @@ test("review comments are sent to the agent's chat, terminal or a new chat", asy
   await expect(
     pane.getByRole("note", { name: "Comment on greeting.txt:1" })
   ).toBeInViewport()
-  await pane.getByRole("combobox", { name: "Send to" }).click()
-  await page.getByRole("option", { name: /^Chat/ }).click()
+  await expect(pane.getByRole("combobox", { name: "Send to" })).toContainText(
+    /^Chat/
+  )
   await pane.getByRole("button", { name: "Reject" }).click()
   await expect(page.getByText("Feedback sent to the agent")).toBeVisible()
 

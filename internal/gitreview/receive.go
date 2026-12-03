@@ -461,7 +461,7 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 		return "", refusal("internal error: Sandbox Studio could not stage the push")
 	}
 	_, err = s.Store.CreateGitPush(ctx, store.GitPush{
-		ID: id, EnvironmentID: t.sb.EnvironmentID, SandboxID: t.sb.ID, TeammateName: rv.Teammate,
+		ID: id, EnvironmentID: t.sb.EnvironmentID, SandboxID: t.sb.ID, ChatID: s.pushChat(ctx, t), TeammateName: rv.Teammate,
 		ForgeID: t.forge.ID, ForgeName: t.forge.Name, Owner: t.owner, Repo: t.repo, Ref: cmd.Name.String(),
 		OldSHA: current.String(), NewSHA: cmd.New.String(), DefaultBranch: base, ApprovalID: a.ID,
 	})
@@ -472,4 +472,19 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	}
 	s.publish(t.sb.EnvironmentID, a.ID)
 	return a.ID, nil
+}
+
+// pushChat is the chat whose agent pushed: the one the push's git names (the guest agent has
+// each chat's git send agentproto.GitChatHeader), if it is the sandbox's. "" when it names none
+// or another sandbox's: anything in the sandbox can send the header, but only for its own
+// chats.
+func (s *Service) pushChat(ctx context.Context, t target) string {
+	if t.chat == "" || len(t.chat) > 64 {
+		return ""
+	}
+	c, err := s.Store.Chat(ctx, t.sb.EnvironmentID, t.chat)
+	if err != nil || c.SandboxID != t.sb.ID {
+		return ""
+	}
+	return c.ID
 }

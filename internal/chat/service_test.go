@@ -682,7 +682,7 @@ func TestChatDelete(t *testing.T) {
 func TestPromptNoteGoesWithTheNextPromptOnce(t *testing.T) {
 	f := newFixture(t, &acptest.Agent{})
 	pending, told := 1, 0
-	f.s.PromptNote = func(_ context.Context, envID, sandboxID string) (string, func(), error) {
+	f.s.PromptNote = func(_ context.Context, envID, sandboxID, _ string) (string, func(), error) {
 		if envID != f.sb.EnvironmentID || sandboxID != f.sb.ID {
 			t.Errorf("the note was asked for %s/%s", envID, sandboxID)
 		}

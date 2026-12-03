@@ -4699,6 +4699,10 @@
           "approvalId": {
             "type": "string"
           },
+          "chatId": {
+            "description": "The chat whose agent pushed, when Studio could tell",
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"

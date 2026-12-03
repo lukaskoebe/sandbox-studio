@@ -69,13 +69,13 @@ func TestCommentsLeftOnAWaitingPushReachTheAgent(t *testing.T) {
 	if v, settled, err := k.Outcome(h.ctx, a); err != nil || settled || v["note"] != "rename x.txt\n- x.txt:1 `x` → say why" || v["status"] != store.PushPending {
 		t.Fatalf("outcome of a waiting push with comments = %v, %v, %v", v, settled, err)
 	}
-	note, done, err := h.svc.PromptNote(h.ctx, h.env.ID, g.sb.ID)
+	note, done, err := h.svc.PromptNote(h.ctx, h.env.ID, g.sb.ID, "")
 	if err != nil || !strings.Contains(note, "[Studio] The reviewer commented on your pushes:") ||
 		!strings.Contains(note, `which still waits for review: "rename x.txt\n- x.txt:1`) || strings.Contains(note, "did not go upstream") {
 		t.Fatalf("prompt note with comments = %q, %v", note, err)
 	}
 	done()
-	if note, _, _ := h.svc.PromptNote(h.ctx, h.env.ID, g.sb.ID); note != "" {
+	if note, _, _ := h.svc.PromptNote(h.ctx, h.env.ID, g.sb.ID, ""); note != "" {
 		t.Fatalf("the comments were told twice: %q", note)
 	}
 
@@ -86,7 +86,7 @@ func TestCommentsLeftOnAWaitingPushReachTheAgent(t *testing.T) {
 	if err != nil || !strings.Contains(out, `"state":"pushed"`) || !strings.Contains(out, `"note":"rename x.txt`) {
 		t.Fatalf("push status after approving = %s, %v", out, err)
 	}
-	if note, _, _ := h.svc.PromptNote(h.ctx, h.env.ID, g.sb.ID); note != "" {
+	if note, _, _ := h.svc.PromptNote(h.ctx, h.env.ID, g.sb.ID, ""); note != "" {
 		t.Fatalf("the same comments were told again after approving: %q", note)
 	}
 	if err := h.svc.LeaveNote(h.ctx, h.env.ID, a.ID, "more"); !errors.Is(err, ErrDecided) {
@@ -105,7 +105,7 @@ func TestApprovedOrRejectedAfterCommentsIsTold(t *testing.T) {
 		t.Fatalf("push: %v", err)
 	}
 	h.decide(t, h.approvals(t, KindPush, store.StatusPending)[0], integrations.Allow, "nice; next time split the commit")
-	note, done, err := h.svc.PromptNote(h.ctx, h.env.ID, g.sb.ID)
+	note, done, err := h.svc.PromptNote(h.ctx, h.env.ID, g.sb.ID, "")
 	if err != nil || !strings.Contains(note, `approved and pushed: "nice; next time split the commit"`) {
 		t.Fatalf("prompt note after approving with comments = %q, %v", note, err)
 	}
@@ -119,10 +119,10 @@ func TestApprovedOrRejectedAfterCommentsIsTold(t *testing.T) {
 	if err := h.svc.LeaveNote(h.ctx, h.env.ID, a.ID, "y.txt is empty"); err != nil {
 		t.Fatal(err)
 	}
-	_, done, _ = h.svc.PromptNote(h.ctx, h.env.ID, g.sb.ID)
+	_, done, _ = h.svc.PromptNote(h.ctx, h.env.ID, g.sb.ID, "")
 	done()
 	h.decide(t, a, integrations.Deny, "")
-	note, _, err = h.svc.PromptNote(h.ctx, h.env.ID, g.sb.ID)
+	note, _, err = h.svc.PromptNote(h.ctx, h.env.ID, g.sb.ID, "")
 	if err != nil || !strings.Contains(note, `was rejected by the reviewer: "y.txt is empty"`) {
 		t.Fatalf("prompt note after rejecting a push whose comments were told = %q, %v", note, err)
 	}

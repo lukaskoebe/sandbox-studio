@@ -7,6 +7,22 @@
   each tool call, from the process that made it; before, it guessed from which chat was
   running. The list of places shows five chats, with **More chats…** for the rest, and a
   new chat only in the computers at hand.
+- A push knows which chat's agent made it. A rejected push or the reviewer's comments reach
+  that chat's next message instead of whichever chat in the computer is prompted first, and
+  the review's **Send to** picks that chat by default. Chats started before this version,
+  and pushes from a terminal, still go to any chat.
+- **Allow for this browser session** no longer lets through a computer's own held writes,
+  such as a `git push` to GitHub; those still ask on their own card.
+- Intercepted connections to local network addresses through `*.lan.studio.internal` names
+  now work: HTTPS gets a certificate for that name, and plain HTTP is no longer refused with
+  "Open a new connection".
+- Network rules that name a method now match it in any letter case. A request with a
+  method-override header is no longer let through by an allow for one method, and a deny for
+  a method now refuses it.
+- A browser-only allow that is more specific than a deny now lets the browser look the name
+  up, instead of failing at DNS.
+- AWS credentials approved with **Allow until it stops** now ask again after the computer
+  restarts, even while the last run's credentials are still cached.
 
 - An OpenAI-compatible provider has a **Context window** setting, filled in from what the
   endpoint lists where it can. With it, OpenCode and Codex compact a long chat on their own

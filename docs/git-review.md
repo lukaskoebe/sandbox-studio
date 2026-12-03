@@ -371,7 +371,9 @@ it, so a client that doesn't know about rewrites can't approve one by accident.
   `studio wait` ends.
 - A rejected or failed push is delivered to the sandbox on its next fetch of that
   repository: that fetch fails once with the reason and note, and the next one works.
-- The agent hears about it in its chat too. The next prompt of any chat in that sandbox
+- The agent hears about it in its chat too. The next prompt of the chat that pushed, or of
+  any chat in that sandbox when Studio doesn't know which pushed or that chat no longer takes
+  prompts (it ended or went to the terminal; see [Which chat pushed](#which-chat-pushed)),
   starts with a `[Studio] Some of your pushes did not go upstream` note that lists its
   rejected and failed pushes no prompt has carried yet, and each is listed once. A
   `[Studio] The reviewer commented on your pushes` part lists, the same way, comments left
@@ -382,6 +384,14 @@ it, so a client that doesn't know about rewrites can't approve one by accident.
   only when it is idle, and an MCP notification never reaches the model, so a running turn
   hears about it at its next prompt. The chat sends the note only once the prompt went out, so a
   failed prompt leaves it for the next one.
+- <a id="which-chat-pushed"></a>**Which chat pushed.** The guest agent starts each chat's agent
+  with `GIT_CONFIG_PARAMETERS` set so that its git sends `X-Studio-Chat: <chat>` to
+  `git.studio.internal` alone (`agentproto.GitChatConfig`; `http.<url>.extraheader`). Unlike
+  `GIT_CONFIG_KEY_<n>`, the name has no `KEY` in it, which Codex strips from its tools'
+  environment. The git remote keeps the chat on the push (`git_pushes.chat_id`, migration 076;
+  `chatId` in the review) only if it is the pushing sandbox's, so a process that sends the
+  header can name only its own sandbox's chats. A push from a terminal, from a chat started by
+  an older guest agent, or from a git that drops the setting names none.
 - **Pull request** (Forgejo, GitHub, GitLab): when a push arrives for a branch other than the
   repository's default, Studio asks the forge for an open pull request from that branch
   (`GET …/pulls?state=open` on Forgejo, filtered by head; `?head=<owner>:<branch>` on GitHub;
@@ -456,11 +466,11 @@ push that still waits.
   once. The review shows them as left; leaving new ones replaces them, and a decision without
   a note of its own keeps them as its note. 409 once the push is decided, 422 for a pull
   request (`git.pr`).
-- **A new chat** is offered for a sandbox with a teammate, and is the default there: the
-  feedback is the first prompt of a chat started in the push's sandbox. The web sends it only
-  with a note or a line comment, since the outcome alone reaches the agent anyway. Telling the
-  chat that pushed instead would need Studio to know which chat a push came from, and git's
-  remote doesn't say.
+- **The default** is the chat that pushed, while it is idle or running. Otherwise, for a
+  sandbox with a teammate, it is **A new chat**: the feedback is the first prompt of a chat
+  started in the push's sandbox. The web sends a new chat only with a note or a line comment,
+  since the outcome alone reaches the agent anyway. A draft whose chat has ended since falls
+  back the same way.
 - `POST /api/environments/{env}/approvals/{id}/feedback` with `{note}` leaves the comments
   (`{left: true}`); with `{note, chat}`, `{note, terminal}` or `{note, newChat: true}` it
   sends `gitreview.Service.Feedback`'s message: "Review of your push of

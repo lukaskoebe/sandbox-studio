@@ -638,7 +638,8 @@ func TestSnapshotFailsRatherThanLeaveOutAFile(t *testing.T) {
 	}
 }
 
-// Root's free space counts the blocks kept for root: never less than the user's.
+// Root's free space counts the blocks kept for root: never less than the user's. Where none
+// are kept, as on tmpfs, the two are equal but for what other tests write between the reads.
 func TestRootDiskSpace(t *testing.T) {
 	dir := t.TempDir()
 	free, total, err := diskSpace(dir)()
@@ -646,7 +647,7 @@ func TestRootDiskSpace(t *testing.T) {
 		t.Fatal(err)
 	}
 	rootFree, rootTotal, err := rootDiskSpace(dir)()
-	if err != nil || rootTotal != total || rootFree < free {
+	if err != nil || rootTotal != total || rootFree+64<<20 < free {
 		t.Fatalf("root: %d of %d, user: %d of %d, %v", rootFree, rootTotal, free, total, err)
 	}
 }
