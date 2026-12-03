@@ -438,18 +438,17 @@ func parseDiffLines(diff string) diffLines {
 		case strings.HasPrefix(line, "diff --git "):
 			inHunk = false
 			// diff --git a/x b/y: the paths, until --- and +++ say them exactly.
-			if i := strings.Index(line, " b/"); i >= 0 {
-				oldPath = strings.TrimPrefix(line[len("diff --git "):i], "a/")
-				newPath = line[i+3:]
+			if o, n, ok := gitHeaderPaths(line[len("diff --git "):]); ok {
+				oldPath, newPath = o, n
 			}
 			continue
 		case !inHunk && strings.HasPrefix(line, "--- "):
-			if p := strings.TrimPrefix(line, "--- "); p != "/dev/null" {
+			if p := diffPath(strings.TrimPrefix(line, "--- ")); p != "/dev/null" {
 				oldPath = strings.TrimPrefix(p, "a/")
 			}
 			continue
 		case !inHunk && strings.HasPrefix(line, "+++ "):
-			if p := strings.TrimPrefix(line, "+++ "); p != "/dev/null" {
+			if p := diffPath(strings.TrimPrefix(line, "+++ ")); p != "/dev/null" {
 				newPath = strings.TrimPrefix(p, "b/")
 			}
 			continue
@@ -486,6 +485,59 @@ func parseDiffLines(diff string) diffLines {
 		}
 	}
 	return d
+}
+
+// diffPath is a path of a diff's header as git writes it, prefix included: on --- and +++
+// lines ended by a tab when it holds a space, and C-quoted, with backslash escapes and octal
+// bytes, when it holds a quote, a backslash, a control character or a non-ASCII byte.
+func diffPath(s string) string {
+	s = strings.TrimSuffix(s, "\t")
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		// Go's escapes are a superset of git's: \a \b \t \n \v \f \r \" \\ and \ooo.
+		if u, err := strconv.Unquote(s); err == nil {
+			return u
+		}
+	}
+	return s
+}
+
+// gitHeaderPaths splits the two paths of a diff header line, either of which may be quoted.
+// Unquoted names with spaces make it ambiguous unless both are the same; the --- and +++
+// lines of a file with a hunk settle it.
+func gitHeaderPaths(rest string) (oldPath, newPath string, ok bool) {
+	var a, b string
+	switch {
+	case strings.HasPrefix(rest, `"`):
+		end := 1
+		for end < len(rest) && rest[end] != '"' {
+			if rest[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		if end >= len(rest) {
+			return "", "", false
+		}
+		a, b = rest[:end+1], strings.TrimPrefix(rest[end+1:], " ")
+	case strings.HasSuffix(rest, `"`) && strings.LastIndex(rest, ` "`) > 0:
+		// A quoted path holds no bare quote, so the last ` "` starts it.
+		i := strings.LastIndex(rest, ` "`)
+		a, b = rest[:i], rest[i+1:]
+	default:
+		// a/X b/X, as without a rename, splits in the middle.
+		if n := len(rest); n%2 == 1 && n >= 5 {
+			half := (n - 5) / 2
+			if strings.HasPrefix(rest, "a/") && rest[half+2:half+5] == " b/" && rest[2:half+2] == rest[half+5:] {
+				return rest[2 : half+2], rest[half+5:], true
+			}
+		}
+		i := strings.Index(rest, " b/")
+		if i < 0 {
+			return "", "", false
+		}
+		a, b = rest[:i], rest[i+1:]
+	}
+	return strings.TrimPrefix(diffPath(a), "a/"), strings.TrimPrefix(diffPath(b), "b/"), true
 }
 
 // has reports whether a comment's line is one the diff shows.

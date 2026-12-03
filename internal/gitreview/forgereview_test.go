@@ -353,6 +353,72 @@ func TestReviewDiffLines(t *testing.T) {
 	}
 }
 
+// TestReviewDiffLinesReadQuotedPaths: git ends a name with a space by a tab on the --- and
+// +++ lines, and C-quotes one with a non-ASCII byte, a quote or a control character.
+func TestReviewDiffLinesReadQuotedPaths(t *testing.T) {
+	header := "diff " + "--git "
+	diff := header + "a/my notes.txt b/my notes.txt\n" +
+		"index 1111111..2222222 100644\n" +
+		"--- a/my notes.txt\t\n" +
+		"+++ b/my notes.txt\t\n" +
+		"@@ -1,2 +1,2 @@\n" +
+		" kept\n" +
+		"-old\n" +
+		"+new\n" +
+		header + `"a/caf\303\251.txt" "b/caf\303\251.txt"` + "\n" +
+		"new file mode 100644\n" +
+		"--- /dev/null\n" +
+		`+++ "b/caf\303\251.txt"` + "\n" +
+		"@@ -0,0 +1 @@\n" +
+		"+bonjour\n" +
+		header + `a/plain.txt "b/say \"hi\".txt"` + "\n" +
+		"similarity index 90%\n" +
+		"rename from plain.txt\n" +
+		`rename to "say \"hi\".txt"` + "\n" +
+		"--- a/plain.txt\n" +
+		`+++ "b/say \"hi\".txt"` + "\n" +
+		"@@ -1 +1 @@\n" +
+		"-a\n" +
+		"+b\n" +
+		header + `"a/gone\tnow.txt" "b/gone\tnow.txt"` + "\n" +
+		"deleted file mode 100644\n" +
+		`--- "a/gone\tnow.txt"` + "\n" +
+		"+++ /dev/null\n" +
+		"@@ -1 +0,0 @@\n" +
+		"-bye\n"
+	d := parseDiffLines(diff)
+	for _, c := range []struct {
+		c    ReviewComment
+		want bool
+	}{
+		{ReviewComment{Path: "my notes.txt", Line: 2, Side: "new"}, true},
+		{ReviewComment{Path: "my notes.txt", Line: 2, Side: "old"}, true},
+		{ReviewComment{Path: "my notes.txt\t", Line: 2, Side: "new"}, false},
+		{ReviewComment{Path: "café.txt", Line: 1, Side: "new"}, true},
+		{ReviewComment{Path: `say "hi".txt`, Line: 1, Side: "new"}, true},
+		{ReviewComment{Path: "plain.txt", Line: 1, Side: "old"}, true},
+		{ReviewComment{Path: "gone\tnow.txt", Line: 1, Side: "old"}, true},
+	} {
+		if got := d.has(c.c); got != c.want {
+			t.Errorf("%q line %d %s: %v, want %v", c.c.Path, c.c.Line, c.c.Side, got, c.want)
+		}
+	}
+	if d.oldPath[`say "hi".txt`] != "plain.txt" || d.oldPath["café.txt"] != "café.txt" {
+		t.Errorf("old paths = %q", d.oldPath)
+	}
+	for _, c := range []struct{ line, old, new string }{
+		{"a/x y b/x y", "x y", "x y"},
+		{"a/a b/c b/a b/c", "a b/c", "a b/c"},
+		{"a/old b/new", "old", "new"},
+		{`"a/\"q\"" b/plain`, `"q"`, "plain"},
+	} {
+		o, n, ok := gitHeaderPaths(c.line)
+		if !ok || o != c.old || n != c.new {
+			t.Errorf("%q: %q %q %v, want %q %q", c.line, o, n, ok, c.old, c.new)
+		}
+	}
+}
+
 func TestGitHubReviewsNameTheirSides(t *testing.T) {
 	var got map[string]any
 	var path string
