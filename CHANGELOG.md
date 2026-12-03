@@ -137,6 +137,8 @@
   where the browser refuses the clipboard, and **Copy password** works in Safari and the
   macOS app.
 - Tab reaches the Files tree when the file shown is inside a folded folder.
+- A long teammate name beside the browser's address bar now truncates. Before, it squeezed
+  the address bar to nothing, so you couldn't type an address.
 - The browser's downloads list names the computers to send a file to instead of their IDs,
   and its message names the computer the file went to.
 - Allowing a write whose headers name another method now works from its card, the TUI and

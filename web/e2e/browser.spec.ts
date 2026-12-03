@@ -122,8 +122,12 @@ type FakeBrowser = {
 }
 
 /** A teammate with a sandbox and a running browser, on its Browser tab. */
-async function browsing(page: Page, api: Api, env: string) {
-  const name = `Ada ${Math.random().toString(36).slice(2, 8)}`
+async function browsing(
+  page: Page,
+  api: Api,
+  env: string,
+  name = `Ada ${Math.random().toString(36).slice(2, 8)}`
+) {
   const tm = await addTeammate(api, env, name)
   const sb = await api.createSandbox(sandboxName("web"), tm)
   const base = `/api/environments/${env}/teammates/${tm}/browser`
@@ -1080,6 +1084,24 @@ test("a throwaway session is a tab, and closing the tab ends it", async ({
   await expect
     .poll(async () => (await api.json<Status>("GET", base))!.sessions ?? [])
     .toEqual([])
+})
+
+// A long name beside the address truncates; the address keeps room to type in.
+test("a long teammate name leaves the address its room", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = `Maximiliane-Theodora von Hohenzollern ${Math.random().toString(36).slice(2, 6)}`
+  await browsing(page, api, env, name)
+  const address = page.getByLabel("Browser address")
+  await expect(
+    page.getByTitle(`${name} isn't using the browser`, { exact: false })
+  ).toBeVisible()
+  expect((await address.boundingBox())!.width).toBeGreaterThan(60)
+  await address.fill("https://example.com/login")
+  await address.press("Enter")
+  await expect(page.getByTitle(/^You're driving/)).toBeVisible()
 })
 
 test("a tab with a long host keeps its label inside the tab", async ({
