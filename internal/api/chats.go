@@ -769,7 +769,7 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request) {
 			sent = &last
 		}
 		after = max(after, c.Rev)
-		if q := chats.Queued(chatID); queue == nil || !slices.EqualFunc(q, queue, func(a, b chat.QueuedPrompt) bool { return a.ID == b.ID }) {
+		if q := chats.Queued(chatID); queue == nil || !slices.EqualFunc(q, queue, sameQueued) {
 			writeEvent(w, "queue", after, q)
 			queue = q
 		}
@@ -794,6 +794,13 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// sameQueued reports whether a waiting prompt shows as it did: the reason it couldn't go is
+// set and cleared while its ID stays.
+func sameQueued(a, b chat.QueuedPrompt) bool {
+	return a.ID == b.ID && a.Text == b.Text && a.Error == b.Error && a.QueuedAt.Equal(b.QueuedAt) &&
+		slices.Equal(a.Attachments, b.Attachments)
 }
 
 func writeEvent(w http.ResponseWriter, event string, rev int64, v any) {

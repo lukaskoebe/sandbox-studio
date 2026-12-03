@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,13 +41,31 @@ type chatGuest struct {
 	snaps    []agentproto.SnapshotRequest
 	uploads  []agentproto.UploadRequest
 	uploaded map[string]string // the contents of the uploads, by path; see Upload
+	openErr  error             // OpenACP fails with it when set
+	conns    []io.Closer       // the agents' streams, for killAgent
 }
 
 func (g *chatGuest) OpenACP(_ context.Context, _ string, req agentproto.StartACP) (io.ReadWriteCloser, error) {
 	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.openErr != nil {
+		return nil, g.openErr
+	}
 	g.acp = append(g.acp, req)
+	c := g.agent.Pipe()
+	g.conns = append(g.conns, c)
+	return c, nil
+}
+
+// killAgent ends every agent's stream, as when the sandbox stops under them.
+func (g *chatGuest) killAgent() {
+	g.mu.Lock()
+	conns := g.conns
+	g.conns = nil
 	g.mu.Unlock()
-	return g.agent.Pipe(), nil
+	for _, c := range conns {
+		c.Close()
+	}
 }
 
 func (g *chatGuest) Disks(context.Context, string) ([]agentproto.Disk, error) {
@@ -610,6 +629,53 @@ func TestChatStream(t *testing.T) {
 		t.Fatalf("delete: %d", rec.Code)
 	}
 	wg.Wait()
+}
+
+// TestChatStreamQueueError: a waiting prompt that can't go when the turn before it ends keeps its
+// ID, and the chat's stream sends the queue again with the reason.
+func TestChatStreamQueueError(t *testing.T) {
+	release := make(chan struct{})
+	var prompts atomic.Int32
+	agent := &acptest.Agent{SessionID: "ses_1", BeforePrompt: func() {
+		if prompts.Add(1) == 1 {
+			<-release
+		}
+	}}
+	h, s, g, env := newChatServer(t, agent)
+	prov := createProvider(t, h, env, `{"name":"Anthropic","kind":"anthropic_api","apiKey":"`+providerKey+`"}`)
+	sb := newChatSandbox(t, h, s, env, prov.ID, "claude")
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	envBase := testOrigin + "/api/environments/" + env.ID
+	c := decode[store.Chat](t, do(h, "POST", envBase+"/sandboxes/"+sb.ID+"/chats", `{"text":"work"}`))
+	base := envBase + "/chats/" + c.ID
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/environments/"+env.ID+"/chats/"+c.ID+"/stream", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("stream: %v %v", resp, err)
+	}
+	defer resp.Body.Close()
+	ch := readEvents(resp.Body)
+	next(t, ch, "queue", func(d string) bool { return d == "[]" })
+
+	rec := do(h, "POST", base+"/queue?after=true", `{"text":"next"}`)
+	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), `"queued":true`) {
+		t.Fatalf("queue: %d %s", rec.Code, rec.Body)
+	}
+	next(t, ch, "queue", func(d string) bool { return strings.Contains(d, `"next"`) && !strings.Contains(d, `"error"`) })
+
+	// The sandbox stops: the turn ends, and the agent can't start again for the waiting prompt.
+	g.mu.Lock()
+	g.openErr = errors.New("the sandbox is stopped")
+	g.mu.Unlock()
+	g.killAgent()
+	close(release)
+	next(t, ch, "queue", func(d string) bool {
+		return strings.Contains(d, `"next"`) && strings.Contains(d, "the sandbox is stopped")
+	})
 }
 
 // TestChatModel: a teammate offers models besides its default, a chat picks one of them, and the
