@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Teammates no longer remember where a repository's work stands, such as which branch is
+  checked out or that commits aren't pushed yet. Those claims changed from one session to
+  the next and kept raising memory conflicts. The session summary still says where work was
+  left, and the next tidy forgets such facts already learned, which closes their conflicts.
+- A memory conflict has a **Forget both** choice, for two facts that no longer hold.
+- Retracting, replacing or deleting a fact closes its memory conflicts and their cards on
+  Home, and the other fact is no longer disputed. Before, the card stayed and the other fact
+  was left out of recall.
+- A fact learned again while it's in a conflict strengthens the existing fact instead of
+  adding a copy that raised another conflict.
+
 ## v0.32.0 — 2026-12-02
 
 - In the Linux app, a screenshot or other picture pasted into a message attaches to it, and

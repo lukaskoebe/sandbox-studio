@@ -184,6 +184,7 @@ func (s *Service) CreateFactWith(ctx context.Context, envID string, in FactInput
 	if err := checkTeammates(ctx, tx, envID, in.Scope, o.AuthorTeammate); err != nil {
 		return Fact{}, err
 	}
+	var withdrawn []string
 	if in.Supersedes != "" {
 		var scope string
 		err := tx.QueryRowContext(ctx, "SELECT scope FROM memory_facts WHERE environment_id = ? AND id = ?", envID, in.Supersedes).Scan(&scope)
@@ -197,6 +198,9 @@ func (s *Service) CreateFactWith(ctx context.Context, envID string, in FactInput
 			return Fact{}, fmt.Errorf("%w: a fact can only supersede a fact of its own scope (%s)", ErrInvalid, scope)
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE memory_facts SET status = ?, updated_at = ? WHERE id = ?", StatusSuperseded, s.unix(), in.Supersedes); err != nil {
+			return Fact{}, err
+		}
+		if withdrawn, err = withdrawConflicts(ctx, tx, in.Supersedes, "", s.unix()); err != nil {
 			return Fact{}, err
 		}
 	}
@@ -238,6 +242,7 @@ func (s *Service) CreateFactWith(ctx context.Context, envID string, in FactInput
 		return Fact{}, err
 	}
 	s.enqueue(chunk)
+	s.tellWithdrawn(ctx, envID, withdrawn)
 	return s.Fact(ctx, envID, id)
 }
 
@@ -300,21 +305,55 @@ func (s *Service) UpdateFact(ctx context.Context, envID, id string, in FactInput
 	return s.Fact(ctx, envID, id)
 }
 
-// SetFactStatus changes a fact's status, e.g. to retract it.
+// SetFactStatus changes a fact's status, e.g. to retract it. A fact retracted or
+// superseded closes its open conflicts (see withdrawConflicts).
 func (s *Service) SetFactStatus(ctx context.Context, envID, id, status string) (Fact, error) {
 	if err := oneOf("status", status, []string{StatusActive, StatusSuperseded, StatusDisputed, StatusRetracted}); err != nil {
 		return Fact{}, err
 	}
-	if err := oneRow(s.db.ExecContext(ctx, "UPDATE memory_facts SET status = ?, updated_at = ? WHERE environment_id = ? AND id = ?",
-		status, s.unix(), envID, id)); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return Fact{}, err
 	}
+	defer tx.Rollback()
+	now := s.unix()
+	if err := oneRow(tx.ExecContext(ctx, "UPDATE memory_facts SET status = ?, updated_at = ? WHERE environment_id = ? AND id = ?",
+		status, now, envID, id)); err != nil {
+		return Fact{}, err
+	}
+	var approvals []string
+	if status == StatusRetracted || status == StatusSuperseded {
+		if approvals, err = withdrawConflicts(ctx, tx, id, "", now); err != nil {
+			return Fact{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Fact{}, err
+	}
+	s.tellWithdrawn(ctx, envID, approvals)
 	return s.Fact(ctx, envID, id)
 }
 
 // DeleteFact removes a fact, its chunks and vectors. Retracting keeps a record; deleting doesn't.
+// Its open conflicts close first, so the other fact of each is no longer disputed.
 func (s *Service) DeleteFact(ctx context.Context, envID, id string) error {
-	return oneRow(s.db.ExecContext(ctx, "DELETE FROM memory_facts WHERE environment_id = ? AND id = ?", envID, id))
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	approvals, err := withdrawConflicts(ctx, tx, id, "", s.unix())
+	if err != nil {
+		return err
+	}
+	if err := oneRow(tx.ExecContext(ctx, "DELETE FROM memory_facts WHERE environment_id = ? AND id = ?", envID, id)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.tellWithdrawn(ctx, envID, approvals)
+	return nil
 }
 
 // Fact returns one fact with its source IDs.

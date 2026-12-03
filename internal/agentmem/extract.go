@@ -242,8 +242,9 @@ func extractionPrompt(c caller, transcript, previous string) (system, user strin
 	schema, _ := json.Marshal(factsSchema)
 	system = `You extract durable memories from a coding agent's session for the agent's teammate "` + c.teammate.Name + `".
 Keep only what will still matter in a later session: the user's preferences, decisions and their reasons, facts about people, projects and systems, and procedures that worked. Skip chit-chat, transient state, things any engineer knows, anything already marked as memory, and secrets of any kind.
-The session ran in the sandbox "` + c.sandbox.Name + `", one of several separate machines the teammate works in. A fact about the state of this sandbox (its files, branches, installed tools, services or paths) names it, e.g. "In sandbox ` + c.sandbox.Name + `, …"; preferences, decisions and procedures hold everywhere and name no sandbox.
-reach says how far a fact holds. "general": in all the teammate's work, such as a habit or rule the user states as one ("always", "never", "from now on", "I prefer"). "project": for the project, system or person in entities, such as a design decision for one repo. "task": only for the work at hand. Most choices the user makes are about the task: an answer to a question or options the agent offered ("defer it", "option B", "yes, go ahead"), anything said for now, this time or here, and one-off instructions. Never make one answer a general preference: a preference or decision of reach "task" isn't kept, so when such a choice matters later write it as an event that says what was chosen for what, e.g. "The user chose to defer the fix of the flaky login test."
+The session ran in the sandbox "` + c.sandbox.Name + `", one of several separate machines the teammate works in. A lasting fact about this sandbox (where a repository lives, installed tools, how to build or test, services and their ports) names it, e.g. "In sandbox ` + c.sandbox.Name + `, …"; preferences, decisions and procedures hold everywhere and name no sandbox.
+Never keep the working state of a repository or task: the branch checked out, what is committed, uncommitted, pushed or not pushed, open pull requests, running processes, test results or progress so far. It changes from hour to hour, contradicts itself between sessions, and belongs in the summary.
+reach says how far a fact holds. "general": in all the teammate's work, such as a habit or rule the user states as one ("always", "never", "from now on", "I prefer"). "project": for the project, system or person in entities, such as a design decision for one repo. "task": only for the work at hand. Most choices the user makes are about the task: an answer to a question or options the agent offered ("defer it", "option B", "yes, go ahead"), anything said for now, this time or here, and one-off instructions. A fact of reach "task" isn't kept. Never make one answer a general preference: a preference or decision of reach "task" isn't kept, so when such a choice matters later write it as an event that says what was chosen for what, e.g. "The user chose to defer the fix of the flaky login test."
 reply_to is, when the evidence is the user's reply to a question or a choice the agent put to them, a verbatim quote of at most 300 characters of that question; otherwise "".
 Each fact is one short self-contained sentence. tier is "user" only when the user said it, otherwise "inferred". entities are short lowercase names (a project, person, service or tool). attribute is a short key such as "test_command" when the fact sets one property of an entity, else "". evidence is a verbatim quote of at most 300 characters from the transcript that supports the fact.
 summary is the session so far in at most 400 characters, for the teammate's next sessions: what the user wanted, what was done and where it was left, naming the sandbox's project. It updates the previous summary with this excerpt; keep what still matters of it. No secrets.
@@ -282,6 +283,12 @@ const (
 var (
 	// oneOff marks evidence that limits a choice to the work at hand.
 	oneOff = regexp.MustCompile(`(?i)\b(this time|for now|for the moment|just this once|this once|right now|today|in this case|for this (one|task|pr|change|branch|issue|bug|ticket))\b`)
+	// workingState marks a claim about where a repository's work stands, which is true for an
+	// hour and then contradicts the next session's claim.
+	workingState = regexp.MustCompile(`(?i)\b(checked[- ]out (on )?(the )?(branch|\S+ branch)|(has|have) (branch )?\S+ checked[- ]out|not (yet )?(been )?(pushed|committed|merged)|unpushed|uncommitted|unmerged|stashed|` +
+		`committed (on|to|in) (the )?(branch|\S+ branch)|(ahead of|behind) (origin|upstream|the remote)|stays? on (that|the|this|its) branch|` +
+		`(is|are) (currently |now |still )?on (the )?branch|working (tree|copy) (is|has)|` +
+		`(pr|pull request|merge request)( #?\d+)? (is|are) (still )?(open|a draft|in review))\b`)
 	// generalizes marks evidence that states a choice as a rule.
 	generalizes = regexp.MustCompile(`(?i)\b(always|never|from now on|in general|generally|by default|every time|whenever|each time|as a rule|i prefer|i'd rather|i like to|i don't like|i hate|we always|we never|our convention|going forward)\b`)
 )
@@ -372,6 +379,9 @@ func parseFacts(text, transcript string) ([]candidate, string, error) {
 				continue // a choice for the task at hand; the prompt asks for an event instead
 			}
 		}
+		if cand.Kind == memory.KindFact && (f.Reach == reachTask || WorkingState(cand.Text)) {
+			continue // the work at hand, or where it was left: the summary keeps that
+		}
 		res = append(res, cand)
 	}
 	summary := strings.Join(strings.Fields(out.Summary), " ")
@@ -439,7 +449,13 @@ func answersQuestion(transcript, evidence string) bool {
 
 // --- dedupe -----------------------------------------------------------------------------
 
-// duplicate finds an active fact of scope that cand repeats, and says why it matched.
+// WorkingState says whether text records where a repository's work stands (a branch
+// checked out, work not pushed or committed, an open pull request) rather than something
+// that lasts. Extraction drops such facts, and dreaming retracts inferred ones.
+func WorkingState(text string) bool { return workingState.MatchString(text) }
+
+// duplicate finds a fact of scope that cand repeats, and says why it matched. A disputed
+// fact counts: a repeat reinforces it rather than adding a copy the judge has to pair again.
 func (s *Service) duplicate(ctx context.Context, env, scope string, cand candidate) (*memory.Fact, string, error) {
 	teammate := strings.TrimPrefix(scope, "teammate:")
 	if scope == memory.SharedScope {
@@ -455,7 +471,7 @@ func (s *Service) duplicate(ctx context.Context, env, scope string, cand candida
 	text := normalize(cand.Text)
 	for _, h := range hits {
 		f := h.Fact
-		if f == nil || h.Scope != scope || f.Status != memory.StatusActive {
+		if f == nil || h.Scope != scope || (f.Status != memory.StatusActive && f.Status != memory.StatusDisputed) {
 			continue
 		}
 		sim := h.Why.Similarity

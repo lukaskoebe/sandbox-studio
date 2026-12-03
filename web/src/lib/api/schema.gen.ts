@@ -4421,8 +4421,11 @@ export interface components {
             note?: string;
             /** @description The judge's reasons */
             reason?: string;
-            /** @enum {string} */
-            resolution?: "keep_a" | "keep_b" | "keep_both" | "edit";
+            /**
+             * @description withdrawn: one of the facts left memory (retracted, superseded or deleted) before the user chose
+             * @enum {string}
+             */
+            resolution?: "keep_a" | "keep_b" | "keep_both" | "edit" | "forget_both" | "withdrawn";
             /** Format: date-time */
             resolvedAt?: string;
             /** @enum {string} */
@@ -4444,8 +4447,11 @@ export interface components {
             note?: string;
             /** @description The judge's reasons */
             reason?: string;
-            /** @enum {string} */
-            resolution?: "keep_a" | "keep_b" | "keep_both" | "edit";
+            /**
+             * @description withdrawn: one of the facts left memory (retracted, superseded or deleted) before the user chose
+             * @enum {string}
+             */
+            resolution?: "keep_a" | "keep_b" | "keep_both" | "edit" | "forget_both" | "withdrawn";
             /** Format: date-time */
             resolvedAt?: string;
             sourcesA: components["schemas"]["Source"][] | null;
@@ -4470,10 +4476,10 @@ export interface components {
         ConflictResolution: {
             note?: string;
             /**
-             * @description keep_a or keep_b retracts the other fact; keep_both keeps both, optionally qualified ("in project X, …"); edit replaces both with text
+             * @description keep_a or keep_b retracts the other fact; keep_both keeps both, optionally qualified ("in project X, …"); edit replaces both with text; forget_both retracts both, as for two states that no longer hold
              * @enum {string}
              */
-            resolution: "keep_a" | "keep_b" | "keep_both" | "edit";
+            resolution: "keep_a" | "keep_b" | "keep_both" | "edit" | "forget_both";
             /** @description edit: the fact that replaces both */
             text?: string;
             /** @description keep_both: a qualified rewrite of A */
@@ -4900,6 +4906,11 @@ export interface components {
              * @description New facts in the run's window
              */
             facts: number;
+            /**
+             * Format: int64
+             * @description Inferred facts retracted because they only recorded where a repository's work stood (a branch, unpushed work)
+             */
+            forgotten?: number;
             /** Format: int64 */
             inputTokens: number;
             /**

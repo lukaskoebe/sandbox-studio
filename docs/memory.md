@@ -32,7 +32,10 @@ Tables live in the catalog database (`013_memory.sql`, all prefixed `memory_`):
 - `conflicts`: two facts (one conflict per pair), verdict, the judge's reason, status and
   the inbox approval. Resolutions: `keep_a` or `keep_b` retracts the other fact;
   `keep_both` keeps both as tier `user`, optionally rewritten with a qualifier; `edit`
-  writes one new `user` fact that supersedes both. Each adds a timeline entry.
+  writes one new `user` fact that supersedes both; `forget_both` retracts both. Each adds a
+  timeline entry. A fact that is retracted, superseded or deleted closes its open conflicts
+  as `withdrawn`: the other fact is active again unless another conflict disputes it, and
+  the conflict's approval is dismissed.
 - `dream_runs` and `judgments` (`016_memory_dream.sql`): consolidation runs and cached
   verdicts, with the contexts the judge named (`029_memory_consolidation.sql`).
 - `chunks`: the searchable text of facts, pages (split at about 1200 characters) and
@@ -414,9 +417,14 @@ CLI call in the provider's utility VM instead ([teammates](teammates.md)). The a
 kind, tier (`user` or `inferred`), entities, attribute and an evidence quote found in the
 transcript; one bad fact, an unknown field or anything like a credential rejects the whole
 answer. `user` tier stays only if the quote is from a user line. The prompt names the
-session's sandbox: a fact about that sandbox's state (files, branches, tools, services)
-says "In sandbox X, …", since the teammate's other sandboxes don't have it; preferences,
-decisions and procedures name none.
+session's sandbox: a lasting fact about that sandbox (where a repository lives, installed
+tools, how to build or test, services and ports) says "In sandbox X, …", since the
+teammate's other sandboxes don't have it; preferences, decisions and procedures name none.
+The working state of a repository or task (the branch checked out, work committed but not
+pushed, open pull requests, progress) is left to the session summary: two sessions' claims
+about it contradict each other within hours. Studio drops a `fact` of reach `task` and one
+whose text reads as working state (`WorkingState` in `extract.go`: "not pushed",
+"uncommitted", "committed on branch …", "ahead of origin", "PR #12 is open", …).
 
 Each fact also has a `reach` (`general`, `project` for its entities, or `task`) and
 `reply_to`, the agent's question when the evidence answers one. The transcript keeps the
@@ -450,6 +458,10 @@ works.
 **A run** covers the facts created between the end of the last finished run and now (both
 ends included); a teammate's run also takes new shared facts.
 
+0. Tidy: every `inferred` fact of kind `fact` in the scope that reads as working state (see
+   extraction) is retracted, which closes its conflicts (the run's `forgotten` count). An
+   open conflict without an approval, as when a run stopped between the two writes, gets
+   one.
 1. Dedupe: near-duplicates in one scope (same normalized text, or the same kind with word
    overlap ≥ 0.8 for the same attribute, ≥ 0.9 otherwise) are merged into the older fact:
    sources and timeline move over, support adds up, the better tier stays.
@@ -475,7 +487,8 @@ ends included); a teammate's run also takes new shared facts.
    or shared; a teammate fact never replaces a shared one. Otherwise, and for every
    `contradiction`, a conflict opens with a `memory.conflict` approval in the inbox.
    Dismissing the approval only hides it; the conflict stays open until resolved on the
-   memory page. `context_dependent` opens nothing: both facts stay active, and each fact
+   memory page. A fact that repeats a disputed one reinforces it, as for an active one,
+   instead of adding a copy the judge would pair again. `context_dependent` opens nothing: both facts stay active, and each fact
    that holds in a context only gets that context (`context`, a timeline entry that names it
    but not the fact's text). A fact keeps a context it already has.
 5. Suggestions: see [Suggestions](#suggestions).

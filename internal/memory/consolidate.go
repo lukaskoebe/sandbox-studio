@@ -223,6 +223,10 @@ func (s *Service) Supersede(ctx context.Context, envID, oldID, newID, reason str
 		valid_until = CASE WHEN valid_until IS NULL OR valid_until > ? THEN ? ELSE valid_until END WHERE id = ?`, now, until, until, oldID); err != nil {
 		return false, err
 	}
+	withdrawn, err := withdrawConflicts(ctx, tx, oldID, "", now)
+	if err != nil {
+		return false, err
+	}
 	if old.Scope == nf.Scope && nf.Supersedes == "" {
 		if _, err := tx.ExecContext(ctx, "UPDATE memory_facts SET supersedes = ? WHERE id = ?", oldID, newID); err != nil {
 			return false, err
@@ -247,6 +251,7 @@ func (s *Service) Supersede(ctx context.Context, envID, oldID, newID, reason str
 		return false, err
 	}
 	s.enqueue(chunks...)
+	s.tellWithdrawn(ctx, envID, withdrawn)
 	return true, nil
 }
 

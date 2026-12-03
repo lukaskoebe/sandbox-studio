@@ -96,7 +96,7 @@ var (
 	sourceKinds = []string{TierUser, TierVerified, TierDocument, TierInferred, SourceConsolidation}
 	pageKinds   = []string{"person", "project", "topic", "procedure", "teammate-self"}
 	verdicts    = []string{"contradiction", "temporal_supersession", "context_dependent", "duplicate"}
-	resolutions = []string{"keep_a", "keep_b", "keep_both", "edit"}
+	resolutions = []string{"keep_a", "keep_b", "keep_both", "edit", "forget_both"}
 )
 
 func oneOf(field, v string, allowed []string) error {
@@ -127,6 +127,22 @@ type Service struct {
 
 	queue chan int64    // chunk IDs to embed; bounded, overflow falls back to a sweep
 	sweep chan struct{} // asks the worker to look for every chunk missing a vector
+
+	// withdrawn hears the approvals of conflicts closed because a fact left memory.
+	withdrawn func(ctx context.Context, envID string, approvalIDs []string)
+}
+
+// OnConflictsWithdrawn sets fn to hear the approvals of open conflicts that close because
+// one of their facts left memory (retracted, superseded or deleted), so their cards can go.
+// Set it before the service is used.
+func (s *Service) OnConflictsWithdrawn(fn func(ctx context.Context, envID string, approvalIDs []string)) {
+	s.withdrawn = fn
+}
+
+func (s *Service) tellWithdrawn(ctx context.Context, envID string, approvalIDs []string) {
+	if s.withdrawn != nil && len(approvalIDs) > 0 {
+		s.withdrawn(ctx, envID, approvalIDs)
+	}
 }
 
 // QueueSize bounds the embedding queue. Chunks that do not fit are found by the next sweep.

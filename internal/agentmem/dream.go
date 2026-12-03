@@ -78,6 +78,7 @@ type DreamStats struct {
 	Contextual   int    `json:"contextual" doc:"Facts that got a context: they stay, and surface only where it is named"`
 	Suggested    int    `json:"suggested" doc:"Suggestions opened: a teammate fact to promote, or a core page"`
 	Conflicts    int    `json:"conflicts" doc:"Conflicts opened for the user"`
+	Forgotten    int    `json:"forgotten,omitempty" doc:"Inferred facts retracted because they only recorded where a repository's work stood (a branch, unpushed work)"`
 	Pages        int    `json:"pages" doc:"Entity pages created or regenerated"`
 	InputTokens  int    `json:"inputTokens"`
 	OutputTokens int    `json:"outputTokens"`
@@ -351,6 +352,11 @@ func (d *dreamer) run(ctx context.Context) error {
 		return err
 	}
 
+	// 0. Tidy what earlier versions or an interrupted run left.
+	if err := d.tidy(ctx); err != nil {
+		return err
+	}
+
 	// 1. Merge near-duplicates within the scope.
 	for _, f := range fresh {
 		if f.Scope != scope {
@@ -408,6 +414,42 @@ func (d *dreamer) run(ctx context.Context) error {
 		return err
 	}
 	return d.compile(ctx, nil)
+}
+
+// tidy retracts the scope's inferred facts that only record where a repository's work stood
+// (see WorkingState), which extraction no longer keeps; their conflicts close with them. It
+// then asks the user about open conflicts that have no card yet, as when a run stopped
+// between opening a conflict and asking.
+func (d *dreamer) tidy(ctx context.Context) error {
+	s := d.s
+	facts, err := s.Memory.Facts(ctx, d.env, memory.FactFilter{Scope: d.r.Scope})
+	if err != nil {
+		return err
+	}
+	for _, f := range facts {
+		if f.Tier != memory.TierInferred || f.Kind != memory.KindFact || !WorkingState(f.Text) ||
+			(f.Status != memory.StatusActive && f.Status != memory.StatusDisputed) {
+			continue
+		}
+		if _, err := s.Memory.SetFactStatus(ctx, d.env, f.ID, memory.StatusRetracted); err != nil {
+			return err
+		}
+		d.r.Stats.Forgotten++
+		d.touch(f)
+	}
+	open, err := s.Memory.OpenConflicts(ctx, d.env, d.r.Scope)
+	if err != nil {
+		return err
+	}
+	for _, c := range open {
+		if c.ApprovalID != "" {
+			continue
+		}
+		if err := s.requestConflictApproval(ctx, d.env, c); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // suggest opens the scope's suggestions: a core page for a fact the sessions keep recalling,
@@ -1050,12 +1092,25 @@ func (s *Service) requestConflictApproval(ctx context.Context, env string, c mem
 	return nil
 }
 
+// dismissWithdrawn closes the cards of conflicts that closed because one of their facts left
+// memory; it is memory.Service's OnConflictsWithdrawn.
+func (s *Service) dismissWithdrawn(ctx context.Context, env string, approvalIDs []string) {
+	for _, id := range approvalIDs {
+		if err := s.Store.DecideApproval(ctx, env, id, store.StatusDismissed, ""); err != nil && !errors.Is(err, store.ErrNotFound) {
+			s.Log.Warn("memory: closing the card of a withdrawn conflict", "approval", id, "err", err)
+		}
+	}
+	if s.Notify != nil {
+		s.Notify(env)
+	}
+}
+
 // decideConflict settles a memory.conflict approval from the inbox. Only dismiss is an
 // inbox action: it hides the request while the conflict stays open (and the shared fact
 // keeps winning). Resolving goes through ResolveConflict, which needs the user's choice.
 func (s *Service) decideConflict(ctx context.Context, a store.Approval, d integrations.Decision) error {
 	if d.Action != integrations.Dismiss {
-		return fmt.Errorf("%w: resolve the conflict with keep A, keep B, keep both or edit", integrations.ErrAction)
+		return fmt.Errorf("%w: resolve the conflict with keep A, keep B, keep both, edit or forget both", integrations.ErrAction)
 	}
 	if err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, store.StatusDismissed, ""); err != nil {
 		return err

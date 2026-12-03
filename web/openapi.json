@@ -1549,11 +1549,14 @@
             "type": "string"
           },
           "resolution": {
+            "description": "withdrawn: one of the facts left memory (retracted, superseded or deleted) before the user chose",
             "enum": [
               "keep_a",
               "keep_b",
               "keep_both",
-              "edit"
+              "edit",
+              "forget_both",
+              "withdrawn"
             ],
             "type": "string"
           },
@@ -1617,11 +1620,14 @@
             "type": "string"
           },
           "resolution": {
+            "description": "withdrawn: one of the facts left memory (retracted, superseded or deleted) before the user chose",
             "enum": [
               "keep_a",
               "keep_b",
               "keep_both",
-              "edit"
+              "edit",
+              "forget_both",
+              "withdrawn"
             ],
             "type": "string"
           },
@@ -1723,12 +1729,13 @@
             "type": "string"
           },
           "resolution": {
-            "description": "keep_a or keep_b retracts the other fact; keep_both keeps both, optionally qualified (\"in project X, …\"); edit replaces both with text",
+            "description": "keep_a or keep_b retracts the other fact; keep_both keeps both, optionally qualified (\"in project X, …\"); edit replaces both with text; forget_both retracts both, as for two states that no longer hold",
             "enum": [
               "keep_a",
               "keep_b",
               "keep_both",
-              "edit"
+              "edit",
+              "forget_both"
             ],
             "type": "string"
           },
@@ -2848,6 +2855,11 @@
           },
           "facts": {
             "description": "New facts in the run's window",
+            "format": "int64",
+            "type": "integer"
+          },
+          "forgotten": {
+            "description": "Inferred facts retracted because they only recorded where a repository's work stood (a branch, unpushed work)",
             "format": "int64",
             "type": "integer"
           },

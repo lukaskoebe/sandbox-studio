@@ -17,7 +17,7 @@ type Conflict struct {
 	Verdict    string     `json:"verdict" enum:"contradiction,temporal_supersession,context_dependent,duplicate" doc:"temporal_supersession: B looks like a newer value of A but has a lower tier or another scope, so it is not applied automatically"`
 	Reason     string     `json:"reason,omitempty" doc:"The judge's reasons"`
 	Status     string     `json:"status" enum:"open,resolved"`
-	Resolution string     `json:"resolution,omitempty" enum:"keep_a,keep_b,keep_both,edit"`
+	Resolution string     `json:"resolution,omitempty" enum:"keep_a,keep_b,keep_both,edit,forget_both,withdrawn" doc:"withdrawn: one of the facts left memory (retracted, superseded or deleted) before the user chose"`
 	Note       string     `json:"note,omitempty"`
 	ApprovalID string     `json:"approvalId,omitempty" doc:"The memory.conflict approval waiting on Home"`
 	CreatedAt  time.Time  `json:"createdAt"`
@@ -26,7 +26,7 @@ type Conflict struct {
 
 // ConflictResolution is the user's decision on a conflict.
 type ConflictResolution struct {
-	Resolution string `json:"resolution" enum:"keep_a,keep_b,keep_both,edit" doc:"keep_a or keep_b retracts the other fact; keep_both keeps both, optionally qualified (\"in project X, …\"); edit replaces both with text"`
+	Resolution string `json:"resolution" enum:"keep_a,keep_b,keep_both,edit,forget_both" doc:"keep_a or keep_b retracts the other fact; keep_both keeps both, optionally qualified (\"in project X, …\"); edit replaces both with text; forget_both retracts both, as for two states that no longer hold"`
 	Note       string `json:"note,omitempty" maxLength:"500"`
 	Text       string `json:"text,omitempty" maxLength:"2000" doc:"edit: the fact that replaces both"`
 	TextA      string `json:"textA,omitempty" maxLength:"2000" doc:"keep_both: a qualified rewrite of A"`
@@ -152,8 +152,10 @@ func (s *Service) SetConflictApproval(ctx context.Context, envID, id, approvalID
 //   - keep_both: both are active again, optionally rewritten with qualifiers (tier user).
 //   - edit: a new user fact with r.Text replaces both, which become superseded. It goes to
 //     shared memory if either fact was shared, else to their scope.
+//   - forget_both: both are retracted, as when neither holds any more.
 //
-// A fact stays disputed while another open conflict disputes it.
+// A fact stays disputed while another open conflict disputes it. A fact that leaves memory
+// here closes its other open conflicts too (see withdrawConflicts).
 func (s *Service) ResolveConflict(ctx context.Context, envID, id string, r ConflictResolution) (Conflict, error) {
 	if err := r.validate(); err != nil {
 		return Conflict{}, err
@@ -202,21 +204,42 @@ func (s *Service) ResolveConflict(ctx context.Context, envID, id string, r Confl
 		chunks = append(chunks, c)
 		return err
 	}
+	// keep brings back a kept fact that left memory while the conflict stayed open (before
+	// leaving closed its conflicts); refreshDisputed below makes it active.
+	keep := func(f Fact) error {
+		if f.Status == StatusActive || f.Status == StatusDisputed {
+			return nil
+		}
+		return setStatus(f, StatusDisputed)
+	}
 	summary := ""
 	switch r.Resolution {
 	case "keep_a":
-		err, summary = setStatus(b, StatusRetracted), fmt.Sprintf("kept %q, retracted %q", truncate(a.Text, 200), truncate(b.Text, 200))
+		err, summary = errors.Join(keep(a), setStatus(b, StatusRetracted)), fmt.Sprintf("kept %q, retracted %q", truncate(a.Text, 200), truncate(b.Text, 200))
 	case "keep_b":
-		err, summary = setStatus(a, StatusRetracted), fmt.Sprintf("kept %q, retracted %q", truncate(b.Text, 200), truncate(a.Text, 200))
+		err, summary = errors.Join(keep(b), setStatus(a, StatusRetracted)), fmt.Sprintf("kept %q, retracted %q", truncate(b.Text, 200), truncate(a.Text, 200))
 	case "keep_both":
 		err, summary = errors.Join(rewrite(a, r.TextA), rewrite(b, r.TextB)), "kept both in their contexts"
 	case "edit":
 		var c int64
 		c, err = s.replaceBoth(ctx, tx, envID, a, b, r.Text)
 		chunks, summary = append(chunks, c), fmt.Sprintf("replaced both with %q", truncate(r.Text, 200))
+	case "forget_both":
+		err, summary = errors.Join(setStatus(a, StatusRetracted), setStatus(b, StatusRetracted)), "forgot both"
 	}
 	if err != nil {
 		return Conflict{}, err
+	}
+	gone := map[string][]Fact{
+		"keep_a": {b}, "keep_b": {a}, "edit": {a, b}, "forget_both": {a, b},
+	}[r.Resolution]
+	var approvals []string
+	for _, f := range gone {
+		ids, err := withdrawConflicts(ctx, tx, f.ID, id, now)
+		if err != nil {
+			return Conflict{}, err
+		}
+		approvals = append(approvals, ids...)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE memory_conflicts SET status = 'resolved', resolution = ?, note = CASE WHEN ? = '' THEN note ELSE ? END,
 		resolved_at = ? WHERE id = ?`, r.Resolution, r.Note, r.Note, now, id); err != nil {
@@ -239,7 +262,52 @@ func (s *Service) ResolveConflict(ctx context.Context, envID, id string, r Confl
 		return Conflict{}, err
 	}
 	s.enqueue(append(chunks, c...)...)
+	s.tellWithdrawn(ctx, envID, approvals)
 	return s.Conflict(ctx, envID, id)
+}
+
+// withdrawConflicts closes the open conflicts of a fact that leaves memory (retracted,
+// superseded or deleted), but for the one with ID except, and lets each one's other fact be
+// active again unless another conflict still disputes it. It returns the approvals that
+// asked the user about them.
+func withdrawConflicts(ctx context.Context, tx execer, factID, except string, now int64) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, fact_a, fact_b, IFNULL(approval_id, '') FROM memory_conflicts
+		WHERE status = 'open' AND (fact_a = ? OR fact_b = ?) AND id != ?`, factID, factID, except)
+	if err != nil {
+		return nil, err
+	}
+	type open struct{ id, other, approval string }
+	var found []open
+	for rows.Next() {
+		var o open
+		var fa, fb string
+		if err := rows.Scan(&o.id, &fa, &fb, &o.approval); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if o.other = fa; fa == factID {
+			o.other = fb
+		}
+		found = append(found, o)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var approvals []string
+	for _, o := range found {
+		if _, err := tx.ExecContext(ctx, "UPDATE memory_conflicts SET status = 'resolved', resolution = 'withdrawn', resolved_at = ? WHERE id = ?",
+			now, o.id); err != nil {
+			return nil, err
+		}
+		if err := refreshDisputed(ctx, tx, o.other, now); err != nil {
+			return nil, err
+		}
+		if o.approval != "" {
+			approvals = append(approvals, o.approval)
+		}
+	}
+	return approvals, nil
 }
 
 // replaceBoth writes the user's replacement for a conflicting pair and supersedes both.
@@ -393,7 +461,19 @@ func (s *Service) ConflictBetween(ctx context.Context, envID, a, b string) (Conf
 // Conflicts lists an environment's conflicts, open ones first. With scope set, only
 // conflicts touching a fact of that scope are listed.
 func (s *Service) Conflicts(ctx context.Context, envID, scope string) ([]Conflict, error) {
+	return s.conflicts(ctx, envID, scope, "")
+}
+
+// OpenConflicts is Conflicts without the resolved ones.
+func (s *Service) OpenConflicts(ctx context.Context, envID, scope string) ([]Conflict, error) {
+	return s.conflicts(ctx, envID, scope, "open")
+}
+
+func (s *Service) conflicts(ctx context.Context, envID, scope, status string) ([]Conflict, error) {
 	where, args := "environment_id = ?", []any{envID}
+	if status != "" {
+		where, args = where+" AND status = ?", append(args, status)
+	}
 	if scope != "" {
 		if err := ValidateScope(scope); err != nil {
 			return nil, err

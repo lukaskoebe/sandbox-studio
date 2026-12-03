@@ -250,7 +250,7 @@ func (s *Service) projectPage(ctx context.Context, c caller, remote string) (mem
 // openConflicts are the open conflicts on the changed facts or their entities, and on the
 // teammate's own facts.
 func (s *Service) openConflicts(ctx context.Context, c caller, changes []memory.Fact) ([]memory.Conflict, error) {
-	all, err := s.Memory.Conflicts(ctx, c.env, "")
+	all, err := s.Memory.OpenConflicts(ctx, c.env, "")
 	if err != nil {
 		return nil, err
 	}

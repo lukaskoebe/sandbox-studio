@@ -209,3 +209,81 @@ func TestCompileEntityPage(t *testing.T) {
 		t.Fatal("core page changed over budget")
 	}
 }
+
+func TestConflictsCloseWhenAFactLeaves(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	var heard []string
+	f.svc.OnConflictsWithdrawn(func(_ context.Context, _ string, ids []string) { heard = append(heard, ids...) })
+	n := 0
+	pair := func() (Fact, Fact, Conflict) {
+		n++
+		a := f.fact(f.env, "teammate:a", KindFact, "In sandbox dev, step "+string(rune('0'+n))+" is on branch one", Origin{Tier: TierInferred, AuthorTeammate: "a"})
+		b := f.fact(f.env, "teammate:a", KindFact, "In sandbox dev, step "+string(rune('0'+n))+" is on branch two", Origin{Tier: TierInferred, AuthorTeammate: "a"})
+		c, _, err := f.svc.OpenConflict(ctx, f.env, a.ID, b.ID, "contradiction", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.svc.SetConflictApproval(ctx, f.env, c.ID, "approval-"+c.ID); err != nil {
+			t.Fatal(err)
+		}
+		return a, b, c
+	}
+	withdrawn := func(name string, c Conflict, kept Fact) {
+		t.Helper()
+		got, err := f.svc.Conflict(ctx, f.env, c.ID)
+		if name == "delete" && errors.Is(err, ErrNotFound) {
+			// The conflict went with the deleted fact.
+		} else if err != nil || got.Status != "resolved" || got.Resolution != "withdrawn" {
+			t.Fatalf("%s: conflict %+v %v", name, got, err)
+		}
+		if k, _ := f.svc.Fact(ctx, f.env, kept.ID); k.Status != StatusActive {
+			t.Fatalf("%s: the other fact is %s", name, k.Status)
+		}
+		if len(heard) == 0 || heard[len(heard)-1] != "approval-"+c.ID {
+			t.Fatalf("%s: heard %v", name, heard)
+		}
+	}
+
+	// Forget both retracts both.
+	a, b, c := pair()
+	r, err := f.svc.ResolveConflict(ctx, f.env, c.ID, ConflictResolution{Resolution: "forget_both"})
+	if err != nil || r.Resolution != "forget_both" || r.FactA.Status != StatusRetracted || r.FactB.Status != StatusRetracted {
+		t.Fatalf("forget_both %+v %v", r, err)
+	}
+
+	// Retracting, deleting or superseding one fact closes the conflict and frees the other.
+	a, b, c = pair()
+	if _, err := f.svc.SetFactStatus(ctx, f.env, a.ID, StatusRetracted); err != nil {
+		t.Fatal(err)
+	}
+	withdrawn("retract", c, b)
+	a, b, c = pair()
+	if err := f.svc.DeleteFact(ctx, f.env, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	withdrawn("delete", c, a)
+	a, b, c = pair()
+	nf := f.fact(f.env, "teammate:a", KindFact, "In sandbox dev, the steps are merged", UserOrigin)
+	if ok, err := f.svc.Supersede(ctx, f.env, a.ID, nf.ID, ""); err != nil || !ok {
+		t.Fatalf("supersede %v %v", ok, err)
+	}
+	withdrawn("supersede", c, b)
+	a, b, c = pair()
+	f.fact(f.env, "teammate:a", KindFact, "In sandbox dev, the steps are rebased", UserOrigin, func(in *FactInput) { in.Supersedes = b.ID })
+	withdrawn("create superseding", c, a)
+
+	// Keep A brings back an A that was retracted while the conflict stayed open, as an
+	// earlier version let happen.
+	a, b, c = pair()
+	if _, err := f.svc.db.ExecContext(ctx, "UPDATE memory_facts SET status = ? WHERE id = ?", StatusRetracted, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	r, err = f.svc.ResolveConflict(ctx, f.env, c.ID, ConflictResolution{Resolution: "keep_a"})
+	if err != nil || r.FactA.Status != StatusActive || r.FactB.Status != StatusRetracted {
+		t.Fatalf("keep_a of a retracted fact %+v %v", r, err)
+	}
+	if open, _ := f.svc.OpenConflicts(ctx, f.env, ""); len(open) != 0 {
+		t.Fatalf("open %+v", open)
+	}
+}

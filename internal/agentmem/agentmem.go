@@ -90,8 +90,10 @@ func New(st *store.Store, mem *memory.Service, keys Keys, log *slog.Logger) *Ser
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Service{Store: st, Memory: mem, Keys: keys, Log: log, Budget: DefaultBudget, Now: time.Now,
+	s := &Service{Store: st, Memory: mem, Keys: keys, Log: log, Budget: DefaultBudget, Now: time.Now,
 		db: st.DB(), jobs: make(chan extractJob, queueSize), chatTimers: map[string]*time.Timer{}, chatsDue: make(chan chatDue, queueSize)}
+	mem.OnConflictsWithdrawn(s.dismissWithdrawn)
+	return s
 }
 
 func (s *Service) now() time.Time { return s.Now().UTC() }

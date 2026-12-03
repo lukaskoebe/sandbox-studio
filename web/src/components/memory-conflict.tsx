@@ -149,7 +149,7 @@ export function ConflictBody({
           <StatusDot status="waiting" />
         ) : (
           <span className="text-muted-foreground">
-            resolved: {c.resolution}
+            {resolvedAs(c.resolution)}
           </span>
         )}
         <span className="text-muted-foreground">{formatAge(c.createdAt)}</span>
@@ -315,6 +315,15 @@ function ResolveForm({
           <Button size="sm" variant="outline" onClick={() => setMode("edit")}>
             Edit…
           </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={resolve.isPending}
+            title="Neither holds any more, as for a branch or other work in progress that has moved on"
+            onClick={() => submit({ resolution: "forget_both" })}
+          >
+            Forget both
+          </Button>
         </div>
       )}
       {mode === "both" && (
@@ -367,11 +376,31 @@ function ResolveForm({
         </div>
       )}
       <p className="text-muted-foreground">
-        Keeping one retracts the other. Every choice is recorded as yours, at
-        tier user.
+        Keeping one retracts the other; forgetting both retracts both. Every
+        choice is recorded as yours, at tier user.
       </p>
     </div>
   )
+}
+
+/** resolvedAs says how a resolved conflict was settled. */
+function resolvedAs(resolution: string | undefined): string {
+  switch (resolution) {
+    case "keep_a":
+      return "resolved: kept A"
+    case "keep_b":
+      return "resolved: kept B"
+    case "keep_both":
+      return "resolved: kept both"
+    case "edit":
+      return "resolved: replaced both"
+    case "forget_both":
+      return "resolved: forgot both"
+    case "withdrawn":
+      return "closed: one fact left memory first"
+    default:
+      return "resolved"
+  }
 }
 
 function QualifiedText({
