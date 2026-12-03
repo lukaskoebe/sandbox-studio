@@ -66,7 +66,9 @@ stops the gateway: it tries again after 5 ms, doubling up to a second, and logs 
    A sniffed name that fails this is ignored; a SOCKS domain that fails it is refused.
 3. A name under `lan.studio.internal` becomes the address it stands for
    (`192-168-178-20.lan.studio.internal` is `192.168.178.20`), so the policy and the log see
-   the address. Other names under `*.studio.internal` are virtual hosts served by the gateway
+   the address. An intercepted connection still serves the name: its certificate is for the
+   name the client sent in SNI, and a Host header naming it passes as the address
+   (`gateway.standsFor`). Other names under `*.studio.internal` are virtual hosts served by the gateway
    itself, e.g. `git.studio.internal` for [git review](git-review.md) and
    `transfer.studio.internal` for the [copies between VMs](rebase.md#workspace-and-home-copy), except
    `host.studio.internal`, which goes on like any host.

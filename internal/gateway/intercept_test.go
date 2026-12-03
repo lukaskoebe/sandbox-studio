@@ -61,6 +61,9 @@ const (
 	foreignPlaceholder   = "studio-gggggggggggggggggggggggggggggggg"
 	elsewherePlaceholder = "studio-hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
 	localPlaceholder     = "studio-llllllllllllllllllllllllllllllll"
+	// lanHost is a local network address, which a sandbox reaches as lanName.
+	lanHost = "192.168.178.20"
+	lanName = "192-168-178-20.lan.studio.internal"
 )
 
 var testBindings = fakeSecrets{
@@ -166,11 +169,19 @@ func newInterceptHarness(t *testing.T) *interceptHarness {
 		fmt.Fprintf(out, "%s %s?%s\n%s\n", r.Method, r.URL.EscapedPath(), r.URL.RawQuery, strings.Join(lines, "\n"))
 	})
 	h.echo = echo
+	lanLeaf, err := authority.Leaf(ctx, upEnv.ID, lanHost)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tlsUp := httptest.NewUnstartedServer(echo)
 	tlsUp.EnableHTTP2 = true
-	tlsUp.TLS = &tls.Config{GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-		return authority.Leaf(hello.Context(), upEnv.ID, hello.ServerName)
-	}}
+	tlsUp.TLS = &tls.Config{
+		// A client that dials an address sends no name: it gets the local network host's.
+		Certificates: []tls.Certificate{*lanLeaf},
+		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return authority.Leaf(hello.Context(), upEnv.ID, hello.ServerName)
+		},
+	}
 	tlsUp.StartTLS()
 	t.Cleanup(tlsUp.Close)
 	h1Up := httptest.NewUnstartedServer(echo)
@@ -197,6 +208,7 @@ func newInterceptHarness(t *testing.T) *interceptHarness {
 		"host.studio.internal": {ID: "r14", Action: store.ActionAllow},
 		"short.example":        {ID: "r11", Action: store.ActionAllow},
 		"upgradable.example":   {ID: "r12", Action: store.ActionProxy},
+		lanHost:                {ID: "r15", Action: store.ActionProxy},
 		"caddy.example":        {ID: "r8", Action: store.ActionCaddy, Config: store.RuleConfig{Caddyfile: caddyRule}},
 		"caddy-unbound.example": {ID: "r9", Action: store.ActionCaddy, Config: store.RuleConfig{
 			Caddyfile: "reverse_proxy https://example.com {\n  header_up X-Api-Key {secret.OTHER_KEY}\n}",
@@ -469,6 +481,33 @@ func TestInterceptRefusesMisplacedSecrets(t *testing.T) {
 	}
 	if h.requests() != before {
 		t.Error("the fronted request reached the upstream")
+	}
+}
+
+// A connection to a local network name is decided as the address the name stands for, and when
+// it is intercepted the sandbox is still served the name it connected to: the Host header naming
+// it passes, and the certificate is for it. Another local network name on the connection doesn't.
+func TestInterceptServesLocalNetworkNames(t *testing.T) {
+	h := newInterceptHarness(t)
+	c := h.client(t, h.envCA)
+	for _, url := range []string{"https://" + lanName + "/nas", "http://" + lanName + ":8080/nas"} {
+		resp, body := get(t, c, url)
+		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "GET /nas?") {
+			t.Errorf("%s: %d %q", url, resp.StatusCode, body)
+		}
+	}
+	if dialed := h.lastDial(); dialed != lanHost+":8080" {
+		t.Errorf("dialed %q", dialed)
+	}
+
+	req, _ := http.NewRequest("GET", "https://"+lanName+"/", nil)
+	req.Host = "192-168-178-21.lan.studio.internal"
+	before := h.requests()
+	if resp, body := do(t, c, req); resp.StatusCode != http.StatusMisdirectedRequest {
+		t.Errorf("another local network name: %d %q", resp.StatusCode, body)
+	}
+	if h.requests() != before {
+		t.Error("the request for another local network name reached the upstream")
 	}
 }
 

@@ -277,10 +277,7 @@ func (g *Gateway) handle(c net.Conn) {
 	if name = policy.Normalize(name); validHost(name) {
 		host, source = name, proto
 	}
-	// A name for a local network address stands for the address: rules and approvals name it.
-	if ip, ok := dnsproxy.LANAddr(host); ok {
-		host = ip.String()
-	}
+	host = standsFor(host)
 	port := int(target.port)
 	entry := g.Conns.add(sb.ID, Conn{Host: host, Port: port, Address: target.String(), Source: source})
 	verdict, ruleID, problem := VerdictFailed, "", ""
@@ -451,6 +448,17 @@ func (g *Gateway) decider(sb store.Sandbox) store.Sandbox {
 		}
 	}
 	return sb
+}
+
+// standsFor returns the host that a name a sandbox connects to stands for. A name under
+// lan.studio.internal stands for the local network address it spells, which rules, approvals and
+// the log name; any other name stands for itself. An intercepted connection is decided as the
+// address but still serves the name: its Host header and its certificate name it.
+func standsFor(name string) string {
+	if ip, ok := dnsproxy.LANAddr(name); ok {
+		return ip.String()
+	}
+	return name
 }
 
 // Names maps addresses a sandbox resolved back to the names it asked for.

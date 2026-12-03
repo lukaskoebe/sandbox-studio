@@ -248,8 +248,9 @@ func (ic *interception) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer t.done()
 	}
 	// The policy approved host, and the requests go there. A Host header naming another site
-	// would otherwise reach it through a shared front end (domain fronting).
-	if name := hostOnly(r.Host); name != "" && name != ic.host {
+	// would otherwise reach it through a shared front end (domain fronting). A local network name
+	// is the address the policy approved.
+	if name := hostOnly(r.Host); name != "" && standsFor(name) != ic.host {
 		ic.refuse(w, r, http.StatusMisdirectedRequest, fmt.Sprintf("This connection is to %s. Open a new connection for %s.", ic.host, name))
 		return
 	}
@@ -773,11 +774,16 @@ func maskedPrefix(original []byte, marked []bool, n int) []byte {
 
 // --- serving -------------------------------------------------------------------------------
 
-// serverTLS is the TLS configuration presented to a sandbox for host.
+// serverTLS is the TLS configuration presented to a sandbox for host. A sandbox that connected to
+// a local network name checks the certificate against that name, not the address it stands for.
 func (g *Gateway) serverTLS(envID, host string) *tls.Config {
 	return &tls.Config{
 		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-			return g.CA.Leaf(hello.Context(), envID, host)
+			name := host
+			if sni := policy.Normalize(hello.ServerName); sni != host && standsFor(sni) == host {
+				name = sni
+			}
+			return g.CA.Leaf(hello.Context(), envID, name)
 		},
 		NextProtos: []string{"h2", "http/1.1"},
 	}
