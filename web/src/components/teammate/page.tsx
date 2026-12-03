@@ -128,6 +128,20 @@ export function TeammatePage({
   // On narrow screens the open screen covers the conversation anyway.
   const full = wide && !folded && !!search.full
 
+  // Another computer on the screen starts on its own terminal, review and place in Files: what
+  // the URL says of the one before isn't its.
+  const leaving = (next?: string) =>
+    next !== computer?.id
+      ? {
+          term: undefined,
+          port: undefined,
+          review: undefined,
+          change: undefined,
+          files: undefined,
+          file: undefined,
+        }
+      : {}
+
   const screen = (change: ScreenChange) => {
     const { fold, full: enlarge, push, ...rest } = change
     // Enlarging along with a place to go, as a waiting push's Review does, is one step.
@@ -148,18 +162,8 @@ export function TeammatePage({
     if (!wide && rest.tab) setOverlay(true)
     onSearch(
       {
-        // Another computer starts on its own terminal, review and place in Files, unless the
-        // change names them.
-        ...(rest.computer && rest.computer !== computer?.id
-          ? {
-              term: undefined,
-              port: undefined,
-              review: undefined,
-              change: undefined,
-              files: undefined,
-              file: undefined,
-            }
-          : {}),
+        // Unless the change names them.
+        ...(rest.computer ? leaving(rest.computer) : {}),
         ...rest,
         ...(wide && rest.tab ? { fold: undefined } : {}),
         ...(wide && along ? { full: enlarge || undefined } : {}),
@@ -167,25 +171,46 @@ export function TeammatePage({
       push && "quiet"
     )
   }
-  // The computer side stays as it is: folded from the home, open from the desk.
-  const openThread = (chat: Chat) =>
+  // The computer side stays as it is: folded from the home, open from the desk. The screen
+  // follows a thread on another computer.
+  const openThread = (chat: Chat) => {
+    const asked = chat.sandboxId === computer?.id ? search.computer : undefined
+    const next = screenComputer(
+      owned,
+      mine,
+      asked,
+      chat.sandboxId,
+      lastComputer(env, id)
+    )
     onSearch(
       {
+        ...leaving(next?.id),
         thread: chat.id,
-        computer: chat.sandboxId === computer?.id ? search.computer : undefined,
+        computer: asked,
         fold: folded || undefined,
         full: undefined,
       },
       true
     )
-  const leaveThread = () =>
+  }
+  // Without the thread the screen goes back to the computer picked, if it showed the thread's.
+  const leaveThread = () => {
+    const next = screenComputer(
+      owned,
+      mine,
+      search.computer,
+      undefined,
+      lastComputer(env, id)
+    )
     onSearch(
       {
+        ...leaving(next?.id),
         thread: undefined,
         ...(!folded && !search.tab ? { tab: "terminal" } : {}),
       },
       true
     )
+  }
   // The desk: the home narrowed to a panel beside the open computer, no thread open.
   const desk = wide && !search.thread && !folded && !full
   // The top bar's layout switch: the conversation alone, both, or the computer alone.

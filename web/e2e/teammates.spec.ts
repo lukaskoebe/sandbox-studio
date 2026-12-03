@@ -552,6 +552,57 @@ test("a computer pinned beside a chat says the chat works elsewhere", async ({
   await expect(onShop.getByRole("status")).toHaveCount(0)
 })
 
+test("a thread on another computer opens the screen there without the last computer's place, and so does leaving it", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = `Two ${Math.random().toString(36).slice(2, 8)}`
+  const teammate = await addTeammate(api, env, name)
+  const shop = sandboxName("shop")
+  const docs = sandboxName("docs")
+  const shopId = await api.createSandbox(shop, teammate)
+  const docsId = await api.createSandbox(docs, teammate)
+  await api.guestReady(docsId)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${docsId}/chats`
+  ))!
+  await api.json("POST", `/api/environments/${env}/chats/${chat.id}/prompt`, {
+    text: "Tidy the docs",
+  })
+
+  // The desk: shop's Files, at a folder.
+  await page.goto(
+    `/e/${env}/teammates/${teammate}?computer=${shopId}&tab=files&files=web`
+  )
+  const onShop = page.getByRole("region", { name: `${shop}'s screen` })
+  await expect(onShop).toBeVisible({ timeout: 15_000 })
+  await page
+    .getByRole("main")
+    .getByRole("region", { name: "Threads", exact: true })
+    .getByRole("button", { name: /Tidy the docs/ })
+    .click()
+  // The screen follows the thread to docs, at the start of its Files.
+  const onDocs = page.getByRole("region", { name: `${docs}'s screen` })
+  await expect(onDocs).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`thread=${chat.id}`))
+  await expect(page).not.toHaveURL(/[?&]files=/)
+  await expect(onDocs.getByRole("tab", { name: "Files" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
+
+  // A place in docs' Files stays with docs: leaving the thread goes back to shop without it.
+  const tree = onDocs.getByRole("tree", { name: "Workspace" })
+  await tree.getByRole("treeitem", { name: /^web( |$)/ }).click()
+  await expect(page).toHaveURL(/[?&]files=web(&|$)/)
+  await page.keyboard.press("Escape")
+  await expect(onShop).toBeVisible()
+  await expect(page).not.toHaveURL(/thread=/)
+  await expect(page).not.toHaveURL(/[?&]files=/)
+})
+
 test("a teammate's settings show what it knows and works on, its own rules, and turn its memory's learning and dreaming off", async ({
   page,
   api,
