@@ -675,13 +675,7 @@ func (s *Service) stopIdle(ctx context.Context, idle time.Duration) {
 		s.mu.Lock()
 		still := !st.anyTakeover() && s.now().Sub(st.lastUsed) > idle
 		s.mu.Unlock()
-		if still {
-			_, status, err := s.VMs.BrowserStatus(ctx, st.env, st.teammate)
-			if err == nil && status != runtime.StatusStopped && status != runtime.StatusAbsent {
-				if err := s.VMs.StopBrowser(ctx, st.env, st.teammate); err != nil {
-					s.log().Warn("stopping an idle browser failed", "teammate", st.teammate, "err", err)
-				}
-			}
+		if still && s.stopIdleVM(ctx, st) {
 			s.mu.Lock()
 			st.reset()
 			st.vm = ""
@@ -689,4 +683,23 @@ func (s *Service) stopIdle(ctx context.Context, idle time.Duration) {
 		}
 		<-st.run
 	}
+}
+
+// stopIdleVM stops st's idle browser VM, and reports whether it no longer runs: stopped now, or
+// stopped or gone already. A VM whose status can't be read, or that didn't stop, keeps its run,
+// so the broker doesn't forget a browser that may still be running; the next sweep tries again.
+func (s *Service) stopIdleVM(ctx context.Context, st *state) bool {
+	_, status, err := s.VMs.BrowserStatus(ctx, st.env, st.teammate)
+	if err != nil {
+		s.log().Warn("reading an idle browser's status failed", "teammate", st.teammate, "err", err)
+		return false
+	}
+	if status == runtime.StatusStopped || status == runtime.StatusAbsent {
+		return true
+	}
+	if err := s.VMs.StopBrowser(ctx, st.env, st.teammate); err != nil {
+		s.log().Warn("stopping an idle browser failed", "teammate", st.teammate, "err", err)
+		return false
+	}
+	return true
 }

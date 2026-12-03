@@ -327,6 +327,8 @@ type fakeVMs struct {
 	crashed    map[string]bool // by teammate: the VM died without being stopped
 	stops      int
 	statusHook func()
+	// stopErr fails every stop, and statusErr every status read, while set.
+	stopErr, statusErr error
 }
 
 // crash makes a teammate's browser VM stop unexpectedly, as msb reports it.
@@ -354,6 +356,9 @@ func (v *fakeVMs) EnsureBrowser(ctx context.Context, envID, teammateID, image st
 func (v *fakeVMs) StopBrowser(_ context.Context, _, teammateID string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.stopErr != nil {
+		return v.stopErr
+	}
 	if v.stopped == nil {
 		v.stopped = map[string]bool{}
 	}
@@ -376,10 +381,13 @@ func (v *fakeVMs) BrowserStatus(ctx context.Context, envID, teammateID string) (
 		return sb, runtime.StatusAbsent, nil
 	}
 	v.mu.Lock()
-	stopped, crashed, hook := v.stopped[teammateID], v.crashed[teammateID], v.statusHook
+	stopped, crashed, hook, statusErr := v.stopped[teammateID], v.crashed[teammateID], v.statusHook, v.statusErr
 	v.mu.Unlock()
 	if hook != nil {
 		hook()
+	}
+	if statusErr != nil {
+		return sb, "", statusErr
 	}
 	if crashed {
 		return sb, runtime.StatusCrashed, nil

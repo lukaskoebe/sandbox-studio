@@ -1071,6 +1071,57 @@ func TestIdleStop(t *testing.T) {
 	}
 }
 
+// The idle stop forgets a browser's run only once its VM stopped: a VM whose status can't be
+// read, or that didn't stop, keeps its run, and the next sweep tries again.
+func TestIdleStopKeepsARunItCouldNotEnd(t *testing.T) {
+	f := newFixture(t)
+	now := time.Now()
+	f.svc.Now = func() time.Time { return now }
+	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
+	before, _ := f.svc.Status(f.ctx, f.env, f.ada.ID)
+	if before.SessionID == "" {
+		t.Fatalf("status %+v", before)
+	}
+	st := f.state(f.ada.ID)
+	vm := func() string {
+		f.svc.mu.Lock()
+		defer f.svc.mu.Unlock()
+		return st.vm
+	}
+	now = now.Add(time.Hour)
+	for _, c := range []struct {
+		what               string
+		stopErr, statusErr error
+	}{
+		{"a failed stop", errors.New("the VM is busy"), nil},
+		{"an unread status", nil, errors.New("msb did not answer")},
+	} {
+		f.vms.mu.Lock()
+		f.vms.stopErr, f.vms.statusErr = c.stopErr, c.statusErr
+		f.vms.mu.Unlock()
+		f.svc.stopIdle(f.ctx, 10*time.Minute)
+		f.svc.mu.Lock()
+		session := st.session
+		f.svc.mu.Unlock()
+		if vm() == "" || session != before.SessionID {
+			t.Errorf("after %s the run was forgotten: vm %q, session %q", c.what, vm(), session)
+		}
+	}
+	if !strings.Contains(f.logs.String(), "stopping an idle browser failed") {
+		t.Errorf("the failed stop was not logged: %s", f.logs)
+	}
+	f.vms.mu.Lock()
+	f.vms.stopErr, f.vms.statusErr = nil, nil
+	f.vms.mu.Unlock()
+	f.svc.stopIdle(f.ctx, 10*time.Minute)
+	if f.vms.stops != 1 || vm() != "" {
+		t.Errorf("the next sweep: %d stops, vm %q", f.vms.stops, vm())
+	}
+	if st, _ := f.svc.Status(f.ctx, f.env, f.ada.ID); st.VM != "stopped" || st.SessionID != "" {
+		t.Errorf("status after the stop %+v", st)
+	}
+}
+
 // A teammate's browser is reached only through its own environment: stopping it, or the
 // policy's calls, through another environment's path leave the user's takeover, the
 // throwaway sessions and the run as they were.

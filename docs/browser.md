@@ -48,7 +48,8 @@ Why per teammate:
   browser window's options menu creates the VM from the browser image: 2 CPUs, 2 GiB of
   memory and a 2 GiB disk for the profile.
 - **Stopped when idle.** A VM with no call and no live viewer for 10 minutes stops. The
-  profile disk stays.
+  profile disk stays. The broker forgets the run only once the VM stopped: when the stop fails,
+  or msb's status can't be read, the run stays and the next sweep, a minute later, tries again.
 - **A crash ends the run.** msb's status says whether the VM runs, for the browser window
   and for the broker alike. A VM that crashed, or stopped outside Studio, is started on the
   next call or Wake up even while a guest session from its old run looks open: the hub
