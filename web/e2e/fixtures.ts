@@ -361,7 +361,7 @@ export function composingEnter(field: Locator) {
         keyCode: 229,
         bubbles: true,
         cancelable: true,
-      } as KeyboardEventInit)
+      })
     )
   )
 }

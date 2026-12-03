@@ -24,7 +24,8 @@ export function useProviderModels({
   const [state, setState] = useState<{
     for: string
     models: string[]
-    contexts?: Record<string, number>
+    /** Context windows by model, for the models the endpoint lists one for. */
+    contexts?: Partial<Record<string, number>>
     error?: string
   }>()
   const url = baseUrl.trim()

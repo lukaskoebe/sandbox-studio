@@ -306,7 +306,7 @@ function pictureOfText(data: DataTransfer) {
   const html = data.getData("text/html")
   if (!html) return false
   const doc = new DOMParser().parseFromString(html, "text/html")
-  return !!doc.body.textContent?.trim()
+  return !!doc.body.textContent.trim()
 }
 
 /**

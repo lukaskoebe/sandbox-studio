@@ -75,7 +75,7 @@ export function LeadDayPage({ env, day }: { env: string; day: string }) {
                 request, so a past day keeps what was written. */}
             {v && !quiet && <CopyButton markdown={v.markdown} />}
             {v && !quiet && isToday && (
-              <SummarizeButton env={env} writing={!!lead.data?.writing} />
+              <SummarizeButton env={env} writing={!!lead.data.writing} />
             )}
           </div>
         </div>
