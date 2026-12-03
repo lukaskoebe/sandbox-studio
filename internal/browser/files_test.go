@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -232,6 +233,96 @@ func TestRelayFiles(t *testing.T) {
 	if !strings.Contains(note, "They gave the page files from their computer: a.txt, b (2).png (chosen); a.txt (dropped).") {
 		t.Errorf("handback note %q", note)
 	}
+}
+
+// The view moving between tabs moves the watch for the page's requests for files at once, as
+// often as the user switches: a switch is no failure of the watch, which five in a row end.
+func TestTabSwitchesKeepTheFilesWatch(t *testing.T) {
+	f := newFixture(t)
+	var mu sync.Mutex
+	current := "T1"
+	ready := make(chan string, 16) // a tab's watch, once it intercepts the file chooser
+	devtools := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/json/list":
+			mu.Lock()
+			id := current
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode([]map[string]string{{"id": id, "type": "page", "url": "about:blank"}})
+		case strings.HasPrefix(r.URL.Path, "/devtools/page/"):
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer c.CloseNow()
+			for {
+				_, data, err := c.Read(r.Context())
+				if err != nil {
+					return
+				}
+				var m struct {
+					ID     int64  `json:"id"`
+					Method string `json:"method"`
+				}
+				_ = json.Unmarshal(data, &m)
+				reply, _ := json.Marshal(map[string]any{"id": m.ID, "result": map[string]any{}})
+				if c.Write(r.Context(), websocket.MessageText, reply) != nil {
+					return
+				}
+				if m.Method == "Page.setInterceptFileChooserDialog" {
+					ready <- strings.TrimPrefix(r.URL.Path, "/devtools/page/")
+				}
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer devtools.Close()
+	f.fb.devtoolsPort = 9222
+	f.fb.dial = func(port int) (net.Conn, error) {
+		if port == 9222 {
+			return net.Dial("tcp", strings.TrimPrefix(devtools.URL, "http://"))
+		}
+		return nil, errors.New("nothing listens there")
+	}
+	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
+	st := f.state(f.ada.ID)
+	f.svc.mu.Lock()
+	vm, session := st.vm, st.session
+	f.svc.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(f.ctx, 10*time.Second)
+	defer cancel()
+	vf := newViewFiles()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.svc.watchFiles(ctx, st, &st.page, f.env, vm, session, nil, vf)
+	}()
+	watching := func(id string) {
+		t.Helper()
+		select {
+		case got := <-ready:
+			if got != id {
+				t.Fatalf("watching %s, want %s", got, id)
+			}
+		case <-done:
+			t.Fatalf("the watch ended before tab %s", id)
+		case <-ctx.Done():
+			t.Fatalf("tab %s is not watched", id)
+		}
+	}
+	watching("T1")
+	for i := range 8 {
+		id := []string{"T2", "T1"}[i%2]
+		mu.Lock()
+		current = id
+		mu.Unlock()
+		vf.tabsChanged()
+		watching(id)
+	}
+	cancel()
+	<-done
 }
 
 // A file for the page goes to the browser VM's pastes, under a free name, only while the

@@ -793,8 +793,10 @@ on the frame:
   teammate drives is dropped, and the input gets nothing, as before; an agent's own uploads
   with `DOM.setFileInputFiles` are untouched. A request without the input's `backendNodeId`
   can't be answered, and the card says to drop the files instead. The socket follows the view
-  to another tab; a change to the tabs that keeps the tab keeps the socket and the waiting
-  request. A guest older than the DevTools command gets no watch, and the card never shows.
+  to another tab at once, however often the user switches; a change to the tabs that keeps the
+  tab keeps the socket and the waiting request. A socket that fails is tried again after a
+  growing pause, and five failures in a row end the watch. A guest older than the DevTools
+  command gets no watch, and the card never shows.
 - **The files.** Each chosen or dropped file first goes to the browser VM:
   `POST …/browser/files?session=&name=` (octet-stream, at most 100 MiB,
   `agentproto.MaxPasteBytes`) puts it into `/tmp/studio-pastes`, owned by the user Chromium

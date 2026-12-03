@@ -122,9 +122,14 @@ type cdpReply struct {
 	err    error
 }
 
+// errRetargeted ends the watch of a page when the view shows another tab. It is no failure:
+// the watch moves to that tab at once.
+var errRetargeted = errors.New("the view shows another tab")
+
 // watchFiles keeps a watch on the view's page until ctx ends, telling the view when the
 // page asks for files. A browser whose debugging port can't be reached (a guest agent from
-// before DevTools) leaves the view without files and otherwise working.
+// before DevTools) leaves the view without files and otherwise working. Five failures in a
+// row end the watch; the view moving to another tab is none.
 func (s *Service) watchFiles(ctx context.Context, st *state, pg *page, envID, vm, session string, client *websocket.Conn, vf *viewFiles) {
 	failures := 0
 	for ctx.Err() == nil && failures < 5 {
@@ -132,6 +137,10 @@ func (s *Service) watchFiles(ctx context.Context, st *state, pg *page, envID, vm
 		err := s.watchPageOnce(ctx, st, pg, envID, vm, session, client, vf)
 		if ctx.Err() != nil {
 			return
+		}
+		if errors.Is(err, errRetargeted) {
+			failures = 0
+			continue
 		}
 		if s.now().Sub(started) > 30*time.Second {
 			failures = 0
@@ -213,8 +222,11 @@ func (s *Service) watchPageOnce(ctx context.Context, st *state, pg *page, envID,
 			s.mu.Unlock()
 			next, err := s.devToolsTarget(lctx, vm, port, want)
 			lcancel()
-			if err != nil || next.ID != target.ID {
-				return nil
+			if err != nil {
+				return err
+			}
+			if next.ID != target.ID {
+				return errRetargeted
 			}
 		}
 	}
