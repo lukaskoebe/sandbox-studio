@@ -96,6 +96,45 @@ func TestBrowserLoginAgentsMayUseIsFilledWithoutAsking(t *testing.T) {
 	}
 }
 
+// A login the agents may use is not filled into a page the user took over while the agent's
+// call ran: the fill is the agent's, and refused as its commands are.
+func TestBrowserLoginAgentsMayUseIsNotFilledUnderTheUser(t *testing.T) {
+	f := newFixture(t)
+	login, err := f.st.CreateSecret(f.ctx, store.Secret{ID: "login-ada", EnvironmentID: f.env, TeammateIDs: []string{f.ada.ID}, Name: "EXAMPLE_COM", Sealed: []byte("sealed"),
+		Hosts: []string{"example.com"}, Placeholder: "studio-login-ada", BrowserOnly: true, Username: "ada", AgentMayUse: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.keys[login.ID] = "ada-password"
+	if _, err := f.call(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`); err != nil {
+		t.Fatal(err)
+	}
+	// The user takes over while the call reads the page's address, its first command.
+	started, release := make(chan struct{}), make(chan struct{})
+	f.fb.mu.Lock()
+	f.fb.blockArgs, f.fb.blockStarted, f.fb.blockRelease = "get url", started, release
+	f.fb.mu.Unlock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.call(f.sbAda, agentproto.MethodBrowserFillCredential, `{"ref":"e2","name":"EXAMPLE_COM"}`)
+		done <- err
+	}()
+	<-started
+	if err := f.svc.SetTakeover(f.ctx, f.env, f.ada.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "the user took over the browser") {
+		t.Errorf("fill under the user: %v", err)
+	}
+	f.fb.mu.Lock()
+	got := f.fb.values["e2"]
+	f.fb.mu.Unlock()
+	if got == "ada-password" {
+		t.Error("the login was filled into the page the user drives")
+	}
+}
+
 // A page asking for Basic credentials shows in the browser's status while its host still asks.
 func TestSignInShowsInStatus(t *testing.T) {
 	f := newFixture(t)

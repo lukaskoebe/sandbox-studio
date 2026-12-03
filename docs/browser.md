@@ -294,7 +294,9 @@ Parsing that is not confirmed against a live Chromium is marked `// verify (live
    that the page's host is bound to it.
 2. Raises a `browser.credential` approval showing the teammate, field, origin and credential
    name. A browser login whose **agents use it without asking** is on skips this step: Studio
-   fills it at once, and the action log records the fill as usual.
+   fills it at once, and the action log records the fill as usual. Should the user take the
+   session over while the call runs, that fill is refused like the agent's other commands; a
+   fill the user approved goes in while they drive too.
 3. On Fill, Studio unseals the value and runs `fill @ref <value>` directly in the VM.
 4. The agent gets "filled <name>". It never sees the value.
 

@@ -174,9 +174,11 @@ func (c *call) fillCredential(ctx context.Context, params json.RawMessage) (any,
 		Session: c.pg.id, Credential: in.Name, Ref: ref, Origin: origin, URL: pageURL, Role: info.Role, Label: info.Name}
 	if sec.BrowserOnly && sec.AgentMayUse {
 		// The user lets the teammate's agents use this login without asking. Studio fills it
-		// as it would an approved one, and the action log says so.
+		// as it would an approved one, and the action log says so. The fill takes the browser
+		// again, after the user may have taken the session over: as the agent's own, it is
+		// refused then, as the agent's commands are.
 		<-c.st.run
-		err := c.s.fillApproved(ctx, c.st.env, payload)
+		err := c.s.fillApproved(ctx, c.st.env, payload, true)
 		c.st.run <- struct{}{}
 		if err != nil {
 			return nil, userError{err}
@@ -268,7 +270,7 @@ func (s *Service) decideCredential(ctx context.Context, a store.Approval, allow 
 		close(o.done)
 		return nil
 	}
-	err := s.fillApproved(ctx, a.EnvironmentID, p)
+	err := s.fillApproved(ctx, a.EnvironmentID, p, false)
 	o.err = err
 	close(o.done)
 	return err
@@ -308,7 +310,11 @@ func printText(raw json.RawMessage) string {
 	return strings.TrimSpace(v.Text)
 }
 
-func (s *Service) fillApproved(ctx context.Context, envID string, p CredentialPayload) error {
+// fillApproved fills a credential into the page of the payload's session: one the user
+// approved, or one the agent may use without asking (byAgent). The user's approval fills it
+// while they drive the session too; the agent's own fill is refused then (ErrPaused), as the
+// agent's commands are.
+func (s *Service) fillApproved(ctx context.Context, envID string, p CredentialPayload, byAgent bool) error {
 	st, err := s.state(envID, p.TeammateID)
 	if err != nil {
 		return err
@@ -321,7 +327,11 @@ func (s *Service) fillApproved(ctx context.Context, envID string, p CredentialPa
 	defer func() { <-st.run }()
 	s.mu.Lock()
 	pg := st.pageFor(p.Session)
+	driving := pg != nil && pg.takeover
 	s.mu.Unlock()
+	if byAgent && driving {
+		return ErrPaused
+	}
 	if pg == nil {
 		// The ephemeral session ended; log it under its ID all the same.
 		pg = &page{id: p.Session}
