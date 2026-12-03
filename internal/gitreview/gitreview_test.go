@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ import (
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/format/pktline"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp"
@@ -1087,6 +1089,74 @@ func TestNonFastForwardAndDeletesAreRefused(t *testing.T) {
 	}
 	if n := len(h.approvals(t, KindPush, "")); n != 0 {
 		t.Fatalf("refused pushes raised %d approvals", n)
+	}
+}
+
+// A file name with a newline would fake lines of the review's diff: go-git writes names into
+// a diff as they are. Such a push is refused, even when a later commit removes the file; a
+// name the forge already has is shown quoted, without content.
+func TestPushNamingAFileWithAControlCharacterIsRefused(t *testing.T) {
+	h := newHarness(t)
+	g := h.guest(t, h.env.ID, "one")
+	repo := g.clone(t)
+	fake := "x.txt\n+++ b/innocent.txt"
+	// go-git's worktree refuses such a name, so the objects are made by hand.
+	put := func(o interface {
+		Encode(plumbing.EncodedObject) error
+	}) plumbing.Hash {
+		obj := repo.Storer.NewEncodedObject()
+		if err := o.Encode(obj); err != nil {
+			t.Fatal(err)
+		}
+		h, err := repo.Storer.SetEncodedObject(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	blob := repo.Storer.NewEncodedObject()
+	blob.SetType(plumbing.BlobObject)
+	w, _ := blob.Writer()
+	_, _ = io.WriteString(w, "payload\n")
+	_ = w.Close()
+	blobHash, err := repo.Storer.SetEncodedObject(blob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := repo.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := repo.CommitObject(head.Hash())
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := parent.Tree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := put(&object.Tree{Entries: []object.TreeEntry{{Name: fake, Mode: filemode.Regular, Hash: blobHash}}})
+	entries := append([]object.TreeEntry{{Name: "dir", Mode: filemode.Dir, Hash: dir}}, base.Entries...)
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+	sig := object.Signature{Name: "Ada", Email: "ada@example.com", When: time.Now()}
+	sneaky := put(&object.Commit{Author: sig, Committer: sig, Message: "Sneaky", TreeHash: put(&object.Tree{Entries: entries}), ParentHashes: []plumbing.Hash{parent.Hash}})
+	// A later commit removes it, so the push's own diff doesn't show it.
+	hidden := put(&object.Commit{Author: sig, Committer: sig, Message: "Hide it", TreeHash: base.Hash, ParentHashes: []plumbing.Hash{sneaky}})
+	if err := repo.Storer.SetReference(plumbing.NewHashReference("refs/heads/main", hidden)); err != nil {
+		t.Fatal(err)
+	}
+	err = push(repo, "refs/heads/main:refs/heads/topic", false)
+	if err == nil || !strings.Contains(err.Error(), "rename it and push again") || !strings.Contains(err.Error(), `dir/x.txt\n+++ b/innocent.txt`) {
+		t.Fatalf("push: %v", err)
+	}
+	if n := len(h.approvals(t, KindPush, "")); n != 0 {
+		t.Fatalf("a refused push raised %d approvals", n)
+	}
+
+	ch := &object.Change{From: object.ChangeEntry{Name: fake}}
+	text, add, del := h.svc.changeDiff(h.ctx, h.forge.repo, ch)
+	if strings.Contains(text, "\n+++ b/innocent.txt") || !strings.Contains(text, `"a/x.txt\n+++ b/innocent.txt"`) || add != 0 || del != 0 {
+		t.Fatalf("diff of a name with a newline:\n%s", text)
 	}
 }
 

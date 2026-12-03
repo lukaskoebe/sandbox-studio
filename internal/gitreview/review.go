@@ -4,6 +4,7 @@ import (
 	"container/heap"
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,6 +80,9 @@ func (s *Service) review(ctx context.Context, r *git.Repository, rm *remote, old
 		}
 		inNew[h] = true
 		commits = append(commits, c)
+	}
+	if err := checkNames(r, newObjs, commits); err != nil {
+		return rv, err
 	}
 	commits = newestFirst(commits)
 	for i, c := range commits {
@@ -277,11 +281,71 @@ func (s *Service) rewrite(ctx context.Context, r *git.Repository, rv *PushReview
 	return nil
 }
 
-// changeDiff renders one file's change, summarizing large files and submodules.
+// controlNameError is a push whose new trees name a file with a control character, such as a
+// newline. go-git writes names into a diff as they are, so such a name could fake lines of the
+// review's diff.
+type controlNameError struct{ path string }
+
+func (e *controlNameError) Error() string {
+	return "the push names a file with a control character: " + strconv.Quote(e.path)
+}
+
+// hasControl reports whether a name holds a control character, which git C-quotes in a diff.
+func hasControl(name string) bool {
+	return strings.IndexFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0
+}
+
+// checkNames refuses a push whose new trees, those of commits among newObjs, name a file
+// with a control character. Trees the forge has already are not walked.
+func checkNames(r *git.Repository, newObjs []plumbing.Hash, commits []*object.Commit) error {
+	isNew := make(map[plumbing.Hash]bool, len(newObjs))
+	for _, h := range newObjs {
+		isNew[h] = true
+	}
+	seen := map[plumbing.Hash]bool{}
+	var walk func(h plumbing.Hash, dir string) error
+	walk = func(h plumbing.Hash, dir string) error {
+		if seen[h] || !isNew[h] {
+			return nil
+		}
+		seen[h] = true
+		t, err := r.TreeObject(h)
+		if err != nil {
+			return err
+		}
+		for _, e := range t.Entries {
+			p := dir + e.Name
+			if hasControl(e.Name) {
+				return &controlNameError{path: p}
+			}
+			if e.Mode == filemode.Dir {
+				if err := walk(e.Hash, p+"/"); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	for _, c := range commits {
+		if err := walk(c.TreeHash, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// changeDiff renders one file's change, summarizing large files and submodules. A name with a
+// control character, which a push can't bring but the forge may have, is shown quoted, without
+// its content, as go-git would write it into the diff as it is.
 func (s *Service) changeDiff(ctx context.Context, r *git.Repository, ch *object.Change) (string, int, int) {
 	name := ch.To.Name
 	if name == "" {
 		name = ch.From.Name
+	}
+	if hasControl(ch.From.Name) || hasControl(ch.To.Name) {
+		q := strconv.Quote(name)
+		return fmt.Sprintf("diff --git %s %s\n[%s: a file name with a control character; not shown]\n",
+			strconv.Quote("a/"+name), strconv.Quote("b/"+name), q[1:len(q)-1]), 0, 0
 	}
 	for _, e := range []object.ChangeEntry{ch.From, ch.To} {
 		if e.Name == "" {

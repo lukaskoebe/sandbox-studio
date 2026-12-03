@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	git "github.com/go-git/go-git/v5"
@@ -378,6 +379,11 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	rv, err := s.review(ctx, repo, rm, diffFrom, cmd.New, objs)
 	if err == nil && forced {
 		err = s.rewrite(ctx, repo, &rv, current, cmd.New, objs)
+	}
+	var control *controlNameError
+	if errors.As(err, &control) {
+		return "", refusal("the push names a file with a control character, such as a newline, which its review couldn't show: " +
+			strconv.Quote(control.path) + "; rename it and push again")
 	}
 	var fetch *fetchError
 	if errors.As(err, &fetch) {

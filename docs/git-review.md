@@ -303,7 +303,10 @@ body is limited to 16 MiB.
    - the new commit descends from the old one (a fast-forward), or the push is *forced*: it
      rewrites the branch, such as `git push --force-with-lease` after a rebase. A forced push
      of the repository's default branch is refused ("non-fast-forward"); while the forge
-     doesn't say which that is (no API, or the API failed), `main` and `master` are.
+     doesn't say which that is (no API, or the API failed), `main` and `master` are;
+   - no file name in a tree the push brings holds a control character, such as a newline,
+     which could fake lines of the review's diff, as go-git writes names into it as they
+     are. A diff shows such a name the forge has already quoted, without its content.
 3. An accepted update is kept under `refs/studio/push/<id>`, a `git.push` approval is
    raised (subject `<forge>/<path>:<branch>`, deduplicated; a newer push to the
    same branch supersedes a pending one, dismissing its approval in the same transaction,
