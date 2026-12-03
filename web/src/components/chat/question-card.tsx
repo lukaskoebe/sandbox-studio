@@ -135,15 +135,21 @@ export function QuestionCard({
   const send = async (action: "accept" | "decline", content?: unknown) => {
     setSending(action)
     setError(undefined)
-    const res = await fetchClient.POST(
-      "/api/environments/{env}/chats/{chat}/items/{item}/answer",
-      {
-        params: { path: { env, chat: chatId, item: item.id } },
-        body: { action, content },
-      }
-    )
-    setSending(undefined)
-    if (res.error) setError(errorMessage(res.error))
+    // Studio unreachable throws rather than answers: the card says so and can send again.
+    try {
+      const res = await fetchClient.POST(
+        "/api/environments/{env}/chats/{chat}/items/{item}/answer",
+        {
+          params: { path: { env, chat: chatId, item: item.id } },
+          body: { action, content },
+        }
+      )
+      if (res.error) setError(errorMessage(res.error))
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setSending(undefined)
+    }
   }
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()

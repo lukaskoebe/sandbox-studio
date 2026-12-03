@@ -887,3 +887,61 @@ test("typing in a stopped computer's chat starts it, and the message waits for i
   await expect(main.getByText(done)).toHaveCount(1)
   await expect(main.getByText("Typing a message starts it.")).toBeHidden()
 })
+
+test("an answer to an agent's question that can't reach Studio says so and can be sent again", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const teammate = await addTeammate(api, env, `Asker ${sandboxName("")}`)
+  const id = await api.createSandbox(sandboxName("asker"), teammate)
+  await api.guestReady(id)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  await api.json("POST", `/api/environments/${env}/chats/${chat.id}/prompt`, {
+    text: "Please run the tests",
+  })
+  // The scripted agent asks no questions: the log the page loads gets one.
+  await page.route(
+    new RegExp(`/api/environments/${env}/chats/${chat.id}\\?`),
+    async (route) => {
+      const res = await route.fetch()
+      const log = (await res.json()) as {
+        turns: { id: string }[]
+        items: Record<string, unknown>[] | null
+      }
+      log.items = [
+        ...(log.items ?? []),
+        {
+          id: "question-1",
+          chatId: chat.id,
+          turnId: log.turns[0].id,
+          kind: "question",
+          status: "pending",
+          seq: 1_000_000,
+          rev: 1,
+          updatedAt: new Date().toISOString(),
+          question: { message: "Shall I go on?", schema: { type: "object" } },
+        },
+      ]
+      await route.fulfill({ response: res, json: log })
+    }
+  )
+  // Studio can't be reached for the answer.
+  await page.route("**/items/question-1/answer", (route) =>
+    route.abort("internetdisconnected")
+  )
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const main = page.getByRole("main")
+  const skip = main.getByRole("button", { name: "Skip this question" })
+  await expect(skip).toBeEnabled()
+  await skip.click()
+  await expect(main.getByRole("alert")).toHaveText(/fetch/i)
+  await expect(skip).toBeEnabled()
+  await expect(
+    main.getByRole("button", { name: "OK", exact: true })
+  ).toBeEnabled()
+})
