@@ -32,12 +32,16 @@ func promptBlocks(caps acp.AgentCapabilities, p Prompt) ([]acp.ContentBlock, []A
 		return nil, nil, fmt.Errorf("%w: a message mentions at most %d files", ErrInvalid, MaxMentions)
 	}
 	for _, m := range p.Mentions {
+		if m.Chat != "" {
+			continue
+		}
 		link, err := mentionLink(m)
 		if err != nil {
 			return nil, nil, err
 		}
 		blocks = append(blocks, link)
 	}
+	blocks = append(blocks, p.chats...)
 	var atts []Attachment
 	total := 0
 	for _, f := range p.Attachments {

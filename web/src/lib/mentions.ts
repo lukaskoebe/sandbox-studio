@@ -1,14 +1,19 @@
-// Mentions of workspace files in a chat message: @path, or @path:20-28 for some lines. The
-// text carries them as the agent reads them; the prompt adds each as a link
-// (internal/chat/prompt.go).
+// Mentions in a chat message: of workspace files, @path, or @path:20-28 for some lines, and of
+// other chats, @"title". The text carries them as the agent reads them; the prompt adds a link
+// to each file (internal/chat/prompt.go) and each chat's conversation (internal/chat/mentions.go).
 import type { components } from "@/lib/api/schema.gen"
+import { chatTitle, type Chat } from "@/lib/chats"
 
 export type Mention = components["schemas"]["Mention"]
 
-/** What a mention reads as after its @: the path, quoted when it has spaces, and the lines. */
+/**
+ * What a mention reads as after its @: a file's path and its lines, or a chat's title, quoted
+ * when it has spaces.
+ */
 export function mentionLabel(m: Mention) {
-  const path = /\s|"/.test(m.path) ? `"${m.path.replaceAll('"', "")}"` : m.path
-  if (!m.start) return path
+  const name = m.chat ? (m.title ?? "") : (m.path ?? "")
+  const path = /\s|"/.test(name) ? `"${name.replaceAll('"', "")}"` : name
+  if (m.chat || !m.start) return path
   return m.end && m.end > m.start
     ? `${path}:${m.start}-${m.end}`
     : `${path}:${m.start}`
@@ -228,6 +233,64 @@ export function rank(all: Candidate[], query: string, limit = 8) {
       hits: s.hits,
     })),
   }
+}
+
+/** A chat the picker offers to mention: another of the environment's. */
+export type ChatCandidate = {
+  chat: Chat
+  title: string
+  /** The span of the title that matches the query, to show in bold. */
+  match?: [number, number]
+}
+
+/**
+ * The chats whose titles have the query, those that start with it first, then the latest: at
+ * most limit. Without a query, the latest. Not the chat itself, nor a heartbeat's; none for a
+ * query that is a path or has lines, which only files match.
+ */
+export function rankChats(
+  chats: Chat[],
+  query: string,
+  self?: string,
+  limit = 4
+): ChatCandidate[] {
+  if (/[/:]/.test(query)) return []
+  const q = query.toLowerCase()
+  const out: (ChatCandidate & { at: number })[] = []
+  for (const c of chats) {
+    if (c.id === self || c.heartbeat) continue
+    const title = chatTitle(c)
+    const at = q ? title.toLowerCase().indexOf(q) : 0
+    if (at < 0) continue
+    out.push({
+      chat: c,
+      title,
+      at: at === 0 ? 0 : 1,
+      match: q ? [at, at + q.length] : undefined,
+    })
+  }
+  out.sort(
+    (a, b) => a.at - b.at || b.chat.updatedAt.localeCompare(a.chat.updatedAt)
+  )
+  return out.slice(0, limit).map(({ chat, title, match }) => ({
+    chat,
+    title,
+    match,
+  }))
+}
+
+/**
+ * The mention of a chat, its title the label, numbered when another mention reads the same:
+ * the text names each mention once.
+ */
+export function chatMention(c: ChatCandidate, mentions: Mention[]): Mention {
+  const same = mentions.find((m) => m.chat === c.chat.id)
+  if (same) return same
+  const taken = new Set(mentions.map(mentionLabel))
+  let title = c.title.slice(0, 200)
+  for (let n = 2; taken.has(mentionLabel({ chat: c.chat.id, title })); n++)
+    title = `${c.title.slice(0, 190)} (${n})`
+  return { chat: c.chat.id, title }
 }
 
 /**

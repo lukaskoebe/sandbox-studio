@@ -37,7 +37,7 @@ type PromptFile struct {
 type PromptRequest struct {
 	Text        string         `json:"text,omitempty" maxLength:"262144"`
 	Attachments []PromptFile   `json:"attachments,omitempty" maxItems:"20" doc:"At most 10 MiB in total"`
-	Mentions    []chat.Mention `json:"mentions,omitempty" maxItems:"50" doc:"Files of the workspace the text names as @path; the agent gets a link to each"`
+	Mentions    []chat.Mention `json:"mentions,omitempty" maxItems:"50" doc:"Files of the workspace the text names as @path, and other chats of the environment it names as @\"title\" (at most 5); the agent gets a link to each file and each chat's conversation, condensed"`
 }
 
 // NewChatRequest is a new chat's first prompt, and the model it starts on.

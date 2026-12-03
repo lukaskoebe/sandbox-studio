@@ -26,7 +26,9 @@ test("@ mentions a workspace file: the agent gets links, and the message opens t
     `/e/${env}/teammates/${teammate}?thread=${chat.id}&tab=changes`
   )
   await box.click()
-  const picker = page.getByRole("listbox", { name: "Files to mention" })
+  const picker = page.getByRole("listbox", {
+    name: "Files and chats to mention",
+  })
 
   // A folder: Tab goes into it, and the picker lists what is there.
   await box.pressSequentially("Why does @we")
@@ -104,6 +106,74 @@ test("@ mentions a workspace file: the agent gets links, and the message opens t
   })
   await screen.getByRole("button", { name: "Mention in chat" }).click()
   await expect(box).toHaveValue("@web/src/checkout/coupon.ts:3-4 ")
+})
+
+// Another chat of the environment, mentioned by its title, goes to the agent as its
+// conversation, condensed; in the message it is a link to that chat.
+test("@ mentions another chat: the agent gets its conversation", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const teammate = await addTeammate(
+    api,
+    env,
+    `Referrer ${Math.random().toString(36).slice(2, 6)}`
+  )
+  const sb = sandboxName("refs")
+  const id = await api.createSandbox(sb, teammate)
+  await api.guestReady(id)
+  const newChat = async () =>
+    (await api.json<{ id: string }>(
+      "POST",
+      `/api/environments/${env}/sandboxes/${id}/chats`
+    ))!.id
+  const earlier = await newChat()
+  const title = `Rounding fix ${Math.random().toString(36).slice(2, 6)}`
+  await api.json("POST", `/api/environments/${env}/chats/${earlier}/prompt`, {
+    text: "Round the coupon's discount down",
+  })
+  await api.json("PUT", `/api/environments/${env}/chats/${earlier}/title`, {
+    title,
+  })
+  const chat = await newChat()
+
+  await page.goto(`/e/${env}/teammates/${teammate}?thread=${chat}&tab=changes`)
+  const box = page.getByRole("textbox", { name: "Message" })
+  await box.click()
+  const picker = page.getByRole("listbox", {
+    name: "Files and chats to mention",
+  })
+  await box.pressSequentially("What did @Rounding")
+  const chats = picker.getByRole("group", { name: "Other chats" })
+  // Not the chat itself, which has no title yet.
+  await expect(chats.getByRole("option")).toHaveText([new RegExp(`^${title}`)])
+  await chats.getByRole("option").click()
+  await expect(box).toHaveValue(`What did @"${title}" `)
+  await box.pressSequentially("change?")
+  await box.press("Enter")
+
+  // The agent gets the text, then the other chat: what it is and what was said in it.
+  await expect
+    .poll(
+      async () =>
+        (await api.guest(id)).acp.find((a) => a.chat === chat)?.prompts
+          .length ?? 0
+    )
+    .toBe(1)
+  const blocks = (await api.guest(id)).acp.find((a) => a.chat === chat)!
+    .prompts[0] as Block[]
+  expect(blocks[0].text).toBe(`What did @"${title}" change?`)
+  const other = blocks.find((b) => b.text?.startsWith("<studio-chat>"))!.text!
+  expect(other).toContain(`The message's @"${title}" is this other chat`)
+  expect(other).toContain(`Title: ${title}\n`)
+  expect(other).toContain("user: Round the coupon's discount down\n")
+
+  // In the message, the chat is a link to it.
+  const message = page.getByRole("log").or(page.getByLabel("Messages"))
+  await message.getByRole("link", { name: `"${title}"` }).click()
+  await expect(page).toHaveURL(new RegExp(`thread=${earlier}`))
 })
 
 test("Markdown files the agent names open in Files, found from where it works", async ({

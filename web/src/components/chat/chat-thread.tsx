@@ -733,7 +733,7 @@ function ChatComposer({
         error={error}
         autoFocus
         insert={insert}
-        mentionsIn={{ env, sandbox: chat.sandboxId }}
+        mentionsIn={{ env, sandbox: chat.sandboxId, chat: chat.id }}
         draft={`chat:${chat.id}`}
         onInput={wake.wake}
         hint={

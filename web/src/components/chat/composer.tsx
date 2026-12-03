@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type ClipboardEvent,
@@ -12,6 +13,7 @@ import { AttachmentList, useFilePictures } from "@/components/chat/attachments"
 import {
   MentionBackdrop,
   MentionPicker,
+  useMentionChats,
   useMentionIndex,
   usePicks,
 } from "@/components/chat/mention-picker"
@@ -24,10 +26,13 @@ import { pastedFiles } from "@/lib/clipboard"
 import { loadDraft, saveDraft } from "@/lib/drafts"
 import {
   activeQuery,
+  chatMention,
   keptMentions,
   listenForMentions,
   mentionText,
+  rankChats,
   type Candidate,
+  type ChatCandidate,
   type Mention,
 } from "@/lib/mentions"
 import { cn, formatBytes } from "@/lib/utils"
@@ -86,8 +91,11 @@ export function Composer({
   attachments?: boolean
   /** Text to put in the draft, such as a queued message taken back to edit; once per id. */
   insert?: { id: string; text: string }
-  /** The sandbox whose workspace files @ mentions. */
-  mentionsIn?: { env: string; sandbox: string }
+  /**
+   * The sandbox whose workspace files @ mentions; the environment's other chats can be
+   * mentioned too, all but chat, the one the composer is for.
+   */
+  mentionsIn?: { env: string; sandbox: string; chat?: string }
   /**
    * Where the unsent text, files and mentions are kept while the composer is away, such as
    * a chat's ID: navigating back brings them back.
@@ -145,6 +153,13 @@ export function Composer({
     picking
   )
   const picks = usePicks(all, at?.query ?? "")
+  const mentionChats = useMentionChats(mentionsIn?.env ?? "", picking)
+  const chatPicks = useMemo(
+    () =>
+      picking ? rankChats(mentionChats.chats, at.query, mentionsIn?.chat) : [],
+    [picking, mentionChats.chats, at?.query, mentionsIn?.chat]
+  )
+  const options = picks.shown.length + chatPicks.length
   const [shownQuery, setShownQuery] = useState<string>()
   if (picking && at.query !== shownQuery) {
     setShownQuery(at.query)
@@ -173,6 +188,19 @@ export function Composer({
     setMentions((list) => [...list, m])
     const after = text[end] === " " ? "" : " "
     splice(at.at, end, mentionText(m) + after)
+  }
+  const pickChat = (c: ChatCandidate) => {
+    if (!at) return
+    const end = at.at + 1 + at.query.length
+    const m = chatMention(c, keptMentions(text, mentions))
+    setMentions((list) => [...list, m])
+    const after = text[end] === " " ? "" : " "
+    splice(at.at, end, mentionText(m) + after)
+  }
+  const pickAt = (i: number) => {
+    const fileOptions = picks.shown.length
+    if (i < fileOptions) pick(picks.shown[i])
+    else pickChat(chatPicks[i - fileOptions])
   }
 
   // Files mentions a file here: at the caret, with a space before it.
@@ -267,7 +295,7 @@ export function Composer({
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (picking && !e.nativeEvent.isComposing) {
-      const n = picks.shown.length
+      const n = options
       const key = e.key
       if ((key === "ArrowDown" || key === "ArrowUp") && n > 0) {
         e.preventDefault()
@@ -276,7 +304,7 @@ export function Composer({
       }
       if ((key === "Enter" || key === "Tab") && !e.shiftKey && n > 0) {
         e.preventDefault()
-        pick(picks.shown[Math.min(active, n - 1)])
+        pickAt(Math.min(active, n - 1))
         return
       }
       if (key === "Escape") {
@@ -343,11 +371,14 @@ export function Composer({
             id={pickerId}
             query={at.query}
             picks={picks.shown}
+            chats={chatPicks}
+            names={mentionChats.names}
             active={active}
             total={index.data?.paths?.length ?? 0}
             loading={index.isPending}
             error={index.error}
             onPick={pick}
+            onPickChat={pickChat}
             onHover={setActive}
           />
         )}
@@ -380,8 +411,8 @@ export function Composer({
             aria-label="Message"
             aria-controls={picking ? pickerId : undefined}
             aria-activedescendant={
-              picking && picks.shown.length > 0
-                ? `${pickerId}-${Math.min(active, picks.shown.length - 1)}`
+              picking && options > 0
+                ? `${pickerId}-${Math.min(active, options - 1)}`
                 : undefined
             }
             aria-autocomplete={mentionsIn ? "list" : undefined}

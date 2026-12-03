@@ -7433,6 +7433,11 @@
       "Mention": {
         "additionalProperties": false,
         "properties": {
+          "chat": {
+            "description": "Another chat of the environment: the agent gets its conversation, condensed",
+            "maxLength": 64,
+            "type": "string"
+          },
           "end": {
             "description": "The last line mentioned; 0 for just start",
             "format": "int64",
@@ -7440,9 +7445,8 @@
             "type": "integer"
           },
           "path": {
-            "description": "Relative to /workspace, slash-separated",
+            "description": "A file's path, relative to /workspace, slash-separated; empty for a chat",
             "maxLength": 4096,
-            "minLength": 1,
             "type": "string"
           },
           "start": {
@@ -7450,11 +7454,13 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "title": {
+            "description": "What the text names the chat as, after its @",
+            "maxLength": 200,
+            "type": "string"
           }
         },
-        "required": [
-          "path"
-        ],
         "type": "object"
       },
       "MergeView": {
@@ -7750,7 +7756,7 @@
             ]
           },
           "mentions": {
-            "description": "Files of the workspace the text names as @path; the agent gets a link to each",
+            "description": "Files of the workspace the text names as @path, and other chats of the environment it names as @\"title\" (at most 5); the agent gets a link to each file and each chat's conversation, condensed",
             "items": {
               "$ref": "#/components/schemas/Mention"
             },
@@ -9089,7 +9095,7 @@
             ]
           },
           "mentions": {
-            "description": "Files of the workspace the text names as @path; the agent gets a link to each",
+            "description": "Files of the workspace the text names as @path, and other chats of the environment it names as @\"title\" (at most 5); the agent gets a link to each file and each chat's conversation, condensed",
             "items": {
               "$ref": "#/components/schemas/Mention"
             },

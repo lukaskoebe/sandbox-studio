@@ -60,11 +60,15 @@ type FromLead struct {
 }
 
 // Mention is a file of the workspace the prompt names as @path, or @path:start-end for
-// some of its lines. The agent gets a link to it and reads it itself.
+// some of its lines, or another chat of the environment it names as @"title". The agent gets
+// a link to a file and reads it itself; a chat's conversation goes with the prompt
+// (chatMentions).
 type Mention struct {
-	Path  string `json:"path" minLength:"1" maxLength:"4096" doc:"Relative to /workspace, slash-separated"`
+	Path  string `json:"path,omitempty" maxLength:"4096" doc:"A file's path, relative to /workspace, slash-separated; empty for a chat"`
 	Start int    `json:"start,omitempty" minimum:"0" doc:"The first line mentioned; 0 for the whole file"`
 	End   int    `json:"end,omitempty" minimum:"0" doc:"The last line mentioned; 0 for just start"`
+	Chat  string `json:"chat,omitempty" maxLength:"64" doc:"Another chat of the environment: the agent gets its conversation, condensed"`
+	Title string `json:"title,omitempty" maxLength:"200" doc:"What the text names the chat as, after its @"`
 }
 
 // Attachment describes a file sent with a prompt. Its content goes to the agent, and a

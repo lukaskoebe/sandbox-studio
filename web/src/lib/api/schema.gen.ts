@@ -6483,18 +6483,22 @@ export interface components {
             markdown: string;
         };
         Mention: {
+            /** @description Another chat of the environment: the agent gets its conversation, condensed */
+            chat?: string;
             /**
              * Format: int64
              * @description The last line mentioned; 0 for just start
              */
             end?: number;
-            /** @description Relative to /workspace, slash-separated */
-            path: string;
+            /** @description A file's path, relative to /workspace, slash-separated; empty for a chat */
+            path?: string;
             /**
              * Format: int64
              * @description The first line mentioned; 0 for the whole file
              */
             start?: number;
+            /** @description What the text names the chat as, after its @ */
+            title?: string;
         };
         MergeView: {
             /** @description The source's checkpoint taken before Accept, by versions that took one */
@@ -6589,7 +6593,7 @@ export interface components {
         NewChatRequest: {
             /** @description At most 10 MiB in total */
             attachments?: components["schemas"]["PromptFile"][] | null;
-            /** @description Files of the workspace the text names as @path; the agent gets a link to each */
+            /** @description Files of the workspace the text names as @path, and other chats of the environment it names as @"title" (at most 5); the agent gets a link to each file and each chat's conversation, condensed */
             mentions?: components["schemas"]["Mention"][] | null;
             /** @description One of the models the sandbox's teammate offers; omitted for its default */
             model?: string;
@@ -7020,7 +7024,7 @@ export interface components {
         PromptRequest: {
             /** @description At most 10 MiB in total */
             attachments?: components["schemas"]["PromptFile"][] | null;
-            /** @description Files of the workspace the text names as @path; the agent gets a link to each */
+            /** @description Files of the workspace the text names as @path, and other chats of the environment it names as @"title" (at most 5); the agent gets a link to each file and each chat's conversation, condensed */
             mentions?: components["schemas"]["Mention"][] | null;
             text?: string;
         };

@@ -433,6 +433,9 @@ type Prompt struct {
 	Attachments []File
 	Mentions    []Mention
 	Lead        *FromLead
+	// chats is the conversations of the chats it mentions, as the agent gets them
+	// (chatMentions).
+	chats []acp.ContentBlock
 }
 
 // Send starts a turn with p, starting the chat's agent first if it isn't running. The
@@ -444,6 +447,9 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 	}
 	if strings.TrimSpace(p.Text) == "" && len(p.Attachments) == 0 {
 		return store.ChatTurn{}, fmt.Errorf("%w: the prompt is empty", ErrInvalid)
+	}
+	if p.chats, err = s.chatMentions(ctx, c, p.Mentions); err != nil {
+		return store.ChatTurn{}, err
 	}
 	if c, err = s.lock(ctx, c, store.ChatRunning); err != nil {
 		return store.ChatTurn{}, err
@@ -601,6 +607,13 @@ type Delivery struct {
 // Enqueue, and goes as the next turn.
 func (s *Service) Steer(ctx context.Context, envID, chatID string, launch Launch, p Prompt, sent func()) (Delivery, error) {
 	if l := s.get(chatID); l != nil {
+		c, err := s.Store.Chat(ctx, envID, chatID)
+		if err != nil {
+			return Delivery{}, err
+		}
+		if p.chats, err = s.chatMentions(ctx, c, p.Mentions); err != nil {
+			return Delivery{}, err
+		}
 		ok, err := l.steer(ctx, p)
 		if err != nil {
 			return Delivery{}, err

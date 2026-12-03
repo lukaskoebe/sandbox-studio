@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **@** in a chat's message box also offers your other chats. A chat you pick goes to the
+  agent with the message: its conversation, condensed, and whose chat it is and on which
+  computer. In the sent message it's a link to that chat.
 - When a page in the live view asks for files, **From a computer…** gives it files of one of
   your computers, picked in its tree. They go from the computer to the browser directly, not
   through your device.
