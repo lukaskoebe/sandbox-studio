@@ -58,7 +58,10 @@ func (g *Gateway) logWithheld(sb store.Sandbox, name, kind string) {
 func (g *Gateway) refuseLookup(sb store.Sandbox, name string) bool {
 	ctx := context.Background()
 	decider := g.decider(sb)
-	rule, refused, err := g.Policy.Refused(ctx, decider.EnvironmentID, decider.ID, name)
+	rule, refused, err := g.Policy.Refused(ctx, policy.Request{
+		EnvironmentID: decider.EnvironmentID, SandboxID: decider.ID, Host: name,
+		Browser: sb.Kind == store.SandboxKindBrowser,
+	})
 	if err != nil || !refused {
 		return false
 	}

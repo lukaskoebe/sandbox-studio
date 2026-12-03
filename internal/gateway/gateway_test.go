@@ -28,6 +28,7 @@ type fakePolicy struct {
 	terminates map[string]bool       // by host: some rule names a method or path for it
 	refused    map[string]store.Rule // by host: lookups of the host are refused by this deny rule
 	resolvable map[string]error      // by host: lookups of the host may leave Studio, unless it holds an error
+	lookups    []policy.Request      // what Refused was asked
 }
 
 // Terminates is true for the hosts in terminates.
@@ -62,8 +63,11 @@ func (p *fakePolicy) Resolvable(_ context.Context, req policy.Request) (bool, er
 }
 
 // Refused is the deny rule the fake gives a lookup, by host; nothing else is refused.
-func (p *fakePolicy) Refused(_ context.Context, _, _, host string) (store.Rule, bool, error) {
-	r, ok := p.refused[host]
+func (p *fakePolicy) Refused(_ context.Context, req policy.Request) (store.Rule, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.lookups = append(p.lookups, req)
+	r, ok := p.refused[req.Host]
 	return r, ok, nil
 }
 

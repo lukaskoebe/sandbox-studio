@@ -41,6 +41,11 @@ func TestDNSHooksRefuseAndVirtualize(t *testing.T) {
 	if hooks.Deny("unknown.example") {
 		t.Fatal("a name no rule refuses is refused")
 	}
+	// A browser VM's lookups are asked about as a browser's, which browser-only rules decide too.
+	g.dnsHooks(store.Sandbox{ID: "browser1", EnvironmentID: "env", Kind: store.SandboxKindBrowser}).Deny("cdn.example")
+	if last := pol.lookups[len(pol.lookups)-1]; !last.Browser || last.Host != "cdn.example" || pol.lookups[0].Browser {
+		t.Fatalf("lookups asked about: %+v", pol.lookups)
+	}
 	// A refusal is logged once a minute per name, and says which rule refused it.
 	hooks.Deny("evil.example")
 	logged := conns.List("sb1")
