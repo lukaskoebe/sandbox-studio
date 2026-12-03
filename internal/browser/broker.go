@@ -169,6 +169,7 @@ type page struct {
 	chat     string        // the chat that opened it, if it could be told; see chatOf
 	opened   time.Time
 	used     time.Time
+	starting bool // a new ephemeral session until its first page opened; see pageFor
 	takeover bool
 	// logins marks an agent's tab of its own: an ephemeral session that started with a copy
 	// of the profile's logins.
@@ -298,12 +299,17 @@ func (s *Service) Turns(sb store.Sandbox) uint64 {
 	return 0
 }
 
-// pageFor finds a session: "" is the profile, else an ephemeral session or nil.
+// pageFor finds a session: "" is the profile, else an ephemeral session, or nil. A session
+// still starting is nil: the agent's open closes it again if its first page doesn't open, so
+// the user can't see, drive or close it until then.
 func (st *state) pageFor(id string) *page {
 	if id == "" {
 		return &st.page
 	}
-	return st.eph[id]
+	if pg := st.eph[id]; pg != nil && !pg.starting {
+		return pg
+	}
+	return nil
 }
 
 // anyTakeover reports whether the user drives any of the browser's sessions.

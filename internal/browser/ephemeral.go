@@ -124,7 +124,7 @@ func (s *Service) reserveEphemeral(st *state, sb store.Sandbox, chat string) (*p
 			st.eph = map[string]*page{}
 		}
 		now := s.now()
-		pg := &page{id: newSessionID(), slot: slot, owner: sb, chat: chat, opened: now, used: now}
+		pg := &page{id: newSessionID(), slot: slot, owner: sb, chat: chat, opened: now, used: now, starting: true}
 		st.eph[pg.id] = pg
 		return pg, nil
 	}

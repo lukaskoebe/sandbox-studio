@@ -190,7 +190,7 @@ func (s *Service) CloseSession(ctx context.Context, envID, teammateID, session s
 		return err
 	}
 	s.mu.Lock()
-	pg := st.eph[session]
+	pg := st.pageFor(session)
 	s.mu.Unlock()
 	if pg == nil {
 		return ErrNoSession

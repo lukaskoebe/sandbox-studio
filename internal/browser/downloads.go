@@ -102,7 +102,7 @@ func (s *Service) sessions(st *state, owner *store.Sandbox) []sessionSlot {
 	defer s.mu.Unlock()
 	out := []sessionSlot{{"", 0}}
 	for _, pg := range st.eph {
-		if owner == nil || pg.owner.ID == owner.ID {
+		if !pg.starting && (owner == nil || pg.owner.ID == owner.ID) {
 			out = append(out, sessionSlot{pg.id, pg.slot})
 		}
 	}

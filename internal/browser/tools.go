@@ -447,6 +447,9 @@ func (c *call) open(ctx context.Context, params json.RawMessage) (any, error) {
 			return nil, err
 		}
 		opened = true
+		c.s.mu.Lock()
+		pg.starting = false // the user sees it from now on
+		c.s.mu.Unlock()
 		note := "Pass it as --session to the other browser commands to use it; without it they drive your persistent profile. Close it with `studio browser close --session <id>` when you are done; nothing it stores is kept."
 		if c.tab {
 			c.s.mu.Lock()

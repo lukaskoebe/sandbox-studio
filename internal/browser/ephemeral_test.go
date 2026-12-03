@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,6 +42,51 @@ func (f *fixture) openEphemeral(sb store.Sandbox, url string) string {
 		f.t.Fatalf("open ephemeral: %#v", res)
 	}
 	return res["session"]
+}
+
+// A new ephemeral session stays out of the user's sight until its first page opened, as the
+// agent's open closes it again if that page doesn't: the status doesn't list it, and the user
+// can't take it over or close it.
+func TestStartingEphemeralSessionIsHidden(t *testing.T) {
+	f := newFixture(t)
+	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
+	started, release := make(chan struct{}), make(chan struct{})
+	f.fb.mu.Lock()
+	f.fb.blockArgs, f.fb.blockStarted, f.fb.blockRelease = "open https://example.com/new", started, release
+	f.fb.mu.Unlock()
+	done := make(chan string, 1)
+	go func() { done <- f.openEphemeral(f.sbAda, "https://example.com/new") }()
+	<-started
+	st := f.state(f.ada.ID)
+	f.svc.mu.Lock()
+	var id string
+	for id = range st.eph {
+	}
+	f.svc.mu.Unlock()
+	if !IsEphemeral(id) {
+		t.Fatalf("no session is starting: %q", id)
+	}
+	if status, _ := f.svc.Status(f.ctx, f.env, f.ada.ID); len(status.Sessions) != 0 {
+		t.Errorf("the status lists the starting session: %+v", status.Sessions)
+	}
+	if err := f.svc.SetTakeover(f.ctx, f.env, f.ada.ID, id, true); !errors.Is(err, ErrNoSession) {
+		t.Errorf("taking over the starting session: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(f.ctx, time.Second) // closing it would wait for the open
+	defer cancel()
+	if err := f.svc.CloseSession(ctx, f.env, f.ada.ID, id); !errors.Is(err, ErrNoSession) {
+		t.Errorf("closing the starting session: %v", err)
+	}
+	close(release)
+	if got := <-done; got != id {
+		t.Fatalf("opened %s, want %s", got, id)
+	}
+	if status, _ := f.svc.Status(f.ctx, f.env, f.ada.ID); len(status.Sessions) != 1 || status.Sessions[0].ID != id {
+		t.Errorf("the opened session is not listed: %+v", status.Sessions)
+	}
+	if err := f.svc.SetTakeover(f.ctx, f.env, f.ada.ID, id, true); err != nil {
+		t.Errorf("taking over the opened session: %v", err)
+	}
 }
 
 // waitForHandback turns off Ada's tabs of their own, so that a call to her browser while the

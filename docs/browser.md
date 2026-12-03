@@ -690,7 +690,9 @@ An agent can open a throwaway session next to the persistent profile:
 
 - **Open.** `browser_open(url, ephemeral: true)` starts a second agent-browser session in the
   teammate's browser VM and returns its ID, `eph-` and eight hex digits. The session starts
-  with an empty profile. Other tools take the ID as `session`.
+  with an empty profile. Other tools take the ID as `session`. Until its first page opened
+  the session is the agent's alone: the browser's status leaves it out, and the user can't
+  watch, take over or end it, as a first page that fails ends it again.
 - **Own storage.** Each session is its own agent-browser session, with its own daemon,
   Chromium, stream port and profile. Profiles and downloads live on a tmpfs that the guest
   mounts at `/run/studio-browser`, one 640 MiB mount for both slots. They never reach
