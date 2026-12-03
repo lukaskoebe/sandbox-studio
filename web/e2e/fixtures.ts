@@ -348,6 +348,25 @@ export async function openApprovals(page: Page) {
 }
 
 /**
+ * Sends the Enter that ends an input method's composition to a field, as Safari sends it:
+ * isComposing false, keyCode 229. Resolves whether the field let it be, as it should, rather
+ * than take it for a send.
+ */
+export function composingEnter(field: Locator) {
+  return field.evaluate((el) =>
+    el.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        code: "Enter",
+        keyCode: 229,
+        bubbles: true,
+        cancelable: true,
+      } as KeyboardEventInit)
+    )
+  )
+}
+
+/**
  * The visible terminal. The test browser has WebGL off, so xterm.js renders rows as DOM
  * text; its own class names are the only handle on them.
  */

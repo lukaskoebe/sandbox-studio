@@ -24,6 +24,7 @@ import type { components } from "@/lib/api/schema.gen"
 import { maxAttachmentBytes, readBase64 } from "@/lib/chats"
 import { pastedFiles } from "@/lib/clipboard"
 import { loadDraft, saveDraft } from "@/lib/drafts"
+import { isComposing } from "@/lib/keys"
 import {
   activeQuery,
   chatMention,
@@ -294,7 +295,7 @@ export function Composer({
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (picking && !e.nativeEvent.isComposing) {
+    if (picking && !isComposing(e)) {
       const n = options
       const key = e.key
       if ((key === "ArrowDown" || key === "ArrowUp") && n > 0) {
@@ -314,7 +315,7 @@ export function Composer({
         return
       }
     }
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) {
       e.preventDefault()
       void send(e.altKey)
     }

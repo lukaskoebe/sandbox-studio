@@ -22,6 +22,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { $api, errorMessage } from "@/lib/api/client"
 import { useClaimApprovals } from "@/lib/approval-claims"
+import { isComposing } from "@/lib/keys"
 import {
   clock,
   dollars,
@@ -807,11 +808,7 @@ function ComposerFrame({
             autoFocus={autoFocus}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (
-                e.key === "Enter" &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing
-              ) {
+              if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) {
                 e.preventDefault()
                 onSend()
               }

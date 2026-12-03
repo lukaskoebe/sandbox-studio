@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { $api, errorMessage, fetchClient } from "@/lib/api/client"
+import { isComposing } from "@/lib/keys"
 import { clock, dollars, refTargets, type LeadAsk } from "@/lib/lead"
 import { cn } from "@/lib/utils"
 import { LeadGlyph } from "./glyph"
@@ -190,11 +191,7 @@ export function AskComposer({
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (
-                e.key === "Enter" &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing
-              ) {
+              if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) {
                 e.preventDefault()
                 send()
               }

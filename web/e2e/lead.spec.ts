@@ -1,4 +1,10 @@
-import { addTeammate, expect, sandboxName, test } from "./fixtures"
+import {
+  addTeammate,
+  composingEnter,
+  expect,
+  sandboxName,
+  test,
+} from "./fixtures"
 
 // Lead writes the day with the e2e Studio's fake model (internal/e2e/lead.go): a fold note
 // "Working on <thread>: <prompt>" per teammate, and a day whose heading is "a steady day".
@@ -67,6 +73,8 @@ test("Lead writes today's day from Home, the day page links its work, and the se
   const box = ask.getByLabel("Your question for Lead")
   await expect(box).toHaveAttribute("placeholder", "Ask Lead about today…")
   await box.fill(question)
+  // The Enter that ends an input method's composition, as Safari sends it, asks nothing.
+  expect(await composingEnter(box)).toBe(true)
   await box.press("Enter")
   const qa = page.getByRole("article", { name: question })
   await expect(qa).toContainText(`You asked: ${question}`, { timeout: 30_000 })

@@ -1,4 +1,10 @@
-import { addTeammate, expect, sandboxName, test } from "./fixtures"
+import {
+  addTeammate,
+  composingEnter,
+  expect,
+  sandboxName,
+  test,
+} from "./fixtures"
 
 // The e2e build's guest answers a chat's acp stream with a scripted ACP agent
 // (internal/e2e/acp.go) instead of the harness's adapter. Every prompt plays the same turn.
@@ -155,6 +161,9 @@ test("a message sent while the agent works goes into its turn, or with Alt waits
   const main = page.getByRole("main")
   const box = main.getByRole("textbox", { name: "Message" })
   await box.fill("Please run the tests")
+  // The Enter that ends an input method's composition, as Safari sends it, sends nothing.
+  expect(await composingEnter(box)).toBe(true)
+  await expect(box).toHaveValue("Please run the tests")
   await box.press("Enter")
   // The turn waits for a permission, so it keeps running; the composer's keys say what
   // sending does meanwhile.

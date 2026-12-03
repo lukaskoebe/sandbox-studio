@@ -29,3 +29,15 @@ export function ownKeys(target: EventTarget | null) {
     target instanceof Element && !!target.closest(".xterm, [data-own-keys]")
   )
 }
+
+/**
+ * Whether a key belongs to an input method's composition, such as the Enter that picks the word
+ * in a Japanese input: that Enter isn't the user's. Safari and other WebKit browsers send it once
+ * the composition ended, with isComposing false but keyCode 229.
+ */
+export function isComposing(e: {
+  nativeEvent: { isComposing: boolean }
+  keyCode: number
+}) {
+  return e.nativeEvent.isComposing || e.keyCode === 229
+}
