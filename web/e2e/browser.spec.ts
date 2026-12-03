@@ -1164,3 +1164,60 @@ test("while you drive, an agent works in a tab of its own, unless switched off",
   }))!
   expect(refused.error).toContain("turned off tabs of your own")
 })
+
+// The fake browser saves nothing, so its downloads and the send are answered here.
+test("a download is sent to the computer picked by name, and the toast names that one", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = `Ada ${Math.random().toString(36).slice(2, 8)}`
+  const tm = await addTeammate(api, env, name)
+  const first = sandboxName("first")
+  const second = sandboxName("second")
+  const firstId = await api.createSandbox(first, tm)
+  await api.createSandbox(second, tm)
+  const base = `/api/environments/${env}/teammates/${tm}/browser`
+  await api.json("POST", `${base}/start`)
+  await expect
+    .poll(async () => (await api.json<Status>("GET", base))!.vm)
+    .toBe("running")
+  await page.route(`**${base}/downloads`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          name: "report.pdf",
+          session: "",
+          size: 2048,
+          saved: new Date().toISOString(),
+        },
+      ],
+    })
+  )
+  const sent: unknown[] = []
+  await page.route(`**${base}/downloads/send`, async (route) => {
+    sent.push(route.request().postDataJSON())
+    await new Promise((r) => setTimeout(r, 1000))
+    await route.fulfill({
+      status: 201,
+      json: { path: "downloads/report.pdf", name: "report.pdf", size: 2048 },
+    })
+  })
+  await page.goto(`/e/${env}/teammates/${tm}?tab=browser`)
+
+  await page.getByRole("button", { name: "Downloads, 1" }).click()
+  const picker = page.getByRole("combobox", { name: "Computer to send to" })
+  await picker.click()
+  await page.getByRole("option", { name: first }).click()
+  await expect(picker).toContainText(first)
+  await expect(picker).not.toContainText(firstId)
+  await page.getByRole("button", { name: "Send to computer" }).click()
+  // Another computer picked while it goes doesn't change where it went.
+  await picker.click()
+  await page.getByRole("option", { name: second }).click()
+  await expect(picker).toContainText(second)
+  await expect(page.getByText(`Sent report.pdf to ${first}`)).toBeVisible()
+  expect(sent).toEqual([
+    { session: "", name: "report.pdf", sandboxId: firstId },
+  ])
+})

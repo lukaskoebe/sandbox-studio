@@ -55,8 +55,10 @@ export function BrowserDownloads({
   const owned = (sandboxes.data ?? []).filter((s) => s.teammateId === teammate)
   const [target, setTarget] = useState("")
   const send = $api.useMutation("post", sendPath, {
-    onSuccess: (file) => {
-      const sandbox = owned.find((s) => s.id === target)?.name ?? "the computer"
+    // The computer it went to, though another may be picked by the time it is there.
+    onSuccess: (file, { body }) => {
+      const sandbox =
+        owned.find((s) => s.id === body.sandboxId)?.name ?? "the computer"
       toast.success(`Sent ${file.name} to ${sandbox}`, {
         description: `It is in ${file.path}`,
       })
@@ -87,7 +89,11 @@ export function BrowserDownloads({
     <div className="flex max-w-5xl flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">Send to</span>
-        <Select value={target} onValueChange={(v) => setTarget(v ?? "")}>
+        <Select
+          value={target}
+          onValueChange={(v) => setTarget(v ?? "")}
+          items={Object.fromEntries(owned.map((s) => [s.id, s.name]))}
+        >
           <SelectTrigger size="sm" aria-label="Computer to send to">
             <SelectValue placeholder="Choose a computer" />
           </SelectTrigger>
