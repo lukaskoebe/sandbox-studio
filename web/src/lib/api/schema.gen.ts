@@ -7069,20 +7069,27 @@ export interface components {
             author: string;
             base: components["schemas"]["PRBranch"];
             body?: string;
-            /** @description The comments on the pull request's conversation */
+            /** @description The newest comments on the pull request's conversation, oldest first */
             comments: components["schemas"]["PRComment"][] | null;
             commits: components["schemas"]["PRCommit"][] | null;
             files: components["schemas"]["PRFile"][] | null;
             head: components["schemas"]["PRBranch"];
-            /** @description The reviews' comments on lines of the diff */
+            /** @description The reviews' newest comments on lines of the diff, oldest first */
             lineComments?: components["schemas"]["PRLineComment"][] | null;
             merged?: boolean;
+            /** @description Older comments on the conversation aren't listed */
+            moreComments?: boolean;
             /** @description The pull request has more commits than listed */
             moreCommits?: boolean;
             /** @description The pull request changes more files than listed */
             moreFiles?: boolean;
+            /** @description Older line comments aren't listed */
+            moreLineComments?: boolean;
+            /** @description Older reviews aren't listed */
+            moreReviews?: boolean;
             /** Format: int64 */
             number: number;
+            /** @description The newest reviews, oldest first */
             reviews: components["schemas"]["PRReview"][] | null;
             /** @description open or closed */
             state: string;
