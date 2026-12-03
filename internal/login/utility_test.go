@@ -216,9 +216,9 @@ func TestForgetRemovesTheUtilityVM(t *testing.T) {
 	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return e.svc.Status(p.ID).State == StateWaiting })
+	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
 	e.svc.Forget(ctx, p)
-	if got := e.svc.Status(p.ID); got.State != StateIdle {
+	if got := e.status(p.ID); got.State != StateIdle {
 		t.Fatalf("the sign-in after forgetting it: %+v", got)
 	}
 	if !contains(e.vms.removed, "utility-"+p.ID) {

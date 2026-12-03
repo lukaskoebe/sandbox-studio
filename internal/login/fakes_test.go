@@ -261,18 +261,27 @@ func (e *testEnv) provider(t *testing.T, name, kind string) store.Provider {
 	return p
 }
 
+// status is the provider's sign-in in the test environment.
+func (e *testEnv) status(providerID string) View {
+	v, err := e.svc.Status(e.env, providerID)
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
 // await waits until the provider's sign-in leaves the states it is in while running.
 func (e *testEnv) await(t *testing.T, providerID string) View {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		v := e.svc.Status(providerID)
+		v := e.status(providerID)
 		if v.State == StateDone || v.State == StateFailed || v.State == StateIdle {
 			return v
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	t.Fatalf("the sign-in did not end: %+v", e.svc.Status(providerID))
+	t.Fatalf("the sign-in did not end: %+v", e.status(providerID))
 	return View{}
 }
 

@@ -22,8 +22,8 @@ func TestClaudeSignInStoresTheCapturedToken(t *testing.T) {
 	if err != nil || v.State != StateStarting {
 		t.Fatalf("start: %+v, %v", v, err)
 	}
-	waitFor(t, func() bool { return e.svc.Status(p.ID).URL != "" })
-	if got := e.svc.Status(p.ID); got.State != StateWaiting || got.URL != "https://claude.ai/oauth/authorize?x=1" || got.Paste {
+	waitFor(t, func() bool { return e.status(p.ID).URL != "" })
+	if got := e.status(p.ID); got.State != StateWaiting || got.URL != "https://claude.ai/oauth/authorize?x=1" || got.Paste {
 		t.Fatalf("waiting view %+v", got)
 	}
 	if !e.vms.running("login-" + p.ID) {
@@ -82,7 +82,7 @@ func TestPasteTokenEndsTheSignIn(t *testing.T) {
 	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return e.svc.Status(p.ID).State == StateWaiting })
+	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
 
 	if err := e.svc.PasteToken(ctx, e.env, p.ID, "sk-ant-oat01-short"); !errors.Is(err, ErrInvalidToken) {
 		t.Fatalf("a short token: %v", err)
@@ -90,7 +90,7 @@ func TestPasteTokenEndsTheSignIn(t *testing.T) {
 	if err := e.svc.PasteToken(ctx, e.env, p.ID, "  "+tokenText+"\n"); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.svc.Status(p.ID); got.State != StateIdle {
+	if got := e.status(p.ID); got.State != StateIdle {
 		t.Fatalf("the running sign-in after a paste: %+v", got)
 	}
 	stored, _ := e.st.Provider(ctx, e.env, p.ID)
@@ -111,16 +111,50 @@ func TestCancelEndsTheSignInIdle(t *testing.T) {
 	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return e.svc.Status(p.ID).State == StateWaiting })
+	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
 	if err := e.svc.Cancel(ctx, e.env, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.svc.Status(p.ID); got.State != StateIdle || got.Message != "" {
+	if got := e.status(p.ID); got.State != StateIdle || got.Message != "" {
 		t.Fatalf("cancelled view %+v", got)
 	}
 	if e.vms.running("login-" + p.ID) {
 		t.Fatal("the login VM outlived the cancel")
 	}
+}
+
+// A sign-in belongs to its provider's environment: another environment's path neither sees it,
+// nor cancels it, nor attaches its terminal.
+func TestSignInIsReachedOnlyThroughItsEnvironment(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	other, err := e.st.CreateEnvironment(ctx, "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := e.provider(t, "Max", teammates.KindClaudeSubscription)
+	e.guest.setPane("Open https://claude.ai/oauth/authorize?x=1 and paste the code.", false)
+	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
+
+	if v, err := e.svc.Status(other.ID, p.ID); !errors.Is(err, store.ErrNotFound) || v.URL != "" {
+		t.Errorf("status through another environment: %+v, %v", v, err)
+	}
+	if err := e.svc.Cancel(ctx, other.ID, p.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("cancel through another environment: %v", err)
+	}
+	if _, err := e.svc.Terminal(ctx, other.ID, p.ID, 80, 24); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("terminal through another environment: %v", err)
+	}
+	if err := e.svc.SendCode(ctx, other.ID, p.ID, "abc#def"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("code through another environment: %v", err)
+	}
+	if got := e.status(p.ID); got.State != StateWaiting || !e.vms.running("login-"+p.ID) {
+		t.Fatalf("the sign-in after calls through another environment: %+v", got)
+	}
+	_ = e.svc.Cancel(ctx, e.env, p.ID)
 }
 
 // A sign-in that runs past its timeout fails, and its VM goes.
@@ -164,8 +198,8 @@ func TestChatGPTSignInStoresTheDeviceLogin(t *testing.T) {
 	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return e.svc.Status(p.ID).Code == "ABCD-EFGH" })
-	if got := e.svc.Status(p.ID); got.URL != "https://auth.openai.com/codex/device" || got.State != StateWaiting {
+	waitFor(t, func() bool { return e.status(p.ID).Code == "ABCD-EFGH" })
+	if got := e.status(p.ID); got.URL != "https://auth.openai.com/codex/device" || got.State != StateWaiting {
 		t.Fatalf("device view %+v", got)
 	}
 
@@ -216,7 +250,7 @@ func TestSignInRefusesOtherProvidersAndRunsOnce(t *testing.T) {
 	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return e.svc.Status(p.ID).State == StateWaiting })
+	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
 	if v, err := e.svc.Start(ctx, e.env, p.ID); err != nil || v.State != StateWaiting {
 		t.Fatalf("a second start: %+v, %v", v, err)
 	}
@@ -260,7 +294,7 @@ func TestSignInEndsWhenItsSessionIsGone(t *testing.T) {
 	if _, err := e.svc.Start(context.Background(), e.env, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return e.svc.Status(p.ID).State == StateWaiting })
+	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
 	e.guest.mu.Lock()
 	e.guest.gone = true
 	e.guest.mu.Unlock()
@@ -282,7 +316,7 @@ func TestSendCodeTypesTheCodeIntoTheCLI(t *testing.T) {
 	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return e.svc.Status(p.ID).State == StateWaiting })
+	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
 
 	for _, bad := range []string{"", "two\nlines", strings.Repeat("x", maxCodeLen+1)} {
 		if err := e.svc.SendCode(ctx, e.env, p.ID, bad); !errors.Is(err, ErrInvalidCode) {
@@ -298,21 +332,21 @@ func TestSendCodeTypesTheCodeIntoTheCLI(t *testing.T) {
 	if typed != "-abc#def<Enter>" {
 		t.Fatalf("typed %q", typed)
 	}
-	if got := e.svc.Status(p.ID); !got.CodeSent || got.CodeRejected {
+	if got := e.status(p.ID); !got.CodeSent || got.CodeRejected {
 		t.Fatalf("view after the code %+v", got)
 	}
 	// The earlier error doesn't count; a new one does.
 	time.Sleep(20 * time.Millisecond)
-	if got := e.svc.Status(p.ID); got.CodeRejected {
+	if got := e.status(p.ID); got.CodeRejected {
 		t.Fatalf("an old error rejected the code: %+v", got)
 	}
 	e.guest.setPane("An earlier error.\nPaste code here if prompted > -abc#def\nOAuth error: Request failed with status code 400", false)
-	waitFor(t, func() bool { return e.svc.Status(p.ID).CodeRejected })
+	waitFor(t, func() bool { return e.status(p.ID).CodeRejected })
 
 	if err := e.svc.SendCode(ctx, e.env, p.ID, "good#code"); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.svc.Status(p.ID); got.CodeRejected {
+	if got := e.status(p.ID); got.CodeRejected {
 		t.Fatalf("a new code is still rejected: %+v", got)
 	}
 	e.guest.setPane("Your OAuth token (valid for 1 year):\n\n"+tokenText+"\n", true)

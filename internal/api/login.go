@@ -41,7 +41,11 @@ func (s *Server) registerLogins(api huma.API) {
 		if err := s.checkLogins(ctx, in.Env); err != nil {
 			return nil, err
 		}
-		return &struct{ Body LoginView }{LoginView(s.Login.Status(in.ID))}, nil
+		v, err := s.Login.Status(in.Env, in.ID)
+		if err != nil {
+			return nil, loginError(err)
+		}
+		return &struct{ Body LoginView }{LoginView(v)}, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -79,7 +83,11 @@ func (s *Server) registerLogins(api huma.API) {
 		if err := s.Login.SendCode(ctx, in.Env, in.ID, in.Body.Code); err != nil {
 			return nil, loginError(err)
 		}
-		return &struct{ Body LoginView }{LoginView(s.Login.Status(in.ID))}, nil
+		v, err := s.Login.Status(in.Env, in.ID)
+		if err != nil {
+			return nil, loginError(err)
+		}
+		return &struct{ Body LoginView }{LoginView(v)}, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -125,8 +133,13 @@ func loginError(err error) error {
 // attachLoginTerminal bridges a websocket to the terminal of a sign-in in progress: the CLI's
 // tmux session in the login VM. It takes the same messages as attachTerminal.
 func (s *Server) attachLoginTerminal(w http.ResponseWriter, r *http.Request) {
-	if s.Login == nil {
-		http.Error(w, "subscription logins are not available", http.StatusServiceUnavailable)
+	if err := s.checkLogins(r.Context(), r.PathValue("env")); err != nil {
+		status := http.StatusInternalServerError
+		var se huma.StatusError
+		if errors.As(err, &se) {
+			status = se.GetStatus()
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 	cols, _ := strconv.ParseUint(r.URL.Query().Get("cols"), 10, 16)

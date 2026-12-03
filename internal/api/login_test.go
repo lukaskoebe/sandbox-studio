@@ -175,6 +175,53 @@ func TestLoginEndpointsRefuse(t *testing.T) {
 	}
 }
 
+// A sign-in is reached only through its provider's environment: another environment's path, or
+// one that isn't there, gets 404 from every endpoint, and the sign-in runs on.
+func TestLoginEndpointsStayInTheirEnvironment(t *testing.T) {
+	h, s, lg, env := newLoginServer(t)
+	other := newEnvironment(t, s, "other")
+	prov := createProvider(t, h, env, `{"name":"Claude Max","kind":"claude_subscription"}`)
+	lg.set("Open https://claude.ai/oauth/authorize?x=1 to finish.", false)
+	base := testOrigin + "/api/environments/" + env.ID + "/providers/" + prov.ID + "/login"
+	if rec := do(h, "POST", base, ""); rec.Code != http.StatusAccepted {
+		t.Fatalf("start: %d %s", rec.Code, rec.Body)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v, err := s.Login.Status(env.ID, prov.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.State == login.StateWaiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the sign-in did not wait: %+v", v)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	for _, envID := range []string{other.ID, "missing"} {
+		elsewhere := testOrigin + "/api/environments/" + envID + "/providers/" + prov.ID + "/login"
+		for _, c := range []struct{ method, url, body string }{
+			{"GET", elsewhere, ""},
+			{"DELETE", elsewhere, ""},
+			{"POST", elsewhere + "/code", `{"code":"abc#def"}`},
+			{"GET", elsewhere + "/terminal", ""},
+		} {
+			if rec := do(h, c.method, c.url, c.body); rec.Code != http.StatusNotFound {
+				t.Errorf("%s %s: %d %s", c.method, c.url, rec.Code, rec.Body)
+			}
+		}
+	}
+	if v, err := s.Login.Status(env.ID, prov.ID); err != nil || v.State != login.StateWaiting {
+		t.Fatalf("the sign-in after calls through other environments: %+v, %v", v, err)
+	}
+	if rec := do(h, "DELETE", base, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("cancel: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // A ChatGPT login signs in from the auth file the CLI writes, and a session of its teammate gets
 // placeholders only: no refresh token, no signature of the access token.
 func TestChatGPTSessionGetsPlaceholdersOnly(t *testing.T) {

@@ -80,7 +80,8 @@ in a system VM: a sandbox row of a system kind (`store/system.go`), with the sam
 other sandboxes, no project, and network only to the hosts its kind needs
 ([network](network.md#system-vms)). The dialog shows the sign-in; `GET
 /api/environments/{env}/providers/{id}/login` reports its state (`starting`, `waiting`,
-`saving`, `done`, `failed`, or `idle`).
+`saving`, `done`, `failed`, or `idle`). Studio keeps a sign-in by provider, and every sign-in
+endpoint, the terminal included, answers 404 for a provider of another environment.
 
 - **Claude Pro/Max (`claude_subscription`).** `claude setup-token` runs in a tmux session named
   `login` in the login VM, which reaches `platform.claude.com` (where the code is exchanged) and `api.anthropic.com`. The

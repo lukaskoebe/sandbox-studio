@@ -258,15 +258,29 @@ func (s *Service) Start(ctx context.Context, envID, providerID string) (View, er
 	return v, nil
 }
 
-// Status returns the provider's sign-in as the dialog shows it: idle when none is running.
-func (s *Service) Status(providerID string) View {
+// attemptIn returns the provider's last sign-in, nil if it has none. Sign-ins are kept by
+// provider ID, and a provider belongs to one environment: another environment's path to it
+// finds nothing (store.ErrNotFound).
+func (s *Service) attemptIn(envID, providerID string) (*attempt, error) {
 	s.mu.Lock()
 	a := s.attempts[providerID]
 	s.mu.Unlock()
-	if a == nil {
-		return View{State: StateIdle}
+	if a != nil && a.provider.EnvironmentID != envID {
+		return nil, store.ErrNotFound
 	}
-	return a.view()
+	return a, nil
+}
+
+// Status returns the provider's sign-in as the dialog shows it: idle when none is running.
+func (s *Service) Status(envID, providerID string) (View, error) {
+	a, err := s.attemptIn(envID, providerID)
+	if err != nil {
+		return View{}, err
+	}
+	if a == nil {
+		return View{State: StateIdle}, nil
+	}
+	return a.view(), nil
 }
 
 // Busy reports whether a sign-in is running, which a restart would cut off.
@@ -287,9 +301,10 @@ func (s *Service) Busy() bool {
 
 // Cancel ends a running sign-in and removes its login VM. Without one it does nothing.
 func (s *Service) Cancel(ctx context.Context, envID, providerID string) error {
-	s.mu.Lock()
-	a := s.attempts[providerID]
-	s.mu.Unlock()
+	a, err := s.attemptIn(envID, providerID)
+	if err != nil {
+		return err
+	}
 	if a == nil || !a.running() {
 		return nil
 	}
@@ -304,9 +319,10 @@ func (s *Service) Cancel(ctx context.Context, envID, providerID string) error {
 
 // Terminal returns a terminal attached to the CLI of a running sign-in, in its login VM.
 func (s *Service) Terminal(ctx context.Context, envID, providerID string, cols, rows uint16) (*agentchan.PTY, error) {
-	s.mu.Lock()
-	a := s.attempts[providerID]
-	s.mu.Unlock()
+	a, err := s.attemptIn(envID, providerID)
+	if err != nil {
+		return nil, err
+	}
 	var id string
 	if a != nil {
 		a.mu.Lock()
@@ -362,9 +378,10 @@ func (s *Service) SendCode(ctx context.Context, envID, providerID, code string) 
 	if !validCode(code) {
 		return ErrInvalidCode
 	}
-	s.mu.Lock()
-	a := s.attempts[providerID]
-	s.mu.Unlock()
+	a, err := s.attemptIn(envID, providerID)
+	if err != nil {
+		return err
+	}
 	var id string
 	if a != nil {
 		a.mu.Lock()
