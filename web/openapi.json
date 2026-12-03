@@ -1529,6 +1529,79 @@
         ],
         "type": "object"
       },
+      "ComputerFile": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The file's path: relative to /workspace, to /tmp with root tmp, or to / with root fs",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "root": {
+            "description": "The folder path is in; none for /workspace",
+            "enum": [
+              "tmp",
+              "fs"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "ComputerFilesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerFile"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sandboxId": {
+            "description": "The computer the files are on",
+            "minLength": 1,
+            "type": "string"
+          },
+          "session": {
+            "description": "An ephemeral session's ID; empty for the persistent profile",
+            "maxLength": 32,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandboxId",
+          "files"
+        ],
+        "type": "object"
+      },
+      "ComputerFilesOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "description": "The files' paths in the browser's VM, in the order asked, for the live view to give the page",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "type": "object"
+      },
       "Conflict": {
         "additionalProperties": false,
         "properties": {
@@ -26962,6 +27035,69 @@
           }
         },
         "summary": "Upload a file for a page of the teammate's browser",
+        "tags": [
+          "browser"
+        ]
+      }
+    },
+    "/api/environments/{env}/teammates/{teammate}/browser/files/from-computer": {
+      "post": {
+        "description": "Copies files of a computer into /tmp/studio-pastes of the teammate's browser VM, for the live view to give a page that asks for files, as POST …/browser/files does for a file of the user's (docs/browser.md#files-from-your-computer). The files go from the computer to the browser's VM through Studio, as bytes, and never through the user's device. The user must be driving the session (409 otherwise). A file is at most 100 MiB.",
+        "operationId": "giveBrowserComputerFiles",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "teammate",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComputerFilesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerFilesOutput"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
         "tags": [
           "browser"
         ]

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- When a page in the live view asks for files, **From a computer…** gives it files of one of
+  your computers, picked in its tree. They go from the computer to the browser directly, not
+  through your device.
 - A drop-down list on a page in the live view now opens while you drive: its options show in
   a menu under it, and the one you choose goes to the page. Chromium draws these lists apart
   from the page, so the live view showed nothing before.

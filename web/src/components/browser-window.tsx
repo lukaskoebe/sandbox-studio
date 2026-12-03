@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -50,6 +51,8 @@ import {
 } from "@/components/browser-devtools"
 import { BrowserDownloads } from "@/components/browser-downloads"
 import { BrowserLive } from "@/components/browser-live"
+import type { ComputerPick } from "@/components/browser-computer-files"
+import { filesQuery } from "@/components/chat/files-tree"
 import {
   SaveLoginCard,
   SignInStrip,
@@ -279,6 +282,30 @@ export function BrowserWindow({
       return paths
     },
     [env, teammate, sessionID]
+  )
+  // A computer's files for the page: copied from it to the browser's VM by Studio.
+  const computerFiles = useMemo(
+    () => ({
+      env,
+      teammate,
+      computer,
+      give: async ({ sandboxId, places }: ComputerPick) => {
+        const { data, error } = await fetchClient.POST(
+          "/api/environments/{env}/teammates/{teammate}/browser/files/from-computer",
+          {
+            params: { path: { env, teammate } },
+            body: {
+              session: sessionID || undefined,
+              sandboxId,
+              files: places.map((p) => filesQuery(p)),
+            },
+          }
+        )
+        if (error) throw new Error(errorMessage(error))
+        return data.paths ?? []
+      },
+    }),
+    [env, teammate, computer, sessionID]
   )
   // The cursor the page shows under the mouse while the user drives. A 409 is a page busy
   // or showing a credential, which keeps the cursor it had; other errors count as failures.
@@ -931,6 +958,7 @@ export function BrowserWindow({
               onPassword={offerPassword}
               cursorAt={cursorAt}
               onFiles={giveFiles}
+              computerFiles={computerFiles}
             />
             {!noting && (
               <span className="pointer-events-none absolute top-2 right-2 rounded-full bg-foreground/75 px-2.5 py-1 text-caption text-background opacity-0 shadow-sm transition group-hover:opacity-100">

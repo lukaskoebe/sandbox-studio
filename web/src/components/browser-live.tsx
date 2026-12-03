@@ -17,6 +17,10 @@ import {
 } from "@/components/browser-files"
 import { PasteWarning, pasteAllowed } from "@/components/browser-paste"
 import {
+  ComputerFilesDialog,
+  type ComputerPick,
+} from "@/components/browser-computer-files"
+import {
   PageListMenu,
   parsePageList,
   type PageList,
@@ -133,6 +137,7 @@ export function BrowserLive({
   onPassword,
   cursorAt,
   onFiles,
+  computerFiles,
   className,
 }: {
   url: string
@@ -178,6 +183,14 @@ export function BrowserLive({
    * that asks for files or that they are dropped on. Without it the page gets no files.
    */
   onFiles?: (files: File[]) => Promise<string[]>
+  /** Files of the environment's computers for the page, copied to the browser's VM: the
+   * computer to start on, and the copy, which returns their paths there. */
+  computerFiles?: {
+    env: string
+    teammate: string
+    computer?: string
+    give: (pick: ComputerPick) => Promise<string[]>
+  }
   className?: string
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -247,6 +260,8 @@ export function BrowserLive({
   const canDrive = driving && inputEnabled && !frozen
   // The page's request for files, files on their way to it, and files dragged over the frame.
   const [fileRequest, setFileRequest] = useState<FileRequest>()
+  // The request a computer's files answer, while their dialog is open instead of its card.
+  const [fromComputer, setFromComputer] = useState<FileRequest>()
   // The page's drop-down list, opened while the user drives, and where the last press was.
   const [pageList, setPageList] = useState<PageList>()
   const lastPress = useRef<PageList["at"]>(undefined)
@@ -573,6 +588,7 @@ export function BrowserLive({
         setControlPressed(false)
         onControlsOpenRef.current?.(false)
         setFileRequest(undefined)
+        setFromComputer(undefined)
         setPageList(undefined)
         setState("closed")
         setNotice(ev.reason || "The live view disconnected")
@@ -1118,15 +1134,14 @@ export function BrowserLive({
   // Files go to the browser's VM first, then their paths to the page over the live view's
   // socket: for the page's request, or dropped where the pointer let go.
   const giveFiles = async (
-    chosen: File[],
+    text: string,
+    copy: () => Promise<string[]>,
     to: { chooser: string } | { drop: { x: number; y: number } }
   ) => {
-    if (!onFiles) return
-    const text = filesLabel(chosen)
     givingLabel.current = text
     setFiles({ state: "sending", text: `Sending ${text}…` })
     try {
-      const paths = await onFiles(chosen)
+      const paths = await copy()
       const ws = socket.current
       if (!ws || ws.readyState !== WebSocket.OPEN)
         throw new Error("The live view disconnected before the files went")
@@ -1141,7 +1156,21 @@ export function BrowserLive({
   const answerRequest = (chosen: File[]) => {
     const id = fileRequest?.id
     setFileRequest(undefined)
-    if (id) void giveFiles(chosen, { chooser: id })
+    if (id && onFiles)
+      void giveFiles(filesLabel(chosen), () => onFiles(chosen), {
+        chooser: id,
+      })
+  }
+  const answerFromComputer = (pick: ComputerPick) => {
+    const id = fromComputer?.id
+    setFromComputer(undefined)
+    if (!id || !computerFiles) return
+    const names = pick.places.map((p) => p.slice(p.lastIndexOf("/") + 1))
+    void giveFiles(
+      names.length === 1 ? names[0] : `${names.length} files`,
+      () => computerFiles.give(pick),
+      { chooser: id }
+    )
   }
   const cancelRequest = () => {
     const id = fileRequest?.id
@@ -1173,7 +1202,8 @@ export function BrowserLive({
       frame,
       true
     )
-    if (at) void giveFiles(dropped, { drop: at })
+    if (at && onFiles)
+      void giveFiles(filesLabel(dropped), () => onFiles(dropped), { drop: at })
   }
 
   // A right-click on the frame pins a note on its spot. The handler is on the frame's box, as
@@ -1307,11 +1337,36 @@ export function BrowserLive({
             request={fileRequest}
             files={files}
             onChoose={answerRequest}
+            onComputer={
+              computerFiles
+                ? () => {
+                    setFromComputer(fileRequest)
+                    setFileRequest(undefined)
+                  }
+                : undefined
+            }
             onCancel={cancelRequest}
             onDismiss={() => setFiles(undefined)}
           />
         )}
       </div>
+      {computerFiles && (
+        <ComputerFilesDialog
+          open={canDrive && !!fromComputer}
+          onOpenChange={(open) => {
+            if (open) return
+            // Closed without files: the page's request goes back to its card.
+            setFileRequest((r) => r ?? fromComputer)
+            setFromComputer(undefined)
+          }}
+          env={computerFiles.env}
+          teammate={computerFiles.teammate}
+          computer={computerFiles.computer}
+          name={name}
+          multiple={!!fromComputer?.multiple}
+          onChoose={answerFromComputer}
+        />
+      )}
       {/* Outside the frame's box: its handlers for notes and drops are not for the menu. */}
       <PageListMenu
         list={canDrive ? pageList : undefined}

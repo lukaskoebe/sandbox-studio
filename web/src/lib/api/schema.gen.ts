@@ -3113,6 +3113,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{teammate}/browser/files/from-computer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Copies files of a computer into /tmp/studio-pastes of the teammate's browser VM, for the live view to give a page that asks for files, as POST …/browser/files does for a file of the user's (docs/browser.md#files-from-your-computer). The files go from the computer to the browser's VM through Studio, as bytes, and never through the user's device. The user must be driving the session (409 otherwise). A file is at most 100 MiB. */
+        post: operations["giveBrowserComputerFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{teammate}/browser/go": {
         parameters: {
             query?: never;
@@ -4413,6 +4430,26 @@ export interface components {
              * @description Files changed
              */
             files: number;
+        };
+        ComputerFile: {
+            /** @description The file's path: relative to /workspace, to /tmp with root tmp, or to / with root fs */
+            path: string;
+            /**
+             * @description The folder path is in; none for /workspace
+             * @enum {string}
+             */
+            root?: "tmp" | "fs";
+        };
+        ComputerFilesInput: {
+            files: components["schemas"]["ComputerFile"][] | null;
+            /** @description The computer the files are on */
+            sandboxId: string;
+            /** @description An ephemeral session's ID; empty for the persistent profile */
+            session?: string;
+        };
+        ComputerFilesOutput: {
+            /** @description The files' paths in the browser's VM, in the order asked, for the live view to give the page */
+            paths: string[] | null;
         };
         Conflict: {
             /** @description The memory.conflict approval waiting on Home */
@@ -16722,6 +16759,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PastedFile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    giveBrowserComputerFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                teammate: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputerFilesInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputerFilesOutput"];
                 };
             };
             /** @description Error */

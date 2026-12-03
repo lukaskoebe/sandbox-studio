@@ -37,6 +37,7 @@ export function FileRequestCard({
   request,
   files,
   onChoose,
+  onComputer,
   onCancel,
   onDismiss,
 }: {
@@ -44,6 +45,8 @@ export function FileRequestCard({
   request?: FileRequest
   files?: FilesState
   onChoose: (files: File[]) => void
+  /** Opens the choice of a computer's files, where there is one. */
+  onComputer?: () => void
   onCancel: () => void
   onDismiss: () => void
 }) {
@@ -104,14 +107,20 @@ export function FileRequestCard({
             The page asks for {request.multiple ? "files" : "a file"}
           </span>
           <span className="text-xs text-muted-foreground">
-            From this device, to {name}&apos;s browser. {name} sees what the
-            page shows of {request.multiple ? "them" : "it"}.
+            From this device{onComputer ? " or a computer" : ""}, to {name}
+            &apos;s browser. {name} sees what the page shows of{" "}
+            {request.multiple ? "them" : "it"}.
           </span>
         </span>
         <span className="flex gap-1.5">
           <Button size="sm" autoFocus onClick={() => input.current?.click()}>
             Choose {request.multiple ? "files" : "a file"}…
           </Button>
+          {onComputer && (
+            <Button size="sm" variant="outline" onClick={onComputer}>
+              From a computer…
+            </Button>
+          )}
           <Button size="sm" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>

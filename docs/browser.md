@@ -806,6 +806,16 @@ on the frame:
   `POST …/browser/files?session=&name=` (octet-stream, at most 100 MiB,
   `agentproto.MaxPasteBytes`) puts it into `/tmp/studio-pastes`, owned by the user Chromium
   runs as, under a free name. It refuses with 409 unless the user drives.
+- **Files of a computer.** The card's **From a computer…** opens a dialog with the tree of a
+  computer of the environment (the one beside the browser first, then the teammate's, then the
+  rest), its workspace or the whole computer, and Go to file (`browser-computer-files.tsx`).
+  `POST …/browser/files/from-computer` with the session, the computer and up to 32 files, each
+  a path and a root as Files names them, copies each into the same folder of the browser VM:
+  Studio reads it from the computer a range at a time (`read-range`) and streams it into the
+  browser VM's upload, so it never passes through the user's device. It refuses a file the
+  computer's agent user can't read (403), one over 100 MiB (413), and any file while the user
+  doesn't drive (409). The paths then answer the request as a chosen file's do. Closing the
+  dialog without files puts the request back on its card.
 - **The answer.** The view then sends the paths over the live socket:
   `{"type":"studio_files","chooser":"<id>","paths":[…]}`, with none for **Cancel**, or
   `{"type":"studio_files","drop":{"x":…,"y":…},"paths":[…]}`, the point in the page's CSS
@@ -965,8 +975,10 @@ What changes, all of it Chromium's own behavior rather than injected scripts:
 - files from the user's computer: the watch's commands, a request only while the user
   drives, the paths' checks, an answer once, the drop's three events, the refusals after a
   handback and the handback note (`internal/browser`, `files_test.go`); the upload's scope
-  (`TestPasteFile`); and the card, its file picker, Cancel and a drop in
-  `e2e/browser.spec.ts`, through the fake's debugging socket.
+  (`TestPasteFile`); the copy from a computer's refusals and its range reads
+  (`internal/api`, `browser_files_test.go`); and the card, its file picker, Cancel, a drop and
+  two files of a computer picked in its tree in `e2e/browser.spec.ts`, through the fake's
+  debugging socket.
 - drop-down lists: the watch's commands, the script in each document, the lease only while
   the user drives, the report's limits and the answer to the document that asked, once
   (`internal/browser`, `selects_test.go`); and the menu under the list, its options, a choice

@@ -542,6 +542,65 @@ test("the page asks for files, and files dropped on it reach it", async ({
   await expect(page.getByText("Dropped report.pdf")).toHaveCount(0)
 })
 
+// A page that asks for files can get them from a computer too: picked in its tree, they go from
+// the computer to the browser's VM, and the page gets their paths there; closed without
+// files, the page's request is back on its card.
+test("the page gets files from a computer", async ({ page, api, env }) => {
+  const { tm } = await browsing(page, api, env)
+  const address = page.getByLabel("Browser address")
+  await address.fill("https://example.com/upload")
+  await address.press("Enter")
+  await expect(page.getByTitle(/^You're driving/)).toBeVisible()
+  const canvas = page.getByLabel("Live view of the browser")
+  await expect(canvas).toBeVisible()
+  await page.waitForTimeout(300) // the frame of the new page
+  const box = (await canvas.boundingBox())!
+  const input = {
+    x: box.x + (140 / 640) * box.width,
+    y: box.y + (128 / 400) * box.height,
+  }
+  const card = page.getByRole("dialog", { name: "The page asks for files" })
+  await expect(async () => {
+    await page.mouse.click(input.x, input.y)
+    await expect(card).toBeVisible({ timeout: 1000 })
+  }).toPass()
+  await expect(card).toContainText("From this device or a computer")
+
+  const dialog = page.getByRole("dialog", {
+    name: "Choose files from a computer",
+  })
+  await card.getByRole("button", { name: "From a computer…" }).click()
+  await expect(dialog).toBeVisible()
+  await expect(card).toHaveCount(0)
+  // Closed without files, the request is back.
+  await dialog.getByRole("button", { name: "Cancel" }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(card).toBeVisible()
+
+  await card.getByRole("button", { name: "From a computer…" }).click()
+  await dialog.getByRole("treeitem", { name: /^main\.go/ }).click()
+  await dialog.getByRole("treeitem", { name: /^wiki/ }).click()
+  await dialog.getByRole("treeitem", { name: /^launch-plan\.md/ }).click()
+  await expect(
+    dialog.getByRole("list", { name: "Chosen files" }).getByRole("listitem")
+  ).toHaveText(["main.go", "wiki/launch-plan.md"])
+  await dialog.getByRole("button", { name: "Give the page 2 files" }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText("Gave the page 2 files")).toBeVisible()
+  await expect
+    .poll(
+      async () =>
+        (await api.json<FakeBrowser>(
+          "GET",
+          `/api/e2e/teammates/${tm}/browser`
+        ))!.browser!.sessions.find((s) => s.slot === 0)!.files
+    )
+    .toEqual([
+      "/tmp/studio-pastes/main.go",
+      "/tmp/studio-pastes/launch-plan.md",
+    ])
+})
+
 // A drop-down list, whose options Chromium draws out of the frames, opens in Studio's own menu
 // under the list while you drive: the option chosen goes to the page, one that can't be chosen
 // can't, and Escape leaves the list as it was.

@@ -148,6 +148,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerFolders(api)
 	s.registerGitIdentity(api)
 	s.registerBrowser(api)
+	s.registerBrowserComputerFiles(api)
 	s.registerChats(api)
 	s.registerSetup(api)
 	s.registerOnboarding(api)
