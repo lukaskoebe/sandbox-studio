@@ -7,6 +7,7 @@
 #   SANDBOX_STUDIO_VERSION      release tag to install, e.g. v0.1.0 (default: the latest release)
 #   SANDBOX_STUDIO_INSTALL_DIR  directory for the binary (default: ~/.local/bin)
 #   SANDBOX_STUDIO_ALLOW_DOWNGRADE=1  install a release older than the one installed
+#   SANDBOX_STUDIO_ALLOW_ROOT=1  install as root, for a machine where only root runs Studio
 #
 # The archive is verified against the release's checksums.txt, and with
 # `gh attestation verify` when the GitHub CLI is installed and logged in. Nothing runs with
@@ -240,7 +241,18 @@ check_prerequisites() {
 	fi
 }
 
+# refuse_root stops a run as root, as `curl ... | sudo sh`: sudo can keep HOME, which puts
+# root-owned binaries into the user's ~/.local/bin, and the restart would bring up a Studio
+# running as root on the user's data.
+refuse_root() {
+	if [ "$(id -u)" != 0 ] || [ "${SANDBOX_STUDIO_ALLOW_ROOT:-}" = 1 ]; then
+		return 0
+	fi
+	die "don't run the installer as root or with sudo: Studio installs into your home and runs as you. Run it again as the user who runs Studio, without sudo. To install as root anyway, set SANDBOX_STUDIO_ALLOW_ROOT=1."
+}
+
 main() {
+	refuse_root
 	need curl
 	need tar
 	need awk

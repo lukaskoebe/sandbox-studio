@@ -160,8 +160,10 @@ Each run of the workflow:
 `sandbox-studio_<tag>_<os>_<arch>.tar.gz` and `checksums.txt` from the release, so keep them
 in step when changing the workflow. It installs the newest non-prerelease, or the tag in
 `SANDBOX_STUDIO_VERSION`, and it refuses one older than the installed version unless
-`SANDBOX_STUDIO_ALLOW_DOWNGRADE=1`. `sh scripts/test-install.sh` tests it offline against a fake
-release.
+`SANDBOX_STUDIO_ALLOW_DOWNGRADE=1`. It refuses to run as root, as `curl … | sudo sh`, which
+would put root-owned binaries into the user's `~/.local/bin` and restart Studio as root on
+their data, unless `SANDBOX_STUDIO_ALLOW_ROOT=1`. `sh scripts/test-install.sh` tests it offline
+against a fake release.
 
 Locally, `make build BASE_IMAGE=ghcr.io/…@sha256:…` sets the same ldflag.
 

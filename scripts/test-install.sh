@@ -107,6 +107,30 @@ done
 mv "$tmp/calls.saved" "$tmp/calls"
 echo "ok: an older release asks first"
 
+# As root, as with `curl ... | sudo sh`, it installs nothing unless asked to.
+mkdir -p "$tmp/root-id"
+# shellcheck disable=SC2016 # expanded by the fake, not here
+printf '#!/bin/sh\n[ "$1" = -u ] && echo 0 && exit 0\nexec /usr/bin/id "$@"\n' >"$tmp/root-id/id"
+chmod 755 "$tmp/root-id/id"
+cp "$tmp/calls" "$tmp/calls.saved"
+if (
+	PATH="$tmp/root-id:$PATH"
+	run_install "$tmp/as-root"
+); then
+	fail "install ran as root"
+fi
+grep -q 'SANDBOX_STUDIO_ALLOW_ROOT' "$tmp/out" || fail "no root error in the output: $(cat "$tmp/out")"
+[ ! -e "$tmp/as-root/studio" ] || fail "a binary was installed as root"
+cmp -s "$tmp/calls" "$tmp/calls.saved" || fail "a refused install as root restarted Studio"
+(
+	PATH="$tmp/root-id:$PATH"
+	export SANDBOX_STUDIO_ALLOW_ROOT=1
+	run_install "$tmp/as-root"
+) || fail "install refused an allowed root install: $(cat "$tmp/out")"
+[ "$("$tmp/as-root/studio")" = "studio $version" ] || fail "an allowed root install didn't install"
+mv "$tmp/calls.saved" "$tmp/calls"
+echo "ok: root installs nothing unless allowed"
+
 # A tampered checksum fails and installs nothing.
 awk '{ c = substr($1, 1, 1); print (c == "0" ? "1" : "0") substr($1, 2) "  " $2 }' \
 	"$tmp/good-checksums.txt" >"$release/checksums.txt"

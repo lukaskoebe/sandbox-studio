@@ -47,7 +47,7 @@ studio          # prints a one-time login link for http://127.0.0.1:7878
 ```
 
 The installer verifies the release's checksums and installs `studio` to `~/.local/bin`
-without sudo. On Windows, or to install by hand, download an archive from
+without sudo; run as root, it stops. On Windows, or to install by hand, download an archive from
 [Releases](https://github.com/lukaskoebe/sandbox-studio/releases). See
 [Getting started](https://lukaskoebe.github.io/sandbox-studio/getting-started/) for
 platform notes and the guided setup. The installer restarts a Studio that is running, and
