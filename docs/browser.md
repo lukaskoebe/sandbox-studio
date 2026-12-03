@@ -464,7 +464,8 @@ clears the local input buffer.
   a notification, and a card on Home, in the floating stack and on the Browser page with
   the page's full address. **Watch** dismisses it and opens the Browser page, **Take the
   wheel** approves it and starts a takeover of the profile, and **Ignore** dismisses it.
-  A teammate's newer card dismisses its older one.
+  A teammate's newer card dismisses its older one. As the card is for the profile, a call
+  that names a `session` is refused before anything opens.
 - **What the agent hears after a handback.** The session's `userTurn` (`turn.go`) keeps
   what Studio saw while the user drove: the pages the browser was on (from navigation and
   the stream's URL messages, 10 at most and a count of the rest) and downloads the user

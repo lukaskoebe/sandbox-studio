@@ -64,6 +64,10 @@ func takeSession(method string, params json.RawMessage) (address, json.RawMessag
 		if t.session != "" && !sessionPattern.MatchString(t.session) {
 			return t, nil, refuse("session must be an ID from `studio browser open --ephemeral`, like eph-1a2b3c4d")
 		}
+		if t.session != "" && method == agentproto.MethodBrowserShow {
+			// The card the user gets watches and takes over the persistent profile.
+			return t, nil, refuse("show opens the page in your persistent profile, the browser the user's card watches: leave out session")
+		}
 		delete(m, "session")
 	}
 	if raw, ok := m["ephemeral"]; ok && method == agentproto.MethodBrowserOpen {

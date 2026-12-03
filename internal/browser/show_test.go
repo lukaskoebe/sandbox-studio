@@ -60,3 +60,17 @@ func TestShowPostsACardForThePage(t *testing.T) {
 		t.Error("taking the wheel left the agent driving")
 	}
 }
+
+// browser_show refuses a throwaway session: its card watches and takes over the persistent
+// profile, so the user would get another page than the one shown.
+func TestShowRefusesASession(t *testing.T) {
+	f := newFixture(t)
+	id := f.openEphemeral(f.sbAda, "https://example.com/")
+	_, err := f.call(f.sbAda, agentproto.MethodBrowserShow, `{"url":"https://example.com/login","session":"`+id+`"}`)
+	if err == nil || !strings.Contains(err.Error(), "leave out session") {
+		t.Fatalf("show in a session: %v", err)
+	}
+	if list, _ := f.st.Approvals(f.ctx, f.env, store.StatusPending, 10); len(list) != 0 {
+		t.Errorf("a card was posted: %+v", list)
+	}
+}
