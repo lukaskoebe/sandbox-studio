@@ -1101,7 +1101,18 @@ test("a long teammate name leaves the address its room", async ({
   expect((await address.boundingBox())!.width).toBeGreaterThan(60)
   await address.fill("https://example.com/login")
   await address.press("Enter")
-  await expect(page.getByTitle(/^You're driving/)).toBeVisible()
+  const chip = page.getByTitle(/^You're driving/)
+  await expect(chip).toBeVisible()
+  // Wide or on a phone, Hand back stays inside its chip, and the address keeps its room.
+  for (const [size, room] of [
+    [{ width: 1280, height: 800 }, 120],
+    [{ width: 390, height: 844 }, 30],
+  ] as const) {
+    await page.setViewportSize(size)
+    await expect(chip.getByRole("button", { name: /^Hand back/ })).toBeVisible()
+    expect(await chip.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    expect((await address.boundingBox())!.width).toBeGreaterThan(room)
+  }
 })
 
 test("a tab with a long host keeps its label inside the tab", async ({

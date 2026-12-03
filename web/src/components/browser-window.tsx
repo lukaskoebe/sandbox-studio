@@ -1253,7 +1253,7 @@ function Address({
     <form
       onSubmit={submit}
       className={cn(
-        "relative mx-1 flex h-7 min-w-[min(9rem,35%)] flex-1 items-center rounded-full border border-transparent bg-muted pr-1 focus-within:border-ring focus-within:bg-background focus-within:ring-2 focus-within:ring-ring/30",
+        "relative mx-1 flex h-7 min-w-0 flex-1 items-center rounded-full border border-transparent bg-muted pr-1 focus-within:border-ring focus-within:bg-background focus-within:ring-2 focus-within:ring-ring/30",
         !editable && "opacity-80"
       )}
     >
@@ -1488,8 +1488,8 @@ function DownloadsButton({ env, teammate }: { env: string; teammate: string }) {
 
 /**
  * Who drives, after the address, with the one thing to do about it: take the wheel, or hand
- * it back. A narrow screen keeps the face and the button; the words go to the title. Short
- * of room, the words give way before the address does: a long name truncates.
+ * it back. A narrow screen keeps the face and the button; the words go to the title. It
+ * takes at most about half the bar, so a long name truncates rather than hide the address.
  */
 function Driver({ w }: { w: Win }) {
   const words = (children: ReactNode, className?: string) => (
@@ -1499,7 +1499,7 @@ function Driver({ w }: { w: Win }) {
   )
   if (w.replay)
     return (
-      <span className="ml-1 flex min-w-0 items-center gap-1.5 rounded-full bg-muted py-0.5 pr-0.5 pl-2 text-xs">
+      <span className="ml-1 flex max-w-[45%] min-w-0 shrink-0 items-center gap-1.5 rounded-full bg-muted py-0.5 pr-0.5 pl-2 text-xs">
         <ClockCounterClockwiseIcon className="size-3.5 shrink-0 text-muted-foreground" />
         {words(
           stepTime(w.replay.steps[w.replay.at]),
@@ -1518,7 +1518,7 @@ function Driver({ w }: { w: Win }) {
     return (
       <span
         title={`You're driving: ${w.name}'s browser calls wait until you hand back.`}
-        className="ml-1 flex min-w-0 items-center gap-1.5 rounded-full bg-primary/10 py-0.5 pr-0.5 pl-2 text-xs"
+        className="ml-1 flex max-w-[45%] min-w-0 shrink-0 items-center gap-1.5 rounded-full bg-primary/10 py-0.5 pr-0.5 pl-2 text-xs"
       >
         <HandIcon className="size-3.5 shrink-0 text-primary" weight="fill" />
         {words("You're driving", "font-medium")}
@@ -1577,7 +1577,7 @@ function Driver({ w }: { w: Win }) {
     <span
       title={title}
       className={cn(
-        "ml-1 flex min-w-0 items-center gap-1.5 rounded-full py-0.5 pr-0.5 pl-2 text-xs",
+        "ml-1 flex max-w-[45%] min-w-0 shrink-0 items-center gap-1.5 rounded-full py-0.5 pr-0.5 pl-2 text-xs",
         waiting && "bg-(--st-waiting)/10"
       )}
     >
