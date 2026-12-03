@@ -259,6 +259,22 @@ func TestTemplateAPIProviderErrorsUseSafeMessages(t *testing.T) {
 	}
 }
 
+// A sandbox from a template that asks for nested virtualization on a host without it is
+// refused with the reason, as createSandbox refuses it, and nothing is made.
+func TestTemplateSandboxWithoutNestedVirtIsRefused(t *testing.T) {
+	h, s := newTestServer(t)
+	env := newEnvironment(t, s, "nested")
+	template := createReadyAPITemplate(t, s.Store, env.ID)
+	s.Sandboxes = &sandboxes.Manager{Store: s.Store} // no NestedVirt: the host can't
+	rec := do(h, http.MethodPost, testOrigin+"/api/environments/"+env.ID+"/templates/"+template.ID+"/sandboxes", `{"name":"nested","nestedVirt":true}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "nested virtualization") {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
+	}
+	if list, err := s.Store.Sandboxes(t.Context(), env.ID); err != nil || len(list) != 0 {
+		t.Fatalf("sandboxes %+v, %v", list, err)
+	}
+}
+
 func TestRebuildTemplateSubmitsItsSpecAndSaysWhenItIsBehind(t *testing.T) {
 	h, s := newTestServer(t)
 	env := newEnvironment(t, s, "rebuild")

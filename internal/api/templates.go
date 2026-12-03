@@ -10,6 +10,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/resources"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
+	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/templatespec"
 )
@@ -153,6 +154,8 @@ func templateAPIError(err error) error {
 		return huma.Error409Conflict("template or sandbox name conflicts with existing state")
 	case errors.Is(err, runtime.ErrInvalidName):
 		return huma.Error422UnprocessableEntity("invalid sandbox name")
+	case errors.Is(err, sandboxes.ErrNoNestedVirt):
+		return huma.Error422UnprocessableEntity(err.Error()) // why the host can't, as createSandbox says
 	default:
 		return huma.Error500InternalServerError("template operation failed")
 	}
