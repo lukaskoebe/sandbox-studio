@@ -18,6 +18,8 @@ type vmAdopter interface {
 	// AdoptionPending and SettleAdoption settle a repair that Studio stopped in the middle of.
 	AdoptionPending(name string) bool
 	SettleAdoption(ctx context.Context, name string) error
+	// RemoveLostDisks removes the disks of a VM msb has no record of.
+	RemoveLostDisks(ctx context.Context, name string) error
 }
 
 var _ vmAdopter = (*runtime.Runtime)(nil)
@@ -95,6 +97,29 @@ func (m *Manager) RepairVM(ctx context.Context, envID, id string) (View, error) 
 		return View{}, fmt.Errorf("the VM has its disks back but did not start: %w", err)
 	}
 	return m.view(ctx, rec)
+}
+
+// removeVM removes the VM of sb, which is being deleted, with its disks. When msb lost the VM's
+// record, the runtime's Remove finds nothing to remove, and the disks msb kept, or that a repair
+// kept aside, are removed instead: no record owns them, and nothing else would. A failure to is
+// only logged, as the sandbox goes anyway.
+func (m *Manager) removeVM(ctx context.Context, sb store.Sandbox) error {
+	name := VMName(sb)
+	ad, ok := m.Runtime.(vmAdopter)
+	lost := false
+	if ok {
+		status, err := m.Runtime.Status(ctx, name)
+		lost = err == nil && status == runtime.StatusAbsent
+	}
+	if err := m.Runtime.Remove(ctx, name); err != nil {
+		return err
+	}
+	if lost {
+		if err := ad.RemoveLostDisks(ctx, name); err != nil {
+			m.Log.Warn("could not remove the disks of a deleted sandbox's VM, which microsandbox had lost", "sandbox", sb.ID, "vm", name, "err", err)
+		}
+	}
+	return nil
 }
 
 // settleRepair settles a repair of sb's VM that Studio stopped in the middle of, or whose undo

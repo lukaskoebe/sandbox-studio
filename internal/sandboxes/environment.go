@@ -55,7 +55,7 @@ func (m *Manager) DeleteEnvironment(ctx context.Context, envID string, remove fu
 		if err := m.deleteCheckpointsLocked(ctx, envID, sb.ID, checkpoints); err != nil {
 			return err
 		}
-		if err := m.Runtime.Remove(ctx, VMName(sb)); err != nil {
+		if err := m.removeVM(ctx, sb); err != nil {
 			return fmt.Errorf("remove %s: %w", sb.Name, err)
 		}
 		m.Hub.Close(sb.ID)

@@ -411,5 +411,57 @@ func (r *Runtime) rebindLineage(ctx context.Context, dir, name string) error {
 	return nil
 }
 
+// RemoveLostDisks removes the disks of the VM name that msb's catalog has no record of, for a
+// sandbox being deleted: Remove finds no record to remove, and msb removes a VM's directory
+// only with its record. It removes msb's directory for the VM and what repairs of it kept
+// aside in adoptDir. It refuses while msb has a record of name, which owns that directory, or
+// while disks handed over to the VM or a repair of it aren't settled.
+func (r *Runtime) RemoveLostDisks(ctx context.Context, name string) error {
+	status, err := r.Status(ctx, name)
+	if err != nil {
+		return err
+	}
+	if status != StatusAbsent {
+		return fmt.Errorf("msb has a record of %s, which owns its disks", name)
+	}
+	home, err := msbdb.Home()
+	if err != nil {
+		return err
+	}
+	return removeLostDisks(home, name)
+}
+
+// removeLostDisks is RemoveLostDisks in home, once msb has no record of name.
+func removeLostDisks(home, name string) error {
+	if name == "" || strings.ContainsAny(name, `./\`) {
+		return fmt.Errorf("%q is not a VM's name", name)
+	}
+	if _, err := os.Lstat(journalPath(home, name)); err == nil {
+		return fmt.Errorf("remove the disks of %s: %w", name, ErrDisksHandedOver)
+	}
+	if found, err := pendingAdoptions(home, name); err != nil {
+		return err
+	} else if len(found) > 0 {
+		return fmt.Errorf("a repair of %s isn't settled", name)
+	}
+	var errs []error
+	if err := os.RemoveAll(filepath.Join(home, "sandboxes", name)); err != nil {
+		errs = append(errs, err)
+	}
+	entries, err := os.ReadDir(filepath.Join(home, adoptDir))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		errs = append(errs, err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), name+".") {
+			if err := os.RemoveAll(filepath.Join(home, adoptDir, e.Name())); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	_ = os.Remove(filepath.Join(home, adoptDir)) // only when empty
+	return errors.Join(errs...)
+}
+
 // LostDisks is the package's LostDisks, for the sandbox manager.
 func (r *Runtime) LostDisks(name string) (string, error) { return LostDisks(name) }

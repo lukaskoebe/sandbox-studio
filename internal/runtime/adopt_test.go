@@ -118,6 +118,63 @@ func TestSettleAdoptionPutsTheDisksBackWhereverTheRepairStopped(t *testing.T) {
 	}
 }
 
+// The disks of a lost VM go with its sandbox: msb's directory and what repairs kept aside,
+// and nothing of another VM's.
+func TestRemoveLostDisksRemovesOnlyThatVMsDisks(t *testing.T) {
+	const name = "ss-a-g2"
+	home := t.TempDir()
+	dir := filepath.Join(home, "sandboxes", name)
+	vmDisks(t, dir, "data")
+	vmDisks(t, filepath.Join(home, adoptDir, name+".20261203T100000Z", "disks"), "older")
+	others := []string{filepath.Join(home, "sandboxes", "ss-a-g20"), filepath.Join(home, adoptDir, "ss-a-g20.20261203T100000Z", "disks")}
+	for _, d := range others {
+		vmDisks(t, d, "other")
+	}
+	// Not while disks handed over to it or a repair of it are unsettled.
+	if err := os.MkdirAll(filepath.Dir(journalPath(home, name)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(journalPath(home, name), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeLostDisks(home, name); !errors.Is(err, ErrDisksHandedOver) {
+		t.Fatalf("with a hand-over: %v, want ErrDisksHandedOver", err)
+	}
+	if err := os.RemoveAll(filepath.Join(home, handOverDir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAdoptMarker(filepath.Join(home, adoptDir, name+".20261203T100000Z")); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeLostDisks(home, name); err == nil {
+		t.Fatal("removed the disks of a pending repair")
+	}
+	if diskData(dir) != "data" {
+		t.Fatal("refusing, it removed the disks")
+	}
+	if err := os.Remove(filepath.Join(home, adoptDir, name+".20261203T100000Z", adoptMarker)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := removeLostDisks(home, name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("msb's directory is left: %v", err)
+	}
+	if found, _ := filepath.Glob(filepath.Join(home, adoptDir, name+".*")); len(found) != 0 {
+		t.Fatalf("kept aside: %v", found)
+	}
+	for _, d := range others {
+		if diskData(d) != "other" {
+			t.Fatalf("another VM's disks in %s went too", d)
+		}
+	}
+	if err := removeLostDisks(home, "../sandboxes"); err == nil {
+		t.Fatal("took a path for a VM's name")
+	}
+}
+
 func TestSettleAdoptionLeavesTheDisksAsideWhileItCant(t *testing.T) {
 	const name = "ss-a-g2"
 	home := t.TempDir()

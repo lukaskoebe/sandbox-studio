@@ -765,7 +765,7 @@ func (m *Manager) Delete(ctx context.Context, envID, id string) error {
 	if err := m.deleteCheckpointsLocked(ctx, envID, id, checkpoints); err != nil {
 		return err
 	}
-	if err := m.Runtime.Remove(ctx, VMName(rec)); err != nil {
+	if err := m.removeVM(ctx, rec); err != nil {
 		return err
 	}
 	m.Hub.Close(rec.ID)

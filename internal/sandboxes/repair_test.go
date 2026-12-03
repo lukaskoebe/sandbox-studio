@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
 // adoptingRuntime is the fake runtime with the disks of lost VMs: disks names the VMs whose
@@ -24,6 +25,12 @@ type adoptingRuntime struct {
 }
 
 func (r *adoptingRuntime) AdoptionPending(name string) bool { return r.pending[name] }
+
+func (r *adoptingRuntime) RemoveLostDisks(_ context.Context, name string) error {
+	r.record("remove-lost-disks:" + name)
+	delete(r.disks, name)
+	return nil
+}
 
 func (r *adoptingRuntime) SettleAdoption(_ context.Context, name string) error {
 	r.record("settle:" + name)
@@ -172,6 +179,34 @@ func TestRepairThatCantBeSettledKeepsTheVMFromStarting(t *testing.T) {
 	rt.settleErr = nil
 	if _, err := f.manager.Start(f.ctx, f.env.ID, f.sandbox.ID); !errors.Is(err, ErrLifecycleState) || len(rt.settled) != 1 {
 		t.Fatalf("Start = %v, settled %v; want the repair settled", err, rt.settled)
+	}
+}
+
+// Deleting a sandbox whose VM msb lost removes the disks msb kept for it, which no record owns;
+// a VM msb knows takes its disks with it.
+func TestDeleteRemovesTheDisksOfALostVM(t *testing.T) {
+	f := newCheckpointFixture(t)
+	vm := VMName(f.sandbox)
+	rt := &adoptingRuntime{fakeSandboxRuntime: f.runtime, disks: map[string]bool{vm: true}}
+	f.manager.Runtime = rt
+	f.runtime.setStatus(vm, runtime.StatusAbsent)
+	if err := f.manager.Delete(f.ctx, f.env.ID, f.sandbox.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rt.disks[vm] || f.runtime.countCall("remove-lost-disks:"+vm) != 1 {
+		t.Fatalf("the lost VM's disks are kept: %v", f.runtime.calls)
+	}
+
+	other, err := f.store.CreateSandbox(f.ctx, store.Sandbox{EnvironmentID: f.env.ID, Name: "known", CPUs: 1, MemoryMiB: 512, WorkspaceMiB: 1024, DockerMiB: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.runtime.setStatus(VMName(other), runtime.StatusStopped)
+	if err := f.manager.Delete(f.ctx, f.env.ID, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.runtime.countCall("remove-lost-disks:" + VMName(other)); n != 0 {
+		t.Fatal("removed lost disks of a VM msb knows")
 	}
 }
 

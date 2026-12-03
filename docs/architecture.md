@@ -200,7 +200,10 @@ React SPA (embedded) ── HTTP · SSE · WebSocket ──┐
   answers busy until it can): once the new VM's directory had moved aside, the swap's last
   rename is done; otherwise the new record is removed and the disks go back, so the sandbox is
   lost and repairable again. Disks in `studio-repair` without the marker, from a repair cut
-  short before it, are where the next Repair finds them.
+  short before it, are where the next Repair finds them. Deleting a sandbox msb lost removes
+  those disks instead (`runtime.RemoveLostDisks`): `$MSB_HOME/sandboxes/<vm>` and
+  `studio-repair/<vm>.*`, which msb, with no record of the VM, would never remove; never while
+  msb has a record of the VM, or disks handed over to it or a repair of it are unsettled.
   Before the swap, the disks' `snapshot-lineage.json` (msb 0.7.12 and later: the VM's latest
   snapshot, bound to the id of its catalog row) is bound to the new row, which a separate
   `studio msb-sandbox-id <vm>` process reads, since this one's msb library has the catalog open.
