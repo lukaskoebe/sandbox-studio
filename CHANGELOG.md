@@ -37,7 +37,6 @@
   up, instead of failing at DNS.
 - AWS credentials approved with **Allow until it stops** now ask again after the computer
   restarts, even while the last run's credentials are still cached.
-
 - An OpenAI-compatible provider has a **Context window** setting, filled in from what the
   endpoint lists where it can. With it, OpenCode and Codex compact a long chat on their own
   and the composer shows how full the context is; without it, OpenCode never did either.
@@ -112,6 +111,36 @@
 - A GitLab review that fails partway says how many comments went out, and posting it again
   doesn't repeat them.
 - A push's card no longer shows a fork's pull request whose branch has the same name.
+- The Enter that picks a word in an input method (Japanese, Chinese, Korean) no longer sends
+  the message, the question to Lead or a plan's reply in Safari and the macOS app, and the
+  command palette's Enter waits for the word too.
+- Opening a thread on another computer, or leaving one, no longer brings the last computer's
+  terminal, port, review or open file to the new screen.
+- Switching to another thread no longer loses the first message of a thread you just
+  started.
+- A waiting message that can't be sent shows why straight away, without a reload.
+- What you type while a message's files are still being read stays in the box.
+- Cells copied from a spreadsheet paste into a message as text, not as a picture of them.
+- Answering an agent's question while Studio can't be reached says so, and the answer can
+  be sent again.
+- Files attached on a teammate's page now go with a task; Teach says it keeps text only
+  instead of dropping them.
+- Emptying Lead's daily limit no longer saves $0, which stopped Lead: it says the limit is
+  an amount from $0 to $100 and keeps the one it had.
+- Two quick changes to Lead's settings, a standing order, private hosts or open ports no
+  longer undo each other.
+- Lead's pages keep what they show when a reload fails, instead of an error.
+- A past day of Lead's no longer offers **Summarize now**, which rewrote today's summary.
+- A review waiting behind another tab of a computer's screen shows in the top bar's list
+  again.
+- **Copy link**, a merge's prompt and the SSH commands copy on plain-HTTP addresses too,
+  where the browser refuses the clipboard, and **Copy password** works in Safari and the
+  macOS app.
+- Tab reaches the Files tree when the file shown is inside a folded folder.
+- The browser's downloads list names the computers to send a file to instead of their IDs,
+  and its message names the computer the file went to.
+- Allowing a write whose headers name another method now works from its card, the TUI and
+  `studio approve`: the rule starts at the host, since a rule for one method can't cover it.
 
 ## v0.32.0 — 2026-12-02
 
