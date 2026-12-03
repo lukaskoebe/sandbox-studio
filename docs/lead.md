@@ -223,7 +223,8 @@ it and on the approvals and chats topics.
   went out), blockers, costs and suggestions for tomorrow. **Copy as Markdown** copies the day.
   A day with no turns, pushes, blockers or prose, and nothing waiting, is one note instead:
   "Quiet so far" with when Lead writes it (or that it doesn't on that weekday), or "A quiet
-  day" for a past one; Copy and Summarize now hide on it.
+  day" for a past one; Copy and Summarize now hide on it. Summarize now writes today, so a
+  past day doesn't have it.
 - Under the day, the questions asked about it with Lead's answers (`ask.tsx`), and one box
   with two modes: Ask asks another (Enter sends; one at a time), Plan starts a plan and opens
   it. Opening and leaving today records the look.

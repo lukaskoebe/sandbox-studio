@@ -189,3 +189,60 @@ test("two settings changed one after the other both stay, before the page reload
     updatedAt: undefined,
   })
 })
+
+test("Summarize now writes today, so a past day doesn't offer it", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = `Past ${Math.random().toString(36).slice(2, 6)}`
+  const teammate = await addTeammate(api, env, name)
+  const id = await api.createSandbox(sandboxName("past"), teammate)
+  await api.guestReady(id)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  await api.json("POST", `/api/environments/${env}/chats/${chat.id}/prompt`, {
+    text: "Please run the tests",
+  })
+  const today = (await api.json<{ today: { day: string } }>(
+    "GET",
+    `/api/environments/${env}/lead`
+  ))!.today.day
+  const date = new Date(`${today}T12:00:00Z`)
+  date.setUTCDate(date.getUTCDate() - 1)
+  const yesterday = date.toISOString().slice(0, 10)
+  // Yesterday held work too: today's, as the e2e Studio has no past.
+  await expect
+    .poll(
+      async () =>
+        (
+          await api.json<{ facts: { teammates: unknown[] | null } }>(
+            "GET",
+            `/api/environments/${env}/lead/days/${today}`
+          )
+        )?.facts.teammates?.length ?? 0
+    )
+    .toBeGreaterThan(0)
+  const day = (await api.json<Record<string, unknown>>(
+    "GET",
+    `/api/environments/${env}/lead/days/${today}`
+  ))!
+  await page.route(
+    `**/api/environments/${env}/lead/days/${yesterday}`,
+    (route) => route.fulfill({ json: { ...day, day: yesterday } })
+  )
+
+  await page.goto(`/e/${env}/lead/${yesterday}`)
+  await expect(
+    page.getByRole("button", { name: "Copy as Markdown" })
+  ).toBeVisible()
+  await expect(page.getByRole("button", { name: "Summarize now" })).toHaveCount(
+    0
+  )
+  await page.goto(`/e/${env}/lead`)
+  await expect(
+    page.getByRole("button", { name: "Summarize now" })
+  ).toBeVisible()
+})

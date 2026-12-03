@@ -71,9 +71,10 @@ export function LeadDayPage({ env, day }: { env: string; day: string }) {
           </h1>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <DayArrows env={env} prev={v?.prev} next={v?.next} />
-            {/* Nothing to copy or summarize until someone had a turn. */}
+            {/* Nothing to copy or summarize until someone had a turn; only today is written on
+                request, so a past day keeps what was written. */}
             {v && !quiet && <CopyButton markdown={v.markdown} />}
-            {v && !quiet && (
+            {v && !quiet && isToday && (
               <SummarizeButton env={env} writing={!!lead.data?.writing} />
             )}
           </div>
