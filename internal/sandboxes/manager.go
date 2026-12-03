@@ -285,6 +285,11 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 			}
 			delete(pendingRebases, sb.ID)
 		}
+		if err := m.settleRepair(ctx, sb); err != nil {
+			m.Log.Warn("repair recovery", "sandbox", sb.ID, "err", err)
+			m.Hub.Close(sb.ID)
+			continue // Fail closed for this sandbox, as for rebases.
+		}
 		m.learnBase(ctx, sb)
 		if err := m.Hub.Listen(sb.ID, m.Paths.AgentSocket(sb.ID)); err != nil {
 			m.Log.Warn("agent listener", "sandbox", sb.ID, "err", err)

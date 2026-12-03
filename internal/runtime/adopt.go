@@ -19,6 +19,12 @@ import (
 // microsandbox's home so that moving it there is a rename.
 const adoptDir = "studio-repair"
 
+// adoptMarker, in an AdoptDisks's directory of adoptDir, says that msb may have a new record
+// of the VM, whose directory holds only empty disks, while the VM's own disks are aside. It is
+// written before msb makes the record and goes with the directory once the disks are back in
+// place; SettleAdoption settles what a repair cut short left behind.
+const adoptMarker = "adopting"
+
 // CatalogID returns the id of msb's record of the VM name. Once this process's msb library has
 // opened the catalog, only msb may open it here (SQLite's locks belong to the process), so the
 // host build asks a separate process. AdoptDisks needs it for a VM with snapshot ancestry.
@@ -102,8 +108,10 @@ func keptDisks(home, name string) (string, error) {
 // boots the old disks. spec must be the one the lost VM was made with: its disk sizes are
 // checked against the disks when it starts.
 //
-// The old directory is first moved aside into microsandbox's home, where LostDisks finds it if
-// Studio stops part way, and is moved back if msb can't make the record.
+// The old directory is first moved aside into microsandbox's home, and is moved back if msb
+// can't make the record. Before msb makes it, a marker goes next to the disks: if Studio stops
+// part way, msb's new record would boot empty disks, and SettleAdoption, which Studio runs
+// before anything else touches the VM, undoes it or finishes the swap.
 func (r *Runtime) AdoptDisks(ctx context.Context, name string, spec Spec, agentSocket string, labels map[string]string) (err error) {
 	status, err := r.Status(ctx, name)
 	if err != nil {
@@ -136,12 +144,21 @@ func (r *Runtime) AdoptDisks(ctx context.Context, name string, spec Spec, agentS
 			return fmt.Errorf("move the VM's disks aside: %w", err)
 		}
 		disks = filepath.Join(aside, "disks")
-	} else if _, err := os.Lstat(dir); err == nil {
+	} else {
 		// msb's directory for the name is a leftover without disks, from a record that was
-		// never made: msb won't make a new one over it.
-		if err := os.Rename(dir, filepath.Join(aside, fmt.Sprintf("leftover-%d", time.Now().UnixNano()))); err != nil {
-			return fmt.Errorf("move a leftover directory aside: %w", err)
+		// never made: msb won't make a new one over it. A new VM's directory an earlier try
+		// left aside would stand in the way of this one's, and tell SettleAdoption that the swap
+		// was under way.
+		for _, d := range []string{dir, filepath.Join(aside, "new")} {
+			if _, err := os.Lstat(d); err == nil {
+				if err := os.Rename(d, filepath.Join(aside, fmt.Sprintf("leftover-%d", time.Now().UnixNano()))); err != nil {
+					return fmt.Errorf("move a leftover directory aside: %w", err)
+				}
+			}
 		}
+	}
+	if err := writeAdoptMarker(aside); err != nil {
+		return fmt.Errorf("mark the repair as under way: %w", err)
 	}
 	swapped := false // once the disks are msb's directory again, undoing would remove them
 	defer func() {
@@ -149,21 +166,12 @@ func (r *Runtime) AdoptDisks(ctx context.Context, name string, spec Spec, agentS
 			return
 		}
 		// Undo the new record, whose directory holds only empty disks, and put the old disks
-		// back where msb keeps them, so that the next try finds them there.
-		if _, statErr := os.Lstat(dir); statErr == nil {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-			defer cancel()
-			if rmErr := r.Remove(cleanup, name); rmErr != nil {
-				err = errors.Join(err, fmt.Errorf("remove the new record: %v; the disks stay in %s", rmErr, disks))
-				return
-			}
-			if _, statErr := os.Lstat(dir); statErr == nil {
-				err = errors.Join(err, fmt.Errorf("the new record's directory %s is still there; the disks stay in %s", dir, disks))
-				return
-			}
-		}
-		if back := os.Rename(disks, dir); back != nil {
-			err = errors.Join(err, fmt.Errorf("the disks stay in %s: %v", disks, back))
+		// back where msb keeps them, so that the next try finds them there. An undo that fails
+		// leaves the marker, for SettleAdoption to try again.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		if undoErr := settleAside(dir, aside, func() error { return r.Remove(cleanup, name) }); undoErr != nil {
+			err = errors.Join(err, undoErr)
 		}
 	}()
 
@@ -189,11 +197,157 @@ func (r *Runtime) AdoptDisks(ctx context.Context, name string, spec Spec, agentS
 		return fmt.Errorf("put the disks in place: %w", err)
 	}
 	swapped = true
-	// What is left aside is the new VM's empty disks and leftovers.
+	// What is left aside is the new VM's empty disks, leftovers and the marker.
+	return dropAside(aside)
+}
+
+// writeAdoptMarker writes adoptMarker into aside, durably: from here on msb may make a record
+// of the VM that boots empty disks.
+func writeAdoptMarker(aside string) error {
+	f, err := os.OpenFile(filepath.Join(aside, adoptMarker), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(time.Now().UTC().Format(time.RFC3339) + "\n"); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	_ = syncDir(aside) // best effort: Windows can't sync a directory
+	return nil
+}
+
+// pendingAdoptions returns the directories of home's adoptDir that an AdoptDisks of name left
+// with its marker, oldest first.
+func pendingAdoptions(home, name string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(home, adoptDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), name+".") {
+			continue
+		}
+		aside := filepath.Join(home, adoptDir, e.Name())
+		if _, err := os.Lstat(filepath.Join(aside, adoptMarker)); err == nil {
+			found = append(found, aside)
+		}
+	}
+	slices.Sort(found) // the names end in a UTC time
+	return found, nil
+}
+
+// AdoptionPending reports whether an AdoptDisks of the VM name was cut short, by Studio
+// stopping or an undo that failed, so that SettleAdoption has to run before the VM is used.
+func (*Runtime) AdoptionPending(name string) bool {
+	home, err := msbdb.Home()
+	if err != nil {
+		return false
+	}
+	found, err := pendingAdoptions(home, name)
+	return err != nil || len(found) > 0
+}
+
+// SettleAdoption settles every AdoptDisks of the VM name that was cut short (AdoptionPending).
+// Until then msb may have a record of the VM around empty disks, which a start would boot, while
+// the VM's own disks lie in adoptDir. A repair that had moved the new VM's directory aside
+// already is finished; any other is undone: the new record goes, and the disks go back where msb
+// keeps them, so that the sandbox is lost, and can be repaired, again. It does nothing when no
+// repair is pending.
+func (r *Runtime) SettleAdoption(ctx context.Context, name string) error {
+	home, err := msbdb.Home()
+	if err != nil {
+		return err
+	}
+	return settleAdoptions(home, name, func() error { return r.Remove(ctx, name) })
+}
+
+// settleAdoptions is SettleAdoption in home, removing msb's record of name with removeRecord.
+func settleAdoptions(home, name string, removeRecord func() error) error {
+	found, err := pendingAdoptions(home, name)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(home, "sandboxes", name)
+	for _, aside := range found {
+		if err := settleAside(dir, aside, removeRecord); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// settleAside settles the AdoptDisks that kept the disks of the VM whose directory msb keeps in
+// dir in aside, from whatever point it reached, and then removes aside. Each step is a rename,
+// so that settling again after a settle cut short finds where it got to.
+func settleAside(dir, aside string, removeRecord func() error) error {
+	disks := filepath.Join(aside, "disks")
+	if _, err := os.Lstat(disks); err == nil {
+		if err := putDisksBack(dir, aside, removeRecord); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if !hasDisks(dir) {
+		// The disks left aside but aren't in place: something else moved them.
+		return fmt.Errorf("the disks of the repair in %s are neither there nor in %s; Studio leaves both as they are", aside, dir)
+	}
+	return dropAside(aside)
+}
+
+// putDisksBack moves the disks aside/disks to dir. With the swap of directories under way (the
+// new VM stopped, the disks' ancestry bound to it and its directory moved to aside/new) it only
+// does the swap's last rename. Otherwise it removes msb's new record, whose directory holds only
+// empty disks, first.
+func putDisksBack(dir, aside string, removeRecord func() error) error {
+	disks := filepath.Join(aside, "disks")
+	_, freshErr := os.Lstat(filepath.Join(aside, "new"))
+	_, dirErr := os.Lstat(dir)
+	if freshErr == nil && errors.Is(dirErr, fs.ErrNotExist) {
+		if err := os.Rename(disks, dir); err != nil {
+			return fmt.Errorf("put the disks in place: %w; they stay in %s", err, disks)
+		}
+		return nil
+	}
+	if err := removeRecord(); err != nil {
+		return fmt.Errorf("remove the new record: %v; the disks stay in %s", err, disks)
+	}
+	if _, err := os.Lstat(dir); err == nil {
+		if hasDisks(dir) {
+			return fmt.Errorf("the new record's directory %s is still there; the disks stay in %s", dir, disks)
+		}
+		// A leftover without disks, from a record never made: msb won't make another over it.
+		if err := os.Rename(dir, filepath.Join(aside, fmt.Sprintf("leftover-%d", time.Now().UnixNano()))); err != nil {
+			return fmt.Errorf("move a leftover directory aside: %w; the disks stay in %s", err, disks)
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.Rename(disks, dir); err != nil {
+		return fmt.Errorf("the disks stay in %s: %v", disks, err)
+	}
+	_ = syncDir(filepath.Dir(dir))
+	return nil
+}
+
+// dropAside removes an AdoptDisks's directory, which no longer holds the VM's disks, with its
+// marker, and adoptDir once it is empty.
+func dropAside(aside string) error {
 	if err := os.RemoveAll(aside); err != nil {
 		return fmt.Errorf("the VM has its disks back, but %s could not be removed: %w", aside, err)
 	}
-	_ = os.Remove(filepath.Join(home, adoptDir)) // only when empty
+	_ = os.Remove(filepath.Dir(aside)) // only when empty
 	return nil
 }
 

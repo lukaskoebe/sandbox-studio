@@ -16,6 +16,30 @@ type adoptingRuntime struct {
 	adopted []string
 	spec    runtime.Spec
 	fail    error
+	// pending names the VMs a repair was cut short for: msb has a record around empty disks,
+	// and the disks are aside. SettleAdoption undoes it, unless settleErr is set.
+	pending   map[string]bool
+	settled   []string
+	settleErr error
+}
+
+func (r *adoptingRuntime) AdoptionPending(name string) bool { return r.pending[name] }
+
+func (r *adoptingRuntime) SettleAdoption(_ context.Context, name string) error {
+	r.record("settle:" + name)
+	if r.settleErr != nil {
+		return r.settleErr
+	}
+	if r.pending[name] {
+		delete(r.pending, name)
+		r.settled = append(r.settled, name)
+		r.setStatus(name, runtime.StatusAbsent)
+		if r.disks == nil {
+			r.disks = map[string]bool{}
+		}
+		r.disks[name] = true
+	}
+	return nil
 }
 
 func (r *adoptingRuntime) LostDisks(name string) (string, error) {
@@ -104,5 +128,63 @@ func TestRepairThatFailsLeavesTheSandboxLost(t *testing.T) {
 	}
 	if v.Status != runtime.StatusAbsent || !v.Repairable {
 		t.Fatalf("after a failed repair: status %s, repairable %v; want it lost and repairable", v.Status, v.Repairable)
+	}
+}
+
+// A repair cut short leaves msb a record of the VM around empty disks. Nothing may start it
+// before the repair is settled, which makes the sandbox lost, and repairable, again.
+func TestRepairCutShortIsSettledBeforeTheVMStarts(t *testing.T) {
+	f := newCheckpointFixture(t)
+	vm := VMName(f.sandbox)
+	rt := &adoptingRuntime{fakeSandboxRuntime: f.runtime, pending: map[string]bool{vm: true}}
+	f.manager.Runtime = rt
+	f.runtime.setStatus(vm, runtime.StatusStopped) // the new record
+
+	_, err := f.manager.Start(f.ctx, f.env.ID, f.sandbox.ID)
+	if !errors.Is(err, ErrLifecycleState) || err.Error() != LostVM {
+		t.Fatalf("Start = %v, want the lost VM's lifecycle error", err)
+	}
+	if len(rt.settled) != 1 || rt.settled[0] != vm || f.runtime.countCall("start:"+vm) != 0 {
+		t.Fatalf("settled %v, starts %d; want the repair settled and no start", rt.settled, f.runtime.countCall("start:"+vm))
+	}
+	v, err := f.manager.Get(f.ctx, f.env.ID, f.sandbox.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Status != runtime.StatusAbsent || !v.Repairable {
+		t.Fatalf("after settling: status %s, repairable %v; want it lost and repairable", v.Status, v.Repairable)
+	}
+}
+
+func TestRepairThatCantBeSettledKeepsTheVMFromStarting(t *testing.T) {
+	f := newCheckpointFixture(t)
+	vm := VMName(f.sandbox)
+	rt := &adoptingRuntime{fakeSandboxRuntime: f.runtime, pending: map[string]bool{vm: true}, settleErr: errors.New("msb is busy")}
+	f.manager.Runtime = rt
+	f.runtime.setStatus(vm, runtime.StatusStopped)
+	if _, err := f.manager.Start(f.ctx, f.env.ID, f.sandbox.ID); !errors.Is(err, ErrBusy) {
+		t.Fatalf("Start = %v, want ErrBusy", err)
+	}
+	if n := f.runtime.countCall("start:" + vm); n != 0 {
+		t.Fatalf("started the VM %d times with its disks aside", n)
+	}
+	// Once it can, the next lifecycle change settles it.
+	rt.settleErr = nil
+	if _, err := f.manager.Start(f.ctx, f.env.ID, f.sandbox.ID); !errors.Is(err, ErrLifecycleState) || len(rt.settled) != 1 {
+		t.Fatalf("Start = %v, settled %v; want the repair settled", err, rt.settled)
+	}
+}
+
+func TestReconcileSettlesARepairCutShort(t *testing.T) {
+	f := newCheckpointFixture(t)
+	vm := VMName(f.sandbox)
+	rt := &adoptingRuntime{fakeSandboxRuntime: f.runtime, pending: map[string]bool{vm: true}}
+	f.manager.Runtime = rt
+	f.runtime.setStatus(vm, runtime.StatusStopped)
+	if err := f.manager.Reconcile(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.settled) != 1 || rt.settled[0] != vm {
+		t.Fatalf("settled %v, want %s", rt.settled, vm)
 	}
 }

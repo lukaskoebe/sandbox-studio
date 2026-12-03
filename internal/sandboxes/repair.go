@@ -15,6 +15,9 @@ import (
 type vmAdopter interface {
 	LostDisks(name string) (string, error)
 	AdoptDisks(ctx context.Context, name string, spec runtime.Spec, agentSocket string, labels map[string]string) error
+	// AdoptionPending and SettleAdoption settle a repair that Studio stopped in the middle of.
+	AdoptionPending(name string) bool
+	SettleAdoption(ctx context.Context, name string) error
 }
 
 var _ vmAdopter = (*runtime.Runtime)(nil)
@@ -92,6 +95,26 @@ func (m *Manager) RepairVM(ctx context.Context, envID, id string) (View, error) 
 		return View{}, fmt.Errorf("the VM has its disks back but did not start: %w", err)
 	}
 	return m.view(ctx, rec)
+}
+
+// settleRepair settles a repair of sb's VM that Studio stopped in the middle of, or whose undo
+// failed (runtime.SettleAdoption): until then msb can have a record of the VM around empty
+// disks, which a start would boot, while the sandbox's own disks lie aside. Undone, the VM is
+// lost again and Repair can run again. The caller holds the sandbox's mutation lock, as
+// RepairVM does, or Studio is starting.
+func (m *Manager) settleRepair(ctx context.Context, sb store.Sandbox) error {
+	ad, ok := m.Runtime.(vmAdopter)
+	if !ok || !ad.AdoptionPending(VMName(sb)) {
+		return nil
+	}
+	cleanupCtx, cancel := cleanupContext(ctx)
+	defer cancel()
+	m.Log.Warn("settling a repair of a sandbox's VM that was cut short", "sandbox", sb.ID, "vm", VMName(sb))
+	if err := ad.SettleAdoption(cleanupCtx, VMName(sb)); err != nil {
+		return fmt.Errorf("%w: a repair of the sandbox's VM was cut short and can't be settled yet: %v", ErrBusy, err)
+	}
+	m.vmsChanged()
+	return nil
 }
 
 // repairSpec is the spec rec's VM was made with, and its agent's socket: the same disks, and

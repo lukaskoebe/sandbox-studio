@@ -413,7 +413,7 @@ func (m *Manager) recoverRebase(ctx context.Context, sb store.Sandbox, op store.
 	return m.Store.EndRebase(cleanupCtx, op)
 }
 
-// ensureSettled finishes any interrupted restore or rebase of a sandbox before another
+// ensureSettled finishes any interrupted restore, rebase or repair of a sandbox before another
 // lifecycle change. It fails with ErrBusy while recovery cannot complete.
 func (m *Manager) ensureSettled(ctx context.Context, envID, id, deletingCheckpointID string) error {
 	if err := m.ensureNoRestore(ctx, envID, id, deletingCheckpointID); err != nil {
@@ -438,5 +438,12 @@ func (m *Manager) ensureSettled(ctx context.Context, envID, id, deletingCheckpoi
 			return fmt.Errorf("%w: rebase recovery is pending: %v", ErrBusy, err)
 		}
 	}
-	return nil
+	if _, ok := m.Runtime.(vmAdopter); !ok {
+		return nil
+	}
+	sb, err := m.Store.Sandbox(ctx, envID, id)
+	if err != nil {
+		return err
+	}
+	return m.settleRepair(ctx, sb)
 }

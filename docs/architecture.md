@@ -190,8 +190,15 @@ React SPA (embedded) ── HTTP · SSE · WebSocket ──┐
   msb makes the same VM again in transfer mode from the spec it was made with (the same image and
   disk sizes, which msb checks against the disks when it starts), the new VM stops, and its
   directory is swapped for the old one, root disk and checkpoint journals included. Then the
-  sandbox starts. A repair that fails removes the new record and puts the disks back; one cut
-  short by Studio stopping leaves them in `studio-repair`, where the next Repair finds them.
+  sandbox starts. A repair that fails removes the new record and puts the disks back. Before msb
+  makes the record, an `adopting` marker goes next to the disks in `studio-repair`; while it is
+  there msb may have a record whose directory holds only empty disks. So a repair cut short by
+  Studio stopping, or whose undo failed, is settled (`runtime.SettleAdoption`) at the next start
+  (`Reconcile`) and before any other lifecycle change of the sandbox (`ensureSettled`, which
+  answers busy until it can): once the new VM's directory had moved aside, the swap's last
+  rename is done; otherwise the new record is removed and the disks go back, so the sandbox is
+  lost and repairable again. Disks in `studio-repair` without the marker, from a repair cut
+  short before it, are where the next Repair finds them.
   Before the swap, the disks' `snapshot-lineage.json` (msb 0.7.12 and later: the VM's latest
   snapshot, bound to the id of its catalog row) is bound to the new row, which a separate
   `studio msb-sandbox-id <vm>` process reads, since this one's msb library has the catalog open.
