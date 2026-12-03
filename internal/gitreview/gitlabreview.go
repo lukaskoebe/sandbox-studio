@@ -206,34 +206,36 @@ func (g *GitLab) ReadPullRequest(ctx context.Context, token, owner, repo string,
 			OldLine int    `json:"old_line"`
 		} `json:"position"`
 	}
-	if _, err := g.get(ctx, token, mr+"/notes?sort=asc&order_by=created_at&per_page=100", &notes, gitlabMaxAnswer); err != nil {
+	// The newest hundred, read oldest first; GitLab names a next page when there are older ones.
+	header, err := g.get(ctx, token, mr+"/notes?sort=desc&order_by=created_at&per_page=100", &notes, gitlabMaxAnswer)
+	if err != nil {
 		return info, err
 	}
+	slices.Reverse(notes)
+	older := header.Get("X-Next-Page") != ""
 	approved := map[string]bool{}
 	for _, n := range notes {
 		switch {
 		case n.System:
 			state := map[string]string{"approved this merge request": "APPROVED", "unapproved this merge request": "UNAPPROVED",
 				"requested changes": "REQUEST_CHANGES"}[strings.TrimSpace(n.Body)]
-			if state != "" && len(info.Reviews) < pageSize {
+			if state != "" {
 				info.Reviews = append(info.Reviews, PRReview{Author: n.Author.Username, State: state, When: n.CreatedAt})
 				approved[n.Author.Username] = state == "APPROVED"
 			}
 		case n.Type == "DiffNote" && n.Position != nil:
-			if len(info.LineComments) == pageSize {
-				continue
-			}
 			lc := PRLineComment{Author: n.Author.Username, Path: n.Position.NewPath, Line: n.Position.NewLine, Side: "new", Body: n.Body, When: n.CreatedAt, id: n.ID}
 			if n.Position.NewLine == 0 {
 				lc.Path, lc.Line, lc.Side = n.Position.OldPath, n.Position.OldLine, "old"
 			}
 			info.LineComments = append(info.LineComments, lc)
 		default:
-			if len(info.Comments) < pageSize {
-				info.Comments = append(info.Comments, PRComment{Author: n.Author.Username, Body: n.Body, When: n.CreatedAt, id: n.ID})
-			}
+			info.Comments = append(info.Comments, PRComment{Author: n.Author.Username, Body: n.Body, When: n.CreatedAt, id: n.ID})
 		}
 	}
+	info.Reviews, info.MoreReviews = newestPage(info.Reviews, older)
+	info.LineComments, info.MoreLineComments = newestPage(info.LineComments, older)
+	info.Comments, info.MoreComments = newestPage(info.Comments, older)
 	// Approvals whose note is past the first page, or that GitLab didn't note.
 	var approvals struct {
 		ApprovedBy []struct {

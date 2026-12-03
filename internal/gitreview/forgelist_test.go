@@ -3,6 +3,9 @@ package gitreview
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -80,6 +83,70 @@ func TestGitHubLineCommentsComeFromThePullRequest(t *testing.T) {
 	want := []PRLineComment{{Author: "carol", Path: "a.go", Line: 7, Side: "old", Body: "old"}, {Author: "dave", Path: "a.go", Line: 9, Side: "new", Body: "new"}}
 	if len(info.LineComments) != 2 || info.LineComments[0] != want[0] || info.LineComments[1] != want[1] {
 		t.Fatalf("line comments %+v (%v)", info.LineComments, paths)
+	}
+}
+
+// Reviews and comments come oldest first, a page at a time: a read keeps the newest and says
+// older ones are left out. A list the forge answers whole is cut to its newest.
+func TestPullRequestReadKeepsTheNewestReviewsAndComments(t *testing.T) {
+	for _, tc := range []struct {
+		total int
+		paged bool
+		more  bool
+	}{{0, true, false}, {30, true, false}, {50, true, false}, {51, true, true}, {100, true, true}, {101, true, true}, {1234, true, true},
+		{30, false, false}, {120, false, true}} {
+		calls := 0
+		call := func(_ context.Context, _, _, p string, _, out any) error {
+			calls++
+			u, err := url.Parse(p)
+			if err != nil {
+				return err
+			}
+			page, _ := strconv.Atoi(u.Query().Get("page"))
+			size, _ := strconv.Atoi(u.Query().Get("per_page"))
+			list := []int{}
+			for i := range tc.total {
+				if !tc.paged || i/size == page-1 {
+					list = append(list, i)
+				}
+			}
+			data, _ := json.Marshal(list)
+			return json.Unmarshal(data, out)
+		}
+		got, more, err := newestOf[int](context.Background(), call, "t", "/list", tc.paged)
+		want := []int{}
+		for i := max(0, tc.total-pageSize); i < tc.total; i++ {
+			want = append(want, i)
+		}
+		if err != nil || more != tc.more || fmt.Sprint(got) != fmt.Sprint(want) || calls > 22 {
+			t.Errorf("%d items (paged %t): %v, more %t, %d calls, %v", tc.total, tc.paged, got, more, calls, err)
+		}
+	}
+
+	// A busy pull request on GitHub: its newest comments are read.
+	call := func(_ context.Context, _, _, p string, _, out any) error {
+		u, _ := url.Parse(p)
+		page, _ := strconv.Atoi(u.Query().Get("page"))
+		body := `[]`
+		switch {
+		case strings.HasSuffix(u.Path, "/pulls/42"):
+			body = `{"number":42,"user":{"login":"someone"}}`
+		case strings.HasSuffix(u.Path, "/issues/42/comments") && page > 0:
+			var list []string
+			for i := (page - 1) * pageSize; i < min(page*pageSize, 120); i++ {
+				list = append(list, fmt.Sprintf(`{"user":{"login":"bob"},"body":"comment %d"}`, i))
+			}
+			body = "[" + strings.Join(list, ",") + "]"
+		}
+		return json.Unmarshal([]byte(body), out)
+	}
+	info, err := readPullRequest(context.Background(), call, true, "t", "acme", "web", 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Comments) != pageSize || info.Comments[0].Body != "comment 70" || info.Comments[pageSize-1].Body != "comment 119" ||
+		!info.MoreComments || info.MoreReviews || info.MoreLineComments {
+		t.Fatalf("comments %d, from %q, more %t %t %t", len(info.Comments), info.Comments[0].Body, info.MoreComments, info.MoreReviews, info.MoreLineComments)
 	}
 }
 

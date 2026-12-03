@@ -906,6 +906,9 @@ func conversationFile(r *forgeRepo, info PullRequestInfo, at string) string {
 	if len(info.Comments) == 0 {
 		b.WriteString("No comments.\n")
 	}
+	if info.MoreComments {
+		b.WriteString("Older comments are left out; the newest follow, oldest first.\n\n")
+	}
 	for _, c := range info.Comments {
 		thread := ""
 		if c.Thread != "" {
@@ -926,6 +929,9 @@ func reviewsFile(r *forgeRepo, info PullRequestInfo, at string) string {
 	if len(info.Reviews) == 0 && len(info.LineComments) == 0 {
 		b.WriteString("No reviews.\n")
 	}
+	if info.MoreReviews {
+		b.WriteString("Older reviews are left out; the newest follow, oldest first.\n\n")
+	}
 	for _, rv := range info.Reviews {
 		fmt.Fprintf(&b, "## %s %s%s\n\n", rv.Author, rv.State, stamp(rv.When))
 		if body := strings.TrimSpace(rv.Body); body != "" {
@@ -934,6 +940,9 @@ func reviewsFile(r *forgeRepo, info PullRequestInfo, at string) string {
 	}
 	if len(info.LineComments) > 0 {
 		b.WriteString("## Line comments\n\n")
+		if info.MoreLineComments {
+			b.WriteString("Older line comments are left out.\n\n")
+		}
 	}
 	for _, c := range info.LineComments {
 		where := c.Path

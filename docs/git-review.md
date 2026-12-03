@@ -526,13 +526,18 @@ A comment on someone else's pull request is a review with the verdict `comment`.
 
 - **Reading.** `git_pull_request_read(repository, number, forge?)` answers the pull
   request's title, description, author, branches, commits (up to 50), changed files with line
-  counts (up to 50), the reviews so far, their comments on lines (up to 50, `{author, path,
-  line, side}`: GitHub's `…/pulls/{n}/comments`, Forgejo's `…/reviews/{id}/comments` of each
-  review that has some) and the conversation's comments, from the forge with the forge's
-  token. On GitLab the commits are the newest 50 (`…/merge_requests/:iid/commits`, listed
+  counts (up to 50), the newest 50 reviews, their newest 50 comments on lines (`{author,
+  path, line, side}`: GitHub's `…/pulls/{n}/comments`, Forgejo's `…/reviews/{id}/comments` of
+  each review that has some, newest review first) and the conversation's newest 50 comments,
+  each listed oldest first, from the forge with the forge's token. The forges list these
+  oldest first, a page at a time: the read finds the last pages by doubling, then halving,
+  the page number, and `moreReviews`, `moreLineComments` and `moreComments` say older ones
+  are left out. Forgejo answers a conversation's comments whole, and the read keeps the
+  newest. On GitLab the commits are the newest 50 (`…/merge_requests/:iid/commits`, listed
   oldest first), the files come from `…/diffs` (`…/changes` before GitLab 15.7), the reviews
   are the approvals and requested changes its system notes record plus `…/approvals`, and
-  the line comments and conversation are the diff notes and the other notes of `…/notes`.
+  the line comments and conversation are the diff notes and the other notes among the newest
+  100 of `…/notes`; with older notes than those, the three flags are set.
   The diff is left out: `git fetch origin pull/<n>/head` (on GitLab
   `merge-requests/<n>/head`) works through the virtual remote, since fetches go to the forge
   as they are. `forge` is needed only when the

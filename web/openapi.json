@@ -9289,7 +9289,7 @@
             "type": "string"
           },
           "comments": {
-            "description": "The comments on the pull request's conversation",
+            "description": "The newest comments on the pull request's conversation, oldest first",
             "items": {
               "$ref": "#/components/schemas/PRComment"
             },
@@ -9320,7 +9320,7 @@
             "$ref": "#/components/schemas/PRBranch"
           },
           "lineComments": {
-            "description": "The reviews' comments on lines of the diff",
+            "description": "The reviews' newest comments on lines of the diff, oldest first",
             "items": {
               "$ref": "#/components/schemas/PRLineComment"
             },
@@ -9332,6 +9332,10 @@
           "merged": {
             "type": "boolean"
           },
+          "moreComments": {
+            "description": "Older comments on the conversation aren't listed",
+            "type": "boolean"
+          },
           "moreCommits": {
             "description": "The pull request has more commits than listed",
             "type": "boolean"
@@ -9340,11 +9344,20 @@
             "description": "The pull request changes more files than listed",
             "type": "boolean"
           },
+          "moreLineComments": {
+            "description": "Older line comments aren't listed",
+            "type": "boolean"
+          },
+          "moreReviews": {
+            "description": "Older reviews aren't listed",
+            "type": "boolean"
+          },
           "number": {
             "format": "int64",
             "type": "integer"
           },
           "reviews": {
+            "description": "The newest reviews, oldest first",
             "items": {
               "$ref": "#/components/schemas/PRReview"
             },

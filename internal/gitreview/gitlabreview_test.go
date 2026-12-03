@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -104,6 +105,9 @@ func newFakeGitLab(t *testing.T) (*GitLab, *fakeGitLab) {
 			}
 			if f.thirdThread {
 				notes = append(notes, map[string]any{"id": 24, "body": "And 3?", "type": "DiffNote", "author": map[string]any{"username": "bob"}, "position": map[string]any{"new_path": "a.go", "old_path": "a.go", "new_line": 3}})
+			}
+			if r.URL.Query().Get("sort") == "desc" {
+				slices.Reverse(notes)
 			}
 			write(w, notes)
 		case "/discussions":

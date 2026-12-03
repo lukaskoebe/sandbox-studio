@@ -30,22 +30,25 @@ type Reviewer interface {
 
 // PullRequestInfo is a pull request as git_pull_request_read answers it.
 type PullRequestInfo struct {
-	Number       int             `json:"number"`
-	Title        string          `json:"title"`
-	Body         string          `json:"body,omitempty"`
-	State        string          `json:"state" doc:"open or closed"`
-	Merged       bool            `json:"merged,omitempty"`
-	URL          string          `json:"url,omitempty"`
-	Author       string          `json:"author"`
-	Base         PRBranch        `json:"base"`
-	Head         PRBranch        `json:"head"`
-	Commits      []PRCommit      `json:"commits"`
-	MoreCommits  bool            `json:"moreCommits,omitempty" doc:"The pull request has more commits than listed"`
-	Files        []PRFile        `json:"files"`
-	MoreFiles    bool            `json:"moreFiles,omitempty" doc:"The pull request changes more files than listed"`
-	Reviews      []PRReview      `json:"reviews"`
-	LineComments []PRLineComment `json:"lineComments,omitempty" doc:"The reviews' comments on lines of the diff"`
-	Comments     []PRComment     `json:"comments" doc:"The comments on the pull request's conversation"`
+	Number           int             `json:"number"`
+	Title            string          `json:"title"`
+	Body             string          `json:"body,omitempty"`
+	State            string          `json:"state" doc:"open or closed"`
+	Merged           bool            `json:"merged,omitempty"`
+	URL              string          `json:"url,omitempty"`
+	Author           string          `json:"author"`
+	Base             PRBranch        `json:"base"`
+	Head             PRBranch        `json:"head"`
+	Commits          []PRCommit      `json:"commits"`
+	MoreCommits      bool            `json:"moreCommits,omitempty" doc:"The pull request has more commits than listed"`
+	Files            []PRFile        `json:"files"`
+	MoreFiles        bool            `json:"moreFiles,omitempty" doc:"The pull request changes more files than listed"`
+	Reviews          []PRReview      `json:"reviews" doc:"The newest reviews, oldest first"`
+	MoreReviews      bool            `json:"moreReviews,omitempty" doc:"Older reviews aren't listed"`
+	LineComments     []PRLineComment `json:"lineComments,omitempty" doc:"The reviews' newest comments on lines of the diff, oldest first"`
+	MoreLineComments bool            `json:"moreLineComments,omitempty" doc:"Older line comments aren't listed"`
+	Comments         []PRComment     `json:"comments" doc:"The newest comments on the pull request's conversation, oldest first"`
+	MoreComments     bool            `json:"moreComments,omitempty" doc:"Older comments on the conversation aren't listed"`
 	// threadErr is why the line comments have no threads, on a forge that has them.
 	threadErr error
 }
@@ -133,6 +136,74 @@ type ReviewPost struct {
 // pageSize is how many commits, files, reviews and comments a read lists.
 const pageSize = 50
 
+// newestPage keeps a list's newest pageSize items; more says older ones are left out, as they
+// are when older is.
+func newestPage[T any](list []T, older bool) ([]T, bool) {
+	if len(list) > pageSize {
+		return list[len(list)-pageSize:], true
+	}
+	return list, older
+}
+
+// maxPage bounds the pages newestOf looks through for a list's last one.
+const maxPage = 1 << 10
+
+// newestOf reads a list a forge answers oldest first and keeps its newest pageSize items, oldest
+// first; more says older ones were left out. A list the forge pages (paged), as GitHub does all
+// of them and Forgejo its reviews, is read from its last pages, which doubling and then halving
+// the page number finds; one it answers whole, as Forgejo its comments, is cut.
+func newestOf[T any](ctx context.Context, call restAPI, token, path string, paged bool) (items []T, more bool, err error) {
+	get := func(page int) ([]T, error) {
+		var list []T
+		// Forgejo pages with limit, GitHub with per_page; each ignores the other's.
+		err := call(ctx, token, http.MethodGet, fmt.Sprintf("%s?limit=%d&per_page=%d&page=%d", path, pageSize, pageSize, page), nil, &list)
+		return list, err
+	}
+	first, err := get(1)
+	if err != nil {
+		return nil, false, err
+	}
+	if !paged || len(first) != pageSize {
+		items, more = newestPage(first, false)
+		return items, more, nil
+	}
+	// full is a page known to be full; past one known not to be, the page after the last
+	// full one once they meet.
+	pages := map[int][]T{1: first}
+	full, past := 1, 0
+	for past == 0 {
+		next := full * 2
+		if next > maxPage {
+			return pages[full], true, nil
+		}
+		list, err := get(next)
+		if err != nil {
+			return nil, false, err
+		}
+		pages[next] = list
+		if len(list) >= pageSize {
+			full = next
+		} else {
+			past = next
+		}
+	}
+	for past-full > 1 {
+		mid := (full + past) / 2
+		list, err := get(mid)
+		if err != nil {
+			return nil, false, err
+		}
+		pages[mid] = list
+		if len(list) >= pageSize {
+			full = mid
+		} else {
+			past = mid
+		}
+	}
+	items = append(append(items, pages[full]...), pages[past]...)
+	return items[len(items)-pageSize:], full > 1 || len(pages[past]) > 0, nil
+}
+
 // restAPI is one call to a forge's REST API, as Forgejo and GitHub make it.
 type restAPI func(ctx context.Context, token, method, path string, in, out any) error
 
@@ -206,7 +277,8 @@ func readPullRequest(ctx context.Context, call restAPI, github bool, token, owne
 		info.Files = append(info.Files, PRFile{Path: f.Filename, Status: f.Status, Additions: f.Additions, Deletions: f.Deletions})
 	}
 
-	var reviews []struct {
+	// Reviews and comments come oldest first; a read keeps the newest.
+	type review struct {
 		ID          int64     `json:"id"`
 		Comments    int       `json:"comments_count"`
 		User        user      `json:"user"`
@@ -214,10 +286,12 @@ func readPullRequest(ctx context.Context, call restAPI, github bool, token, owne
 		Body        string    `json:"body"`
 		SubmittedAt time.Time `json:"submitted_at"`
 	}
-	if err := call(ctx, token, http.MethodGet, base+"/pulls/"+n+"/reviews"+page, nil, &reviews); err != nil {
+	reviews, more, err := newestOf[review](ctx, call, token, base+"/pulls/"+n+"/reviews", true)
+	if err != nil {
 		return info, err
 	}
-	for _, r := range reviews[:min(len(reviews), pageSize)] {
+	info.MoreReviews = more
+	for _, r := range reviews {
 		info.Reviews = append(info.Reviews, PRReview{Author: r.User.Login, State: r.State, Body: r.Body, When: r.SubmittedAt})
 	}
 
@@ -235,11 +309,8 @@ func readPullRequest(ctx context.Context, call restAPI, github bool, token, owne
 		Position     int       `json:"position"`          // Forgejo: the line in the new file
 		OldPosition  int       `json:"original_position"` // Forgejo: the line in the old file
 	}
-	add := func(list []lineComment) {
+	convert := func(list []lineComment) (out []PRLineComment) {
 		for _, c := range list {
-			if len(info.LineComments) == pageSize {
-				return
-			}
 			lc := PRLineComment{Author: c.User.Login, Path: c.Path, Body: c.Body, When: c.CreatedAt, Side: "new", id: c.ID}
 			switch {
 			case github && c.Side == "LEFT":
@@ -255,38 +326,53 @@ func readPullRequest(ctx context.Context, call restAPI, github bool, token, owne
 			default:
 				lc.Line, lc.Side = c.OldPosition, "old"
 			}
-			info.LineComments = append(info.LineComments, lc)
+			out = append(out, lc)
 		}
+		return out
 	}
 	if github {
-		var list []lineComment
-		if err := call(ctx, token, http.MethodGet, base+"/pulls/"+n+"/comments"+page, nil, &list); err != nil {
+		list, more, err := newestOf[lineComment](ctx, call, token, base+"/pulls/"+n+"/comments", true)
+		if err != nil {
 			return info, err
 		}
-		add(list)
+		info.LineComments, info.MoreLineComments = append(info.LineComments, convert(list)...), more
 	} else {
-		for _, r := range reviews[:min(len(reviews), pageSize)] {
-			if r.Comments == 0 || len(info.LineComments) == pageSize {
+		// Newest review first, until there are a page of comments.
+		var newest []PRLineComment
+		info.MoreLineComments = info.MoreReviews
+		for i := len(reviews) - 1; i >= 0; i-- {
+			if reviews[i].Comments == 0 {
 				continue
 			}
+			if len(newest) >= pageSize {
+				info.MoreLineComments = true
+				break
+			}
 			var list []lineComment
-			path := base + "/pulls/" + n + "/reviews/" + strconv.FormatInt(r.ID, 10) + "/comments"
+			path := base + "/pulls/" + n + "/reviews/" + strconv.FormatInt(reviews[i].ID, 10) + "/comments"
 			if err := call(ctx, token, http.MethodGet, path, nil, &list); err != nil {
 				return info, err
 			}
-			add(list)
+			newest = append(convert(list), newest...)
 		}
+		if len(newest) > pageSize {
+			newest, info.MoreLineComments = newest[len(newest)-pageSize:], true
+		}
+		info.LineComments = append(info.LineComments, newest...)
 	}
 
-	var comments []struct {
+	type comment struct {
 		User      user      `json:"user"`
 		Body      string    `json:"body"`
 		CreatedAt time.Time `json:"created_at"`
 	}
-	if err := call(ctx, token, http.MethodGet, base+"/issues/"+n+"/comments"+page, nil, &comments); err != nil {
+	// Forgejo answers a conversation's comments whole.
+	comments, more, err := newestOf[comment](ctx, call, token, base+"/issues/"+n+"/comments", github)
+	if err != nil {
 		return info, err
 	}
-	for _, c := range comments[:min(len(comments), pageSize)] {
+	info.MoreComments = more
+	for _, c := range comments {
 		info.Comments = append(info.Comments, PRComment{Author: c.User.Login, Body: c.Body, When: c.CreatedAt})
 	}
 	return info, nil
