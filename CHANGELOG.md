@@ -40,6 +40,64 @@
   was left out of recall.
 - A fact learned again while it's in a conflict strengthens the existing fact instead of
   adding a copy that raised another conflict.
+- Stopping a browser through another environment's address no longer drops your takeover or
+  its throwaway sessions.
+- A provider's sign-in can no longer be seen, answered, cancelled or attached to through
+  another environment.
+- A browser that couldn't be stopped when idle is no longer forgotten while it still runs;
+  Studio tries again a minute later.
+- Switching tabs in the live view no longer stops Studio from answering a page's file
+  picker.
+- A login agents may use without asking is no longer filled into a page you just took over.
+- `studio browser show` refuses a throwaway session instead of giving you a card for a
+  different page.
+- A new throwaway session appears only once its first page has opened, so it can no longer
+  close while you take it over.
+- Aborting a merge always deletes its scratch computer, even if the page is closed
+  mid-request.
+- A refused secret edit (letting agents use a secret that isn't a browser login) no longer
+  saves the rest of the change.
+- Creating a computer from a template with nested virtualization on a host without it now
+  says why, instead of a generic error.
+- A repair of a lost computer that Studio stopped halfway no longer starts the computer with
+  empty disks: Studio puts its own disks back first.
+- Two backups of microsandbox's catalog taken in the same second no longer delete each
+  other.
+- Deleting a computer whose VM microsandbox had lost now removes its disks too.
+- A brief database error at the end of an import no longer deletes the computer it just
+  imported.
+- Restarting a chat's agent, as switching back to the default model does, no longer fails
+  with "already running".
+- Credential prompts and browser approvals waiting on you no longer hold up an agent's hooks
+  and tools.
+- Prompts with many large pictures or files no longer cut off the chat's agent.
+- A message from a chat's agent over 8 MiB ends the turn with an error instead of leaving it
+  hanging.
+- A command Studio runs in a computer that goes past its time limit now stops along with
+  everything it started.
+- Studio starts again after an environment delete was interrupted, and a stray file such as
+  `.DS_Store` in the template folder no longer stops it.
+- The app, the tray, `studio restart` and `studio doctor` see a Studio that waits for the
+  keychain as running.
+- A forge fetch cut off partway no longer leaves a partial pack file behind.
+- Review comments on files with spaces or non-ASCII characters in their names now post on
+  GitHub and Forgejo.
+- `studio approve --yes --force` can approve a push that rewrites its branch.
+- `install.sh` refuses to run as root unless `SANDBOX_STUDIO_ALLOW_ROOT=1` is set.
+- A template's setup script can run nix when the template pins it.
+- Pushes that name a file with a newline or other control character are refused, so such a
+  name can't fake lines in the review diff.
+- Deleting an environment just as one of its template builds starts no longer shuts Studio
+  down.
+- Starting computers and pulling templates no longer wait while a new template is being
+  saved.
+- On Windows, a second update also updates the tray and the desktop app while they are still
+  running.
+- Reading a busy pull request shows its newest reviews and comments and says when older ones
+  are left out.
+- A GitLab review that fails partway says how many comments went out, and posting it again
+  doesn't repeat them.
+- A push's card no longer shows a fork's pull request whose branch has the same name.
 
 ## v0.32.0 — 2026-12-02
 
