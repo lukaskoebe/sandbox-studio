@@ -35,6 +35,9 @@ type PRSummary struct {
 	Labels    []string  `json:"labels,omitempty"`
 	Updated   time.Time `json:"updated"`
 	URL       string    `json:"url,omitempty"`
+	// fork: its branch is in another repository, a fork, whose branch may share the name of
+	// one in this repository.
+	fork bool
 }
 
 // listPullRequests lists a repository's pull requests in state (open, closed or all), most
@@ -64,10 +67,12 @@ func listPullRequests(ctx context.Context, call restAPI, github bool, token, own
 		User      login      `json:"user"`
 		UpdatedAt time.Time  `json:"updated_at"`
 		Base      struct {
-			Ref string `json:"ref"`
+			Ref  string  `json:"ref"`
+			Repo *prRepo `json:"repo"`
 		} `json:"base"`
 		Head struct {
-			Ref string `json:"ref"`
+			Ref  string  `json:"ref"`
+			Repo *prRepo `json:"repo"`
 		} `json:"head"`
 		Reviewers []login `json:"requested_reviewers"`
 		Labels    []struct {
@@ -81,7 +86,8 @@ func listPullRequests(ctx context.Context, call restAPI, github bool, token, own
 	out := []PRSummary{}
 	for _, pr := range list[:min(len(list), limit)] {
 		s := PRSummary{Number: pr.Number, Title: pr.Title, Author: pr.User.Login, State: pr.State, Draft: pr.Draft,
-			Merged: pr.Merged || pr.MergedAt != nil, Base: pr.Base.Ref, Head: pr.Head.Ref, Updated: pr.UpdatedAt, URL: pr.HTMLURL}
+			Merged: pr.Merged || pr.MergedAt != nil, Base: pr.Base.Ref, Head: pr.Head.Ref, Updated: pr.UpdatedAt, URL: pr.HTMLURL,
+			fork: pr.Head.Repo.name() != pr.Base.Repo.name()}
 		for _, r := range pr.Reviewers {
 			s.Reviewers = append(s.Reviewers, r.Login)
 		}
@@ -91,6 +97,18 @@ func listPullRequests(ctx context.Context, call restAPI, github bool, token, own
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// prRepo is the repository of a pull request's head or base. A fork that was deleted has none.
+type prRepo struct {
+	FullName string `json:"full_name"`
+}
+
+func (r *prRepo) name() string {
+	if r == nil {
+		return ""
+	}
+	return strings.ToLower(r.FullName)
 }
 
 func (f *Forgejo) ListPullRequests(ctx context.Context, token, owner, repo, state string, limit int) ([]PRSummary, error) {

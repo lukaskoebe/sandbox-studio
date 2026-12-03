@@ -304,6 +304,8 @@ func (g *GitLab) ListPullRequests(ctx context.Context, token, owner, repo, state
 		UpdatedAt    time.Time    `json:"updated_at"`
 		SourceBranch string       `json:"source_branch"`
 		TargetBranch string       `json:"target_branch"`
+		Source       int64        `json:"source_project_id"`
+		Target       int64        `json:"target_project_id"`
 		Reviewers    []gitlabUser `json:"reviewers"`
 		Labels       []string     `json:"labels"`
 	}
@@ -320,7 +322,7 @@ func (g *GitLab) ListPullRequests(ctx context.Context, token, owner, repo, state
 			break
 		}
 		s := PRSummary{Number: m.IID, Title: m.Title, Author: m.Author.Username, State: st, Draft: m.Draft || m.WIP, Merged: merged,
-			Base: m.TargetBranch, Head: m.SourceBranch, Labels: m.Labels, Updated: m.UpdatedAt, URL: m.WebURL}
+			Base: m.TargetBranch, Head: m.SourceBranch, Labels: m.Labels, Updated: m.UpdatedAt, URL: m.WebURL, fork: m.Source != m.Target}
 		for _, r := range m.Reviewers {
 			s.Reviewers = append(s.Reviewers, r.Username)
 		}

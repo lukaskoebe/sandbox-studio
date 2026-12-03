@@ -8,7 +8,9 @@ import (
 )
 
 func TestPushPullRequestReadsTheBranchsPullRequest(t *testing.T) {
-	svc, st, sb, _ := newReviewHarness(t)
+	svc, st, sb, ff := newReviewHarness(t)
+	// A fork's pull request from a branch of the same name, listed first, isn't the push's.
+	ff.fork = true
 	ctx := context.Background()
 	f, err := st.ForgeByName(ctx, sb.EnvironmentID, "forge")
 	if err != nil {

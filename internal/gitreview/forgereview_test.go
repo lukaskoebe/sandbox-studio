@@ -36,6 +36,7 @@ type reviewForge struct {
 	posted   []map[string]any
 	listed   []string // the queries of pull request lists
 	comments []string // the conversation comments posted
+	fork     bool     // the pull request list starts with a fork's from feature/coupons too
 }
 
 func newReviewForge(t *testing.T) *reviewForge {
@@ -80,15 +81,22 @@ func newReviewForge(t *testing.T) *reviewForge {
 		case p == "/repos/acme/web/pulls" && r.Method == http.MethodGet:
 			f.mu.Lock()
 			f.listed = append(f.listed, r.URL.RawQuery)
+			fork := f.fork
 			f.mu.Unlock()
-			send([]map[string]any{
+			repo := func(name string) map[string]any { return map[string]any{"full_name": name} }
+			list := []map[string]any{
 				{"number": 42, "title": "Apply coupon codes", "state": "open", "user": map[string]string{"login": f.author},
-					"base": map[string]string{"ref": "main"}, "head": map[string]string{"ref": "feature/coupons"},
+					"base": map[string]any{"ref": "main", "repo": repo("acme/web")}, "head": map[string]any{"ref": "feature/coupons", "repo": repo("Acme/Web")},
 					"requested_reviewers": []map[string]string{{"login": "lukas"}}, "labels": []map[string]string{{"name": "checkout"}},
 					"html_url": "https://forge.example/acme/web/pulls/42"},
 				{"number": 41, "title": "WIP: Gift cards", "state": "open", "draft": true, "user": map[string]string{"login": "erin"},
 					"base": map[string]string{"ref": "main"}, "head": map[string]string{"ref": "gift-cards"}},
-			})
+			}
+			if fork {
+				list = append([]map[string]any{{"number": 43, "title": "Coupons, my way", "state": "open", "user": map[string]string{"login": "mallory"},
+					"base": map[string]any{"ref": "main", "repo": repo("acme/web")}, "head": map[string]any{"ref": "feature/coupons", "repo": repo("mallory/web")}}}, list...)
+			}
+			send(list)
 		case p == "/user/repos":
 			send([]map[string]any{{"full_name": "acme/web", "description": "The shop"}, {"full_name": "acme/api", "private": true}})
 		case p == "/repos/acme/web/pulls/42/reviews" && r.Method == http.MethodPost:

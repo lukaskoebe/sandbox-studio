@@ -113,8 +113,9 @@ func (s *Service) pushPullRequest(ctx context.Context, envID, approvalID string)
 		if err != nil {
 			return PushPR{Note: mask(err.Error(), token)}, nil
 		}
+		// A fork's pull request may come from a branch of the same name.
 		for _, pr := range prs {
-			if pr.Head == branch {
+			if pr.Head == branch && !pr.fork {
 				number = pr.Number
 				break
 			}
