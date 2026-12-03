@@ -71,30 +71,56 @@ func acpArgs(req agentproto.StartACP) []string {
 // process, so that a call can be told apart by the chat whose agent made it (callerChat).
 type acpSlots struct {
 	mu    sync.Mutex
-	chats map[string]int // the agent's PID, 0 until it started
+	chats map[string]*acpSlot
 }
 
-func (s *acpSlots) acquire(chat string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.chats == nil {
-		s.chats = map[string]int{}
+// acpSlot is the slot of one chat's agent.
+type acpSlot struct {
+	pid    int           // the agent's PID, 0 until it started
+	reaped chan struct{} // closed when the agent is reaped and the slot released
+}
+
+// acpReapSlack is how much longer than acpKillGrace a start waits for the agent the chat runs
+// already to be reaped: one that was asked to stop takes up to acpKillGrace.
+var acpReapSlack = 3 * time.Second
+
+func acpRestartWait() time.Duration { return acpKillGrace + acpReapSlack }
+
+// acquire takes chat's slot. An agent of chat that holds one already is waiting to be reaped
+// when the host starts the chat again, which it does right after closing the old stream: the
+// start waits up to wait for it, then says the agent runs.
+func (s *acpSlots) acquire(chat string, wait time.Duration) error {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		s.mu.Lock()
+		if s.chats == nil {
+			s.chats = map[string]*acpSlot{}
+		}
+		old, held := s.chats[chat]
+		if !held {
+			if len(s.chats) >= agentproto.MaxACPProcesses {
+				s.mu.Unlock()
+				return errFull{}
+			}
+			s.chats[chat] = &acpSlot{reaped: make(chan struct{})}
+			s.mu.Unlock()
+			return nil
+		}
+		s.mu.Unlock()
+		select {
+		case <-old.reaped:
+		case <-timer.C:
+			return fmt.Errorf("the agent of chat %s is already running", chat)
+		}
 	}
-	if _, ok := s.chats[chat]; ok {
-		return fmt.Errorf("the agent of chat %s is already running", chat)
-	}
-	if len(s.chats) >= agentproto.MaxACPProcesses {
-		return errFull{}
-	}
-	s.chats[chat] = 0
-	return nil
 }
 
 // started records the PID of chat's agent, the leader of its own session and process group.
 func (s *acpSlots) started(chat string, pid int) {
 	s.mu.Lock()
-	if _, ok := s.chats[chat]; ok {
-		s.chats[chat] = pid
+	if slot, ok := s.chats[chat]; ok {
+		slot.pid = pid
 	}
 	s.mu.Unlock()
 }
@@ -105,9 +131,9 @@ func (s *acpSlots) leaders() map[int]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make(map[int]string, len(s.chats))
-	for chat, pid := range s.chats {
-		if pid > 0 {
-			out[pid] = chat
+	for chat, slot := range s.chats {
+		if slot.pid > 0 {
+			out[slot.pid] = chat
 		}
 	}
 	return out
@@ -122,7 +148,10 @@ func (errFull) Error() string {
 
 func (s *acpSlots) release(chat string) {
 	s.mu.Lock()
-	delete(s.chats, chat)
+	if slot, ok := s.chats[chat]; ok {
+		close(slot.reaped)
+		delete(s.chats, chat)
+	}
 	s.mu.Unlock()
 }
 
@@ -153,7 +182,7 @@ func (a *Agent) serveACP(st net.Conn, br *bufio.Reader) error {
 // from startup so descendants that keep stdout or stderr open are also stopped. cmd must
 // start a new process group (Setsid or Setpgid).
 func runACP(slots *acpSlots, st net.Conn, br *bufio.Reader, cmd *exec.Cmd, chat, logPath string) error {
-	if err := slots.acquire(chat); err != nil {
+	if err := slots.acquire(chat, acpRestartWait()); err != nil {
 		var full errFull
 		if errors.As(err, &full) {
 			return agentproto.WriteJSONLine(st, agentproto.Error{Error: err.Error(), Code: agentproto.CodeFull})

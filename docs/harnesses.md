@@ -206,8 +206,10 @@ The adapters are installed without their own copies of the Claude Code and Codex
 so chats and terminals run the same pinned versions. Studio advertises no file system or
 terminal capability. A Claude subscription's chats run `studio-agent claude-acp` instead
 ([below](#claude-subscription-chats)). The guest kills the agent's process group when the stream closes (SIGTERM,
-SIGKILL after 5 s) and runs at most 4 per sandbox, one per chat; its stderr goes to
-`/run/studio-agent/acp-<chat>.log`, capped at 256 KiB.
+SIGKILL after 5 s) and runs at most 4 per sandbox, one per chat. Starting a chat's agent while
+its last one is still being stopped, as a restart does right after closing the stream, waits
+up to 8 s for that one to be reaped. Its stderr goes to `/run/studio-agent/acp-<chat>.log`,
+capped at 256 KiB.
 
 Studio stops a chat's agent after 30 minutes without a turn, and when a fifth chat of the
 sandbox needs one it stops the agent that sat idle longest. An agent that works, waits on

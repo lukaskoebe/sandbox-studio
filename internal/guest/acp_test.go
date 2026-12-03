@@ -412,7 +412,32 @@ func (c *failAgentOutputConn) Write(p []byte) (int, error) {
 	return 0, c.err
 }
 
+// The host starts a chat's agent again right after closing the old one's stream: the start
+// waits for the old agent, which takes a moment to stop, to be reaped, rather than failing.
+func TestACPRestartWaitsForTheOldAgent(t *testing.T) {
+	var slots acpSlots
+	dir := t.TempDir()
+	ready, stopped := filepath.Join(dir, "ready"), filepath.Join(dir, "stopped")
+	host, _, _, _ := startACP(t, &slots, "c1", `trap 'sleep 0.5; touch `+stopped+`; exit 0' TERM; touch `+ready+`; while :; do sleep 0.05; done`)
+	waitFile(t, ready)
+	host.Close()
+	again, br, _, _ := startACP(t, &slots, "c1", `read line; echo "new $line"`)
+	defer again.Close()
+	if _, err := os.Stat(stopped); err != nil {
+		t.Fatal("the new agent started before the old one stopped")
+	}
+	if _, err := io.WriteString(again, "ping\n"); err != nil {
+		t.Fatal(err)
+	}
+	if line, _ := br.ReadString('\n'); line != "new ping\n" {
+		t.Fatalf("line = %q", line)
+	}
+}
+
 func TestACPSlots(t *testing.T) {
+	oldGrace, oldSlack := acpKillGrace, acpReapSlack
+	acpKillGrace, acpReapSlack = 100*time.Millisecond, 100*time.Millisecond
+	defer func() { acpKillGrace, acpReapSlack = oldGrace, oldSlack }()
 	var slots acpSlots
 	var hosts []net.Conn
 	for _, chat := range []string{"c1", "c2", "c3", "c4"} {
