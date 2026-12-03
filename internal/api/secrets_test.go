@@ -350,8 +350,15 @@ func TestBrowserLogins(t *testing.T) {
 	if err != nil || len(logins) != 1 || !logins[0].AgentMayUse || string(logins[0].Value) != "correct-horse" || logins[0].Username != "ada" {
 		t.Fatalf("the gateway's logins: %+v %v", logins, err)
 	}
-	if rec := do(h, "PUT", base+"/"+plain.ID, `{"hosts":["api.example"],"agentMayUse":true}`); rec.Code != http.StatusUnprocessableEntity {
+	// Refused before anything changes: the name, hosts, note and value stay.
+	if rec := do(h, "PUT", base+"/"+plain.ID, `{"name":"RENAMED","value":"new","hosts":["other.example"],"note":"n","agentMayUse":true}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("agents on a secret: %d %s", rec.Code, rec.Body)
+	}
+	if got, err := s.Store.SecretByID(ctx, env.ID, plain.ID); err != nil || got.Name != "API" || strings.Join(got.Hosts, ",") != "api.example" || got.Note != "" {
+		t.Fatalf("the refused update changed the secret: %+v %v", got, err)
+	}
+	if v, err := s.Vault.Value(ctx, env.ID, plain.ID); err != nil || string(v) != "v" {
+		t.Fatalf("the refused update changed the value: %q %v", v, err)
 	}
 	// No sandbox sees it, not even the teammate's.
 	b, _ := s.Vault.Bindings(ctx, store.Sandbox{EnvironmentID: env.ID, TeammateID: ada.ID})

@@ -159,6 +159,9 @@ func (s *Server) registerSecrets(api huma.API) {
 				return nil, apiError(err)
 			}
 		}
+		if in.Body.AgentMayUse != nil && *in.Body.AgentMayUse != cur.AgentMayUse && !cur.BrowserOnly {
+			return nil, huma.Error422UnprocessableEntity("only a browser login is used by agents without asking")
+		}
 		var fields map[string]string
 		if in.Body.Fields != nil {
 			if cur.Kind == "" {
@@ -183,9 +186,6 @@ func (s *Server) registerSecrets(api huma.API) {
 			}
 		}
 		if in.Body.AgentMayUse != nil && *in.Body.AgentMayUse != sec.AgentMayUse {
-			if !sec.BrowserOnly {
-				return nil, huma.Error422UnprocessableEntity("only a browser login is used by agents without asking")
-			}
 			if sec, err = s.Vault.SetAgentMayUse(ctx, in.Env, in.ID, *in.Body.AgentMayUse); err != nil {
 				return nil, apiError(err)
 			}
