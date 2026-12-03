@@ -1431,6 +1431,13 @@ function NewThread({
     const text = p.text?.trim() ?? ""
     try {
       if (mode === "teach") {
+        // A fact is text: the files would be lost on the way.
+        if (p.attachments?.length) {
+          setProblem(
+            `${teammate.name}'s memory keeps text only. Remove the files, or send them in a thread or a task.`
+          )
+          return false
+        }
         const { error } = await fetchClient.POST(
           "/api/environments/{env}/memory/facts",
           {
@@ -1456,8 +1463,11 @@ function NewThread({
           }
         )
         if (error) throw error
+        // The thread's first message brings the files and mentions along.
         const chat = await start({
           text: `I added a task to your list: "${title}".${details ? `\n\n${details}` : ""}\n\nPlease work on it now: mark it in progress, and done when you finish.`,
+          attachments: p.attachments,
+          mentions: p.mentions,
         })
         refresh()
         onThread(chat)
@@ -1542,7 +1552,7 @@ function NewThread({
         draft={`teammate:${teammate.id}`}
         sendLabel={modes[mode].send}
         onInput={mode === "teach" ? undefined : wake.wake}
-        attachments={mode === "message"}
+        attachments={mode !== "teach"}
         mentionsIn={
           mode === "message" && computer
             ? { env, sandbox: computer.id }

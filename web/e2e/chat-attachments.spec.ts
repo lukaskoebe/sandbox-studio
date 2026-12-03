@@ -165,3 +165,50 @@ test("a screenshot pasted where the paste brings no files, as in the Linux app, 
   await loaded(main.getByRole("img", { name: "image.png" }))
   expect(await reads()).toBe(1)
 })
+
+test("files attached on a teammate's home go with a task, and teaching says they can't", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const name = `Tasker ${sandboxName("")}`
+  const teammate = await addTeammate(api, env, name)
+  const id = await api.createSandbox(sandboxName("task-files"), teammate)
+  await api.guestReady(id)
+  await page.goto(`/e/${env}/teammates/${teammate}`)
+  const main = page.getByRole("main")
+  const box = main.getByRole("textbox", { name: "Message" })
+  await expect(box).toBeVisible()
+  await main.locator('input[type="file"]').setInputFiles([
+    {
+      name: "failing-login.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("TypeError at login.ts:12"),
+    },
+  ])
+  await expect(main.getByText("failing-login.txt")).toBeVisible()
+
+  // A fact is text: Remember says so and keeps the message and its file.
+  const mode = main.getByRole("group", { name: "Mode" })
+  await mode.getByRole("button", { name: "Teach" }).click()
+  await box.fill("Logins fail in Safari")
+  await main.getByRole("button", { name: "Remember" }).click()
+  await expect(main.getByRole("alert")).toContainText(
+    `${name}'s memory keeps text only`
+  )
+  await expect(box).toHaveValue("Logins fail in Safari")
+  await expect(main.getByText("failing-login.txt")).toBeVisible()
+
+  // A task starts its thread with the file.
+  await mode.getByRole("button", { name: "Task" }).click()
+  await box.fill("Fix the Safari login\nThe log is attached.")
+  await main.getByRole("button", { name: "Add task", exact: true }).click()
+  await expect(page).toHaveURL(/thread=/)
+  await expect
+    .poll(async () => JSON.stringify((await api.guest(id)).acp[0]?.prompts))
+    .toContain("file:///attachments/failing-login.txt")
+  const prompt = JSON.stringify((await api.guest(id)).acp[0].prompts[0])
+  expect(prompt).toContain("Fix the Safari login")
+  expect(prompt).toContain("TypeError at login.ts:12")
+})
