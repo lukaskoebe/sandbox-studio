@@ -166,6 +166,58 @@ test("a screenshot pasted where the paste brings no files, as in the Linux app, 
   expect(await reads()).toBe(1)
 })
 
+test("cells pasted from a spreadsheet paste as text, not as the picture of them that comes along", async ({
+  page,
+  api,
+  env,
+}) => {
+  const teammate = await addTeammate(api, env, `Cells ${sandboxName("")}`)
+  const id = await api.createSandbox(sandboxName("cells"), teammate)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const main = page.getByRole("main")
+  const box = main.getByRole("textbox", { name: "Message" })
+  await expect(box).toBeVisible()
+  /** Pastes a picture with text, as text and HTML; resolves whether the paste was left to the box. */
+  const paste = (b64: string, name: string, text: string, html?: string) =>
+    box.evaluate(
+      (ta, [b64, name, text, html]) => {
+        const data = new DataTransfer()
+        const bytes = Uint8Array.from(atob(b64!), (c) => c.charCodeAt(0))
+        data.items.add(new File([bytes], name!, { type: "image/png" }))
+        data.setData("text/plain", text!)
+        if (html) data.setData("text/html", html)
+        return ta.dispatchEvent(
+          new ClipboardEvent("paste", {
+            clipboardData: data,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+      },
+      [b64, name, text, html]
+    )
+  const picture = png(48, 32).toString("base64")
+
+  // A spreadsheet's cells: their text, their table, and an image of them. The text goes in.
+  expect(
+    await paste(
+      picture,
+      "cells.png",
+      "Name\tTotal\nAda\t12",
+      "<table><tr><td>Name</td><td>Total</td></tr><tr><td>Ada</td><td>12</td></tr></table>"
+    )
+  ).toBe(true)
+  await expect(main.getByText("cells.png")).toHaveCount(0)
+
+  // A picture copied in a file manager comes with its name only: it attaches.
+  expect(await paste(picture, "shot.png", "shot.png")).toBe(false)
+  await loaded(main.getByRole("img", { name: "shot.png" }))
+})
+
 test("files attached on a teammate's home go with a task, and teaching says they can't", async ({
   page,
   api,

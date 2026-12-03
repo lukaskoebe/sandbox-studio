@@ -268,10 +268,27 @@ export async function clipboardImages(clipboard: Clipboard): Promise<File[]> {
 }
 
 /**
- * The files a paste brings, or undefined when it brings text instead. WebKit other than
- * Apple's, as in the Linux app, never hands a paste its files (webkit.org/b/271957): a
- * screenshot pastes as neither files nor text. The clipboard API still reads it, allowed by
- * the paste key, so only when asked from inside the paste event; this gives those pictures.
+ * Whether a paste's files are only a picture of its text, as a copy from a spreadsheet or a
+ * word processor brings its cells or lines as text, as formatted text, and as an image of them.
+ * The formatted text, HTML that holds words or RTF, tells it from a file copied in a file
+ * manager, which brings its name as plain text only, and from a copied picture, whose HTML is
+ * just an <img>.
+ */
+function pictureOfText(data: DataTransfer) {
+  if (!data.getData("text/plain").trim()) return false
+  if (data.types.includes("text/rtf")) return true
+  const html = data.getData("text/html")
+  if (!html) return false
+  const doc = new DOMParser().parseFromString(html, "text/html")
+  return !!doc.body.textContent?.trim()
+}
+
+/**
+ * The files a paste brings, or undefined when it brings text instead: a picture of the text,
+ * as a spreadsheet adds, isn't a file. WebKit other than Apple's, as in the Linux app, never
+ * hands a paste its files (webkit.org/b/271957): a screenshot pastes as neither files nor
+ * text. The clipboard API still reads it, allowed by the paste key, so only when asked from
+ * inside the paste event; this gives those pictures.
  */
 export function pastedFiles(
   event: ClipboardEvent
@@ -279,7 +296,7 @@ export function pastedFiles(
   const data = event.clipboardData
   if (!data) return undefined
   const files = [...data.files]
-  if (files.length > 0) return files
+  if (files.length > 0) return pictureOfText(data) ? undefined : files
   if (data.getData("text/plain")) return undefined
   const clipboard = (navigator as Partial<Navigator>).clipboard
   if (typeof clipboard?.read !== "function") return undefined
