@@ -167,6 +167,11 @@ cleanup attempt; if removal cannot be confirmed, the ownership record remains fo
 Cancellation does not make an already-published template unusable: a complete cache entry
 may be reused by a later request.
 
+A build whose job record goes away while it runs, as when its environment is deleted just
+as it starts, ends there: the worker logs it, removes the builder VM it booted from the
+sandbox record it reserved, once no native command is running in it, and goes on with the
+next job.
+
 Logs are drained without blocking command output. Chunks can be dropped if the bounded
 collector queue is full, and persisted output is limited to 1 MiB of valid UTF-8. The log
 response's `truncated` field remains true if any output was dropped or truncated.

@@ -45,6 +45,7 @@ type Runner interface {
 type Guests interface {
 	BootBuildSandbox(context.Context, string, string, string, runtime.ImageSource) error
 	CleanupBuildSandbox(context.Context, string, string, string) error
+	DropBuildSandbox(context.Context, string, string, store.Sandbox) error
 	WaitReady(context.Context, string, time.Duration) error
 	ConfigureGuest(context.Context, string, string) error
 }
@@ -252,7 +253,7 @@ func (w *Worker) recover(ctx context.Context) error {
 			}
 		}
 		if !repaired {
-			if err := w.Store.FailBuildJob(ctx, job.EnvironmentID, job.ID, "Studio restarted during this build; setup was not replayed"); err != nil && !errors.Is(err, store.ErrConflict) {
+			if err := w.Store.FailBuildJob(ctx, job.EnvironmentID, job.ID, "Studio restarted during this build; setup was not replayed"); err != nil && !errors.Is(err, store.ErrConflict) && !errors.Is(err, store.ErrNotFound) {
 				return err
 			}
 		}
@@ -327,7 +328,8 @@ func (w *Worker) process(ctx context.Context, job store.BuildJob) error {
 	defer func() { cancel(); w.mu.Lock(); w.activeID, w.activeCancel = "", nil; w.mu.Unlock() }()
 	w.changed(job)
 	logger := w.collectLog(job)
-	err := w.build(buildCtx, job, logger)
+	var reserved store.Sandbox
+	err := w.build(buildCtx, job, logger, &reserved)
 	buildContextErr := buildCtx.Err()
 	cancel()
 	logger.close()
@@ -335,11 +337,20 @@ func (w *Worker) process(ctx context.Context, job store.BuildJob) error {
 	defer finishCancel()
 	if err != nil {
 		message := buildFailureMessage(ctx.Err(), buildContextErr)
-		if failErr := w.Store.FailBuildJob(finishCtx, job.EnvironmentID, job.ID, message); failErr != nil && !errors.Is(failErr, store.ErrConflict) {
+		failErr := w.Store.FailBuildJob(finishCtx, job.EnvironmentID, job.ID, message)
+		if errors.Is(failErr, store.ErrNotFound) {
+			w.dropGone(finishCtx, job, reserved)
+			return nil
+		}
+		if failErr != nil && !errors.Is(failErr, store.ErrConflict) {
 			return fmt.Errorf("recording build %s failure: %w", job.ID, failErr)
 		}
 	}
 	latest, lookupErr := w.Store.BuildJob(finishCtx, job.EnvironmentID, job.ID)
+	if errors.Is(lookupErr, store.ErrNotFound) {
+		w.dropGone(finishCtx, job, reserved)
+		return nil
+	}
 	if lookupErr != nil {
 		return fmt.Errorf("reading build %s cleanup ownership: %w", job.ID, lookupErr)
 	}
@@ -348,6 +359,38 @@ func (w *Worker) process(ctx context.Context, job store.BuildJob) error {
 	}
 	w.changed(latest)
 	return nil
+}
+
+// dropGone ends a build whose record went away while it ran, as deleting its environment does:
+// nothing is left to record its end or its VM's cleanup in, so the VM is removed now, from the
+// sandbox record the build reserved, once no native command is running in it.
+func (w *Worker) dropGone(ctx context.Context, job store.BuildJob, sb store.Sandbox) {
+	w.Log.Warn("a template build's record went away while it ran; it ends", "job", job.ID, "environment", job.EnvironmentID)
+	w.changed(job)
+	if sb.ID == "" {
+		return
+	}
+	drop := func(ctx context.Context) {
+		if err := w.Guests.DropBuildSandbox(ctx, job.EnvironmentID, job.ID, sb); err != nil {
+			w.Log.Error("removing the VM of a template build whose record went away", "job", job.ID, "vm", sandboxes.VMName(sb), "err", err)
+		}
+	}
+	if !w.Runtime.PendingRun() {
+		drop(ctx)
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			if !w.Runtime.PendingRun() {
+				ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
+				drop(ctx)
+				cancel()
+				return
+			}
+		}
+	}()
 }
 
 func buildFailureMessage(parentErr, buildContextErr error) string {
@@ -361,7 +404,9 @@ func buildFailureMessage(parentErr, buildContextErr error) string {
 	}
 }
 
-func (w *Worker) build(ctx context.Context, job store.BuildJob, log *buildLog) error {
+// build runs one claimed job. It sets reserved to the build sandbox it reserves, so that a
+// build whose record goes away can still remove its VM.
+func (w *Worker) build(ctx context.Context, job store.BuildJob, log *buildLog, reserved *store.Sandbox) error {
 	// Recheck after registering cancellation so a cancel between claim and
 	// process cannot result in an untracked VM or command.
 	current, err := w.Store.BuildJob(ctx, job.EnvironmentID, job.ID)
@@ -422,6 +467,7 @@ func (w *Worker) build(ctx context.Context, job store.BuildJob, log *buildLog) e
 	if err != nil {
 		return err
 	}
+	*reserved = sb
 	w.changed(job)
 	baseReference, releaseBase, err := w.Registry.PrepareBase(ctx, job.EnvironmentID, base)
 	if releaseBase != nil {

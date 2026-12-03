@@ -83,6 +83,32 @@ func (m *Manager) CleanupBuildSandbox(ctx context.Context, envID, jobID, sandbox
 	return nil
 }
 
+// DropBuildSandbox removes the VM of a build whose job and sandbox records went away while it
+// ran, as deleting its environment does. sb is the record the worker reserved, so only a VM
+// with this build's full ownership labels is removed.
+func (m *Manager) DropBuildSandbox(ctx context.Context, envID, jobID string, sb store.Sandbox) error {
+	if sb.ID == "" || sb.EnvironmentID != envID || sb.BuildJobID != jobID {
+		return errors.New("the build sandbox record does not belong to this build")
+	}
+	unlock, err := m.tryMutation(sb.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	remover, ok := m.Runtime.(interface {
+		RemoveOwned(context.Context, runtime.OwnedVM) error
+	})
+	if !ok {
+		return errors.New("runtime does not support owned build sandbox cleanup")
+	}
+	if err := remover.RemoveOwned(ctx, runtime.OwnedVM{Name: VMName(sb), Labels: buildSandboxLabels(sb, envID, jobID)}); err != nil {
+		return err
+	}
+	m.Hub.Close(sb.ID)
+	m.Egress.Detach(sb.ID)
+	return nil
+}
+
 func (m *Manager) buildSandbox(ctx context.Context, envID, jobID, sandboxID string) (store.BuildJob, store.Sandbox, error) {
 	job, err := m.Store.BuildJob(ctx, envID, jobID)
 	if err != nil {

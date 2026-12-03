@@ -56,6 +56,7 @@ type buildHarness struct {
 	runHook        func(context.Context, chan<- runtime.RunOutput) (runtime.RunResult, error)
 	beforePublish  func()
 	pending        atomic.Bool
+	dropped        store.Sandbox
 }
 
 func newBuildHarness(t *testing.T) *buildHarness {
@@ -153,6 +154,14 @@ func (h *buildHarness) ConfigureGuest(context.Context, string, string) error {
 func (h *buildHarness) CleanupBuildSandbox(context.Context, string, string, string) error {
 	h.record("cleanup")
 	return h.cleanupErr
+}
+func (h *buildHarness) DropBuildSandbox(_ context.Context, env, job string, sb store.Sandbox) error {
+	h.record("drop")
+	if sb.EnvironmentID != env || sb.BuildJobID != job {
+		return errors.New("dropped a sandbox of another build")
+	}
+	h.dropped = sb
+	return nil
 }
 func (h *buildHarness) StagingDir(context.Context, string) (string, error) { return h.dir, nil }
 func (h *buildHarness) Resolve(context.Context, string, string) (templateregistry.Reference, error) {
@@ -552,6 +561,42 @@ func TestConfigurationFailureDoesNotRunSetupAndRetainsFailedCleanup(t *testing.T
 	blocked, err := h.w.cleanupOutstanding(context.Background())
 	if err != nil || blocked || h.job(t, job.ID).CleanupPending {
 		t.Fatalf("cleanup retry: %t %v", blocked, err)
+	}
+}
+
+// Deleting an environment races a build it didn't see starting: the build's records go away
+// mid-build. The worker ends that build and removes its VM rather than stopping, which would
+// shut Studio down.
+func TestBuildWhoseRecordGoesAwayEndsAndRemovesItsVM(t *testing.T) {
+	h := newBuildHarness(t)
+	job := h.submit(t, testSource)
+	h.runHook = func(ctx context.Context, _ chan<- runtime.RunOutput) (runtime.RunResult, error) {
+		// The first stage's run deletes it; the later stages find it gone.
+		if err := h.st.DeleteEnvironment(context.Background(), h.env); err != nil && !errors.Is(err, store.ErrNotFound) {
+			t.Error(err)
+		}
+		return runtime.RunResult{ExitCodeKnown: true}, nil
+	}
+	if err := h.w.process(context.Background(), h.claim(t)); err != nil {
+		t.Fatalf("a build whose record went away stopped the worker: %v", err)
+	}
+	if _, err := h.st.BuildJob(context.Background(), h.env, job.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("job: %v", err)
+	}
+	got := strings.Join(h.sequence, ",")
+	if h.dropped.ID == "" || h.dropped.BuildJobID != job.ID || !strings.HasSuffix(got, "command,release-base,drop") {
+		t.Fatalf("dropped %+v after %s", h.dropped, got)
+	}
+
+	// Before it reserves a sandbox there is no VM to remove.
+	h = newBuildHarness(t)
+	h.submit(t, testSource)
+	claimed := h.claim(t)
+	if err := h.st.DeleteEnvironment(context.Background(), h.env); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.w.process(context.Background(), claimed); err != nil || h.dropped.ID != "" || h.runs != 0 {
+		t.Fatalf("process: %v, dropped %+v, runs %d", err, h.dropped, h.runs)
 	}
 }
 

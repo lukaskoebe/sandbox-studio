@@ -247,6 +247,32 @@ func TestBootAndCleanupBuildSandboxRetainStoreOwnership(t *testing.T) {
 	}
 }
 
+// A build whose records an environment delete removed mid-build still removes its VM, from
+// the record the worker kept, and only with that build's labels.
+func TestDropBuildSandboxRemovesTheVMOfAGoneBuild(t *testing.T) {
+	f := newCheckpointFixture(t)
+	job, sb := createOwnedBuildSandbox(t, f)
+	recorder := &buildRecordingRuntime{SandboxRuntime: f.runtime}
+	f.manager.Runtime = recorder
+	egress := &buildRecordingEgress{}
+	f.manager.Egress = egress
+	if err := f.manager.BootBuildSandbox(f.ctx, f.env.ID, job.ID, sb.ID, privateBuildImageSourceForTest(f.env.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.DeleteEnvironment(f.ctx, f.env.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.manager.DropBuildSandbox(f.ctx, f.env.ID, "another-job", sb); err == nil || recorder.removeCalls != 0 {
+		t.Fatalf("dropped for another build: %v, %d removals", err, recorder.removeCalls)
+	}
+	if err := f.manager.DropBuildSandbox(f.ctx, f.env.ID, job.ID, sb); err != nil {
+		t.Fatal(err)
+	}
+	if recorder.removeCalls != 1 || recorder.removed.Name != VMName(sb) || recorder.removed.Labels["studio.build-job"] != job.ID || egress.detachCalls != 1 {
+		t.Fatalf("RemoveOwned call = %+v, count=%d, detaches=%d", recorder.removed, recorder.removeCalls, egress.detachCalls)
+	}
+}
+
 func TestBootBuildSandboxVerifiesJobScopeAndRetainsFailedCreate(t *testing.T) {
 	f := newCheckpointFixture(t)
 	job, sb := createOwnedBuildSandbox(t, f)
