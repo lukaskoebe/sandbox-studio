@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -679,9 +680,16 @@ func oldExe(exe string) string {
 
 // swap moves the running binary to old and the new one into its place. On Windows a running
 // executable can be renamed but not replaced, which is why it moves first everywhere.
+//
+// The old binary an earlier update left goes first. On Windows a program still running from
+// it, such as a tray or app that update replaced and that hasn't started again since, keeps
+// it from being removed; it moves aside to a name of its own then, which RemoveAside removes
+// once nothing runs from it.
 func swap(exe, newExe, old string) error {
 	if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove the binary an earlier update left: %w", err)
+		if rerr := os.Rename(old, asideName(old, time.Now())); rerr != nil {
+			return fmt.Errorf("remove the binary an earlier update left: %w; and move it aside: %v", err, rerr)
+		}
 	}
 	if err := os.Rename(exe, old); err != nil {
 		return fmt.Errorf("move the running binary aside: %w", err)
@@ -693,6 +701,49 @@ func swap(exe, newExe, old string) error {
 		return fmt.Errorf("move the new binary in: %w", err)
 	}
 	return nil
+}
+
+// asideName is where swap moves an old binary it can't remove: <name>.old-<time>.exe for
+// <name>.old.exe, <name>.old-<time> for <name>.old.
+func asideName(old string, at time.Time) string {
+	stem, ext := asideParts(old)
+	return stem + strconv.FormatInt(at.UnixNano(), 36) + ext
+}
+
+// asideParts are what an aside name of old starts and ends with.
+func asideParts(old string) (prefix, suffix string) {
+	if strings.EqualFold(filepath.Ext(old), ".exe") {
+		ext := filepath.Ext(old)
+		return strings.TrimSuffix(old, ext) + "-", ext
+	}
+	return old + "-", ""
+}
+
+// RemoveAside removes the old binaries an update moved aside next to exe, its own and those
+// of the programs installed with it, which it couldn't remove while they ran. One that still
+// runs stays until a later start.
+func RemoveAside(exe string) {
+	removeAside(filepath.Dir(exe), append([]string{filepath.Base(exe)}, companionNames(runtime.GOOS)...))
+}
+
+func removeAside(dir string, names []string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, name := range names {
+		prefix, suffix := asideParts(oldExe(name))
+		for _, e := range entries {
+			n := e.Name()
+			if !e.Type().IsRegular() || len(n) <= len(prefix)+len(suffix) || !strings.HasPrefix(n, prefix) || !strings.HasSuffix(n, suffix) {
+				continue
+			}
+			if stamp := strings.TrimSuffix(strings.TrimPrefix(n, prefix), suffix); strings.Trim(stamp, "0123456789abcdefghijklmnopqrstuvwxyz") != "" {
+				continue
+			}
+			os.Remove(filepath.Join(dir, n))
+		}
+	}
 }
 
 // swapBack puts the old binary back. The failed one stays next to it as <exe>.failed, or

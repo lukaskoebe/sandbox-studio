@@ -54,7 +54,11 @@ for shows until the mode changes (`asked` in the saved row). A development build
    something started during the backup, Studio goes back to waiting and backs up again later.
 5. **Swap.** The running binary moves to `studio.old` (`studio.old.exe`) and the new one takes
    its name. Renaming first works on Windows too, where a running executable can't be
-   replaced. The install record `<data>/updates/install.json` (`Pending`) is written.
+   replaced. The install record `<data>/updates/install.json` (`Pending`) is written. The
+   tray and the app next to it are swapped the same way. The `.old` binary an earlier update
+   left goes first; on Windows a tray or app still running from it, not started again since,
+   keeps it from being removed, so it moves aside to `studiow.old-<time>.exe` and the like,
+   which a later Studio start removes once nothing runs from it.
 6. **Restart.** Studio shuts down as on Ctrl-C. Under systemd it exits with status 75 and the
    unit (`Restart=on-failure`, see `internal/autostart`) starts the new binary. Studio is under
    systemd when `INVOCATION_ID` is set and Studio is the process systemd started:

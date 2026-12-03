@@ -329,6 +329,10 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	if resume.Exit {
 		return &updateRestart{resume}
 	}
+	// The old binaries an update moved aside while a tray or app still ran from them.
+	if exe, err := os.Executable(); err == nil {
+		updates.RemoveAside(exe)
+	}
 	// A new binary that took the old one's place in this process and stops before serving
 	// rolls back, and the old binary takes its place again, unless it was stopped or its
 	// address was taken (rollsBack).

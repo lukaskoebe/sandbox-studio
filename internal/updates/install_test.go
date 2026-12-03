@@ -197,6 +197,61 @@ func TestInstallSwapsInAVerifiedRelease(t *testing.T) {
 	}
 }
 
+// On Windows a tray still running from the old binary an earlier update left keeps it from
+// being removed, but not from being renamed: a non-empty directory stands in for it here. The
+// swap moves it aside and goes on; a later start removes what was moved aside.
+func TestSwapMovesAsideAnOldBinaryItCantRemove(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"studiow.exe", "studio"} {
+		exe := filepath.Join(dir, name)
+		old := oldExe(exe)
+		next := exe + ".new"
+		for path, content := range map[string]string{exe: "second", next: "third", filepath.Join(old, "running"): "first"} {
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := swap(exe, next, old); err != nil {
+			t.Fatalf("swap %s: %v", name, err)
+		}
+		if read(t, exe) != "third" || read(t, old) != "second" {
+			t.Fatalf("%s is %q, %s is %q", exe, read(t, exe), old, read(t, old))
+		}
+		prefix, suffix := asideParts(old)
+		matches, _ := filepath.Glob(filepath.Join(dir, filepath.Base(prefix)+"*"+suffix))
+		if len(matches) != 1 || read(t, filepath.Join(matches[0], "running")) != "first" {
+			t.Fatalf("moved aside: %v", matches)
+		}
+	}
+
+	// What still runs stays; files of their own are left alone.
+	aside := []string{
+		asideName(filepath.Join(dir, "studio-app.old.exe"), time.Unix(1, 0)),
+		asideName(filepath.Join(dir, "studio.old.exe"), time.Unix(2, 0)),
+		asideName(filepath.Join(dir, "studio.old"), time.Unix(3, 0)),
+	}
+	other := []string{filepath.Join(dir, "studio.old-notes.txt"), filepath.Join(dir, "studio.old-ABC.exe")}
+	for _, path := range append(append([]string{}, aside...), other...) {
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removeAside(dir, []string{"studio.exe", "studio", "studio-app.exe"})
+	for _, path := range aside {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s stayed: %v", path, err)
+		}
+	}
+	for _, path := range other {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s went: %v", path, err)
+		}
+	}
+}
+
 // Nothing changes when the download doesn't match checksums.txt or its attestation doesn't
 // verify, or the release isn't newer.
 func TestInstallWaitsAgainIfSomethingStartedDuringTheBackup(t *testing.T) {
