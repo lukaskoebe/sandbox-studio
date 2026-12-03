@@ -56,8 +56,10 @@ Non-goals:
   and deletes one after its name is typed (`DELETE /api/environments/{env}`): Studio takes the
   lock of each of its sandboxes, of every kind, refuses with 409 while one is busy, an import
   runs or a template builds, then removes their VMs, checkpoints, terminals and egress,
-  the environment's template artifacts, and its rows in one transaction (the CA, the sealed
-  secrets, memory, chats and approvals included). The last environment can't be deleted.
+  its rows in one transaction (the CA, the sealed secrets, memory, chats and approvals
+  included), then the environment's template artifacts. Artifacts a failed or interrupted
+  delete leaves behind go at the next start; a template whose files are missing doesn't keep
+  Studio from starting, it only can't be used. The last environment can't be deleted.
 - **Teammate.** A named agent identity: name, role, soul (markdown), harness, provider,
   model and git identity, plus a private memory scope. A teammate owns sandboxes and one
   browser VM. See [teammates](teammates.md).

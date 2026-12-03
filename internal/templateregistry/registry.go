@@ -50,6 +50,7 @@ type Registry struct {
 	addr       string
 	key        []byte
 	baseLeases map[baseLeaseKey]*baseArtifactLease
+	problems   []error    // what the last Reconcile left unsettled
 	mu         sync.Mutex // catalog operations, base leases and file opens are serialized
 }
 
@@ -348,9 +349,9 @@ func (r *Registry) remove(ctx context.Context, env, id string) error {
 	return r.st.DeleteTemplate(ctx, env, id)
 }
 
-// DeleteEnvironment removes the image files of every template of an environment, which is
-// being deleted; the store deletes the records. A failure leaves the records, so the
-// environment stays and the delete can be tried again.
+// DeleteEnvironment removes the image files of every template of an environment. The
+// store deletes the records first, so an interrupted or failed removal leaves only files
+// without records, which Reconcile removes at the next start.
 func (r *Registry) DeleteEnvironment(ctx context.Context, env string) error {
 	if !validID(env) {
 		return store.ErrNotFound
@@ -366,30 +367,45 @@ func (r *Registry) DeleteEnvironment(ctx context.Context, env string) error {
 	return r.root.RemoveAll(env)
 }
 
+// Problems lists what the last Reconcile couldn't settle: ready templates whose files are
+// missing or truncated, which stay unusable (Resolve refuses them), and leftovers it couldn't
+// remove.
+func (r *Registry) Problems() []error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]error(nil), r.problems...)
+}
+
 // Reconcile runs at startup, before receives or HTTP requests. Incomplete
-// publications are discarded rather than presenting a partly committed image.
+// publications are discarded rather than presenting a partly committed image, and so are
+// the files of deleted environments. One template's trouble doesn't keep Studio from
+// starting: a ready template with missing or truncated files keeps its record and its files
+// for explicit repair, unusable, and goes into Problems, as does a leftover that can't be
+// removed. Entries Studio doesn't name, such as a macOS .DS_Store, are left alone.
 func (r *Registry) Reconcile(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.problems = nil
 	all, err := r.st.Templates(ctx, "")
 	if err != nil {
 		return err
 	}
-	ready := map[string]bool{}
+	keep := map[string]bool{}
 	for _, t := range all {
 		if !validID(t.EnvironmentID) || !validID(t.ID) {
-			return errors.New("invalid template catalog identity")
+			r.problems = append(r.problems, fmt.Errorf("template %q of environment %q has an invalid catalog identity", t.ID, t.EnvironmentID))
+			continue
 		}
 		if t.State != store.TemplateStateReady {
 			if err := r.remove(ctx, t.EnvironmentID, t.ID); err != nil {
-				return err
+				r.problems = append(r.problems, fmt.Errorf("remove unfinished template %s: %w", t.ID, err))
 			}
-		} else {
-			if err := r.checkArtifacts(t); err != nil {
-				return err
-			}
-			ready[filepath.Join(t.EnvironmentID, t.ID)] = true
+			continue
 		}
+		if err := r.checkArtifacts(t); err != nil {
+			r.problems = append(r.problems, err)
+		}
+		keep[filepath.Join(t.EnvironmentID, t.ID)] = true
 	}
 	envs, err := r.entries(".")
 	if err != nil {
@@ -397,7 +413,15 @@ func (r *Registry) Reconcile(ctx context.Context) error {
 	}
 	for _, env := range envs {
 		if !validID(env.Name()) || !env.IsDir() {
-			return errors.New("unexpected entry in private template artifact root")
+			continue
+		}
+		if _, err := r.st.Environment(ctx, env.Name()); errors.Is(err, store.ErrNotFound) {
+			if err := r.root.RemoveAll(env.Name()); err != nil {
+				r.problems = append(r.problems, fmt.Errorf("remove the template files of deleted environment %s: %w", env.Name(), err))
+			}
+			continue
+		} else if err != nil {
+			return err
 		}
 		entries, err := r.entries(env.Name())
 		if err != nil {
@@ -405,15 +429,15 @@ func (r *Registry) Reconcile(ctx context.Context) error {
 		}
 		for _, e := range entries {
 			rel := filepath.Join(env.Name(), e.Name())
-			if ready[rel] {
+			if keep[rel] {
 				continue
 			}
 			publishing := strings.TrimSuffix(strings.TrimPrefix(e.Name(), "."), ".publishing")
 			if e.Name() != ".incoming" && !validID(e.Name()) && (!strings.HasPrefix(e.Name(), ".") || !strings.HasSuffix(e.Name(), ".publishing") || !validID(publishing)) {
-				return errors.New("unexpected entry in private template environment directory")
+				continue
 			}
 			if err := r.root.RemoveAll(rel); err != nil {
-				return err
+				r.problems = append(r.problems, fmt.Errorf("remove leftover template files %s: %w", rel, err))
 			}
 		}
 	}

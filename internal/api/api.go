@@ -88,8 +88,8 @@ type Server struct {
 	Reach interface {
 		Unreachable(context.Context, store.Rule) string
 	}
-	// Templates removes an environment's template images when it is deleted; nil has none
-	// to remove.
+	// Templates removes an environment's template images when it is deleted, after its
+	// records; nil has none to remove.
 	Templates interface {
 		DeleteEnvironment(ctx context.Context, env string) error
 	}
@@ -252,7 +252,7 @@ func (s *Server) registerEnvironments(api huma.API) {
 	})
 }
 
-// deleteEnvironment removes an environment's computers, then its template images and records.
+// deleteEnvironment removes an environment's computers, then its records and template images.
 func (s *Server) deleteEnvironment(ctx context.Context, envID string) error {
 	s.deleting.Lock()
 	defer s.deleting.Unlock()
@@ -267,12 +267,17 @@ func (s *Server) deleteEnvironment(ctx context.Context, envID string) error {
 		return huma.Error409Conflict("the last environment can't be deleted; create another first")
 	}
 	err = s.Sandboxes.DeleteEnvironment(ctx, envID, func(ctx context.Context) error {
+		// Records first: template files without records are leftovers the registry removes
+		// at the next start, while records without files would be templates that can't start.
+		if err := s.Store.DeleteEnvironment(ctx, envID); err != nil {
+			return err
+		}
 		if s.Templates != nil {
 			if err := s.Templates.DeleteEnvironment(ctx, envID); err != nil {
-				return err
+				s.Log.Warn("the template images of a deleted environment stay until Studio restarts", "environment", envID, "err", err)
 			}
 		}
-		return s.Store.DeleteEnvironment(ctx, envID)
+		return nil
 	})
 	if errors.Is(err, sandboxes.ErrBusy) {
 		return huma.Error409Conflict(err.Error())

@@ -408,6 +408,9 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 		return fmt.Errorf("open template registry: %w", err)
 	}
 	defer registry.Close()
+	for _, p := range registry.Problems() {
+		log.Warn("template registry", "problem", p)
+	}
 	registryServer := &http.Server{Handler: registry.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	defer registryServer.Close()
 	go func() {
