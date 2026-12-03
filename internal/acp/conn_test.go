@@ -193,6 +193,55 @@ func TestRefusesFSAndTerminal(t *testing.T) {
 	}
 }
 
+// A message over MaxLine never leaves anything waiting: the call it answers fails, a request
+// is refused, and one that can't be placed ends the connection.
+func TestOversizedMessagesFailWhatWaitsForThem(t *testing.T) {
+	client, server := pipe()
+	c := acp.NewConn(client, &recorder{})
+	defer c.Close()
+	huge := strings.Repeat("x", acp.MaxLine)
+
+	errc := make(chan error, 1)
+	go func() { _, err := c.NewSession(context.Background(), "/workspace", nil); errc <- err }()
+	var req struct{ ID int64 }
+	if err := json.Unmarshal([]byte(server.recv(t)), &req); err != nil {
+		t.Fatal(err)
+	}
+	server.send(t, `{"jsonrpc":"2.0","id":`+strconv.FormatInt(req.ID, 10)+`,"result":{"sessionId":"`+huge+`"}}`)
+	select {
+	case err := <-errc:
+		if !errors.Is(err, acp.ErrMessageTooLong) {
+			t.Fatalf("call = %v, want ErrMessageTooLong", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the call waits for an answer that was too long")
+	}
+
+	server.send(t, `{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"`+huge+`"}}`)
+	if line := server.recv(t); !strings.Contains(line, `"id":7`) || !strings.Contains(line, `"code":-32600`) {
+		t.Fatalf("reply to an oversized request = %s", line)
+	}
+	// A notification goes, and the connection lives on.
+	server.send(t, `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"`+huge+`"}}`)
+	select {
+	case <-c.Done():
+		t.Fatalf("connection ended: %v", c.Err())
+	default:
+	}
+
+	go func() { _, err := c.NewSession(context.Background(), "/workspace", nil); errc <- err }()
+	server.recv(t)
+	server.send(t, `{"jsonrpc":"2.0","result":{"sessionId":"`+huge+`"}}`)
+	select {
+	case <-c.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("a message that can't be placed left the connection open")
+	}
+	if err := <-errc; !errors.Is(err, acp.ErrMessageTooLong) {
+		t.Fatalf("call = %v, want ErrMessageTooLong", err)
+	}
+}
+
 // slowWriteRWC takes in what is written at rate bytes a second, as an agent that reads a large
 // prompt slowly does.
 type slowWriteRWC struct {

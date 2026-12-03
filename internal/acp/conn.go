@@ -11,6 +11,7 @@ package acp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,8 +22,15 @@ import (
 	"time"
 )
 
-// MaxLine bounds one message from the agent. Longer lines are dropped.
+// MaxLine bounds one message from the agent. Longer lines are dropped: the call one answers
+// fails with ErrMessageTooLong, as does the connection when one can't be placed.
 const MaxLine = 8 << 20
+
+// ErrMessageTooLong is the error of a call whose answer was over MaxLine.
+var ErrMessageTooLong = fmt.Errorf("the agent sent a message over %d MiB", MaxLine>>20)
+
+// oversizedHead is how much of a message over MaxLine is kept to place it.
+const oversizedHead = 64 << 10
 
 const (
 	// Close an overloaded stream instead of queueing unbounded agent work.
@@ -43,6 +51,7 @@ func writeDeadline(n int) time.Duration {
 
 // JSON-RPC error codes.
 const (
+	CodeInvalidRequest = -32600
 	CodeMethodNotFound = -32601
 	CodeInvalidParams  = -32602
 	CodeInternal       = -32603
@@ -91,6 +100,8 @@ type message struct {
 	Params  json.RawMessage `json:"params,omitempty"`
 	Result  json.RawMessage `json:"result,omitempty"`
 	Error   *Error          `json:"error,omitempty"`
+
+	err error // why a call has no answer it can read, such as ErrMessageTooLong
 }
 
 // Conn is a client connection to one agent process.
@@ -169,8 +180,11 @@ func (c *Conn) shutdown(err error) {
 func (c *Conn) read() {
 	br := bufio.NewReaderSize(c.rwc, 64<<10)
 	for {
-		line, err := ReadLine(br, MaxLine)
+		line, err := readLine(br, MaxLine, oversizedHead)
 		if errors.Is(err, ErrLineTooLong) {
+			if !c.oversized(line) {
+				return
+			}
 			continue
 		}
 		if err != nil {
@@ -212,17 +226,31 @@ var ErrLineTooLong = errors.New("line too long")
 // ReadLine reads one line of at most max bytes; a longer one is read to its end and
 // dropped.
 func ReadLine(br *bufio.Reader, max int) ([]byte, error) {
+	line, err := readLine(br, max, 0)
+	if err != nil {
+		return nil, err
+	}
+	return line, nil
+}
+
+// readLine is ReadLine, but a line over max comes back with ErrLineTooLong, cut to its first
+// keep bytes.
+func readLine(br *bufio.Reader, max, keep int) ([]byte, error) {
 	var line []byte
 	for {
 		chunk, err := br.ReadSlice('\n')
 		if len(line)+len(chunk) > max {
+			if len(line) < keep {
+				line = append(line, chunk[:min(len(chunk), keep-len(line))]...)
+			}
+			line = line[:min(len(line), keep)]
 			for errors.Is(err, bufio.ErrBufferFull) {
 				_, err = br.ReadSlice('\n')
 			}
 			if err != nil {
 				return nil, err
 			}
-			return nil, ErrLineTooLong
+			return line, ErrLineTooLong
 		}
 		line = append(line, chunk...)
 		if err == nil {
@@ -256,6 +284,56 @@ func (c *Conn) response(m message) {
 	if ok {
 		ch <- m
 	}
+}
+
+// oversized deals with a message over MaxLine, of which head is the start, so that nothing
+// waits for it for ever: the call it answers fails with ErrMessageTooLong, and a request is
+// refused. A notification, such as an update with a huge tool output, is left out. A message
+// it can't place could answer any call, so the connection ends; oversized says whether it
+// lives on.
+func (c *Conn) oversized(head []byte) bool {
+	id, method := peekMessage(head)
+	switch {
+	case method != "" && id != nil:
+		go func() {
+			_ = c.write(message{JSONRPC: "2.0", ID: id, Error: &Error{Code: CodeInvalidRequest, Message: fmt.Sprintf("request over %d MiB", MaxLine>>20)}})
+		}()
+	case method != "":
+	case id != nil:
+		c.response(message{ID: id, err: ErrMessageTooLong})
+	default:
+		c.shutdown(ErrMessageTooLong)
+		_ = c.closeRWC()
+		return false
+	}
+	return true
+}
+
+// peekMessage reads the id and method of a message from its first bytes, as far as they go.
+func peekMessage(head []byte) (id json.RawMessage, method string) {
+	dec := json.NewDecoder(bytes.NewReader(head))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, ""
+	}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			break
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			break
+		}
+		switch t {
+		case "id":
+			if string(v) != "null" {
+				id = v
+			}
+		case "method":
+			_ = json.Unmarshal(v, &method)
+		}
+	}
+	return id, method
 }
 
 // serve answers a request from the agent.
@@ -427,6 +505,9 @@ func (c *Conn) waitCall(ctx context.Context, call pendingCall) (message, error) 
 	case m, ok := <-call.ch:
 		if !ok {
 			return message{}, c.Err()
+		}
+		if m.err != nil {
+			return message{}, m.err
 		}
 		if m.Error != nil {
 			if m.Error.Code == CodeAuthRequired {

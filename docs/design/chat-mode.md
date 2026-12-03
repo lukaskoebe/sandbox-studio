@@ -373,6 +373,10 @@ browser ──SSE/HTTP──▶ internal/api (chats.go) ──▶ internal/chat 
   - A write to the agent may take 2 s plus a second per MiB (a prompt with pictures and
     files runs to about 13 MB), counted from when the stream is free for it; one that takes
     longer ends the connection.
+  - A message from the agent over 8 MiB is dropped, but nothing waits for it: the call it
+    answers fails ("the agent sent a message over 8 MiB"), which ends a turn, a request
+    from the agent is refused, and a notification is left out. One whose `id` and `method`
+    aren't in its first 64 KiB could answer any call, so it ends the connection.
   - `initialize` sends `protocolVersion: 1` and
     `clientCapabilities: {elicitation: {form: {}}}`. It sends no `fs`, no `terminal` and no
     `auth.terminal`. A reply with `auth_required` fails the chat with "provider needs a
