@@ -74,7 +74,7 @@ export function LeadOrdersPage({ env, text }: { env: string; text?: string }) {
         <p className="flex items-center gap-2 text-muted-foreground">
           <Spinner /> Loading…
         </p>
-      ) : orders.error ? (
+      ) : orders.error && !orders.data ? (
         <p role="alert" className="text-destructive">
           {errorMessage(orders.error)}
         </p>

@@ -268,3 +268,53 @@ test("a standing order drafts its plan on Run now, waits for approval, and can b
     .click()
   await expect(order).toHaveCount(0)
 })
+
+test("the standing orders and Lead's settings stay when a reload of them fails", async ({
+  page,
+  api,
+  env,
+}) => {
+  const words = `Check the ${Math.random().toString(36).slice(2, 6)} docs`
+  const created = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/lead/orders`,
+    { text: words, at: 9 * 60, days: 127, enabled: true }
+  ))!
+  /** Fails every GET of url from now on, and counts them. */
+  const failing = async (url: string) => {
+    let n = 0
+    await page.route(url, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback()
+      n++
+      await route.fulfill({ status: 500, body: "down for a moment" })
+    })
+    return () => n
+  }
+
+  await page.goto(`/e/${env}/lead/orders`)
+  const order = page.getByRole("group", { name: `Standing order: ${words}` })
+  await expect(order).toBeVisible()
+  // Turning it off saves it, then reloads the list, which fails, and its retry too.
+  const orderGets = await failing(`**/api/environments/${env}/lead/orders`)
+  await order.getByRole("switch", { name: "On" }).click()
+  await expect.poll(orderGets).toBeGreaterThanOrEqual(2)
+  // The query gives up after its retry.
+  await page.waitForTimeout(2500)
+  await expect(order).toContainText("Off")
+  await expect(page.getByRole("alert")).toHaveCount(0)
+  await page.unrouteAll()
+
+  await page.goto(`/e/${env}/lead/settings`)
+  const costs = page.getByRole("switch", { name: "Show costs" })
+  await expect(costs).toBeEnabled()
+  const leadGets = await failing(`**/api/environments/${env}/lead`)
+  await costs.click()
+  await expect.poll(leadGets).toBeGreaterThanOrEqual(2)
+  await page.waitForTimeout(2500)
+  await expect(costs).toBeVisible()
+  await expect(page.getByRole("alert")).toHaveCount(0)
+  await costs.click()
+  await expect(costs).toBeEnabled()
+
+  await api.json("DELETE", `/api/environments/${env}/lead/orders/${created.id}`)
+})

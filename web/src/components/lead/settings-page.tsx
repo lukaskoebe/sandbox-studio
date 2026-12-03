@@ -71,7 +71,7 @@ export function LeadSettingsPage({ env }: { env: string }) {
         <p className="flex items-center gap-2 text-muted-foreground">
           <Spinner /> Loading…
         </p>
-      ) : lead.error ? (
+      ) : lead.error && !v ? (
         <p role="alert" className="text-destructive">
           {errorMessage(lead.error)}
         </p>

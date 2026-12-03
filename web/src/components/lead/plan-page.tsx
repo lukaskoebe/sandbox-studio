@@ -106,7 +106,7 @@ export function LeadPlanPage({ env, plan }: { env: string; plan: string }) {
             <p className="flex items-center gap-2 text-muted-foreground">
               <Spinner /> Reading the plan…
             </p>
-          ) : q.error ? (
+          ) : q.error && (!p || q.error.status === 404) ? (
             <p role="alert" className="text-destructive">
               {q.error.status === 404
                 ? "There is no such plan."

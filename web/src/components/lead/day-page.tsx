@@ -88,7 +88,7 @@ export function LeadDayPage({ env, day }: { env: string; day: string }) {
             <p className="flex items-center gap-2 text-muted-foreground">
               <Spinner /> Reading the day…
             </p>
-          ) : page.error ? (
+          ) : page.error && !v ? (
             <p role="alert" className="text-destructive">
               {page.error.status === 404
                 ? `${name} wrote nothing on ${dayName(day)}.`
