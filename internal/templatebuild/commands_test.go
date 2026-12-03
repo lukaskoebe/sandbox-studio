@@ -279,6 +279,19 @@ func TestCommandsPlansPinnedNixBetweenMiseAndSetup(t *testing.T) {
 	if check < 0 || check > strings.Index(nixInstallScript, "tar -xJf") || check > strings.Index(nixInstallScript, "/install\" --no-daemon") {
 		t.Fatal("the Nix tarball must be checked before it is unpacked")
 	}
+
+	// The setup script finds nix: the wrapper's PATH, set after the login profile, has the
+	// agent's Nix profile.
+	setup := stages[4].Command
+	if setup.Env["PATH"] != nixPath || !strings.HasPrefix(nixPath, agentHome+"/.nix-profile/bin:") ||
+		!reflect.DeepEqual(setup.Args[:3], []string{"--login", "-c", nixSetupScript}) {
+		t.Fatalf("setup command with nix = %+v", setup)
+	}
+	pathIndex := strings.LastIndex(nixSetupScript, "export PATH="+shellLiteral(nixPath))
+	execIndex := strings.Index(nixSetupScript, `exec /bin/bash --noprofile --norc -c "$1"`)
+	if pathIndex < 0 || execIndex < pathIndex || strings.Contains(setupScript, ".nix-profile") {
+		t.Fatal("only a template with nix puts the Nix profile on the setup script's PATH")
+	}
 }
 
 func TestCommandsNixOnlySpecSkipsMiseNetwork(t *testing.T) {

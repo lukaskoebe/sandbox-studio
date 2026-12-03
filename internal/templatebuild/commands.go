@@ -28,6 +28,9 @@ const (
 
 	rootPath  = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 	agentPath = miseDir + "/shims:/home/agent/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	// nixPath is the agent's with its single-user Nix profile first, as a login shell's
+	// with /etc/profile.d/studio-nix.sh: the setup script's PATH when the template pins nix.
+	nixPath = agentHome + "/.nix-profile/bin:" + agentPath
 
 	aptTimeout   = 15 * time.Minute
 	miseTimeout  = 30 * time.Minute
@@ -89,15 +92,21 @@ func Commands(spec templatespec.Spec) ([]Stage, error) {
 		},
 	}
 	stages = append(stages, nix...)
+	// The setup wrapper sets PATH again after the login profile, so Nix's profile hook doesn't
+	// reach the script: with nix pinned, its PATH has the profile.
+	setup, setupEnv := setupScript, agentEnvironment()
+	if len(nix) > 0 {
+		setup, setupEnv = nixSetupScript, nixSetupEnvironment()
+	}
 	stages = append(stages,
 		Stage{
 			Name: "setup",
 			Command: runtime.RunCommand{
 				Path:    "/bin/bash",
-				Args:    []string{"--login", "-c", setupScript, "studio-template-setup", spec.Setup},
+				Args:    []string{"--login", "-c", setup, "studio-template-setup", spec.Setup},
 				User:    "agent",
 				Cwd:     agentHome,
-				Env:     agentEnvironment(),
+				Env:     setupEnv,
 				Timeout: setupTimeout,
 			},
 		},
@@ -185,6 +194,13 @@ func agentEnvironment() map[string]string {
 	// Python comes precompiled from GitHub (policy.BuildHosts); compiling it needs hosts and
 	// headers a build doesn't have.
 	env["MISE_PYTHON_COMPILE"] = "0"
+	return env
+}
+
+// nixSetupEnvironment is the setup script's environment in a template that pins nix.
+func nixSetupEnvironment() map[string]string {
+	env := agentEnvironment()
+	env["PATH"] = nixPath
 	return env
 }
 
@@ -309,5 +325,6 @@ var (
 	rootNixScript    = fixedWrapper(rootEnvironment(), rootNixBody)
 	nixInstallScript = fixedWrapper(agentEnvironment(), nixInstallBody)
 	setupScript      = fixedWrapper(agentEnvironment(), setupBody)
+	nixSetupScript   = fixedWrapper(nixSetupEnvironment(), setupBody)
 	homeScript       = fixedWrapper(rootEnvironment(), homeBody)
 )

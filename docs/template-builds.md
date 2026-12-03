@@ -132,7 +132,9 @@ The `nix` stage (root) makes `/nix` belong to `agent`, writes `/etc/nix/nix.conf
 `releases.nixos.org`, checks its sha256 before unpacking, and runs the release's installer as
 a single user: `--no-daemon`, with no channel added and no shell profile edited. The store
 lives under `/nix` on the root layer, so every sandbox made from the template has it. The
-agent's profile is a symlink in the home, which the home skeleton carries.
+agent's profile is a symlink in the home, which the home skeleton carries. The `setup` script
+runs with a fixed PATH set after the login profile, so with `tools: nix` that PATH starts
+with the profile's `/home/agent/.nix-profile/bin`, and `nix` is found there.
 
 Verified here: the pinned x86_64 tarball matches its published sha256, and the installer
 takes the options above. Not verified: no template build with `tools: nix` has run, so the
