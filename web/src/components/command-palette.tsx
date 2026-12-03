@@ -60,7 +60,7 @@ import {
   type ScreenTab,
   type TeammateSearch,
 } from "@/lib/computer"
-import { hasModKey, ownKeys } from "@/lib/keys"
+import { hasModKey, isComposing, ownKeys } from "@/lib/keys"
 import { rank } from "@/lib/mentions"
 import { setPaletteOpen, usePaletteOpen } from "@/lib/palette"
 import { newThreadWith } from "@/lib/new-thread"
@@ -807,6 +807,8 @@ export function CommandPalette({
               setSel(0)
             }}
             onKeyDown={(e) => {
+              // An input method's keys pick its words, not a result.
+              if (isComposing(e)) return
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault()
                 if (rows.length)

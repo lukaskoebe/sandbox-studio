@@ -1,4 +1,10 @@
-import { addTeammate, expect, sandboxName, test } from "./fixtures"
+import {
+  addTeammate,
+  composingEnter,
+  expect,
+  sandboxName,
+  test,
+} from "./fixtures"
 
 test("Ctrl+K and the sidebar's Search open the palette, which finds and opens places", async ({
   page,
@@ -22,6 +28,9 @@ test("Ctrl+K and the sidebar's Search open the palette, which finds and opens pl
   await input.fill(name.toLowerCase())
   const option = palette.getByRole("option", { name: new RegExp(`^${name}`) })
   await expect(option.first()).toHaveAttribute("aria-selected", "true")
+  // The Enter that ends an input method's composition, as Safari sends it, opens nothing.
+  expect(await composingEnter(input)).toBe(true)
+  await expect(palette).toBeVisible()
   await page.keyboard.press("Enter")
   await expect(palette).toBeHidden()
   await expect(page).toHaveURL(new RegExp(`/e/${env}/teammates/${id}$`))
