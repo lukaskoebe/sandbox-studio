@@ -417,6 +417,15 @@ func TestApproveWriteIsNotABrowserRequest(t *testing.T) {
 	if status, _, errOut := f.run(t, "", false, "approve", "--sandboxes", "ap3"); status != ExitUsage || !strings.Contains(errOut, "--sandboxes") {
 		t.Fatalf("approve --sandboxes of a write: %d %s", status, errOut)
 	}
+
+	// A write whose headers name another method could be any method upstream, which a rule of
+	// its own method doesn't cover: Studio refuses that allow, so the rule covers the host.
+	writeRequest.Override = true
+	t.Cleanup(func() { writeRequest.Override = false })
+	f.run(t, "", false, "approve", "ap3")
+	if got := f.bodies[decide]; !jsonEqual(got, map[string]any{"action": "allow", "scope": "teammate"}) {
+		t.Fatalf("approve of a write with a method override: %v", got)
+	}
 }
 
 // ask prints the answer as it grows, names tool calls on stderr, and exits 1 when the turn failed.

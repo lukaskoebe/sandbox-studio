@@ -192,8 +192,9 @@ func patternLevel(pattern string) string {
 // its teammate sets (a browser request's reach from it), and the default ports.
 func defaultChoice(a api.ApprovalView) choice {
 	c := choice{scope: "environment", reach: defaultReach(a)}
-	// A write starts as an allow of writes like it, not of every write to the host.
-	c.request = a.Network != nil && a.Network.Write && requestAvailable(a)
+	// A write starts as an allow of writes like it, not of every write to the host, unless its
+	// headers name another method, which an allow of its own method doesn't cover.
+	c.request = a.Network != nil && a.Network.Write && !a.Network.Override && requestAvailable(a)
 	if a.Teammate != nil && a.Teammate.ApprovalScope != "" {
 		c.scope = a.Teammate.ApprovalScope
 	}

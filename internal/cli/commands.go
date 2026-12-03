@@ -575,8 +575,9 @@ func decide(action string) func(*call, []string) error {
 				body["scope"] = found.Teammate.ApprovalScope
 			}
 			// A write's rule covers writes like it, not every write to the host, as the web
-			// card starts.
-			if n := found.Network; n.Write && n.PathPattern != "" {
+			// card starts; one whose headers name another method could be any, so its rule
+			// covers the host.
+			if n := found.Network; n.Write && n.PathPattern != "" && !n.Override {
 				body["method"], body["pathPrefix"] = n.Method, n.PathPattern
 			}
 		}

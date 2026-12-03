@@ -112,6 +112,20 @@ func TestChoiceStartsWithTheTeammatesLevel(t *testing.T) {
 	}
 }
 
+// A write starts as an allow of writes like it, but one whose headers name another method at
+// the host, as Studio refuses an allow of its own method for it.
+func TestWriteWithAMethodOverrideStartsAtTheHost(t *testing.T) {
+	a := netApproval("n", "github.com", time.Now(), "github.com")
+	a.Network.Method, a.Network.PathPattern, a.Network.Write = "POST", "/repos/*", true
+	if c := defaultChoice(a); !c.request {
+		t.Fatalf("a write starts at its request: %+v", c)
+	}
+	a.Network.Override = true
+	if c := defaultChoice(a); c.request {
+		t.Fatalf("a write with a method override starts at its request: %+v", c)
+	}
+}
+
 func TestPatternCycleVisitsTheRequestLevelLast(t *testing.T) {
 	a := netApproval("n", "registry.npmjs.org", time.Now(), "registry.npmjs.org", "*.npmjs.org")
 	a.Network.Method, a.Network.PathPattern = "GET", "/repos/*"

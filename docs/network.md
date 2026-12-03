@@ -434,7 +434,8 @@ with a trust store of its own, such as a JDK from mise, fails the handshake, and
 that. `keytool -importcert -noprompt -cacerts -storepass changeit -alias sandbox-studio -file
 /etc/sandbox-studio/ca.crt` adds the CA to a JDK, and a rule for the host gets any client through.
 A request with a method-override header (`X-HTTP-Method-Override`, `X-HTTP-Method`,
-`X-Method-Override`) counts as a write, as the upstream may go by it.
+`X-Method-Override`) counts as a write, as the upstream may go by it. As no allow of a method
+covers it, its card starts at a rule for the host instead.
 
 The `guarded`, `assisted` and `open` levels allow an entry's hosts on its ports when no rule matches.
 Settings → Network lists the entries with a search and a switch for each one. A switched-off entry is
