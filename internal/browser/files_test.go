@@ -23,11 +23,23 @@ type cdpCall struct {
 	Params json.RawMessage `json:"params"`
 }
 
-// While the live view is open, Studio watches its page with the file chooser intercepted: a
-// request for files reaches the view only while the user drives, the paths it sends back go
-// to the input that asked, once, and only from the pastes folder; a drop goes to the point
-// it names; and the agent's handback note names the files.
-func TestRelayFiles(t *testing.T) {
+// watchedView is a live view of ada's browser through Relay, with a fake page whose debugging
+// socket answers every command: those of the file chooser and the drops go to calls in order,
+// the lists' (selects.go) to lists.
+type watchedView struct {
+	f      *fixture
+	ctx    context.Context
+	view   *websocket.Conn
+	page   *websocket.Conn
+	calls  chan cdpCall
+	lists  chan cdpCall
+	studio func() map[string]any
+	send   func(msg string) map[string]any
+	next   func() cdpCall
+}
+
+func newWatchedView(t *testing.T) *watchedView {
+	t.Helper()
 	f := newFixture(t)
 	stream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := websocket.Accept(w, r, nil)
@@ -42,8 +54,9 @@ func TestRelayFiles(t *testing.T) {
 			}
 		}
 	}))
-	defer stream.Close()
+	t.Cleanup(stream.Close)
 	calls := make(chan cdpCall, 32)
+	lists := make(chan cdpCall, 256)
 	page := make(chan *websocket.Conn, 1)
 	devtools := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if h, _, _ := net.SplitHostPort(r.Host); h != "127.0.0.1" {
@@ -77,7 +90,14 @@ func TestRelayFiles(t *testing.T) {
 					t.Errorf("not JSON: %s", data)
 					return
 				}
-				calls <- m.cdpCall
+				if strings.HasPrefix(m.Method, "Runtime.") || m.Method == "Page.addScriptToEvaluateOnNewDocument" {
+					select {
+					case lists <- m.cdpCall:
+					default:
+					}
+				} else {
+					calls <- m.cdpCall
+				}
 				reply, _ := json.Marshal(map[string]any{"id": m.ID, "result": map[string]any{}})
 				if c.Write(r.Context(), websocket.MessageText, reply) != nil {
 					return
@@ -87,7 +107,7 @@ func TestRelayFiles(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	}))
-	defer devtools.Close()
+	t.Cleanup(devtools.Close)
 	f.fb.devtoolsPort = 9222
 	f.fb.dial = func(port int) (net.Conn, error) {
 		switch port {
@@ -106,14 +126,14 @@ func TestRelayFiles(t *testing.T) {
 		}
 		_ = f.svc.Relay(r.Context(), f.env, f.ada.ID, "", c)
 	}))
-	defer ui.Close()
+	t.Cleanup(ui.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ui.URL, "http"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.CloseNow()
+	t.Cleanup(func() { c.CloseNow() })
 
 	next := func() cdpCall {
 		t.Helper()
@@ -153,6 +173,16 @@ func TestRelayFiles(t *testing.T) {
 		}
 		return studio()
 	}
+	return &watchedView{f: f, ctx: ctx, view: c, page: cdp, calls: calls, lists: lists, studio: studio, send: send, next: next}
+}
+
+// While the live view is open, Studio watches its page with the file chooser intercepted: a
+// request for files reaches the view only while the user drives, the paths it sends back go
+// to the input that asked, once, and only from the pastes folder; a drop goes to the point
+// it names; and the agent's handback note names the files.
+func TestRelayFiles(t *testing.T) {
+	v := newWatchedView(t)
+	f, ctx, cdp, studio, send, next := v.f, v.ctx, v.page, v.studio, v.send, v.next
 	chooser := func(mode string, node int) {
 		t.Helper()
 		ev, _ := json.Marshal(map[string]any{"method": "Page.fileChooserOpened", "params": map[string]any{"frameId": "F", "mode": mode, "backendNodeId": node}})

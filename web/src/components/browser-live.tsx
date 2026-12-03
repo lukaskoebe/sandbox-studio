@@ -16,6 +16,11 @@ import {
   type FilesState,
 } from "@/components/browser-files"
 import { PasteWarning, pasteAllowed } from "@/components/browser-paste"
+import {
+  PageListMenu,
+  parsePageList,
+  type PageList,
+} from "@/components/browser-select"
 import { cn } from "@/lib/utils"
 import {
   pointerToPage,
@@ -242,6 +247,11 @@ export function BrowserLive({
   const canDrive = driving && inputEnabled && !frozen
   // The page's request for files, files on their way to it, and files dragged over the frame.
   const [fileRequest, setFileRequest] = useState<FileRequest>()
+  // The page's drop-down list, opened while the user drives, and where the last press was.
+  const [pageList, setPageList] = useState<PageList>()
+  const lastPress = useRef<PageList["at"]>(undefined)
+  // Handed back or frozen, the list is gone: the page no longer waits on the view for it.
+  if (pageList && !canDrive) setPageList(undefined)
   const [files, setFiles] = useState<FilesState>()
   const [dragging, setDragging] = useState(false)
   // What the files on their way are called, for Studio's answer.
@@ -441,6 +451,10 @@ export function BrowserLive({
         }
         if (!isRecord(parsed) || typeof parsed.type !== "string") return
         const type = parsed.type
+        if (type === "studio_select") {
+          setPageList(parsePageList(parsed, lastPress.current))
+          return
+        }
         if (type === "studio_file_chooser") {
           setFiles(undefined)
           setFileRequest({
@@ -559,6 +573,7 @@ export function BrowserLive({
         setControlPressed(false)
         onControlsOpenRef.current?.(false)
         setFileRequest(undefined)
+        setPageList(undefined)
         setState("closed")
         setNotice(ev.reason || "The live view disconnected")
         if (!stopped) retry = setTimeout(connect, 3000)
@@ -1242,6 +1257,11 @@ export function BrowserLive({
             e.currentTarget.setPointerCapture(e.pointerId)
             if (e.pointerType === "mouse") e.currentTarget.focus()
             else e.preventDefault()
+            const box = e.currentTarget.getBoundingClientRect()
+            lastPress.current = {
+              u: (e.clientX - box.left) / box.width,
+              v: (e.clientY - box.top) / box.height,
+            }
             const button = buttons[e.button]
             if (mouse("mousePressed", e, button)) {
               heldButton.current = button
@@ -1292,6 +1312,18 @@ export function BrowserLive({
           />
         )}
       </div>
+      {/* Outside the frame's box: its handlers for notes and drops are not for the menu. */}
+      <PageListMenu
+        list={canDrive ? pageList : undefined}
+        canvas={canvas}
+        frame={drawnFrame}
+        onAnswer={(id, index) => {
+          setPageList(undefined)
+          const ws = socket.current
+          if (ws?.readyState === WebSocket.OPEN)
+            ws.send(JSON.stringify({ type: "studio_select", id, index }))
+        }}
+      />
       <PasteWarning
         name={name}
         text={pasting}

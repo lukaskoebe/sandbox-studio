@@ -41,6 +41,8 @@ The line under the toolbar always says who drives. To use the page yourself, typ
 
 When the page asks for a file while you drive, as an upload button does, a card over it offers **Choose files…** from this device. You can also drop files from your device on the page. They go to the browser's computer, not the teammate's, and the page gets them as if you had picked them there; the teammate sees what the page shows of them.
 
+A drop-down list on the page opens its options in a menu under it while you drive. Choose one with the mouse or the arrow keys and Enter, or press Escape to leave the list as it was. Lists the page draws itself work as any other part of the page; a list inside a frame from another site doesn't open.
+
 Pasting into the page asks first: the text goes to the page as typing, and the dialog says what the teammate can see of it, which is nothing in a password, one-time code or card field. On a phone or tablet, a row of keys under the page adds Esc, Tab, Ctrl, the arrows, Backspace and Enter, and the keyboard button brings up the system's keyboard.
 
 To point the teammate at something on the page, right-click it to pin a note there and write what you mean. The page holds still until you send the notes or clear them; send them to one of the computer's chats, after its turn if it is busy, or to a new chat.

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -113,16 +114,48 @@ func (g *Guest) serveDevTools(st net.Conn, br *bufio.Reader, b *browserVM, t *ta
 }
 
 // devToolsSocket answers a tab's debugging socket: the file chooser's interception, setting a
-// file input's files and dropping files, as Chromium does for Studio's live view, and any
-// other call with the page's URL and title, for the fake frontend.
+// file input's files and dropping files, the script that reports drop-down lists and the
+// option chosen for one, as Chromium does for Studio's live view, and any other call with
+// the page's URL and title, for the fake frontend.
 func (b *browserVM) devToolsSocket(ctx context.Context, c *websocket.Conn, t *tab, page func() (string, string)) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	chooser := make(chan struct{}, 1)
+	list := make(chan struct{}, 1)
+	seq := 0 // the lists the page reported on this socket, under b.mu
 	defer func() {
 		b.mu.Lock()
 		delete(t.choosers, chooser)
+		delete(t.lists, list)
 		b.mu.Unlock()
+	}()
+	// The page's one document is execution context 1; its list reports itself there.
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-list:
+				b.mu.Lock()
+				seq++
+				options, selected := []map[string]any{}, 0
+				for i, s := range sizes {
+					options = append(options, map[string]any{"label": s.label, "disabled": s.disabled, "group": ""})
+					if t.values[orderPage[0].ref] == s.label {
+						selected = i
+					}
+				}
+				r := orderPage[0].rect
+				payload, _ := json.Marshal(map[string]any{"seq": seq, "options": options, "selected": selected,
+					"rect": map[string]int{"x": r.Min.X, "y": r.Min.Y, "width": r.Dx(), "height": r.Dy()}})
+				b.mu.Unlock()
+				ev, _ := json.Marshal(map[string]any{"method": "Runtime.bindingCalled",
+					"params": map[string]any{"name": "__studioSelectOpened", "payload": string(payload), "executionContextId": 1}})
+				if c.Write(ctx, websocket.MessageText, ev) != nil {
+					return
+				}
+			}
+		}
 	}()
 	go func() {
 		for {
@@ -151,6 +184,7 @@ func (b *browserVM) devToolsSocket(ctx context.Context, c *websocket.Conn, t *ta
 				Files         []string `json:"files"`
 				BackendNodeID int      `json:"backendNodeId"`
 				Type          string   `json:"type"`
+				Expression    string   `json:"expression"`
 				X             float64  `json:"x"`
 				Y             float64  `json:"y"`
 				Data          struct {
@@ -164,10 +198,35 @@ func (b *browserVM) devToolsSocket(ctx context.Context, c *websocket.Conn, t *ta
 		u, title := page()
 		var result any = map[string]string{"url": u, "title": title}
 		var failure string
+		var then []byte // an event after the answer
 		b.mu.Lock()
 		switch call.Method {
-		case "Page.enable":
+		case "Page.enable", "Runtime.addBinding":
 			result = map[string]any{}
+		case "Runtime.enable":
+			result = map[string]any{}
+			then, _ = json.Marshal(map[string]any{"method": "Runtime.executionContextCreated",
+				"params": map[string]any{"context": map[string]any{"id": 1, "origin": "", "name": "",
+					"auxData": map[string]any{"isDefault": true, "type": "default", "frameId": "E2EFRAME"}}}})
+		case "Page.addScriptToEvaluateOnNewDocument":
+			result = map[string]any{"identifier": "1"}
+		case "Runtime.evaluate":
+			result = map[string]any{"result": map[string]any{"type": "undefined"}}
+			expr := call.Params.Expression
+			if _, after, ok := strings.Cut(expr, "__studioSelect.lease("); ok {
+				ms, _ := strconv.Atoi(strings.TrimRight(after, ")"))
+				t.lists[list] = time.Now().Add(time.Duration(ms) * time.Millisecond)
+			}
+			if _, after, ok := strings.Cut(expr, "__studioSelect.pick("); ok {
+				var n, i int
+				fmt.Sscanf(after, "%d, %d", &n, &i)
+				picked := n == seq && i >= 0 && i < len(sizes) && !sizes[i].disabled
+				if picked {
+					t.values[orderPage[0].ref] = sizes[i].label
+					t.changed()
+				}
+				result = map[string]any{"result": map[string]any{"type": "boolean", "value": picked}}
+			}
 		case "Page.setInterceptFileChooserDialog":
 			result = map[string]any{}
 			if call.Params.Enabled {
@@ -197,6 +256,9 @@ func (b *browserVM) devToolsSocket(ctx context.Context, c *websocket.Conn, t *ta
 		}
 		out, _ := json.Marshal(reply)
 		if c.Write(ctx, websocket.MessageText, out) != nil {
+			return
+		}
+		if then != nil && c.Write(ctx, websocket.MessageText, then) != nil {
 			return
 		}
 	}

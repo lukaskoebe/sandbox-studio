@@ -106,6 +106,8 @@ type FakeBrowser = {
       files?: string[]
       dropped?: string[]
       dropAt?: [number, number]
+      leased?: boolean
+      values: Record<string, string>
     }[]
     inputs: {
       type: string
@@ -538,6 +540,75 @@ test("the page asks for files, and files dropped on it reach it", async ({
   ).toBeVisible()
   await drag(["drop"])
   await expect(page.getByText("Dropped report.pdf")).toHaveCount(0)
+})
+
+// A drop-down list, whose options Chromium draws out of the frames, opens in Studio's own menu
+// under the list while you drive: the option chosen goes to the page, one that can't be chosen
+// can't, and Escape leaves the list as it was.
+test("a drop-down list on the page opens in the live view", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { tm } = await browsing(page, api, env)
+  const address = page.getByLabel("Browser address")
+  await address.fill("https://example.com/order")
+  await address.press("Enter")
+  await expect(page.getByTitle(/^You're driving/)).toBeVisible()
+  const canvas = page.getByLabel("Live view of the browser")
+  await expect(canvas).toBeVisible()
+  const session = async () =>
+    (await api.json<FakeBrowser>(
+      "GET",
+      `/api/e2e/teammates/${tm}/browser`
+    ))!.browser!.sessions.find((s) => s.slot === 0)!
+  // Studio has the page report its lists from when the view opens and you drive.
+  await expect.poll(async () => (await session()).leased).toBe(true)
+  await page.waitForTimeout(300) // the frame of the new page
+  // Frames are 640x400 CSS pixels; the list spans (40,110)-(300,146).
+  const box = (await canvas.boundingBox())!
+  const at = (x: number, y: number) => ({
+    x: box.x + (x / 640) * box.width,
+    y: box.y + (y / 400) * box.height,
+  })
+  const list = page.getByRole("menu", { name: "The list's options" })
+  const open = at(170, 128)
+  await page.mouse.click(open.x, open.y)
+  await expect(list).toBeVisible()
+  // Under the list, as wide as it is.
+  const menu = (await list.boundingBox())!
+  expect(Math.abs(menu.x - at(40, 0).x)).toBeLessThanOrEqual(4)
+  expect(menu.y).toBeGreaterThan(at(0, 146).y - 2)
+  expect(
+    Math.abs(menu.width - (at(300, 0).x - at(40, 0).x))
+  ).toBeLessThanOrEqual(4)
+  await expect(
+    list.getByRole("menuitemradio", { name: "Small" })
+  ).toHaveAttribute("aria-checked", "true")
+  await expect(
+    list.getByRole("menuitemradio", { name: "Medium" })
+  ).toHaveAttribute("aria-disabled", "true")
+  await list.getByRole("menuitemradio", { name: "Large" }).click()
+  await expect(list).toHaveCount(0)
+  await expect.poll(async () => (await session()).values.e1).toBe("Large")
+  await expect(canvas).toBeFocused()
+
+  // Escape closes it; the list keeps its option.
+  await page.mouse.click(open.x, open.y)
+  await expect(list).toBeVisible()
+  await expect(
+    list.getByRole("menuitemradio", { name: "Large" })
+  ).toHaveAttribute("aria-checked", "true")
+  await page.keyboard.press("Escape")
+  await expect(list).toHaveCount(0)
+  await page.waitForTimeout(300)
+  expect((await session()).values.e1).toBe("Large")
+
+  // Handed back, the agent's clicks open lists in Chromium, and Studio stops asking.
+  await page.getByRole("button", { name: /^Hand back to / }).click()
+  await expect
+    .poll(async () => (await session()).leased, { timeout: 15_000 })
+    .toBeFalsy()
 })
 
 test("the live view shows the page's cursor under the mouse while you drive", async ({

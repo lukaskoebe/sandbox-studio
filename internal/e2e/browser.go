@@ -59,7 +59,8 @@ type element struct {
 }
 
 // Pages: every http(s) page is a sign-in form, except /welcome, where signing in leads (its
-// link signs out to /login), and /upload, with a file input and a place to drop files.
+// link signs out to /login), /upload, with a file input and a place to drop files, and
+// /order, with a drop-down list of sizes.
 var (
 	loginPage = []element{
 		{"e1", "textbox", "Email", "email", "username", image.Rect(40, 110, 600, 146)},
@@ -74,6 +75,14 @@ var (
 		{"e1", "button", "Choose files", "file", "", image.Rect(40, 110, 240, 146)},
 		{"e2", "region", "Drop files here", "drop", "", image.Rect(40, 170, 600, 330)},
 	}
+	orderPage = []element{
+		{"e1", "combobox", "Size", "select", "", image.Rect(40, 110, 300, 146)},
+	}
+	// sizes are the order page's list's options; the second can't be chosen.
+	sizes = []struct {
+		label    string
+		disabled bool
+	}{{"Small", false}, {"Medium", true}, {"Large", false}}
 )
 
 // fileInputNode is the upload page's file input, as the debugging protocol names it.
@@ -116,11 +125,15 @@ type tab struct {
 	files    []string
 	dropped  []string
 	dropAt   *[2]float64
+	// lists are the DevTools sockets the page reports its drop-down lists to, until when:
+	// Studio's lease, renewed while the user drives. A press on a list nobody leases opens it
+	// as headless Chromium does, out of the frames: nothing shows.
+	lists map[chan struct{}]time.Time
 }
 
 func newTab() *tab {
 	return &tab{history: []string{"about:blank"}, values: map[string]string{}, watchers: map[chan struct{}]struct{}{},
-		choosers: map[chan struct{}]struct{}{}, w: viewW, h: viewH, scale: 1}
+		choosers: map[chan struct{}]struct{}{}, lists: map[chan struct{}]time.Time{}, w: viewW, h: viewH, scale: 1}
 }
 
 func (t *tab) url() string { return t.history[t.at] }
@@ -134,6 +147,8 @@ func (t *tab) elements() []element {
 		return welcomePage
 	case u.Path == "/upload":
 		return uploadPage
+	case u.Path == "/order":
+		return orderPage
 	}
 	return loginPage
 }
@@ -156,6 +171,9 @@ func (t *tab) title() string {
 	}
 	if u.Path == "/upload" {
 		return "Upload · " + u.Hostname()
+	}
+	if u.Path == "/order" {
+		return "Order · " + u.Hostname()
 	}
 	return "Sign in · " + u.Hostname()
 }
@@ -269,6 +287,18 @@ func (t *tab) activate(e element) {
 		}
 		return
 	}
+	if e.typ == "select" {
+		t.focus = e.ref
+		for ch, until := range t.lists {
+			if time.Now().Before(until) {
+				select {
+				case ch <- struct{}{}:
+				default:
+				}
+			}
+		}
+		return
+	}
 	switch e.role {
 	case "button":
 		u.Path = "/welcome"
@@ -280,6 +310,12 @@ func (t *tab) activate(e element) {
 	}
 	u.RawQuery, u.Fragment = "", ""
 	t.open(u.String())
+}
+
+// focusedList is whether the focus is on a drop-down list.
+func (t *tab) focusedList() bool {
+	e, ok := t.element(t.focus)
+	return ok && e.typ == "select"
 }
 
 // changed tells the tab's live views to send the page again.
@@ -519,6 +555,9 @@ func (t *tab) input(msg []byte) bool {
 		}
 		return true
 	case m.Type != "input_keyboard" || t.focus == "":
+		return false
+	case t.focusedList():
+		// A list takes no typing.
 		return false
 	case m.EventType == "keyDown" && m.Key == "Backspace":
 		v := []rune(t.values[t.focus])
@@ -869,6 +908,8 @@ type BrowserSession struct {
 	Files   []string    `json:"files,omitempty"`
 	Dropped []string    `json:"dropped,omitempty"`
 	DropAt  *[2]float64 `json:"dropAt,omitempty"`
+	// Leased is whether a live view's watch has the page report its drop-down lists now.
+	Leased bool `json:"leased,omitempty"`
 }
 
 // BrowserState reports the guest's browser; ok is false before its first browser stream.
@@ -890,9 +931,13 @@ func (g *Guest) BrowserState() (BrowserState, bool) {
 		for k, v := range t.values {
 			values[k] = v
 		}
+		leased := false
+		for _, until := range t.lists {
+			leased = leased || time.Now().Before(until)
+		}
 		out.Sessions = append(out.Sessions, BrowserSession{Slot: slot, URL: t.url(), Title: t.title(),
 			History: append([]string{}, t.history...), At: t.at, Values: values, Focus: t.focus, Watchers: len(t.watchers),
-			Viewport: [2]int{t.w, t.h}, Scale: t.scale, Files: t.files, Dropped: t.dropped, DropAt: t.dropAt})
+			Viewport: [2]int{t.w, t.h}, Scale: t.scale, Files: t.files, Dropped: t.dropped, DropAt: t.dropAt, Leased: leased})
 	}
 	return out, true
 }

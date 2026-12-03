@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A drop-down list on a page in the live view now opens while you drive: its options show in
+  a menu under it, and the one you choose goes to the page. Chromium draws these lists apart
+  from the page, so the live view showed nothing before.
 - Browser notes go by default to the chat whose agent opened the tab or drove the browser
   last, else to the chat open beside the browser. Studio now tells which chat's agent made
   each tool call, from the process that made it; before, it guessed from which chat was

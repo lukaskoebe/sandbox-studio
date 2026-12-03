@@ -819,6 +819,46 @@ on the frame:
   dropped, and the handback note says “They gave the page files from their computer: …”. The
   files stay in the browser VM's `/tmp`, gone when it restarts.
 
+<a id="drop-down-lists"></a>
+
+## Drop-down lists
+
+Chromium draws the options of a drop-down list (a `<select>` that shows one option) in a
+popup of its own, apart from the page, and the screencast carries only the page: in the live
+view, a click on a list opened nothing anyone could see. While the user drives, the page
+reports the list to Studio instead, and the view shows its options (`selects.go`,
+`browser-select.tsx`):
+
+- **The page's side.** The watch that answers file requests also calls `Runtime.enable`,
+  `Runtime.addBinding` (`__studioSelectOpened`) and `Page.addScriptToEvaluateOnNewDocument`
+  with a small script, and evaluates the script in each document already there: the main
+  world of each frame, from `Runtime.executionContextCreated`. On a press of the left button
+  on a plain list (not `multiple`, `size` at most 1, not disabled), or Space, F4 or
+  Alt+arrow on one, the script calls the binding with the options' labels, which are disabled,
+  their groups, the option chosen, and the list's box when it is in the top frame. It then
+  keeps the press from opening Chromium's popup and focuses the list.
+- **The lease.** The script reports a list only within 8 seconds of the last renewal, and the
+  watch renews it every second while the user drives, checking four times a second for a
+  takeover. Handed back, or with the view gone, the lease runs out and the page's lists open
+  in Chromium again, for the agent's clicks too. A browser that refuses any of the calls
+  leaves lists as they were; the watch goes on for files.
+- **The view.** A report while the user drives goes to the view as
+  `{"type":"studio_select","id":…,"options":[…],"selected":…,"rect":…}`, with at most 500
+  options and labels on one line, cut to 200 bytes. The view shows them in a menu under the
+  list, as wide as it, or at the press for a list inside a frame, with the option chosen
+  checked, groups as labels and disabled options greyed. One is open at a time; a newer report
+  replaces it. A handback or a freeze closes it.
+- **The answer.** Choosing an option sends `{"type":"studio_select","id":…,"index":…}`;
+  Escape or a click outside sends `-1`. Studio checks that the user still drives and that the
+  answer is for the last list reported, once, and evaluates `__studioSelect.pick` in the
+  document that reported it. The script sets the option, if it is still there and not
+  disabled, and fires `input` and `change` as a user's choice does. The focus goes back to the
+  frame either way, so the keyboard reaches the list again.
+
+A list the page draws itself, as most component libraries do, is part of the page and needs
+none of this. A list in a cross-site frame, which Chromium runs in a process of its own with a
+debugging target of its own, is left as before.
+
 ## History
 
 - **Action log.** Each action is logged: actor, sandbox, action, target, URL, outcome and
@@ -927,6 +967,10 @@ What changes, all of it Chromium's own behavior rather than injected scripts:
   handback and the handback note (`internal/browser`, `files_test.go`); the upload's scope
   (`TestPasteFile`); and the card, its file picker, Cancel and a drop in
   `e2e/browser.spec.ts`, through the fake's debugging socket.
+- drop-down lists: the watch's commands, the script in each document, the lease only while
+  the user drives, the report's limits and the answer to the document that asked, once
+  (`internal/browser`, `selects_test.go`); and the menu under the list, its options, a choice
+  and Escape in `e2e/browser.spec.ts`, through the fake's debugging socket.
 
 **Verified live on Linux amd64 (2026-10-11):**
 
@@ -978,6 +1022,13 @@ with a file gave the page's `drop` handler its contents at the point. Three clic
 unanswered asked three times, and another session's `DOM.setFileInputFiles` still worked
 while Studio intercepted.
 
+**Verified against a real Chromium (2026-12-03):** drop-down lists. Against Playwright's
+headless Chromium 1248, by hand over CDP with Studio's script and calls: without a lease a
+click reported nothing; leased, a click reported the options with their group, the disabled
+one and the list's box; `pick` set the option and fired `change`, and a second `pick` of the
+same report did nothing. A list in a same-site frame reported itself from its own document,
+without a box, and Space on it did too. Once the lease ran out, a click reported nothing.
+
 **Verified in WebKitGTK (2026-11-18):** DevTools. WebKitGTK 2.52.6, the engine of the Linux
 app, ran Studio's UI against the e2e Studio with the same real Chromium behind it. The
 browser's ⋯ menu opened DevTools docked under the page, through the route and its shim.
@@ -1017,6 +1068,8 @@ its page, after the save.
 - Files from the user's computer in a browser VM: a page's file input and a drop, with
   agent-browser 0.39 holding its own debugging connection, and the pasted files readable by
   Chromium.
+- Drop-down lists in a browser VM, through agent-browser's screencast: a click relayed from
+  the view reaching the script, and Debian's `chromium` taking the binding.
 - Stealth mode in a browser VM: Debian's `chromium --version` gives the user agent's major
   version, and switching restarts the browser with the live view still connected.
 - Snapshot details from a live Chromium:

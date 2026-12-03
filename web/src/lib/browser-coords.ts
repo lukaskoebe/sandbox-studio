@@ -80,3 +80,39 @@ export function pageToFrame(
     v: (point.y * m.pageScaleFactor + m.offsetTop) / m.deviceHeight,
   }
 }
+
+/**
+ * Maps a box in CSS pixels on the page to the client rectangle the canvas draws it in, through
+ * the drawn frame and the bars object-fit leaves around it: for placing Studio's own popups
+ * over what the page reports, such as a drop-down list's options under the list. Null when
+ * nothing is drawn yet.
+ */
+export function pageBoxToClient(
+  rect: { x: number; y: number; width: number; height: number },
+  box: { left: number; top: number; width: number; height: number },
+  frame: DrawnFrame
+): { left: number; top: number; width: number; height: number } | null {
+  const { width, height, metadata: m } = frame
+  if (
+    box.width <= 0 ||
+    box.height <= 0 ||
+    width <= 0 ||
+    height <= 0 ||
+    m.deviceWidth <= 0 ||
+    m.deviceHeight <= 0
+  )
+    return null
+  const fit = Math.min(box.width / width, box.height / height)
+  const drawnWidth = width * fit
+  const drawnHeight = height * fit
+  const left = box.left + (box.width - drawnWidth) / 2
+  const top = box.top + (box.height - drawnHeight) / 2
+  const a = pageToFrame({ x: rect.x, y: rect.y }, m)
+  const b = pageToFrame({ x: rect.x + rect.width, y: rect.y + rect.height }, m)
+  return {
+    left: left + a.u * drawnWidth,
+    top: top + a.v * drawnHeight,
+    width: (b.u - a.u) * drawnWidth,
+    height: (b.v - a.v) * drawnHeight,
+  }
+}

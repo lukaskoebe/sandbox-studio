@@ -108,6 +108,11 @@ type pageWatch struct {
 	// chooser is the page's last request for files while the user drove, until answered.
 	chooser *fileChooser
 	asked   int
+	// contexts are the page's documents, the main world of each frame, by execution context;
+	// menu is the list the page asked the view to show last, until answered (selects.go).
+	contexts map[int64]bool
+	menu     *selectMenu
+	menus    int
 }
 
 // fileChooser is a page's request for files: the input that asked, and whether it takes several.
@@ -207,12 +212,25 @@ func (s *Service) watchPageOnce(ctx context.Context, st *state, pg *page, envID,
 			return err
 		}
 	}
+	s.enableSelects(cctx, w)
+	// The watch looks often for a takeover, so the lists' lease starts at once, and renews it
+	// every selectRenew while the user drives.
+	renew := time.NewTicker(selectCheck)
+	defer renew.Stop()
+	var renewed time.Time
 	for {
 		select {
 		case err := <-done:
 			return err
 		case <-ctx.Done():
 			return nil
+		case <-renew.C:
+			if !s.viewDrives(st, pg, envID, vm, session) {
+				renewed = time.Time{}
+			} else if time.Since(renewed) >= selectRenew {
+				renewed = time.Now()
+				s.renewSelects(ctx, w)
+			}
 		case <-vf.retarget:
 			// The view may show another tab now. The same tab keeps its socket, and with it
 			// the page's request for files.
@@ -348,10 +366,26 @@ func (w *pageWatch) take(id string) *fileChooser {
 	return c
 }
 
-// pageEvent tells the view that the page asks for files, while the user drives. An agent's
-// click on a file input gets nothing, as it did before.
+// viewDrives reports whether the view of session is current and the user drives it.
+func (s *Service) viewDrives(st *state, pg *page, envID, vm, session string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.streamCurrentLocked(st, pg, envID, vm, session) && pg.takeover
+}
+
+// pageEvent tells the view that the page asks for files, or would open a list, while the user
+// drives. An agent's click on a file input gets nothing, as it did before, and its click on a
+// list opens it in Chromium.
 func (s *Service) pageEvent(ctx context.Context, st *state, pg *page, envID, vm, session string, client *websocket.Conn, w *pageWatch, method string, params json.RawMessage) {
-	if method != "Page.fileChooserOpened" {
+	switch method {
+	case "Page.fileChooserOpened":
+	case "Runtime.bindingCalled":
+		if s.viewDrives(st, pg, envID, vm, session) {
+			s.selectOpened(ctx, client, w, params)
+		}
+		return
+	default:
+		s.documentEvent(ctx, w, func() bool { return s.viewDrives(st, pg, envID, vm, session) }, method, params)
 		return
 	}
 	var p struct {

@@ -146,6 +146,10 @@ func (s *Service) Relay(ctx context.Context, envID, teammateID, session string, 
 				go s.giveFiles(ctx, st, pg, envID, sb, streamSession, client, files, m)
 				continue
 			}
+			if m, ok := parseSelectMessage(data); ok {
+				go s.pickOption(ctx, st, pg, envID, sb, streamSession, files, m)
+				continue
+			}
 			if msg := FilterInput(data, driving); msg != nil {
 				if guest.Write(ctx, websocket.MessageText, msg) != nil {
 					return
