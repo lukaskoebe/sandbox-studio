@@ -30,6 +30,7 @@ import {
   writtenNotes,
   type BrowserNote,
   type NoteElement,
+  type NoteHints,
   type NoteSpot,
 } from "@/lib/browser-notes"
 import { chatTitle, readBase64 } from "@/lib/chats"
@@ -277,19 +278,22 @@ function takesNoImages(error: unknown) {
  * The bar of a live view with notes: how many, where they go, and Send, which posts the frame
  * with the notes' numbers and their elements' boxes on it and the notes as the user's message.
  */
+/** The item that lists every place. */
+const moreKey = "more"
+
 export function NotesBar({
   env,
   teammate,
   name,
-  driver,
+  hints,
   notes,
   canvas,
 }: {
   env: string
   teammate: string
   name: string
-  /** The sandbox that drove the browser last: its chat is the likeliest place. */
-  driver?: string
+  /** Who opened or drove the page and what is open beside it: the likeliest places. */
+  hints: NoteHints
   notes: BrowserNotes
   /** The live view's canvas, with the frame the notes are on. */
   canvas: RefObject<HTMLCanvasElement | null>
@@ -301,14 +305,27 @@ export function NotesBar({
   const sandboxes = $api.useQuery("get", "/api/environments/{env}/sandboxes", {
     params: { path: { env } },
   })
-  const targets = noteTargets(
+  const [picked, setPicked] = useState<string>()
+  const [all, setAll] = useState(false)
+  const { targets, more } = noteTargets(
     chats.data ?? [],
     sandboxes.data ?? [],
     teammate,
-    driver
+    hints,
+    { all, keep: picked }
   )
-  const [picked, setPicked] = useState<string>()
+  // The likeliest place when the notes start stays the choice: chats reorder as they update.
+  if (
+    picked === undefined &&
+    targets.length > 0 &&
+    chats.data &&
+    sandboxes.data
+  )
+    setPicked(targetKey(targets[0]))
   const target = targets.find((t) => targetKey(t) === picked) ?? targets.at(0)
+  // Picking More chats lists them all and leaves the list open.
+  const [listOpen, setListOpen] = useState(false)
+  const widened = useRef(false)
   const [sending, setSending] = useState(false)
   const written = writtenNotes(notes.notes)
 
@@ -368,7 +385,7 @@ export function NotesBar({
     }
   }
 
-  const options = Object.fromEntries(
+  const options: Record<string, string> = Object.fromEntries(
     targets.map((t) => [
       targetKey(t),
       t.kind === "chat"
@@ -376,6 +393,7 @@ export function NotesBar({
         : `A new chat in ${t.sandbox.name}`,
     ])
   )
+  if (more) options[moreKey] = "More chats…"
   const count = written.length
   return (
     <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b bg-muted/40 px-3 py-1.5 text-xs">
@@ -395,18 +413,33 @@ export function NotesBar({
         <Select
           value={target ? targetKey(target) : ""}
           items={options}
-          onValueChange={(v) => v && setPicked(v)}
+          open={listOpen}
+          onOpenChange={(open) => {
+            if (!open && widened.current) widened.current = false
+            else setListOpen(open)
+          }}
+          onValueChange={(v) => {
+            if (v === moreKey) {
+              widened.current = true
+              setAll(true)
+            } else if (v) setPicked(v)
+          }}
         >
           <SelectTrigger
             size="sm"
             aria-label="Send the notes to"
-            className="max-w-40 min-w-0"
+            className="max-w-56 min-w-0"
+            title={target ? options[targetKey(target)] : undefined}
           >
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent className="w-auto max-w-80 min-w-(--anchor-width)">
             {Object.entries(options).map(([v, label]) => (
-              <SelectItem key={v} value={v}>
+              <SelectItem
+                key={v}
+                value={v}
+                className={v === moreKey ? "text-muted-foreground" : undefined}
+              >
                 {label}
               </SelectItem>
             ))}

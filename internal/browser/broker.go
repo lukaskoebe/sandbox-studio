@@ -142,6 +142,9 @@ type state struct {
 	vm      string // the browser sandbox's ID, once known
 	session string // groups the action log of one run of the VM
 	driver  store.Sandbox
+	// driverChat is the chat whose agent made the driver's last call, "" when it can't be
+	// told (agentproto.CallerChat).
+	driverChat string
 	// turns counts changes of who drives: an agent taking the seat from another, the user
 	// taking over or handing back. The gateway ends connections opened before one.
 	turns    uint64
@@ -163,7 +166,7 @@ type page struct {
 	id       string        // "" for the profile, else the ephemeral session's ID
 	slot     int           // the guest's ephemeral slot, 0 for the profile
 	owner    store.Sandbox // the agent sandbox that opened an ephemeral session
-	chat     string        // the chat whose turn opened it, if it could be told; see chatOf
+	chat     string        // the chat that opened it, if it could be told; see chatOf
 	opened   time.Time
 	used     time.Time
 	takeover bool

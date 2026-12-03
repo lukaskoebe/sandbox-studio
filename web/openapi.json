@@ -765,6 +765,10 @@
             "$ref": "#/components/schemas/Blocked",
             "description": "The deny rule that refused the page's host"
           },
+          "chat": {
+            "description": "The chat that opened it, when Studio could tell; the session ends with it",
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -815,6 +819,10 @@
           },
           "driver": {
             "description": "Name of the agent sandbox that drove the browser last",
+            "type": "string"
+          },
+          "driverChat": {
+            "description": "The chat whose agent drove the browser last, when Studio could tell",
             "type": "string"
           },
           "sessionId": {

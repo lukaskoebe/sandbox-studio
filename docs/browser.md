@@ -559,9 +559,14 @@ clears the local input buffer.
     or its marker hovered. A note made while the page has moved on from the held frame (a
     newer frame waits with another address or scroll position) isn't looked up, as the page
     would name what is there now.
-  - The notes bar says how many there are and where they go: the teammate's open chats, the
-    one in the sandbox that drove the browser last first, or a new chat in one of its
-    sandboxes. **Send to chat** waits for lookups still running and posts one message as the
+  - The notes bar says how many there are and where they go (`noteTargets`). First comes the
+    chat that opened the session the notes are on, or for the profile the chat whose agent
+    drove the browser last (`sessions[].chat`, `driverChat`), then the chat open beside the
+    browser, then the teammate's other open chats: those in the sandbox that drove the
+    browser or the computer shown first, newest first. Last come new chats in those two
+    sandboxes. The list shows five chats; **More chats…** lists every open chat and a new
+    chat in each of the teammate's sandboxes. The place picked when the notes start stays
+    picked while chats reorder. **Send to chat** waits for lookups still running and posts one message as the
     user's (`POST …/chats/{chat}/queue` or `POST …/sandboxes/{id}/chats`): the frame at its
     own resolution as a JPEG, with a box around each note's element and each number in a
     circle on its spot, and the notes as a numbered list in the text with the page's address.
@@ -694,8 +699,10 @@ An agent can open a throwaway session next to the persistent profile:
   until it is handed back. The action log records why a session ended. A call to an ended
   session says so, and the agent opens a new one. Studio's restart forgets the sessions; their
   profiles go with the VM.
-- **Chat.** A session opened while exactly one chat of its sandbox is running belongs to that
-  chat. See [Limitations](#limitations).
+- **Chat.** A session belongs to the chat whose agent opened it, as the guest agent tells it
+  ([guest agent](guest-agent.md#which-chat-calls)). A guest agent from before 0.33, or a
+  call it can't place, names no chat; then a session opened while exactly one chat of its
+  sandbox runs belongs to that chat. See [Limitations](#limitations).
 - **Ownership.** Only the sandbox that opened a session can drive it. Another sandbox of the
   same teammate is refused.
 - **Policy and approvals.** The policy is the persistent profile's: the same deny and allow
@@ -1041,7 +1048,7 @@ its page, after the save.
 - A browser's requests are attributed to the page the broker drove last (its top-level site),
   which is exact while one page is open. A site approval covers a subresource only while every
   web page the browser has open is on an approved site.
-- A tool call names its sandbox, not its chat, so a session's chat is a guess: the one chat
-  of the sandbox that was running when the session opened. With none or several running, the
-  session belongs to no chat and ends only by the other rules. A terminal session that runs
-  an agent outside a chat has no chat either.
+- A call from a process that left its agent's session and whose parents are gone, such as a
+  daemon started with `setsid`, names no chat; so does an agent run in a terminal rather
+  than a chat. Its session's chat is then the guess above, or none, and it ends only by the
+  other rules.

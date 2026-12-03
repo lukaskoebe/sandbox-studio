@@ -61,6 +61,21 @@ func browserImage(base string) string {
 // browser tools to the broker, its task tools to the task service, and the rest to next
 // (memory). Every call comes from a sandbox the channel names; a browser VM or a template build
 // makes none.
+// callerChat keeps the chat a guest says made a call only if it is the calling sandbox's: the
+// guest's word is trusted no further than its own sandbox.
+func callerChat(ctx context.Context, st *store.Store, sandboxID string) context.Context {
+	chat := agentproto.CallerChat(ctx)
+	if chat == "" {
+		return ctx
+	}
+	if sb, err := st.LookupSandbox(ctx, sandboxID); err == nil {
+		if c, err := st.Chat(ctx, sb.EnvironmentID, chat); err == nil && c.SandboxID == sandboxID {
+			return ctx
+		}
+	}
+	return agentproto.WithCallerChat(ctx, "")
+}
+
 func routeCalls(st *store.Store, integs integrations.Set, brw *browser.Service, tsk *tasks.Service, log *slog.Logger,
 	next func(ctx context.Context, id, method string, params json.RawMessage) (any, error)) func(ctx context.Context, id, method string, params json.RawMessage) (any, error) {
 	return func(ctx context.Context, id, method string, params json.RawMessage) (any, error) {

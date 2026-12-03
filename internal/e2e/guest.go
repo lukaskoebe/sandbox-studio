@@ -769,8 +769,9 @@ type Call struct {
 // callTimeout is longer than Studio holds a call for an approval.
 const callTimeout = 3 * time.Minute
 
-// Call makes a call to Studio in the background. done is closed once it is answered.
-func (g *Guest) Call(method string, params json.RawMessage) (id int, done <-chan struct{}) {
+// Call makes a call to Studio in the background, from chat's agent if chat isn't "". done is
+// closed once it is answered.
+func (g *Guest) Call(method string, params json.RawMessage, chat string) (id int, done <-chan struct{}) {
 	g.mu.Lock()
 	c := &Call{ID: len(g.calls), Method: method, Params: params}
 	g.calls = append(g.calls, c)
@@ -779,7 +780,7 @@ func (g *Guest) Call(method string, params json.RawMessage) (id int, done <-chan
 	ch := make(chan struct{})
 	go func() {
 		defer close(ch)
-		reply, err := call(sess, agentproto.Call{Method: method, Params: params})
+		reply, err := call(sess, agentproto.Call{Method: method, Params: params, Chat: chat})
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		c.Done, c.Result, c.Error = true, reply.Result, reply.Error

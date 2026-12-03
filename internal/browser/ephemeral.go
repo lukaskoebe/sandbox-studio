@@ -212,10 +212,14 @@ const (
 	whyChatEnded      = "ended with the chat that opened it"
 )
 
-// chatOf is the chat an ephemeral session that sb opens now belongs to. A tool call names
-// only its sandbox, so it is the chat of sb whose turn runs, if exactly one does; else the
-// session belongs to the sandbox alone.
+// chatOf is the chat an ephemeral session that sb opens now belongs to: the chat whose agent
+// made the call, as the guest tells it. A guest that predates that names only its sandbox, and
+// then it is the chat of sb whose turn runs, if exactly one does; else the session belongs to
+// the sandbox alone.
 func (s *Service) chatOf(ctx context.Context, sb store.Sandbox) string {
+	if chat := agentproto.CallerChat(ctx); chat != "" {
+		return chat
+	}
 	chats, err := s.Store.Chats(ctx, sb.EnvironmentID, sb.ID)
 	if err != nil {
 		return ""
@@ -358,6 +362,7 @@ func (s *Service) checkOwners(ctx context.Context, e events.Event, stopped Stopp
 type BrowserSession struct {
 	ID       string    `json:"id"`
 	Sandbox  string    `json:"sandbox" doc:"Name of the agent sandbox that opened it"`
+	Chat     string    `json:"chat,omitempty" doc:"The chat that opened it, when Studio could tell; the session ends with it"`
 	URL      string    `json:"url,omitempty" doc:"The page the broker last saw"`
 	Takeover bool      `json:"takeover" doc:"The user drives this session; agent calls to it are paused"`
 	Logins   bool      `json:"logins" doc:"An agent's tab of its own: the session started with a copy of the profile's logins"`

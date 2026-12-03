@@ -362,6 +362,7 @@ export function ComputerScreen({
                     onRail={setRail}
                     replay={replay}
                     onReplay={setReplay}
+                    openChat={thread?.chat.id}
                   />
                 </ErrorBoundary>
               )}
@@ -457,6 +458,7 @@ function BrowserTab({
   onRail,
   replay,
   onReplay,
+  openChat,
 }: {
   env: string
   owner: Teammate
@@ -465,6 +467,7 @@ function BrowserTab({
   onRail: (rail?: RailTab) => void
   replay: BrowserReplay | null
   onReplay: (replay: BrowserReplay | null) => void
+  openChat?: string
 }) {
   const box = useRef<HTMLDivElement>(null)
   const pick = (r: BrowserReplay | null) => {
@@ -483,6 +486,7 @@ function BrowserTab({
         onSites={() => onRail("sites")}
         replay={replay}
         onReplay={onReplay}
+        openChat={openChat}
       />
       {rail && (
         <BrowserRail

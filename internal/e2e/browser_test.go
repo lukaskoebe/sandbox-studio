@@ -124,7 +124,7 @@ func newBrowserFixture(t *testing.T) *browserFixture {
 // call makes a tool call from the agent sandbox's guest and waits for its answer.
 func (f *browserFixture) call(method, params string) Call {
 	f.t.Helper()
-	id, done := f.agent.Call(method, json.RawMessage(params))
+	id, done := f.agent.Call(method, json.RawMessage(params), "")
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):

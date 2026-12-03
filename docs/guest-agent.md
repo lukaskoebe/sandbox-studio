@@ -91,6 +91,20 @@ writes each part to the response as it arrives, so Studio holds one part at a ti
 `hook`, `mcp` and `studio` reach the agent through `/run/studio-agent/call.sock`, which becomes a
 `call` stream. See [harnesses](harnesses.md) and [memory](memory.md#in-agent-sessions).
 
+### Which chat calls
+
+The agent fills in a call's `chat` with the chat whose agent made it, replacing whatever the
+caller sent (`guest.callerChat`). The caller's PID comes from the kernel (`SO_PEERCRED`).
+Each chat's ACP agent is the leader of a session and process group of its own (`Setsid`),
+and the agent walks from the caller up its parents to the first process that is an agent, or
+is in an agent's session or process group. So a tool's call names its chat even after its
+parent exited, and a process that started a session of its own is still placed through its
+parents while they run. A terminal's processes, and a daemon whose session and parents are
+no agent's, name none. Studio keeps the chat only if it is the calling sandbox's
+(`callerChat` in `cmd/studio`) and passes it on as `agentproto.CallerChat`: the browser
+broker gives a session the chat that opened it and shows the chat that drove the browser
+last ([browser](browser.md#live-view-and-takeover)).
+
 ## Terminals and previews
 
 - Terminals: xterm.js ↔ WebSocket (`internal/api/terminal.go`) ↔ Studio ↔ `pty` stream ↔

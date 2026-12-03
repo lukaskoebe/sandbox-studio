@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 	"github.com/lukaskoebe/sandbox-studio/internal/version"
@@ -58,5 +59,43 @@ func TestRouteCallsSendsTaskToolsToTheTaskService(t *testing.T) {
 	}
 	if len(next) != 1 || next[0] != "remember" {
 		t.Fatalf("the memory service got %v", next)
+	}
+}
+
+// A chat a guest names for a call stays only if it is the calling sandbox's.
+func TestCallerChatIsTheSandboxs(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	env, err := st.CreateEnvironment(ctx, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sandbox := func(name string) store.Sandbox {
+		sb, err := st.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: name, CPUs: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sb
+	}
+	mine, other := sandbox("mine"), sandbox("other")
+	chat, err := st.CreateChat(ctx, store.Chat{EnvironmentID: env.ID, SandboxID: other.ID, Harness: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ sandbox, chat, want string }{
+		{other.ID, chat.ID, chat.ID},
+		{mine.ID, chat.ID, ""},
+		{other.ID, "no-such-chat", ""},
+		{"no-such-sandbox", chat.ID, ""},
+		{mine.ID, "", ""},
+	} {
+		got := agentproto.CallerChat(callerChat(agentproto.WithCallerChat(ctx, c.chat), st, c.sandbox))
+		if got != c.want {
+			t.Errorf("chat %q from sandbox %q: %q; want %q", c.chat, c.sandbox, got, c.want)
+		}
 	}
 }

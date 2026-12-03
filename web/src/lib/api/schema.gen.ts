@@ -4151,6 +4151,8 @@ export interface components {
         BrowserSession: {
             /** @description The deny rule that refused the page's host */
             blocked?: components["schemas"]["Blocked"];
+            /** @description The chat that opened it, when Studio could tell; the session ends with it */
+            chat?: string;
             id: string;
             /** @description An agent's tab of its own: the session started with a copy of the profile's logins */
             logins: boolean;
@@ -4172,6 +4174,8 @@ export interface components {
             blocked?: components["schemas"]["Blocked"];
             /** @description Name of the agent sandbox that drove the browser last */
             driver?: string;
+            /** @description The chat whose agent drove the browser last, when Studio could tell */
+            driverChat?: string;
             /** @description The current run's session in the action log */
             sessionId?: string;
             /** @description Ephemeral sessions, oldest first */

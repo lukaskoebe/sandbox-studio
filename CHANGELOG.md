@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Browser notes go by default to the chat whose agent opened the tab or drove the browser
+  last, else to the chat open beside the browser. Studio now tells which chat's agent made
+  each tool call, from the process that made it; before, it guessed from which chat was
+  running. The list of places shows five chats, with **More chats…** for the rest, and a
+  new chat only in the computers at hand.
+
 - An OpenAI-compatible provider has a **Context window** setting, filled in from what the
   endpoint lists where it can. With it, OpenCode and Codex compact a long chat on their own
   and the composer shows how full the context is; without it, OpenCode never did either.

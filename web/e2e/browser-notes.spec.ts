@@ -358,3 +358,57 @@ test("Remove takes one note away, and Clear the rest", async ({
   await expect(page.getByRole("button", { name: /^Note \d/ })).toHaveCount(0)
   await expect(page.getByText("2 notes", { exact: true })).toBeHidden()
 })
+
+// Notes go by default to the chat whose agent drove the browser, which the guest tells. The
+// list shows the likeliest chats; More chats lists the rest, with the list left open.
+test("notes go to the chat that drove the browser, from a short list", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { sb, base } = await browsing(page, api, env)
+  const chats: string[] = []
+  for (const title of ["drove", "one", "two", "three", "four", "five", "six"]) {
+    const chat = (await api.json<{ id: string }>(
+      "POST",
+      `/api/environments/${env}/sandboxes/${sb}/chats`
+    ))!
+    await api.json("PUT", `/api/environments/${env}/chats/${chat.id}/title`, {
+      title: `Chat ${title}`,
+    })
+    chats.push(chat.id)
+  }
+  // The oldest chat drove: it comes first all the same.
+  const drove = chats[0]
+  await api.json("POST", `/api/e2e/sandboxes/${sb}/calls`, {
+    method: "browser_open",
+    params: { url: "https://example.com/login" },
+    chat: drove,
+    wait: true,
+  })
+  await expect
+    .poll(
+      async () =>
+        (await api.json<{ driverChat?: string }>("GET", base))!.driverChat
+    )
+    .toBe(drove)
+  await page.reload()
+  await page.waitForTimeout(300)
+  await rightClick(page, 320, 40)
+  await page.getByRole("textbox", { name: "Note 1" }).fill("This heading")
+  await noteDialog(page, 1).getByRole("button", { name: "Done" }).click()
+  const to = page.getByRole("combobox", { name: "Send the notes to" })
+  await expect(to).toContainText("Chat drove")
+
+  await to.click()
+  const list = page.getByRole("listbox")
+  // Five chats, a new chat in the computer, and More chats.
+  await expect(list.getByRole("option")).toHaveCount(7)
+  await expect(list.getByRole("option").first()).toHaveText("Chat drove")
+  await list.getByRole("option", { name: "More chats…" }).click()
+  await expect(list.getByRole("option")).toHaveCount(8)
+  await expect(list.getByRole("option", { name: "More chats…" })).toHaveCount(0)
+  await list.getByRole("option", { name: "Chat two" }).click()
+  await expect(to).toContainText("Chat two")
+  await page.getByRole("button", { name: "Clear" }).click()
+})

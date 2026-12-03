@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -80,6 +81,46 @@ func TestEphemeralSessionEndsWithItsChat(t *testing.T) {
 	}
 	if _, err := f.call(f.sbAda, "browser_snapshot", `{"session":"`+owned+`"}`); err == nil {
 		t.Error("a session of a deleted chat still answers")
+	}
+}
+
+// A guest that tells which chat made a call settles a session's chat even while two chats
+// run, and the browser's status names the chat that drove it last and each session's chat.
+func TestCallerChatOwnsTheSession(t *testing.T) {
+	f := newFixture(t)
+	first := f.chat(f.sbAda, store.ChatRunning)
+	second := f.chat(f.sbAda, store.ChatRunning)
+	ctx := f.ctx
+	f.ctx = agentproto.WithCallerChat(ctx, second.ID)
+	id := f.openEphemeral(f.sbAda, "https://example.com/mine")
+	f.mustCall(f.sbAda, agentproto.MethodBrowserOpen, `{"url":"https://example.com/profile"}`)
+	f.ctx = ctx
+	st, err := f.svc.Status(f.ctx, f.env, f.ada.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.DriverChat != second.ID || len(st.Sessions) != 1 || st.Sessions[0].ID != id || st.Sessions[0].Chat != second.ID {
+		t.Fatalf("status %+v", st)
+	}
+	// A call that names no chat leaves the driver's chat unknown.
+	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
+	if st, _ := f.svc.Status(f.ctx, f.env, f.ada.ID); st.DriverChat != "" {
+		t.Fatalf("driver chat after an unnamed call: %q", st.DriverChat)
+	}
+	// The session ends with its chat, not with the other one.
+	if err := f.st.DeleteChat(f.ctx, f.env, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.checkOwners(f.ctx, events.Event{Topic: events.TopicChats, EnvironmentID: f.env, ID: first.ID}, never)
+	if ids := f.sessionIDs(f.ada); !slices.Contains(ids, id) {
+		t.Fatalf("another chat's end closed the session: %v", ids)
+	}
+	if err := f.st.DeleteChat(f.ctx, f.env, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.checkOwners(f.ctx, events.Event{Topic: events.TopicChats, EnvironmentID: f.env, ID: second.ID}, never)
+	if ids := f.sessionIDs(f.ada); slices.Contains(ids, id) {
+		t.Fatalf("the session outlived its chat: %v", ids)
 	}
 }
 

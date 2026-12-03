@@ -353,6 +353,10 @@ const CallSocket = "/run/studio-agent/call.sock"
 type Call struct {
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params,omitempty"`
+	// Chat is the chat whose agent made the call, as the guest agent told it from the
+	// caller's process (guest.callerChat); "" when no chat's agent did, or the guest agent
+	// predates it. Only the guest agent sets it: a caller's own is replaced.
+	Chat string `json:"chat,omitempty"`
 }
 
 // CallReply answers a Call: a result or an error.

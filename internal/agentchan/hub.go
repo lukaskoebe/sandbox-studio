@@ -34,7 +34,8 @@ type Hub struct {
 	OnConnect func(id string)
 	// OnCall, if set before the first Listen, answers the calls a guest makes on its own
 	// (agentproto.KindCall): memory hooks and tools. id is the sandbox whose socket the
-	// call came in on, the only identity Studio trusts.
+	// call came in on, the only identity Studio trusts; ctx carries the chat the guest says
+	// made it (agentproto.CallerChat), which OnCall must check is id's.
 	OnCall func(ctx context.Context, id, method string, params json.RawMessage) (any, error)
 	// OnForward, if set before the first Listen, connects a browser VM's forwarded loopback
 	// port (agentproto.KindForward) to where it leads. id is the VM whose socket the stream
@@ -311,6 +312,9 @@ func (h *Hub) serveCall(ctx context.Context, id string, st net.Conn, br *bufio.R
 	}
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
+	if call.Chat != "" {
+		ctx = agentproto.WithCallerChat(ctx, call.Chat)
+	}
 	result, err := h.OnCall(ctx, id, call.Method, call.Params)
 	var reply agentproto.CallReply
 	if err != nil {

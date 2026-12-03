@@ -67,26 +67,50 @@ func acpArgs(req agentproto.StartACP) []string {
 	return append(args, req.Command...)
 }
 
-// acpSlots admits at most MaxACPProcesses agents, one per chat.
+// acpSlots admits at most MaxACPProcesses agents, one per chat, and knows each one's
+// process, so that a call can be told apart by the chat whose agent made it (callerChat).
 type acpSlots struct {
 	mu    sync.Mutex
-	chats map[string]bool
+	chats map[string]int // the agent's PID, 0 until it started
 }
 
 func (s *acpSlots) acquire(chat string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.chats == nil {
-		s.chats = map[string]bool{}
+		s.chats = map[string]int{}
 	}
-	if s.chats[chat] {
+	if _, ok := s.chats[chat]; ok {
 		return fmt.Errorf("the agent of chat %s is already running", chat)
 	}
 	if len(s.chats) >= agentproto.MaxACPProcesses {
 		return errFull{}
 	}
-	s.chats[chat] = true
+	s.chats[chat] = 0
 	return nil
+}
+
+// started records the PID of chat's agent, the leader of its own session and process group.
+func (s *acpSlots) started(chat string, pid int) {
+	s.mu.Lock()
+	if _, ok := s.chats[chat]; ok {
+		s.chats[chat] = pid
+	}
+	s.mu.Unlock()
+}
+
+// leaders maps the PID of each running agent to its chat. A PID stays the agent's until its
+// slot is released, after the process was reaped.
+func (s *acpSlots) leaders() map[int]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[int]string, len(s.chats))
+	for chat, pid := range s.chats {
+		if pid > 0 {
+			out[pid] = chat
+		}
+	}
+	return out
 }
 
 // errFull says every slot is taken.
@@ -153,6 +177,7 @@ func runACP(slots *acpSlots, st net.Conn, br *bufio.Reader, cmd *exec.Cmd, chat,
 	if err := cmd.Start(); err != nil {
 		return replyError(st, err)
 	}
+	slots.started(chat, cmd.Process.Pid)
 	outputDrained := make(chan struct{})
 	p := &acpProcess{
 		cmd: cmd, grace: acpKillGrace, done: make(chan struct{}),

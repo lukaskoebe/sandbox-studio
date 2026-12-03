@@ -128,7 +128,7 @@ func (s *Service) HandleCall(ctx context.Context, sandboxID, method string, para
 	if st.driver.ID != sb.ID {
 		st.turns++
 	}
-	st.driver, st.lastUsed = sb, s.now()
+	st.driver, st.driverChat, st.lastUsed = sb, agentproto.CallerChat(ctx), s.now()
 	if pg != nil {
 		pg.used = st.lastUsed
 		handback = pg.handback

@@ -101,6 +101,7 @@ type BrowserStatus struct {
 	SessionID  string           `json:"sessionId,omitempty" doc:"The current run's session in the action log"`
 	URL        string           `json:"url,omitempty" doc:"The page the broker last saw"`
 	Driver     string           `json:"driver,omitempty" doc:"Name of the agent sandbox that drove the browser last"`
+	DriverChat string           `json:"driverChat,omitempty" doc:"The chat whose agent drove the browser last, when Studio could tell"`
 	Sessions   []BrowserSession `json:"sessions" doc:"Ephemeral sessions, oldest first"`
 	Blocked    *Blocked         `json:"blocked,omitempty" doc:"The deny rule that refused the page's host"`
 	SignIn     *SignIn          `json:"signIn,omitempty" doc:"The page asks for a username and password"`
@@ -110,9 +111,10 @@ type BrowserStatus struct {
 // statusLocked describes st's browser in a VM state.
 func (st *state) statusLocked(vm string) BrowserStatus {
 	out := BrowserStatus{TeammateID: st.teammate, VM: vm, Takeover: st.takeover, SessionID: st.session, URL: st.url,
-		Driver: st.driver.Name, Sessions: []BrowserSession{}, Viewport: copyOf(st.size)}
+		Driver: st.driver.Name, DriverChat: st.driverChat, Sessions: []BrowserSession{}, Viewport: copyOf(st.size)}
 	for _, pg := range st.eph {
-		out.Sessions = append(out.Sessions, BrowserSession{ID: pg.id, Sandbox: pg.owner.Name, URL: pg.url, Takeover: pg.takeover, Opened: pg.opened, Viewport: copyOf(pg.size), Logins: pg.logins})
+		out.Sessions = append(out.Sessions, BrowserSession{ID: pg.id, Sandbox: pg.owner.Name, Chat: pg.chat, URL: pg.url,
+			Takeover: pg.takeover, Opened: pg.opened, Viewport: copyOf(pg.size), Logins: pg.logins})
 	}
 	slices.SortFunc(out.Sessions, func(a, b BrowserSession) int { return cmp.Or(a.Opened.Compare(b.Opened), strings.Compare(a.ID, b.ID)) })
 	return out
@@ -215,7 +217,7 @@ func (s *Service) Remove(ctx context.Context, envID, teammateID string) error {
 	}
 	s.mu.Lock()
 	st.reset()
-	st.vm, st.driver = "", store.Sandbox{}
+	st.vm, st.driver, st.driverChat = "", store.Sandbox{}, ""
 	st.turns++
 	s.mu.Unlock()
 	return nil

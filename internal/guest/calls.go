@@ -80,6 +80,8 @@ func (a *Agent) relayCall(c net.Conn) {
 		reply(agentproto.CallReply{Error: "bad call: " + err.Error()})
 		return
 	}
+	// Whatever the caller wrote there, the chat is what its process says.
+	call.Chat = a.callerChat(c)
 	sess := a.session()
 	if sess == nil || sess.IsClosed() {
 		reply(agentproto.CallReply{Error: "not connected to Studio"})

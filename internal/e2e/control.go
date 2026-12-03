@@ -65,9 +65,10 @@ var SetBase func(ctx context.Context, sandboxID, image, version string) error
 //	                                    session, which it creates if needed
 //	PUT  /api/e2e/sandboxes/{id}/images   {"on": false}: the chat agents it starts from now on
 //	                                    take no images
-//	POST /api/e2e/sandboxes/{id}/calls    {"method": "browser_click", "params": {"ref": "e4"}, "wait": false}:
-//	                                    a call to Studio from the sandbox, as `studio-agent mcp` makes
-//	                                    for a tool. With wait it answers with the Call once Studio
+//	POST /api/e2e/sandboxes/{id}/calls    {"method": "browser_click", "params": {"ref": "e4"}, "wait": false,
+//	                                    "chat": ""}: a call to Studio from the sandbox, as
+//	                                    `studio-agent mcp` makes for a tool; chat names the chat
+//	                                    whose agent made it, as a guest tells it. With wait it answers with the Call once Studio
 //	                                    has; without, at once with 202, the call going on in the
 //	                                    background and its outcome in the guest's State
 //	GET  /api/e2e/sandboxes/{id}/calls/{n} one call and its outcome
@@ -303,12 +304,13 @@ func (r *Runtime) Control() http.Handler {
 			Method string          `json:"method"`
 			Params json.RawMessage `json:"params"`
 			Wait   bool            `json:"wait"`
+			Chat   string          `json:"chat"`
 		}
 		if err := json.NewDecoder(io.LimitReader(req.Body, 64<<10)).Decode(&body); err != nil || body.Method == "" {
 			http.Error(w, "want {method, params, wait}", http.StatusBadRequest)
 			return
 		}
-		id, done := g.Call(body.Method, body.Params)
+		id, done := g.Call(body.Method, body.Params, body.Chat)
 		status := http.StatusAccepted
 		if body.Wait {
 			select {

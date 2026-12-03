@@ -176,6 +176,8 @@ type Props = {
   onSites?: () => void
   replay?: BrowserReplay | null
   onReplay?: (replay: BrowserReplay | null) => void
+  /** The chat open beside the window: notes go there when nothing tells who opened the page. */
+  openChat?: string
 }
 
 /** The page an approval is about: its ephemeral session, "" for the profile. */
@@ -203,6 +205,7 @@ export function BrowserWindow({
   onSites,
   replay = null,
   onReplay,
+  openChat,
 }: Props) {
   const path = { env, teammate }
   const statusParams = { params: { path } }
@@ -833,7 +836,12 @@ export function BrowserWindow({
           env={env}
           teammate={teammate}
           name={name}
-          driver={session ? session.sandbox : st.driver}
+          hints={{
+            opener: session ? session.chat : st.driverChat,
+            open: openChat,
+            driver: session ? session.sandbox : st.driver,
+            computer,
+          }}
           notes={notes}
           canvas={frame}
         />

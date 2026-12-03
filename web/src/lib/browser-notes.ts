@@ -192,19 +192,50 @@ export function targetKey(t: NoteTarget) {
   return t.kind === "chat" ? `chat:${t.chat.id}` : `new:${t.sandbox.id}`
 }
 
+/** What tells the likeliest places for notes apart. */
+export type NoteHints = {
+  /** The chat that opened the session the notes are on, or drove the browser last. */
+  opener?: string
+  /** The chat open beside the browser. */
+  open?: string
+  /** The sandbox that drove the browser last, by name. */
+  driver?: string
+  /** The computer whose screen shows the browser, by ID. */
+  computer?: string
+}
+
+/** How many chats the short list of places offers. */
+export const noteChatsShown = 5
+
 /**
- * The places a teammate's notes can go, the likeliest first: its open chats, newest first,
- * with those in the sandbox that drove the browser last ahead, then a new chat in each of its
- * sandboxes. Heartbeats and task runs are left out, as the composer does.
+ * The places a teammate's notes can go, the likeliest first: the chat that opened the session
+ * or drove the browser, the chat open beside it, then its other open chats, those in the
+ * sandbox that drove the browser or the computer shown ahead, newest first; then a new chat in
+ * each of its sandboxes, those two first. Heartbeats and task runs are left out, as the
+ * composer does. Unless all is asked for, the list is short: the first chats, and new chats
+ * only in those two sandboxes when either is the teammate's; keep stays in it. more says
+ * whether places were left out.
  */
 export function noteTargets(
   chats: Chat[],
   sandboxes: Sandbox[],
   teammate: string,
-  driver?: string
-): NoteTarget[] {
+  hints: NoteHints = {},
+  list: { all?: boolean; keep?: string } = {}
+): { targets: NoteTarget[]; more: boolean } {
   const mine = sandboxes.filter((s) => s.teammateId === teammate)
-  const drove = mine.find((s) => s.name === driver)?.id
+  const drove = mine.find((s) => s.name === hints.driver)?.id
+  const near = (id: string) => id === drove || id === hints.computer
+  const rank = (c: Chat) =>
+    c.id === hints.opener
+      ? 0
+      : c.id === hints.open
+        ? 1
+        : c.sandboxId === drove
+          ? 2
+          : c.sandboxId === hints.computer
+            ? 3
+            : 4
   const open = chats
     .filter(
       (c) =>
@@ -213,16 +244,24 @@ export function noteTargets(
         !c.taskId &&
         (c.state === "idle" || c.state === "running")
     )
-    .sort(
-      (a, b) =>
-        Number(b.sandboxId === drove) - Number(a.sandboxId === drove) ||
-        b.updatedAt.localeCompare(a.updatedAt)
-    )
+    .sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt))
   const fresh = [...mine].sort(
-    (a, b) => Number(b.id === drove) - Number(a.id === drove)
+    (a, b) =>
+      Number(b.id === drove) - Number(a.id === drove) ||
+      Number(near(b.id)) - Number(near(a.id))
   )
-  return [
+  const all = [
     ...open.map((chat): NoteTarget => ({ kind: "chat", chat })),
     ...fresh.map((sandbox): NoteTarget => ({ kind: "new", sandbox })),
   ]
+  if (list.all) return { targets: all, more: false }
+  const anyNear = mine.some((s) => near(s.id))
+  const targets = all.filter((t) =>
+    targetKey(t) === list.keep
+      ? true
+      : t.kind === "chat"
+        ? open.indexOf(t.chat) < noteChatsShown
+        : !anyNear || near(t.sandbox.id)
+  )
+  return { targets, more: targets.length < all.length }
 }
