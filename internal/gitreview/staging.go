@@ -75,7 +75,7 @@ func mirrored(name plumbing.ReferenceName) bool {
 // fetchMirror brings the staging repository's branches and tags up to date with the forge:
 // its commits and folders, and its files' contents too unless the forge hands those out
 // later (partial.go).
-func (rm *remote) fetchMirror(ctx context.Context, r *git.Repository) error {
+func (s *Service) fetchMirror(ctx context.Context, rm *remote, r *git.Repository) error {
 	sess, err := rm.tr.NewUploadPackSession(rm.ep, rm.auth)
 	if err != nil {
 		return err
@@ -125,7 +125,9 @@ func (rm *remote) fetchMirror(ctx context.Context, r *git.Repository) error {
 		if err != nil {
 			return err
 		}
-		err = packfile.UpdateObjectStorage(r.Storer, packOf(req, resp))
+		// Through a scratch file, so a fetch cut short leaves no partial tmp_pack_* and no
+		// open files behind (ingestPack).
+		err = s.ingestPack(r, packOf(req, resp))
 		resp.Close()
 		if err != nil {
 			return err

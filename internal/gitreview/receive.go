@@ -52,7 +52,7 @@ func (s *Service) receivePack(w http.ResponseWriter, r *http.Request, t target) 
 			if err != nil {
 				return &stagingError{err}
 			}
-			return rm.fetchMirror(ctx, repo)
+			return s.fetchMirror(ctx, rm, repo)
 		})
 		var se *stagingError
 		switch {
