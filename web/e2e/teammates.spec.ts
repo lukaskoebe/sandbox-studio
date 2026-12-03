@@ -603,6 +603,54 @@ test("a thread on another computer opens the screen there without the last compu
   await expect(page).not.toHaveURL(/[?&]files=/)
 })
 
+test("a first message still on its way stays with its thread when another thread opens", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = `Keep ${Math.random().toString(36).slice(2, 8)}`
+  const teammate = await addTeammate(api, env, name)
+  const id = await api.createSandbox(sandboxName("keep"), teammate)
+  await api.guestReady(id)
+  const thread = async (text: string) => {
+    const chat = (await api.json<{ id: string }>(
+      "POST",
+      `/api/environments/${env}/sandboxes/${id}/chats`
+    ))!
+    await api.json("POST", `/api/environments/${env}/chats/${chat.id}/prompt`, {
+      text,
+    })
+    return chat.id
+  }
+  const first = await thread("Sort the backlog")
+  await thread("Rename the flags")
+  await page.goto(`/e/${env}/teammates/${teammate}?thread=${first}`)
+  const box = page.getByRole("main").getByRole("textbox", { name: "Message" })
+  await expect(box).toBeVisible({ timeout: 15_000 })
+  // A new thread keeps its first message's words in the tab until they went
+  // (lib/first-message.ts): these haven't yet.
+  const words = "And the labels too"
+  const kept = () =>
+    page.evaluate((k) => sessionStorage.getItem(k), `studio.first.${first}`)
+  await page.evaluate(
+    ([k, v]) => sessionStorage.setItem(k, v),
+    [`studio.first.${first}`, words]
+  )
+
+  const sidebar = page.locator("[data-sidebar=sidebar]")
+  await sidebar.getByRole("link", { name: /^Rename the flags/ }).click()
+  await expect(
+    page.getByRole("main").getByText("Rename the flags").first()
+  ).toBeVisible()
+  await expect(box).toBeVisible()
+  expect(await kept()).toBe(words)
+
+  // Back on its thread, the words are in the composer to send again.
+  await sidebar.getByRole("link", { name: /^Sort the backlog/ }).click()
+  await expect(box).toHaveValue(words)
+  expect(await kept()).toBeNull()
+})
+
 test("a teammate's settings show what it knows and works on, its own rules, and turn its memory's learning and dreaming off", async ({
   page,
   api,

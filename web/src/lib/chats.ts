@@ -22,6 +22,8 @@ export function chatTitle(c: Chat) {
 }
 
 type State = {
+  /** The chat this state follows. */
+  of?: string
   status: "loading" | "ready" | "error"
   error?: string
   /** Gone: the chat was deleted. */
@@ -45,7 +47,7 @@ type State = {
 }
 
 type Action =
-  | { type: "reset" }
+  | { type: "reset"; of?: string }
   | {
       type: "loaded"
       chat: Chat
@@ -101,7 +103,10 @@ function upsertTurn(m: Map<string, ChatTurn>, turn: ChatTurn) {
 function reduce(s: State, a: Action): State {
   switch (a.type) {
     case "reset":
-      return initial
+      // Nothing loaded for that chat yet: as it is, which saves a render.
+      return s.of === a.of && s.status === "loading" && !s.chat
+        ? s
+        : { ...initial, of: a.of }
     case "loaded":
       return {
         ...s,
@@ -161,10 +166,17 @@ function reduce(s: State, a: Action): State {
  * by tabs in the background leave every other request waiting.
  */
 export function useChat(env: string, chatId: string | undefined) {
-  const [state, dispatch] = useReducer(reduce, initial)
+  const [kept, dispatch] = useReducer(reduce, chatId, (of) => ({
+    ...initial,
+    of,
+  }))
+  // Right after a switch to another chat, until the effect below resets it, the state is still
+  // the last chat's: it reads as nothing loaded yet, so that what opens for the new chat never
+  // takes the last one for it, as the composer would, which sends or forgets a first message.
+  const state = kept.of === chatId ? kept : { ...initial, of: chatId }
 
   useEffect(() => {
-    dispatch({ type: "reset" })
+    dispatch({ type: "reset", of: chatId })
     if (!chatId) return
     // An object, so the async callbacks see the cleanup's write.
     const done = { closed: false }
@@ -273,9 +285,8 @@ export function useChat(env: string, chatId: string | undefined) {
     }
   }, [env, chatId])
 
-  // A chat followed on a page in view is seen (lib/chat-seen.ts), up to its last change. Right
-  // after a switch to another chat, the state is still the last chat's.
-  const seenRev = state.chat?.id === chatId ? state.rev : undefined
+  // A chat followed on a page in view is seen (lib/chat-seen.ts), up to its last change.
+  const seenRev = state.chat ? state.rev : undefined
   useEffect(() => {
     if (!chatId || seenRev === undefined) return
     const mark = () => {
