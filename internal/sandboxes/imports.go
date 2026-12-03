@@ -323,10 +323,33 @@ func (m *Manager) importInto(ctx context.Context, rt transferRuntime, imp store.
 		return err
 	}
 	m.markStarted(ctx, rec)
-	if err := m.Store.FinishSandboxImport(ctx, rec.EnvironmentID, imp.ID, store.ImportReady, ""); err != nil {
-		return errImportCancelled
+	return m.finishReady(ctx, imp, rec)
+}
+
+// finishReadyBackoff is how long finishReady waits before each new try.
+var finishReadyBackoff = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second}
+
+// finishReady records the import of rec, which runs with its data by now, as ready. Only a
+// cancel, which has failed the import already (store.ErrConflict), makes it a cancelled one.
+// Any other error is tried again for a while, each time on a context of its own, as ctx may
+// have ended just then (the import ran out of time as it finished): a moment's trouble with
+// the catalog doesn't cost the imported sandbox.
+func (m *Manager) finishReady(ctx context.Context, imp store.SandboxImport, rec store.Sandbox) error {
+	for try := 0; ; try++ {
+		cctx, cancel := cleanupContext(ctx)
+		err := m.Store.FinishSandboxImport(cctx, rec.EnvironmentID, imp.ID, store.ImportReady, "")
+		cancel()
+		switch {
+		case err == nil:
+			return nil
+		case errors.Is(err, store.ErrConflict):
+			return errImportCancelled
+		case try == len(finishReadyBackoff):
+			return fmt.Errorf("record the import as finished: %w", err)
+		}
+		m.Log.Warn("recording a finished import failed; trying again", "import", imp.ID, "err", err)
+		time.Sleep(finishReadyBackoff[try])
 	}
-	return nil
 }
 
 func importArchive(ctx context.Context, rt transferRuntime, rec store.Sandbox, tree runtime.Tree, blob string) error {

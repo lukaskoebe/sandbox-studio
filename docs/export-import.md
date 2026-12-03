@@ -85,7 +85,10 @@ The states are `uploading`, `building`, `creating`, `importing`, `ready` (with
 5. A name already in use gets a suffix: `name-2`, `name-3`, and so on.
 
 The staged file is deleted on success and failure. A failure removes the half-made
-sandbox. Error messages never contain host paths. At startup, imports still in progress
+sandbox. Once the sandbox booted, only a cancel that came first fails the import: an error
+recording it as `ready` is tried again for about 15 seconds, on a context of its own, so the
+import running out of time just then doesn't cost the sandbox. Error messages never contain
+host paths. At startup, imports still in progress
 are marked failed, their sandboxes are removed and the staging directory is emptied. A
 half-made sandbox whose removal failed (when its import failed, or at an earlier start) is
 removed then too: a failed import keeps naming its sandbox until it is gone, so it is found

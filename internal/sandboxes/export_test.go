@@ -471,6 +471,46 @@ func (f *failAllTransfer) Boot(ctx context.Context, name string) error {
 	return f.transferFake.Boot(ctx, name)
 }
 
+// endImportsOnBoot ends the context of every running import once a VM booted, as the import's
+// time running out just then would.
+type endImportsOnBoot struct {
+	*transferFake
+	m *Manager
+}
+
+func (f *endImportsOnBoot) Boot(ctx context.Context, name string) error {
+	err := f.transferFake.Boot(ctx, name)
+	f.m.imports.mu.Lock()
+	for _, cancel := range f.m.imports.cancels {
+		cancel()
+	}
+	f.m.imports.mu.Unlock()
+	return err
+}
+
+// An import whose context ends after the sandbox booted, as the catalog records it ready, is
+// ready: only a cancel, which failed the import already, removes the sandbox.
+func TestImportThatEndsAsItIsRecordedKeepsTheSandbox(t *testing.T) {
+	f, tf, _ := newImportFixture(t)
+	f.manager.Runtime = &endImportsOnBoot{transferFake: tf, m: f.manager}
+	file := exportFile(t, plainManifest("box"), "archive")
+	imp, err := f.manager.Import(f.ctx, f.env.ID, bytes.NewReader(file), int64(len(file)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitImport(t, f, imp.ID)
+	if done.State != store.ImportReady || done.SandboxID == "" {
+		t.Fatalf("import = %+v", done)
+	}
+	sb, err := f.store.Sandbox(f.ctx, f.env.ID, done.SandboxID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vm := VMName(sb); !tf.hasVM(vm) || tf.workspace(vm) != "archive" {
+		t.Fatalf("the imported VM %s is gone", vm)
+	}
+}
+
 func TestImportCancelRemovesSandbox(t *testing.T) {
 	f, _, builds := newImportFixture(t)
 	template := rebaseTemplate(t, f, rebaseResources)
