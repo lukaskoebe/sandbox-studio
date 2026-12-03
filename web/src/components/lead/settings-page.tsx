@@ -91,10 +91,21 @@ function Settings({ env, v }: { env: string; v: LeadView }) {
       // Each save sends every setting, so they go one after another: a change made while one
       // is on its way can't be overwritten by it.
       scope: { id: `lead-settings:${env}` },
-      onSuccess: () =>
+      // The answer is what was saved: the controls show it at once, so a change made before
+      // the page reloads builds on it rather than on the settings from before.
+      onSuccess: (settings) => {
+        queryClient.setQueryData<LeadView>(
+          [
+            "get",
+            "/api/environments/{env}/lead",
+            { params: { path: { env } } },
+          ],
+          (old) => old && { ...old, settings }
+        )
         void queryClient.invalidateQueries({
           queryKey: ["get", "/api/environments/{env}/lead"],
-        }),
+        })
+      },
       onError: (err) =>
         toast.error("Could not save Lead's settings", {
           description: errorMessage(err),

@@ -125,6 +125,27 @@ test("Settings > Ports and LAN opens and closes ports of this computer", async (
       api.json<number[]>("GET", `/api/environments/${env}/host-ports`)
     )
     .toEqual([])
+
+  // Two closed one after the other, before the list reloads: the second doesn't open the
+  // first again.
+  await page.getByLabel("Port", { exact: true }).fill("2222, 2223")
+  await page.getByRole("button", { name: "Open port" }).click()
+  const open = page.getByRole("list", { name: "Open ports" })
+  await expect(open).toContainText("host.studio.internal:2223")
+  await page.route(`**/api/environments/${env}/host-ports`, async (route) => {
+    if (route.request().method() === "GET")
+      await new Promise((r) => setTimeout(r, 2000))
+    await route.fallback()
+  })
+  await page.getByRole("button", { name: "Close port 2222" }).click()
+  // The click waits for the first close to be saved; the list's reload is still on its way.
+  await page.getByRole("button", { name: "Close port 2223" }).click()
+  await expect(page.getByText("No ports open.")).toBeVisible()
+  await expect
+    .poll(() =>
+      api.json<number[]>("GET", `/api/environments/${env}/host-ports`)
+    )
+    .toEqual([])
 })
 
 test("a rule no sandbox can reach says so, and why", async ({

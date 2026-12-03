@@ -139,6 +139,7 @@ function OrderRow({
   name: string
 }) {
   const refresh = useRefreshOrders()
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [editing, setEditing] = useState<string>()
   const [deleting, setDeleting] = useState(false)
@@ -148,8 +149,18 @@ function OrderRow({
     {
       // Each save sends the whole order, so they go one after another.
       scope: { id: `lead-order:${o.id}` },
-      onSuccess: () => {
+      // The answer is the order as saved: the row shows it at once, so a change made before
+      // the list reloads builds on it rather than on the order from before.
+      onSuccess: (saved) => {
         setEditing(undefined)
+        queryClient.setQueryData<LeadOrder[] | null>(
+          [
+            "get",
+            "/api/environments/{env}/lead/orders",
+            { params: { path: { env } } },
+          ],
+          (old) => old?.map((x) => (x.id === saved.id ? saved : x))
+        )
         refresh()
       },
       onError: (err) =>

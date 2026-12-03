@@ -96,7 +96,17 @@ function LocalNetworkSection({ env }: { env: string }) {
     "put",
     "/api/environments/{env}/private-hosts",
     {
-      onSuccess: () => {
+      // The answer is the list as saved: another change made before it reloads builds on it,
+      // rather than putting back a host the last one took away.
+      onSuccess: (saved) => {
+        queryClient.setQueryData(
+          [
+            "get",
+            "/api/environments/{env}/private-hosts",
+            { params: { path: { env } } },
+          ],
+          saved
+        )
         queryClient.invalidateQueries({
           queryKey: ["get", "/api/environments/{env}/private-hosts"],
         })
@@ -535,7 +545,16 @@ function HostPortsSection({ env }: { env: string }) {
   const ports = list.data ?? []
   const parsed = parsePorts(port)
   const save = $api.useMutation("put", "/api/environments/{env}/host-ports", {
-    onSuccess: () => {
+    // The answer is the ports as saved: another change made before they reload builds on them.
+    onSuccess: (saved) => {
+      queryClient.setQueryData(
+        [
+          "get",
+          "/api/environments/{env}/host-ports",
+          { params: { path: { env } } },
+        ],
+        saved
+      )
       queryClient.invalidateQueries({
         queryKey: ["get", "/api/environments/{env}/host-ports"],
       })

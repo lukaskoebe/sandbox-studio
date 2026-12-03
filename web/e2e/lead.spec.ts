@@ -149,3 +149,43 @@ test("an emptied daily limit keeps the one Lead had, rather than stopping it at 
   await expect(field).toHaveValue(String(before / 1e6))
   expect(await limit()).toBe(before)
 })
+
+test("two settings changed one after the other both stay, before the page reloads them", async ({
+  page,
+  api,
+  env,
+}) => {
+  type Settings = Record<string, unknown> & {
+    heading: boolean
+    skipQuiet: boolean
+  }
+  const settings = async () =>
+    (await api.json<{ settings: Settings }>(
+      "GET",
+      `/api/environments/${env}/lead`
+    ))!.settings
+  const before = await settings()
+  await page.goto(`/e/${env}/lead/settings`)
+  const heading = page.getByRole("switch", { name: "A heading for the day" })
+  const quiet = page.getByRole("switch", { name: "Skip days without turns" })
+  await expect(heading).toBeEnabled()
+  // The page's reload of the settings takes its time.
+  await page.route(`**/api/environments/${env}/lead`, async (route) => {
+    await new Promise((r) => setTimeout(r, 2000))
+    await route.fallback()
+  })
+  await heading.click()
+  // The click waits for the first change to be saved.
+  await quiet.click()
+  await expect
+    .poll(async () => {
+      const s = await settings()
+      return [s.heading, s.skipQuiet]
+    })
+    .toEqual([!before.heading, !before.skipQuiet])
+
+  await api.json("PUT", `/api/environments/${env}/lead/settings`, {
+    ...before,
+    updatedAt: undefined,
+  })
+})
