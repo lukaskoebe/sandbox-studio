@@ -56,6 +56,7 @@ const (
 	mergeTimeout     = 2 * time.Hour
 	mergeBaseTimeout = 20 * time.Minute
 	acceptTimeout    = time.Hour
+	abortTimeout     = 10 * time.Minute
 )
 
 // MergeView is a merge with the names of its sandboxes and its report.
@@ -453,6 +454,10 @@ func (m *Manager) AcceptMerge(ctx context.Context, envID, mergeID string) (Merge
 // AbortMerge ends a merge without touching the source and deletes the scratch sandbox. A
 // scratch sandbox still being made is deleted once it is.
 func (m *Manager) AbortMerge(ctx context.Context, envID, mergeID string) error {
+	// The abort goes on if the request ends: once the merge is marked aborted, a retry finds
+	// it closed and would leave the scratch sandbox behind.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abortTimeout)
+	defer cancel()
 	mg, err := m.Store.Merge(ctx, envID, mergeID)
 	if err != nil {
 		return err

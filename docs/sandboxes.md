@@ -525,7 +525,8 @@ and `internal/store/merges.go`.
   changes. A copy that stops partway leaves the merge open, and Accept again finishes it: what
   it already copied counts as unchanged. Otherwise Studio records a `merge` event and deletes
   the scratch sandbox. The source must be running.
-- **Abort** deletes the scratch sandbox; the source was never changed. Deleting the source,
+- **Abort** deletes the scratch sandbox; the source was never changed. It goes on if the client
+  disconnects, as a merge it marked aborted can't be aborted again. Deleting the source,
   the fork or the scratch sandbox aborts an open merge; the scratch sandbox of one whose source
   or fork went stays, for what was done in it. A merge still preparing when Studio stopped
   fails on the next start, and the merge page offers to delete its scratch sandbox.

@@ -202,6 +202,30 @@ func TestAbortMergeDeletesScratch(t *testing.T) {
 	}
 }
 
+// An abort whose request ends still deletes the scratch sandbox: a retry would find the
+// merge closed.
+func TestAbortMergeOutlivesItsRequest(t *testing.T) {
+	f := newCheckpointFixture(t)
+	mf := newMergeFake(f)
+	fork := forkForMerge(t, f, mf)
+	started, err := f.manager.StartMerge(f.ctx, f.env.ID, fork.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mg := waitMerge(t, f, started.ID)
+	ctx, cancel := context.WithCancel(f.ctx)
+	cancel() // the client went away
+	if err := f.manager.AbortMerge(ctx, f.env.ID, mg.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.manager.PublicSandbox(f.ctx, f.env.ID, mg.ScratchID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("scratch sandbox after an abort whose request ended: %v", err)
+	}
+	if v, _ := f.manager.GetMerge(f.ctx, f.env.ID, mg.ID); v.State != store.MergeAborted {
+		t.Fatalf("state = %s", v.State)
+	}
+}
+
 func TestMergeNeedsARunningForkOfALiveSandbox(t *testing.T) {
 	f := newCheckpointFixture(t)
 	mf := newMergeFake(f)
