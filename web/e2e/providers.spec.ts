@@ -98,7 +98,9 @@ test("an OpenAI-compatible endpoint suggests the models it lists", async ({
   // Its context window comes along where the endpoint lists one.
   const context = dialog.getByLabel("Context window")
   await expect(context).toHaveAttribute("placeholder", "131072")
-  await expect(dialog.getByText(/131,072 tokens, as the endpoint lists/)).toBeVisible()
+  await expect(
+    dialog.getByText(/131,072 tokens, as the endpoint lists/)
+  ).toBeVisible()
   // Any other model can still be typed; its window is unknown until the user gives one.
   await model.fill("my-own-model")
   await expect(model).toHaveValue("my-own-model")
