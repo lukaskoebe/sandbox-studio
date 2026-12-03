@@ -353,8 +353,9 @@ browser ──SSE/HTTP──▶ internal/api (chats.go) ──▶ internal/chat 
   - When the process exits, the guest closes the stream.
   - There are no orphans to supervise, because Studio reattaches with `session/resume`. A
     Studio restart therefore ends running turns, which is acceptable for a local app.
-- **Limits:** at most 4 ACP processes per sandbox, and one per chat. The guest refuses a
-  duplicate chat ID.
+- **Limits:** at most 4 ACP processes per sandbox, and one per chat. A start for a chat
+  whose last process is still being stopped, as a restart is right after closing the
+  stream, waits up to 8 s for it to be reaped; the guest then refuses a duplicate chat ID.
 - **The harness interface.** `harness.Harness.ACPCommand()` returns these, with `Env`
   gaining the per-harness variables:
   - `["opencode", "acp"]`
