@@ -91,6 +91,15 @@ func TestProvidersCRUD(t *testing.T) {
 	if got := decode[ProviderView](t, rec); rec.Code != http.StatusOK || !got.Images || got.Model != "qwen3-vl" {
 		t.Fatalf("model change: %d %+v", rec.Code, got)
 	}
+	// Its context window, likewise.
+	rec = do(h, "PUT", base+"/"+compat.ID, `{"contextWindow":131072}`)
+	if got := decode[ProviderView](t, rec); rec.Code != http.StatusOK || got.ContextWindow != 131072 || !got.Images {
+		t.Fatalf("context window: %d %+v", rec.Code, got)
+	}
+	rec = do(h, "PUT", base+"/"+compat.ID, `{"images":false}`)
+	if got := decode[ProviderView](t, rec); rec.Code != http.StatusOK || got.ContextWindow != 131072 {
+		t.Fatalf("an update that doesn't name the window: %d %+v", rec.Code, got)
+	}
 
 	sub := createProvider(t, h, env, `{"name":"Claude Max","kind":"claude_subscription"}`)
 	if sub.State != "login_required" || sub.SecretID != "" || sub.Placeholder != "" {
@@ -170,6 +179,9 @@ func TestProviderValidation(t *testing.T) {
 	}
 	if rec := do(h, "PUT", base+"/"+p.ID, `{"images":false}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("images on a fixed kind: %d", rec.Code)
+	}
+	if rec := do(h, "PUT", base+"/"+p.ID, `{"contextWindow":1000}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("context window on a fixed kind: %d", rec.Code)
 	}
 	if rec := do(h, "GET", testOrigin+"/api/environments/missing/providers", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("missing environment: %d", rec.Code)

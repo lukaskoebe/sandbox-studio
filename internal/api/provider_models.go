@@ -28,7 +28,8 @@ const (
 
 // ProviderModels are the models an OpenAI-compatible endpoint lists.
 type ProviderModels struct {
-	Models []string `json:"models" doc:"Model ids, sorted; ids that are not valid model names are left out"`
+	Models   []string       `json:"models" doc:"Model ids, sorted; ids that are not valid model names are left out"`
+	Contexts map[string]int `json:"contexts,omitempty" doc:"The context window in tokens of each model the endpoint gives one for (context_length, max_model_len, context_window or max_context_length)"`
 }
 
 func (s *Server) registerProviderModels(api huma.API) {
@@ -72,11 +73,11 @@ func (s *Server) registerProviderModels(api huma.API) {
 		if key != "" && !e.TakesKey() {
 			return nil, huma.Error422UnprocessableEntity(lanKeyRefused)
 		}
-		models, err := s.fetchModels(ctx, e, key)
+		list, err := s.fetchModels(ctx, e, key)
 		if err != nil {
 			return nil, huma.Error502BadGateway(err.Error())
 		}
-		return &struct{ Body ProviderModels }{ProviderModels{models}}, nil
+		return &struct{ Body ProviderModels }{list}, nil
 	})
 }
 
@@ -86,7 +87,7 @@ const lanKeyRefused = "a server on the local network is reached over plain http:
 // fetchModels lists the models of the OpenAI-compatible endpoint e, with key unless it is
 // empty. Its errors never carry the key or the endpoint's answer. Studio dials a public
 // endpoint on public addresses only, and one on this computer or the local network where it is.
-func (s *Server) fetchModels(ctx context.Context, e teammates.Endpoint, key string) ([]string, error) {
+func (s *Server) fetchModels(ctx context.Context, e teammates.Endpoint, key string) (ProviderModels, error) {
 	base := e.URL
 	client := s.ModelsClient
 	if client == nil {
@@ -103,7 +104,7 @@ func (s *Server) fetchModels(ctx context.Context, e teammates.Endpoint, key stri
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/models", nil)
 	if err != nil {
-		return nil, err
+		return ProviderModels{}, err
 	}
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
@@ -116,29 +117,51 @@ func (s *Server) fetchModels(ctx context.Context, e teammates.Endpoint, key stri
 		if errors.As(err, &ue) {
 			err = ue.Err
 		}
-		return nil, fmt.Errorf("the endpoint did not answer: %v", err)
+		return ProviderModels{}, fmt.Errorf("the endpoint did not answer: %v", err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("the endpoint answered %s", res.Status)
+		return ProviderModels{}, fmt.Errorf("the endpoint answered %s", res.Status)
 	}
 	var body struct {
 		Data []struct {
 			ID string `json:"id"`
+			// Where endpoints put a model's context window: OpenRouter and Together,
+			// vLLM, Groq, LM Studio; OpenRouter also per provider.
+			ContextLength    int `json:"context_length"`
+			MaxModelLen      int `json:"max_model_len"`
+			ContextWindow    int `json:"context_window"`
+			MaxContextLength int `json:"max_context_length"`
+			TopProvider      struct {
+				ContextLength int `json:"context_length"`
+			} `json:"top_provider"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, modelsMaxBody)).Decode(&body); err != nil {
-		return nil, fmt.Errorf("the endpoint's answer is not an OpenAI model list")
+		return ProviderModels{}, fmt.Errorf("the endpoint's answer is not an OpenAI model list")
 	}
-	out := []string{}
+	out := ProviderModels{Models: []string{}}
 	for _, m := range body.Data {
-		if teammates.CheckModel(m.ID) == nil && !slices.Contains(out, m.ID) {
-			out = append(out, m.ID)
+		if teammates.CheckModel(m.ID) != nil || slices.Contains(out.Models, m.ID) {
+			continue
 		}
-		if len(out) == modelsMax {
+		out.Models = append(out.Models, m.ID)
+		for _, n := range []int{m.ContextLength, m.MaxModelLen, m.ContextWindow, m.MaxContextLength, m.TopProvider.ContextLength} {
+			if n > 0 && n <= maxContextWindow {
+				if out.Contexts == nil {
+					out.Contexts = map[string]int{}
+				}
+				out.Contexts[m.ID] = n
+				break
+			}
+		}
+		if len(out.Models) == modelsMax {
 			break
 		}
 	}
-	slices.Sort(out)
+	slices.Sort(out.Models)
 	return out, nil
 }
+
+// maxContextWindow bounds a context window in tokens, as the provider API does.
+const maxContextWindow = 100_000_000

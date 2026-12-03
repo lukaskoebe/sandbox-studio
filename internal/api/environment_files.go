@@ -58,6 +58,7 @@ type FileProvider struct {
 	BaseURL string `json:"baseUrl,omitempty" maxLength:"2048" doc:"openai_compatible only"`
 	Model   string `json:"model,omitempty" maxLength:"128" doc:"openai_compatible only: the endpoint's single model"`
 	Images  bool   `json:"images,omitempty" doc:"openai_compatible only: the model takes images"`
+	Context int    `json:"contextWindow,omitempty" minimum:"0" maximum:"100000000" doc:"openai_compatible only: the models' context window in tokens"`
 }
 
 // FileTeammate is a teammate. Provider names a provider of the file.
@@ -174,7 +175,7 @@ func (s *Server) buildEnvironmentFile(ctx context.Context, envID string) (Enviro
 		if p.SecretID != "" {
 			providerKeys[p.SecretID] = true
 		}
-		f.Providers = append(f.Providers, FileProvider{Name: p.Name, Kind: p.Kind, BaseURL: p.BaseURL, Model: p.Model, Images: p.Images})
+		f.Providers = append(f.Providers, FileProvider{Name: p.Name, Kind: p.Kind, BaseURL: p.BaseURL, Model: p.Model, Images: p.Images, Context: p.ContextWindow})
 	}
 	teammateName := map[string]string{}
 	for _, t := range list {
@@ -390,11 +391,13 @@ func (s *Server) checkEnvironmentFile(f EnvironmentFile) (importPlan, error) {
 			if err := teammates.CheckModel(fp.Model); err != nil {
 				return plan, apiError(err)
 			}
-			p.Model, p.Images = fp.Model, fp.Images
+			p.Model, p.Images, p.ContextWindow = fp.Model, fp.Images, fp.Context
 		} else if fp.BaseURL != "" || fp.Model != "" {
 			return plan, bad("only OpenAI-compatible providers have a base URL and model; %q does not", fp.Name)
 		} else if fp.Images {
 			return plan, bad("only OpenAI-compatible providers say whether their model takes images; %q does not", fp.Name)
+		} else if fp.Context != 0 {
+			return plan, bad("only OpenAI-compatible providers take a context window; %q does not", fp.Name)
 		}
 		providers[fp.Name] = p
 		plan.providers = append(plan.providers, p)

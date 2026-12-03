@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- An OpenAI-compatible provider has a **Context window** setting, filled in from what the
+  endpoint lists where it can. With it, OpenCode and Codex compact a long chat on their own
+  and the composer shows how full the context is; without it, OpenCode never did either.
+- **Compact now** works in OpenCode chats after an undo or a rejected push. Studio's note
+  about it went in front of `/compact`, so the agent didn't take it as a command; notes now
+  wait for the next message.
 - Teammates no longer remember where a repository's work stands, such as which branch is
   checked out or that commits aren't pushed yet. Those claims changed from one session to
   the next and kept raising memory conflicts. The session summary still says where work was

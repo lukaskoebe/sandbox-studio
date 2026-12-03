@@ -2,7 +2,8 @@ import { useEffect, useState } from "react"
 import { errorMessage, fetchClient } from "@/lib/api/client"
 
 /**
- * The models an OpenAI-compatible endpoint lists, for suggesting them in a model field. Studio
+ * The models an OpenAI-compatible endpoint lists, for suggesting them in a model field, with
+ * the context windows of those it gives one for. Studio
  * asks the endpoint, so the key never reaches it from the browser. It asks once the base URL
  * looks whole and has stayed the same for a moment, with the key typed or the saved provider's
  * when there is one: many local servers take none.
@@ -23,6 +24,7 @@ export function useProviderModels({
   const [state, setState] = useState<{
     for: string
     models: string[]
+    contexts?: Record<string, number>
     error?: string
   }>()
   const url = baseUrl.trim()
@@ -49,7 +51,11 @@ export function useProviderModels({
         if (abort.signal.aborted) return
         setState(
           res.data
-            ? { for: ask, models: res.data.models ?? [] }
+            ? {
+                for: ask,
+                models: res.data.models ?? [],
+                contexts: res.data.contexts,
+              }
             : { for: ask, models: [], error: errorMessage(res.error) }
         )
       } catch (err) {
@@ -66,6 +72,7 @@ export function useProviderModels({
   const current = ask && state?.for === ask ? state : undefined
   return {
     models: current?.models ?? [],
+    contexts: current?.contexts ?? {},
     error: current?.error,
     loading: !!ask && !current,
   }

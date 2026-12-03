@@ -43,6 +43,11 @@ func (Codex) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, erro
 	b.WriteString("sandbox_mode = \"danger-full-access\"\n")
 	// The binary is installed by the image; the agent user can't update it.
 	b.WriteString("check_for_update_on_startup = false\n")
+	if provider.Kind == teammates.KindOpenAICompatible && provider.Context > 0 {
+		// Codex knows its own models' windows; an endpoint's it compacts (at 90%) and reports
+		// only from this.
+		fmt.Fprintf(&b, "model_context_window = %d\n", provider.Context)
+	}
 
 	var baseURL string
 	switch provider.Kind {

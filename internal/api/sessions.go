@@ -176,7 +176,7 @@ func (s *Server) planSession(ctx context.Context, sb store.Sandbox) (sessionPlan
 		return sessionPlan{}, apiError(err)
 	}
 	hp := harness.Provider{Kind: prov.Kind, BaseURL: baseURL, Model: prov.Model, Images: teammates.TakesImages(prov.Kind, prov.Images),
-		EnvVar: view.EnvVar, Placeholder: placeholder}
+		Context: prov.ContextWindow, EnvVar: view.EnvVar, Placeholder: placeholder}
 	files, err := harness.Files(h,
 		s.harnessTeammate(ctx, p),
 		harness.Sandbox{Name: sb.Name, GitRewrites: rewrites, Others: s.otherSandboxes(ctx, sb)}, hp)

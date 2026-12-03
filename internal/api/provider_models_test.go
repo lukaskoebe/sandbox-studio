@@ -19,7 +19,7 @@ func TestListProviderModels(t *testing.T) {
 	path := testOrigin + "/api/environments/" + env.ID + "/providers/models"
 
 	var asked []string
-	status, answer := http.StatusOK, `{"object":"list","data":[{"id":"qwen3-coder"},{"id":"llama-3.3"},{"id":"bad model"},{"id":"qwen3-coder"}]}`
+	status, answer := http.StatusOK, `{"object":"list","data":[{"id":"qwen3-coder","max_model_len":262144},{"id":"llama-3.3"},{"id":"bad model"},{"id":"qwen3-coder"},{"id":"router/x","top_provider":{"context_length":65536}}]}`
 	s.ModelsClient = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		asked = append(asked, r.Method+" "+r.URL.String()+" "+r.Header.Get("Authorization"))
 		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(strings.NewReader(answer)), Header: http.Header{}}, nil
@@ -29,8 +29,12 @@ func TestListProviderModels(t *testing.T) {
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "sk-typed") {
 		t.Fatalf("typed key: %d %s", rec.Code, rec.Body)
 	}
-	if got := decode[ProviderModels](t, rec).Models; !slices.Equal(got, []string{"llama-3.3", "qwen3-coder"}) {
-		t.Fatalf("models %v; want the valid ids, once each, sorted", got)
+	got := decode[ProviderModels](t, rec)
+	if !slices.Equal(got.Models, []string{"llama-3.3", "qwen3-coder", "router/x"}) {
+		t.Fatalf("models %v; want the valid ids, once each, sorted", got.Models)
+	}
+	if len(got.Contexts) != 2 || got.Contexts["qwen3-coder"] != 262144 || got.Contexts["router/x"] != 65536 {
+		t.Fatalf("contexts %v", got.Contexts)
 	}
 	if !slices.Equal(asked, []string{"GET https://llm.example.com/v1/models Bearer sk-typed"}) {
 		t.Fatalf("asked %v", asked)

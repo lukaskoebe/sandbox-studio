@@ -249,6 +249,16 @@ to Claude Code, `codex-acp` 2.1.1 runs `thread/compact/start`, OpenCode 1.18.35 
 `session.summarize`, and the subscription shim passes it to `claude -p`. Each reports the
 smaller context after it.
 
+A slash command goes to the agent as the whole prompt: OpenCode and the others take one only
+when the prompt starts with it. So Studio's notes (an undo, a rejected push, the Lead's word)
+don't go with it but wait for the next message, and an undo note counts the turns before it.
+
+An agent knows the context window of its vendor's models, but not of an OpenAI-compatible
+endpoint's: without one, OpenCode 1.18.35 never compacts on its own (`isOverflow` is false for
+a limit of 0) and sends no `usage_update`, so Studio shows no meter. The provider's
+[context window](teammates.md#providers) gives OpenCode the model's `limit` and Codex
+`model_context_window` (which compacts at 90% of it, 0.162.1).
+
 ### Switching a chat's model
 
 A chat runs on its teammate's default model unless the user picked one of the others it offers

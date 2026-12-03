@@ -169,6 +169,9 @@ export function ProviderForm({
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? "")
   const [model, setModel] = useState(provider?.model ?? "")
   const [images, setImages] = useState(provider?.images ?? false)
+  const [contextWindow, setContextWindow] = useState(
+    provider?.contextWindow ? String(provider.contextWindow) : ""
+  )
   const [serverError, setServerError] = useState<string>()
   const [saving, setSaving] = useState(false)
   // A subscription added in this dialog: its sign-in follows the creation, in the same dialog.
@@ -192,6 +195,13 @@ export function ProviderForm({
     providerId:
       provider && baseUrl.trim() === provider.baseUrl ? provider.id : undefined,
   })
+  // The window typed, else the one the endpoint lists for the model, else unknown (0).
+  const listedContext = suggestions.contexts[model.trim()]
+  const typedContext = Number.parseInt(contextWindow, 10)
+  const context =
+    typedContext > 0
+      ? Math.min(typedContext, 100_000_000)
+      : (listedContext ?? 0)
   const canSave = provider
     ? !subscription && (!keyMissing || apiKey !== "")
     : name.trim() !== "" &&
@@ -213,6 +223,7 @@ export function ProviderForm({
               baseUrl: compatible ? baseUrl.trim() : undefined,
               model: compatible ? model.trim() : undefined,
               images: compatible ? images : undefined,
+              contextWindow: compatible ? context : undefined,
             },
           })
         : await fetchClient.POST("/api/environments/{env}/providers", {
@@ -224,6 +235,7 @@ export function ProviderForm({
               baseUrl: compatible ? baseUrl.trim() : undefined,
               model: compatible ? model.trim() : undefined,
               images: compatible ? images : undefined,
+              contextWindow: compatible && context ? context : undefined,
             },
           })
       if (!result.error) {
@@ -433,6 +445,37 @@ export function ProviderForm({
                 </FieldDescription>
               </FieldContent>
             </Field>
+          )}
+          {compatible && (
+            <div className="grid items-start gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="provider-context">
+                  Context window
+                </FieldLabel>
+                <Input
+                  id="provider-context"
+                  className="font-mono"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={100_000_000}
+                  step={1024}
+                  autoComplete="off"
+                  placeholder={
+                    listedContext ? String(listedContext) : "Unknown"
+                  }
+                  value={contextWindow}
+                  onChange={(e) => setContextWindow(e.target.value)}
+                />
+                <FieldDescription>
+                  {listedContext && !(typedContext > 0)
+                    ? `${listedContext.toLocaleString()} tokens, as the endpoint lists for this model. `
+                    : "In tokens. "}
+                  The agent compacts a long chat, and shows how full it is, only
+                  when it knows the window.
+                </FieldDescription>
+              </Field>
+            </div>
           )}
           {keyless ? (
             <p className="rounded-md bg-muted px-3 py-2 text-xs/relaxed text-muted-foreground">

@@ -407,3 +407,49 @@ func TestOpenCodeListsTheOfferedModels(t *testing.T) {
 		t.Fatalf("model %q, models %q", cfg.Model, models)
 	}
 }
+
+// An OpenAI-compatible endpoint's context window reaches the agents, which compact a
+// conversation and report how full it is only for a model whose window they know.
+func TestCompatibleContextWindow(t *testing.T) {
+	provider := providers[teammates.KindOpenAICompatible]
+	provider.Context = 131072
+	files, err := OpenCode{}.Render(teammate, Sandbox{Name: "api"}, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(files, func(f GuestFile) bool { return f.Path == ".config/opencode/opencode.json" })
+	var cfg struct {
+		Provider map[string]struct {
+			Models map[string]struct {
+				Limit *struct {
+					Context int `json:"context"`
+					Output  int `json:"output"`
+				} `json:"limit"`
+			} `json:"models"`
+		} `json:"provider"`
+	}
+	if err := json.Unmarshal([]byte(files[i].Content), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if l := cfg.Provider[compatibleID].Models["qwen3-coder:30b"].Limit; l == nil || l.Context != 131072 || l.Output != 32000 {
+		t.Fatalf("limit %+v in %s", l, files[i].Content)
+	}
+	files, err = Codex{}.Render(teammate, Sandbox{Name: "api"}, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(files, func(f GuestFile) bool { return strings.HasSuffix(f.Path, "config.toml") }); i < 0 || !strings.Contains(files[i].Content, "model_context_window = 131072\n") {
+		t.Fatalf("codex config %+v", files)
+	}
+
+	// Unknown, OpenCode gets no limit, which it would take as a window of 0.
+	provider.Context = 0
+	files, _ = OpenCode{}.Render(teammate, Sandbox{Name: "api"}, provider)
+	i = slices.IndexFunc(files, func(f GuestFile) bool { return f.Path == ".config/opencode/opencode.json" })
+	if strings.Contains(files[i].Content, `"limit"`) {
+		t.Fatalf("limit without a window: %s", files[i].Content)
+	}
+	if outputLimit(16384) != 4096 {
+		t.Fatalf("output limit of a small window %d", outputLimit(16384))
+	}
+}

@@ -59,9 +59,9 @@ func (OpenCode) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, e
 		}
 		// The endpoint's models OpenCode knows only from here: the default and the ones a chat
 		// can switch to.
-		models := map[string]any{m: compatibleModel(m, provider.Images)}
+		models := map[string]any{m: compatibleModel(m, provider)}
 		for _, o := range p.Models {
-			models[o] = compatibleModel(o, provider.Images)
+			models[o] = compatibleModel(o, provider)
 		}
 		cfg["provider"] = map[string]any{compatibleID: map[string]any{
 			"npm":  "@ai-sdk/openai-compatible",
@@ -102,14 +102,24 @@ func opencodeProviderID(kind string) string {
 
 // compatibleModel is the entry of an OpenAI-compatible endpoint's model. OpenCode takes a model
 // it doesn't know for text only; one that takes images says so, so that OpenCode passes them on
-// rather than replace them with an error for the model.
-func compatibleModel(m string, images bool) map[string]any {
+// rather than replace them with an error for the model. OpenCode compacts a conversation, and
+// reports how full its context is, only for a model whose context limit it knows.
+func compatibleModel(m string, provider Provider) map[string]any {
 	entry := map[string]any{"name": m}
-	if images {
+	if provider.Context > 0 {
+		entry["limit"] = map[string]any{"context": provider.Context, "output": outputLimit(provider.Context)}
+	}
+	if provider.Images {
 		entry["attachment"] = true
 		entry["modalities"] = map[string]any{"input": []string{"text", "image"}, "output": []string{"text"}}
 	}
 	return entry
+}
+
+// outputLimit is the most a model with a context window of context tokens is asked to write in
+// one answer: a quarter of the window, at most 32000 tokens (OpenCode's own cap).
+func outputLimit(context int) int {
+	return min(context/4, 32000)
 }
 
 // ParseHook reads what Studio's plugin writes (opencode-plugin.js).

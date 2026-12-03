@@ -47,11 +47,21 @@ its sandboxes when an agent session starts and when the sandbox's guest connects
   image; without them OpenCode takes a model it doesn't know as text only and swaps each image
   for a note that the model can't read it. The setting takes effect with the next chat agent
   that starts.
+- `contextWindow` is an `openai_compatible` provider's context window in tokens, 0 for
+  unknown; the other kinds refuse it (422), as their agents know their models'. OpenCode and
+  Codex compact a chat, and report how full it is, only for a model whose window they know
+  ([context and compacting](harnesses.md#context-and-compacting)): OpenCode's config gives the
+  provider's models `limit.context` and an output limit of a quarter of it, at most 32000;
+  Codex's `config.toml` gets `model_context_window`. The form takes it from the model listing
+  when the field is left empty. It takes effect with the next chat agent that starts.
 - The provider form suggests the models the endpoint lists. Once a base URL and a key are
   set, it calls `POST /api/environments/{env}/providers/models` with `{baseUrl, apiKey}`, or
   with `providerId` to use a saved provider's stored key. Studio itself sends `GET
   <baseUrl>/models` with the key as a bearer token, to public addresses only, and gives up
-  after 10 seconds. It returns the ids (`{models}`), never the key; the endpoint's errors
+  after 10 seconds. It returns the ids (`{models}`) and, as
+  `contexts`, the context window of each model the endpoint gives one for (`context_length`,
+  `max_model_len`, `context_window`, `max_context_length` or OpenRouter's
+  `top_provider.context_length`), never the key; the endpoint's errors
   answer 502. A stored key is only sent to its provider's own base URL. The model field
   still takes any name.
 - Name and kind are fixed. A provider used by a teammate can't be deleted (409).

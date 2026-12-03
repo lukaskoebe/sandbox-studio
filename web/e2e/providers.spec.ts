@@ -95,9 +95,14 @@ test("an OpenAI-compatible endpoint suggests the models it lists", async ({
   await expect(list.getByRole("option")).toHaveCount(2)
   await list.getByRole("option", { name: "e2e-coder" }).click()
   await expect(model).toHaveValue("e2e-coder")
-  // Any other model can still be typed.
+  // Its context window comes along where the endpoint lists one.
+  const context = dialog.getByLabel("Context window")
+  await expect(context).toHaveAttribute("placeholder", "131072")
+  await expect(dialog.getByText(/131,072 tokens, as the endpoint lists/)).toBeVisible()
+  // Any other model can still be typed; its window is unknown until the user gives one.
   await model.fill("my-own-model")
   await expect(model).toHaveValue("my-own-model")
+  await expect(context).toHaveAttribute("placeholder", "Unknown")
   // An endpoint's model is taken as text only until the user says it sees images.
   await expect(
     dialog.getByRole("checkbox", { name: "The model can see images" })

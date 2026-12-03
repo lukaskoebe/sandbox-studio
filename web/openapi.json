@@ -2022,6 +2022,13 @@
             "maxLength": 2048,
             "type": "string"
           },
+          "contextWindow": {
+            "description": "openai_compatible only: the models' context window in tokens. Without it the agent can't compact a conversation or say how full it is.",
+            "format": "int64",
+            "maximum": 100000000,
+            "minimum": 0,
+            "type": "integer"
+          },
           "images": {
             "description": "openai_compatible only: the model takes images. Without it, prompts with images are refused and browser notes go as text.",
             "type": "boolean"
@@ -3770,6 +3777,13 @@
             "description": "openai_compatible only",
             "maxLength": 2048,
             "type": "string"
+          },
+          "contextWindow": {
+            "description": "openai_compatible only: the models' context window in tokens",
+            "format": "int64",
+            "maximum": 100000000,
+            "minimum": 0,
+            "type": "integer"
           },
           "images": {
             "description": "openai_compatible only: the model takes images",
@@ -9058,6 +9072,14 @@
       "ProviderModels": {
         "additionalProperties": false,
         "properties": {
+          "contexts": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "The context window in tokens of each model the endpoint gives one for (context_length, max_model_len, context_window or max_context_length)",
+            "type": "object"
+          },
           "models": {
             "description": "Model ids, sorted; ids that are not valid model names are left out",
             "items": {
@@ -9080,6 +9102,11 @@
           "baseUrl": {
             "description": "openai_compatible only",
             "type": "string"
+          },
+          "contextWindow": {
+            "description": "openai_compatible only: the models' context window in tokens; 0 when unknown, and then the agent can't compact a conversation or say how full it is",
+            "format": "int64",
+            "type": "integer"
           },
           "createdAt": {
             "format": "date-time",
@@ -13621,6 +13648,13 @@
             "description": "openai_compatible only",
             "maxLength": 2048,
             "type": "string"
+          },
+          "contextWindow": {
+            "description": "openai_compatible only: 0 for unknown",
+            "format": "int64",
+            "maximum": 100000000,
+            "minimum": 0,
+            "type": "integer"
           },
           "images": {
             "description": "openai_compatible only",

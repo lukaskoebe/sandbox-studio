@@ -45,6 +45,7 @@ type Provider struct {
 	BaseURL     string // openai_compatible only
 	Model       string // the provider's default model
 	Images      bool   // the model takes images (teammates.TakesImages)
+	Context     int    // openai_compatible only: the models' context window in tokens, 0 if unknown
 	EnvVar      string // where the harness reads its credential from
 	Placeholder string // the placeholder of the provider's secret, or NoKey
 }

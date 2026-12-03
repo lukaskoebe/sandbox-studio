@@ -4582,6 +4582,11 @@ export interface components {
             apiKey?: string;
             /** @description openai_compatible only: the base URL, https:// on a public host, or http:// on this computer or the local network (which Studio opens to sandboxes in Ports and LAN) */
             baseUrl?: string;
+            /**
+             * Format: int64
+             * @description openai_compatible only: the models' context window in tokens. Without it the agent can't compact a conversation or say how full it is.
+             */
+            contextWindow?: number;
             /** @description openai_compatible only: the model takes images. Without it, prompts with images are refused and browser notes go as text. */
             images?: boolean;
             /** @enum {string} */
@@ -5243,6 +5248,11 @@ export interface components {
         FileProvider: {
             /** @description openai_compatible only */
             baseUrl?: string;
+            /**
+             * Format: int64
+             * @description openai_compatible only: the models' context window in tokens
+             */
+            contextWindow?: number;
             /** @description openai_compatible only: the model takes images */
             images?: boolean;
             /** @enum {string} */
@@ -6984,12 +6994,21 @@ export interface components {
             kind: "anthropic_api" | "openai_api" | "openai_compatible" | "claude_subscription" | "chatgpt_subscription";
         };
         ProviderModels: {
+            /** @description The context window in tokens of each model the endpoint gives one for (context_length, max_model_len, context_window or max_context_length) */
+            contexts?: {
+                [key: string]: number;
+            };
             /** @description Model ids, sorted; ids that are not valid model names are left out */
             models: string[] | null;
         };
         ProviderView: {
             /** @description openai_compatible only */
             baseUrl?: string;
+            /**
+             * Format: int64
+             * @description openai_compatible only: the models' context window in tokens; 0 when unknown, and then the agent can't compact a conversation or say how full it is
+             */
+            contextWindow?: number;
             /** Format: date-time */
             createdAt: string;
             /** @description The variable guests get the placeholder in */
@@ -8624,6 +8643,11 @@ export interface components {
             apiKey?: string;
             /** @description openai_compatible only */
             baseUrl?: string;
+            /**
+             * Format: int64
+             * @description openai_compatible only: 0 for unknown
+             */
+            contextWindow?: number;
             /** @description openai_compatible only */
             images?: boolean;
             /** @description openai_compatible only */

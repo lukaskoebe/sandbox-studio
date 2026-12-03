@@ -201,7 +201,7 @@ func (u *Upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"e2e-coder"},{"id":"e2e-chat"}]}`)
+		_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"e2e-coder","max_model_len":131072},{"id":"e2e-chat"}]}`)
 		return
 	}
 	// npm's newest releases, for a harness update.
