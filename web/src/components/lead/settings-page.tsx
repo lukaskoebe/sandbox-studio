@@ -507,10 +507,16 @@ function LimitRow({
     if (draft === undefined) return
     const n = Number(draft)
     setDraft(undefined)
-    if (Number.isFinite(n) && n >= 0 && n <= 100) {
-      const micros = Math.round(n * 1e6)
-      if (micros !== limit) onSave(micros)
+    // An empty field isn't $0, which would stop every call: there is no "no limit", so the
+    // limit stays as it was, and says so.
+    if (draft.trim() === "" || !Number.isFinite(n) || n < 0 || n > 100) {
+      toast.error("The daily limit is an amount from $0 to $100", {
+        description: `It stays $${limit / 1e6}.`,
+      })
+      return
     }
+    const micros = Math.round(n * 1e6)
+    if (micros !== limit) onSave(micros)
   }
   const share = limit > 0 ? Math.min(1, used / limit) : 1
   return (

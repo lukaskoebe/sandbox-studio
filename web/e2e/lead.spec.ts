@@ -121,3 +121,31 @@ test("Lead writes today's day from Home, the day page links its work, and the se
   })
   await api.dismissApprovals()
 })
+
+test("an emptied daily limit keeps the one Lead had, rather than stopping it at $0", async ({
+  page,
+  api,
+  env,
+}) => {
+  const limit = async () =>
+    (await api.json<{ settings: { dailyLimit: number } }>(
+      "GET",
+      `/api/environments/${env}/lead`
+    ))!.settings.dailyLimit
+  const before = await limit()
+  // Lead calls the provider's utility model, which has a price.
+  await addTeammate(api, env, `Limit ${Math.random().toString(36).slice(2, 6)}`)
+  await page.goto(`/e/${env}/lead/settings`)
+  const field = page.getByLabel("Daily limit in dollars")
+  await expect(field).toHaveValue(String(before / 1e6))
+  await expect(field).toBeEnabled()
+  await field.fill("")
+  await field.press("Enter")
+  await expect(
+    page.getByText("The daily limit is an amount from $0 to $100")
+  ).toBeVisible()
+  await expect(field).toHaveValue(String(before / 1e6))
+  await page.reload()
+  await expect(field).toHaveValue(String(before / 1e6))
+  expect(await limit()).toBe(before)
+})
