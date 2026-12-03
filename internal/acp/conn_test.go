@@ -193,6 +193,56 @@ func TestRefusesFSAndTerminal(t *testing.T) {
 	}
 }
 
+// slowWriteRWC takes in what is written at rate bytes a second, as an agent that reads a large
+// prompt slowly does.
+type slowWriteRWC struct {
+	countingWriteRWC
+	rate    int
+	started chan struct{}
+	once    sync.Once
+}
+
+func (c *slowWriteRWC) Write(p []byte) (int, error) {
+	c.once.Do(func() { close(c.started) })
+	select {
+	case <-time.After(time.Duration(len(p)) * time.Second / time.Duration(c.rate)):
+	case <-c.closed:
+		return 0, io.ErrClosedPipe
+	}
+	return c.countingWriteRWC.Write(p)
+}
+
+// A large prompt gets the time writing it takes at a modest rate, beyond the bound of small
+// writes, and a write queued behind it gets its bound once the stream is its own.
+func TestLargeWriteGetsTimeForItsSize(t *testing.T) {
+	rwc := &slowWriteRWC{countingWriteRWC: countingWriteRWC{closed: make(chan struct{})}, rate: 2 << 20, started: make(chan struct{})}
+	c := acp.NewConn(rwc, &recorder{})
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	started := make(chan error, 1)
+	go func() {
+		// 2.5 s at this rate, longer than a small write may take.
+		_, err := c.StartPrompt(ctx, "s1", []acp.ContentBlock{{Type: "text", Text: strings.Repeat("x", 5<<20)}})
+		started <- err
+	}()
+	<-rwc.started
+	if err := c.Notify(acp.MethodSessionCancel, acp.SessionRequest{SessionID: "s1"}); err != nil {
+		t.Fatalf("a notify queued behind the prompt: %v", err)
+	}
+	if err := <-started; err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+	select {
+	case <-c.Done():
+		t.Fatalf("connection ended: %v", c.Err())
+	default:
+	}
+	if n := rwc.writes.Load(); n != 2 {
+		t.Fatalf("writes = %d, want 2", n)
+	}
+}
+
 func TestAgentExitEndsCalls(t *testing.T) {
 	client, server := pipe()
 	c := acp.NewConn(client, &recorder{})

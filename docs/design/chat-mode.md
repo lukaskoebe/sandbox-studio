@@ -370,6 +370,9 @@ browser ──SSE/HTTP──▶ internal/api (chats.go) ──▶ internal/chat 
     handlers for agent → client requests.
   - Typed v1 structs for the subset in section 2. Unknown variants are kept as raw JSON
     and dropped.
+  - A write to the agent may take 2 s plus a second per MiB (a prompt with pictures and
+    files runs to about 13 MB), counted from when the stream is free for it; one that takes
+    longer ends the connection.
   - `initialize` sends `protocolVersion: 1` and
     `clientCapabilities: {elicitation: {form: {}}}`. It sends no `fs`, no `terminal` and no
     `auth.terminal`. A reply with `auth_required` fails the chat with "provider needs a

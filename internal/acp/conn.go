@@ -30,7 +30,16 @@ const (
 	// Agents run over a local guest stream. Even notifications and replies must not
 	// hold the chat indefinitely if its peer stops reading.
 	writeTimeout = 2 * time.Second
+	// minWriteRate is the slowest an agent may read a message: a large one, such as a
+	// prompt with pictures and files (up to about 13 MB), gets writeTimeout plus the time
+	// this rate takes for it.
+	minWriteRate = 1 << 20 // bytes per second
 )
+
+// writeDeadline is how long writing n bytes to the agent may take.
+func writeDeadline(n int) time.Duration {
+	return writeTimeout + time.Duration(n)*time.Second/minWriteRate
+}
 
 // JSON-RPC error codes.
 const (
@@ -309,15 +318,14 @@ func (c *Conn) writeContext(ctx context.Context, m message) error {
 	if err != nil {
 		return err
 	}
-	writeCtx, cancel := context.WithTimeout(ctx, writeTimeout)
-	defer cancel()
-	if err := c.acquireWrite(writeCtx); err != nil {
+	// The bound starts once this write has the stream: the one before holds it for its own
+	// bound at most, and a large one can take longer than writeTimeout.
+	if err := c.acquireWrite(ctx); err != nil {
 		return err
 	}
 	defer c.releaseWrite()
-	if err := writeCtx.Err(); err != nil {
-		return err
-	}
+	writeCtx, cancel := context.WithTimeout(ctx, writeDeadline(len(b)+1))
+	defer cancel()
 
 	line := append(b, '\n')
 	callbackDone := make(chan struct{})
