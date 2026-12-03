@@ -145,7 +145,7 @@ export function MentionPicker({
   return createPortal(
     <div
       style={at}
-      className="fixed z-50 grid overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-md"
+      className="fixed z-50 grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-md"
     >
       <div className="flex items-center gap-2 border-b px-2.5 py-1.5 text-caption text-muted-foreground">
         <span className="font-medium text-foreground">Files in /workspace</span>
@@ -172,10 +172,14 @@ export function MentionPicker({
           id={id}
           role="listbox"
           aria-label="Files and chats to mention"
-          className="grid max-h-[min(24rem,50vh)] overflow-y-auto py-1"
+          className="grid max-h-[min(24rem,50vh)] grid-cols-[minmax(0,1fr)] overflow-y-auto py-1"
         >
           {picks.length > 0 && (
-            <div role="group" aria-label="Files" className="grid">
+            <div
+              role="group"
+              aria-label="Files"
+              className="grid grid-cols-[minmax(0,1fr)]"
+            >
               {picks.map((c, i) => (
                 <CandidateRow
                   key={c.path}
@@ -192,7 +196,10 @@ export function MentionPicker({
             <div
               role="group"
               aria-labelledby={`${id}-chats`}
-              className={cn("grid", picks.length > 0 && "mt-1 border-t pt-1")}
+              className={cn(
+                "grid grid-cols-[minmax(0,1fr)]",
+                picks.length > 0 && "mt-1 border-t pt-1"
+              )}
             >
               <div
                 id={`${id}-chats`}

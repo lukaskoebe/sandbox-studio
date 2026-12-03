@@ -130,7 +130,8 @@ test("@ mentions another chat: the agent gets its conversation", async ({
       `/api/environments/${env}/sandboxes/${id}/chats`
     ))!.id
   const earlier = await newChat()
-  const title = `Rounding fix ${Math.random().toString(36).slice(2, 6)}`
+  // Long on purpose: it truncates inside the picker.
+  const title = `Rounding fix ${Math.random().toString(36).slice(2, 6)} for the checkout coupon that rounds the discount down instead of up`
   await api.json("POST", `/api/environments/${env}/chats/${earlier}/prompt`, {
     text: "Round the coupon's discount down",
   })
@@ -149,6 +150,12 @@ test("@ mentions another chat: the agent gets its conversation", async ({
   const chats = picker.getByRole("group", { name: "Other chats" })
   // Not the chat itself, which has no title yet.
   await expect(chats.getByRole("option")).toHaveText([new RegExp(`^${title}`)])
+  const row = chats.getByRole("option")
+  const [right, edge] = await row.evaluate((el) => [
+    el.getBoundingClientRect().right,
+    el.closest(".fixed")!.getBoundingClientRect().right,
+  ])
+  expect(right).toBeLessThanOrEqual(edge)
   await chats.getByRole("option").click()
   await expect(box).toHaveValue(`What did @"${title}" `)
   await box.pressSequentially("change?")
