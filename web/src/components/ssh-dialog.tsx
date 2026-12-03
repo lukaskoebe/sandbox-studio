@@ -13,6 +13,7 @@ import {
 import { Ident } from "@/components/ident"
 import { Spinner } from "@/components/ui/spinner"
 import { $api, errorMessage, type Sandbox } from "@/lib/api/client"
+import { copyText } from "@/lib/clipboard"
 
 /** SSH access, and its switch, shared by Settings and the SSH dialog. */
 export function useSSHAccess() {
@@ -158,10 +159,12 @@ function CommandRow({
           size="icon-xs"
           variant="ghost"
           aria-label={`Copy ${label.toLowerCase()} command`}
-          onClick={() => {
-            void navigator.clipboard.writeText(command)
-            toast.success("Copied")
-          }}
+          onClick={() =>
+            copyText(command).then(
+              () => toast.success("Copied"),
+              () => toast.error("Couldn't copy the command")
+            )
+          }
         >
           <CopyIcon />
         </Button>

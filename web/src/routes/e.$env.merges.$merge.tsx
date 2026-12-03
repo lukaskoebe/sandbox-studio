@@ -33,6 +33,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
 import { $api, errorMessage, errorStatus } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
+import { copyText } from "@/lib/clipboard"
 
 type FileResult = components["schemas"]["FileResult"]
 
@@ -341,10 +342,12 @@ function MergeReport({ merge: m }: { merge: Merge }) {
                   variant="link"
                   size="sm"
                   className="h-auto p-0 text-xs"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(resolvePrompt(m))
-                    toast.success("Copied the prompt")
-                  }}
+                  onClick={() =>
+                    copyText(resolvePrompt(m)).then(
+                      () => toast.success("Copied the prompt"),
+                      () => toast.error("Couldn't copy the prompt")
+                    )
+                  }
                 >
                   <CopyIcon />
                   Copy a prompt for it

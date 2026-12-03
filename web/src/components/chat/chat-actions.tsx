@@ -36,6 +36,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { $api, errorMessage, fetchClient } from "@/lib/api/client"
 import { chatTitle, type Chat } from "@/lib/chats"
+import { copyText } from "@/lib/clipboard"
 
 type Options = {
   /** After the chat is deleted, such as to leave its page. */
@@ -94,7 +95,7 @@ export function useChatActions(env: string, chat: Chat, opts: Options = {}) {
     url.pathname = `/e/${env}/chats/${chat.id}`
     url.search = ""
     url.hash = ""
-    navigator.clipboard.writeText(url.toString()).then(
+    copyText(url.toString()).then(
       () => toast.success("Link copied"),
       () => toast.error("Couldn't copy the link")
     )

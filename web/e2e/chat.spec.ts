@@ -525,6 +525,24 @@ test("a thread's right-click menu in the sidebar renames and deletes it", async 
     ))!.chat
   ).toMatchObject({ title: "Flaky test hunt", titleSet: true })
 
+  // Copy link copies even where the Clipboard API refuses, as outside a secure context.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", {
+      configurable: true,
+      value: () =>
+        Promise.reject(new DOMException("Denied", "NotAllowedError")),
+    })
+  })
+  await threads
+    .getByRole("link", { name: /Flaky test hunt/ })
+    .click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Copy link" }).click()
+  await expect(page.getByText("Link copied")).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(
+    new RegExp(`/e/${env}/chats/${chat.id}$`)
+  )
+
   // Deleting the open thread goes back to the teammate's home.
   await threads
     .getByRole("link", { name: /Flaky test hunt/ })
