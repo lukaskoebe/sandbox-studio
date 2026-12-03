@@ -4,9 +4,13 @@ package guest
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -68,5 +72,48 @@ func TestExecRunTimeout(t *testing.T) {
 	}
 	if time.Since(start) > 10*time.Second {
 		t.Fatalf("the command was not killed: %v", time.Since(start))
+	}
+}
+
+// A run past its time takes what it started with it, also what doesn't hold its output.
+func TestExecRunTimeoutKillsItsChildren(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child")
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	script := `sleep 30 >/dev/null 2>&1 & echo $! > ` + pidFile + `; wait`
+	if _, err := execRun(ctx, exec.Command("sh", "-c", script), agentproto.RunRequest{Args: []string{"sh"}, TimeoutSec: 1}); err == nil {
+		t.Fatal("a command past its timeout returned no error")
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+		// Gone, or dead and waiting for its new parent to reap it.
+		if err != nil || strings.Contains(string(stat), ") Z ") {
+			return
+		}
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("the run's child %d outlived it", pid)
+		}
+	}
+}
+
+// A command that runs in a session of its own, as a.command starts them, is killed whole too.
+func TestExecRunKeepsASession(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "ps -o sid= -p $$; ps -o pid= -p $$")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	res, err := execRun(context.Background(), cmd, agentproto.RunRequest{Args: []string{"sh"}, TimeoutSec: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := strings.Fields(res.Stdout); len(f) != 2 || f[0] != f[1] || cmd.SysProcAttr.Setpgid {
+		t.Fatalf("sid and pid %q, Setpgid %v; want a session the command leads", res.Stdout, cmd.SysProcAttr.Setpgid)
 	}
 }

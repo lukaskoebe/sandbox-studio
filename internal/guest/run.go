@@ -12,7 +12,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 )
@@ -81,23 +84,39 @@ func (a *Agent) runCommand(ctx context.Context, req agentproto.RunRequest) (agen
 	return execRun(ctx, cmd, req)
 }
 
-// execRun runs cmd with req's stdin and collects its output. cmd is killed when ctx ends.
+// execRun runs cmd with req's stdin and collects its output. When ctx ends, cmd's process
+// group is killed, with what cmd started in it, such as git's ssh: cmd leads a group of its
+// own, a session as a.command makes it or, failing that, a group made here.
 func execRun(ctx context.Context, cmd *exec.Cmd, req agentproto.RunRequest) (agentproto.RunResult, error) {
 	cmd.Stdin = strings.NewReader(req.Stdin)
 	var stdout, stderr capped
 	stdout.max, stderr.max = agentproto.MaxRunOutput, agentproto.MaxRunOutput
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	if !cmd.SysProcAttr.Setsid {
+		cmd.SysProcAttr.Setpgid, cmd.SysProcAttr.Pgid = true, 0
+	}
 	if err := cmd.Start(); err != nil {
 		return agentproto.RunResult{}, fmt.Errorf("starting %s: %w", req.Args[0], err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	// Watch for the leader's exit without reaping it: until cmd.Wait does, its PID, which is
+	// the group's ID, can't be reused, so signalling the group can't hit another.
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		var info unix.Siginfo
+		for unix.Waitid(unix.P_PID, cmd.Process.Pid, &info, unix.WEXITED|unix.WNOWAIT, nil) == unix.EINTR {
+		}
+	}()
 	select {
-	case <-done:
+	case <-exited:
+		_ = cmd.Wait() // the exit code is in ProcessState
 	case <-ctx.Done():
-		cmd.Process.Kill()
-		<-done
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = cmd.Wait()
 		return agentproto.RunResult{}, fmt.Errorf("%s timed out after %d seconds", req.Args[0], req.TimeoutSec)
 	}
 	return agentproto.RunResult{
