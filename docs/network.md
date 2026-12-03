@@ -658,7 +658,9 @@ gets through its own helper interface. Design: [credentials](design/credentials.
   `credential.issue` approval and waits up to 100 seconds; **Allow until it stops** holds for
   the run, **Always** (`remember`) for every sandbox of the teammate, or the sandbox if no
   teammate owns it (`credential_grants`). Issued credentials are cached per sandbox and
-  secret until five minutes before they expire, and logged.
+  secret until five minutes before they expire, and logged. The answer is checked before the
+  cache, so a sandbox that restarts asks again even while its last run's credentials are
+  cached.
 - AWS: `~/.aws/config` gets a `[profile <name>]` with `credential_process`, and `AWS_PROFILE`
   picks it when there is one. With a role ARN the issuer calls `AssumeRole` (session
   `studio-<sandbox>`), otherwise `GetSessionToken`, on the region's STS endpoint or the

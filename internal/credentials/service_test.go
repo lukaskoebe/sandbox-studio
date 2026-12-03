@@ -178,7 +178,6 @@ func TestIssueAfterApproval(t *testing.T) {
 	// The next run asks again.
 	later := h.sb.StartedAt.Add(time.Hour)
 	h.sb.StartedAt = &later
-	h.svc.cache = nil
 	go func() {
 		_, err := h.call("AWS_PROD", "process")
 		got <- result{err: err}
@@ -189,6 +188,35 @@ func TestIssueAfterApproval(t *testing.T) {
 	}
 	if r := <-got; r.err == nil || !integrations.IsToolError(r.err) || !strings.Contains(r.err.Error(), "didn't let") {
 		t.Errorf("denied: %v", r.err)
+	}
+}
+
+// Credentials cached in one run aren't handed out in the next without an answer for it: "Allow
+// until it stops" ends with the run, however long its credentials last.
+func TestCachedCredentialsNeedTheRunsAnswer(t *testing.T) {
+	h := newHarness(t)
+	h.secret(t, store.Secret{Name: "AWS_PROD"}, "s")
+	go func() {
+		if err := h.svc.decide(h.ctx, h.pending(t), integrations.Decision{Action: integrations.Allow}); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, err := h.call("AWS_PROD", "process"); err != nil {
+		t.Fatal(err)
+	}
+
+	later := h.sb.StartedAt.Add(time.Minute)
+	h.sb.StartedAt = &later
+	go func() {
+		if err := h.svc.decide(h.ctx, h.pending(t), integrations.Decision{Action: integrations.Deny}); err != nil {
+			t.Error(err)
+		}
+	}()
+	if out, err := h.call("AWS_PROD", "process"); err == nil || !strings.Contains(err.Error(), "didn't let") {
+		t.Fatalf("the next run got the last run's credentials without asking: %q %v", out, err)
+	}
+	if n := h.calls.Load(); n != 1 {
+		t.Errorf("STS was called %d times", n)
 	}
 }
 
@@ -211,7 +239,6 @@ func TestIssueAlwaysWithRole(t *testing.T) {
 	}
 	later := h.sb.StartedAt.Add(time.Hour)
 	h.sb.StartedAt = &later
-	h.svc.cache = nil
 	if _, err := h.call("AWS_ROLE", "process"); err != nil {
 		t.Fatalf("always didn't hold for the next run: %v", err)
 	}

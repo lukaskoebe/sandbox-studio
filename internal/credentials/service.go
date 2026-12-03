@@ -230,18 +230,19 @@ func (s *Service) call(ctx context.Context, sb store.Sandbox, params json.RawMes
 	return agentcall.CredentialAnswer{Output: string(raw) + "\n"}, nil
 }
 
-// issue returns a credential of sec for sb: the cached one, or a new one once the user
-// allows it.
+// issue returns a credential of sec for sb once the user allows it: the cached one, or a new one.
+// The answer is checked first, as a cached credential can outlast it: "Allow until it stops"
+// holds for one run, and the next run asks again.
 func (s *Service) issue(ctx context.Context, sb store.Sandbox, sec store.Secret, r *Recipe) (Issued, error) {
+	if err := s.allowed(ctx, sb, sec, r); err != nil {
+		return Issued{}, err
+	}
 	key := sb.ID + "/" + sec.ID + "/" + sec.UpdatedAt.String()
 	s.mu.Lock()
 	cached, ok := s.cache[key]
 	s.mu.Unlock()
 	if ok && s.now().Add(renewBefore).Before(cached.Expires) {
 		return cached, nil
-	}
-	if err := s.allowed(ctx, sb, sec, r); err != nil {
-		return Issued{}, err
 	}
 	value, err := s.Secrets.Value(ctx, sb.EnvironmentID, sec.ID)
 	if err != nil {
