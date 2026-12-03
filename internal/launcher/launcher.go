@@ -142,7 +142,9 @@ func (l *Launcher) Watch(ctx context.Context, report func(State)) {
 	}
 }
 
-// HTTPServing reports whether a Studio answers its auth status on addr.
+// HTTPServing reports whether a Studio answers its auth status on addr. One that waits, as
+// for the keychain holding its key to unlock, answers 503 with X-Studio-Waiting and counts:
+// it holds the address and the data, shows the wait in its pages, and quits when asked.
 func HTTPServing(addr string) func(ctx context.Context) bool {
 	client := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: 2 * time.Second}
 	return func(ctx context.Context) bool {
@@ -155,6 +157,9 @@ func HTTPServing(addr string) func(ctx context.Context) bool {
 			return false
 		}
 		defer resp.Body.Close()
+		if resp.Header.Get("X-Studio-Waiting") != "" {
+			return true
+		}
 		var body struct {
 			Authenticated *bool `json:"authenticated"`
 		}

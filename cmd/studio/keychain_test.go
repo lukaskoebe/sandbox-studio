@@ -133,6 +133,10 @@ func TestOpenVaultWaitsForALockedKeychainWithoutAskingItAgain(t *testing.T) {
 	if resp, _ := request(t, http.MethodGet, base+"/api/environments", ""); resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("an API path while waiting: %d", resp.StatusCode)
 	}
+	// The app, the tray, `studio restart` and the doctor see a Studio that waits as running.
+	if !studioRunning(context.Background(), addr) {
+		t.Fatal("a Studio waiting for the keychain doesn't count as running")
+	}
 	// The login endpoints are still the auth middleware's: `studio quit` and launch links work.
 	if resp, _ := request(t, http.MethodPost, base+"/api/auth/quit", ""); resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusOK {
 		t.Fatalf("quit without the control token: %d", resp.StatusCode)

@@ -114,4 +114,21 @@ func TestHTTPServing(t *testing.T) {
 	if HTTPServing(strings.TrimPrefix(other.URL, "http://"))(context.Background()) {
 		t.Fatal("another server counted as Studio")
 	}
+	// A Studio waiting for the keychain answers 503, and runs all the same.
+	waiting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Studio-Waiting", "keychain")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"waiting":"keychain"}`))
+	}))
+	defer waiting.Close()
+	if !HTTPServing(strings.TrimPrefix(waiting.URL, "http://"))(context.Background()) {
+		t.Fatal("a Studio waiting for the keychain wasn't seen")
+	}
+	unavailable := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer unavailable.Close()
+	if HTTPServing(strings.TrimPrefix(unavailable.URL, "http://"))(context.Background()) {
+		t.Fatal("another server's 503 counted as Studio")
+	}
 }
