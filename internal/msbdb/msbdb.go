@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -599,9 +600,21 @@ const BackupPrefix = ".backup-"
 // read drops all of that process's POSIX locks on them, the library's SQLite locks too, so
 // another msb process could delete the WAL under the library. Studio runs it in a process
 // of its own (`studio msb-backup`).
+//
+// A second copy in the same second gets the name with .2, .3 and so on after it, which sorts
+// after the first.
 func Backup(ctx context.Context, path string, now time.Time, keep int) (string, error) {
-	out := path + BackupPrefix + now.UTC().Format("20060102T150405Z")
-	if err := copyCatalog(ctx, path, out); err != nil {
+	stamp := path + BackupPrefix + now.UTC().Format("20060102T150405Z")
+	out, err := copyCatalog(ctx, path, func(try int) string {
+		switch {
+		case try == 0:
+			return stamp
+		case try < 9: // .2 to .9, so that the names sort by when they were made
+			return fmt.Sprintf("%s.%d", stamp, try+1)
+		}
+		return ""
+	})
+	if err != nil {
 		return "", err
 	}
 	old, err := filepath.Glob(path + BackupPrefix + "*")
@@ -614,41 +627,57 @@ func Backup(ctx context.Context, path string, now time.Time, keep int) (string, 
 	return out, nil
 }
 
-// copyCatalog writes a checked, self-contained copy of the catalog at path to out, without
-// opening path: see Backup.
-func copyCatalog(ctx context.Context, path, out string) error {
+// copyCatalog writes a checked, self-contained copy of the catalog at path, without opening
+// path (see Backup), and returns it. The copy takes the first of names(0), names(1) and so on
+// that no file has, until names returns "": it is made beside the catalog and then linked
+// there, so a file that was there is never replaced or removed, and a copy is never seen half
+// written.
+func copyCatalog(ctx context.Context, path string, names func(try int) string) (string, error) {
 	work, err := workDir(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.RemoveAll(work)
 	var copied string
 	for try := 0; try < 3 && copied == ""; try++ {
 		if copied, err = snapshot(path, filepath.Join(work, fmt.Sprint(try))); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if copied == "" {
-		return errors.New("the database kept changing while it was copied")
+		return "", errors.New("the database kept changing while it was copied")
 	}
 	if err := Check(ctx, copied); err != nil {
-		return fmt.Errorf("the copy fails its check, so it isn't kept: %w", err)
+		return "", fmt.Errorf("the copy fails its check, so it isn't kept: %w", err)
 	}
 	db, err := open(copied)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// VACUUM INTO writes one self-contained file, with the WAL's pages in it.
-	_, err = db.ExecContext(ctx, "VACUUM INTO ?", out)
+	made := filepath.Join(work, "copy")
+	_, err = db.ExecContext(ctx, "VACUUM INTO ?", made)
 	db.Close()
-	if err == nil {
-		// Only this account reads it, as msb keeps the catalog itself.
-		err = os.Chmod(out, 0o600)
-	}
 	if err != nil {
-		os.Remove(out)
+		return "", err
 	}
-	return err
+	// Only this account reads it, as msb keeps the catalog itself.
+	if err := os.Chmod(made, 0o600); err != nil {
+		return "", err
+	}
+	for try := 0; ; try++ {
+		out := names(try)
+		if out == "" {
+			return "", fmt.Errorf("keep a copy of the catalog: %w", fs.ErrExist)
+		}
+		err := os.Link(made, out)
+		if err == nil {
+			return out, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
 }
 
 // BeforePrefix names the copy KeepBefore keeps: path + BeforePrefix + msb's version.
@@ -668,7 +697,12 @@ func KeepBefore(ctx context.Context, path, version string, keep int) (string, er
 	if _, err := os.Stat(out); err == nil {
 		return "", nil
 	}
-	if err := copyCatalog(ctx, path, out); err != nil {
+	if _, err := copyCatalog(ctx, path, func(try int) string {
+		if try == 0 {
+			return out
+		}
+		return ""
+	}); err != nil {
 		return "", err
 	}
 	old, err := filepath.Glob(path + BeforePrefix + "*")

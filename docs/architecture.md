@@ -159,7 +159,9 @@ React SPA (embedded) ── HTTP · SSE · WebSocket ──┐
     ten: every five minutes when it changed, and soon after a create, fork, rebase, disk resize
     or repair (`cmd/studio/runtime_host.go`, `msbdb.Backup`). The copy is taken from a snapshot
     of the database and its `-wal` (retried while either changes), never from msb's open files,
-    and kept only when SQLite's quick check passes. A process of its own makes it (`studio
+    and kept only when SQLite's quick check passes. It is made in a work directory and linked
+    into place, never over a file that is there: a second copy in the same second is named
+    `.2`, `.3` and so on after the time. A process of its own makes it (`studio
     msb-backup`), as `studio msb-sandbox-id` reads msb's records for Repair. Once Studio's msb
     library has the database open, Studio's process must not open its files at all, not even
     to read them: closing any descriptor of a file drops all of the process's POSIX locks on

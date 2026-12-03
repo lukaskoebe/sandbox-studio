@@ -559,6 +559,57 @@ func TestBackupCopiesACatalogInUseWithItsWAL(t *testing.T) {
 	}
 }
 
+// Two copies in one second both stay: the second neither fails on the first's name nor
+// removes it.
+func TestBackupTwiceInOneSecondKeepsBoth(t *testing.T) {
+	ctx := context.Background()
+	path := catalog(t)
+	first, err := Backup(ctx, path, now, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Backup(ctx, path, now, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second == first || second != first+".2" {
+		t.Fatalf("second copy %q, want %q", second, first+".2")
+	}
+	for _, f := range []string{first, second} {
+		if names, err := Sandboxes(ctx, f); err != nil || strings.Join(names, ",") != "ss-a" {
+			t.Fatalf("%s knows %v, %v", f, names, err)
+		}
+		if info, err := os.Stat(f); err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("%s: %v, %v", f, info, err)
+		}
+	}
+	saved, err := Saved(path)
+	if err != nil || len(saved) != 2 || saved[0] != second {
+		t.Fatalf("Saved = %v, %v; want both copies, the second first", saved, err)
+	}
+	// A name that is taken is never replaced.
+	if _, err := KeepBefore(ctx, path, "0.8.3", 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+BeforePrefix+"0.8.4", []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copyCatalog(ctx, path, func(try int) string {
+		if try == 0 {
+			return path + BeforePrefix + "0.8.4"
+		}
+		return ""
+	}); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("copy over a taken name = %v, want ErrExist", err)
+	}
+	if b, _ := os.ReadFile(path + BeforePrefix + "0.8.4"); string(b) != "kept" {
+		t.Fatalf("the file in the way holds %q", b)
+	}
+	if work, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "msb.db.salvage-*")); len(work) != 0 {
+		t.Fatalf("work directories left: %v", work)
+	}
+}
+
 func TestBackupKeepsNoDamagedCatalog(t *testing.T) {
 	path := catalog(t)
 	damageTail(t, path, 4096)
