@@ -75,7 +75,7 @@ func requestFits(r store.Rule, req *HTTPRequest) bool {
 	if r.Method == "" && r.PathPrefix == "" {
 		return true
 	}
-	if req == nil || (r.Method != "" && r.Method != req.Method && r.Method != req.Preflight) {
+	if req == nil || (r.Method != "" && !methodFits(r, req)) {
 		return false
 	}
 	if r.PathPrefix == "" {
@@ -87,6 +87,17 @@ func requestFits(r store.Rule, req *HTTPRequest) bool {
 		return false
 	}
 	return strings.HasPrefix(clean, strings.TrimSuffix(r.PathPrefix, "*"))
+}
+
+// methodFits reports whether the method of a rule that names one covers req: its method, or for
+// a preflight the method it asks about. Case is ignored, as some upstreams take "delete" for
+// DELETE. A request whose headers name another method (Override) may be any method upstream, so
+// an allow doesn't cover it and a deny does, as with paths.
+func methodFits(r store.Rule, req *HTTPRequest) bool {
+	if req.Override {
+		return r.Action == store.ActionDeny
+	}
+	return strings.EqualFold(r.Method, req.Method) || strings.EqualFold(r.Method, req.Preflight)
 }
 
 // cleanPath resolves a request path the way the upstream is likely to: dot segments and doubled

@@ -160,6 +160,12 @@ only a path that is already clean: `/repos/../x` isn't covered by `/repos/*`, si
 might read it as `/x`. A deny matches the cleaned path, so it can't be walked around. A backslash
 counts as a slash, and the whole path is matched, however little of it an approval shows.
 
+Methods are matched ignoring case, since some upstreams take `delete` for `DELETE`. A request
+with a method-override header (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`)
+may be any method to the upstream: a rule that names a method covers it only if it is a deny
+(`policy.methodFits`), so an allow of `GET /x/*` doesn't let a `GET` that says `DELETE` through,
+and a deny of `DELETE /api/*` refuses a `POST` that might be one.
+
 A connection a rule's host and ports name goes through only if Studio can read its requests. One
 whose first bytes aren't HTTP or TLS within the gateway's wait, such as SSH or a method Studio
 doesn't know, is closed and shows its reason in Connections: otherwise it would pass a deny rule

@@ -44,6 +44,38 @@ func TestRequestRulesDecideTheRequestsTheyNameOnly(t *testing.T) {
 	}
 }
 
+// A rule's method covers the method in any case, as some upstreams take "delete" for DELETE. A
+// request whose headers name another method may be that one upstream: an allow naming a method
+// doesn't cover it, and a deny naming one does.
+func TestRequestRulesMethodsIgnoreCaseAndOverrides(t *testing.T) {
+	rules := []store.Rule{
+		{ID: "all", Host: "api.example.com", Action: store.ActionAllow},
+		{ID: "no-delete", Host: "api.example.com", Method: "DELETE", PathPrefix: "/api/*", Action: store.ActionDeny},
+		{ID: "public", Host: "api.example.com", Method: "GET", PathPrefix: "/x/*", Action: store.ActionAllow},
+	}
+	for _, c := range []struct {
+		name, method, path string
+		override           bool
+		want               string
+	}{
+		{"a deny covers its method in lower case", "delete", "/api/x", false, "no-delete"},
+		{"a deny covers its method in mixed case", "DeLeTe", "/api/x", false, "no-delete"},
+		{"a deny covers a request that names another method", "POST", "/api/x", true, "no-delete"},
+		{"an allow covers its method in lower case", "get", "/x/y", false, "public"},
+		{"an allow doesn't cover a request that names another method", "GET", "/x/y", true, "all"},
+	} {
+		req := &HTTPRequest{Method: c.method, Path: c.path, Override: c.override}
+		if r, ok := matchRule(rules, "", "", "api.example.com", 443, req); !ok || r.ID != c.want {
+			t.Errorf("%s: got %q (%v), want %q", c.name, r.ID, ok, c.want)
+		}
+	}
+
+	// Without a host rule, an allow narrowed to a method leaves an overriding request undecided.
+	if r, ok := matchRule(rules[2:3], "", "", "api.example.com", 443, &HTTPRequest{Method: "GET", Path: "/x/y", Override: true}); ok {
+		t.Errorf("an overriding request was allowed by %q", r.ID)
+	}
+}
+
 // Rules match the path that goes upstream, however little of it is shown.
 func TestRequestRulesMatchTheFullPath(t *testing.T) {
 	rules := []store.Rule{
