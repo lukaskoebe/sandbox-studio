@@ -179,7 +179,7 @@ test("@ mentions another chat: the agent gets its conversation", async ({
 
   // In the message, the chat is a link to it.
   const message = page.getByRole("log").or(page.getByLabel("Messages"))
-  await message.getByRole("link", { name: `"${title}"` }).click()
+  await message.getByRole("link", { name: title, exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`thread=${earlier}`))
 })
 

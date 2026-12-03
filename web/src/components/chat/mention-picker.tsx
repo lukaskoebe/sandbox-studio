@@ -467,7 +467,10 @@ function ChatChip({ chat, mention }: { chat: string; mention: Mention }) {
   const body = (
     <>
       <ChatCircleIcon className="size-3 shrink-0" />
-      <span className="min-w-0 truncate">{mentionLabel(mention)}</span>
+      {/* The title as it reads, beside the chat's icon; the quotes are the box's way of typing it. */}
+      <span className="min-w-0 truncate font-sans">
+        {mention.title || "A chat"}
+      </span>
     </>
   )
   if (!env)
