@@ -1468,17 +1468,25 @@ func (s *Service) promptNotes(ctx context.Context, c store.Chat) (string, func()
 	return note, sent, nil
 }
 
+// isCommand says whether text is a slash command such as /compact. The agents take one only
+// as the whole prompt, so Studio's notes wait for the next message instead.
+func isCommand(text string) bool { return strings.HasPrefix(strings.TrimSpace(text), "/") }
+
 // start opens a turn with the user's item and runs the prompt in the background.
 func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []acp.ContentBlock, model string) (store.ChatTurn, error) {
-	note, sent, err := l.s.promptNotes(ctx, c)
-	if err != nil {
-		return store.ChatTurn{}, err
-	}
-	if note != "" {
-		blocks = append([]acp.ContentBlock{{Type: "text", Text: note}}, blocks...)
-	}
-	if user.Lead != nil {
-		blocks = append([]acp.ContentBlock{{Type: "text", Text: leadNote(user.Lead)}}, blocks...)
+	sent := func() {}
+	if !isCommand(user.Text) {
+		note, s, err := l.s.promptNotes(ctx, c)
+		if err != nil {
+			return store.ChatTurn{}, err
+		}
+		if note != "" {
+			blocks = append([]acp.ContentBlock{{Type: "text", Text: note}}, blocks...)
+		}
+		if user.Lead != nil {
+			blocks = append([]acp.ContentBlock{{Type: "text", Text: leadNote(user.Lead)}}, blocks...)
+		}
+		sent = s
 	}
 	t, err := l.s.Store.StartChatTurnOn(ctx, c.ID, store.OriginChat, "", model)
 	if err != nil {

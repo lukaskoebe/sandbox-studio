@@ -691,11 +691,16 @@ func TestPromptNoteGoesWithTheNextPromptOnce(t *testing.T) {
 		}
 		return "[Studio] your push was rejected", func() { pending--; told++ }, nil
 	}
+	f.wait(t, f.send(t, "/compact").ID)
 	f.wait(t, f.send(t, "one").ID)
 	f.wait(t, f.send(t, "two").ID)
 	prompts, _, _ := f.agent.Snapshot()
-	if !strings.Contains(string(prompts[0]), "[Studio] your push was rejected") || strings.Contains(string(prompts[1]), "[Studio]") || told != 1 {
-		t.Fatalf("prompts %s / %s, told %d", prompts[0], prompts[1], told)
+	// A slash command is the whole prompt, or the agent doesn't take it as one.
+	if strings.Contains(string(prompts[0]), "[Studio]") || !strings.Contains(string(prompts[0]), "/compact") {
+		t.Fatalf("command prompt %s", prompts[0])
+	}
+	if !strings.Contains(string(prompts[1]), "[Studio] your push was rejected") || strings.Contains(string(prompts[2]), "[Studio]") || told != 1 {
+		t.Fatalf("prompts %s / %s, told %d", prompts[1], prompts[2], told)
 	}
 }
 

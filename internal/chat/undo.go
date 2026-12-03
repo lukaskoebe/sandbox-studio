@@ -171,21 +171,41 @@ func (s *Service) collect(ctx context.Context, envID, sandboxID string) error {
 	return err
 }
 
+// commandTurn says whether the turn's message was a slash command (see isCommand).
+func (s *Service) commandTurn(ctx context.Context, chatID, turnID string) bool {
+	items, err := s.Store.ChatItems(ctx, chatID, turnID)
+	if err != nil {
+		return false
+	}
+	for _, it := range items {
+		if v := ItemView(it); it.Kind == KindUser && v.User != nil {
+			return isCommand(v.User.Text)
+		}
+	}
+	return false
+}
+
 // undoNote is the text the next prompt starts with after an undo, so the agent knows its
-// edits are gone. It is due while the chat's newest turn is undone, so it goes out once.
+// edits are gone. It is due while the chat's newest turn is undone, so it goes out once; a
+// slash command since doesn't count.
 func (s *Service) undoNote(ctx context.Context, c store.Chat) (string, error) {
 	turns, err := s.Store.ChatTurns(ctx, c.ID)
 	if err != nil {
 		return "", err
 	}
+	// A slash command since (a /compact) changed no files and carried no note.
+	end := len(turns)
+	for end > 0 && turns[end-1].UndoneAt == nil && s.commandTurn(ctx, c.ID, turns[end-1].ID) {
+		end--
+	}
 	n := 0
-	for n < len(turns) && turns[len(turns)-1-n].UndoneAt != nil {
+	for n < end && turns[end-1-n].UndoneAt != nil {
 		n++
 	}
 	if n == 0 {
 		return "", nil
 	}
-	first := turns[len(turns)-n]
+	first := turns[end-n]
 	prompt := ""
 	if items, err := s.Store.ChatItems(ctx, c.ID, first.ID); err == nil {
 		for _, it := range items {

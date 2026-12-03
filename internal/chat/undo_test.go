@@ -58,14 +58,15 @@ func TestUndo(t *testing.T) {
 		t.Fatalf("undo twice: %v", err)
 	}
 
-	// The next prompt tells the agent, once.
+	// The next prompt tells the agent, once; a slash command goes alone and doesn't count.
+	f.wait(t, f.send(t, "/compact").ID)
 	for range 2 {
 		f.wait(t, f.send(t, "four").ID)
 	}
 	prompts, _, _ := f.agent.Snapshot()
 	note := "[Studio] The user undid your changes from the last 2 requests; the files are back as they were before 'two'."
-	if !strings.Contains(string(prompts[3]), note) || strings.Contains(string(prompts[4]), "[Studio]") {
-		t.Fatalf("prompts %s / %s", prompts[3], prompts[4])
+	if strings.Contains(string(prompts[3]), "[Studio]") || !strings.Contains(string(prompts[4]), note) || strings.Contains(string(prompts[5]), "[Studio]") {
+		t.Fatalf("prompts %s / %s / %s", prompts[3], prompts[4], prompts[5])
 	}
 	// Undo isn't offered while a turn runs or the chat is in the terminal.
 	if _, err := f.s.Store.SetChatState(ctx, env, f.chat.ID, store.ChatTerminal); err != nil {
