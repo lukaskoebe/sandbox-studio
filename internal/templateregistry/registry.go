@@ -52,6 +52,7 @@ type Registry struct {
 	baseLeases map[baseLeaseKey]*baseArtifactLease
 	problems   []error    // what the last Reconcile left unsettled
 	mu         sync.Mutex // catalog operations, base leases and file opens are serialized
+	publishing func()     // a test's hook: Publish calls it, without the lock, before it copies
 }
 
 // Open initializes a private artifact tree and recovers interrupted operations.
@@ -184,43 +185,54 @@ func (r *Registry) StagingDir(ctx context.Context, env string) (string, error) {
 // The host builder must obtain base metadata from its approved, pinned Studio
 // base, then use templateimage.Compose. This internal API checks consistency,
 // not remote base provenance; it must not accept browser-supplied OCI metadata.
+//
+// The catalog steps hold the registry lock; copying the layer, which may be gigabytes,
+// doesn't, so pulls and template starts don't wait on it. Nothing else writes a creating
+// template's staging directory: only the build worker publishes, Reconcile runs before it
+// starts, and an environment delete takes the template's record away first, which the last
+// step checks under the lock before it makes the files visible.
 func (r *Registry) Publish(ctx context.Context, in store.Template, image templateimage.Image, layer templateexport.Layer) (out store.Template, retErr error) {
 	if !validID(in.EnvironmentID) || filepath.Dir(layer.Path) != filepath.Join(r.dir, in.EnvironmentID, ".incoming") ||
 		!strings.HasPrefix(filepath.Base(layer.Path), ".oci-layer-") {
 		return out, errors.New("template layer must come from this environment's staging directory")
 	}
 	source := filepath.Join(in.EnvironmentID, ".incoming", filepath.Base(layer.Path))
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	// Establish ownership before registering cleanup: a symlinked parent must
 	// not make us remove a file from another environment, even within root.
-	if err := r.noSymlinks(filepath.Dir(source)); err != nil {
+	if err := r.locked(func() error { return r.noSymlinks(filepath.Dir(source)) }); err != nil {
 		return out, err
 	}
 	defer func() {
-		if err := r.root.Remove(source); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := r.locked(func() error { return r.root.Remove(source) }); err != nil && !errors.Is(err, os.ErrNotExist) {
 			retErr = errors.Join(retErr, fmt.Errorf("remove received template layer: %w", err))
 		}
 	}()
 	if err := verifyImage(in, image, layer); err != nil {
 		return out, err
 	}
-	if err := r.noSymlinks(source); err != nil {
-		return out, err
-	}
-	if existing, err := r.st.TemplateByKey(ctx, in.EnvironmentID, in.CacheKey); err == nil {
-		if existing.State != store.TemplateStateReady {
-			return out, store.ErrConflict
+	created := false
+	err := r.locked(func() error {
+		if err := r.noSymlinks(source); err != nil {
+			return err
 		}
-		if err := r.checkArtifacts(existing); err != nil {
-			return out, err
+		if existing, err := r.st.TemplateByKey(ctx, in.EnvironmentID, in.CacheKey); err == nil {
+			if existing.State != store.TemplateStateReady {
+				return store.ErrConflict
+			}
+			if err := r.checkArtifacts(existing); err != nil {
+				return err
+			}
+			out = existing
+			return nil
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
 		}
-		return existing, nil
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return out, err
-	}
-	out, err := r.st.CreateTemplate(ctx, in)
-	if err != nil {
+		var err error
+		out, err = r.st.CreateTemplate(ctx, in)
+		created = err == nil
+		return err
+	})
+	if !created { // a cache hit, or a failure
 		return out, err
 	}
 	stage := filepath.Join(out.EnvironmentID, "."+out.ID+".publishing")
@@ -231,10 +243,20 @@ func (r *Registry) Publish(ctx context.Context, in store.Template, image templat
 		}
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		retErr = errors.Join(retErr, r.remove(cleanup, out.EnvironmentID, out.ID))
+		retErr = errors.Join(retErr, r.locked(func() error {
+			err := r.remove(cleanup, out.EnvironmentID, out.ID)
+			if errors.Is(err, store.ErrNotFound) {
+				// The record went with its environment; the staging files are this publish's.
+				return r.root.RemoveAll(stage)
+			}
+			return err
+		}))
 	}()
 	if err := r.root.Mkdir(stage, 0o700); err != nil {
 		return out, err
+	}
+	if r.publishing != nil {
+		r.publishing()
 	}
 	for name, data := range map[string][]byte{"manifest.json": image.Manifest, "config.json": image.Config} {
 		if err := r.writeFile(filepath.Join(stage, name), data); err != nil {
@@ -247,23 +269,42 @@ func (r *Registry) Publish(ctx context.Context, in store.Template, image templat
 	if err := r.syncDir(stage); err != nil {
 		return out, err
 	}
-	if _, err := r.root.Lstat(final); !errors.Is(err, os.ErrNotExist) {
-		return out, errors.New("template destination already exists or is inaccessible")
-	}
-	if err := r.root.Rename(stage, final); err != nil {
-		return out, err
-	}
-	if err := r.syncDir(out.EnvironmentID); err != nil {
-		return out, err
-	}
 	artifacts := []store.TemplateArtifact{
 		artifact("manifest", image.ManifestDescriptor), artifact("config", image.ConfigDescriptor), artifact("layer", image.LayerDescriptor),
 	}
-	if err := r.st.ReadyTemplate(ctx, out.EnvironmentID, out.ID, artifacts); err != nil {
+	err = r.locked(func() error {
+		// The record must still be the one this publish created: an environment delete
+		// during the copy took it away.
+		current, err := r.st.Template(ctx, out.EnvironmentID, out.ID)
+		if err != nil {
+			return err
+		}
+		if current.State != store.TemplateStateCreating {
+			return store.ErrConflict
+		}
+		if _, err := r.root.Lstat(final); !errors.Is(err, os.ErrNotExist) {
+			return errors.New("template destination already exists or is inaccessible")
+		}
+		if err := r.root.Rename(stage, final); err != nil {
+			return err
+		}
+		if err := r.syncDir(out.EnvironmentID); err != nil {
+			return err
+		}
+		return r.st.ReadyTemplate(ctx, out.EnvironmentID, out.ID, artifacts)
+	})
+	if err != nil {
 		return out, err
 	}
 	out.State, out.Artifacts = store.TemplateStateReady, artifacts
 	return out, nil
+}
+
+// locked runs f under the registry lock.
+func (r *Registry) locked(f func() error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return f()
 }
 
 func artifact(role string, d templateimage.Descriptor) store.TemplateArtifact {

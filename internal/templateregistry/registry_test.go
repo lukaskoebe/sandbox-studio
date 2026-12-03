@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/ocilayer"
@@ -383,6 +384,63 @@ func TestRegistryPublishCacheHitReopenAndScope(t *testing.T) {
 	if env, err := f.reg.Authenticate(f.ctx, ref.Username, ref.Password); err != nil || env != f.env.ID {
 		t.Fatalf("credentials did not survive reopen: %q, %v", env, err)
 	}
+}
+
+// Publish copies the layer, which may be gigabytes, without the registry lock, so a pull of
+// another template goes on meanwhile; an environment delete during the copy leaves no
+// template behind.
+func TestRegistryPublishCopiesWithoutTheLock(t *testing.T) {
+	f := newRegistryFixture(t)
+	in, _, image, layer, _ := registryBundle(t, f, f.env.ID, "first filesystem")
+	first, err := f.reg.Publish(f.ctx, in, image, layer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := registryTemplate(f.env.ID, `{"schema":"sandbox-studio/v1","cpus":4}`, registryBase())
+	_, _, secondImage, secondLayer, _ := registryBundle(t, f, f.env.ID, "second filesystem")
+	f.reg.publishing = func() {
+		done := make(chan error, 1)
+		go func() {
+			file, _, err := f.reg.OpenArtifact(f.ctx, f.env.ID, first.ID, "manifests", first.Artifacts[0].Digest)
+			if file != nil {
+				file.Close()
+			}
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("pull during a publish: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("a pull waited for a publish's copy")
+		}
+	}
+	published, err := f.reg.Publish(f.ctx, second, secondImage, secondLayer)
+	if err != nil || published.State != store.TemplateStateReady {
+		t.Fatalf("Publish = %+v, %v", published, err)
+	}
+
+	other, err := f.st.CreateEnvironment(f.ctx, "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	third, _, thirdImage, thirdLayer, _ := registryBundle(t, f, other.ID, "third filesystem")
+	f.reg.publishing = func() {
+		if err := f.st.DeleteEnvironment(f.ctx, other.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := f.reg.Publish(f.ctx, third, thirdImage, thirdLayer); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("Publish into a deleted environment = %+v, %v", out, err)
+	}
+	if entries, err := os.ReadDir(filepath.Join(f.root, other.ID)); err != nil || len(entries) != 1 || entries[0].Name() != ".incoming" {
+		t.Fatalf("files of the deleted environment: %v, %v", entries, err)
+	}
+	if err := f.reg.DeleteEnvironment(f.ctx, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertMissing(t, filepath.Join(f.root, other.ID))
 }
 
 func TestRegistryRejectsTamperedAndUnownedLayers(t *testing.T) {
