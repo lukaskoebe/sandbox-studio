@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.33.0 — 2026-12-04
 
 - While you drive a page in the live view, **⌘K** (Ctrl+K) and **Ctrl+B** go to the page,
   as other keys do, instead of opening Studio's search or folding its sidebar.
