@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -579,7 +580,8 @@ func TestBackupTwiceInOneSecondKeepsBoth(t *testing.T) {
 		if names, err := Sandboxes(ctx, f); err != nil || strings.Join(names, ",") != "ss-a" {
 			t.Fatalf("%s knows %v, %v", f, names, err)
 		}
-		if info, err := os.Stat(f); err != nil || info.Mode().Perm() != 0o600 {
+		// Windows has no permission bits for Go to report: every file reads as 0666.
+		if info, err := os.Stat(f); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 			t.Fatalf("%s: %v, %v", f, info, err)
 		}
 	}

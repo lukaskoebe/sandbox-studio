@@ -113,6 +113,8 @@ mkdir -p "$tmp/root-id"
 printf '#!/bin/sh\n[ "$1" = -u ] && echo 0 && exit 0\nexec /usr/bin/id "$@"\n' >"$tmp/root-id/id"
 chmod 755 "$tmp/root-id/id"
 cp "$tmp/calls" "$tmp/calls.saved"
+# The fake id is for these subshells only.
+# shellcheck disable=SC2030
 if (
 	PATH="$tmp/root-id:$PATH"
 	run_install "$tmp/as-root"
@@ -122,6 +124,7 @@ fi
 grep -q 'SANDBOX_STUDIO_ALLOW_ROOT' "$tmp/out" || fail "no root error in the output: $(cat "$tmp/out")"
 [ ! -e "$tmp/as-root/studio" ] || fail "a binary was installed as root"
 cmp -s "$tmp/calls" "$tmp/calls.saved" || fail "a refused install as root restarted Studio"
+# shellcheck disable=SC2031
 (
 	PATH="$tmp/root-id:$PATH"
 	export SANDBOX_STUDIO_ALLOW_ROOT=1
