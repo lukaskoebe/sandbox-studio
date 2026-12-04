@@ -607,6 +607,12 @@ The user sees your task list in the Tasks tab. The `studio` MCP server has tools
 [credential]
 	helper = /opt/studio/bin/studio-agent git-credential
 	useHttpPath = true
+== .config/git/studio-signing mode=644 block=true
+# <!-- sandbox-studio:begin -->
+# <!-- sandbox-studio:end -->
+== .config/git/allowed_signers mode=644 block=true
+# <!-- sandbox-studio:begin -->
+# <!-- sandbox-studio:end -->
 == acp command
 ["opencode" "acp"]
 == acp env OPENAI_API_KEY=studio-0123456789abcdef0123456789abcdef

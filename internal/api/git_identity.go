@@ -58,7 +58,20 @@ func (s *Server) sessionGitIdentity(ctx context.Context, p store.Teammate) (name
 // harnessTeammate is what the harness adapters get of p.
 func (s *Server) harnessTeammate(ctx context.Context, p store.Teammate) harness.Teammate {
 	name, email := s.sessionGitIdentity(ctx, p)
-	return harness.Teammate{Name: p.Name, Role: p.Role, Soul: p.Soul, Model: p.Model, Models: p.Models, GitName: name, GitEmail: email}
+	t := harness.Teammate{Name: p.Name, Role: p.Role, Soul: p.Soul, Model: p.Model, Models: p.Models, GitName: name, GitEmail: email}
+	if p.UseHostGitIdentity && email != "" && email == s.hostGitIdentity(ctx).Email {
+		t.SigningKey = s.signingKey(ctx, p.EnvironmentID)
+	}
+	return t
+}
+
+// signingKey is the key Studio signs the user's commits in envID's computers with, empty
+// while commit signing is off (gitreview.Service.SigningKey).
+func (s *Server) signingKey(ctx context.Context, envID string) string {
+	if s.Git == nil {
+		return ""
+	}
+	return s.Git.SigningKey(ctx, envID)
 }
 
 func (s *Server) registerGitIdentity(api huma.API) {

@@ -13,6 +13,7 @@ import {
   KeyIcon,
   MegaphoneIcon,
   ScalesIcon,
+  SealCheckIcon,
   ShieldIcon,
   type Icon,
 } from "@phosphor-icons/react"
@@ -147,6 +148,17 @@ const kinds: Record<string, ApprovalKind> = {
         : a.subject
     },
     icon: KeyIcon,
+    area: "git",
+  },
+  "git.sign": {
+    title: "Commit signed",
+    summary: (a) => {
+      const sig = a.gitSign
+      return sig
+        ? `${sig.teammateName || sig.sandboxName} signed the ${sig.object} “${sig.summary}”`
+        : a.subject
+    },
+    icon: SealCheckIcon,
     area: "git",
   },
   "secret.rejected": {
@@ -313,6 +325,7 @@ export function approvalSource(a: Approval): string | undefined {
     a.browserControl?.sandboxName ??
     a.browserShow?.sandboxName ??
     a.gitCredential?.sandboxName ??
+    a.gitSign?.sandboxName ??
     a.secretRejected?.sandboxName ??
     a.chatPermission?.sandboxName ??
     a.report?.teammateName ??
@@ -337,6 +350,7 @@ export function approvalDecision(a: Approval): string {
     return a.status === "approved" ? "Took the wheel" : "Seen"
   if (a.kind === "git.credential")
     return a.status === "approved" ? "Adding a forge" : "Not now"
+  if (a.kind === "git.sign") return "Signed with your key"
   if (a.kind === "credential.issue")
     return a.status === "approved" ? "Allowed" : "Denied"
   if (a.kind === "secret.rejected")

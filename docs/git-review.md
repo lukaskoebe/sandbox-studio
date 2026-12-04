@@ -112,8 +112,9 @@ The config holds only these internal URLs, never a token or key.
   `SSH_AUTH_SOCK` on Linux and macOS, the OpenSSH agent's pipe `\\.\pipe\openssh-ssh-agent`
   on Windows. Studio reads the environment it was started with, so start it from a shell where
   `ssh-add -l` lists your key, or set `SSH_AUTH_SOCK` for autostart. Studio offers the first
-  six keys. Only Studio's own fetches and approved pushes use the agent; the socket is never
-  forwarded into a sandbox, and sandboxes still go through review. A hardware key or a
+  six keys. Only Studio's own fetches, approved pushes and [commit signatures](#commit-signing)
+  use the agent; the socket is never forwarded into a sandbox, and sandboxes still go through
+  review. A hardware key or a
   password manager may ask you to confirm each signature; Studio fetches each staging mirror
   at most once every 30 seconds ([Push](#push)). When a signature takes more than two
   seconds, the forge row suggests a dedicated Studio key, which you can dismiss. If the agent
@@ -172,6 +173,50 @@ The config holds only these internal URLs, never a token or key.
 - A sandbox reaching an SSH host without a forge makes a plain TCP connection through the
   gateway, decided by the network policy like any host and port; it has no key unless the
   agent made one and someone registered it, which bypasses review.
+
+## Commit signing
+
+Studio signs the commits made in the user's name in computers with a key of the host's SSH
+agent, as SSH signatures that forges show as verified. The agent stays on the host: git in the
+computer hands what it signs to Studio, which has the agent sign it. Code:
+`internal/gitreview/sign.go`, the guest side in `internal/agentcall/gitsign.go`, the git setup
+in `harness.SigningFiles`.
+
+- **Setting:** **Settings → Git forges → Sign my commits**, per environment, off by default.
+  Turning it on takes one of the agent's keys (`PUT /api/environments/{env}/git-signing` with
+  `{enabled, fingerprint}`, 409 when the agent doesn't hold the key); Studio keeps its public
+  key, so a key later taken out of the agent stays chosen, and signing then fails until it is
+  back. Off keeps the key for next time. A change reconfigures the environment's running
+  computers (`TopicTeammates`).
+- **Whose commits:** the user's own computers (no teammate) and teammates set to commit as the
+  user (**Use my git identity**). A teammate with a name of its own commits unsigned: a
+  signature with the user's key would say the user wrote it.
+- **git setup:** the managed git config includes `~/.config/git/studio-signing` last. That
+  managed block sets `user.signingkey` to `key::<public key>`, `gpg.format = ssh`,
+  `gpg.ssh.program` to the agent, `gpg.ssh.allowedSignersFile` to `~/.config/git/allowed_signers`
+  and `commit.gpgSign`. `allowed_signers` holds the user's email with the key, for
+  `namespaces="git"`, so `git log --show-signature` and `git verify-commit` work in the
+  computer. Without signing both blocks are empty, which takes them out. Tags are signed with
+  `git tag -s`; `tag.gpgSign` would make every tag annotated. A computer whose agent is older
+  than Studio gets neither file (`Hub.WriteHomeFiles`), so it commits unsigned until it
+  restarts instead of failing.
+- **Signing program:** git runs `studio-agent -Y sign -n git -f <key file> -U <buffer>` and
+  reads `<buffer>.sig`. The agent sends the buffer, the key and the working directory over the
+  call socket (`git_sign`, at most 512 KB) and writes the armored signature. Verification
+  (`-Y verify`, `find-principals`, `check-novalidate`) goes to the computer's own
+  `ssh-keygen`.
+- **Checks:** Studio signs only when signing is on, the namespace is `git`, the key is the
+  chosen one, the buffer is a commit (`tree …` first) or an annotated tag (`object …`), and its
+  committer or tagger email is the host's git email (`git config --global user.email`). A
+  computer can't have Studio sign anything else in the user's name, such as a login challenge
+  or a commit with another author's email as committer. Refusals reach git's output, such as
+  "Sandbox Studio: commit signing is off. The user turns it on in Settings → Git forges.", and
+  the agent then knows to ask the user.
+- **Signature:** an SSHSIG (OpenSSH `PROTOCOL.sshsig`) over the buffer's SHA-512, in namespace
+  `git`; RSA keys sign with `rsa-sha2-512`. A hardware key or a password manager may ask to
+  confirm each signature; git waits up to 100 seconds.
+- **Activity:** each signature is a decided `git.sign` row ("Juno signed the commit
+  "Fix the parser""), under the Git filter.
 
 ## Local forges
 

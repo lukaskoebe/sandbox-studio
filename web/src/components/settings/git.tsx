@@ -8,6 +8,7 @@ import {
   KeyIcon,
   PlugsConnectedIcon,
   PlusIcon,
+  SealCheckIcon,
   TrashIcon,
   WarningIcon,
   XIcon,
@@ -34,7 +35,15 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import {
   stickyEnd,
   Table,
@@ -58,6 +67,7 @@ import {
 import { SettingsPage } from "@/components/settings/page"
 import { EmptyState } from "@/components/empty-state"
 import { SectionHeader } from "@/components/section-header"
+import { SettingRow, SettingsGroup } from "@/components/setting-row"
 import {
   $api,
   errorMessage,
@@ -178,8 +188,19 @@ export function GitSettings({
           )}
         </section>
 
+        <section className="space-y-2">
+          <SectionHeader
+            title="Commit signing"
+            icon={SealCheckIcon}
+            area="git"
+          />
+          <SettingsGroup>
+            <CommitSigning env={env} />
+          </SettingsGroup>
+        </section>
+
         <p className="text-xs text-muted-foreground">
-          The pushes and pull requests computers made are in{" "}
+          The pushes, pull requests and signatures of computers are in{" "}
           <Link
             to="/e/$env/activity"
             params={{ env }}
@@ -290,9 +311,7 @@ function ForgeRow({
                 {agent && !agent.available && (
                   <div className="flex items-start gap-1 text-amber-600 dark:text-amber-400">
                     <WarningIcon className="mt-0.5 size-3 shrink-0" />
-                    <span>
-                      {agent.message} {agent.fix}
-                    </span>
+                    <span>{agentProblem(agent)}</span>
                   </div>
                 )}
                 {forge.agentSlowAt && !forge.agentHintDismissed && (
@@ -492,6 +511,151 @@ function ForgeRow({
         </Dialog>
       </TableCell>
     </TableRow>
+  )
+}
+
+/** Why Studio can't use the SSH agent, as a sentence, and how to fix it. */
+function agentProblem(st: { message?: string; fix?: string }) {
+  const why = st.message ?? ""
+  return `${why}${why && !/[.!?]$/.test(why) ? "." : ""} ${st.fix ?? ""}`.trim()
+}
+
+/** An SSH key type as ssh-keygen names it: ed25519, ed25519-sk, ecdsa, ecdsa-sk, rsa. */
+function keyType(type: string) {
+  const sk = type.startsWith("sk-")
+  const name = type
+    .replace(/^sk-/, "")
+    .replace(/^ssh-/, "")
+    .replace(/@openssh\.com$/, "")
+    .replace(/^ecdsa-sha2-nistp\d+$/, "ecdsa")
+  return sk ? `${name}-sk` : name
+}
+
+/** A key of the SSH agent as the key menu names it: its comment, else its type and fingerprint. */
+function keyLabel(k: { type: string; fingerprint: string; comment?: string }) {
+  const fp = `${k.fingerprint.replace(/^SHA256:/, "").slice(0, 12)}…`
+  if (!k.type) return k.comment || fp
+  return k.comment
+    ? `${k.comment} (${keyType(k.type)})`
+    : `${keyType(k.type)} ${fp}`
+}
+
+/**
+ * Commit signing: Studio signs the commits made in your name in computers with a key of your
+ * SSH agent, which never enters them. Off until you turn it on.
+ */
+function CommitSigning({ env }: { env: string }) {
+  const queryClient = useQueryClient()
+  const signing = $api.useQuery("get", "/api/environments/{env}/git-signing", {
+    params: { path: { env } },
+  })
+  const agent = $api.useQuery("get", "/api/system/ssh-agent")
+  const identity = $api.useQuery("get", "/api/system/git-identity")
+  const set = $api.useMutation("put", "/api/environments/{env}/git-signing", {
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["get", "/api/environments/{env}/git-signing"],
+      }),
+    onError: (err) =>
+      toast.error("Could not change commit signing", {
+        description: errorMessage(err),
+      }),
+  })
+  const st = signing.data
+  const keys = agent.data?.keys ?? []
+  const chosen = st?.fingerprint ?? keys.at(0)?.fingerprint ?? ""
+  const held = keys.some((k) => k.fingerprint === chosen)
+  // The chosen key stays in the menu when the agent no longer holds it.
+  const options: Record<string, string> = Object.fromEntries(
+    keys.map((k) => [k.fingerprint, keyLabel(k)])
+  )
+  if (st?.fingerprint && !held)
+    options[st.fingerprint] =
+      `${keyLabel({ type: "", fingerprint: st.fingerprint, comment: st.comment })} · not in the agent`
+  const change = (enabled: boolean, fingerprint = chosen) =>
+    set.mutate({ params: { path: { env } }, body: { enabled, fingerprint } })
+  const noEmail = identity.data && !identity.data.email
+
+  return (
+    <SettingRow
+      icon={SealCheckIcon}
+      area="git"
+      title="Sign my commits"
+      description="Studio signs the commits made in your name, in your own computers and by teammates that commit as you, with a key of your SSH agent on this machine. The key never enters a computer; a hardware key or password manager may ask you to confirm each signature. Add the key to your forge as a signing key, and it shows the commits as verified."
+      control={
+        <div className="flex items-center gap-2">
+          <Select
+            value={chosen}
+            onValueChange={(v) => v && change(!!st?.enabled, v)}
+            items={options}
+            disabled={!st || set.isPending || !Object.keys(options).length}
+          >
+            <SelectTrigger
+              size="sm"
+              aria-label="Signing key"
+              className="w-48 max-w-full"
+            >
+              <SelectValue placeholder="No key" />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(options).map(([fp, label]) => (
+                <SelectItem key={fp} value={fp}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Switch
+            aria-label="Sign my commits"
+            checked={!!st?.enabled}
+            disabled={!st || set.isPending || (!st.enabled && !chosen)}
+            onCheckedChange={(enabled) => change(enabled)}
+          />
+        </div>
+      }
+    >
+      {agent.data && !agent.data.available && (
+        <p className="flex items-start gap-1.5 text-amber-600 dark:text-amber-400">
+          <WarningIcon className="mt-0.5 size-3.5 shrink-0" />
+          <span>{agentProblem(agent.data)}</span>
+        </p>
+      )}
+      {st?.enabled && st.fingerprint && agent.data?.available && !held && (
+        <p className="flex items-start gap-1.5 text-amber-600 dark:text-amber-400">
+          <WarningIcon className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            Your SSH agent no longer holds this key, so commits fail to sign.
+            Add it with <code className="font-mono">ssh-add</code>, or choose
+            another.
+          </span>
+        </p>
+      )}
+      {st?.enabled && noEmail && (
+        <p className="flex items-start gap-1.5 text-amber-600 dark:text-amber-400">
+          <WarningIcon className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            Studio signs only commits in your name, and this machine has none:
+            set{" "}
+            <code className="font-mono">git config --global user.email</code>.
+          </span>
+        </p>
+      )}
+      {st?.enabled && st.publicKey && st.fingerprint && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
+          <span className="min-w-0 break-all">
+            Signs as <Ident>{st.fingerprint}</Ident>
+          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => void copy(st.publicKey ?? "")}
+          >
+            <CopyIcon />
+            Copy public key
+          </Button>
+        </p>
+      )}
+    </SettingRow>
   )
 }
 

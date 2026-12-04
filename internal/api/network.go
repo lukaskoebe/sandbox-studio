@@ -70,6 +70,8 @@ type ApprovalView struct {
 	BrowserShow       *browser.ShowPayload       `json:"browserShow,omitempty" doc:"An agent shows the user a page in its browser"`
 	// GitCredential is set for git.credential approvals.
 	GitCredential *gitreview.GitCredentialPayload `json:"gitCredential,omitempty" doc:"git in a sandbox wants credentials for a host no forge covers"`
+	// GitSign is set for git.sign records.
+	GitSign *gitreview.SignPayload `json:"gitSign,omitempty" doc:"A commit or tag Studio signed with the user's SSH key"`
 	// SecretRejected is set for secret.rejected approvals.
 	SecretRejected *secretcheck.RejectedPayload `json:"secretRejected,omitempty" doc:"A host keeps refusing a secret's value"`
 	// CredentialIssue is set for credential.issue approvals.
@@ -134,6 +136,11 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		var p gitreview.GitCredentialPayload
 		if json.Unmarshal(a.Payload, &p) == nil {
 			v.GitCredential = &p
+		}
+	case gitreview.KindSign:
+		var p gitreview.SignPayload
+		if json.Unmarshal(a.Payload, &p) == nil {
+			v.GitSign = &p
 		}
 	case secretcheck.Kind:
 		var p secretcheck.RejectedPayload

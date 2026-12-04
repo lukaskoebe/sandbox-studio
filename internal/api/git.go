@@ -525,6 +525,44 @@ func (s *Server) registerForges(api huma.API) {
 		}
 		return &struct{ Body gitreview.AgentStatus }{s.Git.AgentStatus(ctx)}, nil
 	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getGitSigning", Method: http.MethodGet, Path: "/api/environments/{env}/git-signing", Tags: []string{"git"},
+		Summary:     "Commit signing",
+		Description: "Whether Studio signs the commits made in the user's name in computers with the user's SSH key, and the key.",
+	}, func(ctx context.Context, in *envPath) (*struct{ Body gitreview.Signing }, error) {
+		if s.Git == nil {
+			return nil, huma.Error503ServiceUnavailable("the git remote is not running")
+		}
+		v, err := s.Git.Signing(ctx, in.Env)
+		return &struct{ Body gitreview.Signing }{v}, apiError(err)
+	})
+
+	type signingInput struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		Body struct {
+			Enabled     bool   `json:"enabled"`
+			Fingerprint string `json:"fingerprint,omitempty" maxLength:"100" doc:"The SHA256 fingerprint of a key the SSH agent holds; empty keeps the chosen key"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "setGitSigning", Method: http.MethodPut, Path: "/api/environments/{env}/git-signing", Tags: []string{"git"},
+		Summary: "Turn commit signing on or off",
+		Description: "Studio signs the commits that the user's own computers and the teammates that commit as the user make, with the chosen key of " +
+			"the host's SSH agent. Running computers get the change in their git config.",
+	}, func(ctx context.Context, in *signingInput) (*struct{ Body gitreview.Signing }, error) {
+		if s.Git == nil {
+			return nil, huma.Error503ServiceUnavailable("the git remote is not running")
+		}
+		if _, err := s.Store.Environment(ctx, in.Env); err != nil {
+			return nil, apiError(err)
+		}
+		v, err := s.Git.SetSigning(ctx, in.Env, in.Body.Enabled, in.Body.Fingerprint)
+		if errors.Is(err, gitreview.ErrNoAgent) || errors.Is(err, gitreview.ErrSigningKey) {
+			return nil, huma.Error409Conflict(err.Error())
+		}
+		return &struct{ Body gitreview.Signing }{v}, apiError(err)
+	})
 }
 
 // checkForgeToken checks that the API of kind at baseURL accepts token before Studio keeps

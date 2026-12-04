@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Sign my commits**, in **Settings → Git forges**, signs the commits made in your name in
+  computers with a key of your SSH agent, so your forge shows them as verified. It covers your
+  own computers and teammates that commit as you; the key never enters a computer, and each
+  signature is in **Activity**. Off until you turn it on; computers started before this
+  version sign once they restart.
+
 ## v0.33.0 — 2026-12-04
 
 - While you drive a page in the live view, **⌘K** (Ctrl+K) and **Ctrl+B** go to the page,

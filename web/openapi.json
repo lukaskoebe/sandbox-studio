@@ -218,6 +218,10 @@
             "$ref": "#/components/schemas/GitCredentialPayload",
             "description": "git in a sandbox wants credentials for a host no forge covers"
           },
+          "gitSign": {
+            "$ref": "#/components/schemas/SignPayload",
+            "description": "A commit or tag Studio signed with the user's SSH key"
+          },
           "heldUntil": {
             "description": "When the last connection held for this approval gives up; absent when nothing holds it open, so an answer only helps the next attempt",
             "format": "date-time",
@@ -12353,6 +12357,93 @@
         ],
         "type": "object"
       },
+      "SignPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "dir": {
+            "description": "The directory git signed in, as the sandbox told it",
+            "type": "string"
+          },
+          "fingerprint": {
+            "description": "The SHA256 fingerprint of the key that signed",
+            "type": "string"
+          },
+          "object": {
+            "description": "What git signed",
+            "enum": [
+              "commit",
+              "tag"
+            ],
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "sandboxName": {
+            "type": "string"
+          },
+          "summary": {
+            "description": "The first line of its message",
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          },
+          "teammateName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandboxId",
+          "sandboxName",
+          "object",
+          "summary",
+          "fingerprint"
+        ],
+        "type": "object"
+      },
+      "Signing": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "description": "The key's comment in the agent when it was chosen",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Commits made in the user's name in computers are signed with the key",
+            "type": "boolean"
+          },
+          "fingerprint": {
+            "description": "The key's SHA256 fingerprint",
+            "type": "string"
+          },
+          "publicKey": {
+            "description": "The key, as an authorized_keys line without its comment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "SigningInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "fingerprint": {
+            "description": "The SHA256 fingerprint of a key the SSH agent holds; empty keeps the chosen key",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
       "Source": {
         "additionalProperties": false,
         "properties": {
@@ -17235,6 +17326,102 @@
             "description": "Error"
           }
         },
+        "tags": [
+          "git"
+        ]
+      }
+    },
+    "/api/environments/{env}/git-signing": {
+      "get": {
+        "description": "Whether Studio signs the commits made in the user's name in computers with the user's SSH key, and the key.",
+        "operationId": "getGitSigning",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signing"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Commit signing",
+        "tags": [
+          "git"
+        ]
+      },
+      "put": {
+        "description": "Studio signs the commits that the user's own computers and the teammates that commit as the user make, with the chosen key of the host's SSH agent. Running computers get the change in their git config.",
+        "operationId": "setGitSigning",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SigningInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Signing"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn commit signing on or off",
         "tags": [
           "git"
         ]

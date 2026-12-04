@@ -16,10 +16,10 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
-// The host's SSH agent signs for ssh forges with auth agent. Only Studio's own SSH client
-// uses it, for fetches and approved pushes; it is never forwarded into a sandbox, which
-// still goes through push review. Studio reaches it through SSH_AUTH_SOCK, or on Windows
-// the OpenSSH agent's named pipe.
+// The host's SSH agent signs for ssh forges with auth agent, and the commits Studio signs for
+// sandboxes (sign.go). Only Studio uses it, for fetches, approved pushes and those signatures;
+// it is never forwarded into a sandbox, which still goes through push review. Studio reaches
+// it through SSH_AUTH_SOCK, or on Windows the OpenSSH agent's named pipe.
 
 // maxAgentKeys bounds the agent keys Studio offers a host, in the agent's order. OpenSSH
 // servers drop the connection after six attempts by default (MaxAuthTries).

@@ -223,12 +223,12 @@ func (s *Server) HarnessConfig(ctx context.Context, sb store.Sandbox) ([]agentpr
 		// The user's own computer commits as the user, when git config can hold the identity.
 		id := s.hostGitIdentity(ctx)
 		if teammates.CheckGitName(id.Name) == nil && teammates.CheckGitEmail(id.Email) == nil {
-			who = harness.Teammate{GitName: id.Name, GitEmail: id.Email}
+			who = harness.Teammate{GitName: id.Name, GitEmail: id.Email, SigningKey: s.signingKey(ctx, sb.EnvironmentID)}
 		}
 	} else if p, terr := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID); terr == nil {
 		who = s.harnessTeammate(ctx, p)
 	}
-	return []agentproto.HomeFile{harness.GitBlock(who, rewrites)}, nil, nil
+	return append([]agentproto.HomeFile{harness.GitBlock(who, rewrites)}, harness.SigningFiles(who)...), nil, nil
 }
 
 // providerHost is the host a provider's key must be bound to.

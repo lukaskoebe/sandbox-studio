@@ -297,6 +297,10 @@ const (
 	// MethodGitCredential is git's credential helper in the sandbox asking about a host. It
 	// is no MCP tool, and Studio answers it with a hint, never a credential.
 	MethodGitCredential = "git_credential"
+	// MethodGitSign is git's signing program in the sandbox (`studio-agent -Y sign`) asking
+	// Studio to sign a commit or tag with the user's SSH key (docs/git-review.md#commit-signing).
+	// It is no MCP tool.
+	MethodGitSign = "git_sign"
 	// MethodCredential is a tool's credential helper in the sandbox (`studio-agent
 	// credential`) asking for a short-lived credential made from a secret with a kind
 	// (docs/network.md#credentials). It is no MCP tool.

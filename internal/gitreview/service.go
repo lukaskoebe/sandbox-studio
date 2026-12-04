@@ -67,11 +67,14 @@ type Service struct {
 	Client  *http.Client // reaches forges; nil means public addresses only, no redirects
 	// Dial connects to SSH forges; nil means gateway.DialPublic, public addresses only.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
-	// Agent connects to the SSH agent for ssh forges with auth agent; nil means DialAgent,
-	// the host's agent.
-	Agent  func(ctx context.Context) (net.Conn, error)
-	Log    *slog.Logger
-	Limits Limits
+	// Agent connects to the SSH agent for ssh forges with auth agent and for commit signing;
+	// nil means DialAgent, the host's agent.
+	Agent func(ctx context.Context) (net.Conn, error)
+	// HostEmail is the git email of the user Studio runs as, which the commits Studio signs
+	// must be in (sign.go); nil or empty means Studio signs nothing.
+	HostEmail func(ctx context.Context) string
+	Log       *slog.Logger
+	Limits    Limits
 	// Pictures reads the pictures an agent attaches to what it posts on a forge, and PictureDir
 	// keeps Studio's copies until the user decides (pictures.go).
 	Pictures   PictureReader

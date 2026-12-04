@@ -778,6 +778,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/git-signing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Commit signing
+         * @description Whether Studio signs the commits made in the user's name in computers with the user's SSH key, and the key.
+         */
+        get: operations["getGitSigning"];
+        /**
+         * Turn commit signing on or off
+         * @description Studio signs the commits that the user's own computers and the teammates that commit as the user make, with the chosen key of the host's SSH agent. Running computers get the change in their git config.
+         */
+        put: operations["setGitSigning"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/host-ports": {
         parameters: {
             query?: never;
@@ -3982,6 +4006,8 @@ export interface components {
             git?: components["schemas"]["GitDetail"];
             /** @description git in a sandbox wants credentials for a host no forge covers */
             gitCredential?: components["schemas"]["GitCredentialPayload"];
+            /** @description A commit or tag Studio signed with the user's SSH key */
+            gitSign?: components["schemas"]["SignPayload"];
             /**
              * Format: date-time
              * @description When the last connection held for this approval gives up; absent when nothing holds it open, so an answer only helps the next attempt
@@ -8223,6 +8249,38 @@ export interface components {
             password: string;
             username: string;
         };
+        SignPayload: {
+            /** @description The directory git signed in, as the sandbox told it */
+            dir?: string;
+            /** @description The SHA256 fingerprint of the key that signed */
+            fingerprint: string;
+            /**
+             * @description What git signed
+             * @enum {string}
+             */
+            object: "commit" | "tag";
+            sandboxId: string;
+            sandboxName: string;
+            /** @description The first line of its message */
+            summary: string;
+            teammateId?: string;
+            teammateName?: string;
+        };
+        Signing: {
+            /** @description The key's comment in the agent when it was chosen */
+            comment?: string;
+            /** @description Commits made in the user's name in computers are signed with the key */
+            enabled: boolean;
+            /** @description The key's SHA256 fingerprint */
+            fingerprint?: string;
+            /** @description The key, as an authorized_keys line without its comment */
+            publicKey?: string;
+        };
+        SigningInputBody: {
+            enabled: boolean;
+            /** @description The SHA256 fingerprint of a key the SSH agent holds; empty keeps the chosen key */
+            fingerprint?: string;
+        };
         Source: {
             authorTeammate?: string;
             /** Format: date-time */
@@ -10755,6 +10813,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Forge"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getGitSigning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Signing"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setGitSigning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SigningInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Signing"];
                 };
             };
             /** @description Error */

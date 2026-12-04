@@ -3,10 +3,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -184,6 +186,19 @@ func main() {
 		}
 		if err := agentcall.RunGitCredential(ctx, agentcall.SocketCaller{}, action, os.Stdin, os.Stderr); err != nil {
 			fmt.Fprintf(os.Stderr, "studio-agent: git-credential: %v\n", err)
+		}
+	case "-Y":
+		// git's gpg.ssh.program, run as ssh-keygen: see agentcall.RunSSHKeygen. Studio signs
+		// with the user's key on the host; the user may have to confirm it there.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := agentcall.RunSSHKeygen(ctx, agentcall.SocketCaller{}, os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				os.Exit(exit.ExitCode())
+			}
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
 		}
 	case "credential":
 		// A tool's credential helper, such as AWS's credential_process: see

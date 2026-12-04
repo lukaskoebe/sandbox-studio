@@ -113,7 +113,9 @@ func TestASandboxWithoutATeammateGetsGitsSetup(t *testing.T) {
 	config := func() agentproto.HomeFile {
 		t.Helper()
 		files, envs, err := s.HarnessConfig(ctx, sb)
-		if err != nil || len(files) != 1 || len(envs) != 0 {
+		// The git config, and the commit signing files, which are empty blocks while it's off.
+		if err != nil || len(files) != 3 || len(envs) != 0 ||
+			files[1].Path != ".config/git/studio-signing" || files[2].Path != ".config/git/allowed_signers" {
 			t.Fatalf("files %+v, env %v, err %v", files, envs, err)
 		}
 		return files[0]

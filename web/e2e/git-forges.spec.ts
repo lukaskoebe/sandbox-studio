@@ -397,3 +397,100 @@ test("git asking for credentials offers to add the forge", async ({
   await dialog.getByRole("button", { name: "Close" }).click()
   await expect(page).toHaveURL(/\/settings\/forges$/)
 })
+
+// Commit signing is off until a key of the SSH agent is chosen and the switch turned on; it then
+// says which key signs and offers its public key for the forge. A key the agent no longer holds
+// is named as such. The e2e Studio has no SSH agent, so the agent and the setting are stubbed;
+// the signing itself is tested in Go with real git.
+test("commit signing is turned on with a key of the SSH agent", async ({
+  page,
+  env,
+}) => {
+  const work = {
+    type: "ssh-ed25519",
+    fingerprint: "SHA256:workworkworkworkworkworkworkworkworkworkwork",
+    comment: "work laptop",
+  }
+  const yubi = {
+    type: "sk-ssh-ed25519@openssh.com",
+    fingerprint: "SHA256:yubiyubiyubiyubiyubiyubiyubiyubiyubiyubiyubi",
+  }
+  let keys = [work, yubi]
+  let signing: Record<string, unknown> = { enabled: false }
+  const puts: unknown[] = []
+  await page.route("**/api/system/ssh-agent", (route) =>
+    route.fulfill({ json: { available: true, keys } })
+  )
+  await page.route(`**/api/environments/${env}/git-signing`, async (route) => {
+    if (route.request().method() === "PUT") {
+      const body = route.request().postDataJSON() as {
+        enabled: boolean
+        fingerprint: string
+      }
+      puts.push(body)
+      const key = keys.find((k) => k.fingerprint === body.fingerprint)
+      signing = {
+        enabled: body.enabled,
+        fingerprint: body.fingerprint,
+        comment: key && "comment" in key ? key.comment : undefined,
+        publicKey:
+          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl",
+      }
+    }
+    await route.fulfill({ json: signing })
+  })
+
+  await page.goto(`/e/${env}/settings/git`)
+  const row = page.getByRole("group", { name: "Sign my commits" })
+  const toggle = row.getByRole("switch", { name: "Sign my commits" })
+  await expect(toggle).not.toBeChecked()
+  await expect(row.getByLabel("Signing key")).toContainText(
+    "work laptop (ed25519)"
+  )
+  await expect(row.getByText("Signs as")).toBeHidden()
+
+  // The security key, then on.
+  await row.getByLabel("Signing key").click()
+  await page.getByRole("option", { name: "ed25519-sk yubiyubiyubi…" }).click()
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  expect(puts.at(-1)).toEqual({ enabled: true, fingerprint: yubi.fingerprint })
+  await expect(row.getByText(`Signs as ${yubi.fingerprint}`)).toBeVisible()
+  await expect(
+    row.getByRole("button", { name: "Copy public key" })
+  ).toBeVisible()
+
+  // Gone from the agent: commits would fail to sign, and the menu still names the key.
+  keys = [work]
+  await page.reload()
+  await expect(row.getByText(/no longer holds this key/)).toBeVisible()
+  await expect(row.getByLabel("Signing key")).toContainText("not in the agent")
+
+  // Off keeps the key for next time.
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  expect(puts.at(-1)).toEqual({ enabled: false, fingerprint: yubi.fingerprint })
+  await expect(row.getByText(/no longer holds this key/)).toBeHidden()
+})
+
+// With signing off, Studio refuses git's signing program and says where to turn it on.
+test("git's signing program is refused while signing is off", async ({
+  api,
+}) => {
+  const sb = await api.createSandbox(sandboxName("sign"))
+  const call = (await api.json<{ error?: string }>(
+    "POST",
+    `/api/e2e/sandboxes/${sb}/calls`,
+    {
+      method: "git_sign",
+      params: {
+        namespace: "git",
+        publicKey:
+          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl",
+        data: btoa("tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n"),
+      },
+      wait: true,
+    }
+  ))!
+  expect(call.error).toContain("commit signing is off")
+})

@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/acp"
@@ -32,6 +33,9 @@ type Teammate struct {
 	Models   []string // offered in chats besides Model (ChatModel)
 	GitName  string
 	GitEmail string
+	// SigningKey is the user's SSH key, as an authorized_keys line, that Studio signs this
+	// identity's commits with (gitreview's commit signing); empty when it signs none.
+	SigningKey string
 }
 
 // NoKey is the key a harness sends to a provider that takes none, such as a local model server:
@@ -145,7 +149,7 @@ func ACPEnvironment(h Harness, provider Provider) map[string]string {
 }
 
 // Files are all files a session of h for p writes: the harness's own and the managed git
-// config (the teammate's git identity and the forges' URL rewrites).
+// config (the teammate's git identity and the forges' URL rewrites, and commit signing).
 func Files(h Harness, p Teammate, s Sandbox, provider Provider) ([]GuestFile, error) {
 	if !teammates.Supports(provider.Kind, h.Name()) {
 		return nil, fmt.Errorf("%s can't use a %s provider", h.Name(), provider.Kind)
@@ -157,7 +161,7 @@ func Files(h Harness, p Teammate, s Sandbox, provider Provider) ([]GuestFile, er
 	if p.GitName != "" && p.GitEmail != "" || len(s.GitRewrites) > 0 {
 		files = append(files, GitConfig(p, s.GitRewrites))
 	}
-	return files, nil
+	return append(files, SigningFiles(p)...), nil
 }
 
 // model is the model a session uses: the teammate's, else the provider's. It is empty for
@@ -214,7 +218,44 @@ func GitConfig(p Teammate, rewrites []GitRewrite) GuestFile {
 			}
 		}
 	}
+	if signs(p) {
+		// Last, so that it holds whatever comes before. git skips a file it can't find.
+		b.WriteString("[include]\n\tpath = ~/" + signingPath + "\n")
+	}
 	return GuestFile{Path: ".config/git/config", Content: b.String(), Mode: 0o644}
+}
+
+const (
+	signingPath        = ".config/git/studio-signing"
+	allowedSignersPath = ".config/git/allowed_signers"
+)
+
+// signs is whether git signs p's commits: p has a git identity and a signing key.
+func signs(p Teammate) bool {
+	return p.GitName != "" && p.GitEmail != "" && len(p.SigningKey) <= 16<<10 && keyLine.MatchString(p.SigningKey) &&
+		signerEmail.MatchString(p.GitEmail)
+}
+
+// SigningFiles are git's commit signing setup for p, as managed blocks the git config
+// includes (docs/git-review.md#commit-signing): Studio signs p's commits with the user's key on
+// the host, git handing what it signs to the agent run as ssh-keygen, and git trusts that key
+// for p's email when it shows or verifies a signature. Tags are signed when asked for with -s:
+// tag.gpgSign would make every tag an annotated one. Without a key the blocks are empty, which
+// takes them out of the files. A guest older than the host gets neither, as its agent can't
+// sign (agentchan.Hub.WriteHomeFiles): there git commits unsigned instead of failing.
+func SigningFiles(p Teammate) []GuestFile {
+	var config, signers string
+	if signs(p) {
+		config = fmt.Sprintf("[user]\n\tsigningkey = \"key::%s\"\n[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tprogram = %s\n\tallowedSignersFile = ~/%s\n[commit]\n\tgpgsign = true\n",
+			p.SigningKey, AgentPath, allowedSignersPath)
+		signers = fmt.Sprintf("%s namespaces=\"git\" %s\n", p.GitEmail, p.SigningKey)
+	}
+	const comment = "# "
+	block := func(path, content string) GuestFile {
+		return GuestFile{Path: path, Mode: 0o644, Block: true, Comment: comment,
+			Content: comment + agentproto.BlockBegin + "\n" + content + comment + agentproto.BlockEnd + "\n"}
+	}
+	return []GuestFile{block(signingPath, config), block(allowedSignersPath, signers)}
 }
 
 // GitBlock is GitConfig as a managed block of the file, for a sandbox with no harness to set
@@ -253,6 +294,14 @@ func gitQuote(s string) string {
 	b.WriteByte('"')
 	return b.String()
 }
+
+// keyLine is an authorized_keys line without options or a comment: the key's type and its
+// base64, which a git config value holds between double quotes as it is.
+var keyLine = regexp.MustCompile(`^[a-z][a-z0-9@.-]{2,63} [A-Za-z0-9+/]{16,}={0,3}$`)
+
+// signerEmail is an email that allowed_signers takes as it is: no space, which ends the field,
+// no comma or quote, and none of the pattern characters *, ? and !.
+var signerEmail = regexp.MustCompile(`^[^\s,"*?!]+$`)
 
 // plainValue reports whether s can be written between double quotes in a git config file
 // without escaping: printable ASCII other than quotes and backslashes.

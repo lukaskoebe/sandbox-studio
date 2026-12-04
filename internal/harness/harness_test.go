@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -253,6 +254,60 @@ func TestGitConfig(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("rewrites without an identity wrote no git config")
+	}
+}
+
+// With a signing key, git signs every commit through the agent, run as ssh-keygen; a key that
+// isn't one authorized_keys line, or no identity to sign as, signs nothing.
+func TestGitConfigSigning(t *testing.T) {
+	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	ada := Teammate{GitName: "Ada", GitEmail: "ada@example.com", SigningKey: key}
+	if got := GitConfig(ada, nil).Content; !strings.HasSuffix(got, "[include]\n\tpath = ~/.config/git/studio-signing\n") {
+		t.Fatalf("the config doesn't include the signing setup last:\n%s", got)
+	}
+	files := SigningFiles(ada)
+	want := []GuestFile{
+		{Path: ".config/git/studio-signing", Mode: 0o644, Block: true, Comment: "# ", Content: "# " + agentproto.BlockBegin + "\n" +
+			"[user]\n\tsigningkey = \"key::" + key + "\"\n[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tprogram = /opt/studio/bin/studio-agent\n" +
+			"\tallowedSignersFile = ~/.config/git/allowed_signers\n[commit]\n\tgpgsign = true\n# " + agentproto.BlockEnd + "\n"},
+		{Path: ".config/git/allowed_signers", Mode: 0o644, Block: true, Comment: "# ", Content: "# " + agentproto.BlockBegin + "\n" +
+			"ada@example.com namespaces=\"git\" " + key + "\n# " + agentproto.BlockEnd + "\n"},
+	}
+	if !reflect.DeepEqual(files, want) {
+		t.Fatalf("got %+v\nwant %+v", files, want)
+	}
+	for _, tm := range []Teammate{
+		{GitName: "Ada", GitEmail: "ada@example.com", SigningKey: key + " ada@laptop"},
+		{GitName: "Ada", GitEmail: "ada@example.com", SigningKey: "ssh-ed25519 AAAA\"\n[core]"},
+		{GitName: "Ada", GitEmail: "ada@example.com", SigningKey: "ssh-ed25519 " + strings.Repeat("A", 20<<10)},
+		{GitName: "Ada", GitEmail: "ada,*@example.com", SigningKey: key},
+		{GitName: "Ada", GitEmail: "ada@example.com"},
+		{SigningKey: key},
+	} {
+		if got := GitConfig(tm, nil).Content; strings.Contains(got, "include") {
+			t.Errorf("%.60q %q signs:\n%s", tm.SigningKey, tm.GitEmail, got)
+		}
+		// Empty blocks, which take an earlier setup out of the files.
+		for _, f := range SigningFiles(tm) {
+			if f.Content != "# "+agentproto.BlockBegin+"\n# "+agentproto.BlockEnd+"\n" {
+				t.Errorf("%.60q %q: %s holds %q", tm.SigningKey, tm.GitEmail, f.Path, f.Content)
+			}
+		}
+	}
+	// A session writes them whether it signs or not.
+	h, _ := Lookup("claude")
+	files, err := Files(h, Teammate{Name: "a", GitName: "Ada", GitEmail: "ada@example.com"}, Sandbox{Name: "s"}, Provider{Kind: "anthropic_api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, f := range files {
+		if f.Path == ".config/git/studio-signing" || f.Path == ".config/git/allowed_signers" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("a session writes %d of the signing files", n)
 	}
 }
 

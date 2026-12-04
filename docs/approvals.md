@@ -17,6 +17,7 @@ it allows, and an answer to the old card finds it gone (`Store.RequestExactAppro
 | `git.push`, `git.pr` | a push to the virtual remote, which can open its PR; a PR proposal after a push approved by a client that doesn't offer that | `internal/gitreview` ([git review](git-review.md)) |
 | `browser.action`, `browser.credential`, `browser.control` | broker tools that need a decision; `fill_credential`; `browser_request_control` while the user drives | `internal/browser` ([browser](browser.md)) |
 | `memory.share`, `memory.conflict` | `share`, `remember` with scope `shared`, "promote to shared"; consolidation | `internal/agentmem` ([memory](memory.md)) |
+| `git.sign` | a commit or tag Studio signed for a computer, recorded as decided for Activity | nobody: Studio's checks decide ([git review](git-review.md#commit-signing)) |
 | `git.credential` | git asking credentials for a host no forge covers | `internal/gitreview` ([git review](git-review.md#credential-hints)) |
 | `secret.rejected` | a host answering 401 three times in ten minutes to requests carrying a secret | `internal/secretcheck` ([network](network.md#refused-secrets)) |
 | `credential.issue` | `studio-agent credential` asking for credentials from a secret with a kind | `internal/credentials` ([network](network.md#credentials)) |

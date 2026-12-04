@@ -29,9 +29,11 @@ func (s *Service) Tools() []integrations.Tool {
 		{Def: agentcall.GitPullRequestCommentTool, Handle: s.toolPullRequestComment},
 		{Def: agentcall.GitPullRequestResolveTool, Handle: s.toolPullRequestResolve},
 		{Def: agentcall.GitPullRequestChecksTool, Handle: s.toolPullRequestChecks},
-		// Not MCP tools: `studio forge sync`, and the guest's git credential helper.
+		// Not MCP tools: `studio forge sync`, and the guest's git credential helper and signing
+		// program.
 		{Def: agentcall.ForgeSyncCall, Handle: s.toolForgeSync},
 		{Def: agentcall.GitCredentialCall, Handle: s.credential},
+		{Def: agentcall.GitSignCall, Handle: s.sign},
 	}
 }
 
