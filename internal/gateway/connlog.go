@@ -3,6 +3,8 @@ package gateway
 import (
 	"sync"
 	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 )
 
 // Verdicts in the connection log.
@@ -21,6 +23,7 @@ type Conn struct {
 	Started time.Time  `json:"started"`
 	Ended   *time.Time `json:"ended,omitempty"`
 	Host    string     `json:"host"`
+	Site    string     `json:"site" doc:"The host's registrable domain by the public suffix list, such as github.com for api.github.com; an IP address, or a name under no known suffix, is its own"`
 	Port    int        `json:"port" doc:"0 for a name refused at lookup, before any connection"`
 	Address string     `json:"address" doc:"The destination as the sandbox asked for it"`
 	Source  string     `json:"source" enum:"tls,http,dns,socks,ip" doc:"Where the host name came from"`
@@ -44,6 +47,7 @@ type ConnLog struct {
 }
 
 func (l *ConnLog) add(sandboxID string, c Conn) *Conn {
+	c.Site = policy.Site(c.Host) // so the panel groups api.github.com and github.com
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.sandboxes == nil {

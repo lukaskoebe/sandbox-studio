@@ -4593,6 +4593,8 @@ export interface components {
              * @description Bytes sent by the sandbox
              */
             sent: number;
+            /** @description The host's registrable domain by the public suffix list, such as github.com for api.github.com; an IP address, or a name under no known suffix, is its own */
+            site: string;
             /**
              * @description Where the host name came from
              * @enum {string}

@@ -1917,6 +1917,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "site": {
+            "description": "The host's registrable domain by the public suffix list, such as github.com for api.github.com; an IP address, or a name under no known suffix, is its own",
+            "type": "string"
+          },
           "source": {
             "description": "Where the host name came from",
             "enum": [
@@ -1948,6 +1952,7 @@
           "id",
           "started",
           "host",
+          "site",
           "port",
           "address",
           "source",
