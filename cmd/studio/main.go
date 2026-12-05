@@ -693,7 +693,12 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	mux.Handle("/", webui.Handler())
 	registerControl(mux, st, engine, gw)
 	// DevTools hosts carry their grant and pass auth to the broker's route (internal/browser/devtools.go).
-	handler := api.Guard(auth.Middleware(browser.DevToolsRoute(brw, preview.Route(mgr.DialPreviewTCP, mgr.CountPreview, previewLogins, mux))))
+	// An app's redirects to localhost or the computer's own name land on its previews (internal/preview/redirect.go).
+	redirects := &preview.Redirects{Auth: auth, Hostname: func(id string) string {
+		hello, _ := mgr.Hub.Connected(id)
+		return hello.Hostname
+	}}
+	handler := api.Guard(auth.Middleware(browser.DevToolsRoute(brw, preview.Route(mgr.DialPreviewTCP, mgr.CountPreview, previewLogins, redirects, mux))))
 
 	// Long-lived reads (event streams, terminals) end with the server instead of holding up
 	// the shutdown, while a write runs to its end: run returns, and closes the databases, only

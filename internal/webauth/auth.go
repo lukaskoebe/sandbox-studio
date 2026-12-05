@@ -31,6 +31,8 @@ const (
 	// PreviewFrameCookie is the preview authorization of the chat's preview panel for its
 	// service worker, which Chromium sends no partitioned cookie; see servePreviewLogin.
 	PreviewFrameCookie = "studio_preview_frame"
+	// PreviewLoginPath is where a preview host takes its one-time ticket and sets its cookies.
+	PreviewLoginPath = "/__studio/preview-login"
 
 	loginTicketLifetime   = 10 * time.Minute
 	previewTicketLifetime = time.Minute
@@ -220,7 +222,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		}
 
 		if a.previewHost(r.Host) {
-			if path == "/__studio/preview-login" {
+			if path == PreviewLoginPath {
 				a.servePreviewLogin(w, r, host)
 				return
 			}

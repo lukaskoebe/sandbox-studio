@@ -58,7 +58,7 @@ func TestRoute(t *testing.T) {
 	count := func(id string, port, status int) {
 		counted = append(counted, fmt.Sprintf("%s:%d %d", id, port, status))
 	}
-	h := Route(dial, count, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := Route(dial, count, nil, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "studio")
 	}))
 
@@ -86,7 +86,7 @@ func TestRoute(t *testing.T) {
 	}
 
 	// A port nothing answers on is a 502, which Home's lines count as an error.
-	h = Route(func(context.Context, string, int) (net.Conn, error) { return nil, io.EOF }, count, nil, http.NotFoundHandler())
+	h = Route(func(context.Context, string, int) (net.Conn, error) { return nil, io.EOF }, count, nil, nil, http.NotFoundHandler())
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "http://8080-sb1.localhost:7878/", nil))
 	if fmt.Sprint(counted) != "[sb1:5173 200 sb1:8080 502]" {
 		t.Fatalf("counted %v", counted)
@@ -100,8 +100,8 @@ func TestRouteCookieBoundary(t *testing.T) {
 		w.Header().Add("Set-Cookie", webauth.SessionCookie+"=guest; Path=/")
 		w.Header().Add("Set-Cookie", webauth.PreviewCookie+"=guest; Path=/")
 		w.Header().Add("Set-Cookie", webauth.PreviewFrameCookie+"=guest; Path=/")
-		w.Header().Add("Set-Cookie", "domain=guest; Domain=localhost; Path=/")
-		w.Header().Add("Set-Cookie", `app=x; Comment="ignored; Domain=localhost; rest"`)
+		w.Header().Add("Set-Cookie", "sibling=guest; Domain=3000-sb2.localhost; Path=/")
+		w.Header().Add("Set-Cookie", `app=x; Comment="ignored; Domain=sb1.localhost; rest"`)
 		w.Header().Add("Set-Cookie", "app=kept; Path=/; HttpOnly")
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -109,7 +109,7 @@ func TestRouteCookieBoundary(t *testing.T) {
 
 	h := Route(func(ctx context.Context, _ string, _ int) (net.Conn, error) {
 		return net.Dial("tcp", upstream.Listener.Addr().String())
-	}, nil, nil, http.NotFoundHandler())
+	}, nil, nil, nil, http.NotFoundHandler())
 	req := httptest.NewRequest("GET", "http://3000-sb1.localhost:7878/", nil)
 	req.Header.Set("Cookie", webauth.SessionCookie+"=studio; app=kept; "+webauth.PreviewCookie+"=ticket; "+webauth.PreviewFrameCookie+"=ticket")
 	rec := httptest.NewRecorder()
@@ -138,7 +138,7 @@ func TestRouteFiltersUpgradeResponseCookies(t *testing.T) {
 		fmt.Fprint(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n")
 		fmt.Fprintf(rw, "Set-Cookie: %s=guest; Path=/\r\n", webauth.SessionCookie)
 		fmt.Fprintf(rw, "Set-Cookie: %s=guest; Path=/\r\n", webauth.PreviewCookie)
-		fmt.Fprint(rw, "Set-Cookie: domain=guest; Domain=localhost; Path=/\r\n")
+		fmt.Fprint(rw, "Set-Cookie: domain=guest; Domain=example.com; Path=/\r\n")
 		fmt.Fprint(rw, "Set-Cookie: app=kept; Path=/; HttpOnly\r\n\r\n")
 		if err := rw.Flush(); err != nil {
 			return
@@ -152,7 +152,7 @@ func TestRouteFiltersUpgradeResponseCookies(t *testing.T) {
 	counted := make(chan int, 1)
 	proxy := httptest.NewServer(Route(func(ctx context.Context, _ string, _ int) (net.Conn, error) {
 		return net.Dial("tcp", upstream.Listener.Addr().String())
-	}, func(_ string, _, status int) { counted <- status }, nil, http.NotFoundHandler()))
+	}, func(_ string, _, status int) { counted <- status }, nil, nil, http.NotFoundHandler()))
 	defer proxy.Close()
 	_, studioPort, err := net.SplitHostPort(proxy.Listener.Addr().String())
 	if err != nil {
@@ -219,7 +219,7 @@ func TestRouteGuardsServiceWorkers(t *testing.T) {
 	dial := func(ctx context.Context, id string, port int) (net.Conn, error) {
 		return net.Dial("tcp", upstream.Listener.Addr().String())
 	}
-	h := Route(dial, nil, nil, http.NotFoundHandler())
+	h := Route(dial, nil, nil, nil, http.NotFoundHandler())
 
 	req := httptest.NewRequest("GET", "http://5173-sb1.localhost:7878/sw.js", nil)
 	req.Header.Set("Service-Worker", "script")
@@ -258,7 +258,7 @@ func TestRouteBasicAuth(t *testing.T) {
 		return net.Dial("tcp", upstream.Listener.Addr().String())
 	}
 	logins := NewLogins()
-	h := Route(dial, nil, logins, http.NotFoundHandler())
+	h := Route(dial, nil, logins, nil, http.NotFoundHandler())
 	get := func(dest string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", "http://5173-sb1.localhost:7878/", nil)
 		req.Header.Set("Sec-Fetch-Mode", "navigate")

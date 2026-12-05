@@ -64,7 +64,8 @@ type CountFunc func(sandboxID string, port, status int)
 
 // Route sends preview hosts to a proxy and everything else to next. count, if set, is told
 // of each request a preview answered. logins are the basic auth sign-ins given in Studio.
-func Route(dial DialFunc, count CountFunc, logins *Logins, next http.Handler) http.Handler {
+// redirects point the addresses of the computer an app sends at its previews (redirect.go).
+func Route(dial DialFunc, count CountFunc, logins *Logins, redirects *Redirects, next http.Handler) http.Handler {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			id, port, _ := Parse(pr.In.Host)
@@ -84,7 +85,8 @@ func Route(dial DialFunc, count CountFunc, logins *Logins, next http.Handler) ht
 			pr.SetXForwarded()
 		},
 		ModifyResponse: func(resp *http.Response) error {
-			filterGuestCookies(resp.Header)
+			o, _ := redirects.originOf(resp.Request)
+			filterGuestCookies(resp.Header, o.ownDomain)
 			if resp.StatusCode == http.StatusUnauthorized {
 				// The sign-in given in Studio was refused: Studio asks again.
 				id, port, _ := Parse(resp.Request.Host)
@@ -101,6 +103,9 @@ func Route(dial DialFunc, count CountFunc, logins *Logins, next http.Handler) ht
 			if keyed(resp.Request.Host) && resp.Header.Get("Referrer-Policy") == "" {
 				// The host is the preview's key: it goes to no other site in a Referer.
 				resp.Header.Set("Referrer-Policy", "same-origin")
+			}
+			if redirects.redirect(resp) {
+				return nil
 			}
 			token := webauth.WorkerToken(resp.Request.Context())
 			if isWorkerScript(resp.Request) || token != "" {
@@ -197,34 +202,42 @@ func stripStudioCookies(header http.Header) {
 
 // filterGuestCookies prevents guest responses from setting Studio's authentication cookies
 // or cookies scoped to sibling preview/Studio hosts. Host-only application cookies pass
-// through unchanged.
-func filterGuestCookies(header http.Header) {
+// through unchanged. A cookie whose Domain is the computer's, such as Domain=localhost, or the
+// preview's own host (own reports which), becomes host-only on the preview: in the computer it
+// would reach every port of localhost, here it reaches this preview.
+func filterGuestCookies(header http.Header, own func(domain string) bool) {
 	values := header.Values("Set-Cookie")
 	if len(values) == 0 {
 		return
 	}
 	header.Del("Set-Cookie")
 	for _, value := range values {
-		if !dropGuestCookie(value) {
-			header.Add("Set-Cookie", value)
+		if kept, ok := guestCookie(value, own); ok {
+			header.Add("Set-Cookie", kept)
 		}
 	}
 }
 
-func dropGuestCookie(value string) bool {
+// guestCookie is a Set-Cookie value as the browser may get it, and false if it may not.
+func guestCookie(value string, own func(domain string) bool) (string, bool) {
 	parts := strings.Split(value, ";")
 	name, _, hasValue := strings.Cut(strings.TrimSpace(parts[0]), "=")
 	name = strings.TrimSpace(name)
 	if hasValue && (name == webauth.SessionCookie || name == webauth.PreviewCookie || name == webauth.PreviewFrameCookie) {
-		return true
+		return "", false
 	}
+	kept := parts[:1]
 	for _, part := range parts[1:] {
-		attribute, _, _ := strings.Cut(strings.TrimSpace(part), "=")
+		attribute, domain, _ := strings.Cut(strings.TrimSpace(part), "=")
 		if strings.EqualFold(strings.TrimSpace(attribute), "domain") {
-			return true
+			if own == nil || !own(domain) {
+				return "", false
+			}
+			continue
 		}
+		kept = append(kept, part)
 	}
-	return false
+	return strings.Join(kept, ";"), true
 }
 
 // workerGuard runs before a preview's service worker's own fetch handlers: Studio's paths, such

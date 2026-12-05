@@ -10,6 +10,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
 )
 
 type previewOpenPath struct {
@@ -77,7 +78,7 @@ func (s *Server) registerPreviews(api huma.API) {
 		if err != nil {
 			return nil, apiError(err)
 		}
-		u.Path = "/__studio/preview-login"
+		u.Path = webauth.PreviewLoginPath
 		u.RawPath = ""
 		query := u.Query()
 		query.Set("token", token)
