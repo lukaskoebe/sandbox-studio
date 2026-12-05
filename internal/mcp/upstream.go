@@ -48,6 +48,7 @@ type upstream struct {
 	used   atomic.Int64
 	status *statusLog
 	idle   time.Duration // closes it after this long unused; zero is idleClose
+	proc   *brokerProc   // a local server's process; nil for a remote server
 }
 
 type sessionKey struct{ mcpID, sandboxID string }

@@ -57,8 +57,13 @@ var errLoginState = loginErr("this sign-in was used already or is more than %d m
 type oauthState struct {
 	mu       sync.Mutex
 	attempts map[string]*loginAttempt // by state
-	locks    map[string]*sync.Mutex   // by server
-	now      func() time.Time         // tests move the clock
+	// brokerAttempts are the sign-ins local servers' programs asked for, by ID; opened is when
+	// each server asked, for the limit; codes the device codes shown, by server and code.
+	brokerAttempts map[string]*brokerAttempt
+	opened         map[string][]time.Time
+	codes          map[string]time.Time
+	locks          map[string]*sync.Mutex // by server
+	now            func() time.Time       // tests move the clock
 }
 
 func (o *oauthState) clock() time.Time {

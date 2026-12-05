@@ -126,6 +126,7 @@ func (s *Service) Jobs() []integrations.Job {
 		{Name: "mcp-idle", Every: time.Minute, Run: s.closeIdle},
 		{Name: "mcp-refresh", Every: refreshEvery, Run: s.refreshAll},
 		{Name: "mcp-login", Every: refreshLoginsEvery, Run: s.refreshLogins},
+		{Name: "mcp-device", Every: deviceEvery, Run: s.watchDevices},
 	}
 }
 

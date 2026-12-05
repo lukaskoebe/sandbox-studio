@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"slices"
 	"strings"
@@ -103,6 +104,9 @@ type fakeGuest struct {
 	open      int
 	installs  []agentproto.MCPInstall
 	starts    []agentproto.StartMCP
+	forgets   []agentproto.MCPForget
+	logs      map[string]string                       // computer → its stderr, for MCPLog
+	ports     map[int]func(broker string, c net.Conn) // what listens on the VM's loopback
 }
 
 func program(slug string) string { return "/opt/mcp/" + slug + "/node_modules/.bin/tracker" }
@@ -167,7 +171,39 @@ func (g *fakeGuest) OpenMCP(_ context.Context, _ string, req agentproto.StartMCP
 }
 
 func (g *fakeGuest) MCPLog(context.Context, string, string) (agentproto.MCPLog, error) {
-	return agentproto.MCPLog{Processes: map[string]string{agentproto.MCPStudio: "listening on stdio"}}, nil
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := map[string]string{agentproto.MCPStudio: "listening on stdio"}
+	maps.Copy(out, g.logs)
+	return agentproto.MCPLog{Processes: out}, nil
+}
+
+func (g *fakeGuest) ForgetMCP(_ context.Context, id string, req agentproto.MCPForget) error {
+	if err := req.Check(); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.open > 0 {
+		return errors.New("a process of the server still runs")
+	}
+	g.forgets = append(g.forgets, req)
+	return nil
+}
+
+func (g *fakeGuest) DialTCP(_ context.Context, id string, port int) (net.Conn, error) {
+	g.mu.Lock()
+	h := g.ports[port]
+	g.mu.Unlock()
+	if h == nil {
+		return nil, fmt.Errorf("nothing listens on port %d", port)
+	}
+	studio, proc := net.Pipe()
+	go func() {
+		defer proc.Close()
+		h(id, proc)
+	}()
+	return studio, nil
 }
 
 func (g *fakeGuest) set(fn func(g *fakeGuest)) {

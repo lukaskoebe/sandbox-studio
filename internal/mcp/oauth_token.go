@@ -42,9 +42,11 @@ type LoginPayload struct {
 	MCPID  string   `json:"mcpId"`
 	Slug   string   `json:"mcp" doc:"The server's slug"`
 	Title  string   `json:"title"`
-	Reason string   `json:"reason" enum:"expired,scope" doc:"expired: the sign-in ran out or was revoked; scope: the server asks for more access"`
+	Reason string   `json:"reason" enum:"expired,scope,requested" doc:"expired: the sign-in ran out or was revoked; scope: the server asks for more access; requested: a local server's program asks for a sign-in (Broker)"`
 	Scopes []string `json:"scopes,omitempty" doc:"The scopes the server asks for that the sign-in lacks"`
 	State  string   `json:"state,omitempty" enum:"signed-in,dismissed" doc:"Empty while it waits"`
+	// Broker is set for a sign-in a local server's own program asked for (broker_login.go).
+	Broker *BrokerLogin `json:"broker,omitempty" doc:"A sign-in a local server's own program asked for, in its broker VM"`
 }
 
 // ReadLogin decodes an mcp.login approval for the inbox.

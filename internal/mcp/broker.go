@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -40,6 +41,10 @@ type Guest interface {
 	InstallMCP(ctx context.Context, id string, req agentproto.MCPInstall) (agentproto.MCPInstalled, error)
 	OpenMCP(ctx context.Context, id string, req agentproto.StartMCP) (io.ReadWriteCloser, error)
 	MCPLog(ctx context.Context, id, server string) (agentproto.MCPLog, error)
+	// ForgetMCP removes a server's sign-in from the VM's home (broker_login.go).
+	ForgetMCP(ctx context.Context, id string, req agentproto.MCPForget) error
+	// DialTCP connects to a port on the VM's loopback: a replay reaches the program there.
+	DialTCP(ctx context.Context, id string, port int) (net.Conn, error)
 }
 
 const (
@@ -463,7 +468,8 @@ func (s *Service) dialStdio(ctx context.Context, e endpoint, computer string, op
 		}
 		return nil, maskErr(err, e.Secrets)
 	}
-	u := &upstream{cs: cs, config: e.hash(), status: &statusLog{}, idle: processIdle}
+	u := &upstream{cs: cs, config: e.hash(), status: &statusLog{}, idle: processIdle,
+		proc: &brokerProc{server: m, brokerID: sb.ID, computer: req.Computer, started: time.Now()}}
 	u.used.Store(time.Now().Unix())
 	return u, nil
 }
