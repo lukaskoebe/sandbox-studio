@@ -4891,9 +4891,11 @@ export interface components {
             id: string;
             /** @enum {string} */
             kind: "server" | "template" | "registry";
+            /** @description A registry entry with an npm or PyPI package Studio can run in a VM of its own */
+            local?: boolean;
             /** @description A server the user turned off; Give access turns it on */
             off?: boolean;
-            /** @description A registry entry Studio can set up now: it has a remote. One with packages only runs in a VM of its own, which comes later */
+            /** @description A registry entry with a remote Studio reaches */
             remote?: boolean;
             /** @description A server's name in the harnesses */
             slug?: string;
@@ -7004,10 +7006,12 @@ export interface components {
         };
         MCPRegistryServer: {
             description?: string;
+            /** @description It has an npm or PyPI package Studio can install and run in a VM of its own */
+            local: boolean;
             /** @description Its name in the registry, in reverse-DNS form: io.github.owner/server */
             name: string;
             packages: components["schemas"]["RegistryPkg"][] | null;
-            /** @description It has a remote Studio can set up; a server with packages only runs in a VM of its own, which comes later */
+            /** @description It has a remote Studio reaches */
             remote: boolean;
             remotes: components["schemas"]["RegistryRemote"][] | null;
             /** @description Its source code */
@@ -8061,6 +8065,10 @@ export interface components {
             registryType: string;
             /** @description stdio, streamable-http or sse */
             transport?: string;
+            /** @description Why Studio can't run it, such as an OCI image */
+            unusable?: string;
+            /** @description Studio can install it and run it in a VM of its own */
+            usable: boolean;
             version?: string;
         };
         RegistryRemote: {

@@ -2140,12 +2140,16 @@
             ],
             "type": "string"
           },
+          "local": {
+            "description": "A registry entry with an npm or PyPI package Studio can run in a VM of its own",
+            "type": "boolean"
+          },
           "off": {
             "description": "A server the user turned off; Give access turns it on",
             "type": "boolean"
           },
           "remote": {
-            "description": "A registry entry Studio can set up now: it has a remote. One with packages only runs in a VM of its own, which comes later",
+            "description": "A registry entry with a remote Studio reaches",
             "type": "boolean"
           },
           "slug": {
@@ -8156,6 +8160,10 @@
           "description": {
             "type": "string"
           },
+          "local": {
+            "description": "It has an npm or PyPI package Studio can install and run in a VM of its own",
+            "type": "boolean"
+          },
           "name": {
             "description": "Its name in the registry, in reverse-DNS form: io.github.owner/server",
             "type": "string"
@@ -8170,7 +8178,7 @@
             ]
           },
           "remote": {
-            "description": "It has a remote Studio can set up; a server with packages only runs in a VM of its own, which comes later",
+            "description": "It has a remote Studio reaches",
             "type": "boolean"
           },
           "remotes": {
@@ -8213,7 +8221,8 @@
           "version",
           "remotes",
           "packages",
-          "remote"
+          "remote",
+          "local"
         ],
         "type": "object"
       },
@@ -11253,13 +11262,22 @@
             "description": "stdio, streamable-http or sse",
             "type": "string"
           },
+          "unusable": {
+            "description": "Why Studio can't run it, such as an OCI image",
+            "type": "string"
+          },
+          "usable": {
+            "description": "Studio can install it and run it in a VM of its own",
+            "type": "boolean"
+          },
           "version": {
             "type": "string"
           }
         },
         "required": [
           "registryType",
-          "identifier"
+          "identifier",
+          "usable"
         ],
         "type": "object"
       },
