@@ -350,20 +350,11 @@ func (s *Service) Replay(ctx context.Context, m store.MCPServer, attemptID, raw 
 	if err != nil {
 		return ReplayResult{}, err
 	}
-	if !s.processLive(m.ID, a.Computer) {
-		return ReplayResult{}, loginErr("the process that asked for the sign-in stopped: ask the agent to use the server again for a new one")
-	}
-	if s.Guest == nil {
-		return ReplayResult{}, errNoBrokers
-	}
-	if sb, err := s.Store.BrokerSandbox(ctx, m.EnvironmentID, m.ID); err != nil || sb.ID != a.BrokerID {
-		return ReplayResult{}, loginErr("the server's broker VM changed since it asked for the sign-in")
-	}
 	ctx, cancel := context.WithTimeout(ctx, replayTimeout)
 	defer cancel()
-	conn, err := s.Guest.DialTCP(ctx, a.BrokerID, a.Port)
+	conn, err := s.dialAttempt(ctx, m, a)
 	if err != nil {
-		return ReplayResult{}, loginErr("Studio couldn't reach the program on port %d in its VM: %v", a.Port, err)
+		return ReplayResult{}, err
 	}
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Now()) })
@@ -376,6 +367,49 @@ func (s *Service) Replay(ctx context.Context, m store.MCPServer, attemptID, raw 
 		s.signedIn(ctx, m, a, "paste")
 	}
 	return res, nil
+}
+
+// dialAttempt connects to the loopback port an attempt registered, in the broker that asked,
+// while its process runs.
+func (s *Service) dialAttempt(ctx context.Context, m store.MCPServer, a *brokerAttempt) (net.Conn, error) {
+	if !s.processLive(m.ID, a.Computer) {
+		return nil, loginErr("the process that asked for the sign-in stopped: ask the agent to use the server again for a new one")
+	}
+	if s.Guest == nil {
+		return nil, errNoBrokers
+	}
+	if sb, err := s.Store.BrokerSandbox(ctx, m.EnvironmentID, m.ID); err != nil || sb.ID != a.BrokerID {
+		return nil, loginErr("the server's broker VM changed since it asked for the sign-in")
+	}
+	conn, err := s.Guest.DialTCP(ctx, a.BrokerID, a.Port)
+	if err != nil {
+		return nil, loginErr("Studio couldn't reach the program on port %d in its VM: %v", a.Port, err)
+	}
+	return conn, nil
+}
+
+// DialLoginForward is the broker variant of the browser's DialForward, for the login window
+// of design path 2 (not built yet: docs/mcp.md#signing-in-to-a-local-server). A login browser
+// that loads localhost:<port> reaches the program waiting for the answer: only on the port the
+// attempt registered, only in the broker that asked, only while the attempt lasts and its
+// process runs. The connection ends when the attempt would run out.
+func (s *Service) DialLoginForward(ctx context.Context, m store.MCPServer, attemptID string, port int) (net.Conn, error) {
+	a, ok := s.brokerAttempt(m.ID, attemptID)
+	if !ok {
+		return nil, errLoginState
+	}
+	if a.Port == 0 || port != a.Port {
+		return nil, loginErr("the sign-in forwards only port %d, not %d", a.Port, port)
+	}
+	conn, err := s.dialAttempt(ctx, m, a)
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.SetDeadline(a.expires()); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
 // replayTarget checks a pasted address against the attempt and returns the request target to

@@ -373,3 +373,56 @@ func TestForgetSignIn(t *testing.T) {
 		t.Fatal("a file outside the home counts")
 	}
 }
+
+// The login window's forward reaches only the attempt's port, in the attempt's broker VM, only
+// while the attempt lasts and its process runs.
+func TestDialLoginForward(t *testing.T) {
+	f, guest, m, broker := brokerFixture(t)
+	cb := &callback{status: 200}
+	guest.set(func(g *fakeGuest) {
+		g.ports = map[int]func(string, net.Conn){43117: cb.serve, 8080: cb.serve}
+	})
+	if _, err := f.svc.OpenURL(f.ctx, broker, "tracker/"+f.sb.ID, openParams(authorizeURL)); err != nil {
+		t.Fatal(err)
+	}
+	attempt := f.loginCards()[0].Broker.Attempt
+	if _, err := f.svc.DialLoginForward(f.ctx, m, attempt, 8080); !errors.Is(err, ErrLogin) {
+		t.Fatalf("another port was forwarded: %v", err)
+	}
+	if _, err := f.svc.DialLoginForward(f.ctx, store.MCPServer{ID: "other", EnvironmentID: m.EnvironmentID}, attempt, 43117); err == nil {
+		t.Fatal("another server's forward used the attempt")
+	}
+	if _, err := f.svc.DialLoginForward(f.ctx, m, "nope", 43117); err == nil {
+		t.Fatal("an unknown attempt was forwarded")
+	}
+	conn, err := f.svc.DialLoginForward(f.ctx, m, attempt, 43117)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(conn, "GET /callback?code=c&state=s1 HTTP/1.1\r\nHost: localhost:43117\r\n\r\n")
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("through the forward: %v, %v", resp, err)
+	}
+	conn.Close()
+	cb.mu.Lock()
+	if len(cb.lines) != 1 || cb.lines[0] != "GET /callback?code=c&state=s1" || cb.brokers[0] != broker.ID {
+		t.Fatalf("the program got %q in %q", cb.lines, cb.brokers)
+	}
+	cb.mu.Unlock()
+
+	// Out of time, or with its process stopped, the attempt forwards nothing.
+	f.svc.oauth.now = func() time.Time { return time.Now().Add(loginTTL + time.Second) }
+	if _, err := f.svc.DialLoginForward(f.ctx, m, attempt, 43117); !errors.Is(err, ErrLogin) {
+		t.Fatalf("a stale attempt was forwarded: %v", err)
+	}
+	f.svc.oauth.now = nil
+	if _, err := f.svc.OpenURL(f.ctx, broker, "tracker/"+f.sb.ID, openParams(strings.Replace(authorizeURL, "s1", "s2", 1))); err != nil {
+		t.Fatal(err)
+	}
+	attempt = f.loginCards()[0].Broker.Attempt
+	f.svc.closeServer(m.ID)
+	if _, err := f.svc.DialLoginForward(f.ctx, m, attempt, 43117); err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Fatalf("a forward to a stopped process: %v", err)
+	}
+}
