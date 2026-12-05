@@ -209,11 +209,17 @@ async function logIn(studio: Studio): Promise<StorageState> {
       })
     ).ok()
   ).toBe(true)
-  // The onboarding's card and tips too; onboarding.spec.ts brings them back.
+  // The onboarding's card, tips and notes too; onboarding.spec.ts and
+  // browser-passwords.spec.ts bring them back.
   expect(
     (
       await ctx.put(`/api/onboarding?env=${envs[0].id}`, {
-        data: { seen: [], dismissed: true, tipsOff: true },
+        data: {
+          seen: [],
+          dismissed: true,
+          tipsOff: true,
+          notes: ["browser-password"],
+        },
       })
     ).ok()
   ).toBe(true)

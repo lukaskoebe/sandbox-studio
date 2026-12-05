@@ -4,6 +4,8 @@ import { toast } from "sonner"
 import { $api, errorMessage, type Onboarding } from "@/lib/api/client"
 
 export type FeatureKey = Onboarding["features"][number]["key"]
+/** A note the page shows once, where something happens for the first time. */
+export type NoteKey = Onboarding["notes"][number]
 
 /** The features Home's Get to know Studio card shows, in its order. */
 export const onboardingFeatures: {
@@ -66,6 +68,7 @@ export function useOnboarding(env: string | undefined) {
       seen: FeatureKey[]
       dismissed: boolean
       tipsOff: boolean
+      notes: NoteKey[]
     }>
   ) => {
     if (!env || !o) return
@@ -75,6 +78,7 @@ export function useOnboarding(env: string | undefined) {
         seen: change.seen ?? o.features.filter((f) => f.seen).map((f) => f.key),
         dismissed: change.dismissed ?? o.dismissed,
         tipsOff: change.tipsOff ?? o.tipsOff,
+        notes: change.notes ?? o.notes,
       },
     })
   }
@@ -91,8 +95,14 @@ export function useOnboarding(env: string | undefined) {
     },
     stopTips: () => save({ tipsOff: true }),
     dismiss: () => save({ dismissed: true }),
-    /** Shows every tip again, and the card for what is left. */
-    restart: () => save({ seen: [], dismissed: false, tipsOff: false }),
+    /** Records that the user read a one-time note; stopping the tips doesn't. */
+    readNote: (key: NoteKey) => {
+      if (!update.isPending && o && !o.notes.includes(key))
+        save({ notes: [...o.notes, key] })
+    },
+    /** Shows every tip and note again, and the card for what is left. */
+    restart: () =>
+      save({ seen: [], dismissed: false, tipsOff: false, notes: [] }),
   }
 }
 

@@ -1,3 +1,5 @@
+import type { RefObject } from "react"
+
 /** The metadata that comes with a screencast frame, as agent-browser relays it. */
 export type FrameMetadata = {
   /** The device viewport in DIP, which the whole frame shows. */
@@ -114,5 +116,66 @@ export function pageBoxToClient(
     top: top + a.v * drawnHeight,
     width: (b.u - a.u) * drawnWidth,
     height: (b.v - a.v) * drawnHeight,
+  }
+}
+
+/** A box in CSS pixels on the page, as Studio's script in the page reports one. */
+export type PageBox = { x: number; y: number; width: number; height: number }
+
+/** Reads a box the page reported; a box inside a frame comes without one. */
+export function parsePageBox(r: unknown): PageBox | undefined {
+  if (!r || typeof r !== "object") return
+  const { x, y, width, height } = r as Record<string, unknown>
+  return typeof x === "number" &&
+    typeof y === "number" &&
+    typeof width === "number" &&
+    typeof height === "number"
+    ? { x, y, width, height }
+    : undefined
+}
+
+/** Something a popup is placed against, as Base UI takes it: a box in client pixels. */
+export type FrameAnchor = { getBoundingClientRect: () => DOMRect }
+
+/**
+ * What a popup over the live view is placed against: the box the page reported, drawn on the
+ * frame, else a point as fractions across and down the canvas, such as the press that brought
+ * the popup. Measured each time it is asked, so the popup follows the frame when the view moves
+ * or resizes; null until the canvas is there.
+ */
+export function frameAnchor(
+  canvas: RefObject<HTMLCanvasElement | null>,
+  frame: RefObject<DrawnFrame | undefined>,
+  rect: PageBox | undefined,
+  at: { u: number; v: number } | undefined
+): FrameAnchor | null {
+  const c = canvas.current
+  if (!c) return null
+  const measure = () => {
+    const box = c.getBoundingClientRect()
+    const drawn = frame.current
+    return (
+      (rect && drawn && pageBoxToClient(rect, box, drawn)) ||
+      (at
+        ? {
+            left: box.left + at.u * box.width,
+            top: box.top + at.v * box.height,
+            width: 0,
+            height: 0,
+          }
+        : null)
+    )
+  }
+  if (!measure()) return null
+  return {
+    getBoundingClientRect: () => {
+      const r = measure() ?? { left: 0, top: 0, width: 0, height: 0 }
+      return DOMRect.fromRect({
+        x: r.left,
+        y: r.top,
+        width: r.width,
+        height: r.height,
+      })
+    },
   }
 }

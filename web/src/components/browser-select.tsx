@@ -7,7 +7,12 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu"
-import { pageBoxToClient, type DrawnFrame } from "@/lib/browser-coords"
+import {
+  frameAnchor,
+  parsePageBox,
+  type DrawnFrame,
+  type PageBox,
+} from "@/lib/browser-coords"
 
 /**
  * A drop-down list the page would have opened while the user drives. Chromium draws a list's
@@ -20,7 +25,7 @@ export type PageList = {
   /** The option the list has, or -1. */
   selected: number
   /** The list's box in CSS pixels on the page; none for a list inside a frame. */
-  rect?: { x: number; y: number; width: number; height: number }
+  rect?: PageBox
   /** Where the press that opened it was, as fractions across and down the canvas. */
   at?: { u: number; v: number }
 }
@@ -41,20 +46,11 @@ export function parsePageList(
       group: typeof group === "string" && group ? group : undefined,
     })
   }
-  const r = m.rect as Record<string, unknown> | undefined
-  const rect =
-    r &&
-    typeof r.x === "number" &&
-    typeof r.y === "number" &&
-    typeof r.width === "number" &&
-    typeof r.height === "number"
-      ? { x: r.x, y: r.y, width: r.width, height: r.height }
-      : undefined
   return {
     id: m.id,
     options,
     selected: typeof m.selected === "number" ? m.selected : -1,
-    rect,
+    rect: parsePageBox(m.rect),
     at,
   }
 }
@@ -82,34 +78,9 @@ export function PageListMenu({
     answered.current = list.id
     onAnswer(list.id, index)
   }
-  // Placed from the canvas as it is now, so the menu follows the frame if the view moves.
-  const anchor = () => {
-    const c = canvas.current
-    if (!c || !list) return null
-    const box = c.getBoundingClientRect()
-    const drawn = frame.current
-    const r =
-      list.rect && drawn
-        ? pageBoxToClient(list.rect, box, drawn)
-        : list.at
-          ? {
-              left: box.left + list.at.u * box.width,
-              top: box.top + list.at.v * box.height,
-              width: 0,
-              height: 0,
-            }
-          : null
-    if (!r) return null
-    return {
-      getBoundingClientRect: () =>
-        DOMRect.fromRect({
-          x: r.left,
-          y: r.top,
-          width: r.width,
-          height: r.height,
-        }),
-    }
-  }
+  // Under the list on the frame, or at the press that opened it.
+  const anchor = () =>
+    list ? frameAnchor(canvas, frame, list.rect, list.at) : null
   // Consecutive options of one group go under its label, as the page's list shows them.
   const runs: { group?: string; items: number[] }[] = []
   list?.options.forEach((o, i) => {

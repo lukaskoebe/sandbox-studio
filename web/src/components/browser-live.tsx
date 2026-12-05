@@ -27,8 +27,11 @@ import {
 } from "@/components/browser-select"
 import { cn } from "@/lib/utils"
 import {
+  frameAnchor,
+  parsePageBox,
   pointerToPage,
   type DrawnFrame,
+  type FrameAnchor,
   type FrameMetadata,
 } from "@/lib/browser-coords"
 import type { HeldFrame, NoteSpot } from "@/lib/browser-notes"
@@ -136,6 +139,7 @@ export function BrowserLive({
   onFit,
   passwordField,
   onPassword,
+  onPasswordField,
   cursorAt,
   onFiles,
   computerFiles,
@@ -182,6 +186,11 @@ export function BrowserLive({
    * window offers to save it. It stays on this computer until then.
    */
   onPassword?: (typed: TypedPassword) => void
+  /**
+   * The user, driving, put the focus on a password field of the page: the field's place on
+   * the frame, or the press's, for the note on what the teammate sees of it.
+   */
+  onPasswordField?: (anchor: FrameAnchor) => void
   /** The cursor the page shows at a point, which the frame shows while the user drives. */
   cursorAt?: CursorLookup
   /**
@@ -241,9 +250,11 @@ export function BrowserLive({
   const capture = useRef(new PasswordCapture())
   const passwordFieldRef = useRef(passwordField)
   const onPasswordRef = useRef(onPassword)
+  const onPasswordFieldRef = useRef(onPasswordField)
   useEffect(() => {
     passwordFieldRef.current = passwordField
     onPasswordRef.current = onPassword
+    onPasswordFieldRef.current = onPasswordField
   })
   const typed = (p: TypedPassword | undefined) => {
     if (p) onPasswordRef.current?.(p)
@@ -503,6 +514,18 @@ export function BrowserLive({
         const type = parsed.type
         if (type === "studio_select") {
           setPageList(parsePageList(parsed, lastPress.current))
+          return
+        }
+        if (type === "studio_password_field") {
+          // Studio sends it only while the user drives; a field focused by Tab or by the
+          // page has no press, and the note goes to the frame's top.
+          const anchor = frameAnchor(
+            canvas,
+            drawnFrame,
+            parsePageBox(parsed.rect),
+            lastPress.current ?? { u: 0.5, v: 0 }
+          )
+          if (anchor) onPasswordFieldRef.current?.(anchor)
           return
         }
         if (type === "studio_file_chooser") {

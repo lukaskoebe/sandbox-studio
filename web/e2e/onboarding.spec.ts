@@ -7,6 +7,7 @@ test.afterEach(async ({ api, env }) => {
     seen: [],
     dismissed: true,
     tipsOff: true,
+    notes: ["browser-password"],
   })
 })
 

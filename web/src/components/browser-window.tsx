@@ -11,6 +11,9 @@ import {
 } from "react"
 import { Link } from "@tanstack/react-router"
 import { FeatureTip } from "@/components/feature-tip"
+import { PasswordNote } from "@/components/browser-password-note"
+import { useOnboarding } from "@/lib/onboarding"
+import type { FrameAnchor } from "@/lib/browser-coords"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
@@ -31,6 +34,7 @@ import {
   KeyboardIcon,
   KeyIcon,
   MoonIcon,
+  PasswordIcon,
   PowerIcon,
   ShieldCheckIcon,
   ShieldWarningIcon,
@@ -280,6 +284,38 @@ export function BrowserWindow({
     },
     [env, teammate, sessionID]
   )
+  // The note on what the teammate sees of a password the user types: shown once, the first
+  // time the user focuses a password field while driving, and again from the menu. A note a
+  // field brought goes with the field, when the page or the session changes or the user hands
+  // back, and shows again next time until the user has read it.
+  const { onboarding, readNote } = useOnboarding(env)
+  const optionsButton = useRef<HTMLButtonElement>(null)
+  const [passwordNote, setPasswordNote] = useState<{
+    anchor: FrameAnchor | Element | null
+    first: boolean
+    page?: string
+    session: string
+  }>()
+  const onPasswordField = useCallback(
+    (anchor: FrameAnchor) => {
+      if (onboarding && !onboarding.notes.includes("browser-password"))
+        setPasswordNote({
+          anchor,
+          first: true,
+          page: pageURL,
+          session: sessionID,
+        })
+    },
+    [onboarding, pageURL, sessionID]
+  )
+  if (
+    passwordNote?.first &&
+    (!driving ||
+      !liveView ||
+      passwordNote.page !== pageURL ||
+      passwordNote.session !== sessionID)
+  )
+    setPasswordNote(undefined)
   // Files of the user's for the page: each goes to the browser's VM, in turn.
   const giveFiles = useCallback(
     async (files: File[]) => {
@@ -747,6 +783,7 @@ export function BrowserWindow({
         )}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger
+            ref={optionsButton}
             render={
               <Button
                 variant="ghost"
@@ -788,6 +825,18 @@ export function BrowserWindow({
                 <ShieldCheckIcon />
                 Network rules
               </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() =>
+                  setPasswordNote({
+                    anchor: optionsButton.current,
+                    first: false,
+                    session: sessionID,
+                  })
+                }
+              >
+                <PasswordIcon />
+                Passwords you type
+              </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
@@ -828,6 +877,18 @@ export function BrowserWindow({
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
+        <PasswordNote
+          name={name}
+          anchor={passwordNote?.anchor}
+          first={!!passwordNote?.first}
+          onClose={() => {
+            // Back to where the user was: typing into the page, or the menu.
+            const back = passwordNote?.first ? frame : optionsButton
+            back.current?.focus()
+            setPasswordNote(undefined)
+            readNote("browser-password")
+          }}
+        />
       </div>
       {addressError && (
         <p
@@ -989,6 +1050,7 @@ export function BrowserWindow({
               onFit={fitPage}
               passwordField={passwordField}
               onPassword={offerPassword}
+              onPasswordField={onPasswordField}
               cursorAt={cursorAt}
               onFiles={giveFiles}
               computerFiles={computerFiles}
