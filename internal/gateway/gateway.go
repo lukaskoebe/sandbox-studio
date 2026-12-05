@@ -96,10 +96,12 @@ type Gateway struct {
 	// Broker, if set, describes the MCP broker VM sb (internal/mcp): the name its cards show,
 	// and the registry hosts it reaches without asking while its install runs, else none.
 	Broker func(ctx context.Context, sb store.Sandbox) (name string, install []string)
+	// UpstreamRoots, if set, replaces the system roots that intercepted connections check their
+	// upstream's certificate against: for tests, and the e2e build's fake internet.
+	UpstreamRoots *x509.CertPool
 
-	names         func(sandboxID string) Names // replaces Resolvers.Names in tests
-	upstreamRoots *x509.CertPool               // replaces the system roots in tests
-	resolver      *net.Resolver                // resolves names for upstream dials; nil is the system's
+	names    func(sandboxID string) Names // replaces Resolvers.Names in tests
+	resolver *net.Resolver                // resolves names for upstream dials; nil is the system's
 
 	refusedMu  sync.Mutex
 	refusedLog map[string]time.Time // when a refused lookup was last logged, by sandbox and name

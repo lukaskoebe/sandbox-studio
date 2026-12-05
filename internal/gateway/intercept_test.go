@@ -243,7 +243,7 @@ func newInterceptHarness(t *testing.T) *interceptHarness {
 			h.rejected = append(h.rejected, sb.ID+" "+host+" "+strings.Join(names, ","))
 			h.mu.Unlock()
 		},
-		upstreamRoots: h.upCA,
+		UpstreamRoots: h.upCA,
 		Caddy:         sharedCaddy(),
 		Virtual: []VirtualHost{{Name: "echo.studio.internal", Serve: func(sb store.Sandbox) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

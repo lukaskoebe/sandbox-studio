@@ -488,7 +488,7 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	gw := &gateway.Gateway{
 		Addr: gatewayAddr, Key: key, Policy: engine, Sandbox: st.LookupSandbox,
 		Resolvers: resolvers, Conns: conns, Records: records, Log: log, CA: authority, Secrets: vault, Caddy: caddy,
-		Virtual: append(integs.Routes(), transfers.VirtualHost()), Dial: upstreamDial(),
+		Virtual: append(integs.Routes(), transfers.VirtualHost()), Dial: upstreamDial(), UpstreamRoots: upstreamRoots(),
 		PrivateHosts: st.PrivateHosts, HostPorts: st.HostPorts, Own: []string{addr, gatewayAddr, templateRegistryAddr},
 		Rejected: secretCheck.Rejected,
 		// An MCP broker VM's cards name its server, and it reaches the registry during its install.

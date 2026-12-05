@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -362,6 +363,10 @@ func sshUserConfig(paths.Paths) (string, error) { return sshconfig.DefaultUserCo
 
 // upstreamDial is the gateway's dialer; nil is its default, public addresses only.
 func upstreamDial() gatewayDial { return nil }
+
+// upstreamRoots are the roots the gateway checks upstream certificates against; nil is the
+// system's.
+func upstreamRoots() *x509.CertPool { return nil }
 
 // forgeClient is the git remote's client for forges; nil is its default, public addresses
 // only.

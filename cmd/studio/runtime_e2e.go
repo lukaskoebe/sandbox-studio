@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -118,6 +119,9 @@ func sshUserConfig(p paths.Paths) (string, error) {
 }
 
 func upstreamDial() gatewayDial { return e2e.Dial }
+
+// upstreamRoots trust the fake internet's certificates (e2e.Dial).
+func upstreamRoots() *x509.CertPool { return e2e.UpstreamRoots() }
 
 // fakeUpstream stands in for the forges; the control API creates its repositories.
 var fakeUpstream *e2e.Upstream

@@ -88,11 +88,11 @@ func upstreamOf(upstream, host string, port int) (string, int) {
 // gateway is given, plus the PEM certificates of a rule's CA.
 func (g *Gateway) upstreamCAs(ca string) (*x509.CertPool, error) {
 	if ca == "" {
-		return g.upstreamRoots, nil
+		return g.UpstreamRoots, nil
 	}
 	var pool *x509.CertPool
-	if g.upstreamRoots != nil {
-		pool = g.upstreamRoots.Clone()
+	if g.UpstreamRoots != nil {
+		pool = g.UpstreamRoots.Clone()
 	} else {
 		system, err := x509.SystemCertPool()
 		if err != nil {

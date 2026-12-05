@@ -66,7 +66,7 @@ func TestUpstreamCAsAddTheRulesCA(t *testing.T) {
 		return err == nil
 	}
 
-	g := &Gateway{upstreamRoots: x509.NewCertPool()}
+	g := &Gateway{UpstreamRoots: x509.NewCertPool()}
 	if pool, err := g.upstreamCAs(""); err != nil || verifies(pool) {
 		t.Fatalf("without a CA the upstream is trusted: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestUpstreamCAsAddTheRulesCA(t *testing.T) {
 	if err != nil || !verifies(pool) {
 		t.Fatalf("with the rule's CA the upstream is not trusted: %v", err)
 	}
-	if verifies(g.upstreamRoots) {
+	if verifies(g.UpstreamRoots) {
 		t.Fatal("the rule's CA was added to the gateway's own roots")
 	}
 	if _, err := g.upstreamCAs("not a certificate"); err == nil {
