@@ -38,8 +38,9 @@ var DefaultPorts = []int{3000}
 // Guest is a fake guest agent. It dials its sandbox's agent socket like studio-agent does
 // over vsock, says hello, and serves the host's streams: config, pty (an echoing
 // shell), sessions, kill, ports, stop-port (the port stops listening), tcp, home-files,
-// start-session, acp (a scripted ACP agent in place of the harness's), and in a browser VM
-// browser and browser-downloads (browser.go). It records what the host sent, for the tests
+// start-session, acp (a scripted ACP agent in place of the harness's), in a browser VM
+// browser and browser-downloads (browser.go), and in an MCP broker VM mcp-install, mcp and
+// mcp-log (broker.go). It records what the host sent, for the tests
 // to read through the control API, and makes calls to Studio as `studio-agent mcp` would. It
 // also pushes to git remotes through the gateway (Push).
 type Guest struct {
@@ -64,6 +65,9 @@ type Guest struct {
 	conns    []*Connection
 	calls    []*Call
 	mcp      []*MCPCall // calls to the MCP servers Studio owns, see mcp.go
+	// A broker VM's installs, which outlive a boot, and its server processes (broker.go).
+	installs map[string]agentproto.MCPRecord
+	procs    []*MCPProcess
 	browser  *browserVM // the browser of this boot, once Studio sent a browser stream
 	acp      []*acpProcess
 	noImages bool // the chat agents it starts can't take images
@@ -276,6 +280,12 @@ func (g *Guest) handle(st net.Conn) {
 		err = g.serveForwards(st, br)
 	case agentproto.KindACP:
 		err = g.serveACP(st, br)
+	case agentproto.KindMCPInstall:
+		err = g.serveMCPInstall(st, br)
+	case agentproto.KindMCP:
+		err = g.serveMCP(st, br)
+	case agentproto.KindMCPLog:
+		err = g.serveMCPLog(st, br)
 	case agentproto.KindFiles:
 		var req agentproto.FilesRequest
 		if err = agentproto.ReadJSONLine(br, &req); err == nil {
@@ -924,6 +934,9 @@ type State struct {
 	// harnesses' MCP locks under /etc.
 	SystemFiles []string  `json:"systemFiles"`
 	MCP         []MCPCall `json:"mcp"`
+	// MCPInstalls and MCPProcesses are a broker VM's installs and server processes (broker.go).
+	MCPInstalls  []agentproto.MCPRecord `json:"mcpInstalls"`
+	MCPProcesses []MCPProcess           `json:"mcpProcesses"`
 	// Browser is the fake browser of a browser VM, once Studio drove it.
 	Browser *BrowserState `json:"browser,omitempty"`
 }
@@ -937,13 +950,14 @@ func (g *Guest) State() State {
 		browser = &b
 	}
 	agents := g.acpState()
+	installs, procs := g.mcpState()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	s := State{
 		Connected: g.sess != nil && !g.sess.IsClosed(), Configs: g.configs, Env: env,
 		CA: g.config != nil && strings.Contains(g.config.CA, "BEGIN CERTIFICATE"), HomeFiles: append([]string{}, g.home...),
 		Sessions: sessions, Ports: slices.Clone(g.ports), Connection: []Connection{}, Calls: []Call{}, ACP: agents, Browser: browser,
-		Clones: append([]string{}, g.clones...), SystemFiles: []string{}, MCP: []MCPCall{},
+		Clones: append([]string{}, g.clones...), SystemFiles: []string{}, MCP: []MCPCall{}, MCPInstalls: installs, MCPProcesses: procs,
 	}
 	if g.config != nil {
 		for _, f := range g.config.System {
