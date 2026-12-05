@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **MCP servers**, in **Settings**, give agents the tools of a remote MCP server, such as an
+  issue tracker, while Studio keeps its key: computers reach it through Studio and never see
+  the key. Paste the server's JSON, fill in its key, and pick the computers. Each tool runs
+  without asking, waits for you on Home with its exact arguments, or is off; read-only tools
+  start allowed. When a server changes a tool, Home shows the change as a diff and calls to it
+  wait for you again. While Studio owns a server, agents can't add MCP servers of their own,
+  and a **Restart to apply** chip on a computer names the agents that need a restart to see a
+  change.
 - New computers, and computers you rebase, run OpenCode 2.4.5. Its chats keep their sessions
   from before and show a marker when OpenCode compacts the conversation; a computer you don't
   rebase keeps OpenCode 1.18.35.

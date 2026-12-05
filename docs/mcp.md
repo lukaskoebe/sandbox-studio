@@ -7,9 +7,10 @@ Studio is the MCP client of the real server. It pins each tool's definition and 
 through a gate, which can ask the user first. Package `internal/mcp`; the design and the user's
 decisions are in [design/mcp-servers.md](design/mcp-servers.md).
 
-Stage 1 is built: remote servers, set up from custom JSON, through the API. Settings → MCP
-servers, with its forms and cards, comes next. Until then the cards are listed in the
-approvals like any other, without their own layout. Templates, the registry, stdio servers in a
+Stage 1 is built: remote servers, set up from custom JSON in Settings → MCP servers
+(`web/src/components/settings/mcp*.tsx`), with the `mcp.call` and `mcp.tools` cards on Home
+and a **Restart to apply** chip on a computer's screen (`web/src/components/mcp/`). The user
+guide is `site/src/content/docs/mcp-servers.md`. Templates, the registry, stdio servers in a
 broker VM and sign-in with OAuth are later stages.
 
 ## Setting a server up
@@ -161,4 +162,5 @@ gate's hold, queue and outcome. `internal/harness/mcp_test.go` checks the files,
 `internal/guest` checks that a path off the list is refused. In the e2e build the fake
 upstream serves an MCP server at `https://mcp.example.test/mcp`, and the fake guest calls
 `mcp.studio.internal` through the gateway (`POST /api/e2e/sandboxes/{id}/mcp`);
-`web/e2e/mcp.spec.ts` goes through setup, the locks, an allowed tool and the gate.
+`web/e2e/mcp.spec.ts` goes through setup, the locks, an allowed tool and the gate, then through
+the UI: Custom JSON, the form, a call allowed on its card, and a changed tool's diff card.

@@ -73,6 +73,7 @@ export default defineConfig({
             'sandboxes',
             'network',
             'secrets',
+            'mcp-servers',
             'teammates-providers',
             'lead',
             'templates',
