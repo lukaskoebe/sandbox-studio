@@ -1456,6 +1456,49 @@
         ],
         "type": "object"
       },
+      "Command": {
+        "additionalProperties": false,
+        "properties": {
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The variables the process gets from fields: a secret one's value as ****, or its placeholder in placeholder mode",
+            "type": "object"
+          },
+          "hosts": {
+            "description": "The hosts the install downloads from. The broker VM reaches them during the install only; afterwards it asks for each host, as a computer does",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "install": {
+            "description": "The commands the install runs in the broker VM, in order, as the agent user",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "run": {
+            "description": "The command each computer's process runs: the installed program and its arguments",
+            "type": "string"
+          }
+        },
+        "required": [
+          "install",
+          "hosts",
+          "run",
+          "env"
+        ],
+        "type": "object"
+      },
       "CommentDraft": {
         "additionalProperties": false,
         "properties": {
@@ -2223,6 +2266,25 @@
             "description": "Custom JSON, as parseMCPServer reads it",
             "maxLength": 65536,
             "type": "string"
+          },
+          "package": {
+            "description": "Which of the packages to use instead of a remote; the first is the default when the JSON has no remotes",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "placeholders": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "description": "A package's secret fields in placeholder mode, by field, with the hosts the server sends the value to. The broker VM gets a placeholder, which the gateway swaps for the value in requests to these hosts; it fails where the server signs with the value or checks its format. Other secret fields are in value mode: the broker VM gets the value",
+            "type": "object"
           },
           "remote": {
             "description": "Which of the remotes to use",
@@ -5784,6 +5846,27 @@
         ],
         "type": "object"
       },
+      "InstallLog": {
+        "additionalProperties": false,
+        "properties": {
+          "install": {
+            "description": "The output of the last install, its tail",
+            "type": "string"
+          },
+          "processes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The tail of each process's stderr since it started, by computer: a sandbox ID, or studio for the one that lists the tools. Empty while the broker VM is stopped",
+            "type": "object"
+          }
+        },
+        "required": [
+          "install",
+          "processes"
+        ],
+        "type": "object"
+      },
       "InstallProgress": {
         "additionalProperties": false,
         "properties": {
@@ -7757,11 +7840,115 @@
         ],
         "type": "object"
       },
+      "MCPInstall": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When the last install finished",
+            "format": "date-time",
+            "type": "string"
+          },
+          "bin": {
+            "description": "The program of the package Studio runs; absent for the one named like the package",
+            "type": "string"
+          },
+          "integrity": {
+            "description": "Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it",
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "path": {
+            "description": "The program in the broker VM, as the install left it",
+            "type": "string"
+          },
+          "registry": {
+            "enum": [
+              "npm",
+              "pypi"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The exact version, pinned at setup",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry",
+          "package",
+          "version"
+        ],
+        "type": "object"
+      },
+      "MCPPackage": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "$ref": "#/components/schemas/Command",
+            "description": "What Studio will install and run, fields as {name}; absent for a package it can't use"
+          },
+          "fields": {
+            "description": "Secret fields can be in placeholder mode: see createMCPServer's placeholders",
+            "items": {
+              "$ref": "#/components/schemas/SetupField"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "given": {
+            "description": "Fields whose value the JSON held, such as a Claude-style entry's literal env values: they need no value in createMCPServer",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "package": {
+            "type": "string"
+          },
+          "registry": {
+            "description": "npm, pypi, or another registry Studio doesn't install from",
+            "type": "string"
+          },
+          "unusable": {
+            "description": "Why Studio can't use the package, such as an OCI image",
+            "type": "string"
+          },
+          "version": {
+            "description": "The exact version Studio installs",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry",
+          "package",
+          "version",
+          "fields",
+          "given"
+        ],
+        "type": "object"
+      },
       "MCPParsed": {
         "additionalProperties": false,
         "properties": {
           "description": {
             "type": "string"
+          },
+          "packages": {
+            "description": "Packages Studio can install and run in a broker VM of the server's own",
+            "items": {
+              "$ref": "#/components/schemas/MCPPackage"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "remotes": {
             "items": {
@@ -7783,7 +7970,8 @@
         "required": [
           "slug",
           "title",
-          "remotes"
+          "remotes",
+          "packages"
         ],
         "type": "object"
       },
@@ -7844,6 +8032,10 @@
             ],
             "type": "string"
           },
+          "command": {
+            "$ref": "#/components/schemas/Command",
+            "description": "What Studio installs and runs for a package server; absent for a remote one"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -7874,6 +8066,27 @@
           },
           "id": {
             "type": "string"
+          },
+          "install": {
+            "$ref": "#/components/schemas/MCPInstall",
+            "description": "How Studio installs the package in the server's broker VM; absent for a remote server"
+          },
+          "installing": {
+            "description": "The server's install runs now; reinstallMCPServer starts one",
+            "type": "boolean"
+          },
+          "placeholderHosts": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "description": "Secret fields in placeholder mode, by field: the broker VM holds a placeholder, which the gateway swaps for the value in its requests to these hosts. Other secret fields are in value mode",
+            "type": "object"
           },
           "sandboxIds": {
             "description": "The computers it is assigned to, when assignAll is false",
@@ -7911,7 +8124,8 @@
               "ready",
               "failed",
               "needs-login",
-              "off"
+              "off",
+              "installing"
             ],
             "type": "string"
           },
@@ -7919,7 +8133,7 @@
             "type": "string"
           },
           "target": {
-            "description": "Which of server.json's entries Studio uses: remote:\u003cindex\u003e",
+            "description": "Which of server.json's entries Studio uses: remote:\u003cindex\u003e or package:\u003cindex\u003e",
             "type": "string"
           },
           "title": {
@@ -7929,9 +8143,11 @@
             "$ref": "#/components/schemas/MCPToolCounts"
           },
           "transport": {
+            "description": "stdio for a package server, which runs in a broker VM of its own",
             "enum": [
               "streamable-http",
-              "sse"
+              "sse",
+              "stdio"
             ],
             "type": "string"
           },
@@ -7940,7 +8156,7 @@
             "type": "string"
           },
           "url": {
-            "description": "The server's own URL, secret parts as asterisks",
+            "description": "The server's own URL, secret parts as asterisks; empty for a package server",
             "type": "string"
           }
         },
@@ -7951,6 +8167,7 @@
           "fields",
           "sandboxIds",
           "tools",
+          "installing",
           "id",
           "environmentId",
           "slug",
@@ -7960,6 +8177,7 @@
           "target",
           "fieldValues",
           "secrets",
+          "placeholderHosts",
           "auth",
           "assignAll",
           "status",
@@ -9083,7 +9301,7 @@
         "additionalProperties": false,
         "properties": {
           "json": {
-            "description": "Custom JSON: a server.json with remotes, or a Claude-style mcpServers entry of type http or sse with url and headers",
+            "description": "Custom JSON: a server.json with remotes or packages, or a Claude-style mcpServers entry: of type http or sse with url and headers, or a command, npx or uvx with an exact version, with args and env",
             "maxLength": 65536,
             "type": "string"
           }
@@ -9132,6 +9350,19 @@
           "off": {
             "description": "Turns the server off, or on again: its computers lose it, and Studio calls it no more",
             "type": "boolean"
+          },
+          "placeholders": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "description": "A package's secret fields to put in placeholder mode with these hosts, or back in value mode with none, by field",
+            "type": "object"
           },
           "secretIds": {
             "additionalProperties": {
@@ -19505,7 +19736,7 @@
         ]
       },
       "post": {
-        "description": "Sets a server up: Studio connects with the values given and lists its tools, and refuses with 422 if it can't. Read-only tools start allowed, every other at review. Assigned computers get it with their next config, in moments for a running one; harnesses that are running pick it up on a restart.",
+        "description": "Sets a server up. A remote one: Studio connects with the values given and lists its tools, and refuses with 422 if it can't. A package: Studio stores it as installing and installs it in a broker VM of its own; the server's status and statusNote follow the install, and a failed one keeps its output in getMCPServerLog. Read-only tools start allowed, every other at review. Assigned computers get it with their next config, in moments for a running one; harnesses that are running pick it up on a restart.",
         "operationId": "createMCPServer",
         "parameters": [
           {
@@ -19558,7 +19789,7 @@
     },
     "/api/environments/{env}/mcp/parse": {
       "post": {
-        "description": "Reads custom JSON without storing anything: the name it suggests, and the fields each remote takes, for the setup form. Values the JSON held are never echoed.",
+        "description": "Reads custom JSON without storing anything: the name it suggests, the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed.",
         "operationId": "parseMCPServer",
         "parameters": [
           {
@@ -19611,7 +19842,7 @@
     },
     "/api/environments/{env}/mcp/{id}": {
       "delete": {
-        "description": "Deletes the server, its tools and call log, and the secrets Studio made for its fields. Its computers lose it with their next config.",
+        "description": "Deletes the server, its tools and call log, and the secrets Studio made for its fields. Its computers lose it with their next config. A package server's install stops, and its broker VM goes, with its disks and network rules.",
         "operationId": "deleteMCPServer",
         "parameters": [
           {
@@ -19705,7 +19936,7 @@
         ]
       },
       "patch": {
-        "description": "New values or secrets are tried first: Studio connects with them and lists the tools, and changes nothing if that fails (422).",
+        "description": "New values or secrets of a remote server are tried first: Studio connects with them and lists the tools, and changes nothing if that fails (422). A package server's processes start again with them at the next call. Turning a server off or on while its install runs is 409.",
         "operationId": "updateMCPServer",
         "parameters": [
           {
@@ -19879,6 +20110,112 @@
                     "array",
                     "null"
                   ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/install": {
+      "post": {
+        "description": "Installs a package server again, in the broker VM it has: its network rules and its processes' files stay, and its processes start again. The install must find the files the first one pinned, or the server fails. 409 while an install runs, 422 for a remote server.",
+        "operationId": "reinstallMCPServer",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerView"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/log": {
+      "get": {
+        "description": "A package server's last install output, and the stderr of its processes while its broker VM runs. 422 for a remote server.",
+        "operationId": "getMCPServerLog",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallLog"
                 }
               }
             },

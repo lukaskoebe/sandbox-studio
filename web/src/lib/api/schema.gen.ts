@@ -1072,7 +1072,7 @@ export interface paths {
         /** @description The MCP servers Studio owns in the environment. Computers reach each at its endpoint, with no credentials of their own. */
         get: operations["listMCPServers"];
         put?: never;
-        /** @description Sets a server up: Studio connects with the values given and lists its tools, and refuses with 422 if it can't. Read-only tools start allowed, every other at review. Assigned computers get it with their next config, in moments for a running one; harnesses that are running pick it up on a restart. */
+        /** @description Sets a server up. A remote one: Studio connects with the values given and lists its tools, and refuses with 422 if it can't. A package: Studio stores it as installing and installs it in a broker VM of its own; the server's status and statusNote follow the install, and a failed one keeps its output in getMCPServerLog. Read-only tools start allowed, every other at review. Assigned computers get it with their next config, in moments for a running one; harnesses that are running pick it up on a restart. */
         post: operations["createMCPServer"];
         delete?: never;
         options?: never;
@@ -1089,7 +1089,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Reads custom JSON without storing anything: the name it suggests, and the fields each remote takes, for the setup form. Values the JSON held are never echoed. */
+        /** @description Reads custom JSON without storing anything: the name it suggests, the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed. */
         post: operations["parseMCPServer"];
         delete?: never;
         options?: never;
@@ -1107,11 +1107,11 @@ export interface paths {
         get: operations["getMCPServer"];
         put?: never;
         post?: never;
-        /** @description Deletes the server, its tools and call log, and the secrets Studio made for its fields. Its computers lose it with their next config. */
+        /** @description Deletes the server, its tools and call log, and the secrets Studio made for its fields. Its computers lose it with their next config. A package server's install stops, and its broker VM goes, with its disks and network rules. */
         delete: operations["deleteMCPServer"];
         options?: never;
         head?: never;
-        /** @description New values or secrets are tried first: Studio connects with them and lists the tools, and changes nothing if that fails (422). */
+        /** @description New values or secrets of a remote server are tried first: Studio connects with them and lists the tools, and changes nothing if that fails (422). A package server's processes start again with them at the next call. Turning a server off or on while its install runs is 409. */
         patch: operations["updateMCPServer"];
         trace?: never;
     };
@@ -1141,6 +1141,40 @@ export interface paths {
         };
         /** @description The server's call log, newest first: who decided each call and how it went. Arguments are kept as a hash only. Calls are kept 7 days, at most 5000 per server. */
         get: operations["listMCPCalls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Installs a package server again, in the broker VM it has: its network rules and its processes' files stay, and its processes start again. The install must find the files the first one pinned, or the server fails. 409 while an install runs, 422 for a remote server. */
+        post: operations["reinstallMCPServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A package server's last install output, and the stderr of its processes while its broker VM runs. 422 for a remote server. */
+        get: operations["getMCPServerLog"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4590,6 +4624,18 @@ export interface components {
             /** @description The clone in the sandbox, /workspace/<repository name> */
             dir: string;
         };
+        Command: {
+            /** @description The variables the process gets from fields: a secret one's value as ****, or its placeholder in placeholder mode */
+            env: {
+                [key: string]: string;
+            };
+            /** @description The hosts the install downloads from. The broker VM reaches them during the install only; afterwards it asks for each host, as a computer does */
+            hosts: string[] | null;
+            /** @description The commands the install runs in the broker VM, in order, as the agent user */
+            install: string[] | null;
+            /** @description The command each computer's process runs: the installed program and its arguments */
+            run: string;
+        };
         CommentDraft: {
             /** @description The forge account the comment posts as: the user's token's */
             account?: string;
@@ -4853,6 +4899,15 @@ export interface components {
             assignAll?: boolean;
             /** @description Custom JSON, as parseMCPServer reads it */
             json: string;
+            /**
+             * Format: int64
+             * @description Which of the packages to use instead of a remote; the first is the default when the JSON has no remotes
+             */
+            package?: number;
+            /** @description A package's secret fields in placeholder mode, by field, with the hosts the server sends the value to. The broker VM gets a placeholder, which the gateway swaps for the value in requests to these hosts; it fails where the server signs with the value or checks its format. Other secret fields are in value mode: the broker VM gets the value */
+            placeholders?: {
+                [key: string]: string[] | null;
+            };
             /**
              * Format: int64
              * @description Which of the remotes to use
@@ -6145,6 +6200,14 @@ export interface components {
             /** @description Provider keys and secret values to add */
             toAdd: components["schemas"]["ToAdd"][] | null;
         };
+        InstallLog: {
+            /** @description The output of the last install, its tail */
+            install: string;
+            /** @description The tail of each process's stderr since it started, by computer: a sandbox ID, or studio for the one that lists the tools. Empty while the broker VM is stopped */
+            processes: {
+                [key: string]: string;
+            };
+        };
         InstallProgress: {
             /** Format: date-time */
             at: string;
@@ -6799,8 +6862,43 @@ export interface components {
             /** @description The value of a field that isn't secret */
             value?: string;
         };
+        MCPInstall: {
+            /**
+             * Format: date-time
+             * @description When the last install finished
+             */
+            at?: string;
+            /** @description The program of the package Studio runs; absent for the one named like the package */
+            bin?: string;
+            /** @description Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it */
+            integrity?: string;
+            package: string;
+            /** @description The program in the broker VM, as the install left it */
+            path?: string;
+            /** @enum {string} */
+            registry: "npm" | "pypi";
+            /** @description The exact version, pinned at setup */
+            version: string;
+        };
+        MCPPackage: {
+            /** @description What Studio will install and run, fields as {name}; absent for a package it can't use */
+            command?: components["schemas"]["Command"];
+            /** @description Secret fields can be in placeholder mode: see createMCPServer's placeholders */
+            fields: components["schemas"]["SetupField"][] | null;
+            /** @description Fields whose value the JSON held, such as a Claude-style entry's literal env values: they need no value in createMCPServer */
+            given: string[] | null;
+            package: string;
+            /** @description npm, pypi, or another registry Studio doesn't install from */
+            registry: string;
+            /** @description Why Studio can't use the package, such as an OCI image */
+            unusable?: string;
+            /** @description The exact version Studio installs */
+            version: string;
+        };
         MCPParsed: {
             description?: string;
+            /** @description Packages Studio can install and run in a broker VM of the server's own */
+            packages: components["schemas"]["MCPPackage"][] | null;
             remotes: components["schemas"]["MCPRemote"][] | null;
             /** @description The name Studio suggests */
             slug: string;
@@ -6823,6 +6921,8 @@ export interface components {
              * @enum {string}
              */
             auth: "none" | "header";
+            /** @description What Studio installs and runs for a package server; absent for a remote one */
+            command?: components["schemas"]["Command"];
             /** Format: date-time */
             createdAt: string;
             /** @description Where its computers reach it: https://mcp.studio.internal/<slug> */
@@ -6835,6 +6935,14 @@ export interface components {
             /** @description The values the server's setup takes */
             fields: components["schemas"]["MCPFieldView"][] | null;
             id: string;
+            /** @description How Studio installs the package in the server's broker VM; absent for a remote server */
+            install?: components["schemas"]["MCPInstall"];
+            /** @description The server's install runs now; reinstallMCPServer starts one */
+            installing: boolean;
+            /** @description Secret fields in placeholder mode, by field: the broker VM holds a placeholder, which the gateway swaps for the value in its requests to these hosts. Other secret fields are in value mode */
+            placeholderHosts: {
+                [key: string]: string[] | null;
+            };
             /** @description The computers it is assigned to, when assignAll is false */
             sandboxIds: string[] | null;
             /** @description The secret each secret field takes its value from, by field: a secret ID */
@@ -6851,17 +6959,20 @@ export interface components {
              */
             source: "custom";
             /** @enum {string} */
-            status: "ready" | "failed" | "needs-login" | "off";
+            status: "ready" | "failed" | "needs-login" | "off" | "installing";
             statusNote?: string;
-            /** @description Which of server.json's entries Studio uses: remote:<index> */
+            /** @description Which of server.json's entries Studio uses: remote:<index> or package:<index> */
             target: string;
             title: string;
             tools: components["schemas"]["MCPToolCounts"];
-            /** @enum {string} */
-            transport: "streamable-http" | "sse";
+            /**
+             * @description stdio for a package server, which runs in a broker VM of its own
+             * @enum {string}
+             */
+            transport: "streamable-http" | "sse" | "stdio";
             /** Format: date-time */
             updatedAt: string;
-            /** @description The server's own URL, secret parts as asterisks */
+            /** @description The server's own URL, secret parts as asterisks; empty for a package server */
             url: string;
         };
         MCPTool: {
@@ -7236,7 +7347,7 @@ export interface components {
             url: string;
         };
         ParseInBody: {
-            /** @description Custom JSON: a server.json with remotes, or a Claude-style mcpServers entry of type http or sse with url and headers */
+            /** @description Custom JSON: a server.json with remotes or packages, or a Claude-style mcpServers entry: of type http or sse with url and headers, or a command, npx or uvx with an exact version, with args and env */
             json: string;
         };
         PasteTokenInBody: {
@@ -7252,6 +7363,10 @@ export interface components {
         PatchInBody: {
             /** @description Turns the server off, or on again: its computers lose it, and Studio calls it no more */
             off?: boolean;
+            /** @description A package's secret fields to put in placeholder mode with these hosts, or back in value mode with none, by field */
+            placeholders?: {
+                [key: string]: string[] | null;
+            };
             /** @description Other secrets of the environment for secret fields, by field */
             secretIds?: {
                 [key: string]: string;
@@ -12345,6 +12460,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MCPCall"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    reinstallMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getMCPServerLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallLog"];
                 };
             };
             /** @description Error */
