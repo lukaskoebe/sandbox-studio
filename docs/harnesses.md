@@ -181,11 +181,14 @@ Studio tells the agent why (`internal/hostsleep`):
   previous hook. The note reads "The host computer was asleep from 14:02 to 16:10 CET
   (2 h 8 min) while this ran; it was paused, so a timeout may come from the sleep, not from
   the command. Run it again if needed."
-- **With the next prompt.** When no tool event of the session came after the wake (OpenCode
-  V2, or tool hooks that failed while the channel came back), but its turn began before the
-  sleep ended and a hook (the turn's stop, a compaction) came after it, the next
-  `user-prompt` says the host was asleep during the last turn. A turn that was over before
-  the host slept hears nothing.
+- **With the next prompt.** A sleep no tool event told (OpenCode V2 has no tool hooks; a
+  hook may fail while the channel comes back, though a later call's gets through; the model
+  may have been answering) is told with the next `user-prompt`, which says the host was
+  asleep during the last turn, when that turn began before the sleep ended and the agent was
+  at work after it: a tool event or the turn's stop came after the wake. The guest sends
+  every stop for this, bare when there is no transcript to send (memory never hears those).
+  A turn that was over before the host slept hears nothing, nor does a session that was only
+  resumed, compacted or ended after it.
 - Each sleep is told once per session (sandbox, harness and session ID). The notes are
   answered in Studio from memory: tool events never reach agentmem, and a prompt's note
   goes before the memory's context, or alone when memory fails. Chats get the same notes,

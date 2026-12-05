@@ -360,6 +360,8 @@ answer within 2 s ([host sleep notes](harnesses.md#host-sleep-notes)).
   state dirs, only complete lines, at most 256 KiB at a time, and condenses them to user and
   assistant text (64 KiB), without tool calls or anything in `<studio-memory>` tags. A stop
   sends only after 2 minutes and 1 KiB of new text; pre-compact and session end always do.
+  A stop without one still reaches Studio bare, for [host sleep notes](harnesses.md#host-sleep-notes),
+  and stops there.
   A session that is one of the sandbox's chats sends nothing: Studio extracts the chat
   itself (below), since its ACP agent never ends a session the way a terminal does.
 

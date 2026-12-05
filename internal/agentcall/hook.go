@@ -117,17 +117,24 @@ func hook(ctx context.Context, h agenthook.Format, event string, stdin io.Reader
 		res.Event = event
 		return res, nil
 	}
-	return neutral, sendTranscript(ctx, h, ev, o)
+	sent, err := sendTranscript(ctx, h, ev, o)
+	if event == agenthook.Stop && !sent && ev.SessionID != "" {
+		// Studio hears the end of every turn, with a transcript or without: a host sleep
+		// during the turn is told with the next prompt (internal/hostsleep).
+		end := agenthook.Event{Harness: ev.Harness, Event: event, SessionID: ev.SessionID}
+		err = errors.Join(err, o.Caller.Call(ctx, agentproto.MethodHook, end, nil))
+	}
+	return neutral, err
 }
 
 // sendTranscript hands the session's transcript since the last accepted send to Studio and
-// advances the offset once Studio has it.
-func sendTranscript(ctx context.Context, h agenthook.Format, ev agenthook.Event, o HookOptions) error {
+// advances the offset once Studio has it. It reports whether Studio took a transcript.
+func sendTranscript(ctx context.Context, h agenthook.Format, ev agenthook.Event, o HookOptions) (sent bool, err error) {
 	if ev.SessionID == "" {
-		return errors.New("the hook names no session")
+		return false, errors.New("the hook names no session")
 	}
 	t := Tracker{Path: o.StatePath, Now: o.Now}
-	return t.update(ctx, h.Name+":"+ev.SessionID, func(e *tracked) (bool, error) {
+	err = t.update(ctx, h.Name+":"+ev.SessionID, func(e *tracked) (bool, error) {
 		var raw int64
 		var end int64
 		switch {
@@ -160,9 +167,11 @@ func sendTranscript(ctx context.Context, h agenthook.Format, ev agenthook.Event,
 		if err := o.Caller.Call(ctx, agentproto.MethodHook, ev, nil); err != nil {
 			return false, err
 		}
+		sent = true
 		e.Offset, e.LastSent = end, o.Now()
 		return true, nil
 	})
+	return sent, err
 }
 
 // gitRemote is the origin URL of the repository at dir, or "".

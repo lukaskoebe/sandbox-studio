@@ -102,8 +102,8 @@ func TestToolNoteWithoutDuration(t *testing.T) {
 
 const promptNote = "The host computer was asleep from 14:02 to 16:10 UTC (2 h 8 min) during your last turn. Tool calls that ran then were paused, so a timeout may come from the sleep, not from the command. Run them again if needed."
 
-// TestPromptNote: without a tool event after the wake, the next prompt says the last turn
-// ran across the sleep, if a hook proves the turn was still going after it.
+// TestPromptNote: the next prompt tells a sleep the last turn ran across that no tool event
+// told, if a tool event or the turn's stop proves the turn was still going after it.
 func TestPromptNote(t *testing.T) {
 	t.Run("turn ran across the sleep", func(t *testing.T) {
 		f := newNotes(nap)
@@ -125,13 +125,49 @@ func TestPromptNote(t *testing.T) {
 			t.Fatalf("idle session told: %q", got)
 		}
 	})
-	t.Run("a tool event after the wake had its say", func(t *testing.T) {
+	t.Run("the spanning call's hook failed, a later one got through", func(t *testing.T) {
 		f := newNotes(nap)
 		f.hook(at(13, 50, 0), "claude", "c1", agenthook.UserPrompt, 0)
 		f.hook(at(16, 12, 0), "claude", "c1", agenthook.ToolEnd, 1000) // began after the wake
 		f.hook(at(16, 15, 0), "claude", "c1", agenthook.Stop, 0)
+		if got := f.hook(at(16, 30, 0), "claude", "c1", agenthook.UserPrompt, 0); got != promptNote {
+			t.Fatalf("note %q", got)
+		}
+	})
+	t.Run("a tool event told it", func(t *testing.T) {
+		f := newNotes(nap)
+		f.hook(at(13, 50, 0), "claude", "c1", agenthook.UserPrompt, 0)
+		if got := f.hook(at(16, 10, 1), "claude", "c1", agenthook.ToolError, 61_000); got != toolNote {
+			t.Fatalf("tool note %q", got)
+		}
+		f.hook(at(16, 15, 0), "claude", "c1", agenthook.Stop, 0)
 		if got := f.hook(at(16, 30, 0), "claude", "c1", agenthook.UserPrompt, 0); got != "" {
-			t.Fatalf("told after a tool event: %q", got)
+			t.Fatalf("told twice: %q", got)
+		}
+	})
+	t.Run("only a tool event after the wake, no stop", func(t *testing.T) {
+		f := newNotes(nap)
+		f.hook(at(13, 50, 0), "claude", "c1", agenthook.UserPrompt, 0)
+		f.hook(at(16, 12, 0), "claude", "c1", agenthook.ToolEnd, 1000)
+		if got := f.hook(at(16, 30, 0), "claude", "c1", agenthook.UserPrompt, 0); got != promptNote {
+			t.Fatalf("note %q", got)
+		}
+	})
+	t.Run("resumed and compacted after the wake, idle before it", func(t *testing.T) {
+		f := newNotes(nap)
+		f.hook(at(13, 50, 0), "claude", "c1", agenthook.UserPrompt, 0)
+		f.hook(at(13, 55, 0), "claude", "c1", agenthook.Stop, 0)
+		f.hook(at(16, 20, 0), "claude", "c1", agenthook.SessionStart, 0)
+		f.hook(at(16, 21, 0), "claude", "c1", agenthook.PreCompact, 0)
+		if got := f.hook(at(16, 30, 0), "claude", "c1", agenthook.UserPrompt, 0); got != "" {
+			t.Fatalf("idle session told: %q", got)
+		}
+	})
+	t.Run("no hook after the wake", func(t *testing.T) {
+		f := newNotes(nap)
+		f.hook(at(13, 50, 0), "opencode", "o1", agenthook.UserPrompt, 0)
+		if got := f.hook(at(16, 30, 0), "opencode", "o1", agenthook.UserPrompt, 0); got != "" {
+			t.Fatalf("told without proof the turn went on: %q", got)
 		}
 	})
 	t.Run("first prompt Studio hears", func(t *testing.T) {
@@ -190,9 +226,9 @@ func TestNotesIgnoreSessionlessAndBound(t *testing.T) {
 	}
 }
 
-// TestRoute: tool events are answered with the note and never reach the memory; a prompt's
-// note comes before the memory's context, and alone when the memory fails; everything else
-// passes through untouched.
+// TestRoute: tool events, and stops without a transcript, are answered here and never reach
+// the memory; a prompt's note comes before the memory's context, and alone when the memory
+// fails; everything else passes through untouched.
 func TestRoute(t *testing.T) {
 	f := newNotes(nap)
 	var calls []string
@@ -246,8 +282,12 @@ func TestRoute(t *testing.T) {
 	if _, err := call(at(20, 20, 0), agenthook.Event{Event: agenthook.UserPrompt}); !errors.Is(err, memErr) {
 		t.Fatalf("error swallowed: %v", err)
 	}
-	if _, err := call(at(20, 30, 0), agenthook.Event{Event: agenthook.Stop}); !errors.Is(err, memErr) {
+	if _, err := call(at(20, 30, 0), agenthook.Event{Event: agenthook.Stop, Transcript: "user: hi\n"}); !errors.Is(err, memErr) {
 		t.Fatalf("stop's error swallowed: %v", err)
+	}
+	calls = nil
+	if res, err := call(at(20, 40, 0), agenthook.Event{Event: agenthook.Stop}); err != nil || res != (agenthook.Result{Event: agenthook.Stop}) || len(calls) != 0 {
+		t.Fatalf("bare stop: %+v %v, memory heard %q", res, err, calls)
 	}
 
 	// Other calls pass through.

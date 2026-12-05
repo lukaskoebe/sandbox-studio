@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -282,14 +283,15 @@ func TestTranscriptDelta(t *testing.T) {
 		t.Fatalf("second delta: %+v", evs[len(evs)-1])
 	}
 
-	// Stop is debounced: too soon and too small.
+	// Stop's transcript is debounced: too soon and too small. Studio still hears the stop.
 	appendFile(claudeLine("user", "small"))
-	if err := run(agenthook.Stop); err != nil || len(fc.events(t)) != 2 {
-		t.Fatalf("stop debounce: %v %d", err, len(fc.events(t)))
+	if err := run(agenthook.Stop); err != nil || len(fc.events(t)) != 3 ||
+		fc.events(t)[2] != (agenthook.Event{Harness: "claude", Event: agenthook.Stop, SessionID: "s"}) {
+		t.Fatalf("stop debounce: %v %+v", err, fc.events(t))
 	}
 	now = now.Add(10 * time.Minute)
 	appendFile(claudeLine("assistant", strings.Repeat("long answer ", 300)))
-	if err := run(agenthook.Stop); err != nil || len(fc.events(t)) != 3 || !strings.HasPrefix(fc.events(t)[2].Transcript, "user: small\n") {
+	if err := run(agenthook.Stop); err != nil || len(fc.events(t)) != 4 || !strings.HasPrefix(fc.events(t)[3].Transcript, "user: small\n") {
 		t.Fatalf("stop after debounce: %v %+v", err, fc.events(t))
 	}
 
@@ -332,6 +334,38 @@ func TestTranscriptDelta(t *testing.T) {
 	}
 	if last := fc.events(t)[len(fc.events(t))-1]; last.Transcript != "user: fresh\n" {
 		t.Fatalf("replaced: %q", last.Transcript)
+	}
+}
+
+// TestStopReachesStudio: every stop of a session reaches Studio once, with its transcript or,
+// without one worth sending, bare, so Studio knows the turn went on until then
+// (internal/hostsleep). A stop that names no session sends nothing.
+func TestStopReachesStudio(t *testing.T) {
+	bare := agenthook.Event{Harness: "opencode", Event: agenthook.Stop, SessionID: "s"}
+	for name, tc := range map[string]struct {
+		in   map[string]any
+		want []agenthook.Event
+	}{
+		"no transcript":    {map[string]any{"sessionID": "s"}, []agenthook.Event{bare}},
+		"only tool output": {map[string]any{"sessionID": "s", "transcript": "\n"}, []agenthook.Event{bare}},
+		"a short delta":    {map[string]any{"sessionID": "s", "transcript": "user: hi\n"}, []agenthook.Event{bare}},
+		"no session":       {map[string]any{"transcript": "user: hi\n"}, nil},
+		"a delta worth it": {map[string]any{"sessionID": "s", "transcript": "user: " + strings.Repeat("x", 2000) + "\n"},
+			[]agenthook.Event{{Harness: "opencode", Event: agenthook.Stop, SessionID: "s", Transcript: "user: " + strings.Repeat("x", 2000) + "\n"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := agenthook.Lookup("opencode")
+			fc := &fakeCaller{}
+			in, _ := json.Marshal(tc.in)
+			var out bytes.Buffer
+			_ = RunHook(context.Background(), h, agenthook.Stop, bytes.NewReader(in), &out, HookOptions{Caller: fc, Home: guestHome(t)})
+			if got := fc.events(t); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("Studio heard %+v, want %+v", got, tc.want)
+			}
+			if out.String() != string(h.Render(agenthook.Result{Event: agenthook.Stop})) {
+				t.Fatalf("stdout %q", out.String())
+			}
+		})
 	}
 }
 

@@ -23,8 +23,9 @@ const (
 )
 
 // Notes decides what to tell an agent about the host's sleeps. It hears every hook of every
-// session and keeps, per session, when it last heard from it, when its turn began, and the
-// end of the last sleep it told it about, so each sleep is told once.
+// session and keeps, per session, when it last heard from it, when its turn began, when its
+// agent last worked, and the end of the last sleep it told it about, so each sleep is told
+// once.
 //
 // All times are Studio's: a tool call's window is now minus the duration the guest measured,
 // a difference within the guest's clock, so the guest's clock may be off by any amount.
@@ -39,10 +40,10 @@ type Notes struct {
 }
 
 type session struct {
-	heard time.Time // the last hook of any kind
-	tool  time.Time // the last tool event
-	turn  time.Time // the last user prompt
-	told  time.Time // the end of the last sleep told
+	heard  time.Time // the last hook of any kind
+	worked time.Time // the last tool event or turn's end: the agent was at work until then
+	turn   time.Time // the last user prompt
+	told   time.Time // the end of the last sleep told
 }
 
 // Note returns what to tell the agent with its answer to ev, or "". The sandbox is the
@@ -53,10 +54,12 @@ type session struct {
 // running when the host slept ends less than its duration after the wake. Without a
 // duration (Codex), the call began after the last hook Studio heard from the session.
 //
-// A user prompt is told about a sleep during the last turn when no tool event could tell
-// it: the turn began before the sleep ended, a hook came after it (the turn's stop, a
-// compaction), and no tool event did. That covers harnesses without tool hooks and tool
-// hooks that failed at the wake; a turn that was over before the host slept hears nothing.
+// A user prompt is told about a sleep during the last turn that no tool event told: the turn
+// began before the sleep ended, and the agent was still at work after it, as a tool event or
+// the turn's stop says (the guest sends every stop, with a transcript or without). That covers
+// harnesses without tool hooks, a tool hook that failed at the wake while a later one got
+// through, and a sleep while the model was answering. A turn that was over before the host
+// slept hears nothing, nor does a session only started or resumed after it.
 func (n *Notes) Note(sandbox string, ev agenthook.Event) string {
 	// The event comes from the guest: bound what is kept of it.
 	if ev.SessionID == "" || len(ev.SessionID) > agenthook.MaxSessionID || len(ev.Harness) > maxHarness {
@@ -71,7 +74,7 @@ func (n *Notes) Note(sandbox string, ev agenthook.Event) string {
 	var from time.Time
 	switch {
 	case agenthook.IsTool(ev.Event):
-		defer func() { st.tool = now }()
+		defer func() { st.worked = now }()
 		switch {
 		case ev.DurationMs > 0 && ev.DurationMs <= agenthook.MaxDuration:
 			from = now.Add(-time.Duration(ev.DurationMs) * time.Millisecond)
@@ -90,9 +93,11 @@ func (n *Notes) Note(sandbox string, ev agenthook.Event) string {
 			return ""
 		}
 		told := n.untold(sleeps, st, func(s Sleep) bool {
-			return turn.Before(s.End) && !st.heard.Before(s.End.Add(-slack)) && st.tool.Before(s.End.Add(-slack))
+			return turn.Before(s.End) && !st.worked.Before(s.End.Add(-slack))
 		})
 		return n.tell(st, told, "during your last turn. Tool calls that ran then were paused, so a timeout may come from the sleep, not from the command. Run them again if needed.")
+	case ev.Event == agenthook.Stop:
+		st.worked = now
 	}
 	return ""
 }
@@ -206,9 +211,9 @@ func durationText(d time.Duration) string {
 // Handler answers a guest's call, like hub.OnCall's route.
 type Handler func(ctx context.Context, sandbox, method string, params json.RawMessage) (any, error)
 
-// Route wraps next, the memory's hook handler, with the notes. A tool event is answered here
-// and never reaches next: it has no memory. A user prompt's note comes before the memory's
-// context, and stays when the memory fails.
+// Route wraps next, the memory's hook handler, with the notes. A tool event, and a stop
+// without a transcript, are answered here and never reach next: they have no memory. A user
+// prompt's note comes before the memory's context, and stays when the memory fails.
 func (n *Notes) Route(next Handler) Handler {
 	return func(ctx context.Context, sandbox, method string, params json.RawMessage) (any, error) {
 		if method != agentproto.MethodHook {
@@ -222,7 +227,7 @@ func (n *Notes) Route(next Handler) Handler {
 		if note != "" && n.Log != nil {
 			n.Log.Info("telling an agent the host slept", "sandbox", sandbox, "harness", ev.Harness, "event", ev.Event)
 		}
-		if agenthook.IsTool(ev.Event) {
+		if agenthook.IsTool(ev.Event) || ev.Event == agenthook.Stop && ev.Transcript == "" {
 			return agenthook.Result{Event: ev.Event, Context: note}, nil
 		}
 		res, err := next(ctx, sandbox, method, params)
