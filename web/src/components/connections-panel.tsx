@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { ArrowsLeftRightIcon, CaretRightIcon } from "@phosphor-icons/react"
 import { CountPill } from "@/components/count-pill"
@@ -272,6 +272,29 @@ function groupBySite(conns: Connection[]) {
   return [...bySite].map(([site, list]) => ({ site, conns: list }))
 }
 
+/**
+ * host:port in monospace that wraps after a dot of the host, or a colon of an IPv6 address, so
+ * the port stays with the host's last label on a narrow screen: "codeload.github.com:" never
+ * ends a line with the port on the next. A label too long for a line still breaks within.
+ */
+function HostPort({ host, port }: { host: string; port: number }) {
+  const text = hostPort(host, port)
+  const tail = port ? `:${port}` : ""
+  const head = text.slice(0, text.length - tail.length)
+  const labels = head.match(/[^.:]*[.:]|[^.:]+$/g) ?? [head]
+  labels[labels.length - 1] += tail
+  return (
+    <span className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">
+      {labels.map((l, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {l}
+        </Fragment>
+      ))}
+    </span>
+  )
+}
+
 /** One connection: its verdict, host and time, and where its name came from and its bytes. */
 function ConnectionRow({
   conn: c,
@@ -290,7 +313,7 @@ function ConnectionRow({
     >
       <div className="flex min-w-0 items-center gap-2">
         <VerdictDot conn={c} />
-        <Ident className="min-w-0 flex-1">{hostPort(c.host, c.port)}</Ident>
+        <HostPort host={c.host} port={c.port} />
         <time
           dateTime={c.started}
           className="shrink-0 font-mono text-caption text-muted-foreground tabular-nums"
