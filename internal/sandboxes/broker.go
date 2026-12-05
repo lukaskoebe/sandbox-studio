@@ -90,8 +90,8 @@ func (m *Manager) StopBroker(ctx context.Context, envID, mcpID string) error {
 	return m.stopVM(ctx, rec)
 }
 
-// RemoveBroker deletes the broker VM of MCP server mcpID, its disks and its row: a reinstall
-// starts on fresh disks, and the server can then be deleted.
+// RemoveBroker deletes the broker VM of MCP server mcpID, its disks and its row, as deleting
+// the server does. A reinstall keeps the VM, its network rules and its processes' files.
 func (m *Manager) RemoveBroker(ctx context.Context, envID, mcpID string) error {
 	rec, err := m.Store.BrokerSandbox(ctx, envID, mcpID)
 	if errors.Is(err, store.ErrNotFound) {

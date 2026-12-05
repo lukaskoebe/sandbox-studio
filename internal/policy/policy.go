@@ -659,6 +659,11 @@ func (e *Engine) Resolve(ctx context.Context, envID, id string, d Decision) (sto
 	if err != nil {
 		return a, err
 	}
+	if sb, err := e.Store.Sandbox(ctx, envID, a.SandboxID); err == nil && sb.Kind == store.SandboxKindMCPBroker {
+		// An MCP broker VM's rule is its own: one for the environment would let every computer
+		// reach what its server needs.
+		d.Scope = "sandbox"
+	}
 	switch d.Scope {
 	case "sandbox":
 		rule.SandboxID = a.SandboxID

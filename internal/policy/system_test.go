@@ -2,6 +2,7 @@ package policy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -150,5 +151,37 @@ func TestBrokerGetsNoLevel(t *testing.T) {
 	req.Host = "api.example.com"
 	if rule, err := e.Decide(ctx, req); err != nil || rule.Action != store.ActionAllow {
 		t.Fatalf("the broker's own rule: rule %+v, err %v", rule, err)
+	}
+}
+
+// An answer to a broker VM's card makes a rule for the broker alone, whatever scope it names:
+// one for the environment would let every computer reach the host its server needs.
+func TestBrokerCardRuleIsItsOwn(t *testing.T) {
+	ctx := context.Background()
+	e, env, _ := newEngine(t)
+	e.Hold = 50 * time.Millisecond
+	m, err := e.Store.CreateMCPServer(ctx, store.MCPServer{EnvironmentID: env.ID, Slug: "jira", Title: "Jira", Source: "custom", ServerJSON: json.RawMessage(`{}`),
+		Target: "package:0", Auth: "none", AssignAll: true, Status: "installing", Install: &store.MCPInstall{Registry: "npm", Package: "jira-mcp", Version: "1.0.0"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker, err := e.Store.CreateBrokerSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "mcp-jira", CPUs: 1, MemoryMiB: 1024}, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := Request{EnvironmentID: env.ID, SandboxID: broker.ID, SandboxName: "the Jira MCP server", Host: "jira.example.com", Port: 443, NoLevel: true}
+	if _, err := e.Decide(ctx, req); !errors.Is(err, ErrUndecided) {
+		t.Fatalf("err %v, want ErrUndecided", err)
+	}
+	pending, err := e.Store.Approvals(ctx, env.ID, store.StatusPending, 10)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending %d, %v", len(pending), err)
+	}
+	if _, err := e.Resolve(ctx, env.ID, pending[0].ID, Decision{Action: store.ActionAllow, Scope: "environment"}); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := e.Store.Rules(ctx, env.ID)
+	if err != nil || len(rules) != 1 || rules[0].SandboxID != broker.ID {
+		t.Fatalf("rules %+v, %v", rules, err)
 	}
 }
