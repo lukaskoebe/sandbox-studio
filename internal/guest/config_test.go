@@ -127,3 +127,65 @@ func TestApplyConfigRefuses(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyConfigSystemFiles(t *testing.T) {
+	root := t.TempDir()
+	at := func(path string) string { return filepath.Join(root, path) }
+	apply := func(files ...agentproto.SystemFile) {
+		t.Helper()
+		if err := applyConfig(root, agentproto.Config{System: files}, func() error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A file Studio never wrote stays, as one a template ships would.
+	if err := os.MkdirAll(at("/etc/codex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(at("/etc/codex/requirements.toml"), []byte("# the template's\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	apply(agentproto.SystemFile{Path: "/etc/claude-code/managed-settings.json", Content: "{}\n"},
+		agentproto.SystemFile{Path: "/etc/codex/config.toml", Content: "[mcp_servers.jira]\n"})
+	for path, want := range map[string]string{"/etc/claude-code/managed-settings.json": "{}\n", "/etc/codex/config.toml": "[mcp_servers.jira]\n"} {
+		b, err := os.ReadFile(at(path))
+		if err != nil || string(b) != want {
+			t.Errorf("%s = %q, %v", path, b, err)
+		}
+		if fi, err := os.Stat(at(path)); err != nil || fi.Mode().Perm() != 0o644 {
+			t.Errorf("%s: mode %v, %v", path, fi.Mode(), err)
+		}
+	}
+	// A file that drops off the list goes; one Studio didn't write stays.
+	apply(agentproto.SystemFile{Path: "/etc/codex/config.toml", Content: "[mcp_servers.jira]\n"})
+	if _, err := os.Stat(at("/etc/claude-code/managed-settings.json")); !os.IsNotExist(err) {
+		t.Errorf("a dropped file is still there: %v", err)
+	}
+	apply()
+	if _, err := os.Stat(at("/etc/codex/config.toml")); !os.IsNotExist(err) {
+		t.Errorf("a dropped file is still there: %v", err)
+	}
+	if b, err := os.ReadFile(at("/etc/codex/requirements.toml")); err != nil || string(b) != "# the template's\n" {
+		t.Errorf("a file Studio never wrote changed: %q, %v", b, err)
+	}
+	if _, err := os.Stat(at(systemList)); !os.IsNotExist(err) {
+		t.Errorf("the empty list is still written: %v", err)
+	}
+}
+
+func TestApplyConfigRefusesSystemPaths(t *testing.T) {
+	for _, path := range []string{"/etc/passwd", "/etc/claude-code/managed-mcp.json", "/etc/codex/../passwd", "etc/codex/config.toml",
+		"/home/agent/.claude.json", "/etc/opencode/opencode.jsonc"} {
+		root := t.TempDir()
+		err := applyConfig(root, agentproto.Config{System: []agentproto.SystemFile{{Path: path, Content: "x"}}}, func() error { return nil })
+		if err == nil {
+			t.Errorf("%s: accepted", path)
+		}
+		if _, err := os.Stat(filepath.Join(root, envFile)); err == nil {
+			t.Errorf("%s: env file written", path)
+		}
+	}
+	twice := []agentproto.SystemFile{{Path: "/etc/codex/config.toml", Content: "a"}, {Path: "/etc/codex/config.toml", Content: "b"}}
+	if err := applyConfig(t.TempDir(), agentproto.Config{System: twice}, func() error { return nil }); err == nil {
+		t.Error("a path given twice was accepted")
+	}
+}

@@ -84,6 +84,25 @@ type Config struct {
 	// Shell is the shell new terminals start, "bash" or "zsh"; empty means bash. A guest
 	// without zsh starts bash.
 	Shell string `json:"shell,omitempty"`
+	// System are files the guest writes as root outside the home: the harnesses' managed MCP
+	// config (docs/mcp.md). Only the paths in SystemPaths are written, and a file Studio wrote
+	// before that is missing here is removed. An older guest ignores the field.
+	System []SystemFile `json:"system,omitempty"`
+}
+
+// SystemFile is a file the guest writes as root, mode 0644, atomically.
+type SystemFile struct {
+	Path    string `json:"path"` // absolute, one of SystemPaths
+	Content string `json:"content"`
+}
+
+// SystemPaths are the only paths a SystemFile may name: the harnesses' system-wide config,
+// which ranks above the agent user's own.
+var SystemPaths = []string{
+	"/etc/claude-code/managed-settings.json",
+	"/etc/codex/config.toml",
+	"/etc/codex/requirements.toml",
+	"/etc/opencode/opencode.json",
 }
 
 // Hello is sent by the guest when its session starts.

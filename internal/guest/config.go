@@ -30,6 +30,9 @@ const (
 	// terminalShellFile names the shell an interactive SSH session starts, for the login shell
 	// that agentbin installs.
 	terminalShellFile = ConfigDir + "/terminal-shell"
+	// systemList names the system files Studio wrote, one path a line, so that a file which
+	// drops off the config is removed and a file Studio never wrote is left alone.
+	systemList = ConfigDir + "/system-files"
 )
 
 // toolEnv is how mise behaves for the agent: it trusts the project's mise.toml without
@@ -76,9 +79,20 @@ func applyConfig(root string, cfg agentproto.Config, refreshCAs func() error) er
 		names = append(names, name)
 	}
 	slices.Sort(names)
+	for i, f := range cfg.System {
+		if !slices.Contains(agentproto.SystemPaths, f.Path) {
+			return fmt.Errorf("refusing to write %q: not a system file Studio manages", f.Path)
+		}
+		if slices.ContainsFunc(cfg.System[:i], func(o agentproto.SystemFile) bool { return o.Path == f.Path }) {
+			return fmt.Errorf("system file %q given twice", f.Path)
+		}
+	}
 
 	at := func(path string) string { return filepath.Join(root, path) }
 	if err := os.MkdirAll(at(ConfigDir), 0o755); err != nil {
+		return err
+	}
+	if err := applySystemFiles(at, cfg.System); err != nil {
 		return err
 	}
 	if ca != nil {
@@ -120,6 +134,41 @@ func applyConfig(root string, cfg agentproto.Config, refreshCAs func() error) er
 		return err
 	}
 	_, err := writeIfChanged(at(profileHook), []byte(profileScript))
+	return err
+}
+
+// applySystemFiles writes the system files, as root with mode 0644, and removes those Studio
+// wrote before that are no longer in files. The paths were checked against SystemPaths.
+func applySystemFiles(at func(string) string, files []agentproto.SystemFile) error {
+	var before []string
+	if b, err := os.ReadFile(at(systemList)); err == nil {
+		before = strings.Fields(string(b))
+	}
+	var list strings.Builder
+	for _, f := range files {
+		if err := os.MkdirAll(filepath.Dir(at(f.Path)), 0o755); err != nil {
+			return err
+		}
+		if _, err := writeIfChanged(at(f.Path), []byte(f.Content)); err != nil {
+			return err
+		}
+		list.WriteString(f.Path + "\n")
+	}
+	for _, path := range before {
+		gone := !slices.ContainsFunc(files, func(f agentproto.SystemFile) bool { return f.Path == path })
+		if gone && slices.Contains(agentproto.SystemPaths, path) {
+			if err := os.Remove(at(path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	if list.Len() == 0 {
+		if err := os.Remove(at(systemList)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	_, err := writeIfChanged(at(systemList), []byte(list.String()))
 	return err
 }
 
