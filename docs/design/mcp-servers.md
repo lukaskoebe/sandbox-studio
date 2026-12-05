@@ -1,0 +1,570 @@
+# MCP servers that Studio owns (design)
+
+Status: proposal, 2026-12-05. Nothing is built. It's queued after v0.34.0, from the user's request of
+2026-12-05. The research is in `mcp-research.md` next to this file. Line numbers are from `main` at
+e7f27079. **Unverified** marks what nobody has run, or read in a primary source, yet; stage 0 turns most
+of those into spikes.
+
+## Goal
+
+Agents use the user's MCP servers (Jira, GitHub, Sentry, ...) without ever seeing a secret, and nobody
+edits MCP config inside a computer.
+
+- **Set up once, in Studio.** A server comes from a template, the MCP Registry or pasted JSON. Its form
+  builds itself from `server.json`, and secrets go to the vault.
+- **Assigned per computer,** with a checkbox each. **All my computers** includes new ones and is the
+  default.
+- **Served by Studio.** Each assigned server is one harness entry: an address on `mcp.studio.internal`
+  with no headers, written where the agent's normal tools don't edit it.
+- **Generic.** One proxy for remote servers, one runner in a broker microVM for stdio servers, no
+  per-server shims.
+- **One gate.** Each tool is Allow, Review or Off, and unknown tools are reviewed.
+- **No logins in the chat.** OAuth starts in Studio's UI, and `request_mcp("jira")` raises a card.
+
+## Non-goals
+
+- **A tamper-proof lock inside the VM.** Agents have root (`docs/architecture.md:39`), so `/etc` files
+  only shut the harness's own add-server paths. The boundary is the gateway, which serves a computer
+  only its assigned servers, and the vault, which holds every token.
+- **Stopping an agent from running its own MCP server in its computer.** That's a program in the VM,
+  under the VM's network rules, and it exposes nothing new.
+- **Also out:** moving Studio's own `studio` server (`studio-agent mcp`) to HTTP; resources, prompts,
+  sampling and elicitation at first (D7); hosting servers for anyone but the user; embedding ToolHive
+  or Docker's MCP Gateway (last section).
+
+## What exists and is reused
+
+| Piece | Where | Used for |
+|---|---|---|
+| Virtual hosts: the environment's CA, HTTPS only, the authenticated sandbox passed in | `gateway.VirtualHost`, `internal/gateway/virtual.go:18-23, 37-39` | `mcp.studio.internal` |
+| The integration seam: routes, approval kinds, tools, jobs | `integrations.Integration`, `internal/integrations/integrations.go:138-144` | one `mcp` integration |
+| Exact approvals, outcomes, `studio wait` | `Store.RequestExactApproval` `internal/store/network.go:355`; `ApprovalKind.Outcome` `integrations.go:96-99`; `docs/agent-cli.md:100-125` | the review queue |
+| Studio-only secrets | `Secret.StudioOnly`, `internal/store/secrets.go:28-30` | header secrets, OAuth tokens |
+| Placeholder swap (Basic too), masking, 401 reports | `internal/gateway/intercept.go:336, 521, 621, 310` | placeholder mode in brokers |
+| Public-only dialer | `gateway.DialPublic`, `internal/gateway/gateway.go:647` | upstreams, OAuth discovery |
+| stdio over vsock, process group killed on close | `Hub.OpenACP` `internal/agentchan/acp.go:20`; `internal/guest/acp.go:34-55` | the model for `KindMCP` |
+| Loopback dial into a VM | `Hub.DialTCP`, `internal/agentchan/hub.go:777` | HTTP packages, paste-back |
+| A second kind of VM; install-time hosts | `Manager.provision` `internal/sandboxes/browser.go:136`; `Request.Preapproved` `internal/policy/policy.go:95-98` | the broker VM |
+| Config pushed on connect and on change | `Manager.Configure` `internal/sandboxes/config.go:37`; `SetCredentialConfig` `:31` | harness entries |
+| Ephemeral sessions, live view, localhost forwards | `docs/browser.md:122-160, 766-811`; `DialForward` `internal/browser/forward.go:75` | OAuth in a broker |
+| Host-side token refresh | `login.Service.refreshDue`, `internal/login/refresh.go:132` | OAuth refresh |
+
+## Architecture
+
+```
+ computer VM (agent is root)          Studio host                               outside
+ +---------------------------+        +------------------------------------+
+ | claude / codex / opencode |  TLS   | gateway -> mcp.studio.internal     |
+ | entries from /etc:        |------->|  mcp integration:                  |  HTTPS
+ |  https://mcp.studio.      |  via   |  MCP server -> gate -> MCP client -+---------> remote server
+ |  internal/jira (no auth)  |  SOCKS |  pinned tools, approvals, vault    |
+ +---------------------------+        +-----------------+------------------+
+                                                        | vsock stdio stream
+                                      +-----------------v------------------+
+                                      | broker VM "mcp-jira": stdio server |---> API hosts, by the
+                                      | pinned package, value/placeholder  |     broker's rules
+                                      +------------------------------------+
+```
+
+### Studio is the MCP client
+
+Studio could forward the agent's HTTP and add a header. Instead it terminates MCP on both sides (D1):
+it is the server towards the agent, the client towards the upstream, and the gate sits between them.
+
+- **Protocol eras.** Harnesses and upstreams each speak 2025-xx (`initialize`, `Mcp-Session-Id`) or
+  2026-07-28 (stateless, `server/discover`). Termination translates between them.
+- **No token passthrough.** The agent's `Authorization` is never forwarded. The upstream token comes
+  from the vault.
+- **One shape.** stdio and remote servers look the same to the gate, the pinning and the cards.
+- **Pinned lists.** Studio answers lists from the pinned list. A broker doesn't start for a list, and a
+  changed list never reaches the agent unreviewed.
+
+The cost is that Studio implements whatever it forwards, so tools come first. Spike S-M4 decides
+between `modelcontextprotocol/go-sdk` and a hand-written subset. Studio has no MCP library today;
+`internal/agentcall/mcp.go` is a hand-written precedent.
+
+### Addresses
+
+A server is at `https://mcp.studio.internal/<slug>`. The slug matches `^[a-z0-9][a-z0-9-]{0,31}$` and
+is also the harness's server name.
+
+- **Not `http://mcp.studio/jira`.** Studio's services are names under `studio.internal`
+  (`internal/dnsproxy/dnsproxy.go:604`) and answer HTTPS only. Claude's `managedMcpServers` takes
+  `https://` only too.
+- **One host, a path per server.** That's one `VirtualHost`, whose `Name` is matched exactly
+  (`virtual.go:28-31`). Per-server endpoints keep tool names natural (`mcp__jira__create_issue`) and
+  let harnesses turn servers off one by one. An aggregate endpoint with `list_changed` would avoid
+  restarts but makes Studio rename tools; that can come later.
+- **Errors.** A server that isn't assigned answers with an MCP error that points at `request_mcp`.
+  There's never a 401 with `WWW-Authenticate`: every harness would start its own OAuth flow, and
+  Codex's can't be turned off. The agent gets "Jira needs a sign-in in Studio" instead.
+- **Dropped headers:** the agent's `Authorization`, `Cookie` and `Mcp-Session-Id` (Studio keeps its
+  own sessions), and the hop-by-hop headers.
+
+### Getting entries into the harnesses
+
+**New: system files.** Home files are written as the agent user beneath the home
+(`docs/harnesses.md:21-26`), so they can't reach `/etc`.
+
+- `agentproto.Config` (`internal/agentproto/proto.go:81-87`) gains `System []SystemFile{Path, Content}`.
+- The guest's `applyConfig` (`internal/guest/config.go`) writes them as root, mode 0644, atomically,
+  and only to a fixed list of exact paths. It removes a file once the file drops off the list.
+- The `mcp` service supplies them to `Configure`, as credentials do. Every computer gets all three
+  harnesses' files, and an older guest shows **Restart to apply**.
+
+| Harness (pinned) | Entries | Lock |
+|---|---|---|
+| Claude Code 2.1.325 | `/etc/claude-code/managed-settings.json`: `managedMcpServers: {jira: {type: "http", url}}`, `env.MCP_TOOL_TIMEOUT` | same file: `allowedMcpServers` = `serverUrl https://mcp.studio.internal/*` + `serverCommand` for `studio-agent mcp` and `studio-agent claude-permission`; `allowManagedMcpServersOnly: true` |
+| Codex 0.162.1 | `/etc/codex/config.toml`: `[mcp_servers.jira] url`, `tool_timeout_sec`, `default_tools_approval_mode` | `/etc/codex/requirements.toml`: `identity.url` per server, `identity.command` for `studio` (the user layer merges per field and could change `url`) |
+| OpenCode 1.18.35 | the managed `~/.config/opencode/opencode.json`, rewritten every session start (`internal/harness/opencode.go:43-45`): `mcp.jira = {type: "remote", url, enabled: true}`; `OPENCODE_CONFIG_CONTENT` too if 1.18 reads it (unverified) | **weak**: the agent can add servers in project config. A real lock needs 2.x (D10). |
+
+The research read OpenCode 2.x sources, but the base image pins `opencode-ai` 1.18.35
+(`images/base/Dockerfile:55`). So `/etc/opencode` (2.0.28+) and `mcp.use` (2.2.3+) don't apply yet.
+
+**Claude Code: why not `managed-mcp.json`.** Today Studio's server reaches Claude three ways:
+
+- the TUI runs `claude --mcp-config ~/.claude/studio-mcp.json` (`internal/harness/claude.go:96-101`);
+- the ACP adapter gets it in `session/new` (`claude.go:131-135`);
+- the subscription shim loads a per-session plugin with `studio` and its permissions server through
+  `--plugin-dir` (`internal/claudeacp/plugin.go:21-45`, `claudeacp.go:735`).
+
+Per the Claude Code docs (not run here), the exclusive `managed-mcp.json` makes `--mcp-config` exit at
+startup. It also stops plugin servers, so subscription chats would lose Studio's tools and permission
+prompts. The allowlist keeps all three paths, because their commands are on it.
+
+S-M1 checks four unverified points: that the allowlist covers `--mcp-config` and plugin servers; that
+`serverCommand` matches despite the plugin's env; what happens to ACP `session/new` servers; and whether
+`managedMcpServers` in a local file hot-reloads.
+
+**TLS and approval modes.** Node trusts the CA through `NODE_EXTRA_CA_CERTS`; Codex's Rust client and
+Bun are unverified (S-M2). Claude already runs in `bypassPermissions` (`claude.go:37`). Codex's
+`default_tools_approval_mode` is set so it doesn't prompt next to Studio's card (the exact semantics
+are unverified). The managed instructions block lists the assigned servers and `request_mcp`.
+
+**Restart to apply.**
+
+- An unassigned server stops at once: its endpoint refuses. A new one needs a reload: Codex has to
+  restart, Claude may reload on its own (S-M1), and OpenCode 1.18 is unverified.
+- Studio records a hash of each session's MCP set when the session starts. When it differs, the
+  computer and its threads show **Restart to apply**.
+- The button restarts idle chat agents. A TUI restarts only on a click on that session.
+
+### Remote servers
+
+- **The path of a call.** Studio answers `initialize`, `server/discover` and `tools/list` from the
+  pinned list. A `tools/call` passes the gate, then goes upstream over Streamable HTTP, or over
+  HTTP+SSE when Studio detects the old transport.
+- **Dialing and auth.** Dials follow a sandbox's rules: public addresses through `DialPublic`, private
+  ones only through the Local network and This machine lists (`docs/network.md:494-581`; unverified
+  for Studio's own dials). The auth header comes from a studio-only secret, or from an OAuth token
+  (stage 4).
+- **Answers.** Results come back with secret values masked, capped at 256 KiB. An upstream 401 raises
+  `mcp.login` (or the secret's update card) and returns an MCP error.
+- **Sessions.** There's one upstream client per server and computer, so server-side state never
+  crosses computers.
+
+### stdio servers: the broker VM
+
+**One broker VM per installed stdio server** (D2), shared by the computers it's assigned to.
+
+- **What it is.** A sandbox row of the new kind `mcp-broker`, named `mcp-<slug>`, with no teammate,
+  hidden from the sandbox API like the system VMs.
+- **Why per server.** A compromised server sees only its own secret, rules and token files, and
+  deleting the server deletes its VM. One VM per environment would put every token next to every
+  package.
+- **Image.** The base image (Debian, Node 24, python3, Docker, mise; `images/base/Dockerfile`), with uv
+  added through mise, pinned, at install. No new image to publish.
+- **Resources.** 1 CPU and 1 GiB; 2 GiB for OCI.
+- **Lifecycle.** The install job creates it, then stops it. The first `tools/call` that needs it
+  starts it; a list never does. It stops after 10 idle minutes, like the browser VM. **Reinstall**
+  rebuilds its home disk.
+- **Processes.** One per computer that uses the server. Each stops after 10 idle minutes, under a cap
+  the build sets (start at 8).
+- **Carrying stdio: `KindMCP`, a new stream kind modeled on `KindACP`.**
+  - Studio sends `StartMCP{Server, Command, Env, Dir}`, then speaks newline JSON-RPC over vsock.
+  - The guest kills the process group when the stream closes, and caps stderr into a log on the
+    server's page. There's no chat ID, and the cap is its own.
+  - Env values may be secrets. ACP admits only `[A-Za-z0-9._/-]` (`guest/acp.go:31`) and passes env on
+    argv (`acpArgs`, `:57`). `KindMCP` uses `exec`'s environment instead.
+- **No stdio→HTTP bridge in the VM.** It would add a hop, a listening port and a process to supervise.
+  Packages that serve HTTP themselves (`http://localhost:{--port}/mcp`) are reached with `DialTCP`,
+  through the remote client.
+
+| `registryType` | Install (network on, during the install job only) | Pin | Run (no registry access) |
+|---|---|---|---|
+| npm | `npm install --prefix ~/mcp/<version> <id>@<version>` | lockfile integrity | `node` on its bin, never `npx -y` |
+| pypi | `uv venv` + `uv pip install <id>==<version>` | wheel hashes | the venv's entry point |
+| oci (3b) | `docker pull`, then resolve the digest | `sha256:` digest | `docker run -i --rm <image>@<digest>` |
+| nuget, mcpb, cargo | not supported at first (D9) | | |
+
+During the install job the registry's hosts are `Request.Preapproved`, as in template builds.
+`server.json` versions are exact by schema. OCI tags can move, so the digest is resolved at install.
+
+### Broker network
+
+- **Rules first.** After install, rules scoped to the broker (`Rule.SandboxID`,
+  `internal/store/network.go:84-104`) decide. A host no rule covers raises the existing `network` card,
+  naming "Jira MCP", and the first call may wait on it for up to 60 s.
+- **No level, curated list or reviewer** (D6). Brokers ask for every host no rule covers.
+- **Rules offered at setup.** Hosts a template lists, or a publisher put in `server.json` `_meta`
+  (ToolHive's convention), show up as rules to tick.
+
+### Secrets
+
+1. **Remote: Studio holds the secret.** It's a studio-only secret and never enters a VM.
+2. **stdio, the value in the broker** (the default, in the user's order). It's an env var set at
+   process start over vsock. No computer can reach a broker, which only its own channel does, and the
+   broker reaches only its rules' hosts.
+3. **stdio, a placeholder** (a switch per server, on for tested templates).
+   - The env holds the placeholder, scoped to the broker and bound to the API host. The gateway swaps
+     it in headers (Basic too), path and query, masks responses and reports 401s, as it does today.
+   - It fails where a client signs with the value or checks its format. Placeholders are `studio-`
+     plus 32 base32 characters (`internal/secrets/vault.go:562-567`; `docs/design/credentials.md`).
+   - It also lets Studio refresh an OAuth token without restarting the server.
+4. **stdio, a write-gated placeholder** (stage 6).
+   - GET and HEAD get the value freely. Other methods get it only while an allowed `tools/call` runs on
+     that process. A write outside any call is refused and logged.
+   - **Exact mode** (experimental) holds each write made during a reviewed call, shows it on the card,
+     and releases the value only for the request whose hash the user approved. Upstream clients may
+     time out (httpx defaults to 5 s), and it fits only servers that make one predictable write.
+   - Remote servers have this for free: the approved `tools/call` is the write.
+
+### The approval proxy on `tools/call`
+
+- **Policy per tool.** **Allow** forwards the call, **Review** raises a card, and **Off** leaves the tool
+  out of the list and refuses its calls.
+- **Defaults at setup.** Setup shows every tool's full description. `readOnlyHint: true` preselects
+  Allow ("the server says read-only"); the rest start at Review. Annotations are hints by the spec, so
+  they only set defaults and card text.
+- **Unknown tools are hidden** (D5). A new tool, or one changed since it was accepted, stays out of
+  `tools/list` until an `mcp.tools` card accepts it. Then it starts at Review. Descriptions reach the
+  model at list time ("line jumping"), so reviewing calls alone is too late.
+- **A review is an `mcp.call` approval** through `RequestExactApproval`, with subject
+  `<slug>/<tool>/<16 hex of sha256(canonical args)>` and payload `{mcp, tool, toolHash, arguments,
+  computer, chat}`. Different calls are different cards; a retried identical call only raises
+  `attempts`.
+- **Hold, then queue** (D4).
+  - The request is held for up to 30 s, below the tool timeouts Studio injects. Decided in time, the
+    agent gets the real result.
+  - Otherwise it gets a normal result: "Queued for review (approval `<id>`); `studio wait <id>` prints
+    the result."
+  - On Allow, Studio runs exactly that call, and `Outcome` hands the result to `approval_status` and
+    `studio wait`. On Deny, the agent gets an `isError` result with the note.
+- **Card actions:** Allow once, Always allow this tool (`remember`, as in `browser.action`), and Deny
+  with a note.
+- **Logs.** Allowed calls go to a capped log on the server's page. Reviews show in Activity.
+- **2026-07-28 headers.** `Mcp-Method` and `Mcp-Name` are checked against the body (`-32020
+  HeaderMismatch`) and set upstream by Studio.
+
+### Pinning
+
+**What Studio pins, per server:** the `server.json` it installed from; the artifact (lockfile
+integrity, wheel hashes or OCI digest); and each tool's definition (name, title, description, schemas,
+annotations), with a hash.
+
+**How changes surface.** The upstream list is re-read on connect, on `list_changed` and when `ttlMs`
+runs out. A difference raises an `mcp.tools` card with a diff, drawn by `@pierre/diffs`. A removed tool
+goes at once.
+
+**The limit.** Pinning catches changed descriptions, not changed behavior. A tool poisoned in the first
+list is shown in full at setup instead.
+
+### OAuth, in the user's order
+
+**Path 1: Studio-side, for remote servers that follow the MCP auth spec.**
+
+- **Discovery.** It starts from a 401 that Studio gets at **Test connection** or **Sign in**, never
+  from an agent. Studio reads RFC 9728, then RFC 8414 or OIDC, always via `DialPublic` and https. It
+  checks `iss` (RFC 9207), uses PKCE S256, and sends `resource` as the canonical server URI. Scopes
+  come from `WWW-Authenticate` or `scopes_supported`.
+- **Client registration**, in order: pre-registered (Studio's own apps, D11, or the user's client ID);
+  CIMD (D11); DCR with `application_type: native`; asking the user.
+- **Redirect.** To `http://127.0.0.1:<port>/oauth/mcp/callback` on Studio. From another machine,
+  paste-back finishes the sign-in.
+- **Keeping the token.** A job like `refreshDue` refreshes it. A failure raises `mcp.login`. A 403
+  `insufficient_scope` asks for the old scopes plus the new.
+- **Handing it over.** A Studio-side token can also feed a stdio server's env, best as a placeholder.
+- **Confused deputy.** Only a click in Studio starts a flow. `state` is single-use and bound to the
+  server and the attempt, and the redirect URI must match exactly.
+
+**Path 2: stdio servers with their own browser login.**
+
+- **The URL.** In the broker, `BROWSER` and an `xdg-open` stand-in run `studio-agent open-url`, which
+  sends the URL over the call socket. Studio takes it only during a login attempt the user started in
+  the last 10 minutes. It must be https, on a public host, without userinfo, and it never reaches a
+  shell (CVE-2025-6514).
+- **Where it opens** (D12): an ephemeral session in an environment-level login browser VM that no agent
+  drives. Its localhost forwards point at the broker, so `http://localhost:<port>/callback` reaches the
+  server's listener. That needs a `DialForward` variant, since today only a teammate's agent sandbox
+  qualifies (`forward.go:68-70, 90-94`).
+- **Egress.** Requests go through `network.request`. The authorize host and its redirects get rules
+  that expire with the attempt (`Rule.ExpiresAt`).
+- **Clearly Studio's own.** It's a modal that only a click in Studio opens, "Sign in to Jira · Studio",
+  showing the page's real host in Studio's frame. Agent pages only appear inside a computer's screen.
+  Closing it ends the session and its tmpfs profile.
+- **Why not Chromium in the broker.** The browser VM already has live view, input filtering, ephemeral
+  profiles and per-request egress.
+
+**Path 3: paste-back, for passkeys, device trust and bot checks.**
+
+- The dialog offers **Open in my browser**. The user's browser ends on
+  `http://localhost:<port>/callback?...`, which usually fails to load, and the user pastes that
+  address into Studio.
+- Studio checks the host, port, path and `state`, then replays the address into the broker with
+  `DialTCP`. For path 1, it redeems the code itself.
+- This is the subscription login's pasted-code pattern (`docs/teammates.md:76-128`). The dialog warns
+  that a program on that port of the user's machine would get the code.
+
+**Token storage, per server and user.** Studio has one user, so "per user" means per environment.
+
+- **Path 1:** a studio-only secret `MCP_<SLUG>_LOGIN` holding the tokens, expiry, issuer, client ID and
+  scopes, like the ChatGPT login (`docs/teammates.md:105`).
+- **Paths 2 and 3:** the server's own files on the broker's persistent home disk, one per server.
+  **Sign out** deletes them.
+- **Per-teammate accounts** come later (D8).
+
+## Data model
+
+Migration 078, or whatever number is next. Every table cascades from `environments`.
+
+| Table | Columns | Notes |
+|---|---|---|
+| `mcp_servers` | `id`, `environment_id`, `slug`, `title`, `source` (template/registry/custom), `server_json`, `target` (`remote:<i>`/`package:<i>`), `field_values` (non-secret JSON), `auth` (none/header/oauth-studio/oauth-broker), `secret_mode` (value/placeholder/gated), `assign_all`, `status` (installing/ready/failed/needs-login/off), `status_note`, `artifact`, `broker_id`, timestamps | `UNIQUE(environment_id, slug)`. `server_json` is the file installed from, `_meta` included; `latest` is never resolved again. |
+| `mcp_secret_refs` | `mcp_id`, `field`, `secret_id` | `ON DELETE RESTRICT`, so the secrets page names the server that uses a secret |
+| `mcp_assignments` | `mcp_id`, `sandbox_id` | used only when `assign_all` is 0; forks and copies inherit the rows |
+| `mcp_tools` | `mcp_id`, `name`, `def`, `def_hash`, `policy` (allow/review/off), `state` (accepted/pending/removed), `seen_at`, `accepted_at` | `pending` tools are never listed |
+| `mcp_calls` | `id`, `mcp_id`, `sandbox_id`, `chat_id`, `tool`, `args_hash`, `decided_by`, `status`, `ms`, `at` | kept 7 days, at most 5,000 rows per server |
+
+- **`assign_all`** covers every agent and plain computer, present and future. Browser, build, system
+  and broker VMs never count.
+- **The broker kind** is `store.SandboxKindMCPBroker = "mcp-broker"`. It's kept out of `IsSystemKind`,
+  because system kinds get a fixed host list and no cards.
+- **The package** is new: `internal/mcp`, whose `mcp.Service` implements `integrations.Integration`
+  with the route `mcp.studio.internal`; the approval kinds `mcp.call`, `mcp.tools`, `mcp.connect` and
+  `mcp.login`; the tool `request_mcp`; and jobs for token refresh, idle stops, the registry cache and
+  pruning `mcp_calls`.
+
+```go
+type Policy string // "allow" | "review" | "off"
+
+type ToolDef struct {
+    Name, Title, Description  string
+    InputSchema, OutputSchema json.RawMessage
+    Annotations               *Annotations // hints only
+}
+
+// Upstream reaches one server for one computer: over HTTP, or over a KindMCP stdio stream.
+type Upstream interface {
+    ListTools(ctx context.Context) ([]ToolDef, error)
+    CallTool(ctx context.Context, name string, args json.RawMessage) (json.RawMessage, error)
+    Close() error
+}
+```
+
+## API and events
+
+Under `/api/environments/{env}`:
+
+- `GET|POST /mcp`: list, or create from a template ID, a registry name and version, or custom JSON,
+  with field values.
+- `GET|PATCH|DELETE /mcp/{id}`; `PUT /mcp/{id}/assignments {all, sandboxIds}`.
+- `GET /mcp/{id}/tools`; `PATCH /mcp/{id}/tools/{name} {policy}`.
+- `POST /mcp/{id}/test` connects and lists the tools. `POST /mcp/{id}/install` installs again.
+- Sign-in: `POST /mcp/{id}/login` returns `{attempt, url, mode}`;
+  `POST /mcp/{id}/login/{attempt}/paste {url}` takes a pasted address; `DELETE /mcp/{id}/login` signs
+  out. The callback is `GET /oauth/mcp/callback`, on Studio's own listener.
+- `GET /mcp/{id}/calls`, and `GET /mcp/{id}/log` for install output and stderr.
+
+Elsewhere:
+
+- `GET /api/mcp/registry?search=&cursor=`: Studio's cached registry client, which needs at least 3
+  characters and refreshes with `updated_since`. The browser never calls the registry itself.
+- `GET /api/mcp/templates`.
+- Decisions use the existing decide endpoint, with `remember` on `mcp.call` and `mcpId` on
+  `mcp.connect`.
+
+**Events.** A new `events.TopicMCP` (`internal/events/events.go:8-34`), with the server as `ID`.
+Approvals stay on `TopicApprovals`.
+
+## UI
+
+- **Settings → MCP servers.** One row per server: its state (Ready, Installing, Needs sign-in,
+  Failed), where it runs (Remote, or Broker with the version), how many computers have it, and the
+  last day's calls. It uses the Pixel/Quiet tokens.
+- **Add MCP server.** Three tabs: **Templates**, curated and tested (GitHub, Atlassian, Linear, Sentry,
+  ...); **Registry**, a search; and **Custom JSON**, for a `server.json` or a Claude-style `mcpServers`
+  entry, which Studio converts.
+- **The form, built from `server.json`.**
+  - Choose a remote or a package; remote is preselected.
+  - Fields come from `environmentVariables`, `headers` and `variables`. `isSecret` picks or creates a
+    secret, `choices` makes a select, `format` sets the input type, a fixed `value` is hidden, and
+    `isRequired` validates.
+  - A package shows its exact command, its pinned version and the hosts to allow. A remote without
+    secret headers offers **Sign in** instead.
+- **Tools step.** Full descriptions and annotation badges, with an Allow / Review / Off switch per tool.
+- **Assign step.** **All my computers** is on by default. Otherwise, checkboxes by teammate, plain
+  computers included. The same control is on the server's page and in each computer's settings. A
+  change puts the **Restart to apply** chip on the computers it affects.
+- **Connect card** (`mcp.connect`): "Iris asks for Jira on blub: *reason*". It offers **Give access**
+  for an existing server or **Set up Jira** (the dialog, prefilled), **Sign in** when needed, and
+  **Not now**.
+- **Call card** (`mcp.call`): the tool, server, computer and chat; the arguments as a tree with long
+  strings folded; the tool's description. Then **Allow once**, **Always allow this tool**, and
+  **Deny** with a note.
+- **Tool-change card** (`mcp.tools`): added, changed and removed tools, with diffs, and **Accept** or
+  **Keep hidden**.
+- **Sign-in dialog:** see path 2, with paste-back as the fallback.
+
+## Build stages
+
+Each stage ships on its own, without a flag. Sizes are rough: agent days, and lines including tests.
+
+**Stage 0: spikes (2–3 days).** Results go to `docs/spikes.md`.
+
+- **S-M1, Claude Code.** The allowlist and `managedMcpServers` against `--mcp-config`, `--plugin-dir`
+  and ACP; hot reload.
+- **S-M2, Codex.** The `/etc` layers, requirements and approval mode; CA trust for Rust and Bun.
+- **S-M3, OpenCode 1.18.35.** Remote entries, `OPENCODE_CONFIG_CONTENT`, `oauth: false`.
+- **S-M4, the MCP library.** go-sdk (both eras, server and client, stdio over an `io.ReadWriteCloser`,
+  Go 1.26, binary size) against a hand-written subset.
+
+**Stage 1: remote servers with a static header secret** (about 2.5 weeks; ~5k lines of Go, ~1.5k of TS).
+
+- **Ships:** `internal/mcp` with the header from a studio-only secret; pinning and policies; the
+  `mcp.call` and `mcp.tools` cards with hold-then-queue; system files and the three renderers, with
+  Restart to apply; the registry page with Custom JSON, the form and assignments.
+- **Reuses:** VirtualHost, approvals, the vault, `Configure`, `studio wait`, `@pierre/diffs`.
+- **New:** `Config.System` and its guest allowlist; the MCP server and client; the tables, API and UI.
+- **Go tests:** a fake upstream (httptest) in both eras and on old SSE; `Authorization` and cookies are
+  never forwarded; no 401 reaches the agent; policies, with pending tools hidden; hold, queue,
+  `Outcome` and merged retries; golden files for the `/etc` output; `applyConfig` refuses paths off the
+  list.
+- **e2e:** a fake upstream in `internal/e2e`. Add it from Custom JSON, assign it, have the scripted
+  agent call a tool, allow the card and see the result. Then the diff card.
+- **Live (dry run only):** a fake upstream on the host, under This machine. A real Claude Code chat
+  calls `echo` and gets the approved result, and a Codex session lists the tools.
+
+**Stage 2: `request_mcp`, templates, registry search** (about 1 week; ~1.5k lines of Go, ~1k of TS).
+
+- **Ships:** `request_mcp(name, reason)` (an `integrations.Tool`) and `studio mcp request`; the
+  `mcp.connect` card; templates for remote API-key servers (which servers take a plain key is checked
+  per template); the registry tab.
+- **Reuses:** the call channel, approvals, `studio wait`. The tool list is compiled into the guest
+  (`internal/agentcall/mcp.go:78`), so a VM gets the tool when it restarts.
+- **Why here:** it's small, it needs only stage 1, and it spares a trip to Settings.
+- **Tests:** Go for name matching and decide; e2e and live for ask, card, Give access, Restart to apply.
+
+**Stage 3: stdio servers in brokers** (about 2 weeks; ~4k lines of Go).
+
+- **Ships:** the `mcp-broker` kind; pinned npm and PyPI installs; `KindMCP` with a process per
+  computer; learned broker rules; the value and placeholder modes. OCI follows in 3b.
+- **Reuses:** `provision`, `Preapproved`, the network cards, placeholder swapping.
+- **Tests:** Go for runner command lines, pins, `StartMCP` checks, and levels not applying to brokers;
+  e2e with a scripted stdio server in the fake guest; live: install a small npm server, approve its
+  host, call a tool, check the pin.
+
+**Stage 4: Studio-side OAuth** (about 1.5 weeks; ~2.5k lines of Go).
+
+- **Ships:** discovery, registration without the outward-facing steps, the loopback callback, refresh,
+  step-up, `mcp.login`, and paste-back for path 1.
+- **Reuses:** studio-only secrets, `DialPublic`, the `refreshDue` pattern. **New:** the OAuth client.
+- **Tests:** Go against a fake authorization server (a wrong `iss`, a private `resource_metadata`, a
+  reused `state`, an inexact redirect); e2e for the dialog; live against a public server only with the
+  user's OK.
+
+**Stage 5: OAuth inside a broker** (about 1.5 weeks).
+
+- **Ships:** `studio-agent open-url`, the login browser VM forwarding into the broker, the dialog, and
+  paste-back replay.
+- **Reuses:** ephemeral sessions, live view, `DialTCP`. **New:** the login VM kind and the broker
+  variant of `DialForward`.
+- **Tests:** e2e with a fake server that prints an authorize URL and listens for the callback; live
+  with a fake identity provider on the host.
+
+**Stage 6: hardening, as needed** (each small to medium): write-gated placeholders, elicitation as
+cards, resources and prompts, per-teammate accounts, the OpenCode 2.x lock, built-in OAuth apps and
+CIMD (D11).
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| Tool-description poisoning and shadowing (Invariant Labs; Trail of Bits' "line jumping") | Full descriptions at setup; pending tools hidden; only the pinned list served |
+| Rug pull (CVE-2025-54136, not re-checked) | Hashed definitions, the diff card, artifact pins |
+| Injection through results; the lethal trifecta | Results are untrusted; the computer's network approvals stay the backstop; secrets masked |
+| Harness OAuth on a 401 | `mcp.studio.internal` never sends one |
+| Confused deputy, SSRF, URL injection in OAuth | Flows start only in Studio's UI; `DialPublic`; https-only URLs, never passed to a shell |
+| Arbitrary code from Custom JSON | It runs only in its broker VM, after Studio shows the exact command. That's a VM like any computer, not a "third-party plugin runtime" inside Studio's process. |
+| The registry is a preview (API v0.1, data resets possible) | The installed `server.json` is stored; a cached client; templates don't depend on the registry |
+| Approval fatigue | Per-tool Allow, "Always allow this tool", read-only hints as defaults |
+| Broker memory, and root in the VM | Idle stops, one VM per server; the boundary is the gateway and the vault, not files |
+
+## Decisions for the user
+
+Each one has a recommended answer.
+
+- **D1. Studio terminates MCP and is the client for remote servers,** instead of a proxy that adds the
+  header. *Yes:* tokens never leave Studio, the protocol eras get translated, and there's one gate.
+- **D2. One broker VM per stdio server,** shared by its computers, with a process per computer.
+  *Yes*, rather than one broker per environment.
+- **D3. stdio secrets: the value in the broker by default** (your order), with a placeholder switch per
+  server that's on for tested templates. Write-gating comes later. *Yes.*
+- **D4. A review holds the call for 30 s, then queues it,** and the result comes through
+  `studio wait`. *Yes.* Always-sync runs into timeouts, and always-async slows down quick yeses.
+- **D5. New or changed tools stay hidden until you accept them on a diff card,** then start at Review.
+  This is stricter than "unknown → review". *Yes:* descriptions reach the model before any call.
+- **D6. Brokers ask for every host no rule covers, whatever the level.** No curated list, and no AI
+  reviewer for broker hosts or `mcp.call`. *Yes.*
+- **D7. Tools only at first.** Resources, prompts and elicitation (as cards) come later; sampling isn't
+  planned. *Yes.*
+- **D8. One account per server per environment.** Per-teammate accounts come later. *Yes.*
+- **D9. npm and PyPI first, OCI next;** no NuGet, MCPB or cargo. *Yes.*
+- **D10. OpenCode stays on 1.18.35 with a weak lock.** The real lock comes with a separate 2.x
+  upgrade, a major version for the plugin, ACP and compaction. *Yes.*
+- **D11. Outward-facing OAuth steps:** registering Studio as an OAuth app with GitHub, Atlassian and
+  others, and hosting a CIMD document on the project site. *Not yet.* Start with DCR, your own client
+  ID and paste-back, and ask again per provider.
+- **D12. OAuth path 2 uses a Studio-only login browser VM that forwards into the broker,** not Chromium
+  inside the broker. *Yes.*
+- **D13. A new server defaults to All my computers,** plain computers included, with its tools at
+  Review. *Yes.*
+- **D14. `request_mcp` and the registry (stage 2) come before brokers (stage 3).** *Yes.*
+
+## Settled by the build
+
+- **The spikes:** S-M1 to S-M4, plus the tool-timeout defaults and the values to inject.
+- **Which chat made a call.** HTTP carries no chat ID; Codex's `env_http_headers` could add one.
+  Without it, cards name the computer.
+- **Restarts:** restarting a TUI while the user is typing in it.
+- **Brokers:** the process cap, memory and idle times; npm `--ignore-scripts`; queued calls against an
+  expired old-era upstream session.
+- **Lifecycle:** brokers and assignments through fork, rebase and export or import; a doctor check for
+  leftover brokers.
+- **Dialing:** whether Studio's own dials can use the Local network and This machine lists.
+
+## Borrowed from ToolHive and Docker MCP Gateway, and why we don't embed them
+
+**Borrowed.**
+
+- **From ToolHive:** a list filter and a call gate that both fail closed; one JSON-RPC message per
+  request; a never-forward header list; network hosts in `server.json` `_meta`; npm and PyPI behind an
+  install gate; vMCP's argument-hashed single-use grants (the idea behind secret level 4).
+- **From Docker:** digest-pinned catalog entries; scanning results for secrets (`--block-secrets`); the
+  before-interceptor contract, which short-circuits with a `CallToolResult` and has no fixed timeout.
+  ToolHive's webhooks stop at 30 s, too short for a person.
+- **From Stacklok's brood-box:** the shape. Agents run in microVMs, with the proxy and the policy on
+  the host and one endpoint in the VM.
+
+**Why neither is embedded.**
+
+- **Overlap.** Their containers and proxy env vars repeat the broker VM and the gateway.
+- **Ownership.** Each keeps its own catalog, config and token store, and puts secrets in containers as
+  env vars.
+- **Gaps.** Neither pins tool definitions or asks a human.
+- **Weight.** ToolHive has 108 direct dependencies, a release every two days, and no stability promise
+  outside `pkg/vmcp`.
+- **Docker's gateway can't be imported:** it has a go.mod `replace`, a "do.not.use" dependency, and
+  `pkg/` importing `cmd/`.
+
+If S-M4 rules out go-sdk, ToolHive's `pkg/transport/proxy/streamable` can be copied under Apache-2.0
+with a NOTICE.
