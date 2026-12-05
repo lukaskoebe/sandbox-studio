@@ -25,6 +25,9 @@
 //     with one RunResult line (see run.go).
 //   - KindForwards (host → guest) and KindForward (guest → host), browser VMs only: the
 //     loopback ports the browser reaches in the sandbox that drives it (see browser.go).
+//   - KindMCPInstall, KindMCPLog (host → guest, MCP broker VMs): one request line, one reply
+//     line. KindMCP (host → guest, MCP broker VMs): a StartMCP line, then a server process's
+//     stdin and stdout as KindACP carries an agent's (see mcp.go).
 package agentproto
 
 import (

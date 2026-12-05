@@ -1,0 +1,283 @@
+package agentproto
+
+import (
+	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// The streams of an MCP broker VM (docs/mcp.md#local-servers). Only Studio opens them, and
+// only to a broker: computers never reach one.
+const (
+	// KindMCPInstall (host → guest): the host writes an MCPInstall line; the guest installs the
+	// package below MCPPrefix and replies with one MCPInstalled line. A failed install is a
+	// reply too, with Failure set, so that its log comes back.
+	KindMCPInstall = "mcp-install"
+	// KindMCP (host → guest): the host writes a StartMCP line; the guest starts the installed
+	// server for one computer and replies with {} or an Error (CodeFull when MaxMCPProcesses
+	// run). After {} the stream carries the process's stdin and stdout, newline JSON-RPC, as
+	// KindACP does. The guest stops the process group when the stream closes, and closes the
+	// stream when the process exits.
+	KindMCP = "mcp"
+	// KindMCPLog (host → guest): the host writes an MCPLogRequest line; the guest replies with
+	// one MCPLog line.
+	KindMCPLog = "mcp-log"
+)
+
+// MCPPrefix holds one directory per installed server, named by its slug. The install runs as
+// the agent user; the directory is then owned by root, so a server's processes can't change
+// it.
+const MCPPrefix = "/opt/mcp"
+
+// MCPInstallFile, in a server's directory, records what the install made: the program a
+// StartMCP may run (MCPRecord).
+const MCPInstallFile = ".studio-install.json"
+
+// UVVersion is the uv that installs PyPI packages. The base image has no uv: mise fetches this
+// release and checks its checksum, during the install only.
+const UVVersion = "0.8.22"
+
+// Limits of an MCP broker.
+const (
+	// MaxMCPProcesses is how many server processes a broker runs at once, one per computer.
+	MaxMCPProcesses = 8
+	// MaxMCPInstallLog caps an install's output, its tail kept.
+	MaxMCPInstallLog = 64 << 10
+	// MaxMCPLogTail is how much of each process's stderr log an MCPLog holds, its tail.
+	MaxMCPLogTail = 16 << 10
+	// MCPInstallTimeout ends an install that takes longer, in seconds.
+	MCPInstallTimeout = 10 * 60
+	MaxMCPArgs        = 64
+	MaxMCPArg         = 16 << 10
+	MaxMCPEnv         = 32
+	MaxMCPEnvValue    = 16 << 10
+)
+
+// MCPStudio is the computer Studio's own process of a server runs for: the one that lists
+// its tools.
+const MCPStudio = "studio"
+
+// Registries an MCP server's package may come from.
+const (
+	RegistryNPM  = "npm"
+	RegistryPyPI = "pypi"
+)
+
+// MCPInstall is the body of a KindMCPInstall stream: one package at an exact version.
+type MCPInstall struct {
+	Server   string `json:"server"` // the server's slug, its directory below MCPPrefix
+	Registry string `json:"registry"`
+	Package  string `json:"package"`
+	Version  string `json:"version"`
+	// Bin names the program to run. Empty picks it: the package's only bin, or the one named
+	// like the package (npm), or the console script named like the package (PyPI).
+	Bin string `json:"bin,omitempty"`
+}
+
+// MCPInstalled is the reply of a KindMCPInstall stream.
+type MCPInstalled struct {
+	// Program is the absolute path a StartMCP runs, below the server's directory.
+	Program string `json:"program,omitempty"`
+	// Integrity pins what was installed: the lockfile's integrity of the package (npm), or the
+	// sha256 hashes of the release's files, space-separated and sorted (PyPI).
+	Integrity string `json:"integrity,omitempty"`
+	Log       string `json:"log"`
+	Failure   string `json:"failure,omitempty"`
+}
+
+// MCPRecord is the MCPInstallFile of a server.
+type MCPRecord struct {
+	Registry  string `json:"registry"`
+	Package   string `json:"package"`
+	Version   string `json:"version"`
+	Program   string `json:"program"`
+	Integrity string `json:"integrity"`
+}
+
+// StartMCP is the body of a KindMCP stream.
+type StartMCP struct {
+	Server string `json:"server"` // the server's slug
+	// Computer is the sandbox ID of the computer the process serves, or MCPStudio. The process
+	// runs in a directory of its own, ~/mcp/<server>/<computer>.
+	Computer string `json:"computer"`
+	// Command[0] is the Program of the server's install, and the rest its arguments.
+	Command []string `json:"command"`
+	// Env is added to the process's environment. Values may be secrets: they travel in the
+	// process's environment, never on a command line.
+	Env map[string]string `json:"env,omitempty"`
+}
+
+// MCPLogRequest is the body of a KindMCPLog stream.
+type MCPLogRequest struct {
+	Server string `json:"server"`
+}
+
+// MCPLog is the reply of a KindMCPLog stream: the tail of the stderr of each process of the
+// server since it last started, by computer.
+type MCPLog struct {
+	Processes map[string]string `json:"processes"`
+}
+
+// MCPStep is one command of an install, run as the agent user in the server's directory.
+type MCPStep struct {
+	Args  []string `json:"args"`
+	Stdin string   `json:"stdin,omitempty"`
+}
+
+var (
+	mcpSlug       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+	npmPackage    = regexp.MustCompile(`^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$`)
+	npmVersion    = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+	pypiPackage   = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$`)
+	pypiVersion   = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$`)
+	mcpBin        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	mcpEnvName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+	mcpComputerID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+)
+
+// ExactVersion reports whether version pins one release of registry: a full semver for npm, a
+// release without ranges or wildcards for PyPI.
+func ExactVersion(registry, version string) bool {
+	switch registry {
+	case RegistryNPM:
+		return npmVersion.MatchString(version)
+	case RegistryPyPI:
+		return pypiVersion.MatchString(strings.ToLower(version))
+	}
+	return false
+}
+
+// ValidPackage reports whether name can be a package of registry.
+func ValidPackage(registry, name string) bool {
+	switch registry {
+	case RegistryNPM:
+		return len(name) <= 214 && npmPackage.MatchString(name)
+	case RegistryPyPI:
+		return len(name) <= 128 && pypiPackage.MatchString(name)
+	}
+	return false
+}
+
+// Check validates an install request. The guest checks it again before it runs anything.
+func (in MCPInstall) Check() error {
+	switch {
+	case !mcpSlug.MatchString(in.Server):
+		return errors.New("invalid server name")
+	case in.Registry != RegistryNPM && in.Registry != RegistryPyPI:
+		return fmt.Errorf("registry %q isn't supported: use npm or pypi", in.Registry)
+	case !ValidPackage(in.Registry, in.Package):
+		return fmt.Errorf("invalid %s package name %q", in.Registry, in.Package)
+	case !ExactVersion(in.Registry, in.Version):
+		return fmt.Errorf("version %q of %s isn't one exact release", in.Version, in.Package)
+	case in.Bin != "" && !mcpBin.MatchString(in.Bin):
+		return fmt.Errorf("invalid program name %q", in.Bin)
+	}
+	return nil
+}
+
+// MCPDir is the directory of server below MCPPrefix.
+func MCPDir(server string) string { return path.Join(MCPPrefix, server) }
+
+// MCPInstallSteps are the commands an install of in runs, in order, as the agent user in the
+// server's directory with MCPInstallEnv added. The API shows them before the install. in must
+// pass Check.
+func MCPInstallSteps(in MCPInstall) []MCPStep {
+	dir := MCPDir(in.Server)
+	if in.Registry == RegistryNPM {
+		return []MCPStep{{Args: []string{"npm", "install", "--prefix", dir, "--omit=dev", "--save-exact", "--no-fund", "--no-audit",
+			"--no-update-notifier", "--cache", path.Join(dir, ".cache"), in.Package + "@" + in.Version}}}
+	}
+	uv := []string{"mise", "exec", "uv@" + UVVersion, "--", "uv"}
+	python := path.Join(dir, "venv", "bin", "python")
+	return []MCPStep{
+		{Args: append(slices.Clone(uv), "venv", "--python", "/usr/bin/python3", path.Join(dir, "venv"))},
+		{Args: append(slices.Clone(uv), "pip", "compile", "--generate-hashes", "--no-header", "--python", python,
+			"-o", path.Join(dir, "requirements.txt"), "-"), Stdin: in.Package + "==" + in.Version + "\n"},
+		{Args: append(slices.Clone(uv), "pip", "install", "--require-hashes", "--python", python,
+			"-r", path.Join(dir, "requirements.txt"))},
+	}
+}
+
+// MCPInstallEnv is added to the environment of an install's steps: uv uses the system's
+// Python and keeps its cache in the server's directory, which the guest removes afterwards.
+func MCPInstallEnv(in MCPInstall) []string {
+	if in.Registry != RegistryPyPI {
+		return nil
+	}
+	return []string{"UV_PYTHON_DOWNLOADS=never", "UV_NO_CONFIG=1", "UV_CACHE_DIR=" + path.Join(MCPDir(in.Server), ".cache")}
+}
+
+// MCPInstallHosts are the hosts an install of registry downloads from. Its broker VM reaches
+// them without asking while the install runs, and only then.
+func MCPInstallHosts(registry string) []string {
+	switch registry {
+	case RegistryNPM:
+		return []string{"registry.npmjs.org"}
+	case RegistryPyPI:
+		return []string{"pypi.org", "files.pythonhosted.org",
+			// mise fetching uv: its version list, the release on GitHub, and the roots it checks
+			// GitHub's attestations against.
+			"mise-versions.jdx.dev", "github.com", "api.github.com", "objects.githubusercontent.com",
+			"release-assets.githubusercontent.com", "tuf-repo-cdn.sigstore.dev", "tuf-repo.github.com"}
+	}
+	return nil
+}
+
+// reservedMCPEnv are variables a server's process must not get from its fields: the shell's,
+// the loaders', the runtimes' code paths, and the CA bundle the gateway's certificates need.
+var reservedMCPEnv = []string{
+	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "PWD", "TMPDIR", "HOSTNAME", "IFS", "ENV", "BASH_ENV",
+	"NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP",
+	"SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO", "AWS_CA_BUNDLE", "DENO_TLS_CA_STORE",
+	"ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "all_proxy", "http_proxy", "https_proxy", "no_proxy",
+}
+
+// CheckMCPEnv reports why name can't be a variable of a server's process, or nil.
+func CheckMCPEnv(name string) error {
+	if !mcpEnvName.MatchString(name) {
+		return fmt.Errorf("%q isn't a valid environment variable name", name)
+	}
+	if slices.Contains(reservedMCPEnv, name) {
+		return fmt.Errorf("%s is set by Sandbox Studio and can't come from a field", name)
+	}
+	for _, p := range []string{"LD_", "DYLD_", "STUDIO_", "MISE_", "UV_", "NPM_CONFIG_", "npm_config_"} {
+		if strings.HasPrefix(name, p) {
+			return fmt.Errorf("variables starting with %s are reserved", p)
+		}
+	}
+	return nil
+}
+
+// Check validates a start request apart from the program, which only the guest's install
+// record can tell.
+func (s StartMCP) Check() error {
+	switch {
+	case !mcpSlug.MatchString(s.Server):
+		return errors.New("invalid server name")
+	case !mcpComputerID.MatchString(s.Computer):
+		return errors.New("invalid computer")
+	case len(s.Command) == 0:
+		return errors.New("no command")
+	case len(s.Command) > MaxMCPArgs:
+		return errors.New("too many arguments")
+	case len(s.Env) > MaxMCPEnv:
+		return errors.New("too many environment variables")
+	}
+	for _, a := range s.Command {
+		if len(a) > MaxMCPArg || strings.IndexByte(a, 0) >= 0 {
+			return errors.New("invalid argument")
+		}
+	}
+	for name, value := range s.Env {
+		if err := CheckMCPEnv(name); err != nil {
+			return err
+		}
+		if len(value) > MaxMCPEnvValue || strings.IndexByte(value, 0) >= 0 {
+			return fmt.Errorf("invalid value of %s", name)
+		}
+	}
+	return nil
+}
