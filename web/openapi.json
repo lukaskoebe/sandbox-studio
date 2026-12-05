@@ -241,6 +241,10 @@
             "$ref": "#/components/schemas/CallPayload",
             "description": "An agent's call of a tool at review on an MCP server Studio owns, and what became of it"
           },
+          "mcpConnect": {
+            "$ref": "#/components/schemas/ConnectPayload",
+            "description": "An agent asking for an MCP server its computer doesn't have, with the best matches, and what became of it"
+          },
           "mcpTools": {
             "$ref": "#/components/schemas/ToolsPayload",
             "description": "Tools an MCP server Studio owns added, changed or removed, with their definitions before and after"
@@ -2114,6 +2118,125 @@
         ],
         "type": "object"
       },
+      "ConnectMatch": {
+        "additionalProperties": false,
+        "properties": {
+          "assigned": {
+            "description": "A server the computer has already",
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "description": "The server's ID, the template's ID or the registry entry's name",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "server",
+              "template",
+              "registry"
+            ],
+            "type": "string"
+          },
+          "off": {
+            "description": "A server the user turned off; Give access turns it on",
+            "type": "boolean"
+          },
+          "remote": {
+            "description": "A registry entry Studio can set up now: it has a remote. One with packages only runs in a VM of its own, which comes later",
+            "type": "boolean"
+          },
+          "slug": {
+            "description": "A server's name in the harnesses",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "description": "A registry entry's version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "ConnectPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "computer": {
+            "description": "The computer whose agent asked",
+            "type": "string"
+          },
+          "matches": {
+            "description": "The best matches, best first: servers the user has, then templates, then registry entries",
+            "items": {
+              "$ref": "#/components/schemas/ConnectMatch"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "mcp": {
+            "description": "Its name in the harnesses",
+            "type": "string"
+          },
+          "mcpId": {
+            "description": "The server the computer was given",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the agent asked for, in its words",
+            "type": "string"
+          },
+          "note": {
+            "description": "The user's note on declining it",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, in the agent's words",
+            "type": "string"
+          },
+          "registryError": {
+            "description": "Why Studio couldn't search the MCP Registry",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "state": {
+            "description": "Empty while it waits",
+            "enum": [
+              "connected",
+              "declined",
+              "dismissed"
+            ],
+            "type": "string"
+          },
+          "teammate": {
+            "description": "The teammate the computer belongs to",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "reason",
+          "sandboxId",
+          "computer",
+          "matches"
+        ],
+        "type": "object"
+      },
       "ContentBlock": {
         "additionalProperties": false,
         "properties": {
@@ -2263,7 +2386,7 @@
             "type": "boolean"
           },
           "json": {
-            "description": "Custom JSON, as parseMCPServer reads it",
+            "description": "Custom JSON: a server.json with remotes or packages, or a Claude-style mcpServers entry: of type http or sse with url and headers, or a command, npx or uvx with an exact version, with args and env",
             "maxLength": 65536,
             "type": "string"
           },
@@ -2285,6 +2408,10 @@
             },
             "description": "A package's secret fields in placeholder mode, by field, with the hosts the server sends the value to. The broker VM gets a placeholder, which the gateway swaps for the value in requests to these hosts; it fails where the server signs with the value or checks its format. Other secret fields are in value mode: the broker VM gets the value",
             "type": "object"
+          },
+          "registry": {
+            "$ref": "#/components/schemas/MCPRegistryRef",
+            "description": "An entry of the MCP Registry, of searchMCPRegistry. Studio keeps its server.json"
           },
           "remote": {
             "description": "Which of the remotes to use",
@@ -2315,6 +2442,11 @@
             "maxLength": 32,
             "type": "string"
           },
+          "template": {
+            "description": "The ID of one of Studio's templates, of listMCPTemplates",
+            "maxLength": 64,
+            "type": "string"
+          },
           "title": {
             "maxLength": 200,
             "type": "string"
@@ -2328,9 +2460,6 @@
             "writeOnly": true
           }
         },
-        "required": [
-          "json"
-        ],
         "type": "object"
       },
       "CreateProviderInBody": {
@@ -2741,7 +2870,7 @@
         "additionalProperties": false,
         "properties": {
           "action": {
-            "description": "For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off",
+            "description": "For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server mcpId names and deny declines, with the note",
             "enum": [
               "allow",
               "deny",
@@ -2774,12 +2903,17 @@
             "description": "Host pattern the rule covers; empty means the requested host",
             "type": "string"
           },
+          "mcpId": {
+            "description": "For mcp.connect approved with allow: the MCP server to give the computer. Studio assigns it, and turns it on if it was off",
+            "maxLength": 64,
+            "type": "string"
+          },
           "method": {
             "description": "For network requests allowed or denied with a rule: the request method the rule covers; empty covers any",
             "type": "string"
           },
           "note": {
-            "description": "For git approvals and mcp.call: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when",
+            "description": "For git approvals, mcp.call and mcp.connect: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when",
             "maxLength": 8000,
             "type": "string"
           },
@@ -7975,6 +8109,114 @@
         ],
         "type": "object"
       },
+      "MCPRegistryPage": {
+        "additionalProperties": false,
+        "properties": {
+          "nextCursor": {
+            "description": "Asks for the next page, with the same search",
+            "type": "string"
+          },
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/MCPRegistryServer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "servers"
+        ],
+        "type": "object"
+      },
+      "MCPRegistryRef": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Its name in the registry, such as io.github.owner/server",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "version": {
+            "description": "Empty is the latest",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "MCPRegistryServer": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name in the registry, in reverse-DNS form: io.github.owner/server",
+            "type": "string"
+          },
+          "packages": {
+            "items": {
+              "$ref": "#/components/schemas/RegistryPkg"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "remote": {
+            "description": "It has a remote Studio can set up; a server with packages only runs in a VM of its own, which comes later",
+            "type": "boolean"
+          },
+          "remotes": {
+            "items": {
+              "$ref": "#/components/schemas/RegistryRemote"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "repository": {
+            "description": "Its source code",
+            "type": "string"
+          },
+          "status": {
+            "description": "The registry's status: active, deprecated or deleted",
+            "type": "string"
+          },
+          "template": {
+            "description": "One of Studio's templates for the same server, which says what key it takes",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "websiteUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "remotes",
+          "packages",
+          "remote"
+        ],
+        "type": "object"
+      },
       "MCPRemote": {
         "additionalProperties": false,
         "properties": {
@@ -8115,7 +8357,9 @@
           "source": {
             "description": "What it was set up from",
             "enum": [
-              "custom"
+              "custom",
+              "template",
+              "registry"
             ],
             "type": "string"
           },
@@ -8183,6 +8427,64 @@
           "status",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "MCPTemplate": {
+        "additionalProperties": false,
+        "properties": {
+          "aliases": {
+            "description": "Other names an agent may ask for it by",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "docs": {
+            "description": "The provider's page on its MCP server",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "description": "What the provider calls the key",
+            "type": "string"
+          },
+          "keyHelp": {
+            "description": "Where the user makes the key",
+            "type": "string"
+          },
+          "keyUrl": {
+            "description": "The provider's page for making the key",
+            "type": "string"
+          },
+          "note": {
+            "description": "What else to know, such as a plan it needs",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "description": "Where Studio reaches it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "docs",
+          "key",
+          "keyHelp",
+          "url"
         ],
         "type": "object"
       },
@@ -9304,11 +9606,17 @@
             "description": "Custom JSON: a server.json with remotes or packages, or a Claude-style mcpServers entry: of type http or sse with url and headers, or a command, npx or uvx with an exact version, with args and env",
             "maxLength": 65536,
             "type": "string"
+          },
+          "registry": {
+            "$ref": "#/components/schemas/MCPRegistryRef",
+            "description": "An entry of the MCP Registry, of searchMCPRegistry. Studio keeps its server.json"
+          },
+          "template": {
+            "description": "The ID of one of Studio's templates, of listMCPTemplates",
+            "maxLength": 64,
+            "type": "string"
           }
         },
-        "required": [
-          "json"
-        ],
         "type": "object"
       },
       "PasteTokenInBody": {
@@ -10928,6 +11236,63 @@
         "required": [
           "recording",
           "count"
+        ],
+        "type": "object"
+      },
+      "RegistryPkg": {
+        "additionalProperties": false,
+        "properties": {
+          "identifier": {
+            "type": "string"
+          },
+          "registryType": {
+            "description": "npm, pypi, oci, nuget, mcpb or cargo",
+            "type": "string"
+          },
+          "transport": {
+            "description": "stdio, streamable-http or sse",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "registryType",
+          "identifier"
+        ],
+        "type": "object"
+      },
+      "RegistryRemote": {
+        "additionalProperties": false,
+        "properties": {
+          "headers": {
+            "description": "The headers it takes, by name",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "type": {
+            "description": "streamable-http or sse",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "usable": {
+            "description": "Studio can reach it: https, with secrets in headers only",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "url",
+          "headers",
+          "usable"
         ],
         "type": "object"
       },
@@ -19789,7 +20154,7 @@
     },
     "/api/environments/{env}/mcp/parse": {
       "post": {
-        "description": "Reads custom JSON without storing anything: the name it suggests, the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed.",
+        "description": "Reads custom JSON, a template or a registry entry without storing anything: the name it suggests, the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed.",
         "operationId": "parseMCPServer",
         "parameters": [
           {
@@ -30598,6 +30963,100 @@
         },
         "tags": [
           "system"
+        ]
+      }
+    },
+    "/api/mcp/registry": {
+      "get": {
+        "description": "Searches the official MCP Registry by name, from Studio's side; answers are kept for a few minutes. Studio sets up entries with a remote it reaches; one with packages only runs in a VM of its own, which comes with local servers. 502 when the registry fails.",
+        "operationId": "searchMCPRegistry",
+        "parameters": [
+          {
+            "description": "Part of a server's name in the registry",
+            "explode": false,
+            "in": "query",
+            "name": "search",
+            "required": true,
+            "schema": {
+              "description": "Part of a server's name in the registry",
+              "maxLength": 100,
+              "minLength": 3,
+              "type": "string"
+            }
+          },
+          {
+            "description": "nextCursor of the page before",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "nextCursor of the page before",
+              "maxLength": 500,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPRegistryPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/mcp/templates": {
+      "get": {
+        "description": "Remote MCP servers Studio knows how to set up: each takes a plain API key or token in a header, as its provider's docs say. Give a template's ID to parseMCPServer and createMCPServer.",
+        "operationId": "listMCPTemplates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MCPTemplate"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
         ]
       }
     },

@@ -25,6 +25,11 @@ type MCPRegistryRef struct {
 	Version string `json:"version,omitempty" maxLength:"100" doc:"Empty is the latest"`
 }
 
+// MCPTemplate is one of Studio's templates, as the Add server dialog shows it.
+type MCPTemplate struct {
+	mcp.Template
+}
+
 // MCPRegistryServer is a server of the MCP Registry, as the Add server dialog shows it.
 type MCPRegistryServer struct {
 	mcp.RegistryServer
@@ -91,12 +96,16 @@ func (s *Server) registerMCPCatalog(api huma.API) {
 		OperationID: "listMCPTemplates", Method: http.MethodGet, Path: "/api/mcp/templates", Tags: tags,
 		Description: "Remote MCP servers Studio knows how to set up: each takes a plain API key or token in a header, as its provider's docs say. " +
 			"Give a template's ID to parseMCPServer and createMCPServer.",
-	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []mcp.Template }, error) {
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []MCPTemplate }, error) {
 		svc, err := s.mcpService()
 		if err != nil {
 			return nil, err
 		}
-		return &struct{ Body []mcp.Template }{svc.Templates()}, nil
+		out := []MCPTemplate{}
+		for _, t := range svc.Templates() {
+			out = append(out, MCPTemplate{t})
+		}
+		return &struct{ Body []MCPTemplate }{out}, nil
 	})
 
 	type searchIn struct {

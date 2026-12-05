@@ -1089,7 +1089,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Reads custom JSON without storing anything: the name it suggests, the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed. */
+        /** @description Reads custom JSON, a template or a registry entry without storing anything: the name it suggests, the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed. */
         post: operations["parseMCPServer"];
         delete?: never;
         options?: never;
@@ -3672,6 +3672,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp/registry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Searches the official MCP Registry by name, from Studio's side; answers are kept for a few minutes. Studio sets up entries with a remote it reaches; one with packages only runs in a VM of its own, which comes with local servers. 502 when the registry fails. */
+        get: operations["searchMCPRegistry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Remote MCP servers Studio knows how to set up: each takes a plain API key or token in a header, as its provider's docs say. Give a template's ID to parseMCPServer and createMCPServer. */
+        get: operations["listMCPTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/onboarding": {
         parameters: {
             query?: never;
@@ -4212,6 +4246,8 @@ export interface components {
             leadPlan?: components["schemas"]["PlanPayload"];
             /** @description An agent's call of a tool at review on an MCP server Studio owns, and what became of it */
             mcpCall?: components["schemas"]["CallPayload"];
+            /** @description An agent asking for an MCP server its computer doesn't have, with the best matches, and what became of it */
+            mcpConnect?: components["schemas"]["ConnectPayload"];
             /** @description Tools an MCP server Studio owns added, changed or removed, with their definitions before and after */
             mcpTools?: components["schemas"]["ToolsPayload"];
             /** @description Two facts that disagree */
@@ -4847,6 +4883,51 @@ export interface components {
             /** @enum {string} */
             verdict: "pending" | "open" | "allowed" | "denied" | "undecided" | "failed";
         };
+        ConnectMatch: {
+            /** @description A server the computer has already */
+            assigned?: boolean;
+            description?: string;
+            /** @description The server's ID, the template's ID or the registry entry's name */
+            id: string;
+            /** @enum {string} */
+            kind: "server" | "template" | "registry";
+            /** @description A server the user turned off; Give access turns it on */
+            off?: boolean;
+            /** @description A registry entry Studio can set up now: it has a remote. One with packages only runs in a VM of its own, which comes later */
+            remote?: boolean;
+            /** @description A server's name in the harnesses */
+            slug?: string;
+            title: string;
+            /** @description A registry entry's version */
+            version?: string;
+        };
+        ConnectPayload: {
+            /** @description The computer whose agent asked */
+            computer: string;
+            /** @description The best matches, best first: servers the user has, then templates, then registry entries */
+            matches: components["schemas"]["ConnectMatch"][] | null;
+            /** @description Its name in the harnesses */
+            mcp?: string;
+            /** @description The server the computer was given */
+            mcpId?: string;
+            /** @description What the agent asked for, in its words */
+            name: string;
+            /** @description The user's note on declining it */
+            note?: string;
+            /** @description Why, in the agent's words */
+            reason: string;
+            /** @description Why Studio couldn't search the MCP Registry */
+            registryError?: string;
+            sandboxId: string;
+            /**
+             * @description Empty while it waits
+             * @enum {string}
+             */
+            state?: "connected" | "declined" | "dismissed";
+            /** @description The teammate the computer belongs to */
+            teammate?: string;
+            title?: string;
+        };
         ContentBlock: {
             data?: string;
             mimeType?: string;
@@ -4897,8 +4978,8 @@ export interface components {
         CreateInBody: {
             /** @description Every agent and plain computer of the environment gets it, present and future; the default */
             assignAll?: boolean;
-            /** @description Custom JSON, as parseMCPServer reads it */
-            json: string;
+            /** @description Custom JSON: a server.json with remotes or packages, or a Claude-style mcpServers entry: of type http or sse with url and headers, or a command, npx or uvx with an exact version, with args and env */
+            json?: string;
             /**
              * Format: int64
              * @description Which of the packages to use instead of a remote; the first is the default when the JSON has no remotes
@@ -4908,6 +4989,8 @@ export interface components {
             placeholders?: {
                 [key: string]: string[] | null;
             };
+            /** @description An entry of the MCP Registry, of searchMCPRegistry. Studio keeps its server.json */
+            registry?: components["schemas"]["MCPRegistryRef"];
             /**
              * Format: int64
              * @description Which of the remotes to use
@@ -4921,6 +5004,8 @@ export interface components {
             };
             /** @description The server's name in the harnesses and its path; omit it for the one parseMCPServer suggests */
             slug?: string;
+            /** @description The ID of one of Studio's templates, of listMCPTemplates */
+            template?: string;
             title?: string;
             /** @description The fields' values. A secret field's value goes into the vault as a studio-only secret and never comes back. */
             values?: {
@@ -5067,7 +5152,7 @@ export interface components {
         };
         DecideInBody: {
             /**
-             * @description For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off
+             * @description For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server mcpId names and deny declines, with the note
              * @enum {string}
              */
             action: "allow" | "deny" | "dismiss" | "allow_once" | "deny_once" | "allow_site" | "allow_session";
@@ -5084,9 +5169,11 @@ export interface components {
             force?: boolean;
             /** @description Host pattern the rule covers; empty means the requested host */
             host?: string;
+            /** @description For mcp.connect approved with allow: the MCP server to give the computer. Studio assigns it, and turns it on if it was off */
+            mcpId?: string;
             /** @description For network requests allowed or denied with a rule: the request method the rule covers; empty covers any */
             method?: string;
-            /** @description For git approvals and mcp.call: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when */
+            /** @description For git approvals, mcp.call and mcp.connect: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when */
             note?: string;
             /** @description For network requests allowed or denied with a rule: a path prefix ending in *, such as /repos/*, that the rule covers; empty covers any path */
             pathPrefix?: string;
@@ -6904,6 +6991,37 @@ export interface components {
             slug: string;
             title: string;
         };
+        MCPRegistryPage: {
+            /** @description Asks for the next page, with the same search */
+            nextCursor?: string;
+            servers: components["schemas"]["MCPRegistryServer"][] | null;
+        };
+        MCPRegistryRef: {
+            /** @description Its name in the registry, such as io.github.owner/server */
+            name: string;
+            /** @description Empty is the latest */
+            version?: string;
+        };
+        MCPRegistryServer: {
+            description?: string;
+            /** @description Its name in the registry, in reverse-DNS form: io.github.owner/server */
+            name: string;
+            packages: components["schemas"]["RegistryPkg"][] | null;
+            /** @description It has a remote Studio can set up; a server with packages only runs in a VM of its own, which comes later */
+            remote: boolean;
+            remotes: components["schemas"]["RegistryRemote"][] | null;
+            /** @description Its source code */
+            repository?: string;
+            /** @description The registry's status: active, deprecated or deleted */
+            status?: string;
+            /** @description One of Studio's templates for the same server, which says what key it takes */
+            template?: string;
+            title?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            version: string;
+            websiteUrl?: string;
+        };
         MCPRemote: {
             fields: components["schemas"]["SetupField"][] | null;
             /** @description Fields whose value the JSON held, such as a Claude-style entry's literal headers: they need no value in createMCPServer */
@@ -6957,7 +7075,7 @@ export interface components {
              * @description What it was set up from
              * @enum {string}
              */
-            source: "custom";
+            source: "custom" | "template" | "registry";
             /** @enum {string} */
             status: "ready" | "failed" | "needs-login" | "off" | "installing";
             statusNote?: string;
@@ -6973,6 +7091,25 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             /** @description The server's own URL, secret parts as asterisks; empty for a package server */
+            url: string;
+        };
+        MCPTemplate: {
+            /** @description Other names an agent may ask for it by */
+            aliases?: string[] | null;
+            description: string;
+            /** @description The provider's page on its MCP server */
+            docs: string;
+            id: string;
+            /** @description What the provider calls the key */
+            key: string;
+            /** @description Where the user makes the key */
+            keyHelp: string;
+            /** @description The provider's page for making the key */
+            keyUrl?: string;
+            /** @description What else to know, such as a plan it needs */
+            note?: string;
+            title: string;
+            /** @description Where Studio reaches it */
             url: string;
         };
         MCPTool: {
@@ -7348,7 +7485,11 @@ export interface components {
         };
         ParseInBody: {
             /** @description Custom JSON: a server.json with remotes or packages, or a Claude-style mcpServers entry: of type http or sse with url and headers, or a command, npx or uvx with an exact version, with args and env */
-            json: string;
+            json?: string;
+            /** @description An entry of the MCP Registry, of searchMCPRegistry. Studio keeps its server.json */
+            registry?: components["schemas"]["MCPRegistryRef"];
+            /** @description The ID of one of Studio's templates, of listMCPTemplates */
+            template?: string;
         };
         PasteTokenInBody: {
             /** @description The long-lived token from claude setup-token, as the terminal printed it */
@@ -7913,6 +8054,23 @@ export interface components {
              * @description When the recording stops by itself
              */
             until?: string;
+        };
+        RegistryPkg: {
+            identifier: string;
+            /** @description npm, pypi, oci, nuget, mcpb or cargo */
+            registryType: string;
+            /** @description stdio, streamable-http or sse */
+            transport?: string;
+            version?: string;
+        };
+        RegistryRemote: {
+            /** @description The headers it takes, by name */
+            headers: string[] | null;
+            /** @description streamable-http or sse */
+            type: string;
+            url: string;
+            /** @description Studio can reach it: https, with secrets in headers only */
+            usable: boolean;
         };
         RejectedPayload: {
             /** @description The host that answered 401 */
@@ -18845,6 +19003,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    searchMCPRegistry: {
+        parameters: {
+            query: {
+                /** @description Part of a server's name in the registry */
+                search: string;
+                /** @description nextCursor of the page before */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPRegistryPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listMCPTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTemplate"][] | null;
                 };
             };
             /** @description Error */
