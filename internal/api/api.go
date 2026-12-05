@@ -136,6 +136,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerPrivateHosts(api)
 	s.registerSecrets(api)
 	s.registerMCP(api)
+	s.registerMCPCatalog(api)
 	s.registerMemory(api)
 	s.registerMemoryAgent(api)
 	s.registerLead(api)

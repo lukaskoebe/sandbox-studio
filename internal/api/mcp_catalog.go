@@ -1,0 +1,136 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
+)
+
+// MCPSourceIn is what a setup starts from: custom JSON, one of Studio's templates, or an entry
+// of the MCP Registry. Exactly one of them.
+type MCPSourceIn struct {
+	JSON     string          `json:"json,omitempty" maxLength:"65536" doc:"Custom JSON: a server.json with remotes or packages, or a Claude-style mcpServers entry: of type http or sse with url and headers, or a command, npx or uvx with an exact version, with args and env"`
+	Template string          `json:"template,omitempty" maxLength:"64" doc:"The ID of one of Studio's templates, of listMCPTemplates"`
+	Registry *MCPRegistryRef `json:"registry,omitempty" doc:"An entry of the MCP Registry, of searchMCPRegistry. Studio keeps its server.json"`
+}
+
+// MCPRegistryRef names a version of a server in the MCP Registry.
+type MCPRegistryRef struct {
+	Name    string `json:"name" maxLength:"200" doc:"Its name in the registry, such as io.github.owner/server"`
+	Version string `json:"version,omitempty" maxLength:"100" doc:"Empty is the latest"`
+}
+
+// MCPRegistryServer is a server of the MCP Registry, as the Add server dialog shows it.
+type MCPRegistryServer struct {
+	mcp.RegistryServer
+	Template string `json:"template,omitempty" doc:"One of Studio's templates for the same server, which says what key it takes"`
+}
+
+// MCPRegistryPage is a page of a search of the MCP Registry.
+type MCPRegistryPage struct {
+	Servers    []MCPRegistryServer `json:"servers"`
+	NextCursor string              `json:"nextCursor,omitempty" doc:"Asks for the next page, with the same search"`
+}
+
+// mcpSource reads what a setup starts from, and says which it was: custom, template or
+// registry.
+func (s *Server) mcpSource(ctx context.Context, svc *mcp.Service, in MCPSourceIn) (mcp.Parsed, string, error) {
+	n := 0
+	for _, given := range []bool{in.JSON != "", in.Template != "", in.Registry != nil} {
+		if given {
+			n++
+		}
+	}
+	if n != 1 {
+		return mcp.Parsed{}, "", huma.Error422UnprocessableEntity("give one of json, template and registry")
+	}
+	switch {
+	case in.Template != "":
+		t, ok := svc.Template(in.Template)
+		if !ok {
+			return mcp.Parsed{}, "", huma.Error422UnprocessableEntity("Studio has no template " + in.Template)
+		}
+		p, err := mcp.ParseTemplate(t)
+		return p, "template", mcpError(err)
+	case in.Registry != nil:
+		if svc.Registry == nil {
+			return mcp.Parsed{}, "", huma.Error501NotImplemented("this Studio doesn't search the MCP Registry")
+		}
+		_, raw, err := svc.Registry.Get(ctx, in.Registry.Name, in.Registry.Version)
+		if err != nil {
+			return mcp.Parsed{}, "", registryError(err)
+		}
+		p, err := mcp.ParseRegistry(raw)
+		if err != nil {
+			return mcp.Parsed{}, "", registryError(err)
+		}
+		return p, "registry", nil
+	}
+	p, err := mcp.ParseCustom([]byte(in.JSON))
+	return p, "custom", mcpError(err)
+}
+
+// registryError maps the registry failing to 502, on top of mcpError.
+func registryError(err error) error {
+	if errors.Is(err, mcp.ErrRegistry) {
+		return huma.Error502BadGateway(err.Error())
+	}
+	return mcpError(err)
+}
+
+// registerMCPCatalog adds what a setup can start from besides custom JSON: Studio's templates
+// and a search of the MCP Registry (docs/mcp.md#templates-and-the-registry).
+func (s *Server) registerMCPCatalog(api huma.API) {
+	tags := []string{"mcp"}
+	huma.Register(api, huma.Operation{
+		OperationID: "listMCPTemplates", Method: http.MethodGet, Path: "/api/mcp/templates", Tags: tags,
+		Description: "Remote MCP servers Studio knows how to set up: each takes a plain API key or token in a header, as its provider's docs say. " +
+			"Give a template's ID to parseMCPServer and createMCPServer.",
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []mcp.Template }, error) {
+		svc, err := s.mcpService()
+		if err != nil {
+			return nil, err
+		}
+		return &struct{ Body []mcp.Template }{svc.Templates()}, nil
+	})
+
+	type searchIn struct {
+		Search string `query:"search" minLength:"3" maxLength:"100" required:"true" doc:"Part of a server's name in the registry"`
+		Cursor string `query:"cursor" maxLength:"500" doc:"nextCursor of the page before"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "searchMCPRegistry", Method: http.MethodGet, Path: "/api/mcp/registry", Tags: tags,
+		Description: "Searches the official MCP Registry by name, from Studio's side; answers are kept for a few minutes. " +
+			"Studio sets up entries with a remote it reaches; one with packages only runs in a VM of its own, which comes with local servers. " +
+			"502 when the registry fails.",
+	}, func(ctx context.Context, in *searchIn) (*struct{ Body MCPRegistryPage }, error) {
+		svc, err := s.mcpService()
+		if err != nil {
+			return nil, err
+		}
+		if svc.Registry == nil {
+			return nil, huma.Error501NotImplemented("this Studio doesn't search the MCP Registry")
+		}
+		page, err := svc.Registry.Search(ctx, in.Search, in.Cursor)
+		if err != nil {
+			return nil, registryError(err)
+		}
+		byName := map[string]string{}
+		for _, t := range svc.Templates() {
+			var sj mcp.ServerJSON
+			if json.Unmarshal(t.Server, &sj) == nil && sj.Name != "" {
+				byName[sj.Name] = t.ID
+			}
+		}
+		out := MCPRegistryPage{Servers: []MCPRegistryServer{}, NextCursor: page.NextCursor}
+		for _, e := range page.Servers {
+			out.Servers = append(out.Servers, MCPRegistryServer{RegistryServer: e, Template: byName[e.Name]})
+		}
+		return &struct{ Body MCPRegistryPage }{out}, nil
+	})
+}

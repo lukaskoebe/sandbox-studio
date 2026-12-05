@@ -202,22 +202,23 @@ func (s *Server) registerMCP(api huma.API) {
 	type parseIn struct {
 		Env  string `path:"env" doc:"Environment ID"`
 		Body struct {
-			JSON string `json:"json" maxLength:"65536" doc:"Custom JSON: a server.json with remotes or packages, or a Claude-style mcpServers entry: of type http or sse with url and headers, or a command, npx or uvx with an exact version, with args and env"`
+			MCPSourceIn
 		}
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "parseMCPServer", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/parse", Tags: tags,
-		Description: "Reads custom JSON without storing anything: the name it suggests, the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed.",
+		Description: "Reads custom JSON, a template or a registry entry without storing anything: the name it suggests, the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed.",
 	}, func(ctx context.Context, in *parseIn) (*struct{ Body MCPParsed }, error) {
-		if _, err := s.mcpService(); err != nil {
+		svc, err := s.mcpService()
+		if err != nil {
 			return nil, err
 		}
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
 		}
-		p, err := mcp.ParseCustom([]byte(in.Body.JSON))
+		p, _, err := s.mcpSource(ctx, svc, in.Body.MCPSourceIn)
 		if err != nil {
-			return nil, mcpError(err)
+			return nil, err
 		}
 		out := MCPParsed{Slug: p.Slug, Title: p.Title, Description: p.Server.Description, Remotes: []MCPRemote{}}
 		for _, r := range p.Server.Remotes {
@@ -257,7 +258,7 @@ func (s *Server) registerMCP(api huma.API) {
 	type createIn struct {
 		Env  string `path:"env" doc:"Environment ID"`
 		Body struct {
-			JSON      string            `json:"json" maxLength:"65536" doc:"Custom JSON, as parseMCPServer reads it"`
+			MCPSourceIn
 			Slug      string            `json:"slug,omitempty" maxLength:"32" doc:"The server's name in the harnesses and its path; omit it for the one parseMCPServer suggests"`
 			Title     string            `json:"title,omitempty" maxLength:"200"`
 			Remote    int               `json:"remote,omitempty" minimum:"0" doc:"Which of the remotes to use"`
@@ -286,9 +287,9 @@ func (s *Server) registerMCP(api huma.API) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
 		}
-		p, err := mcp.ParseCustom([]byte(in.Body.JSON))
+		p, source, err := s.mcpSource(ctx, svc, in.Body.MCPSourceIn)
 		if err != nil {
-			return nil, mcpError(err)
+			return nil, err
 		}
 		all := in.Body.AssignAll == nil || *in.Body.AssignAll
 		if err := s.checkMCPSandboxes(ctx, in.Env, in.Body.SandboxIDs); err != nil {
@@ -296,7 +297,7 @@ func (s *Server) registerMCP(api huma.API) {
 		}
 		m, err := svc.Create(ctx, s.Vault, mcp.Setup{EnvironmentID: in.Env, Parsed: p, Slug: in.Body.Slug, Title: in.Body.Title, Remote: in.Body.Remote,
 			Package: in.Body.Package, Values: in.Body.Values, SecretIDs: in.Body.SecretIDs, Placeholders: in.Body.Placeholders, AssignAll: all,
-			SandboxIDs: in.Body.SandboxIDs})
+			SandboxIDs: in.Body.SandboxIDs, Source: source})
 		if err != nil {
 			return nil, mcpError(err)
 		}

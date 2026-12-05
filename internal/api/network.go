@@ -90,6 +90,8 @@ type ApprovalView struct {
 	MCPCall *mcp.CallPayload `json:"mcpCall,omitempty" doc:"An agent's call of a tool at review on an MCP server Studio owns, and what became of it"`
 	// MCPTools is set for mcp.tools approvals.
 	MCPTools *mcp.ToolsPayload `json:"mcpTools,omitempty" doc:"Tools an MCP server Studio owns added, changed or removed, with their definitions before and after"`
+	// MCPConnect is set for mcp.connect approvals.
+	MCPConnect *mcp.ConnectPayload `json:"mcpConnect,omitempty" doc:"An agent asking for an MCP server its computer doesn't have, with the best matches, and what became of it"`
 }
 
 func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalView {
@@ -186,6 +188,8 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.MCPCall, _ = mcp.ReadCall(a)
 	case mcp.KindTools:
 		v.MCPTools, _ = mcp.ReadTools(a)
+	case mcp.KindConnect:
+		v.MCPConnect, _ = mcp.ReadConnect(a)
 	}
 	if policy.IsNetworkKind(a.Kind) {
 		v.Teammate = s.approvalOwner(ctx, a)
@@ -559,11 +563,11 @@ func (s *Server) registerNetwork(api huma.API) {
 		Env  string `path:"env" doc:"Environment ID"`
 		ID   string `path:"id" doc:"Approval ID"`
 		Body struct {
-			Action      string     `json:"action" enum:"allow,deny,dismiss,allow_once,deny_once,allow_site,allow_session" doc:"For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off"`
+			Action      string     `json:"action" enum:"allow,deny,dismiss,allow_once,deny_once,allow_site,allow_session" doc:"For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server mcpId names and deny declines, with the note"`
 			Host        string     `json:"host,omitempty" doc:"Host pattern the rule covers; empty means the requested host"`
 			Ports       []int      `json:"ports,omitempty" minimum:"1" maximum:"65535" doc:"Ports the rule covers; omitted means the default ports for the request, empty means any port"`
 			Scope       string     `json:"scope,omitempty" enum:"sandbox,teammate,environment" default:"environment" doc:"Whether the rule covers only the requesting sandbox, the sandboxes of its teammate, or the environment"`
-			Note        string     `json:"note,omitempty" maxLength:"8000" doc:"For git approvals and mcp.call: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when"`
+			Note        string     `json:"note,omitempty" maxLength:"8000" doc:"For git approvals, mcp.call and mcp.connect: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when"`
 			Remember    bool       `json:"remember,omitempty" doc:"For browser.action: allow (or deny) the action on the origin from now on. For credential.issue: allow it always, for every sandbox of the teammate. For mcp.call: allow the tool from now on"`
 			Method      string     `json:"method,omitempty" doc:"For network requests allowed or denied with a rule: the request method the rule covers; empty covers any"`
 			PathPrefix  string     `json:"pathPrefix,omitempty" doc:"For network requests allowed or denied with a rule: a path prefix ending in *, such as /repos/*, that the rule covers; empty covers any path"`
@@ -579,6 +583,7 @@ func (s *Server) registerNetwork(api huma.API) {
 			Comment          *CommentEditIn `json:"comment,omitempty" doc:"For git.comment approved with allow: the comment as edited, which Studio posts. Omitted posts it as it is"`
 			Soul             *string        `json:"soul,omitempty" maxLength:"16384" doc:"For teammate.soul approved with allow: the soul as edited, which Studio saves. Omitted saves the proposal as it is"`
 			UpdateCheckedOut *bool          `json:"updateCheckedOut,omitempty" doc:"For git.push approved with allow, when the review says checkedOut: update the working copy's files along with the branch, as git's receive.denyCurrentBranch=updateInstead does. Omitted, it does; false pushes as git would, which refuses"`
+			MCPID            string         `json:"mcpId,omitempty" maxLength:"64" doc:"For mcp.connect approved with allow: the MCP server to give the computer. Studio assigns it, and turns it on if it was off"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -599,6 +604,7 @@ func (s *Server) registerNetwork(api huma.API) {
 			id.Comment = &integrations.CommentEdit{Body: c.Body, Attribution: c.Attribution}
 		}
 		id.Soul = in.Body.Soul
+		id.MCPID = in.Body.MCPID
 		if a, ok, err := s.decideIntegration(ctx, in.Env, in.ID, id); ok || err != nil {
 			if err != nil {
 				return nil, err
