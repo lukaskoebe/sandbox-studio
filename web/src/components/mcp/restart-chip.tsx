@@ -56,13 +56,15 @@ export function McpRestartChip({
           <Button
             variant="outline"
             size="xs"
-            className="shrink-0"
+            className="shrink-0 border-(--st-waiting)"
             aria-label="Restart to apply"
           />
         }
       >
         <ArrowClockwiseIcon />
+        {/* A narrow screen keeps a word, so it doesn't read as a reload button. */}
         <span className="@max-[44rem]:hidden">Restart to apply</span>
+        <span className="@min-[44rem]:hidden">Restart</span>
       </PopoverTrigger>
       <PopoverContent className="grid w-[24rem] gap-2 text-xs">
         <div className="grid gap-0.5">
