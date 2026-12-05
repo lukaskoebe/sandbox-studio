@@ -1,0 +1,99 @@
+=== /etc/claude-code/managed-settings.json
+{
+  "allowManagedMcpServersOnly": true,
+  "allowedMcpServers": [
+    {
+      "serverCommand": [
+        "/opt/studio/bin/studio-agent",
+        "mcp"
+      ]
+    },
+    {
+      "serverCommand": [
+        "/opt/studio/bin/studio-agent",
+        "claude-permission"
+      ]
+    }
+  ],
+  "env": {
+    "MCP_TOOL_TIMEOUT": "300000"
+  },
+  "managedMcpServers": {
+    "jira": {
+      "type": "http",
+      "url": "https://mcp.studio.internal/jira"
+    },
+    "linear": {
+      "type": "http",
+      "url": "https://mcp.studio.internal/linear"
+    }
+  }
+}
+=== /etc/codex/config.toml
+# Written by Sandbox Studio: the MCP servers Studio owns and assigns to this computer (docs/mcp.md). Studio rewrites this file whenever they change.
+
+[mcp_servers.jira]
+url = "https://mcp.studio.internal/jira"
+startup_timeout_sec = 30
+tool_timeout_sec = 300
+default_tools_approval_mode = "approve"
+
+[mcp_servers.linear]
+url = "https://mcp.studio.internal/linear"
+startup_timeout_sec = 30
+tool_timeout_sec = 300
+default_tools_approval_mode = "approve"
+=== /etc/codex/requirements.toml
+# Written by Sandbox Studio: the MCP servers Studio owns and assigns to this computer (docs/mcp.md). Studio rewrites this file whenever they change.
+
+[mcp_servers.studio.identity.command]
+executable = "/opt/studio/bin/studio-agent"
+args = [{ match = "exact", value = "mcp" }]
+
+[mcp_servers.jira.identity]
+url = "https://mcp.studio.internal/jira"
+
+[mcp_servers.linear.identity]
+url = "https://mcp.studio.internal/linear"
+=== /etc/opencode/opencode.json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "jira": {
+      "enabled": true,
+      "oauth": false,
+      "timeout": 300000,
+      "type": "remote",
+      "url": "https://mcp.studio.internal/jira"
+    },
+    "linear": {
+      "enabled": true,
+      "oauth": false,
+      "timeout": 300000,
+      "type": "remote",
+      "url": "https://mcp.studio.internal/linear"
+    }
+  },
+  "policies": [
+    {
+      "action": "mcp.use",
+      "effect": "deny",
+      "resource": "*"
+    },
+    {
+      "action": "mcp.use",
+      "effect": "allow",
+      "resource": "studio"
+    },
+    {
+      "action": "mcp.use",
+      "effect": "allow",
+      "resource": "jira"
+    },
+    {
+      "action": "mcp.use",
+      "effect": "allow",
+      "resource": "linear"
+    }
+  ]
+}

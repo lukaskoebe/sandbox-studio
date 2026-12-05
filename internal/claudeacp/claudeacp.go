@@ -372,7 +372,7 @@ func (a *agent) open(id, cwd string, servers []acp.MCPServer) error {
 		if err != nil {
 			return err
 		}
-		self = exe
+		self = selfPath(exe)
 	}
 	s, err := newSession(a, id, cwd, self, servers)
 	if err != nil {
@@ -464,6 +464,22 @@ type cycle struct {
 type turnResult struct {
 	resp acp.PromptResponse
 	err  error
+}
+
+// agentPath is where studio-agent runs in a computer. Claude Code's managed settings allow
+// the permission server by that exact command when Studio gives the computer MCP servers
+// (docs/mcp.md), so the plugin names it so when exe is that file.
+const agentPath = "/opt/studio/bin/studio-agent"
+
+func selfPath(exe string) string {
+	a, err := os.Stat(agentPath)
+	if err != nil {
+		return exe
+	}
+	if b, err := os.Stat(exe); err == nil && os.SameFile(a, b) {
+		return agentPath
+	}
+	return exe
 }
 
 func newSession(a *agent, id, cwd, self string, servers []acp.MCPServer) (*session, error) {
