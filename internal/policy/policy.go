@@ -842,6 +842,7 @@ func (e *Engine) Settle(ctx context.Context, envID string) error {
 	if err != nil {
 		return err
 	}
+	brokers := map[string]bool{} // by sandbox ID, for the sandboxes without a teammate
 	for _, a := range pending {
 		var req NetworkRequest
 		if !IsNetworkKind(a.Kind) || json.Unmarshal(a.Payload, &req) != nil {
@@ -852,7 +853,19 @@ func (e *Engine) Settle(ctx context.Context, envID string) error {
 		if a.Kind == KindRequest {
 			http = &req.HTTPRequest
 		}
-		r, ok := matchRule(e.active(rules, http != nil && !req.Write), a.SandboxID, teammates[a.SandboxID], req.Host, req.Port, http)
+		live := e.active(rules, http != nil && !req.Write)
+		if _, owned := teammates[a.SandboxID]; !owned && a.SandboxID != "" {
+			broker, seen := brokers[a.SandboxID]
+			if !seen {
+				sb, err := e.Store.Sandbox(ctx, envID, a.SandboxID)
+				broker = err == nil && sb.Kind == store.SandboxKindMCPBroker
+				brokers[a.SandboxID] = broker
+			}
+			if broker {
+				live = brokerRules(live, a.SandboxID)
+			}
+		}
+		r, ok := matchRule(live, a.SandboxID, teammates[a.SandboxID], req.Host, req.Port, http)
 		if !ok {
 			continue
 		}
@@ -1018,10 +1031,33 @@ func (e *Engine) active(rules []store.Rule, browser bool) []store.Rule {
 	return live
 }
 
+// live returns the rules that can decide req now: the active ones, and for an MCP broker VM
+// (NoLevel) only its own and the denies (brokerRules).
+func (e *Engine) live(rules []store.Rule, req Request) []store.Rule {
+	active := e.active(rules, req.Browser)
+	if req.NoLevel {
+		return brokerRules(active, req.SandboxID)
+	}
+	return active
+}
+
+// brokerRules are the rules that decide an MCP broker VM's connections: its own, and every
+// deny. A rule for the environment or a teammate allows computers, not a broker: with it, the
+// server would reach every host the user allowed them, and a secret it holds could leave by one.
+func brokerRules(rules []store.Rule, sandboxID string) []store.Rule {
+	var out []store.Rule
+	for _, r := range rules {
+		if r.SandboxID == sandboxID || r.Action == store.ActionDeny {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // match returns the rule that decides a connection now, and counts the connection as a hit of
 // that rule.
 func (e *Engine) match(rules []store.Rule, req Request, teammateID string) (store.Rule, bool) {
-	r, ok := matchRule(e.active(rules, req.Browser), req.SandboxID, teammateID, req.Host, req.Port, req.HTTP)
+	r, ok := matchRule(e.live(rules, req), req.SandboxID, teammateID, req.Host, req.Port, req.HTTP)
 	if ok {
 		e.hit(r.ID)
 	}

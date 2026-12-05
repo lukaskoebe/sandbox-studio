@@ -139,10 +139,12 @@ comes from the pinned tools and never starts the broker. A test does.
   ([secrets vault](network.md#secrets-vault)). It fails where a server signs with the value or
   checks its format.
 
-**Network.** No level, curated list or reviewer decides a broker's connections: rules do. A host
-no rule covers raises the usual `network` card, which names "<title> MCP server". The rule it
-makes is the broker's alone, whatever scope the decision names: one for the environment would let
-every computer reach the host. Deleting the server deletes the broker, with its disks and rules.
+**Network.** No level, curated list or reviewer decides a broker's connections: rules do, and
+only the broker's own and the denies. A rule that allows a host for the environment or a teammate
+allows computers, not brokers: otherwise a server, and a secret it holds, could reach every host
+the user allowed them (`brokerRules` in internal/policy). A host no rule covers raises the usual
+`network` card, which names "<title> MCP server". The rule it makes is the broker's alone, whatever
+scope the decision names: one for the environment would let every computer reach the host. Deleting the server deletes the broker, with its disks and rules.
 
 ## Tools and policies
 

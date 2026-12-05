@@ -185,3 +185,49 @@ func TestBrokerCardRuleIsItsOwn(t *testing.T) {
 		t.Fatalf("rules %+v, %v", rules, err)
 	}
 }
+
+// A broker VM is decided by its own rules and the denies: a rule that allows a host for the
+// environment or a teammate allows computers, not the broker, and doesn't settle its card.
+func TestBrokerIgnoresWiderAllows(t *testing.T) {
+	ctx := context.Background()
+	e, env, sb := newEngine(t)
+	e.Hold = 50 * time.Millisecond
+	m, err := e.Store.CreateMCPServer(ctx, store.MCPServer{EnvironmentID: env.ID, Slug: "jira", Title: "Jira", Source: "custom", ServerJSON: json.RawMessage(`{}`),
+		Target: "package:0", Auth: "none", AssignAll: true, Status: "ready", Install: &store.MCPInstall{Registry: "npm", Package: "jira-mcp", Version: "1.0.0"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker, err := e.Store.CreateBrokerSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "mcp-jira", CPUs: 1, MemoryMiB: 1024}, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []store.Rule{
+		{EnvironmentID: env.ID, Host: "gist.example.com", Action: store.ActionAllow, Origin: "manual"},
+		{EnvironmentID: env.ID, Host: "*", Action: store.ActionDeny, Origin: "manual", Ports: []int{25}},
+	} {
+		if _, err := e.Store.CreateRule(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.changed(env.ID, true)
+
+	computer := Request{EnvironmentID: env.ID, SandboxID: sb.ID, Host: "gist.example.com", Port: 443}
+	if rule, err := e.Decide(ctx, computer); err != nil || rule.Action != store.ActionAllow {
+		t.Fatalf("a computer: rule %+v, err %v", rule, err)
+	}
+	req := Request{EnvironmentID: env.ID, SandboxID: broker.ID, SandboxName: "the Jira MCP server", Host: "gist.example.com", Port: 443, NoLevel: true}
+	if _, err := e.Decide(ctx, req); !errors.Is(err, ErrUndecided) {
+		t.Fatalf("the broker under an environment allow: err %v, want ErrUndecided", err)
+	}
+	if err := e.Settle(ctx, env.ID); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := e.Store.Approvals(ctx, env.ID, store.StatusPending, 10); err != nil || len(pending) != 1 {
+		t.Fatalf("the broker's card was settled by the environment's rule: %d pending, %v", len(pending), err)
+	}
+	mail := req
+	mail.Host, mail.Port = "smtp.example.com", 25
+	if rule, err := e.Decide(ctx, mail); err != nil || rule.Action != store.ActionDeny {
+		t.Fatalf("the environment's deny: rule %+v, err %v", rule, err)
+	}
+}
