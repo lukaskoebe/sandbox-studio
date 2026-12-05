@@ -328,7 +328,10 @@ export function PreviewsOff({
 /** How old a shown preview's login gets before it is renewed; its cookies last eight hours. */
 const renewAfter = 60 * 60_000
 
-/** What the preview's pages say through Studio's bridge (internal/webauth previewBridge). */
+/**
+ * What the preview's pages say through Studio's bridge (internal/webauth previewBridge), and
+ * the pages Studio's proxy puts in place of a redirect that leaves the preview.
+ */
 type NavMessage = {
   type?: unknown
   event?: unknown
@@ -460,9 +463,19 @@ function PreviewFrame({
     else window.open(u.href, "_blank", "noopener,noreferrer")
     toast(`${u.host} isn't part of this preview. It opened in a new tab.`)
   }
-  const followRef = useRef(follow)
+  // Studio's page for a redirect to another site asks for this when the site may refuse the
+  // frame: the page that redirected (or, after a form, the one shown) opens in a tab of its
+  // own, where the app sends the browser on with its cookies (internal/preview/redirect.go).
+  const openTab = (path: unknown) => {
+    const page =
+      typeof path === "string" && path.startsWith("/") && !path.startsWith("//")
+        ? path
+        : here.current
+    void openPreviewTab(env, sandboxId, port, false, loadPath(page))
+  }
+  const followRef = useRef({ follow, openTab })
   useEffect(() => {
-    followRef.current = follow
+    followRef.current = { follow, openTab }
   })
 
   useEffect(() => {
@@ -496,7 +509,9 @@ function PreviewFrame({
       } else if (m.event === "loading") {
         setLoading(true)
       } else if (m.event === "link" && typeof m.href === "string") {
-        followRef.current(m.href)
+        followRef.current.follow(m.href)
+      } else if (m.event === "open") {
+        followRef.current.openTab(m.path)
       }
     }
     window.addEventListener("message", onMessage)
