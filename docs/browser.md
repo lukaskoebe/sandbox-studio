@@ -272,7 +272,9 @@ is blanked to `[redacted]` for:
 
 - `textbox` refs whose `type` is `password`;
 - `autocomplete` values `current-password`, `new-password`, `one-time-code` or `cc-*`;
-- fields matched by a `sensitive` pattern.
+- fields matched by a `sensitive` pattern;
+- every field of a page the user typed a password into, until its address changes
+  ([passwords the user types](#passwords-the-user-types)).
 
 The broker probes the type and autocomplete of each textbox ref with `get attr` in one
 `batch`, capped at 50 refs. A valued line whose ref was not probed, or whose probe failed, is
@@ -354,6 +356,55 @@ Studio until **Save**.
 login's value, and only a browser login's (409 for any other secret): the user typed it and may
 need it again. **Copy password** uses it in the site info card's **Logins** (with the agents'
 switch and delete) and under the teammate's **browser logins** in Settings → Secrets.
+
+## Passwords the user types
+
+What an agent can learn of a password the user types into its browser while driving, and
+when (`passwords.go`; the note is `web/src/components/browser-password-note.tsx`):
+
+- **While the user drives**, no agent call reaches the session ([takeover](#live-view-and-takeover)):
+  no snapshot, screenshot, text or keys. Live-view keys reach the page as raw input, and the
+  handback note keeps none of them. An agent can work in [a tab of its own](#tabs-of-their-own)
+  meanwhile, which can't see the user's tab but starts with a copy of its cookies: once the
+  user has signed in, so is a tab opened after.
+- **After the handback**, [redaction](#redaction) blanks password fields in snapshots and
+  Chromium draws them as dots in screenshots. There is no eval, `get value`, network, HAR,
+  cookie or storage tool ([policy](#policy-checked-before-anything-runs)), agents never get
+  [DevTools](#devtools), and Chrome's password manager is off (`PasswordManagerEnabled` in
+  `internal/guest/browser_policy.go`), so neither the request that sends the password nor a
+  saved copy reaches an agent.
+- **A page that can show the password.** A "Show password" button turns the field into a
+  text field, and an agent could press it after the handback. So while the user drives, the
+  [page watch's script](#drop-down-lists) also calls `__studioPasswordFocused` when an
+  `<input type=password>` gets the focus, by a press, Tab or the page (`focusin`, through
+  shadow roots), and on each lease renewal for a field focused before. It sends the field's
+  box (top frame only) and never reads a value. Studio marks the page (`page.userPassword`)
+  and, until its address changes, refuses the agents' screenshots of that session ("the user
+  typed into a password field on this page, so screenshots are off until the page's address
+  changes") and blanks every field value in their snapshots (`Field.Hidden`), with a note in
+  front saying why. Any navigation clears the mark: the agent's or the user's, a new
+  document in the top frame (`Page.frameNavigated`), or another URL from the stream or a
+  status read (`observedURL`), as a single-page app leaves its sign-in form by changing the
+  address. A report while an agent drives is ignored.
+- **Other fields** reach agents with the page after the handback, on a marked page once its
+  address changes. Page text (`get_text`) isn't held back by the mark; a value in a field
+  isn't part of it.
+- **The site** gets what the user submits. A page the driving sandbox serves itself
+  ([localhost](#localhost)) is the agent's own code, which can log it.
+- **Not covered:** a password field in a cross-site frame (a debugging target of its own,
+  like [lists](#drop-down-lists)) and a guest without a DevTools port (older guests) report
+  nothing, so there is no mark and no note.
+
+**The note.** A report goes to the view as `{"type":"studio_password_field","rect":…}`. The
+first time, the window shows a note beside the field, or at the press for a field inside a
+frame (`PasswordNote`, placed with `frameAnchor` as the [list menu](#drop-down-lists) is):
+what the teammate sees, in five lines, with a link to the user docs. It doesn't take the
+focus, so typing goes on into the page. **Got it** records `browser-password` in the
+onboarding's `notes` (`PUT /api/onboarding`, [frontend](frontend.md#onboarding)) and puts the
+focus back on the frame; a handback, another page or another tab closes it unread, and the
+next password field shows it again. Stopping the tips leaves it alone, and **Show tips again**
+clears it. The window's ⋯ menu has **Passwords you type**, which shows it under the menu's
+button.
 
 ## Live view and takeover
 
@@ -450,8 +501,9 @@ clears the local input buffer.
   the session, so agents can neither act in it nor see it (no snapshot, screenshot or text).
   Agent calls wait up to 20 s, then fail with "the user took over the browser and still has
   control of it…", which tells the agent to let the user know they still have control and
-  how to hand it back. The user types passwords straight into the page. Hand back resumes
-  agent calls.
+  how to hand it back. The user types passwords straight into the page; what agents can see
+  of them after is under [passwords the user types](#passwords-the-user-types). Hand back
+  resumes agent calls.
 - **Asking for the browser back.** `browser_request_control` (`control.go`, with a required
   `reason`) raises a `browser.control` approval while the user drives: a notification, and
   a **Handback** card on the Browser page and in the TUI. **Hand back** ends the takeover,
@@ -855,7 +907,9 @@ reports the list to Studio instead, and the view shows its options (`selects.go`
   on a plain list (not `multiple`, `size` at most 1, not disabled), or Space, F4 or
   Alt+arrow on one, the script calls the binding with the options' labels, which are disabled,
   their groups, the option chosen, and the list's box when it is in the top frame. It then
-  keeps the press from opening Chromium's popup and focuses the list.
+  keeps the press from opening Chromium's popup and focuses the list. The same script reports
+  focused password fields to a second binding ([passwords the user
+  types](#passwords-the-user-types)).
 - **The lease.** The script reports a list only within 8 seconds of the last renewal, and the
   watch renews it every second while the user drives, checking four times a second for a
   takeover. Handed back, or with the view gone, the lease runs out and the page's lists open
@@ -1091,6 +1145,9 @@ its page, after the save.
   Chromium.
 - Drop-down lists in a browser VM, through agent-browser's screencast: a click relayed from
   the view reaching the script, and Debian's `chromium` taking the binding.
+- Focused password fields in a browser VM: the script's `focusin` report for a press, Tab and
+  `autofocus`, a field in a shadow root and in a same-site frame, and `Page.frameNavigated`
+  on a sign-in form's submit. The e2e fake reports the field's focus itself.
 - Stealth mode in a browser VM: Debian's `chromium --version` gives the user agent's major
   version, and switching restarts the browser with the live view still connected.
 - Snapshot details from a live Chromium:

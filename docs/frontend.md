@@ -439,6 +439,12 @@ tip ticks them off. The first read marks what already happened as seen, so someo
 Studio before the onboarding existed gets no tips for it. The e2e login puts the card and
 the tips away; `e2e/onboarding.spec.ts` brings them back.
 
+The same setting keeps the one-time notes the user has read (`notes`), which aren't features
+of the card: `browser-password`, the note on what a teammate sees of a password typed into its
+browser ([browser](browser.md#passwords-the-user-types)). `useOnboarding().readNote` records
+one; stopping the tips leaves them alone, and **Show tips again** clears them. The e2e login
+marks them read too; `e2e/browser-passwords.spec.ts` brings the note back.
+
 ## Development
 
 - `pnpm dev` serves on port 3000 and proxies `/api` (with WebSockets) to Studio on 7878,

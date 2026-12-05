@@ -63,6 +63,19 @@ Your teammate can set the size too, with `studio browser viewport phone` or a si
 
 A browser sleeps after a while unused and wakes when the teammate browses or you open a page. Asleep, it says since when and lists its last pages: choose one to start it again there, or type another address into **or open a page…**. Its logins and cookies are kept.
 
+### Passwords you type
+
+The first time you click or tab into a password field while you drive, a note beside it says what the teammate can see of what you type. **Got it** puts it away for good; **Passwords you type** in the options menu shows it again, and **Show tips again** in Settings → General brings it back next time. In short:
+
+- **While you drive**, the teammate's calls to your tab wait, so it gets no screenshots, page text or keys, and Studio keeps none of what you type to tell it later.
+- **After you hand back**, password fields are blank in what it reads of the page, and dots in its screenshots. It has no way to run scripts on the page, read its network requests, cookies or storage, or open DevTools, and the browser saves no passwords of its own.
+- **Until the page's address changes**, it gets no screenshots of a page you typed a password into and no values of its fields, in case the page has a **Show password** button the teammate could press. Once the page moves on, as it does when you sign in, that ends.
+- **Other fields**, such as a username or an email address, it reads with the page after you hand back, on that page once its address changes.
+- **Signed in**, the browser stays signed in, and the teammate can use the site as you, within its [rules](#approve-actions-and-access), also in [a tab of its own](#tabs-of-their-own) while you drive.
+- **The site** gets what you send it, as it should. On a page the teammate serves itself, such as its own app on `localhost`, that is the teammate's code, which can log it.
+
+A password field inside a frame from another site brings no note, and its page isn't guarded until it moves on. To keep a password from the teammate altogether, [save it](#save-logins) and let the teammate fill it in.
+
 ### DevTools
 
 **DevTools** in the options menu opens Chrome's DevTools for the page, docked under it, with its elements, console and network; **DevTools in a window** opens them on their own, and the button in their header does the same. They work in Chrome, Edge, Safari and the Studio app, and not in Firefox, which shows their address to open in Chrome or Edge instead. Agents never get DevTools.
