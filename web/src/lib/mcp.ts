@@ -1,0 +1,175 @@
+import type { Approval } from "@/lib/api/client"
+import type { components } from "@/lib/api/schema.gen"
+import { diffSequences } from "@/lib/myers"
+
+/** An MCP server Studio owns, and what its pages show of it (docs/mcp.md). */
+export type McpServer = components["schemas"]["MCPServerView"]
+export type McpTool = components["schemas"]["MCPTool"]
+export type McpPolicy = McpTool["policy"]
+export type McpCall = components["schemas"]["MCPCall"]
+export type McpField = components["schemas"]["SetupField"]
+export type McpParsed = components["schemas"]["MCPParsed"]
+export type CallPayload = NonNullable<Approval["mcpCall"]>
+
+export const statusLabels: Record<McpServer["status"], string> = {
+  ready: "Ready",
+  failed: "Failed",
+  "needs-login": "Needs sign-in",
+  off: "Off",
+}
+
+/** The status dot of each server status (components/status-dot.tsx). */
+export const statusDots = {
+  ready: "running",
+  failed: "failed",
+  "needs-login": "waiting",
+  off: "stopped",
+} as const satisfies Record<McpServer["status"], string>
+
+export const policyLabels: Record<McpPolicy, string> = {
+  allow: "Allow",
+  review: "Review",
+  off: "Off",
+}
+
+/** What each policy does, for the switch's titles. */
+export const policyHints: Record<McpPolicy, string> = {
+  allow: "Agents call it without asking",
+  review: "Each call waits for you on Home",
+  off: "Agents don't see it",
+}
+
+export const callStatusLabels: Record<McpCall["status"], string> = {
+  ok: "Done",
+  error: "Failed",
+  denied: "Denied",
+  off: "Tool off",
+  queued: "Queued",
+}
+
+export const decidedByLabels: Record<McpCall["decidedBy"], string> = {
+  policy: "by its policy",
+  user: "by you",
+  rule: "by a rule",
+}
+
+type Definition = {
+  description?: unknown
+  title?: unknown
+  annotations?: { title?: unknown; readOnlyHint?: unknown }
+}
+
+function definition(def: unknown): Definition {
+  return def && typeof def === "object" ? def : {}
+}
+
+/** A tool's description, as the server wrote it. */
+export function toolDescription(def: unknown): string {
+  const d = definition(def).description
+  return typeof d === "string" ? d : ""
+}
+
+/** Whether the server marks a tool read-only: a hint the server gives, not a promise. */
+export function toolReadOnly(def: unknown): boolean {
+  return definition(def).annotations?.readOnlyHint === true
+}
+
+/** A definition as text: JSON with its keys in order, two spaces deep. */
+export function definitionText(def: unknown): string {
+  return JSON.stringify(def ?? null, null, 2)
+}
+
+/** How many unchanged lines a hunk of a definition's diff keeps around a change. */
+const context = 3
+
+/**
+ * A tool's definition before and after, as a git-style diff that UnifiedDiff shows: one file,
+ * <tool>.json, in hunks with a few lines around each change.
+ */
+export function definitionDiff(name: string, before: unknown, after: unknown) {
+  const a = definitionText(before).split("\n")
+  const b = definitionText(after).split("\n")
+  const edits = diffSequences(a, b, 2000)
+  // Each edit's line in the old and the new text, to number the hunks.
+  let oldLine = 1
+  let newLine = 1
+  const lines = edits.map((e) => {
+    const at = { ...e, oldLine, newLine }
+    if (e.op !== "+") oldLine++
+    if (e.op !== "-") newLine++
+    return at
+  })
+  const changed = lines.flatMap((l, i) => (l.op === " " ? [] : [i]))
+  if (changed.length === 0) return ""
+  const hunks: string[] = []
+  let i = 0
+  while (i < changed.length) {
+    const start = Math.max(0, changed[i] - context)
+    let end = Math.min(lines.length - 1, changed[i] + context)
+    // Changes close together share a hunk.
+    while (i + 1 < changed.length && changed[i + 1] - context <= end + 1) {
+      i++
+      end = Math.min(lines.length - 1, changed[i] + context)
+    }
+    i++
+    const part = lines.slice(start, end + 1)
+    const olds = part.filter((l) => l.op !== "+").length
+    const news = part.filter((l) => l.op !== "-").length
+    const first = part[0]
+    hunks.push(
+      `@@ -${olds ? first.oldLine : first.oldLine - 1},${olds} +${news ? first.newLine : first.newLine - 1},${news} @@`,
+      ...part.map((l) => `${l.op}${l.text}`)
+    )
+  }
+  const file = `${name}.json`
+  return [
+    `diff --git a/${file} b/${file}`,
+    `--- a/${file}`,
+    `+++ b/${file}`,
+    ...hunks,
+  ].join("\n")
+}
+
+/**
+ * The text of a tool's result (an MCP CallToolResult), its text parts joined, for a line that
+ * says how a call went.
+ */
+export function resultText(result: unknown): string | undefined {
+  if (!result || typeof result !== "object") return undefined
+  const content = (result as { content?: unknown }).content
+  if (!Array.isArray(content)) return undefined
+  const texts = content.flatMap((c: unknown) =>
+    c &&
+    typeof c === "object" &&
+    (c as { type?: unknown }).type === "text" &&
+    typeof (c as { text?: unknown }).text === "string"
+      ? [(c as { text: string }).text]
+      : []
+  )
+  if (texts.length > 0) return texts.join("\n")
+  return content.length > 0 ? `${content.length} parts, none text` : undefined
+}
+
+/** Whether a tool's result says the tool failed (isError). */
+export function resultFailed(result: unknown): boolean {
+  return (
+    !!result &&
+    typeof result === "object" &&
+    (result as { isError?: unknown }).isError === true
+  )
+}
+
+/** A text cut to one line of at most n characters, for a toast or a list. */
+export function oneLine(text: string, n = 160) {
+  const line = text.replace(/\s+/g, " ").trim()
+  return line.length > n ? `${line.slice(0, n - 1)}…` : line
+}
+
+/** What became of a decided call, in a line: its result, why it failed, or the user's note. */
+export function callOutcome(p: CallPayload | undefined): string | undefined {
+  if (!p) return undefined
+  if (p.note) return `Note: ${p.note}`
+  if (p.error) return p.error
+  const text = resultText(p.result)
+  return text ? oneLine(text, 300) : undefined
+}

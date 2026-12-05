@@ -69,6 +69,7 @@ test("the settings nav opens sections by URL and by click, grouped by what they 
     "Name and file",
     "AI providers",
     "Git forges",
+    "MCP servers",
     "Appearance",
     "Notifications",
   ])
@@ -180,6 +181,7 @@ test("every settings section and environment page fits a 390px screen", async ({
     ["general", "General"],
     ["providers", "AI providers"],
     ["forges", "Git forges"],
+    ["mcp", "MCP servers"],
     ["templates", "Templates"],
     ["runtime", "Runtime"],
     ["ports", "Ports and LAN"],

@@ -82,6 +82,11 @@ export const settingsGroups = [
         label: "Git forges",
         keywords: "github gitlab forgejo codeberg ssh token folder",
       },
+      {
+        id: "mcp",
+        label: "MCP servers",
+        keywords: "mcp tools model context protocol jira linear sentry",
+      },
     ],
   },
   {
@@ -119,6 +124,7 @@ export const settingsPaths = {
   activity: "/e/$env/activity",
   providers: "/e/$env/settings/providers",
   forges: "/e/$env/settings/forges",
+  mcp: "/e/$env/settings/mcp",
   templates: "/e/$env/settings/templates",
   runtime: "/e/$env/settings/runtime",
   ports: "/e/$env/settings/ports",

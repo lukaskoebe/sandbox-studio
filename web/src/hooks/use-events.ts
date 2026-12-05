@@ -26,6 +26,14 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/lead/orders",
   ],
   rules: ["/api/environments/{env}/rules"],
+  // An MCP server, its tools, its calls or where it goes changed; a computer may need a restart.
+  mcp: [
+    "/api/environments/{env}/mcp",
+    "/api/environments/{env}/mcp/{id}",
+    "/api/environments/{env}/mcp/{id}/tools",
+    "/api/environments/{env}/mcp/{id}/calls",
+    "/api/environments/{env}/sandboxes/{id}/mcp",
+  ],
   secrets: ["/api/environments/{env}/secrets"],
   // A teammate's soul shows in its proposals' cards, against the instructions as they are now.
   teammates: [
@@ -42,9 +50,11 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/teammates/{id}/tasks/{task}/runs",
     "/api/environments/{env}/teammates/{id}/timeline",
   ],
-  // A turn that began or ended changes today's day so far.
+  // A turn that began or ended changes today's day so far. A chat's agent that started or
+  // stopped changes whether its computer needs a restart for its MCP servers.
   chats: [
     "/api/environments/{env}/chats",
+    "/api/environments/{env}/sandboxes/{id}/mcp",
     "/api/environments/{env}/sessions",
     "/api/environments/{env}/lead",
     "/api/environments/{env}/lead/days/{day}",
@@ -61,10 +71,12 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/sandboxes/{id}/merges",
     "/api/environments/{env}/merges/{merge}",
     "/api/environments/{env}/lineage",
+    "/api/environments/{env}/sandboxes/{id}/mcp",
   ],
   terminals: [
     "/api/environments/{env}/terminals",
     "/api/environments/{env}/sandboxes/{id}/terminals",
+    "/api/environments/{env}/sandboxes/{id}/mcp",
   ],
   // A new step in the action log can come from a run that just started: the status too.
   browser: [

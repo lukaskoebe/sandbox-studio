@@ -1,0 +1,584 @@
+import { useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { toast } from "sonner"
+import {
+  ArrowLeftIcon,
+  ClockCounterClockwiseIcon,
+  GearSixIcon,
+  MonitorIcon,
+  PlugsConnectedIcon,
+  PowerIcon,
+  ToolboxIcon,
+  TrashIcon,
+} from "@phosphor-icons/react"
+import {
+  AssignmentPicker,
+  useComputers,
+  type Assignment,
+} from "@/components/mcp/assignments"
+import {
+  McpFieldInput,
+  newValue,
+  useFieldSecrets,
+} from "@/components/mcp/fields"
+import {
+  ReadOnlyBadge,
+  ToolDescription,
+  ToolPolicySwitch,
+  refreshMcp,
+  useSetToolPolicy,
+} from "@/components/mcp/tools"
+import { Ident } from "@/components/ident"
+import { SectionHeader } from "@/components/section-header"
+import { ServerStatus } from "@/components/settings/mcp"
+import { SettingsPage } from "@/components/settings/page"
+import { StatusDot } from "@/components/status-dot"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Spinner } from "@/components/ui/spinner"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { $api, errorMessage, errorStatus } from "@/lib/api/client"
+import {
+  callStatusLabels,
+  decidedByLabels,
+  toolDescription,
+  toolReadOnly,
+  type McpServer,
+  type McpTool,
+} from "@/lib/mcp"
+import { plural } from "@/lib/approval-kinds"
+import { cn, formatAge } from "@/lib/utils"
+
+function Back({ env }: { env: string }) {
+  return (
+    <Link
+      to="/e/$env/settings/mcp"
+      params={{ env }}
+      className="-ml-1.5 inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+    >
+      <ArrowLeftIcon className="size-3.5 shrink-0" />
+      MCP servers
+    </Link>
+  )
+}
+
+/**
+ * An MCP server's page: how it stands, its setup, the computers that have it, its tools with
+ * what agents may do with each, and its recent calls.
+ */
+export function McpServerSettings({ env, id }: { env: string; id: string }) {
+  const server = $api.useQuery("get", "/api/environments/{env}/mcp/{id}", {
+    params: { path: { env, id } },
+  })
+  const m = server.data
+  if (!m)
+    return (
+      <SettingsPage title="MCP server" back={<Back env={env} />}>
+        {server.isError ? (
+          <p className="text-xs text-muted-foreground" role="alert">
+            {errorStatus(server.error) === 404
+              ? "This server is gone."
+              : `Could not load the server: ${errorMessage(server.error)}`}
+          </p>
+        ) : (
+          <Spinner className="mx-auto block" />
+        )}
+      </SettingsPage>
+    )
+  return (
+    <SettingsPage
+      title={m.title}
+      back={<Back env={env} />}
+      actions={<ServerActions env={env} server={m} />}
+      intro={
+        <>
+          Agents call it <span className="font-mono">{m.slug}</span>; their
+          computers reach it at{" "}
+          <span className="font-mono break-all">{m.endpoint}</span>, and Studio
+          passes each call on.
+        </>
+      }
+    >
+      <section aria-label="Status" className="grid gap-2">
+        <SectionHeader title="Status" icon={PlugsConnectedIcon} />
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-(--radius) border bg-card px-4 py-3 text-xs">
+          <dt className="text-muted-foreground">State</dt>
+          <dd>
+            <ServerStatus server={m} />
+          </dd>
+          <dt className="text-muted-foreground">Server</dt>
+          <dd className="grid">
+            <Ident>{m.url}</Ident>
+            <span className="text-muted-foreground">
+              {m.transport === "sse" ? "SSE" : "Streamable HTTP"}
+              {m.auth === "header" && ", signed in with a header Studio sends"}
+            </span>
+          </dd>
+          <dt className="text-muted-foreground">Added</dt>
+          <dd>{formatAge(m.createdAt)}</dd>
+        </dl>
+      </section>
+      <Setup key={m.updatedAt} env={env} server={m} />
+      <Computers env={env} server={m} />
+      <Tools env={env} server={m} />
+      <Calls env={env} server={m} />
+    </SettingsPage>
+  )
+}
+
+/** Test, Turn off or on, and Delete. */
+function ServerActions({ env, server }: { env: string; server: McpServer }) {
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const path = { params: { path: { env, id: server.id } } }
+  const test = $api.useMutation(
+    "post",
+    "/api/environments/{env}/mcp/{id}/test",
+    {
+      onSettled: () => refreshMcp(queryClient),
+      onSuccess: (r) => {
+        if (!r.ok) {
+          toast.error(`Could not reach ${server.title}`, {
+            description: r.error,
+          })
+          return
+        }
+        toast.success(
+          `${server.title} answered in ${r.ms} ms and lists ${plural(r.tools?.length ?? 0, "tool")}`,
+          {
+            description: r.changed
+              ? "The list changed: a card on Home shows how."
+              : undefined,
+          }
+        )
+      },
+      onError: (err) =>
+        toast.error(`Could not test ${server.title}`, {
+          description: errorMessage(err),
+        }),
+    }
+  )
+  const patch = $api.useMutation("patch", "/api/environments/{env}/mcp/{id}", {
+    onSettled: () => refreshMcp(queryClient),
+    onError: (err) =>
+      toast.error(`Could not change ${server.title}`, {
+        description: errorMessage(err),
+      }),
+  })
+  const remove = $api.useMutation(
+    "delete",
+    "/api/environments/{env}/mcp/{id}",
+    {
+      onSuccess: () => {
+        refreshMcp(queryClient)
+        void queryClient.invalidateQueries({
+          queryKey: ["get", "/api/environments/{env}/secrets"],
+        })
+        void navigate({ to: "/e/$env/settings/mcp", params: { env } })
+      },
+      onError: (err) =>
+        toast.error(`Could not delete ${server.title}`, {
+          description: errorMessage(err),
+        }),
+    }
+  )
+  const off = server.status === "off"
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={test.isPending || off}
+        title={off ? "Turn it on to test it" : "Connect and list its tools"}
+        onClick={() => test.mutate(path)}
+      >
+        {test.isPending && <Spinner />}
+        Test
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={patch.isPending}
+        title={
+          off
+            ? "Its computers get it again"
+            : "Its computers lose it, and Studio calls it no more"
+        }
+        onClick={() => patch.mutate({ ...path, body: { off: !off } })}
+      >
+        {patch.isPending ? <Spinner /> : <PowerIcon />}
+        {off ? "Turn on" : "Turn off"}
+      </Button>
+      <AlertDialog>
+        <AlertDialogTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title="Delete server"
+              aria-label={`Delete ${server.title}`}
+            />
+          }
+        >
+          <TrashIcon />
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {server.title}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its computers lose it, and its tools, call log and the secrets
+              Studio made for it go too. Secrets of your own that it used stay.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={remove.isPending}
+              onClick={() => remove.mutate(path)}
+            >
+              {remove.isPending && <Spinner />}
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}
+
+/**
+ * The title and the fields the server takes. Saving new values or another secret has Studio
+ * connect with them first, and it changes nothing if that fails.
+ */
+function Setup({ env, server: m }: { env: string; server: McpServer }) {
+  const queryClient = useQueryClient()
+  const secrets = useFieldSecrets(env)
+  const fields = m.fields ?? []
+  const [title, setTitle] = useState(m.title)
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      fields.filter((f) => !f.secret).map((f) => [f.name, f.value ?? ""])
+    )
+  )
+  const [secretIds, setSecretIds] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      fields
+        .filter((f) => f.secret)
+        .map((f) => [f.name, f.secretId ?? newValue])
+    )
+  )
+  const save = $api.useMutation("patch", "/api/environments/{env}/mcp/{id}", {
+    onSettled: () => {
+      refreshMcp(queryClient)
+      void queryClient.invalidateQueries({
+        queryKey: ["get", "/api/environments/{env}/secrets"],
+      })
+    },
+  })
+  const body = {
+    title: title.trim() !== m.title ? title.trim() : undefined,
+    values: Object.fromEntries(
+      fields.flatMap((f) => {
+        const v = values[f.name] ?? ""
+        if (f.secret)
+          return secretIds[f.name] === newValue && v ? [[f.name, v]] : []
+        return v !== (f.value ?? "") ? [[f.name, v]] : []
+      })
+    ),
+    secretIds: Object.fromEntries(
+      fields.flatMap((f) =>
+        f.secret &&
+        secretIds[f.name] !== newValue &&
+        secretIds[f.name] !== f.secretId
+          ? [[f.name, secretIds[f.name]]]
+          : []
+      )
+    ),
+  }
+  const dirty =
+    body.title !== undefined ||
+    Object.keys(body.values).length > 0 ||
+    Object.keys(body.secretIds).length > 0
+  return (
+    <section aria-label="Setup" className="grid gap-2">
+      <SectionHeader title="Setup" icon={GearSixIcon} />
+      <form
+        className="grid gap-4 rounded-(--radius) border bg-card px-4 py-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate({
+            params: { path: { env, id: m.id } },
+            body,
+          })
+        }}
+      >
+        <Field>
+          <FieldLabel htmlFor="mcp-edit-title">Title</FieldLabel>
+          <Input
+            id="mcp-edit-title"
+            autoComplete="off"
+            maxLength={100}
+            className="max-w-sm"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </Field>
+        {fields.map((f) => (
+          <McpFieldInput
+            key={f.name}
+            id={`mcp-edit-${f.name}`}
+            field={f}
+            value={values[f.name] ?? ""}
+            onValue={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))}
+            secretId={secretIds[f.name]}
+            onSecretId={(sid) =>
+              setSecretIds((cur) => ({ ...cur, [f.name]: sid }))
+            }
+            secrets={secrets}
+            current={f.secretId}
+          />
+        ))}
+        {save.isError && (
+          <p className="text-xs text-destructive" role="alert">
+            {errorMessage(save.error)}
+          </p>
+        )}
+        <div className="flex justify-end">
+          <Button type="submit" size="sm" disabled={!dirty || save.isPending}>
+            {save.isPending && <Spinner />}
+            {save.isPending ? "Connecting…" : "Save"}
+          </Button>
+        </div>
+      </form>
+    </section>
+  )
+}
+
+/** The computers that have the server; a change saves at once. */
+function Computers({ env, server: m }: { env: string; server: McpServer }) {
+  const queryClient = useQueryClient()
+  const saved: Assignment = { all: m.assignAll, ids: m.sandboxIds ?? [] }
+  const assign = $api.useMutation(
+    "put",
+    "/api/environments/{env}/mcp/{id}/assignments",
+    {
+      onSettled: () => refreshMcp(queryClient),
+      onError: (err) =>
+        toast.error("Could not change the computers", {
+          description: errorMessage(err),
+        }),
+    }
+  )
+  // What was asked for shows until the server's answer replaces it.
+  const value: Assignment = assign.isPending
+    ? {
+        all: assign.variables.body.all,
+        ids: assign.variables.body.sandboxIds ?? [],
+      }
+    : saved
+  return (
+    <section aria-label="Computers" className="grid gap-2">
+      <SectionHeader title="Computers" icon={MonitorIcon} />
+      <div className="grid gap-2 rounded-(--radius) border bg-card px-4 py-3">
+        <AssignmentPicker
+          env={env}
+          value={value}
+          onChange={(next) =>
+            assign.mutate({
+              params: { path: { env, id: m.id } },
+              body: { all: next.all, sandboxIds: next.ids },
+            })
+          }
+        />
+        <p className="text-caption text-muted-foreground">
+          A computer that loses it can't call it from then on. One that gets it
+          has it once its agents restart.
+        </p>
+      </div>
+    </section>
+  )
+}
+
+const stateOrder: Record<McpTool["state"], number> = {
+  changed: 0,
+  seen: 1,
+  removed: 2,
+}
+
+/** The server's tools, each with its description in full and what agents may do with it. */
+function Tools({ env, server: m }: { env: string; server: McpServer }) {
+  const tools = $api.useQuery("get", "/api/environments/{env}/mcp/{id}/tools", {
+    params: { path: { env, id: m.id } },
+  })
+  const setPolicy = useSetToolPolicy()
+  const list = [...(tools.data ?? [])].sort(
+    (a, b) =>
+      stateOrder[a.state] - stateOrder[b.state] || a.name.localeCompare(b.name)
+  )
+  const listed = list.filter((t) => t.state !== "removed")
+  return (
+    <section aria-label="Tools" className="grid gap-2">
+      <SectionHeader
+        title="Tools"
+        icon={ToolboxIcon}
+        count={tools.data ? listed.length : undefined}
+      />
+      {tools.isPending ? (
+        <Spinner className="mx-auto block" />
+      ) : list.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          The server lists no tools.
+        </p>
+      ) : (
+        <ul className="divide-y rounded-(--radius) border bg-card">
+          {list.map((t) => {
+            const pending =
+              setPolicy.isPending &&
+              setPolicy.variables.params.path.name === t.name
+            const policy = pending ? setPolicy.variables.body.policy : t.policy
+            return (
+              <li
+                key={t.name}
+                aria-label={t.name}
+                className={cn(
+                  "grid gap-1.5 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-6",
+                  t.state === "removed" && "opacity-60"
+                )}
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-xs font-medium break-all">
+                    {t.name}
+                  </span>
+                  {toolReadOnly(t.def) && <ReadOnlyBadge />}
+                  {t.state === "changed" && (
+                    <Badge
+                      variant="outline"
+                      className="border-(--st-waiting)"
+                      title="Its card on Home shows what changed"
+                    >
+                      {t.prevDef ? "Changed" : "New"}
+                    </Badge>
+                  )}
+                  {t.state === "removed" && (
+                    <Badge variant="outline">No longer listed</Badge>
+                  )}
+                </div>
+                {t.state !== "removed" && (
+                  <ToolPolicySwitch
+                    tool={t.name}
+                    value={policy}
+                    disabled={pending}
+                    onChange={(p) =>
+                      setPolicy.mutate({
+                        params: { path: { env, id: m.id, name: t.name } },
+                        body: { policy: p },
+                      })
+                    }
+                    className="sm:row-span-2 sm:self-start"
+                  />
+                )}
+                <ToolDescription text={toolDescription(t.def)} />
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+const callStatusDots = {
+  ok: "running",
+  error: "failed",
+  denied: "stopped",
+  off: "stopped",
+  queued: "waiting",
+} as const
+
+/** The server's latest calls: who decided each and how it went. */
+function Calls({ env, server: m }: { env: string; server: McpServer }) {
+  const calls = $api.useQuery("get", "/api/environments/{env}/mcp/{id}/calls", {
+    params: { path: { env, id: m.id }, query: { limit: 50 } },
+  })
+  const { list: computers } = useComputers(env)
+  const names = new Map(computers.map((s) => [s.id, s.name]))
+  const list = calls.data ?? []
+  return (
+    <section aria-label="Recent calls" className="grid gap-2">
+      <SectionHeader
+        title="Recent calls"
+        icon={ClockCounterClockwiseIcon}
+        count={calls.data ? list.length : undefined}
+      />
+      {calls.isPending ? (
+        <Spinner className="mx-auto block" />
+      ) : list.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No calls yet. Studio keeps a week of them, without their arguments.
+        </p>
+      ) : (
+        <div className="rounded-lg ring-1 ring-foreground/10">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>When</TableHead>
+                <TableHead>Tool</TableHead>
+                <TableHead>Computer</TableHead>
+                <TableHead>Outcome</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {list.map((c) => (
+                <TableRow key={c.id}>
+                  <TableCell className="text-muted-foreground">
+                    {formatAge(c.at)}
+                  </TableCell>
+                  <TableCell className="font-mono">{c.tool}</TableCell>
+                  <TableCell>
+                    {c.sandboxId
+                      ? (names.get(c.sandboxId) ?? "a computer")
+                      : "Studio"}
+                  </TableCell>
+                  <TableCell>
+                    <span className="inline-flex items-center gap-1.5">
+                      <StatusDot
+                        status={callStatusDots[c.status]}
+                        label={callStatusLabels[c.status]}
+                      />
+                      <span className="text-muted-foreground">
+                        {decidedByLabels[c.decidedBy]}
+                        {c.ms > 0 && `, ${c.ms} ms`}
+                      </span>
+                    </span>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </section>
+  )
+}

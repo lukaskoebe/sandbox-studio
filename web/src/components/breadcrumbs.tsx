@@ -153,6 +153,13 @@ export function Breadcrumbs({ env }: { env: string }) {
     { params: { path: { env, plan: planId } } },
     { enabled: !!planId }
   )
+  const mcpId = routeId === "/e/$env/settings/mcp/$id" ? params.id : ""
+  const mcpServer = $api.useQuery(
+    "get",
+    "/api/environments/{env}/mcp/{id}",
+    { params: { path: { env, id: mcpId } } },
+    { enabled: !!mcpId }
+  )
   const allTeammates = teammates.data ?? []
   const allSandboxes = sandboxes.data ?? []
   const allChats = chats.data ?? []
@@ -352,7 +359,11 @@ export function Breadcrumbs({ env }: { env: string }) {
       const section =
         routeId === "/e/$env/builds/$id"
           ? all.find((s) => s.id === "templates")
-          : all.find((s) => routeId === `/e/$env/settings/${s.id}`)
+          : all.find(
+              (s) =>
+                routeId === `/e/$env/settings/${s.id}` ||
+                routeId.startsWith(`/e/$env/settings/${s.id}/`)
+            )
       return [
         { key: "settings", label: "Settings", lead: <GearIcon /> },
         {
@@ -370,7 +381,9 @@ export function Breadcrumbs({ env }: { env: string }) {
         },
         ...(routeId === "/e/$env/builds/$id"
           ? [{ key: "item", label: "Build" }]
-          : []),
+          : routeId === "/e/$env/settings/mcp/$id"
+            ? [{ key: "item", label: mcpServer.data?.title ?? "Server" }]
+            : []),
       ]
     }
     if (routeId === "/e/$env/teammates/$id") {

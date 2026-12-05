@@ -59,6 +59,8 @@ import { Route as EEnvLeadPlansPlanRouteImport } from './routes/e.$env.lead.plan
 import { Route as EEnvLeadPlansNewRouteImport } from './routes/e.$env.lead.plans.new'
 import { Route as EEnvMemoryConflictsIdRouteImport } from './routes/e.$env.memory.conflicts.$id'
 import { Route as EEnvSandboxesIdWorkRouteImport } from './routes/e.$env.sandboxes.$id.work'
+import { Route as EEnvSettingsMcpIndexRouteImport } from './routes/e.$env.settings.mcp.index'
+import { Route as EEnvSettingsMcpIdRouteImport } from './routes/e.$env.settings.mcp.$id'
 import { Route as EEnvTeammatesIdViewRouteImport } from './routes/e.$env.teammates.$id.$view'
 
 const IndexRoute = IndexRouteImport.update({
@@ -312,6 +314,16 @@ const EEnvSandboxesIdWorkRoute = EEnvSandboxesIdWorkRouteImport.update({
   path: '/work',
   getParentRoute: () => EEnvSandboxesIdRoute,
 } as any)
+const EEnvSettingsMcpIndexRoute = EEnvSettingsMcpIndexRouteImport.update({
+  id: '/mcp/',
+  path: '/mcp/',
+  getParentRoute: () => EEnvSettingsRoute,
+} as any)
+const EEnvSettingsMcpIdRoute = EEnvSettingsMcpIdRouteImport.update({
+  id: '/mcp/$id',
+  path: '/mcp/$id',
+  getParentRoute: () => EEnvSettingsRoute,
+} as any)
 const EEnvTeammatesIdViewRoute = EEnvTeammatesIdViewRouteImport.update({
   id: '/$view',
   path: '/$view',
@@ -369,7 +381,9 @@ export interface FileRoutesByFullPath {
   '/e/$env/lead/plans/new': typeof EEnvLeadPlansNewRoute
   '/e/$env/memory/conflicts/$id': typeof EEnvMemoryConflictsIdRoute
   '/e/$env/sandboxes/$id/work': typeof EEnvSandboxesIdWorkRoute
+  '/e/$env/settings/mcp/$id': typeof EEnvSettingsMcpIdRoute
   '/e/$env/teammates/$id/$view': typeof EEnvTeammatesIdViewRoute
+  '/e/$env/settings/mcp/': typeof EEnvSettingsMcpIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -420,7 +434,9 @@ export interface FileRoutesByTo {
   '/e/$env/lead/plans/new': typeof EEnvLeadPlansNewRoute
   '/e/$env/memory/conflicts/$id': typeof EEnvMemoryConflictsIdRoute
   '/e/$env/sandboxes/$id/work': typeof EEnvSandboxesIdWorkRoute
+  '/e/$env/settings/mcp/$id': typeof EEnvSettingsMcpIdRoute
   '/e/$env/teammates/$id/$view': typeof EEnvTeammatesIdViewRoute
+  '/e/$env/settings/mcp': typeof EEnvSettingsMcpIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -474,7 +490,9 @@ export interface FileRoutesById {
   '/e/$env/lead/plans/new': typeof EEnvLeadPlansNewRoute
   '/e/$env/memory/conflicts/$id': typeof EEnvMemoryConflictsIdRoute
   '/e/$env/sandboxes/$id/work': typeof EEnvSandboxesIdWorkRoute
+  '/e/$env/settings/mcp/$id': typeof EEnvSettingsMcpIdRoute
   '/e/$env/teammates/$id/$view': typeof EEnvTeammatesIdViewRoute
+  '/e/$env/settings/mcp/': typeof EEnvSettingsMcpIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -529,7 +547,9 @@ export interface FileRouteTypes {
     | '/e/$env/lead/plans/new'
     | '/e/$env/memory/conflicts/$id'
     | '/e/$env/sandboxes/$id/work'
+    | '/e/$env/settings/mcp/$id'
     | '/e/$env/teammates/$id/$view'
+    | '/e/$env/settings/mcp/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -580,7 +600,9 @@ export interface FileRouteTypes {
     | '/e/$env/lead/plans/new'
     | '/e/$env/memory/conflicts/$id'
     | '/e/$env/sandboxes/$id/work'
+    | '/e/$env/settings/mcp/$id'
     | '/e/$env/teammates/$id/$view'
+    | '/e/$env/settings/mcp'
   id:
     | '__root__'
     | '/'
@@ -633,7 +655,9 @@ export interface FileRouteTypes {
     | '/e/$env/lead/plans/new'
     | '/e/$env/memory/conflicts/$id'
     | '/e/$env/sandboxes/$id/work'
+    | '/e/$env/settings/mcp/$id'
     | '/e/$env/teammates/$id/$view'
+    | '/e/$env/settings/mcp/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -994,6 +1018,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EEnvSandboxesIdWorkRouteImport
       parentRoute: typeof EEnvSandboxesIdRoute
     }
+    '/e/$env/settings/mcp/': {
+      id: '/e/$env/settings/mcp/'
+      path: '/mcp'
+      fullPath: '/e/$env/settings/mcp/'
+      preLoaderRoute: typeof EEnvSettingsMcpIndexRouteImport
+      parentRoute: typeof EEnvSettingsRoute
+    }
+    '/e/$env/settings/mcp/$id': {
+      id: '/e/$env/settings/mcp/$id'
+      path: '/mcp/$id'
+      fullPath: '/e/$env/settings/mcp/$id'
+      preLoaderRoute: typeof EEnvSettingsMcpIdRouteImport
+      parentRoute: typeof EEnvSettingsRoute
+    }
     '/e/$env/teammates/$id/$view': {
       id: '/e/$env/teammates/$id/$view'
       path: '/$view'
@@ -1021,6 +1059,8 @@ interface EEnvSettingsRouteChildren {
   EEnvSettingsTemplatesRoute: typeof EEnvSettingsTemplatesRoute
   EEnvSettingsUpdatesRoute: typeof EEnvSettingsUpdatesRoute
   EEnvSettingsIndexRoute: typeof EEnvSettingsIndexRoute
+  EEnvSettingsMcpIdRoute: typeof EEnvSettingsMcpIdRoute
+  EEnvSettingsMcpIndexRoute: typeof EEnvSettingsMcpIndexRoute
 }
 
 const EEnvSettingsRouteChildren: EEnvSettingsRouteChildren = {
@@ -1040,6 +1080,8 @@ const EEnvSettingsRouteChildren: EEnvSettingsRouteChildren = {
   EEnvSettingsTemplatesRoute: EEnvSettingsTemplatesRoute,
   EEnvSettingsUpdatesRoute: EEnvSettingsUpdatesRoute,
   EEnvSettingsIndexRoute: EEnvSettingsIndexRoute,
+  EEnvSettingsMcpIdRoute: EEnvSettingsMcpIdRoute,
+  EEnvSettingsMcpIndexRoute: EEnvSettingsMcpIndexRoute,
 }
 
 const EEnvSettingsRouteWithChildren = EEnvSettingsRoute._addFileChildren(

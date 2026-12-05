@@ -68,9 +68,11 @@ function SettingsLayout() {
                     )}
                   </p>
                   {g.sections.map((s) => {
+                    // A section's own pages, such as an MCP server's, keep it marked.
                     const active = !!matchRoute({
                       to: settingsPaths[s.id],
                       params: { env },
+                      fuzzy: true,
                     })
                     return (
                       <Link
