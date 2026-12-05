@@ -10,8 +10,10 @@ decisions are in [design/mcp-servers.md](design/mcp-servers.md).
 Stage 1 is built: remote servers, set up from custom JSON in Settings → MCP servers
 (`web/src/components/settings/mcp*.tsx`), with the `mcp.call` and `mcp.tools` cards on Home
 and a **Restart to apply** chip on a computer's screen (`web/src/components/mcp/`). The user
-guide is `site/src/content/docs/mcp-servers.md`. Templates, the registry, stdio servers in a
-broker VM and sign-in with OAuth are later stages.
+guide is `site/src/content/docs/mcp-servers.md`. Stage 3's server side is built too:
+[local servers](#local-servers), npm and PyPI packages that run in a broker VM of their own,
+through the API; the Settings page doesn't set them up yet. Templates, the registry, OCI images
+and sign-in with OAuth are later stages.
 
 ## Setting a server up
 
@@ -22,13 +24,16 @@ broker VM and sign-in with OAuth are later stages.
 - A Claude-style `mcpServers` entry with one server of `type` `http` or `sse`, and `url` and
   `headers`. A header's `${VAR}` becomes a secret field named `VAR`. A header with a literal
   value becomes a secret field whose value the JSON already holds.
+- A package: a `server.json` with `packages`, or a Claude-style entry with a `command`. These
+  are [local servers](#local-servers).
 
-Studio refuses `command` and `packages` (stdio comes later), plain `http://`, a user name or
-password in the URL, and the headers Studio sets itself, such as `Host`. The slug comes from the
-name, and `studio` is taken: it is Studio's own MCP server in every harness.
+Studio refuses plain `http://`, a user name or password in the URL, and the headers Studio sets
+itself, such as `Host`. The slug comes from the name, and `studio` is taken: it is Studio's own
+MCP server in every harness.
 
-Before it stores anything, Studio connects with the values given and lists the tools. A server
-that refuses the credentials or can't be reached is refused with 422, and nothing is kept.
+Before it stores a remote server, Studio connects with the values given and lists the tools. A
+server that refuses the credentials or can't be reached is refused with 422, and nothing is kept.
+A package is stored at once and installed afterwards.
 Each secret field's value goes into the vault as a studio-only secret, `MCP_<SLUG>_<FIELD>`,
 which no computer is sent ([secrets vault](network.md#secrets-vault)). An existing secret can be
 given instead (`secretIds`). A secret a server uses can't be deleted (409); a new value
@@ -66,6 +71,78 @@ Towards the server:
 - A connection gets 30 seconds, a call 4 minutes. A result over 256 KiB is dropped, and the
   agent gets an error asking for less. Secret values of four characters or more are masked in
   results and errors, also as JSON escapes them.
+
+## Local servers
+
+A package runs in a broker VM of its own, of the kind `mcp-broker`, one per server
+(`internal/sandboxes/broker.go`, `internal/mcp/broker.go`). A broker isn't a computer: it isn't
+listed, and it has no teammate, no security level and none of the environment's secrets. Like
+the browser VM, it is created from the base image when first needed, started when needed, and
+stopped after 10 idle minutes.
+
+**What Studio takes.**
+
+- `server.json` `packages` of `registryType` `npm` or `pypi`, from the default registry, at an
+  exact version, over `stdio`. An OCI package isn't usable yet; the setup says so, and the others
+  still are. The arguments become fields, as `named` (`--flag=value`) or `positional`.
+- A Claude-style entry whose `command` is `npx` or `uvx`, with an exact version: `pkg@1.2.3`, or
+  for `uvx` also `pkg==1.2.3`. `npx -p` and `uvx --from` pick a program of the package. Studio
+  refuses any other command, a range or `latest`, and options it doesn't know, such as
+  `--registry`. The other `args` are the program's arguments, where `${VAR}` is a field. Each
+  `env` entry is a secret field: `${VAR}` names it, and a literal value is one the JSON holds.
+
+A secret never goes on a command line: a `server.json` argument with `isSecret` is refused. So is
+an env name the guest sets itself, such as `PATH` or `NODE_OPTIONS`.
+
+**The command.** The parse and the server have `command`: the install's steps as shell lines,
+the hosts the install reaches, the program with its arguments, and its env. Secrets show as
+`****`; a field in placeholder mode shows its placeholder. The UI shows it before the install.
+
+**The install.** The setup answers 201 at once, with the status `installing`, and the install
+runs in the background. Studio starts the broker and asks its guest agent to install
+(`mcp-install`, [guest agent](guest-agent.md#mcp-broker-streams)):
+
+- npm: `npm install --prefix /opt/mcp/<slug> … <pkg>@<version>`. The pin is the lockfile's
+  integrity of the package.
+- PyPI: a venv made by uv, then `uv pip compile --generate-hashes` and `uv pip install
+  --require-hashes`. The base image has no uv, so mise fetches uv 0.8.22 and checks it. The pin
+  is the SHA-256 hashes of the release's files.
+
+The registry's hosts (`agentproto.MCPInstallHosts`) need no card while the install runs, and only
+then. The install runs as the agent user, then the directory becomes root's. It records the one
+program a process may run (`.studio-install.json`), and gets 10 minutes. Studio then starts one
+process to list the tools, pins them as for a remote server, and stops the broker. The status
+note says which step runs, and each change publishes an event. A failed install sets the status
+`failed` and keeps its output for `GET /mcp/{id}/log`. If Studio stops during an install, the
+server is `failed` when it starts again.
+
+A reinstall (`POST /mcp/{id}/install`) installs again in the same broker, whose network rules and
+process files stay. It must find what the first install pinned: the same integrity for npm, and
+for PyPI no file the first install didn't have. Otherwise the server fails, and the log says what
+was pinned and what was found.
+
+**Processes.** A computer's first call starts the broker and a process for that computer (`mcp`):
+the recorded program with the arguments, and the env with the fields' values, in
+`~/mcp/<slug>/<computer>`. Studio speaks MCP over the process's stdio (go-sdk's `IOTransport`)
+where it speaks HTTP to a remote server. The gate, the pinning, the policies and
+`https://mcp.studio.internal/<slug>` are the same. A process idle for 10 minutes stops. At most 8
+run at once; a ninth waits up to 10 seconds while Studio stops the one used least recently. A list
+comes from the pinned tools and never starts the broker. A test does.
+
+**Secrets.** Each secret field has one of two modes:
+
+- Value, the default: the process's env holds the value. It stays in the broker, which no
+  computer can reach.
+- Placeholder (`placeholders`, by field, with the hosts the server sends it to): the env holds a
+  placeholder, `studio-` and 32 base32 characters. The gateway swaps it for the value in that
+  broker's HTTPS requests to those hosts, in headers, the path and the query, as for any secret
+  ([secrets vault](network.md#secrets-vault)). It fails where a server signs with the value or
+  checks its format.
+
+**Network.** No level, curated list or reviewer decides a broker's connections: rules do. A host
+no rule covers raises the usual `network` card, which names "<title> MCP server". The rule it
+makes is the broker's alone, whatever scope the decision names: one for the environment would let
+every computer reach the host. Deleting the server deletes the broker, with its disks and rules.
 
 ## Tools and policies
 
@@ -140,9 +217,11 @@ Under `/api/environments/{env}`:
 
 | Endpoint | Does |
 |---|---|
-| `GET /mcp`, `POST /mcp` | list; set up from custom JSON with `values`, `secretIds`, `assignAll`, `sandboxIds` |
-| `POST /mcp/parse` | reads custom JSON for the form: the suggested slug, the remotes and their fields, and which fields the JSON already filled. Echoes no value |
-| `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values` and `secretIds` |
+| `GET /mcp`, `POST /mcp` | list; set up from custom JSON with `values`, `secretIds`, `assignAll`, `sandboxIds`, and for a package `package` (which one) and `placeholders` |
+| `POST /mcp/parse` | reads custom JSON for the form: the suggested slug, the remotes and packages with their fields, which fields the JSON already filled, a package's `command`, or why it can't be used (`unusable`). Echoes no value |
+| `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds` and `placeholders`. A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts` and `installing` |
+| `POST /mcp/{id}/install` | reinstalls a package server: 202; 409 while an install runs, 422 for a remote server |
+| `GET /mcp/{id}/log` | a package server's last install output (`install`), and its processes' stderr while the broker runs (`processes`, by computer) |
 | `PUT /mcp/{id}/assignments` | `{all, sandboxIds}` |
 | `GET /mcp/{id}/tools`, `PATCH /mcp/{id}/tools/{name}` | the pinned tools, with `definition` and `before`; `{policy}` |
 | `POST /mcp/{id}/test` | connects and lists the tools; `changed` says the list differed |
@@ -164,3 +243,13 @@ upstream serves an MCP server at `https://mcp.example.test/mcp`, and the fake gu
 `mcp.studio.internal` through the gateway (`POST /api/e2e/sandboxes/{id}/mcp`);
 `web/e2e/mcp.spec.ts` goes through setup, the locks, an allowed tool and the gate, then through
 the UI: Custom JSON, the form, a call allowed on its card, and a changed tool's diff card.
+
+For local servers, `internal/mcp/package_test.go` checks parsing, command lines and pins, and
+`broker_test.go` runs installs and processes against a fake broker and guest: install hosts,
+idle stops, masking, placeholder mode, a tampered reinstall and the process cap.
+`internal/guest/mcp_test.go` checks what `StartMCP` may run, and `internal/policy` that no level
+applies to a broker and that its rules are its own. In the e2e build a broker's fake guest
+installs by reaching the registry, and its process is a scripted stdio server
+(`internal/e2e/broker.go`). `web/e2e/mcp-broker.spec.ts` sets one up with its key in placeholder
+mode, calls it from a computer, allows its host on the card, and checks that the gateway swapped
+the key in.

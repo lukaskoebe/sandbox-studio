@@ -40,6 +40,7 @@ Stream kinds:
 | `browser` | host → guest | agent-browser commands in a browser VM |
 | `forwards` | host → guest | the loopback ports a browser VM forwards to its driving sandbox ([browser](browser.md#localhost)) |
 | `forward` | guest → host | one connection to a forwarded port; after the host's `{}`, raw bytes |
+| `mcp-install`, `mcp`, `mcp-log` | host → guest | in an MCP broker VM: install a package, run a process of it for one computer, read the processes' stderr (see [MCP broker streams](#mcp-broker-streams)) |
 | `call` | guest → host | hooks, the MCP tools and the `studio` command |
 
 Bulk transfers (template layer export, workspace copies) don't use the channel: guest→host
@@ -70,6 +71,25 @@ Other replies can exceed these limits too (file reads go up to 1 MiB), so keep n
 small or move their bytes to msb exec. Pictures in chat messages and file downloads (`GET …/files/raw`) come by `read-range`, in
 parts of at most 128 KiB (`agentproto.MaxRangeBytes`), each reply within one window; a download
 writes each part to the response as it arrives, so Studio holds one part at a time.
+
+### MCP broker streams
+
+An MCP broker VM runs one local MCP server ([MCP servers](mcp.md#local-servers),
+`internal/guest/mcp.go`). Only Studio opens these streams:
+
+- `mcp-install` takes one package at an exact version (`agentproto.MCPInstall`). The guest empties
+  `/opt/mcp/<slug>`, hands it to the agent user, and runs the steps of
+  `agentproto.MCPInstallSteps` there as the agent user, one install at a time, for at most 10
+  minutes. Then it gives the directory back to root, links included and never followed, and
+  records the program and its pin in `.studio-install.json`. The reply has the program, the pin
+  and the last 64 KiB of the output; a failure is its `failure`, never a broken stream.
+- `mcp` starts a process for one computer (`agentproto.StartMCP`). The guest runs only the
+  program its install recorded, which must still resolve below the server's directory to a
+  regular, executable file. The process runs as the agent user in `~/mcp/<slug>/<computer>`,
+  with the env added to its environment, never to its command line. After `{}` the stream carries
+  its stdin and stdout, as `acp` does: its process group is killed when the stream closes. At most
+  8 run at once (`CodeFull`). Its stderr goes to `/run/studio-agent/mcp/<slug>/<computer>.log`.
+- `mcp-log` returns the last 16 KiB of each process's log of a server, by computer.
 
 ## Subcommands
 

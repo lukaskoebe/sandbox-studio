@@ -513,6 +513,23 @@ image build and a run in a VM are still open.
 - **Tests:** Go for runner command lines, pins, `StartMCP` checks, and levels not applying to brokers;
   e2e with a scripted stdio server in the fake guest; live: install a small npm server, approve its
   host, call a tool, check the pin.
+- **As built, server side** ([mcp.md](../mcp.md#local-servers)). Where it differs from the above:
+  - The install goes to `/opt/mcp/<slug>` on the root disk, not `~/mcp/<version>`. It survives a stop,
+    as `/opt/mise` does, and becomes root's after the install, so a process can't change its own
+    program. Processes run in `~/mcp/<slug>/<computer>`, and `StartMCP` has no `Dir`.
+  - **Reinstall** installs again in the same VM rather than rebuilding its home. A broker's learned
+    rules go with its sandbox row, so a new VM would ask every card again. Deleting the server removes
+    the VM.
+  - Placeholder mode is per secret field, with the hosts it's bound to, not a switch per server. One
+    server can send one key in a header and sign with another.
+  - A secret never goes on a command line: a `server.json` argument with `isSecret` is refused, and a
+    Claude-style entry's literal env values all become secret fields.
+  - A PyPI reinstall must find no file the first install didn't pin; a file taken down since is fine.
+  - npm runs install scripts (no `--ignore-scripts`), as many packages need them. They run in the
+    broker, which reaches only the registry without a card.
+  - A broker's card makes a rule for the broker alone, whatever scope the decision names.
+  - Lists never start a broker, and a test does. A setup answers 201 at once, as `installing`.
+  - uv comes through mise at 0.8.22, whose checksum mise checks. A real broker hasn't run yet.
 
 **Stage 4: Studio-side OAuth** (about 1.5 weeks; ~2.5k lines of Go).
 
