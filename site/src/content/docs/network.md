@@ -26,7 +26,7 @@ To hear of a held connection while Studio isn't in front, choose **Enable notifi
 
 ![A network request waiting for an Allow or Deny decision](../../assets/screenshots/approval.jpg)
 
-The **Network** page, under **Environment** in the sidebar, starts with the requests that wait for you, if any; then it sets the security level, lists your rules, sorted by domain, with search and filters, then the curated list and the tracker list. The **Activity** page lists what was decided; its **Network** filter shows only connections. To see what one computer reached and what waits, open its **Details** tab and choose **Show…** next to **Connections**.
+The **Network** page, under **Environment** in the sidebar, starts with the requests that wait for you, if any; then it sets the security level, lists your rules, sorted by domain, with search and filters, then the curated list and the tracker list. The **Activity** page lists what was decided; its **Network** filter shows only connections. To see what one computer reached and what waits, open its **Details** tab and choose **Show…** next to **Connections**. What waits for you is on top, to answer there. Below it, the connections are newest first, and a domain reached more than once is one row, with its subdomains (`api.github.com` and `codeload.github.com` under `github.com`): it shows how many connections, the latest one's verdict, a tally when the verdicts differ, and opens to each connection.
 
 ## Names and lookups
 

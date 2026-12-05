@@ -66,6 +66,25 @@ pulls, which say so themselves, and not the agent, so only its strip and Home wa
 the strip suggests `docker builder prune` and `docker image prune -a`, as the agent
 instructions do. A guest older than v0.10.1 can't say.
 
+The guest's answer also has the root disk (`/`, the image's layers under what the sandbox
+wrote, such as apt's packages) and each disk's `used` bytes, counted as root does, so the
+blocks ext4 keeps for root are neither used nor free. The root disk comes even when the home
+is on it, as in a sandbox without a home disk. It is never one of the `lowDisks` and never
+named by a failed request, since a disk resize can't give it room and what fills it fails
+with errors of its own. A guest older than v0.34.0 leaves out the root disk and `used`, and
+Studio counts what isn't free as used.
+
+`GET /api/environments/{env}/sandboxes/{id}/disks` lists the workspace, home (with a home
+disk), Docker and root disks, each with its mount, the size Studio made it with (`sizeMiB`,
+none for the root disk, whose size msb sets) and, while the guest is connected and answers
+within 3 s, `measured` with `used`, `free`, `total` and `low`. A sandbox that doesn't run
+answers with the sizes alone. `outdated` says the root disk is missing because the guest's
+hello names another version than Studio's (`internal/agentchan`'s usual check), so a restart
+brings the rest. Each answer also updates `lowDisks`, so Details and the strip agree without
+waiting for the minute. The Details tab's **Disks** card polls it every 10 seconds while the
+sandbox runs and draws a bar per disk, used against its size, amber and "nearly full" while
+`low` (`web/src/components/computer/disk-usage.tsx`); the root disk shows only once measured.
+
 A sandbox made from a template built before the home skeleton (exporter version 1) has no
 home disk: its home stays on the root layer next to the toolchains that template keeps
 there, and its forks stay that way. Rebuild the template to get a persistent home directory.

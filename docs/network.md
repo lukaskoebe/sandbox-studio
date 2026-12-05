@@ -725,8 +725,20 @@ environments. How guests trust the CA: [guest agent](guest-agent.md#ca-trust-and
 ## Connection log
 
 The gateway keeps the last 500 connections per sandbox, in memory only (`connlog.go`):
-host, port, verdict (`pending`, `open`, `allowed`, `denied`, `undecided`, `failed`), rule,
-bytes. The sandbox's Connections panel shows it (`GET …/sandboxes/{id}/connections`).
+host, its `site`, port, verdict (`pending`, `open`, `allowed`, `denied`, `undecided`,
+`failed`), rule, bytes. The sandbox's Connections panel shows it (`GET
+…/sandboxes/{id}/connections`).
+
+`site` is the host's registrable domain by the public suffix list (`policy.Site`, the unit a
+browser's site approvals use: `golang.org/x/net/publicsuffix`, private suffixes such as
+`github.io` included); an IP address, or a name under no known suffix, is its own. The panel
+(`web/src/components/connections-panel.tsx`) puts what waits for an answer on top, as rows to
+answer there, and any held connection without such a row above the rest. The others group by
+`site`, the domain reached last first: a domain with one connection keeps its row, one with
+several is one row with the latest verdict, the count, the latest time, the hosts reached, a
+tally of the verdicts when they differ and the bytes, opening to its connections. Unlike the
+rules list, which sorts by a short list of suffixes in the browser, this uses the full list on
+the server.
 
 ### Recording intercepted traffic
 
