@@ -27,9 +27,13 @@ const stale: Record<string, string[]> = {
   ],
   rules: ["/api/environments/{env}/rules"],
   secrets: ["/api/environments/{env}/secrets"],
+  // A teammate's soul shows in its proposals' cards, against the instructions as they are now.
   teammates: [
     "/api/environments/{env}/teammates",
     "/api/environments/{env}/providers",
+    "/api/approvals",
+    "/api/environments/{env}/approvals",
+    "/api/environments/{env}/approvals/{id}",
   ],
   tasks: [
     "/api/environments/{env}/teammates/{id}/tasks",
