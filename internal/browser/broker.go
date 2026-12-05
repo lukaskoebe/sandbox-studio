@@ -191,8 +191,8 @@ type page struct {
 	visible bool
 	// hasPassword is set when a password may be in a field of the page: a password field got
 	// the focus while the user drove, or Studio filled a credential. Agent screenshots and
-	// history screenshots stop, and snapshots blank every field value, until the address
-	// changes (passwords.go).
+	// history screenshots stop, and snapshots blank every field value, until the page loads
+	// again or the address changes in more than its fragment (passwords.go).
 	hasPassword bool
 	// frame is the latest screencast frame relayed, as the guest sent it, and when.
 	frame   []byte
@@ -541,23 +541,61 @@ func (st *state) reset() {
 	st.frame, st.frameAt, st.size = nil, time.Time{}, nil
 }
 
-// navigated forgets what belonged to the previous page.
+// navigated forgets what belonged to the previous page: url is another document.
 func (pg *page) navigated(url string) {
 	pg.url, pg.loading, pg.refs, pg.credRefs, pg.visible, pg.hasPassword = url, "", nil, nil, false, false
 	pg.turn.saw(url)
 }
 
+// moved records that the page is at url after something that may or may not have loaded
+// another document, such as a click or a script: another address is another page
+// (navigated), and one that differs only in its fragment the same document (observedURL).
+// So is one after an address that isn't known, such as while the user drives (drive).
+func (pg *page) moved(url string) {
+	if pg.url == "" || samePage(pg.url, url) {
+		pg.observedURL(url)
+		return
+	}
+	pg.navigated(url)
+}
+
 // A URL observation can be a same-document change with credential fields still visible.
 // Invalidate element refs, but keep the screenshot restriction until a confirmed open. A
-// password typed or filled into the page is forgotten, though: a sign-in page that moves on to
-// another address, as single-page apps do, has nearly always let go of its form, and keeping
-// it would hide the app from the agents for as long as it doesn't load another document.
+// password typed or filled into the page is forgotten when the address changes, though: a
+// sign-in page that moves on to another address, as single-page apps do, has nearly always let
+// go of its form, and keeping it would hide the app from the agents for as long as it doesn't
+// load another document. A change of the fragment alone isn't one: a link to #, or an open of
+// the address with another fragment, moves within the page, whose fields keep what they hold.
+// Nor is an address that follows one that isn't known: the page may still be the one marked.
 func (pg *page) observedURL(url string) {
 	if url != pg.url {
-		pg.url, pg.refs, pg.credRefs, pg.hasPassword = url, nil, nil, false
+		if pg.url != "" && !samePage(pg.url, url) {
+			pg.hasPassword = false
+		}
+		pg.url, pg.refs, pg.credRefs = url, nil, nil
 	}
 	pg.loading = ""
 	pg.turn.saw(url)
+}
+
+// samePage reports whether two addresses of a page, as Chromium writes them, differ in their
+// fragment at most: moving between them may keep the document.
+func samePage(a, b string) bool {
+	a, _, _ = strings.Cut(a, "#")
+	b, _, _ = strings.Cut(b, "#")
+	return a != "" && a == b
+}
+
+// afterOpen records where an open of to, which the browser reports at url, left the page. The
+// browser moves within the document for an address with a fragment that is otherwise the
+// page's own (HTML's navigate to a fragment); any other open loads a document, the page's own
+// address without a fragment included.
+func (pg *page) afterOpen(to, url string) {
+	if strings.Contains(to, "#") && samePage(pg.url, url) {
+		pg.observedURL(url)
+		return
+	}
+	pg.navigated(url)
 }
 
 // takeGrant consumes a one-time grant that covers r in session.

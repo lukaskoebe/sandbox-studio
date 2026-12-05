@@ -129,6 +129,7 @@ func (s *Service) drive(ctx context.Context, envID, teammateID, session, compute
 	st.lastUsed, pg.used = s.now(), s.now()
 	// A command may change the page before it reports a failure, so refs are invalid as soon
 	// as it starts. Keep the old URL out of Status until it can be confirmed.
+	prev := pg.url
 	pg.url, pg.refs, pg.credRefs = "", nil, nil
 	last := st.driver
 	s.mu.Unlock()
@@ -141,6 +142,7 @@ func (s *Service) drive(ctx context.Context, envID, teammateID, session, compute
 		actualURL, _ := s.currentBrowserURL(ctx, st, pg)
 		s.mu.Lock()
 		if actualURL != "" {
+			pg.url = prev
 			pg.observedURL(actualURL)
 		} else {
 			pg.url = ""
@@ -160,9 +162,18 @@ func (s *Service) drive(ctx context.Context, envID, teammateID, session, compute
 		actualURL, _ = s.currentBrowserURL(ctx, st, pg)
 	}
 	s.mu.Lock()
-	if actualURL != "" {
+	switch {
+	case actualURL != "" && action == "open":
+		pg.url = prev
+		pg.afterOpen(fallbackURL, actualURL)
+	case actualURL != "" && action != "reload" && samePage(prev, actualURL):
+		// Back or forward between addresses that differ in their fragment alone, which
+		// nearly always stays in the document.
+		pg.url = prev
+		pg.observedURL(actualURL)
+	case actualURL != "":
 		pg.navigated(actualURL)
-	} else {
+	default:
 		pg.url, pg.refs, pg.credRefs, pg.visible, pg.hasPassword = "", nil, nil, false, false
 	}
 	st.lastUsed, pg.used = s.now(), s.now()

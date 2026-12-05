@@ -213,7 +213,7 @@ func (c *call) currentURL(ctx context.Context) (string, error) {
 	}
 	c.s.mu.Lock()
 	if v.URL != c.pg.url {
-		c.pg.navigated(v.URL)
+		c.pg.moved(v.URL)
 	}
 	c.s.mu.Unlock()
 	return v.URL, nil
@@ -502,7 +502,7 @@ func (c *call) openPage(ctx context.Context, url, origin string) (string, error)
 		return "", userError{errors.New("the browser's reply to open was not understood")}
 	}
 	c.s.mu.Lock()
-	c.pg.navigated(v.URL)
+	c.pg.afterOpen(url, v.URL)
 	secrets := c.pg.secrets
 	c.s.mu.Unlock()
 	e.detail = v.Title
@@ -551,9 +551,10 @@ func (c *call) snapshot(ctx context.Context, params json.RawMessage) (any, error
 	if err := c.authorize(ctx, Request{Action: "snapshot", Origin: Origin(snap.Origin)}, snap.Origin, ""); err != nil {
 		return nil, err
 	}
-	// The page the snapshot shows may be another than the one a password went into.
+	// The page the snapshot shows may be another than the one a password went into; one after
+	// an address that isn't known may still be it (page.moved).
 	c.s.mu.Lock()
-	hidden := c.pg.hasPassword && snap.Origin == c.pg.url
+	hidden := c.pg.hasPassword && (c.pg.url == "" || samePage(snap.Origin, c.pg.url))
 	c.s.mu.Unlock()
 	text, refs, err := c.s.redactSnapshot(ctx, c.st, c.pg, snap, hidden)
 	if err != nil {
@@ -561,7 +562,7 @@ func (c *call) snapshot(ctx context.Context, params json.RawMessage) (any, error
 	}
 	c.s.mu.Lock()
 	if snap.Origin != c.pg.url {
-		c.pg.navigated(snap.Origin)
+		c.pg.moved(snap.Origin)
 	}
 	c.pg.refs = refs
 	c.s.mu.Unlock()
@@ -713,7 +714,10 @@ func (c *call) scroll(ctx context.Context, params json.RawMessage) (any, error) 
 	if err := c.authorize(ctx, Request{Action: "scroll", Origin: Origin(url)}, url, ""); err != nil {
 		return nil, err
 	}
-	_, shot, err := c.run(ctx, []string{"scroll", in.Direction, strconv.Itoa(in.Amount)}, true)
+	c.s.mu.Lock()
+	hidden := c.pg.visible || c.pg.hasPassword
+	c.s.mu.Unlock()
+	_, shot, err := c.run(ctx, []string{"scroll", in.Direction, strconv.Itoa(in.Amount)}, !hidden)
 	if err != nil {
 		return nil, userError{err}
 	}
@@ -767,10 +771,10 @@ func (c *call) screenshot(ctx context.Context, params json.RawMessage) (any, err
 		return nil, err
 	}
 	c.s.mu.Lock()
-	visible := c.pg.visible
+	visible, at := c.pg.visible, c.pg.url
 	c.s.mu.Unlock()
 	if visible {
-		return nil, refuse("a credential Studio filled may be visible on this page, so screenshots are off until the page changes; use `studio browser snapshot`")
+		return nil, refuse("%s", c.scrub(credentialShot(at)))
 	}
 	url, _ := c.currentURL(ctx)
 	// Asked after the address, which forgets the password once the page has moved on.
@@ -778,7 +782,7 @@ func (c *call) screenshot(ctx context.Context, params json.RawMessage) (any, err
 	marked := c.pg.hasPassword
 	c.s.mu.Unlock()
 	if marked {
-		return nil, refuse(passwordShot)
+		return nil, refuse("%s", c.scrub(passwordShot(url)))
 	}
 	if err := c.authorize(ctx, Request{Action: "screenshot", Origin: Origin(url)}, url, ""); err != nil {
 		return nil, err

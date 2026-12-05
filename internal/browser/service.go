@@ -311,12 +311,12 @@ func (s *Service) SetTakeover(ctx context.Context, envID, teammateID, session st
 		return nil
 	}
 	s.settleControl(ctx, envID, pg, store.StatusApproved)
-	// The page as the user left it.
+	// The page as the user left it, unless they typed a password into it.
 	var shot []byte
 	s.mu.Lock()
-	vm := st.vm
+	vm, hidden := st.vm, pg.visible || pg.hasPassword
 	s.mu.Unlock()
-	if res, err := s.run(ctx, st, vm, agentproto.BrowserCommand{Args: []string{"get", "url"}, Ephemeral: pg.slot, Screenshot: true, TimeoutMS: 10000}); err == nil {
+	if res, err := s.run(ctx, st, vm, agentproto.BrowserCommand{Args: []string{"get", "url"}, Ephemeral: pg.slot, Screenshot: !hidden, TimeoutMS: 10000}); err == nil && !hidden {
 		shot = res.Screenshot
 	}
 	s.record(ctx, st, pg, entry{actor: "user", action: "handback", outcome: "ok", detail: "the user handed back to the agents", shot: shot})

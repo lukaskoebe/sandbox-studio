@@ -41,8 +41,9 @@ const (
 // While the lease runs it also calls passwordBinding when a password field gets the focus, by
 // a press, Tab or the page's own script, with the field's box (passwords.go). The focused
 // field is looked at again with each renewal, so a field that had the focus before the user
-// took over, or that the page focused before the lease reached a new document, counts too. It
-// never reads what a field holds.
+// took over, or that the page focused before the lease reached a new document, counts too, and
+// one that keeps it marks the page again after its address changed: again says it was
+// reported before. It never reads what a field holds.
 const selectScript = `(() => {
   if (globalThis.__studioSelect) return
   const binding = "` + selectBinding + `", passwordCall = "` + passwordBinding + `"
@@ -53,11 +54,11 @@ const selectScript = `(() => {
     const r = el.getBoundingClientRect()
     return { x: r.left, y: r.top, width: r.width, height: r.height }
   }
-  const password = (el) => {
+  const password = (el, again) => {
     const call = globalThis[passwordCall]
     if (!(el instanceof HTMLInputElement) || el.type !== "password" || performance.now() > until || typeof call !== "function") return
     focused = el
-    call(JSON.stringify({ rect: box(el) }))
+    call(JSON.stringify(again ? { rect: box(el), again: true } : { rect: box(el) }))
   }
   const active = () => {
     let el = document.activeElement
@@ -97,7 +98,7 @@ const selectScript = `(() => {
     lease(ms) {
       until = performance.now() + Math.min(ms, 60000)
       const el = active()
-      if (el !== focused) password(el)
+      password(el, el === focused)
     },
     pick(n, i) {
       const s = open

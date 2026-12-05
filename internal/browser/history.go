@@ -18,7 +18,8 @@ import (
 // of the page after each action that changed it. It is bounded twice: Keep entries per
 // teammate and ShotBudget bytes of screenshots in all, the oldest going first. It never
 // holds a credential: details are scrubbed, a credential fill is logged by name, and no
-// screenshot is taken while a filled credential may be visible.
+// screenshot is kept while a filled credential may be visible, or of a page a password was
+// typed or filled into (passwords.go), as agents get none.
 
 // entry is one action to log.
 type entry struct {
@@ -39,7 +40,8 @@ var shotName = regexp.MustCompile(`^[0-9a-f]{32}\.jpg$`)
 func (s *Service) record(ctx context.Context, st *state, pg *page, e entry) {
 	ctx = context.WithoutCancel(ctx)
 	s.mu.Lock()
-	session, secrets, visible := st.session, pg.secrets, pg.visible
+	// A shot taken before the page was marked is dropped too: it may be of the moment after.
+	session, secrets, hidden := st.session, pg.secrets, pg.visible || pg.hasPassword
 	if e.actor == "user" && e.action == "send download" && e.outcome == "ok" && pg.turn != nil && len(pg.turn.downloads) < maxTurnItems {
 		pg.turn.downloads = append(pg.turn.downloads, e.target+" ("+e.detail+")")
 	}
@@ -58,7 +60,7 @@ func (s *Service) record(ctx context.Context, st *state, pg *page, e entry) {
 		Actor: e.actor, Action: e.action, Target: clip(Scrub(e.target, secrets), 300), URL: clip(Scrub(e.url, secrets), 2000),
 		Outcome: e.outcome, Detail: clip(Scrub(e.detail, secrets), 500), At: s.now(),
 	}
-	if len(e.shot) > 0 && !visible && s.Dir != "" {
+	if len(e.shot) > 0 && !hidden && s.Dir != "" {
 		if name, err := s.saveShot(e.shot); err == nil {
 			a.Screenshot = name
 		} else {
