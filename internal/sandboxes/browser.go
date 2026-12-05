@@ -195,6 +195,11 @@ func (m *Manager) StopBrowser(ctx context.Context, envID, teammateID string) err
 	if err != nil {
 		return err
 	}
+	return m.stopVM(ctx, rec)
+}
+
+// stopVM stops the VM of a sandbox Studio drives, keeping its disks.
+func (m *Manager) stopVM(ctx context.Context, rec store.Sandbox) error {
 	unlock, err := m.tryMutation(rec.ID)
 	if err != nil {
 		return err
@@ -213,6 +218,11 @@ func (m *Manager) RemoveBrowser(ctx context.Context, envID, teammateID string) e
 	if err != nil {
 		return err
 	}
+	return m.removeHelperVM(ctx, rec)
+}
+
+// removeHelperVM deletes the VM of a sandbox Studio drives, with its disks and its row.
+func (m *Manager) removeHelperVM(ctx context.Context, rec store.Sandbox) error {
 	unlock, err := m.tryMutation(rec.ID)
 	if err != nil {
 		return err
@@ -223,9 +233,9 @@ func (m *Manager) RemoveBrowser(ctx context.Context, envID, teammateID string) e
 	}
 	m.Hub.Close(rec.ID)
 	m.Egress.Detach(rec.ID)
-	if err := m.Store.DeleteSandbox(ctx, envID, rec.ID); err != nil {
+	if err := m.Store.DeleteSandbox(ctx, rec.EnvironmentID, rec.ID); err != nil {
 		return err
 	}
-	m.forget(envID, rec.ID)
+	m.forget(rec.EnvironmentID, rec.ID)
 	return nil
 }

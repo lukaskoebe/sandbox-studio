@@ -133,6 +133,11 @@ func (m *Manager) diskLabel(ctx context.Context, rec store.Sandbox) string {
 			return tm.Name + "'s browser"
 		}
 		return "a teammate's browser"
+	case rec.Kind == store.SandboxKindMCPBroker:
+		if srv, err := m.Store.BrokerServer(ctx, rec.EnvironmentID, rec.ID); err == nil {
+			return "the " + srv.Title + " MCP server"
+		}
+		return "an MCP server's broker"
 	case store.IsSystemKind(rec.Kind):
 		return "Studio's " + strings.ReplaceAll(rec.Kind, "-", " ") + " VM"
 	case rec.BuildJobID != "":
