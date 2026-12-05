@@ -143,3 +143,38 @@ func TestMCPServers(t *testing.T) {
 		t.Fatal("the server's secret outlived it")
 	}
 }
+
+// A stdio entry parses into a package with the exact commands Studio will run, and its literal
+// env values are never echoed. A Studio without broker VMs refuses to set one up.
+func TestMCPPackageParse(t *testing.T) {
+	h, s := newTestServer(t)
+	s.MCP = &mcp.Service{Store: s.Store, Vault: s.Vault, Bus: s.Bus, Log: s.Log}
+	t.Cleanup(s.MCP.Close)
+	env, err := s.Store.CreateEnvironment(context.Background(), "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "http://localhost:7878/api/environments/" + env.ID
+	quoted, _ := json.Marshal(`{"mcpServers":{"tracker":{"command":"npx","args":["-y","@acme/tracker@1.4.2","--project","${PROJECT}"],"env":{"TRACKER_TOKEN":"tok-literal-99"}}}}`)
+	rec := do(h, "POST", base+"/mcp/parse", `{"json":`+string(quoted)+`}`)
+	var parsed MCPParsed
+	if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil || rec.Code != 200 || len(parsed.Remotes) != 0 || len(parsed.Packages) != 1 {
+		t.Fatalf("parse: %d %s", rec.Code, rec.Body)
+	}
+	p := parsed.Packages[0]
+	if p.Registry != "npm" || p.Package != "@acme/tracker" || p.Version != "1.4.2" || p.Command == nil || len(p.Given) != 1 || p.Given[0] != "TRACKER_TOKEN" {
+		t.Fatalf("package %+v", p)
+	}
+	if p.Command.Run != "/opt/mcp/tracker/node_modules/.bin/tracker --project '{PROJECT}'" || p.Command.Env["TRACKER_TOKEN"] != "****" ||
+		!strings.HasPrefix(p.Command.Install[0], "npm install --prefix /opt/mcp/tracker ") || strings.Contains(rec.Body.String(), "tok-literal-99") {
+		t.Fatalf("command %s", rec.Body)
+	}
+	rec = do(h, "POST", base+"/mcp/parse", `{"json":"{\"mcpServers\":{\"x\":{\"command\":\"npx\",\"args\":[\"-y\",\"@acme/tracker\"]}}}"}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "@acme/tracker@1.2.3") {
+		t.Fatalf("an unpinned package: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(h, "POST", base+"/mcp", `{"json":`+string(quoted)+`,"values":{"PROJECT":"core"}}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "no broker VMs") {
+		t.Fatalf("create without brokers: %d %s", rec.Code, rec.Body)
+	}
+}

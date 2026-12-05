@@ -18,11 +18,13 @@ import (
 type MCPServerView struct {
 	store.MCPServer
 	Endpoint   string         `json:"endpoint" doc:"Where its computers reach it: https://mcp.studio.internal/<slug>"`
-	URL        string         `json:"url" doc:"The server's own URL, secret parts as asterisks"`
-	Transport  string         `json:"transport" enum:"streamable-http,sse"`
+	URL        string         `json:"url" doc:"The server's own URL, secret parts as asterisks; empty for a package server"`
+	Transport  string         `json:"transport" enum:"streamable-http,sse,stdio" doc:"stdio for a package server, which runs in a broker VM of its own"`
 	Fields     []MCPFieldView `json:"fields" doc:"The values the server's setup takes"`
 	SandboxIDs []string       `json:"sandboxIds" doc:"The computers it is assigned to, when assignAll is false"`
 	Tools      MCPToolCounts  `json:"tools"`
+	Command    *mcp.Command   `json:"command,omitempty" doc:"What Studio installs and runs for a package server; absent for a remote one"`
+	Installing bool           `json:"installing" doc:"The server's install runs now; reinstallMCPServer starts one"`
 }
 
 // MCPFieldView is one field of a server's setup and its value; a secret field's value stays in
@@ -43,10 +45,22 @@ type MCPToolCounts struct {
 
 // MCPParsed is custom JSON as Studio reads it, for the setup form.
 type MCPParsed struct {
-	Slug        string      `json:"slug" doc:"The name Studio suggests"`
-	Title       string      `json:"title"`
-	Description string      `json:"description,omitempty"`
-	Remotes     []MCPRemote `json:"remotes"`
+	Slug        string       `json:"slug" doc:"The name Studio suggests"`
+	Title       string       `json:"title"`
+	Description string       `json:"description,omitempty"`
+	Remotes     []MCPRemote  `json:"remotes"`
+	Packages    []MCPPackage `json:"packages" doc:"Packages Studio can install and run in a broker VM of the server's own"`
+}
+
+// MCPPackage is a package of a server.json, or the one a Claude-style stdio entry names.
+type MCPPackage struct {
+	Registry string           `json:"registry" doc:"npm, pypi, or another registry Studio doesn't install from"`
+	Package  string           `json:"package"`
+	Version  string           `json:"version" doc:"The exact version Studio installs"`
+	Fields   []mcp.SetupField `json:"fields" doc:"Secret fields can be in placeholder mode: see createMCPServer's placeholders"`
+	Given    []string         `json:"given" doc:"Fields whose value the JSON held, such as a Claude-style entry's literal env values: they need no value in createMCPServer"`
+	Command  *mcp.Command     `json:"command,omitempty" doc:"What Studio will install and run, fields as {name}; absent for a package it can't use"`
+	Unusable string           `json:"unusable,omitempty" doc:"Why Studio can't use the package, such as an OCI image"`
 }
 
 // MCPRemote is one way to reach a server, of a server.json's remotes.
@@ -80,17 +94,30 @@ func (s *Server) mcpService() (*mcp.Service, error) {
 
 func (s *Server) mcpView(ctx context.Context, m store.MCPServer) (MCPServerView, error) {
 	v := MCPServerView{MCPServer: m, Endpoint: mcp.URL(m.Slug), URL: mcp.DisplayURL(m), Fields: []MCPFieldView{}, SandboxIDs: []string{}}
-	if r, err := mcp.RemoteOf(m); err == nil {
-		v.Transport = r.Type
-		for _, f := range r.Fields() {
-			fv := MCPFieldView{SetupField: f}
-			if f.Secret {
-				fv.SecretID = m.Secrets[f.Name]
-			} else {
-				fv.Value = m.FieldValues[f.Name]
-			}
-			v.Fields = append(v.Fields, fv)
+	var fields []mcp.SetupField
+	if mcp.IsPackage(m) {
+		v.Transport = "stdio"
+		if p, err := mcp.PackageOf(m); err == nil {
+			fields = p.Fields()
 		}
+		if c, ok := mcp.ServerCommand(m); ok {
+			v.Command = &c
+		}
+		if s.MCP != nil {
+			v.Installing = s.MCP.Installing(m.ID)
+		}
+	} else if r, err := mcp.RemoteOf(m); err == nil {
+		v.Transport = r.Type
+		fields = r.Fields()
+	}
+	for _, f := range fields {
+		fv := MCPFieldView{SetupField: f}
+		if f.Secret {
+			fv.SecretID = m.Secrets[f.Name]
+		} else {
+			fv.Value = m.FieldValues[f.Name]
+		}
+		v.Fields = append(v.Fields, fv)
 	}
 	if !m.AssignAll {
 		ids, err := s.Store.MCPAssignments(ctx, m.ID)
@@ -136,6 +163,9 @@ func mcpError(err error) error {
 	if errors.Is(err, mcp.ErrInvalid) {
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
+	if errors.Is(err, mcp.ErrInstalling) {
+		return huma.Error409Conflict(err.Error())
+	}
 	return apiError(err)
 }
 
@@ -172,12 +202,12 @@ func (s *Server) registerMCP(api huma.API) {
 	type parseIn struct {
 		Env  string `path:"env" doc:"Environment ID"`
 		Body struct {
-			JSON string `json:"json" maxLength:"65536" doc:"Custom JSON: a server.json with remotes, or a Claude-style mcpServers entry of type http or sse with url and headers"`
+			JSON string `json:"json" maxLength:"65536" doc:"Custom JSON: a server.json with remotes or packages, or a Claude-style mcpServers entry: of type http or sse with url and headers, or a command, npx or uvx with an exact version, with args and env"`
 		}
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "parseMCPServer", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/parse", Tags: tags,
-		Description: "Reads custom JSON without storing anything: the name it suggests, and the fields each remote takes, for the setup form. Values the JSON held are never echoed.",
+		Description: "Reads custom JSON without storing anything: the name it suggests, the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed.",
 	}, func(ctx context.Context, in *parseIn) (*struct{ Body MCPParsed }, error) {
 		if _, err := s.mcpService(); err != nil {
 			return nil, err
@@ -202,26 +232,50 @@ func (s *Server) registerMCP(api huma.API) {
 			}
 			out.Remotes = append(out.Remotes, mr)
 		}
+		out.Packages = []MCPPackage{}
+		for i, pkg := range p.Server.Packages {
+			mp := MCPPackage{Registry: pkg.RegistryType, Package: pkg.Identifier, Version: pkg.Version, Fields: pkg.Fields(), Given: []string{}}
+			if i < len(p.Unusable) && p.Unusable[i] != "" {
+				mp.Unusable = p.Unusable[i]
+			} else {
+				c := mcp.ParsedCommand(p, i)
+				mp.Command = &c
+			}
+			if mp.Fields == nil {
+				mp.Fields = []mcp.SetupField{}
+			}
+			for _, f := range mp.Fields {
+				if _, ok := p.Values[f.Name]; ok {
+					mp.Given = append(mp.Given, f.Name)
+				}
+			}
+			out.Packages = append(out.Packages, mp)
+		}
 		return &struct{ Body MCPParsed }{out}, nil
 	})
 
 	type createIn struct {
 		Env  string `path:"env" doc:"Environment ID"`
 		Body struct {
-			JSON       string            `json:"json" maxLength:"65536" doc:"Custom JSON, as parseMCPServer reads it"`
-			Slug       string            `json:"slug,omitempty" maxLength:"32" doc:"The server's name in the harnesses and its path; omit it for the one parseMCPServer suggests"`
-			Title      string            `json:"title,omitempty" maxLength:"200"`
-			Remote     int               `json:"remote,omitempty" minimum:"0" doc:"Which of the remotes to use"`
-			Values     map[string]string `json:"values,omitempty" writeOnly:"true" doc:"The fields' values. A secret field's value goes into the vault as a studio-only secret and never comes back."`
-			SecretIDs  map[string]string `json:"secretIds,omitempty" doc:"Existing secrets of the environment for secret fields, by field, instead of values"`
-			AssignAll  *bool             `json:"assignAll,omitempty" doc:"Every agent and plain computer of the environment gets it, present and future; the default"`
-			SandboxIDs []string          `json:"sandboxIds,omitempty" maxItems:"500" doc:"With assignAll false: the computers that get it"`
+			JSON      string            `json:"json" maxLength:"65536" doc:"Custom JSON, as parseMCPServer reads it"`
+			Slug      string            `json:"slug,omitempty" maxLength:"32" doc:"The server's name in the harnesses and its path; omit it for the one parseMCPServer suggests"`
+			Title     string            `json:"title,omitempty" maxLength:"200"`
+			Remote    int               `json:"remote,omitempty" minimum:"0" doc:"Which of the remotes to use"`
+			Package   *int              `json:"package,omitempty" minimum:"0" doc:"Which of the packages to use instead of a remote; the first is the default when the JSON has no remotes"`
+			Values    map[string]string `json:"values,omitempty" writeOnly:"true" doc:"The fields' values. A secret field's value goes into the vault as a studio-only secret and never comes back."`
+			SecretIDs map[string]string `json:"secretIds,omitempty" doc:"Existing secrets of the environment for secret fields, by field, instead of values"`
+			// Placeholders is placeholder mode, per secret field of a package.
+			Placeholders map[string][]string `json:"placeholders,omitempty" doc:"A package's secret fields in placeholder mode, by field, with the hosts the server sends the value to. The broker VM gets a placeholder, which the gateway swaps for the value in requests to these hosts; it fails where the server signs with the value or checks its format. Other secret fields are in value mode: the broker VM gets the value"`
+			AssignAll    *bool               `json:"assignAll,omitempty" doc:"Every agent and plain computer of the environment gets it, present and future; the default"`
+			SandboxIDs   []string            `json:"sandboxIds,omitempty" maxItems:"500" doc:"With assignAll false: the computers that get it"`
 		}
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "createMCPServer", Method: http.MethodPost, Path: "/api/environments/{env}/mcp", Tags: tags,
 		DefaultStatus: http.StatusCreated,
-		Description: "Sets a server up: Studio connects with the values given and lists its tools, and refuses with 422 if it can't. " +
+		Description: "Sets a server up. A remote one: Studio connects with the values given and lists its tools, and refuses with 422 if it can't. " +
+			"A package: Studio stores it as installing and installs it in a broker VM of its own; the server's status and statusNote follow the install, " +
+			"and a failed one keeps its output in getMCPServerLog. " +
 			"Read-only tools start allowed, every other at review. Assigned computers get it with their next config, in moments for a running one; " +
 			"harnesses that are running pick it up on a restart.",
 	}, func(ctx context.Context, in *createIn) (*struct{ Body MCPServerView }, error) {
@@ -241,7 +295,8 @@ func (s *Server) registerMCP(api huma.API) {
 			return nil, err
 		}
 		m, err := svc.Create(ctx, s.Vault, mcp.Setup{EnvironmentID: in.Env, Parsed: p, Slug: in.Body.Slug, Title: in.Body.Title, Remote: in.Body.Remote,
-			Values: in.Body.Values, SecretIDs: in.Body.SecretIDs, AssignAll: all, SandboxIDs: in.Body.SandboxIDs})
+			Package: in.Body.Package, Values: in.Body.Values, SecretIDs: in.Body.SecretIDs, Placeholders: in.Body.Placeholders, AssignAll: all,
+			SandboxIDs: in.Body.SandboxIDs})
 		if err != nil {
 			return nil, mcpError(err)
 		}
@@ -268,17 +323,21 @@ func (s *Server) registerMCP(api huma.API) {
 			Off       *bool             `json:"off,omitempty" doc:"Turns the server off, or on again: its computers lose it, and Studio calls it no more"`
 			Values    map[string]string `json:"values,omitempty" writeOnly:"true" doc:"New field values; a secret field's replaces its secret's value, and an empty one clears a field that isn't required"`
 			SecretIDs map[string]string `json:"secretIds,omitempty" doc:"Other secrets of the environment for secret fields, by field"`
+			// Placeholders change placeholder mode, per secret field of a package.
+			Placeholders map[string][]string `json:"placeholders,omitempty" doc:"A package's secret fields to put in placeholder mode with these hosts, or back in value mode with none, by field"`
 		}
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "updateMCPServer", Method: http.MethodPatch, Path: "/api/environments/{env}/mcp/{id}", Tags: tags,
-		Description: "New values or secrets are tried first: Studio connects with them and lists the tools, and changes nothing if that fails (422).",
+		Description: "New values or secrets of a remote server are tried first: Studio connects with them and lists the tools, and changes nothing if that fails (422). " +
+			"A package server's processes start again with them at the next call. Turning a server off or on while its install runs is 409.",
 	}, func(ctx context.Context, in *patchIn) (*struct{ Body MCPServerView }, error) {
 		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
 		if err != nil {
 			return nil, err
 		}
-		m, err = svc.Update(ctx, s.Vault, m, mcp.Change{Title: in.Body.Title, Off: in.Body.Off, Values: in.Body.Values, SecretIDs: in.Body.SecretIDs})
+		m, err = svc.Update(ctx, s.Vault, m, mcp.Change{Title: in.Body.Title, Off: in.Body.Off, Values: in.Body.Values, SecretIDs: in.Body.SecretIDs,
+			Placeholders: in.Body.Placeholders})
 		if err != nil {
 			return nil, mcpError(err)
 		}
@@ -289,13 +348,49 @@ func (s *Server) registerMCP(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "deleteMCPServer", Method: http.MethodDelete, Path: "/api/environments/{env}/mcp/{id}", Tags: tags,
 		DefaultStatus: http.StatusNoContent,
-		Description:   "Deletes the server, its tools and call log, and the secrets Studio made for its fields. Its computers lose it with their next config.",
+		Description: "Deletes the server, its tools and call log, and the secrets Studio made for its fields. Its computers lose it with their next config. " +
+			"A package server's install stops, and its broker VM goes, with its disks and network rules.",
 	}, func(ctx context.Context, in *mcpPath) (*struct{}, error) {
 		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
 		if err != nil {
 			return nil, err
 		}
 		return nil, apiError(svc.Delete(ctx, s.Vault, m))
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "reinstallMCPServer", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/{id}/install", Tags: tags,
+		DefaultStatus: http.StatusAccepted,
+		Description: "Installs a package server again, in the broker VM it has: its network rules and its processes' files stay, and its processes start again. " +
+			"The install must find the files the first one pinned, or the server fails. 409 while an install runs, 422 for a remote server.",
+	}, func(ctx context.Context, in *mcpPath) (*struct{ Body MCPServerView }, error) {
+		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := svc.Reinstall(ctx, m); err != nil {
+			return nil, mcpError(err)
+		}
+		if m, err = s.Store.MCPServer(ctx, in.Env, in.ID); err != nil {
+			return nil, apiError(err)
+		}
+		v, err := s.mcpView(ctx, m)
+		return &struct{ Body MCPServerView }{v}, apiError(err)
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getMCPServerLog", Method: http.MethodGet, Path: "/api/environments/{env}/mcp/{id}/log", Tags: tags,
+		Description: "A package server's last install output, and the stderr of its processes while its broker VM runs. 422 for a remote server.",
+	}, func(ctx context.Context, in *mcpPath) (*struct{ Body mcp.InstallLog }, error) {
+		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		out, err := svc.Logs(ctx, m)
+		if err != nil {
+			return nil, mcpError(err)
+		}
+		return &struct{ Body mcp.InstallLog }{out}, nil
 	})
 
 	type assignIn struct {
