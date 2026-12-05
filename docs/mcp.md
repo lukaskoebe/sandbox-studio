@@ -262,6 +262,73 @@ server's page has an Install section: the state with the status note, the packag
 the command, **Reinstall**, and a **Log** that reads `GET /mcp/{id}/log` when opened. Setup
 changes a field's mode (`placeholders` on `PATCH`).
 
+## Signing in to a local server
+
+Many local servers sign in on their own: the program opens a browser at the provider's
+authorize page and listens on `http://localhost:<port>/callback` for the answer, or prints a
+device code. A broker VM has no browser and no user, so Studio stands in for both
+(`internal/mcp/broker_login.go`). The program keeps its tokens; Studio holds none.
+
+**open-url.** The guest starts each server process with `PATH` led by
+`/run/studio-agent/mcp-bin`, where `xdg-open`, `x-www-browser`, `www-browser`,
+`sensible-browser` and `gnome-open` link to `studio-agent`, and with `BROWSER` set to its
+`xdg-open`. Run under one of those names, or as `studio-agent open-url <url>`, it hands the URL
+to Studio as the call `mcp_open_url` and returns at once. The guest names the process that
+called (`Call.MCP`, `<slug>/<computer>`), as it names a chat for a computer; a broker may make
+no other call. Studio refuses:
+
+- a scheme other than http or https, a URL without a host or with a user name, a loopback host
+  and `*.studio.internal`;
+- a VM that isn't a server's broker, or a caller the guest doesn't name as one of the server's
+  processes;
+- a sixth URL from one server in 10 minutes. The same URL from the same process again is the
+  same attempt, and a new one replaces the process's older one.
+
+The attempt holds the server, broker, computer and the port and path of the authorize URL's
+`redirect_uri` when that is `http://localhost:<port>/…` or `127.0.0.1`. It lasts 10 minutes.
+Studio raises the stage 4 `mcp.login` card with `broker` set (`mcp.BrokerLogin`): "<server>
+wants you to sign in at <host>", the authorize URL, the port and path, the computer and when it
+runs out. A new attempt of the same server replaces the card.
+
+**Paste-back.** The card has **Open in my own browser**, which opens the authorize URL in a new
+tab, and the field **Paste the address your browser ended on**. The provider sends that tab to
+`localhost:<port>`, which doesn't load on the user's computer. Studio replays the pasted
+address in the broker (`POST /mcp/{id}/login/{attempt}/replay`): it dials the port on the
+broker's loopback (`DialTCP`) and sends `GET <path and query> HTTP/1.1`, byte for byte as
+pasted, with the pasted `Host`. Only an `http` address on `localhost` or `127.0.0.1`, on the
+attempt's port and path, without a user name, a fragment-only answer, spaces or control
+characters, while the attempt lasts, the process runs and the broker is the same. The answer
+comes back as the status and up to 200 characters of its text. A 2xx or 3xx ends the attempt,
+closes the card and records the sign-in; anything else keeps the attempt for another paste.
+
+**Device codes.** Every 10 seconds, for processes started in the last 15 minutes, Studio reads
+their stderr (`mcp-log`) for a code next to the word "code" (`ABCD-EFGH`, or 6 to 12 capitals
+and digits) and an https URL on the same line or within 3 lines. A code shows once per server
+per 10 minutes, on the process's card or a new one: "Open <host> and enter ABCD-EFGH", with a
+copy button. It is best effort; a code Studio misses is still in the log.
+
+**What's kept.** The program writes its tokens in the broker's home, on the broker's disk, per
+server. A reinstall keeps them; deleting the server deletes them. Studio records the last
+sign-in (`mcp_broker_logins`: the host, how, and when), which the server's page shows in a
+**Sign-in** section with any attempt that waits, its card's buttons included. One user today: a
+second user later needs a home per user.
+
+**Sign out.** A server's `server.json` may name its token files, relative to the home, in
+`_meta["io.github.lukaskoebe.sandbox-studio/sign-in"].files`. Then **Sign out** stops the
+server's processes and deletes those files (`mcp-forget`). Otherwise the page offers **Forget
+the sign-in**, which empties the home and seeds it again from the image's skeleton
+(`DELETE /mcp/{id}/login?reset=true`); the install in `/opt/mcp` stays. Both refuse while a
+process runs; Studio closes the sessions first and waits for them to stop.
+
+**Not built: the login browser.** The design's path 2, a Studio-owned window that streams a
+short-lived browser VM whose `localhost:<port>` forwards to the broker, isn't built. Its forward
+is: `Service.DialLoginForward` connects to the attempt's port in the attempt's broker, only while
+the attempt lasts and its process runs, and the connection ends when the attempt would. Nothing
+calls it yet. The rest is a VM kind for login browsers, its network (the authorize host and the
+identity providers it redirects through, for the session only, never Studio's services), its
+own live view, and a window in Studio's UI. The paste-back and device codes cover the same
+sign-ins with one more step for the user.
+
 ## Tools and policies
 
 Studio keeps each tool's definition as the server listed it, with its hash. Each tool has a
@@ -377,7 +444,8 @@ Under `/api/environments/{env}`:
 | `GET /mcp/{id}/calls` | the call log, newest first |
 | `POST /mcp/{id}/login` | starts a sign-in: `{attempt, url, mode, redirectUri}` and the `studio_mcp_login` cookie; 422 with why it can't |
 | `POST /mcp/{id}/login/{attempt}/paste` | `{url}`: finishes a sign-in from the address the browser ended on |
-| `DELETE /mcp/{id}/login` | signs out |
+| `POST /mcp/{id}/login/{attempt}/replay` | `{url}`: replays the address the browser ended on in a local server's broker; `{status, text, signedIn, server}`, or 422 with why not |
+| `DELETE /mcp/{id}/login` | signs out; for a local server, deletes its known token files, or with `?reset=true` resets its broker home |
 | `PUT /mcp/{id}/login/client` | `{clientId, clientSecret, redirectUri, scopes}`: the user's own client; an empty `clientId` goes back to registering |
 | `GET /sandboxes/{id}/mcp` | the computer's servers, the hash of the set, `restartNeeded` and `stale` |
 
@@ -388,9 +456,9 @@ Studio's own listener.
 Without a configured service the endpoints answer 501. Changes publish `events.TopicMCP`
 (`mcp`), with the server as `ID`. Cards are on `TopicApprovals`, and `ApprovalView` carries
 `mcpCall` (`mcp.CallPayload`), `mcpTools` (`mcp.ToolsPayload`), `mcpConnect`
-(`mcp.ConnectPayload`) or `mcpLogin` (`mcp.LoginPayload`). They are decided with the decide
-endpoint: `allow`, `deny` with a `note`, or `dismiss`, with `remember` on `mcp.call` and
-`mcpId` on `mcp.connect`. An `mcp.login` card only takes `dismiss`: a sign-in closes it.
+(`mcp.ConnectPayload`) or `mcpLogin` (`mcp.LoginPayload`, with `broker` for a local server's own
+sign-in). They are decided with the decide endpoint: `allow`, `deny` with a `note`, or `dismiss`,
+with `remember` on `mcp.call` and `mcpId` on `mcp.connect`. An `mcp.login` card only takes `dismiss`: a sign-in closes it.
 
 ## Tests
 
@@ -434,3 +502,13 @@ authorization server at `https://auth.example.test` (`internal/e2e/oauth.go`);
 provider's page through `POST /api/e2e/oauth/authorize`), calls a tool from a computer, has
 the provider revoke the grant (`PUT /api/e2e/oauth`), sees the card on Home, signs in again
 from it, and signs out.
+Stage 5: `broker_login_test.go` checks the pages open-url takes, binding an attempt to its server,
+process and port, the rate limit, the replay's refusals (another scheme, host, port or path, a
+user name, a fragment, CR LF) and its exact request line, the login forward's scope, device-code
+parsing and its watch, and Sign out and Forget. `internal/guest/mcp_open_test.go` checks the
+`PATH` and `BROWSER` a process gets and the home reset; `cmd/studio` that a broker may call only
+open-url. In the e2e build a package ending in `-login` has an `account` tool that signs in as a
+real program would (`internal/e2e/broker_login.go`): it registers a loopback redirect at the
+fake authorization server, listens in the broker, and calls open-url. `web/e2e/mcp-broker-login.spec.ts`
+sees the card, opens the provider in its own tab, pastes a wrong state and the real address,
+calls the tool signed in, and forgets the sign-in from the server's page.

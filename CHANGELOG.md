@@ -23,6 +23,11 @@
   **Sign in** on the server's page opens the provider in a new tab, and Studio keeps and renews
   the sign-in; computers never see it. When it stops working, a card on Home asks you to sign
   in again. A provider that won't send you back to Studio takes a pasted address instead.
+- A local MCP server that signs in through a browser now can: when its program tries to open
+  the provider's page, a card on Home says so and names the provider. Sign in in your own
+  browser, then paste the address it ended on, and Studio hands it to the program in its VM.
+  A sign-in code the program prints shows on the card. The program keeps its sign-in in its
+  VM, and **Sign out** or **Forget the sign-in** on the server's page removes it.
 - New computers, and computers you rebase, run OpenCode 2.4.5. Its chats keep their sessions
   from before and show a marker when OpenCode compacts the conversation; a computer you don't
   rebase keeps OpenCode 1.18.35.

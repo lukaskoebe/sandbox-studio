@@ -574,6 +574,25 @@ image build and a run in a VM are still open.
   variant of `DialForward`.
 - **Tests:** e2e with a fake server that prints an authorize URL and listens for the callback; live
   with a fake identity provider on the host.
+- **Built in part** 2026-12-05 ([mcp.md](../mcp.md#signing-in-to-a-local-server)): open-url,
+  paste-back replay, device codes, Sign out and Forget. Not built: the login browser of path 2.
+  Where it differs from the plan above:
+  - open-url raises a card without a sign-in the user started: a program opens its page when an
+    agent first uses it, and nobody is at Studio to click first. A rate limit stands in (5 new pages
+    per server in 10 minutes; the same page from the same process is the same attempt). The page
+    still only opens on the user's click.
+  - open-url takes http as well as https, as programs open; it refuses a loopback host,
+    `*.studio.internal` and a user name. Path 2's https-only rule belongs to the login window.
+  - The attempt binds to the process the guest names (`Call.MCP`), and the port and path to the
+    authorize URL's `redirect_uri`. A broker makes no other call.
+  - Studio checks host, port and path before a replay but not `state`: the program checks its own.
+    The replay is bound to the attempt, not to the Studio session, as the program is the client.
+  - The token files' places come from `server.json` `_meta`
+    (`io.github.lukaskoebe.sandbox-studio/sign-in`); without them, Sign out becomes **Forget the
+    sign-in**, which resets the server's broker home from the image's skeleton.
+  - Device codes, not in the plan: parsed from the process's stderr, best effort, shown on the card.
+  - `DialLoginForward` is the scoped forward of path 2 (port, broker, attempt, deadline), with tests;
+    the login VM kind, its egress rules, live view and window aren't built, so nothing calls it.
 
 **Stage 6: hardening, as needed** (each small to medium): write-gated placeholders, elicitation as
 cards, resources and prompts, per-teammate accounts, the OpenCode 2.x lock, built-in OAuth apps and
