@@ -547,6 +547,24 @@ image build and a run in a VM are still open.
 - **Tests:** Go against a fake authorization server (a wrong `iss`, a private `resource_metadata`, a
   reused `state`, an inexact redirect); e2e for the dialog; live against a public server only with the
   user's OK.
+- **Built** 2026-12-05 ([mcp.md](../mcp.md#signing-in)), with an Atlassian template; no live test
+  yet. Where it differs from the plan above:
+  - `auth` is `oauth`, not `oauth-studio`; stage 5 can name its own value.
+  - The state and its tokens: a table `mcp_oauth` per server, the tokens in one studio-only secret
+    `MCP_<SLUG>_LOGIN`, a user's client secret in `MCP_<SLUG>_CLIENT_SECRET`.
+  - Studio's session cookie is SameSite=Strict, so the provider's redirect back doesn't carry it.
+    The callback is outside `/api`, and a SameSite=Lax cookie that Sign in sets binds the state to
+    the browser; a paste is bound to the attempt and the Studio session instead. The redirect URI
+    is `http://<the browser's host>/oauth/mcp/callback`, not always `127.0.0.1`.
+  - `resource` is the protected resource metadata's `resource` when it covers the server's URL
+    (same origin, the server's path under it), as the SDKs do; otherwise the server's URL is
+    refused. An `issuer` may differ by a trailing slash. Metadata without PKCE S256 is refused.
+  - Client registration: the user's client ID, else DCR (kept per issuer and redirect URI), else
+    the error asks the user for a client ID. CIMD and Studio's own apps stay out (D11), so Vercel's
+    server, which takes only those or reviewed clients, has no template.
+  - A card is raised when a sign-in Studio had stops working, or a tool needs more scope; a server
+    never signed in, or signed out, has none. Its only answer is **Not now**; a sign-in closes it.
+  - Paste-back works for a user's own redirect URI, or whenever the callback didn't load.
 
 **Stage 5: OAuth inside a broker** (about 1.5 weeks).
 

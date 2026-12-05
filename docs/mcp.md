@@ -7,7 +7,7 @@ Studio is the MCP client of the real server. It pins each tool's definition and 
 through a gate, which can ask the user first. Package `internal/mcp`; the design and the user's
 decisions are in [design/mcp-servers.md](design/mcp-servers.md).
 
-Stages 1 to 3 are built:
+Stages 1 to 4 are built:
 
 - Remote servers, which Studio reaches over HTTPS, and [local servers](#local-servers): npm and
   PyPI packages that run in a broker VM of their own.
@@ -17,9 +17,11 @@ Stages 1 to 3 are built:
   computer's screen (`web/src/components/mcp/`).
 - `request_mcp`: an agent asks for a server it doesn't have, and the user answers on an
   `mcp.connect` card.
+- [Signing in](#signing-in) with OAuth to a remote server that asks for it, from Studio's UI,
+  and the `mcp.login` card when the sign-in runs out.
 
-The user guide is `site/src/content/docs/mcp-servers.md`. OCI images and sign-in with OAuth
-are later stages.
+The user guide is `site/src/content/docs/mcp-servers.md`. OCI images and OAuth inside a broker
+VM are later stages.
 
 ## Setting a server up
 
@@ -41,6 +43,9 @@ MCP server in every harness.
 
 Before it stores a remote server, Studio connects with the values given and lists the tools. A
 server that refuses the credentials or can't be reached is refused with 422, and nothing is kept.
+A server that takes no header and answers 401 with OAuth metadata is the exception: it is kept
+with `auth` `oauth` and status `needs-login`, and the user signs in on its page
+([Signing in](#signing-in)). `POST /mcp/{id}/test` says so with `login`.
 A package is stored at once and installed afterwards.
 Each secret field's value goes into the vault as a studio-only secret, `MCP_<SLUG>_<FIELD>`,
 which no computer is sent ([secrets vault](network.md#secrets-vault)). An existing secret can be
@@ -61,8 +66,11 @@ API key or token in a header, as their provider's docs say: GitHub, Linear, Sent
 Stripe, Context7, Hugging Face, Cloudflare, Supabase, Neon, Exa, Firecrawl and Tavily. Each
 holds a server.json, other names (`aliases`, such as `gh`), a `docs` URL, what the key is
 called (`key`), and where the user makes it (`keyHelp`, `keyUrl`). Some have a read-only
-second remote, which the form offers. A header's `{VAR}` is a secret field. A server that
-needs a sign-in, such as Atlassian's or Vercel's, has no template: OAuth comes later.
+second remote, which the form offers. A header's `{VAR}` is a secret field. Atlassian's
+(`signIn`) takes no key: the user signs in on its page. Its docs ask MCP clients for dynamic
+client registration and allow `localhost` and `127.0.0.1` redirects by default (checked
+2026-12-05). Vercel's has no template: it takes only clients it reviewed or a hosted client ID
+metadata document, which need steps outside Studio (decision D11).
 `GET /api/mcp/templates` lists them; the e2e build adds `e2e-tracker`.
 
 **The MCP Registry** (`registry.modelcontextprotocol.io`, API v0.1) is searched from Studio's
@@ -106,6 +114,70 @@ Towards the server:
 - A connection gets 30 seconds, a call 4 minutes. A result over 256 KiB is dropped, and the
   agent gets an error asking for less. Secret values of four characters or more are masked in
   results and errors, also as JSON escapes them.
+
+## Signing in
+
+A remote server with `auth` `oauth` is one Studio signs in to with OAuth 2.1, as the MCP
+authorization spec describes (`internal/mcp/oauth*.go`). Only the user starts a sign-in, from
+the server's page or an `mcp.login` card; an agent never does, and never sees a token.
+
+1. **Discovery.** Studio reads the protected resource metadata (RFC 9728): the
+   `resource_metadata` of the server's `WWW-Authenticate: Bearer` challenge, or else
+   `/.well-known/oauth-protected-resource` with the server's path, then without. Then the
+   authorization server's metadata (RFC 8414, then OpenID discovery, path-inserted then
+   appended). Every fetch goes through the public dialer, https only, at most 256 KiB, 15
+   seconds, no redirects. A metadata URL, issuer or endpoint at a private address or
+   `localhost` is refused, and so is metadata whose `issuer` isn't the one asked for (a
+   trailing slash aside), or that offers no PKCE `S256`. The metadata's `resource` must cover
+   the server's URL (same origin, the server's path under it); the sign-in asks for it.
+2. **The client.** The user's own client ID (and secret, a studio-only secret) if they set one
+   (`PUT /mcp/{id}/login/client`); otherwise a client Studio registered at the server's
+   registration endpoint (RFC 7591) for this issuer and redirect URI, kept and reused;
+   otherwise a sign-in can't start, and the error says to register an app with the provider
+   and enter its client ID. Studio registers as a native public client
+   (`token_endpoint_auth_method` `none`) and takes a secret if the server hands one out.
+3. **The sign-in.** `POST /mcp/{id}/login` answers with the authorization URL, which the page
+   opens in a new tab: PKCE S256, a random `state`, `resource`, and the scopes the user set,
+   else the protected resource's, else the authorization server's (`offline_access` is added
+   when offered). The redirect URI is Studio's own callback at the address the browser uses,
+   `http://<host>/oauth/mcp/callback`, or the user's own (then the sign-in ends with a
+   paste). The answer also sets an HttpOnly, SameSite=Lax cookie, `studio_mcp_login`, that
+   binds the sign-in to this browser.
+4. **The callback.** `GET /oauth/mcp/callback` is outside `/api`: Studio's session cookie is
+   SameSite=Strict, so a navigation from the provider's site doesn't carry it. The state
+   stands in for it: it is single use, 10 minutes, at most 32 pending, and the cookie's hash
+   must match the one stored with it. The address the provider sent the browser to must be
+   the redirect URI exactly, with one `state` and one `code`, and `iss` must be the issuer
+   (RFC 9207: required where the metadata says it sends it). Studio exchanges the code with
+   the verifier and `resource`, keeps the tokens, lists the tools (pinned as at setup the
+   first time, compared otherwise) and the server becomes `ready`. The callback's page says
+   how it went, drops the code from the history and sends no referrer; the server's page
+   hears of it over the `mcp` topic.
+5. **Paste-back.** `POST /mcp/{id}/login/{attempt}/paste` with `{url}` finishes a sign-in from
+   the address the browser ended on, with the same checks; the attempt ID and a hash of the
+   Studio session it started in stand in for the cookie.
+
+**Tokens.** The access and refresh tokens are one studio-only secret per server,
+`MCP_<SLUG>_LOGIN`; the user's client secret is `MCP_<SLUG>_CLIENT_SECRET`. The rest is the
+`mcp_oauth` table: the resource, issuer, metadata, client, scopes asked and granted, and
+expiry. Studio sends `Authorization: Bearer` to the server and nothing else of the sign-in.
+A job every minute refreshes a token within 5 minutes of its expiry; a call refreshes one
+within 30 seconds of it, and once on a 401; one refresh at a time per server. Tokens are masked in results, errors and logs
+like any secret, and never in an API answer: the server's `login` says only whether Studio
+is signed in, the issuer, the scopes, when the token runs out, whether it refreshes, the
+client and whether the provider offers revocation.
+
+**When it runs out.** A refresh the server refuses (`invalid_grant` and other 400, 401 and 403
+answers) deletes the tokens; a token without a refresh token just runs out. Either way the
+server becomes `needs-login` and an `mcp.login` card asks the user to sign in again (`reason` `expired`). A 403 with
+`insufficient_scope` keeps the tokens, records the scopes asked for (`stepUp`), and the card
+says what's missing (`reason` `scope`); signing in again asks for them too. The agent gets an
+MCP error naming Studio, never a 401. A server that was never signed in, or that the user
+signed out of, raises no card. A sign-in closes the cards; **Not now** dismisses one.
+
+**Sign out** (`DELETE /mcp/{id}/login`) revokes the refresh token, then the access token, where
+the metadata has a revocation endpoint (RFC 7009), deletes them and the secret, and sets
+`needs-login`. Deleting the server does the same without the revocation.
 
 ## Local servers
 
@@ -303,16 +375,22 @@ Under `/api/environments/{env}`:
 | `GET /mcp/{id}/tools`, `PATCH /mcp/{id}/tools/{name}` | the pinned tools, with `definition` and `before`; `{policy}` |
 | `POST /mcp/{id}/test` | connects and lists the tools; `changed` says the list differed |
 | `GET /mcp/{id}/calls` | the call log, newest first |
+| `POST /mcp/{id}/login` | starts a sign-in: `{attempt, url, mode, redirectUri}` and the `studio_mcp_login` cookie; 422 with why it can't |
+| `POST /mcp/{id}/login/{attempt}/paste` | `{url}`: finishes a sign-in from the address the browser ended on |
+| `DELETE /mcp/{id}/login` | signs out |
+| `PUT /mcp/{id}/login/client` | `{clientId, clientSecret, redirectUri, scopes}`: the user's own client; an empty `clientId` goes back to registering |
 | `GET /sandboxes/{id}/mcp` | the computer's servers, the hash of the set, `restartNeeded` and `stale` |
 
 Templates and the registry are the same for every environment: `GET /api/mcp/templates` and
-`GET /api/mcp/registry?search=&cursor=`.
+`GET /api/mcp/registry?search=&cursor=`. The sign-in's callback is `GET /oauth/mcp/callback`, on
+Studio's own listener.
 
 Without a configured service the endpoints answer 501. Changes publish `events.TopicMCP`
 (`mcp`), with the server as `ID`. Cards are on `TopicApprovals`, and `ApprovalView` carries
-`mcpCall` (`mcp.CallPayload`), `mcpTools` (`mcp.ToolsPayload`) or `mcpConnect`
-(`mcp.ConnectPayload`). They are decided with the decide endpoint: `allow`, `deny` with a
-`note`, or `dismiss`, with `remember` on `mcp.call` and `mcpId` on `mcp.connect`.
+`mcpCall` (`mcp.CallPayload`), `mcpTools` (`mcp.ToolsPayload`), `mcpConnect`
+(`mcp.ConnectPayload`) or `mcpLogin` (`mcp.LoginPayload`). They are decided with the decide
+endpoint: `allow`, `deny` with a `note`, or `dismiss`, with `remember` on `mcp.call` and
+`mcpId` on `mcp.connect`. An `mcp.login` card only takes `dismiss`: a sign-in closes it.
 
 ## Tests
 
@@ -343,3 +421,16 @@ parse into a setup. The e2e build serves a fake registry at `https://registry.ex
 seconds. `web/e2e/mcp-connect.spec.ts` has the fake guest call `request_mcp`, then Give access,
 Set up from a template and Decline on the card, and adds servers from a template and the
 registry in Settings, where an npm entry can be set up and an OCI one can't.
+Stage 4: `oauth_test.go` runs the sign-in against a fake authorization server and protected
+resource over TLS (`fake_oauth_test.go`): a reused, expired or other browser's state, an
+inexact redirect, a wrong `iss` in the metadata and in the reply, private metadata and
+issuer URLs, a PKCE verifier mismatch, refresh before expiry and on a 401, a refresh refused
+(`needs-login` and the card), step-up, revocation at sign-out, the user's own client, and
+that no token is in a log line, an error or an API answer; `internal/api/mcp_oauth_test.go`
+checks the cookie, the callback's headers and the paste from another session. The e2e build
+serves an OAuth-protected MCP server at `https://mcp-login.example.test/mcp` and its
+authorization server at `https://auth.example.test` (`internal/e2e/oauth.go`);
+`web/e2e/mcp-oauth.spec.ts` adds it from Custom JSON, signs in (the test answers the
+provider's page through `POST /api/e2e/oauth/authorize`), calls a tool from a computer, has
+the provider revoke the grant (`PUT /api/e2e/oauth`), sees the card on Home, signs in again
+from it, and signs out.

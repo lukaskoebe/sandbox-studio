@@ -9,7 +9,7 @@ An MCP server gives agents tools: an issue tracker's search, a wiki's pages, an 
 
 Open **Settings → MCP servers** and choose **Add server**. Start from one of three tabs:
 
-- **Templates:** servers Studio knows, each with the kind of key it takes: GitHub, Linear, Sentry, Notion, Stripe, Context7, Hugging Face, Cloudflare, Supabase, Neon, Exa, Firecrawl and Tavily. The form says where to make the key, with a link to the provider's docs.
+- **Templates:** servers Studio knows, each with the kind of key it takes: GitHub, Linear, Sentry, Notion, Stripe, Context7, Hugging Face, Cloudflare, Supabase, Neon, Exa, Firecrawl and Tavily. The form says where to make the key, with a link to the provider's docs. Atlassian's, for Jira and Confluence, takes no key: you sign in to it (see [Sign in to a server](#sign-in-to-a-server)).
 - **Registry:** search the official [MCP Registry](https://registry.modelcontextprotocol.io) by name, open an entry to see where it's reached or what package it runs, and choose **Set up**. Studio keeps the entry's `server.json`. Anyone can list a server there, so read what it does before you add it. A server that runs from an OCI image can't be set up yet.
 - **Custom JSON:** paste the server's JSON, as its docs give it: a `server.json` of the MCP registry, with `remotes` or `packages`, or a Claude-style `mcpServers` entry with one server. That server is of `type` `http` or `sse`, with its `url` and `headers`, or a local one run with `npx` or `uvx` at an exact version, with its `args` and `env`. A header's or argument's `${VAR}` becomes a field named `VAR`, and so does each `env` entry; a value written out needs nothing more. Then choose **Next**.
 
@@ -22,7 +22,21 @@ Then fill in what the server needs:
 
 For a remote server, **Add server** connects with those values and lists the tools before it saves anything. A wrong key, or a server Studio can't reach, says so, and nothing is kept. A local server installs first (see [Local servers](#local-servers)).
 
-Studio connects to remote servers over HTTPS, with Streamable HTTP or the older SSE transport. Servers you sign in to, such as Atlassian's for Jira, come later.
+Studio connects to remote servers over HTTPS, with Streamable HTTP or the older SSE transport. A server that takes no key and asks for a sign-in instead is added waiting for one: its page opens with **Sign in**.
+
+## Sign in to a server
+
+Some remote servers take no key: you sign in to their provider, and Studio keeps the sign-in. On the server's page, **Sign-in** shows whether Studio is signed in.
+
+1. Choose **Sign in**. A new tab opens on the provider's own sign-in page.
+2. Sign in there and allow access. The provider sends the tab back to Studio, which says **Signed in**; you can close it.
+3. The server's page shows **Ready**, the provider, the access it was given and when that runs out, and lists the tools.
+
+The first time, Studio registers itself with the server's provider, if the server lets it. If it doesn't, register an app with the provider yourself, with the redirect address the dialog shows, and enter it under **Your own client**: its client ID, a secret if it has one, and the scopes to ask for. A provider that won't send the tab back to Studio can take a redirect address of your own: the tab then ends on a page that may not load. Copy its whole address and paste it into **Paste the address your browser ended on**; it works once, within 10 minutes.
+
+Studio renews the sign-in before it runs out. Computers never get it: they reach the server through Studio, as with a key. When the provider stops honouring the sign-in, or a tool needs more access than it gave, the server shows **Needs sign-in** and a **Sign in again** card on Home asks you to sign in again; until then its agents get an error that says so. **Sign out** on the server's page revokes the sign-in at the provider, where the provider allows it, and Studio forgets it.
+
+Studio never registers itself with a provider on its own: only your **Sign in** does, at the server's own registration address. A provider that accepts only apps it reviewed, such as Vercel's MCP server, can't be used yet.
 
 ## Local servers
 
@@ -84,7 +98,8 @@ While Studio owns a server, the computers' Claude Code, Codex and OpenCode use o
 
 On a server's page:
 
-- **Status** says whether Studio reaches it: **Ready**, **Installing** for a local server, **Needs sign-in** when the server refused the key, **Failed**, or **Off**.
+- **Status** says whether Studio reaches it: **Ready**, **Installing** for a local server, **Needs sign-in** when the server refused the key or wants a sign-in, **Failed**, or **Off**.
+- **Sign-in**, for a server you sign in to: **Sign in** or **Sign in again**, and **Sign out**.
 - **Setup** changes the title and the fields, and for a local server where its VM gets each key. Studio tries a new value before it keeps it, as it does when you add a server.
 - **Computers** changes which computers have it.
 - **Test** connects and lists the tools.

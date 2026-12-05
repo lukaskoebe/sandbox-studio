@@ -19,6 +19,10 @@
   stays in that VM, or as a placeholder Studio swaps in on the way out, and the hosts it reaches
   ask on Home like a computer's. You set one up in Settings like a remote one, from custom JSON
   or the MCP Registry, and its page shows the install, its log and a **Reinstall** button.
+- Remote MCP servers that take no key, such as Atlassian's for Jira and Confluence, now work:
+  **Sign in** on the server's page opens the provider in a new tab, and Studio keeps and renews
+  the sign-in; computers never see it. When it stops working, a card on Home asks you to sign
+  in again. A provider that won't send you back to Studio takes a pasted address instead.
 - New computers, and computers you rebase, run OpenCode 2.4.5. Its chats keep their sessions
   from before and show a marker when OpenCode compacts the conversation; a computer you don't
   rebase keeps OpenCode 1.18.35.
