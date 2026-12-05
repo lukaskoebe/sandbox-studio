@@ -107,3 +107,32 @@ func TestOnboardingFirstReadSkipsWhatAlreadyHappened(t *testing.T) {
 		t.Fatalf("an existing user's first read: %v", m)
 	}
 }
+
+// A one-time note is read once, for good: it is no feature of the card and doesn't finish it,
+// stopping the tips leaves it alone, and showing the tips again brings it back.
+func TestOnboardingNotes(t *testing.T) {
+	h, s := newTestServer(t)
+	env := newEnvironment(t, s, "work")
+	put := func(body string) {
+		t.Helper()
+		if rec := do(h, "PUT", testOrigin+"/api/onboarding?env="+env.ID, body); rec.Code != http.StatusOK {
+			t.Fatalf("put %s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if o, _ := onboardingOf(t, h, env.ID); o.Notes == nil || len(o.Notes) != 0 {
+		t.Fatalf("fresh notes: %#v", o.Notes)
+	}
+	put(`{"seen":[],"dismissed":false,"tipsOff":true,"notes":["browser-password"]}`)
+	o, _ := onboardingOf(t, h, env.ID)
+	if len(o.Notes) != 1 || o.Notes[0] != "browser-password" || o.DoneAt != nil || len(o.Features) != 5 {
+		t.Fatalf("after reading the note: %+v", o)
+	}
+	// A page that leaves notes out reads none.
+	put(`{"seen":[],"dismissed":false,"tipsOff":false}`)
+	if o, _ := onboardingOf(t, h, env.ID); len(o.Notes) != 0 {
+		t.Fatalf("shown again: %+v", o.Notes)
+	}
+	if rec := do(h, "PUT", testOrigin+"/api/onboarding?env="+env.ID, `{"seen":[],"dismissed":false,"tipsOff":false,"notes":["paste"]}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("an unknown note: %d %s", rec.Code, rec.Body)
+	}
+}

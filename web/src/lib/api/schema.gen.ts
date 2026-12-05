@@ -3497,7 +3497,7 @@ export interface paths {
         get: operations["getOnboarding"];
         /**
          * Record which tips were seen, and whether the card or the tips are put away
-         * @description Replaces the stored progress. An empty seen list with dismissed and tipsOff false shows the tips again.
+         * @description Replaces the stored progress. An empty seen list with dismissed and tipsOff false and no notes shows the tips and notes again.
          */
         put: operations["setOnboarding"];
         post?: never;
@@ -6684,6 +6684,8 @@ export interface components {
              */
             doneAt?: string;
             features: components["schemas"]["OnboardingFeature"][];
+            /** @description The one-time notes the user has read: browser-password says what a teammate can see of what the user types into its browser. Stopping the tips doesn't stop them */
+            notes: "browser-password"[];
             /** @description The user stopped the tips */
             tipsOff: boolean;
         };
@@ -6697,6 +6699,8 @@ export interface components {
         };
         OnboardingUpdateBody: {
             dismissed: boolean;
+            /** @description The one-time notes the user has read; left out, none */
+            notes?: "browser-password"[] | null;
             /** @description The features whose tips the user closed */
             seen: ("network" | "push" | "browser" | "preview" | "secret")[] | null;
             tipsOff: boolean;

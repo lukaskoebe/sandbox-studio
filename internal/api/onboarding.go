@@ -19,6 +19,11 @@ const settingOnboarding = "onboarding.v1"
 // onboardingFeatures are the features the onboarding shows, in the order of Home's card.
 var onboardingFeatures = []string{"network", "push", "browser", "preview", "secret"}
 
+// onboardingNotes are the notes the page shows once, where something happens for the first
+// time: browser-password where the user first types into a password field of a teammate's
+// browser. They are not features of the card, so they never tick it off.
+var onboardingNotes = []string{"browser-password"}
+
 // OnboardingFeature is one feature of the onboarding: whether it happened, and whether the
 // user closed its tip. Home's card ticks it off on either.
 type OnboardingFeature struct {
@@ -33,6 +38,7 @@ type Onboarding struct {
 	Dismissed bool                `json:"dismissed" doc:"The user put the card away with Not now"`
 	TipsOff   bool                `json:"tipsOff" doc:"The user stopped the tips"`
 	DoneAt    *time.Time          `json:"doneAt,omitempty" doc:"When every feature had happened or been seen"`
+	Notes     []string            `json:"notes" nullable:"false" enum:"browser-password" doc:"The one-time notes the user has read: browser-password says what a teammate can see of what the user types into its browser. Stopping the tips doesn't stop them"`
 }
 
 // onboardingStored is what the setting keeps; happened is read from the environment.
@@ -41,6 +47,7 @@ type onboardingStored struct {
 	Dismissed bool       `json:"dismissed"`
 	TipsOff   bool       `json:"tipsOff"`
 	DoneAt    *time.Time `json:"doneAt,omitempty"`
+	Notes     []string   `json:"notes,omitempty"`
 }
 
 func (s *Server) registerOnboarding(api huma.API) {
@@ -62,12 +69,13 @@ func (s *Server) registerOnboarding(api huma.API) {
 			Seen      []string `json:"seen" enum:"network,push,browser,preview,secret" doc:"The features whose tips the user closed"`
 			Dismissed bool     `json:"dismissed"`
 			TipsOff   bool     `json:"tipsOff"`
+			Notes     []string `json:"notes,omitempty" enum:"browser-password" doc:"The one-time notes the user has read; left out, none"`
 		}
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "setOnboarding", Method: http.MethodPut, Path: "/api/onboarding", Tags: []string{"setup"},
 		Summary:     "Record which tips were seen, and whether the card or the tips are put away",
-		Description: "Replaces the stored progress. An empty seen list with dismissed and tipsOff false shows the tips again.",
+		Description: "Replaces the stored progress. An empty seen list with dismissed and tipsOff false and no notes shows the tips and notes again.",
 	}, func(ctx context.Context, in *onboardingUpdate) (*struct{ Body Onboarding }, error) {
 		if _, err := s.Store.Environment(ctx, in.Env); err != nil {
 			return nil, apiError(err)
@@ -78,8 +86,14 @@ func (s *Server) registerOnboarding(api huma.API) {
 				seen = append(seen, k)
 			}
 		}
+		notes := []string{}
+		for _, k := range onboardingNotes {
+			if slices.Contains(in.Body.Notes, k) {
+				notes = append(notes, k)
+			}
+		}
 		out, err := s.onboardingState(ctx, in.Env, &onboardingStored{
-			Seen: seen, Dismissed: in.Body.Dismissed, TipsOff: in.Body.TipsOff,
+			Seen: seen, Dismissed: in.Body.Dismissed, TipsOff: in.Body.TipsOff, Notes: notes,
 		})
 		return &struct{ Body Onboarding }{out}, apiError(err)
 	})
@@ -143,5 +157,11 @@ func (s *Server) onboardingState(ctx context.Context, envID string, update *onbo
 		}
 	}
 	out.Dismissed, out.TipsOff, out.DoneAt = st.Dismissed, st.TipsOff, st.DoneAt
+	out.Notes = []string{}
+	for _, k := range onboardingNotes {
+		if slices.Contains(st.Notes, k) {
+			out.Notes = append(out.Notes, k)
+		}
+	}
 	return out, nil
 }

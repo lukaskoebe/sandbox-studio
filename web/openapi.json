@@ -7891,6 +7891,16 @@
             },
             "type": "array"
           },
+          "notes": {
+            "description": "The one-time notes the user has read: browser-password says what a teammate can see of what the user types into its browser. Stopping the tips doesn't stop them",
+            "items": {
+              "enum": [
+                "browser-password"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "tipsOff": {
             "description": "The user stopped the tips",
             "type": "boolean"
@@ -7899,7 +7909,8 @@
         "required": [
           "features",
           "dismissed",
-          "tipsOff"
+          "tipsOff",
+          "notes"
         ],
         "type": "object"
       },
@@ -7937,6 +7948,19 @@
         "properties": {
           "dismissed": {
             "type": "boolean"
+          },
+          "notes": {
+            "description": "The one-time notes the user has read; left out, none",
+            "items": {
+              "enum": [
+                "browser-password"
+              ],
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "seen": {
             "description": "The features whose tips the user closed",
@@ -28773,7 +28797,7 @@
         ]
       },
       "put": {
-        "description": "Replaces the stored progress. An empty seen list with dismissed and tipsOff false shows the tips again.",
+        "description": "Replaces the stored progress. An empty seen list with dismissed and tipsOff false and no notes shows the tips and notes again.",
         "operationId": "setOnboarding",
         "parameters": [
           {
