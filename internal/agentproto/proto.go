@@ -318,6 +318,9 @@ const (
 	// MethodReportIssue offers the user a report, for Studio's developers, of something in
 	// Studio or the sandbox that confused or misled the agent (docs/reports.md).
 	MethodReportIssue = "report_issue"
+	// MethodSoulPropose proposes a new soul for the sandbox's teammate, which the user reviews
+	// before Studio saves it (docs/teammates.md#soul-changes).
+	MethodSoulPropose = "soul_propose"
 
 	// MethodForgeSync fetches ~/forge again now (docs/agent-cli.md#forge). It is no MCP tool:
 	// only `studio forge sync` makes it.

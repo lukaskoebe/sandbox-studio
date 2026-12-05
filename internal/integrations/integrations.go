@@ -49,6 +49,9 @@ type Decision struct {
 	// Comment, for a git.comment approved with allow, is the comment as the user edited it.
 	// Nil posts it as it is.
 	Comment *CommentEdit
+	// Soul, for a teammate.soul approved with allow, is the soul as the user edited it. Nil
+	// saves the proposal as it is.
+	Soul *string
 }
 
 // CommentEdit is a comment on a pull request's conversation as the user posts it.

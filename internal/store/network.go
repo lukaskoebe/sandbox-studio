@@ -372,6 +372,36 @@ func (s *Store) RequestExactApproval(ctx context.Context, a Approval) (out Appro
 	return out, created, tx.Commit()
 }
 
+// ApprovalReplaced is the payload state RequestApprovalInstead gives the requests it dismisses.
+const ApprovalReplaced = "replaced"
+
+// RequestApprovalInstead records a pending request in place of the environment's pending
+// requests of the same kind whose payload holds the same value at field, from any sandbox, as
+// one proposal per teammate does: in the same transaction those are dismissed with their
+// payload's state set to ApprovalReplaced, so only the newest waits and an answer to an old card
+// finds it gone. An identical request from the same sandbox counts an attempt instead.
+func (s *Store) RequestApprovalInstead(ctx context.Context, a Approval, field, value string) (out Approval, created bool, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return a, false, err
+	}
+	defer tx.Rollback()
+	t := now()
+	_, err = tx.ExecContext(ctx, `UPDATE approvals SET status = ?, payload = json_set(payload, '$.state', ?), decided_at = ?, updated_at = ?
+		WHERE environment_id = ? AND kind = ? AND status = 'pending'
+		AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.' || ?) END = ?
+		AND NOT (IFNULL(sandbox_id, '') = ? AND subject = ? AND payload = ?)`,
+		StatusDismissed, ApprovalReplaced, t, t, a.EnvironmentID, a.Kind, field, value, a.SandboxID, a.Subject, string(a.Payload))
+	if err != nil {
+		return a, false, err
+	}
+	out, created, err = requestApprovalTx(ctx, tx, a)
+	if err != nil {
+		return out, created, err
+	}
+	return out, created, tx.Commit()
+}
+
 // RequestApprovalAndUpdateChatItem creates an approval and links it to its chat item in
 // the same transaction. A permission approval is not visible without its item link.
 func (s *Store) RequestApprovalAndUpdateChatItem(ctx context.Context, a Approval, it ChatItem) (out Approval, updated ChatItem, created bool, err error) {
@@ -546,6 +576,28 @@ func (s *Store) ApprovalsByKind(ctx context.Context, kind, status string, limit 
 // approval does not exist or was already decided.
 func (s *Store) DecideApproval(ctx context.Context, envID, id, status, ruleID string) error {
 	return DecideApprovalTx(ctx, s.db, envID, id, status, ruleID)
+}
+
+// DecideApprovalPayload moves a pending approval to status and replaces its payload with what
+// the decision made of it, together. It returns ErrNotFound if the approval does not exist or
+// was already decided.
+func (s *Store) DecideApprovalPayload(ctx context.Context, envID, id, status string, payload []byte) error {
+	return decideApprovalPayloadTx(ctx, s.db, envID, id, status, payload)
+}
+
+func decideApprovalPayloadTx(ctx context.Context, tx interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, envID, id, status string, payload []byte) error {
+	t := now()
+	res, err := tx.ExecContext(ctx, `UPDATE approvals SET status = ?, payload = ?, decided_at = ?, updated_at = ?
+		WHERE environment_id = ? AND id = ? AND status = 'pending'`, status, string(payload), t, t, envID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // ApprovedWithoutState lists the approved approvals of a kind, across environments, whose

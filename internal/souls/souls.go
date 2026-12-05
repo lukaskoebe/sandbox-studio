@@ -1,0 +1,239 @@
+// Package souls lets a teammate's agent propose a new soul for itself, which the user reviews
+// before Studio saves it (docs/teammates.md#soul-changes). The soul is how the teammate works,
+// in the user's words, so an agent never writes it alone: the card shows the change as a diff
+// beside the agent's reason, and the user saves it, edits it first, or declines it with a note.
+package souls
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
+	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
+	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
+)
+
+// Kind is a teammate's proposal for its own soul.
+const Kind = "teammate.soul"
+
+// MaxReason bounds the agent's reason, in characters: a sentence or two for the user.
+const MaxReason = 500
+
+// What became of a proposal, in its payload's state.
+const (
+	Saved     = "saved"
+	Declined  = "declined"
+	Dismissed = "dismissed"
+	// Replaced is a proposal a newer one of the same teammate took the place of.
+	Replaced = store.ApprovalReplaced
+)
+
+// Payload is what a teammate.soul card shows, and once decided, what became of it.
+type Payload struct {
+	TeammateID   string `json:"teammateId"`
+	TeammateName string `json:"teammateName"`
+	SandboxID    string `json:"sandboxId"`
+	SandboxName  string `json:"sandboxName"`
+	Old          string `json:"old" doc:"The teammate's soul when it proposed the change"`
+	Soul         string `json:"soul" doc:"The soul the teammate proposes, in full"`
+	Reason       string `json:"reason" doc:"Why, in the teammate's words"`
+	State        string `json:"state,omitempty" enum:"saved,declined,dismissed,replaced" doc:"Empty while it waits; replaced when a newer proposal of the teammate took its place"`
+	Saved        string `json:"saved,omitempty" doc:"The soul as Studio saved it: the proposal, or the user's edit of it"`
+	Edited       bool   `json:"edited,omitempty" doc:"The user edited the proposal before saving it"`
+	Note         string `json:"note,omitempty" doc:"The user's note on declining it"`
+}
+
+// Proposal is a teammate.soul approval as its card shows it.
+type Proposal struct {
+	Payload
+	// Current lets the card compare the proposal with the soul as it is, which the user may
+	// have edited since the teammate proposed the change.
+	Current *string `json:"current,omitempty" doc:"The teammate's soul now, while the proposal waits; absent once it is decided or if the teammate is gone"`
+}
+
+// ReadProposal decodes a teammate.soul approval and, while it waits, adds the teammate's soul now.
+func ReadProposal(ctx context.Context, st *store.Store, a store.Approval) (*Proposal, error) {
+	var d Proposal
+	if err := json.Unmarshal(a.Payload, &d.Payload); err != nil {
+		return nil, err
+	}
+	if a.Status == store.StatusPending {
+		if tm, err := st.Teammate(ctx, a.EnvironmentID, d.TeammateID); err == nil {
+			d.Current = &tm.Soul
+		}
+	}
+	return &d, nil
+}
+
+// Service raises and settles teammate.soul approvals.
+type Service struct {
+	Store *store.Store
+	Bus   *events.Bus
+	Log   *slog.Logger
+}
+
+var _ integrations.Integration = (*Service)(nil)
+
+func (s *Service) ID() string                    { return "souls" }
+func (s *Service) Routes() []gateway.VirtualHost { return nil }
+func (s *Service) Jobs() []integrations.Job      { return nil }
+func (s *Service) Tools() []integrations.Tool {
+	return []integrations.Tool{{Def: agentcall.SoulProposeTool, Handle: s.propose}}
+}
+func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
+	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, Outcome: s.outcome}}
+}
+
+func (s *Service) propose(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
+	var in struct {
+		Soul   string `json:"soul"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal(params, &in); err != nil {
+		return nil, integrations.ToolError("invalid arguments: %v", err)
+	}
+	if sb.TeammateID == "" {
+		return nil, integrations.ToolError("this computer has no teammate, so there is no soul to change")
+	}
+	soul, reason := strings.TrimSpace(in.Soul), strings.Join(strings.Fields(in.Reason), " ")
+	switch {
+	case soul == "":
+		return nil, integrations.ToolError("give the whole new soul: it replaces the one you have")
+	case reason == "":
+		return nil, integrations.ToolError("say in a sentence or two why: the user reads it beside the change")
+	case utf8.RuneCountInString(reason) > MaxReason:
+		return nil, integrations.ToolError("the reason is longer than %d characters: say it in a sentence or two", MaxReason)
+	}
+	if err := teammates.CheckSoul(soul); err != nil {
+		return nil, integrations.ToolError("%s", strings.TrimPrefix(err.Error(), teammates.ErrInvalid.Error()+": "))
+	}
+	tm, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
+	if err != nil {
+		return nil, err
+	}
+	if soul == strings.TrimSpace(tm.Soul) {
+		return nil, integrations.ToolError("that is your soul as it is: propose only a change")
+	}
+	raw, err := json.Marshal(Payload{TeammateID: tm.ID, TeammateName: tm.Name, SandboxID: sb.ID, SandboxName: sb.Name,
+		Old: tm.Soul, Soul: soul, Reason: reason})
+	if err != nil {
+		return nil, err
+	}
+	// One proposal per teammate waits: a newer one, from any of its computers, takes the old
+	// card's place, so the user never answers a change the teammate has moved on from.
+	a, _, err := s.Store.RequestApprovalInstead(ctx, store.Approval{
+		EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: Kind,
+		Subject: tm.Name + " wants to change its instructions", Payload: raw,
+	}, "teammateId", tm.ID)
+	if err != nil {
+		return nil, err
+	}
+	s.publish(events.TopicApprovals, sb.EnvironmentID, a.ID, "")
+	return map[string]any{"approval": a.ID, "status": "awaiting approval",
+		"message": "The user reviews the change on Studio's Home and saves, edits or declines it. Go on with your work; `studio wait " + a.ID +
+			"` or approval_status says what became of it, and a saved soul reaches your instructions from your next session."}, nil
+}
+
+// decide settles a proposal. Allow saves the soul, as the user edited it or as proposed, the
+// way the teammate's settings do, so its computers get it as an edit there reaches them; deny
+// declines it with the user's note; dismiss closes it.
+func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.Decision) error {
+	var p Payload
+	if err := json.Unmarshal(a.Payload, &p); err != nil {
+		return fmt.Errorf("soul proposal: %w", err)
+	}
+	switch d.Action {
+	case integrations.Allow:
+		text := p.Soul
+		if d.Soul != nil {
+			text = strings.TrimSpace(*d.Soul)
+		}
+		if err := teammates.CheckSoul(text); err != nil {
+			return fmt.Errorf("%w: %v", integrations.ErrAction, err)
+		}
+		if _, err := s.Store.Teammate(ctx, a.EnvironmentID, p.TeammateID); errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("%w: %s is no longer a teammate here, so there is no soul to save", integrations.ErrAction, p.TeammateName)
+		} else if err != nil {
+			return err
+		}
+		p.State, p.Saved, p.Edited = Saved, text, text != p.Soul
+		raw, err := json.Marshal(p)
+		if err != nil {
+			return err
+		}
+		if err := s.Store.ApproveTeammateSoul(ctx, a.EnvironmentID, a.ID, p.TeammateID, text, raw); err != nil {
+			return err
+		}
+		// As a save in the settings does: open tabs refetch the teammate, and its connected
+		// computers get their managed instructions written again.
+		s.publish(events.TopicTeammates, a.EnvironmentID, "", p.TeammateID)
+	case integrations.Deny, integrations.Dismiss:
+		status := store.StatusDenied
+		p.State, p.Note = Declined, strings.TrimSpace(d.Note)
+		if d.Action == integrations.Dismiss {
+			status, p.State, p.Note = store.StatusDismissed, Dismissed, ""
+		}
+		raw, err := json.Marshal(p)
+		if err != nil {
+			return err
+		}
+		if err := s.Store.DecideApprovalPayload(ctx, a.EnvironmentID, a.ID, status, raw); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("%w %q", integrations.ErrAction, d.Action)
+	}
+	s.publish(events.TopicApprovals, a.EnvironmentID, a.ID, "")
+	return nil
+}
+
+// outcome is what became of a proposal, for approval_status: saved (with the soul as saved when
+// the user edited it), declined with the user's note, dismissed, or replaced by a newer one.
+func (s *Service) outcome(_ context.Context, a store.Approval) (map[string]any, bool, error) {
+	var p Payload
+	if err := json.Unmarshal(a.Payload, &p); err != nil {
+		return nil, false, err
+	}
+	if p.State == "" {
+		return nil, false, nil
+	}
+	return View(p), true, nil
+}
+
+// View is a decided proposal as the agent reads it.
+func View(p Payload) map[string]any {
+	v := map[string]any{"status": p.State}
+	switch p.State {
+	case Saved:
+		if p.Edited {
+			v["edited"], v["soul"] = true, p.Saved
+			v["message"] = "The user edited your proposal before saving it: your soul now reads as soul says. Work by it from now on; your instructions carry it from your next session."
+		} else {
+			v["message"] = "The user saved your soul as you proposed it. Work by it from now on; your instructions carry it from your next session."
+		}
+	case Declined:
+		v["message"] = "The user declined the change; your soul stays as it was."
+		if p.Note != "" {
+			v["note"] = p.Note
+		}
+	case Dismissed:
+		v["message"] = "The user closed the proposal without saving it; your soul stays as it was."
+	case Replaced:
+		v["message"] = "A newer proposal of yours took its place."
+	}
+	return v
+}
+
+func (s *Service) publish(topic, envID, id, teammateID string) {
+	if s.Bus != nil {
+		s.Bus.Publish(events.Event{Topic: topic, EnvironmentID: envID, ID: id, TeammateID: teammateID})
+	}
+}

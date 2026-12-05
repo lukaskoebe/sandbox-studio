@@ -67,6 +67,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxinfo"
 	"github.com/lukaskoebe/sandbox-studio/internal/secretcheck"
+	"github.com/lukaskoebe/sandbox-studio/internal/souls"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
@@ -476,6 +477,8 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 		id := api.HostGitIdentity(ctx)
 		return append(reports.SystemNames(), reports.Name{Text: id.Name, Label: "user"}, reports.Name{Text: id.Email, Label: "email"})
 	}})
+	// Settles teammate.soul approvals: an agent's proposed soul, saved only once the user agrees.
+	integs = append(integs, &souls.Service{Store: st, Bus: bus, Log: log})
 	transfers := &sandboxes.Transfers{} // archives source VMs upload when a copy moves their disks
 	gw := &gateway.Gateway{
 		Addr: gatewayAddr, Key: key, Policy: engine, Sandbox: st.LookupSandbox,

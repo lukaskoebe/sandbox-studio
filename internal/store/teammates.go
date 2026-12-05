@@ -495,6 +495,30 @@ func (s *Store) UpdateTeammate(ctx context.Context, p Teammate) (Teammate, error
 	return s.Teammate(ctx, p.EnvironmentID, p.ID)
 }
 
+// ApproveTeammateSoul saves a teammate's soul as the user approved it from a proposal, with the
+// approval moved to approved and its payload replaced, in one transaction: the soul changes only
+// while the approval is pending, and an approval isn't marked approved for a soul that wasn't
+// saved. Only the soul changes, so an edit of the teammate's other fields isn't undone. It
+// returns ErrNotFound if the approval isn't pending or the teammate is gone.
+func (s *Store) ApproveTeammateSoul(ctx context.Context, envID, approvalID, teammateID, soul string, payload []byte) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := decideApprovalPayloadTx(ctx, tx, envID, approvalID, StatusApproved, payload); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, "UPDATE teammates SET soul = ?, updated_at = ? WHERE environment_id = ? AND id = ?", soul, now(), envID, teammateID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
 // Teammate returns one teammate of an environment.
 func (s *Store) Teammate(ctx context.Context, envID, id string) (Teammate, error) {
 	p, err := scanTeammate(s.db.QueryRowContext(ctx, "SELECT "+teammateCols+" FROM teammates WHERE environment_id = ? AND id = ?", envID, id))

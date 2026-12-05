@@ -116,6 +116,7 @@ var commandNames = map[string]struct {
 	agentproto.MethodSandboxInfo:                {"info", nil},
 	agentproto.MethodApprovalStatus:             {"wait", []string{"approval"}},
 	agentproto.MethodReportIssue:                {"report", []string{"title"}},
+	agentproto.MethodSoulPropose:                {"soul propose", nil},
 	agentproto.MethodBrowserOpen:                {"browser open", []string{"url"}},
 	agentproto.MethodBrowserClick:               {"browser click", []string{"ref"}},
 	agentproto.MethodBrowserFill:                {"browser fill", []string{"ref", "text"}},

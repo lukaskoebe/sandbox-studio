@@ -468,6 +468,35 @@ func TestCLIWaitForAnApproval(t *testing.T) {
 	}
 }
 
+// A soul proposal takes its text from a file or stdin and waits for the user like a review:
+// saved ends 0, declined 1.
+func TestCLISoulPropose(t *testing.T) {
+	status := "approved"
+	f := &fakeCaller{reply: func(method string, raw json.RawMessage) (any, error) {
+		switch method {
+		case agentproto.MethodSoulPropose:
+			return map[string]any{"status": "awaiting approval", "approval": "ap2"}, nil
+		case agentproto.MethodApprovalStatus:
+			return map[string]any{"approval": "ap2", "status": status, "settled": true, "result": map[string]any{"status": "saved"}}, nil
+		}
+		return nil, errors.New("unexpected " + method)
+	}}
+	r := runCLI(t, f, "Careful.\n", nil, "soul", "propose", "--reason", "You asked twice.", "--soul-file", "-")
+	if r.code != ExitWaiting || !strings.Contains(r.stderr, "studio wait ap2") {
+		t.Fatalf("code %d, stderr %q", r.code, r.stderr)
+	}
+	if got := params(t, f.calls[0]); got["soul"] != "Careful.\n" || got["reason"] != "You asked twice." {
+		t.Fatalf("params %v", got)
+	}
+	if r = runCLI(t, f, "", nil, "soul", "propose", "--reason", "x", "--soul-file", "body.md", "--wait"); r.code != ExitOK || !strings.Contains(r.stdout, "saved") {
+		t.Fatalf("saved: code %d, stdout %q", r.code, r.stdout)
+	}
+	status = "denied"
+	if r = runCLI(t, f, "", nil, "wait", "ap2"); r.code != ExitFailed {
+		t.Fatalf("declined: code %d", r.code)
+	}
+}
+
 // Comments the reviewer leaves on a push while it waits end `studio wait` with 75, printing
 // them; comments there already when it began don't, so waiting again waits for the decision.
 func TestCLIWaitReturnsWhenTheReviewerComments(t *testing.T) {
