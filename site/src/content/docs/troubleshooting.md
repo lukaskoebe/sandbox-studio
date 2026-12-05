@@ -66,7 +66,7 @@ Restore waits on a fix in microsandbox ([#1736](https://github.com/superradcompa
 
 ## A preview does not open
 
-Confirm the computer is running, the server is listening on the port you selected, and you opened the link on the machine running Studio. Preview links use `.localhost`; they are not intended for another device on your LAN. If the preview shows an old version of the app, or an app that no longer runs on that port, choose **Reload fresh** in the preview's bar: a service worker may be answering from its cache.
+Confirm the computer is running, the server is listening on the port you selected, and you opened the link on the machine running Studio. Preview links use `.localhost`; they are not intended for another device on your LAN. If the preview shows an old version of the app, or an app that no longer runs on that port, choose **Reload fresh** in the preview's bar: a service worker may be answering from its cache. If it says the app sent you to HTTPS, the app redirects to `https://localhost`, which a preview can't follow: turn that redirect off while you develop. For other redirects, see [Open a preview](../sandboxes/#open-a-preview).
 
 ## Checkpoints, forks or disk resizes fail after an upgrade
 

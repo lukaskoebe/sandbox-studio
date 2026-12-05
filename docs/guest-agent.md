@@ -124,7 +124,9 @@ instead, which has its git name the chat to Studio's git remote
   the server does, so the host never reuses a dropped keep-alive connection. Each preview
   is its own origin.
   Opening one goes through a short-lived ticket (see [API](api.md#auth)). The UI lists the
-  listening ports from the `ports` stream.
+  listening ports from the `ports` stream. The app's redirects to `localhost`, its loopback
+  addresses or the computer's name land on the preview of their port, and its cookies for
+  `localhost` become the preview's own ([API](api.md#auth), `internal/preview/redirect.go`).
 - Service workers: when the browser fetches a preview's service worker script (header
   `Service-Worker: script`), Studio puts a small fetch handler on its first line that sends
   Studio's own paths (`/__studio/`) to the network before the app's handlers run. A worker

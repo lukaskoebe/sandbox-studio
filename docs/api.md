@@ -94,6 +94,48 @@ from other local users and from web pages:
   forward and go-to-a-path commands from that page only, the path on its own origin. A page
   without the bridge (not HTML, or before Studio's script) still opens a typed path, with a new
   login on it.
+- Redirects (`internal/preview/redirect.go`): an app writes its own address as it sees it,
+  such as `http://localhost:3000/login` from a base URL in its config, which the browser would
+  take to the user's own computer. So the proxy rewrites a `Location` (on any status, a 201's
+  too) and a `Refresh` that name the computer: `localhost`, a loopback or unspecified address
+  (`127.0.0.0/8`, `::1`, `0.0.0.0`, `::`), the computer's host name (the guest's hello, which is
+  the sandbox's name), or a preview host of the same sandbox on the same Studio port. The same
+  port becomes the preview's own host, keyed if it was, with the path, query and fragment.
+  Another port's preview has a cookie of its own, so a tab's navigation there goes through a
+  one-time login on it: a new ticket in the `Location`, with `next` (a keyed host goes straight
+  to the other port's keyed host). A script's fetch, a 201 and a POST's 307 or 308 get the plain
+  address, which lets in only a browser already logged in there. Relative addresses, other
+  schemes and sites, other sandboxes' previews, another Studio port and `*.localhost`
+  subdomains stay as they are. Who reaches what doesn't change: the login is for the same
+  sandbox, whose app reaches its other ports anyway.
+- In a frame (`Sec-Fetch-Dest: iframe` on a navigation), a redirect to another port or another
+  site becomes a page of Studio's (200, `no-store`, the app's cookies kept). Its script shows
+  it only in the panel's frame: the parent is the top window, on a loopback host at Studio's
+  port (and the frame's ancestor, where the browser names it), and of another origin. There the
+  port page posts the bridge's link message for `localhost:<port>/path`, so the panel switches
+  to that port, or says nothing listens there; the away page offers Open in new tab, an `open`
+  message on which the panel opens the page that redirected (after a POST, the one shown) in a
+  tab of its own, and Continue here. Sign-in pages refuse to be framed, and the cookies an app
+  sets in the cross-site frame, such as a sign-in's state, never reach a tab. Any other frame,
+  such as one of the app's own, goes on at once to where the redirect went, another port
+  through its login with `embed=1`, and without scripts by a `<noscript>` refresh.
+- An HTTPS address of the computer, from a preview reached over plain HTTP (`X-Forwarded-Proto:
+  http`), gets a page saying that the preview can't follow it: Studio speaks plain HTTP to the
+  guest, so it would loop on an app that insists on HTTPS (ASP.NET Core's
+  `UseHttpsRedirection`) or leave the preview. A script's fetch keeps the redirect.
+- A guest's `Set-Cookie` whose `Domain` is the computer's (`localhost`, a loopback or
+  unspecified address, its host name) or the preview's own host loses the attribute, so the
+  cookie is host-only on that preview: in the computer it reaches every port of localhost, here
+  that preview alone. Any other `Domain` is still dropped.
+- What the proxy can't rewrite: addresses a page builds in the browser. Where the browser has
+  the Navigation API (Chromium), the bridge cancels a framed page's own navigation to
+  `localhost:<port>` (a script setting `location`, a meta refresh, a form) and hands it to the
+  panel as a link. Otherwise, and in a tab of its own, `location.href`, `fetch` or a form to
+  `http://localhost:8080` reach the user's computer. Each port is a site with its own login, so
+  pages can't share cookies or fetch across ports either; a dev server's proxy keeps an API on
+  the page's origin. An OAuth provider calls back to the address registered with it, so
+  `http://localhost:3000/callback` lands on the user's computer: the preview's address
+  (`http://3000-<id>.localhost:<studio-port>/callback`) has to be registered too.
 - Both of the panel's frames (the preview and the hidden renewal) are sandboxed with
   everything a web app needs (scripts, its own origin and storage, forms, dialogs, popups that
   leave the sandbox, downloads) but top navigation, so a script in the preview can't send
