@@ -189,10 +189,11 @@ type page struct {
 	// visible is set when a credential went into a field that shows it: agent screenshots,
 	// history screenshots and frames stop until the page changes.
 	visible bool
-	// userPassword is set when a password field of the page got the focus while the user drove:
-	// agent screenshots stop and snapshots blank every field value until the address changes
-	// (passwords.go).
-	userPassword bool
+	// hasPassword is set when a password may be in a field of the page: a password field got
+	// the focus while the user drove, or Studio filled a credential. Agent screenshots and
+	// history screenshots stop, and snapshots blank every field value, until the address
+	// changes (passwords.go).
+	hasPassword bool
 	// frame is the latest screencast frame relayed, as the guest sent it, and when.
 	frame   []byte
 	frameAt time.Time
@@ -536,24 +537,24 @@ func (st *state) reset() {
 	}
 	st.session, st.grants, st.eph, st.sites, st.hosts = "", nil, nil, nil, nil
 	st.fwdFrom, st.fwdPorts = "", nil
-	st.url, st.loading, st.refs, st.credRefs, st.secrets, st.visible, st.userPassword = "", "", nil, nil, nil, false, false
+	st.url, st.loading, st.refs, st.credRefs, st.secrets, st.visible, st.hasPassword = "", "", nil, nil, nil, false, false
 	st.frame, st.frameAt, st.size = nil, time.Time{}, nil
 }
 
 // navigated forgets what belonged to the previous page.
 func (pg *page) navigated(url string) {
-	pg.url, pg.loading, pg.refs, pg.credRefs, pg.visible, pg.userPassword = url, "", nil, nil, false, false
+	pg.url, pg.loading, pg.refs, pg.credRefs, pg.visible, pg.hasPassword = url, "", nil, nil, false, false
 	pg.turn.saw(url)
 }
 
 // A URL observation can be a same-document change with credential fields still visible.
 // Invalidate element refs, but keep the screenshot restriction until a confirmed open. A
-// password the user typed is forgotten, though: a sign-in page that moves on to another
-// address, as single-page apps do, has nearly always let go of its form, and keeping it would
-// hide the app from the agents for as long as it doesn't load another document.
+// password typed or filled into the page is forgotten, though: a sign-in page that moves on to
+// another address, as single-page apps do, has nearly always let go of its form, and keeping
+// it would hide the app from the agents for as long as it doesn't load another document.
 func (pg *page) observedURL(url string) {
 	if url != pg.url {
-		pg.url, pg.refs, pg.credRefs, pg.userPassword = url, nil, nil, false
+		pg.url, pg.refs, pg.credRefs, pg.hasPassword = url, nil, nil, false
 	}
 	pg.loading = ""
 	pg.turn.saw(url)

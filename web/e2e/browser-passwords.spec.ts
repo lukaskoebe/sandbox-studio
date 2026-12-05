@@ -127,7 +127,7 @@ test("the first password field you focus explains what the teammate sees", async
   await expect(note).toHaveCount(0)
   expect(await notes()).toEqual([])
   const shot = (await call("browser_screenshot", {}))!
-  expect(shot.error).toContain("typed into a password field on this page")
+  expect(shot.error).toContain("typed or filled into this page")
   const snap = JSON.stringify((await call("browser_snapshot", {}))!.result)
   expect(snap).toContain("its field values are hidden")
   expect(snap).not.toContain("ada@example.com")
@@ -164,4 +164,55 @@ test("the first password field you focus explains what the teammate sees", async
   await page.getByRole("button", { name: /^Hand back to / }).click()
   const again = (await call("browser_screenshot", {}))!
   expect(again.error ?? "").not.toContain("password field")
+})
+
+// A login Studio fills for the agent marks the page as well: a Show password button could turn
+// the field into text, so the agent gets no screenshot of it until it moves on.
+test("a filled login keeps the agent from screenshots of its page", async ({
+  api,
+  env,
+}) => {
+  const host = `shop-${Math.random().toString(36).slice(2, 8)}.test`
+  const tm = await addTeammate(
+    api,
+    env,
+    `Ada ${Math.random().toString(36).slice(2, 8)}`
+  )
+  const sb = await api.createSandbox(sandboxName("web"), tm)
+  const base = `/api/environments/${env}/teammates/${tm}/browser`
+  await api.json("POST", `${base}/start`)
+  await expect
+    .poll(async () => (await api.json<Status>("GET", base))!.vm)
+    .toBe("running")
+  const login = `SHOP_${Math.random().toString(36).slice(2, 8).toUpperCase()}`
+  await api.json("POST", `/api/environments/${env}/secrets`, {
+    name: login,
+    value: "hunter2",
+    hosts: [host],
+    teammateIds: [tm],
+    browserOnly: true,
+    agentMayUse: true,
+  })
+  const call = (method: string, params: object) =>
+    api.json<Call>("POST", `/api/e2e/sandboxes/${sb}/calls`, {
+      method,
+      params,
+      wait: true,
+    })
+  await call("browser_open", { url: `https://${host}/login` })
+  await call("browser_snapshot", {})
+  const filled = (await call("browser_fill_credential", {
+    ref: "e2",
+    name: login,
+  }))!
+  expect(filled.error).toBeUndefined()
+  const shot = (await call("browser_screenshot", {}))!
+  expect(shot.error).toContain("typed or filled into this page")
+  const snap = JSON.stringify((await call("browser_snapshot", {}))!.result)
+  expect(snap).toContain("its field values are hidden")
+  expect(snap).not.toContain("hunter2")
+
+  await call("browser_open", { url: "https://example.com/order" })
+  const again = (await call("browser_screenshot", {}))!
+  expect(again.error).toBeUndefined()
 })

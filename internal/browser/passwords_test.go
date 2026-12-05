@@ -9,6 +9,8 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
 // A password field the user focuses while driving reaches the view, with its box, and keeps
@@ -46,7 +48,7 @@ func TestPasswordFieldWhileDriving(t *testing.T) {
 	flagged := func() bool {
 		f.svc.mu.Lock()
 		defer f.svc.mu.Unlock()
-		return st.userPassword
+		return st.hasPassword
 	}
 	waitFlag := func(want bool, what string) {
 		t.Helper()
@@ -92,7 +94,7 @@ func TestPasswordFieldWhileDriving(t *testing.T) {
 	}
 
 	// Handed back, the page stays out of screenshots and its fields are blank.
-	if _, err := f.call(f.sbAda, agentproto.MethodBrowserScreenshot, `{}`); err == nil || !strings.Contains(err.Error(), "typed into a password field") {
+	if _, err := f.call(f.sbAda, agentproto.MethodBrowserScreenshot, `{}`); err == nil || !strings.Contains(err.Error(), passwordShot) {
 		t.Fatalf("screenshot after a typed password: %v", err)
 	}
 	snap := f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`).(string)
@@ -124,13 +126,13 @@ func TestPasswordMarkGoesWithTheAddress(t *testing.T) {
 	st := f.state(f.ada.ID)
 	mark := func() {
 		f.svc.mu.Lock()
-		st.userPassword = true
+		st.hasPassword = true
 		f.svc.mu.Unlock()
 	}
 	marked := func() bool {
 		f.svc.mu.Lock()
 		defer f.svc.mu.Unlock()
-		return st.userPassword
+		return st.hasPassword
 	}
 
 	mark()
@@ -157,5 +159,57 @@ func TestPasswordMarkGoesWithTheAddress(t *testing.T) {
 	}
 	if marked() {
 		t.Fatal("the agent's look at another page kept the password")
+	}
+}
+
+// A credential Studio fills into a password field marks its page too: the page's "Show
+// password" button would turn the field into text, so the agent gets no screenshot of the page
+// and no value of its fields, and the action log no screenshot either, until it moves on.
+func TestCredentialFillMarksThePage(t *testing.T) {
+	f := newFixture(t)
+	sec, err := f.st.CreateSecret(f.ctx, store.Secret{EnvironmentID: f.env, Name: "example-login", Sealed: []byte("sealed"), Hosts: []string{"example.com"}, Placeholder: "studio-cred"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.keys[sec.ID] = sentinel
+	if _, err := f.st.AddBrowserPattern(f.ctx, store.BrowserPattern{EnvironmentID: f.env, TeammateID: f.ada.ID, Action: "*", Origin: "https://example.com", Verdict: store.BrowserAllow}); err != nil {
+		t.Fatal(err)
+	}
+	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
+	go func() {
+		a := f.pending(KindCredential)
+		for _, k := range f.svc.ApprovalKinds() {
+			if k.Kind == KindCredential {
+				if err := k.Decide(f.ctx, a, integrations.Decision{Action: integrations.Allow}); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+	}()
+	f.mustCall(f.sbAda, agentproto.MethodBrowserFillCredential, `{"ref":"e2","name":"example-login"}`)
+	// The page shows the password, as its button does once pressed.
+	f.fb.mu.Lock()
+	f.fb.fields[1].typ, f.fb.fields[1].autocomplete = "text", ""
+	f.fb.mu.Unlock()
+
+	if _, err := f.call(f.sbAda, agentproto.MethodBrowserScreenshot, `{}`); err == nil || err.Error() != passwordShot {
+		t.Fatalf("a screenshot of the page: %v", err)
+	}
+	snap := f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`).(string)
+	if strings.Contains(snap, sentinel) || strings.Contains(snap, "ada@example.com") || !strings.Contains(snap, passwordNote) {
+		t.Fatalf("snapshot of the page:\n%s", snap)
+	}
+	f.mustCall(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`)
+	acts, _ := f.st.BrowserActions(f.ctx, f.env, f.ada.ID, "", 100)
+	for _, a := range acts {
+		if a.Action == "click" && a.Screenshot != "" {
+			t.Fatalf("the click on the marked page kept a screenshot: %+v", a)
+		}
+	}
+
+	// Another page has screenshots again.
+	f.mustCall(f.sbAda, agentproto.MethodBrowserOpen, `{"url":"https://example.com/account"}`)
+	if _, err := f.call(f.sbAda, agentproto.MethodBrowserScreenshot, `{}`); err != nil {
+		t.Fatalf("a screenshot of another page: %v", err)
 	}
 }

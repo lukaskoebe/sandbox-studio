@@ -372,11 +372,11 @@ func (c *call) act(ctx context.Context, action, ref string, args []string, text,
 		return nil, err
 	}
 	c.s.mu.Lock()
-	visible := c.pg.visible
+	visible := c.pg.visible || c.pg.hasPassword
 	c.s.mu.Unlock()
 	_, shot, err := c.run(ctx, args, true)
 	if visible {
-		shot = nil // taken right after the action, it may still show the credential
+		shot = nil // taken right after the action, it may still show the credential or password
 	}
 	e := entry{actor: "agent", sandbox: c.sb.ID, action: action, target: target(info.Role, info.Name), url: url, outcome: "ok", detail: detail, shot: shot}
 	if err != nil {
@@ -551,9 +551,9 @@ func (c *call) snapshot(ctx context.Context, params json.RawMessage) (any, error
 	if err := c.authorize(ctx, Request{Action: "snapshot", Origin: Origin(snap.Origin)}, snap.Origin, ""); err != nil {
 		return nil, err
 	}
-	// The page the snapshot shows may be another than the one the user typed a password into.
+	// The page the snapshot shows may be another than the one a password went into.
 	c.s.mu.Lock()
-	hidden := c.pg.userPassword && snap.Origin == c.pg.url
+	hidden := c.pg.hasPassword && snap.Origin == c.pg.url
 	c.s.mu.Unlock()
 	text, refs, err := c.s.redactSnapshot(ctx, c.st, c.pg, snap, hidden)
 	if err != nil {
@@ -775,10 +775,10 @@ func (c *call) screenshot(ctx context.Context, params json.RawMessage) (any, err
 	url, _ := c.currentURL(ctx)
 	// Asked after the address, which forgets the password once the page has moved on.
 	c.s.mu.Lock()
-	typed := c.pg.userPassword
+	marked := c.pg.hasPassword
 	c.s.mu.Unlock()
-	if typed {
-		return nil, refuse("the user typed into a password field on this page, so screenshots are off until the page's address changes; use `studio browser snapshot`")
+	if marked {
+		return nil, refuse(passwordShot)
 	}
 	if err := c.authorize(ctx, Request{Action: "screenshot", Origin: Origin(url)}, url, ""); err != nil {
 		return nil, err

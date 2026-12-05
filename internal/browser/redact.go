@@ -35,8 +35,8 @@ type Field struct {
 	Probed bool
 	// Credential marks a field Studio filled from the vault.
 	Credential bool
-	// Hidden marks a field of a page the user may have typed a password into, where every
-	// value is blanked (passwords.go).
+	// Hidden marks a field of a page a password may have been typed or filled into, where
+	// every value is blanked (passwords.go).
 	Hidden bool
 }
 
@@ -45,7 +45,7 @@ var sensitiveAutocomplete = []string{"current-password", "new-password", "one-ti
 
 // Sensitive reports whether a field's value must be blanked: a password input, a field
 // whose autocomplete names a password, a one-time code or payment card data (cc-*), a field
-// Studio filled with a credential, one on a page the user typed a password into, one a
+// Studio filled with a credential, one on a page a password went into, one a
 // sensitive pattern covers, or one whose attributes could not be read (fail closed).
 func (f Field) Sensitive(origin string, patterns []store.BrowserPattern) bool {
 	if !f.Probed || f.Credential || f.Hidden || f.Type == "password" {

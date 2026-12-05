@@ -14,7 +14,8 @@ import (
 // could press one. So while the user drives, the watched page reports a password field that
 // gets the focus (selectScript), and until the page's address changes Studio keeps the agents
 // from screenshots of that page and blanks every field value in their snapshots of it. The
-// view hears of the field too, for the note on what the teammate can see.
+// view hears of the field too, for the note on what the teammate can see. A credential Studio
+// fills marks its page the same way (credential.go), for the same button.
 
 // passwordBinding is the function the page calls when a password field gets the focus.
 const passwordBinding = "__studioPasswordFocused"
@@ -38,7 +39,7 @@ func (s *Service) passwordFocused(ctx context.Context, client *websocket.Conn, p
 	// A payload that isn't understood still counts: the page said a password field has the focus.
 	_ = json.Unmarshal([]byte(p.Payload), &field)
 	s.mu.Lock()
-	pg.userPassword = true
+	pg.hasPassword = true
 	s.mu.Unlock()
 	msg := map[string]any{"type": "studio_password_field"}
 	if r := field.Rect; r != nil && r.Width >= 0 && r.Height >= 0 && r.X > -1e5 && r.Y > -1e5 && r.X < 1e5 && r.Y < 1e5 && r.Width < 1e5 && r.Height < 1e5 {
@@ -61,9 +62,12 @@ func (s *Service) frameNavigated(pg *page, params json.RawMessage) {
 		return
 	}
 	s.mu.Lock()
-	pg.userPassword = false
+	pg.hasPassword = false
 	s.mu.Unlock()
 }
 
 // passwordNote tells the agent why a page's field values are blank.
-const passwordNote = "note: the user typed into a password field on this page, so its field values are hidden until the page's address changes"
+const passwordNote = "note: a password was typed or filled into this page, so its field values are hidden until the page's address changes"
+
+// passwordShot is the agent's answer to a screenshot of such a page.
+const passwordShot = "a password was typed or filled into this page, so screenshots are off until the page's address changes; use `studio browser snapshot`"

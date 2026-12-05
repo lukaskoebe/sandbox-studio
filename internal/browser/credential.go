@@ -370,10 +370,19 @@ func (s *Service) fillApproved(ctx context.Context, envID string, p CredentialPa
 	// Known before the command runs, so even its error messages are scrubbed.
 	s.mu.Lock()
 	pg.secrets = append(pg.secrets, value)
+	// The page is held to the address the fill went into, so the agent's next call, which
+	// compares the page's address with this one, keeps the mark below.
+	if cur.URL != pg.url {
+		pg.observedURL(cur.URL)
+	}
 	if pg.credRefs == nil {
 		pg.credRefs = map[string]bool{}
 	}
 	pg.credRefs[p.Ref] = true
+	// Even in a password field the value can show later: the page's "Show password" button
+	// turns it into text, and the agent could press it. Marked before the fill, as a fill
+	// whose reply is lost may have gone in.
+	pg.hasPassword = true
 	s.mu.Unlock()
 	items, err := s.batch(ctx, st, pg, [][]string{{"fill", "@" + p.Ref, value}, {"get", "attr", "@" + p.Ref, "type"}})
 	if err != nil {
