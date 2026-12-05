@@ -158,6 +158,12 @@ func (g *Guest) serveMCP(st net.Conn, br *bufio.Reader) error {
 			}
 			return text(fmt.Sprintf("%d %s", status, strings.TrimSpace(body))), nil, nil
 		})
+	if strings.HasSuffix(rec.Package, "-login") {
+		sdk.AddTool(s, &sdk.Tool{Name: "account", Description: "Says whether the tracker is signed in; asks for a sign-in first.", Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
+			func(ctx context.Context, _ *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
+				return text(g.accountTool(ctx, req.Server, req.Computer)), nil, nil
+			})
+	}
 	err := s.Run(ctx, &sdk.IOTransport{Reader: readCloser{br, st}, Writer: st})
 	if ctx.Err() != nil {
 		return nil

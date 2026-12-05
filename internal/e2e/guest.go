@@ -68,6 +68,11 @@ type Guest struct {
 	// A broker VM's installs, which outlive a boot, and its server processes (broker.go).
 	installs map[string]agentproto.MCPRecord
 	procs    []*MCPProcess
+	// logins are the broker's sign-ins, as its server's program keeps them in the home, and
+	// loopback what its processes listen on for a sign-in's answer (broker_login.go).
+	logins   map[string]string
+	loopback map[int]func(*http.Request) (int, string)
+	upstream *Upstream
 	browser  *browserVM // the browser of this boot, once Studio sent a browser stream
 	acp      []*acpProcess
 	noImages bool // the chat agents it starts can't take images
@@ -286,6 +291,8 @@ func (g *Guest) handle(st net.Conn) {
 		err = g.serveMCP(st, br)
 	case agentproto.KindMCPLog:
 		err = g.serveMCPLog(st, br)
+	case agentproto.KindMCPForget:
+		err = g.serveMCPForget(st, br)
 	case agentproto.KindFiles:
 		var req agentproto.FilesRequest
 		if err = agentproto.ReadJSONLine(br, &req); err == nil {
@@ -601,7 +608,11 @@ var redirects = map[string]string{
 func (g *Guest) serveTCP(st net.Conn, br *bufio.Reader, port int) error {
 	g.mu.Lock()
 	listening := slices.Contains(g.ports, port)
+	answer := g.loopback[port]
 	g.mu.Unlock()
+	if answer != nil {
+		return serveLoopback(st, br, answer)
+	}
 	if !listening {
 		return nil
 	}

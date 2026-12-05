@@ -162,6 +162,7 @@ func (r *Runtime) bootLocked(v *vm) {
 	g, ok := r.guests[v.sandboxID]
 	if !ok {
 		g = newGuest(v.sandboxID, r.Log)
+		g.upstream = r.Upstream
 		r.guests[v.sandboxID] = g
 	}
 	g.boot(v.socket, v.egress)
