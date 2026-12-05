@@ -37,6 +37,7 @@ import { CredentialIssueDecision } from "@/components/credential-issue"
 import { ApprovalTip } from "@/components/feature-tip"
 import { GitCredentialDecision } from "@/components/git-credential"
 import { ReportDecision } from "@/components/studio-report"
+import { SoulChangeDecision } from "@/components/soul-change"
 import {
   GitApprovalSummary,
   isGitApproval,
@@ -474,6 +475,13 @@ function RowActions({
         scope="environment"
       />
     )
+  // The change is read before it is saved: Review opens the card in place, with its diff.
+  if (a.kind === "teammate.soul")
+    return (
+      <Button size="sm" variant="outline" onClick={onOpen}>
+        Review
+      </Button>
+    )
   if (a.kind === "browser.credential")
     return <TwoWords approval={a} allow="Fill" scope="teammate" />
   if (a.kind === "browser.action")
@@ -840,6 +848,8 @@ export function ApprovalBody({
       return <CredentialIssueDecision approval={approval} />
     case "studio.report":
       return <ReportDecision approval={approval} />
+    case "teammate.soul":
+      return <SoulChangeDecision approval={approval} />
   }
   if (approval.kind === "chat.permission" && approval.chatPermission)
     return <ChatPermissionSummary approval={approval} />

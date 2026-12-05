@@ -15,6 +15,7 @@ import {
   ScalesIcon,
   SealCheckIcon,
   ShieldIcon,
+  SparkleIcon,
   type Icon,
 } from "@phosphor-icons/react"
 import type { Approval } from "@/lib/api/client"
@@ -275,6 +276,18 @@ const kinds: Record<string, ApprovalKind> = {
     icon: MegaphoneIcon,
     area: "chat",
   },
+  // The soul is the teammate's "Instructions" in its settings, so the card says so too.
+  "teammate.soul": {
+    title: "Instructions",
+    summary: (a) => {
+      const c = a.soulChange
+      return c
+        ? `${c.teammateName} wants to change its instructions`
+        : a.subject
+    },
+    icon: SparkleIcon,
+    area: "chat",
+  },
 }
 
 kinds["network.request"] = kinds.network
@@ -330,6 +343,7 @@ export function approvalSource(a: Approval): string | undefined {
     a.chatPermission?.sandboxName ??
     a.report?.teammateName ??
     a.report?.sandboxName ??
+    a.soulChange?.sandboxName ??
     a.leadPlan?.lead
   )
 }
@@ -357,6 +371,13 @@ export function approvalDecision(a: Approval): string {
     return a.status === "approved" ? "Updating the secret" : "Not now"
   if (a.kind === "studio.report")
     return a.status === "approved" ? "Opened on GitHub" : "Not sent"
+  if (a.kind === "teammate.soul") {
+    const c = a.soulChange
+    if (a.status === "approved")
+      return c?.edited ? "Saved with your edits" : "Saved"
+    if (a.status === "denied") return "Declined"
+    return c?.state === "replaced" ? "Replaced by a newer one" : "Dismissed"
+  }
   if (a.network?.tracker) return "Denied · tracker"
   if (a.reverted) return "Reverted · reviewer"
   switch (a.network?.decided) {

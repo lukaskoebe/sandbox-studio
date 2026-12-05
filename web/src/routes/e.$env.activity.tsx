@@ -200,6 +200,7 @@ function ActivitySettings() {
                       <Details
                         text={
                           a.network?.reason ||
+                          soulDetails(a) ||
                           (a.ruleId ? notes.get(a.ruleId) : undefined)
                         }
                       />
@@ -213,6 +214,13 @@ function ActivitySettings() {
       )}
     </ColumnPage>
   )
+}
+
+/** A soul proposal's details: the user's note on declining it, or the teammate's reason. */
+function soulDetails(a: Approval) {
+  const c = a.soulChange
+  if (!c) return undefined
+  return c.note ? `Note: ${c.note}` : c.reason
 }
 
 /** One line of details, in full on hover. */
