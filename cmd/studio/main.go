@@ -52,6 +52,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/heartbeat"
+	"github.com/lukaskoebe/sandbox-studio/internal/hostsleep"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
 	"github.com/lukaskoebe/sandbox-studio/internal/login"
@@ -553,7 +554,12 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 		Kinds: func(kind string) (integrations.ApprovalKind, bool) { return integs.Kind(kind) }})
 	// Every integration that serves MCP tools is in integs by now; the chat service serves none.
 	tsk := &tasks.Service{Store: st, Bus: bus, Log: log}
-	route := routeCalls(st, integs, brw, tsk, log, agentMem.HandleCall)
+	// The host's sleeps, told to an agent whose tool call ran across one (a timeout after
+	// the wake is the sleep's, not the command's).
+	hostSleeps := &hostsleep.Watcher{Log: log}
+	go hostSleeps.Run(ctx)
+	sleepNotes := &hostsleep.Notes{Sleeps: hostSleeps.Sleeps, Log: log}
+	route := routeCalls(st, integs, brw, tsk, log, sleepNotes.Route(agentMem.HandleCall))
 	hub.OnCall = func(ctx context.Context, id, method string, params json.RawMessage) (any, error) {
 		gitRemote.NoteCall(id, method, params) // a session runs: ~/forge stays current
 		return route(callerChat(ctx, st, id), id, method, params)
