@@ -106,3 +106,49 @@ func TestBuildSandboxKeepsDenyRules(t *testing.T) {
 		t.Fatalf("rule %+v, err %v; want the deny rule", rule, err)
 	}
 }
+
+// An MCP broker VM gets nothing from a security level, the curated list or the reviewer: at the
+// level open, and for a host on the curated list, it is asked. Its install hosts go through
+// while the install runs, and a rule the user made for it decides.
+func TestBrokerGetsNoLevel(t *testing.T) {
+	ctx := context.Background()
+	e, env, sb := newEngine(t)
+	e.Hold = 50 * time.Millisecond
+	if err := e.Store.SetSecurityLevel(ctx, env.ID, store.LevelOpen); err != nil {
+		t.Fatal(err)
+	}
+	req := Request{EnvironmentID: env.ID, SandboxID: sb.ID, SandboxName: "the Jira MCP server", Port: 443, NoLevel: true}
+	for _, host := range []string{"api.example.com", "registry.npmjs.org"} {
+		req.Host = host
+		if _, err := e.Decide(ctx, req); !errors.Is(err, ErrUndecided) {
+			t.Fatalf("%s: err %v, want ErrUndecided", host, err)
+		}
+		if ok, err := e.Resolvable(ctx, req); err != nil || ok {
+			t.Fatalf("%s resolvable: %v, %v", host, ok, err)
+		}
+	}
+	pending, err := e.Store.Approvals(ctx, env.ID, store.StatusPending, 10)
+	if err != nil || len(pending) != 2 {
+		t.Fatalf("the broker's hosts weren't asked: %d pending, %v", len(pending), err)
+	}
+	// The same request from a computer goes through at the level open.
+	plain := req
+	plain.NoLevel = false
+	if rule, err := e.Decide(ctx, plain); err != nil || rule.Action != store.ActionAllow {
+		t.Fatalf("a computer at the level open: rule %+v, err %v", rule, err)
+	}
+
+	install := req
+	install.Host, install.Preapproved = "registry.npmjs.org", []string{"registry.npmjs.org"}
+	if rule, err := e.Decide(ctx, install); err != nil || rule.Action != store.ActionAllow {
+		t.Fatalf("an install host: rule %+v, err %v", rule, err)
+	}
+	if _, err := e.Store.CreateRule(ctx, store.Rule{EnvironmentID: env.ID, SandboxID: sb.ID, Host: "api.example.com", Action: store.ActionAllow, Origin: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	e.changed(env.ID, true)
+	req.Host = "api.example.com"
+	if rule, err := e.Decide(ctx, req); err != nil || rule.Action != store.ActionAllow {
+		t.Fatalf("the broker's own rule: rule %+v, err %v", rule, err)
+	}
+}

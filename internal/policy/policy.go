@@ -94,8 +94,13 @@ type Request struct {
 	// being asked. Other hosts are refused, after the rules had their say.
 	Allowed []string
 	// Preapproved is set for a template build's VM (BuildHosts): hosts it may reach on ports 80
-	// and 443 without anyone being asked. Other hosts are decided as for any sandbox.
+	// and 443 without anyone being asked. Other hosts are decided as for any sandbox. An MCP
+	// broker VM has the registry hosts of its install here while the install runs.
 	Preapproved []string
+	// NoLevel is set for an MCP broker VM (store.SandboxKindMCPBroker): no security level,
+	// curated list or reviewer allows its connections. A rule allows a host, or the user does
+	// when asked.
+	NoLevel bool
 	// HTTP is the request, for a request on a terminated connection; nil for a connection.
 	HTTP *HTTPRequest
 }
@@ -312,10 +317,12 @@ func (e *Engine) decide(ctx context.Context, req Request, teammate string) (r st
 		return store.Rule{}, false, ErrPerRequest
 	}
 	host := Normalize(req.Host)
-	if r, ok, err := e.byLevel(ctx, req, teammate, host); err != nil {
-		return store.Rule{}, false, err
-	} else if ok {
-		return r, false, nil
+	if !req.NoLevel {
+		if r, ok, err := e.byLevel(ctx, req, teammate, host); err != nil {
+			return store.Rule{}, false, err
+		} else if ok {
+			return r, false, nil
+		}
 	}
 	for {
 		r, chosen, again, err := e.ask(ctx, req, host, teammate, wake)
@@ -912,6 +919,9 @@ func (e *Engine) Resolvable(ctx context.Context, req Request) (bool, error) {
 	}
 	if slices.Contains(req.Preapproved, host) {
 		return true, nil
+	}
+	if req.NoLevel {
+		return false, nil
 	}
 	level, off, err := e.level(ctx, req.EnvironmentID, teammate)
 	if err != nil {
