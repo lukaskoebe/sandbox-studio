@@ -416,6 +416,30 @@ SDK 0.7.8 ran commands in it and checkpointed it, running and stopped, and it st
 on msb 0.7.8 with its workspace intact. 0.7.8 has no database migrations. macOS and Windows
 are untested, and restore is still disabled (#1736).
 
+## S12 — Studio inside a Studio computer (2026-12-05)
+
+A scratch Studio (v0.33.0-62, msb 0.8.4) on a 14 GB, 8-core Linux host made a computer with
+`nestedVirt`, 4 CPUs, 8 GB and a 20 GB workspace, from the v0.33.0 base image.
+
+- **Works:** `/dev/kvm` is there and 0666, sudo works, and the image has Node 24, git, make,
+  gcc and Docker. Go isn't in the image: the go.dev tarball (1.26.7) went to `/usr/local/go`.
+  `make web` took 20 s and `make build` 17 minutes from a cold cache (both agent binaries,
+  then Studio). A Studio built there started with its data and msb home on `/workspace`,
+  installed msb and served its login link.
+- **Not reached: a computer inside it.** On the first try the outer VM died two minutes into
+  the inner Studio's image pull, most likely killed by the host's OOM killer: 8 GB of guest
+  memory on a host with about 7 GB free. msb's runtime logged no exit, and the host counted
+  4 OOM kills since boot. Studio started it again on the next SSH login. The second try,
+  at 4 GB, failed with a digest mismatch, because the pull the crash cut off had left a
+  half-written layer in msb's `cache/tmp`. The third try ran the host's disk out of space:
+  the outer VM's thin disks had grown to 11 GB (Go's caches, the inner msb install and
+  image layers), and they don't shrink.
+- **Findings:** the 4 GB default home disk is too small for Go's caches (85% full after one
+  build): give it 16 GB, or point `GOMODCACHE` and `GOCACHE` at `/workspace`. A dev build
+  needs `-image` with a published tag (or `make image` inside), since its own version has no
+  image. Plan for about 30 GB of free host disk (the base image on the host, then again
+  inside, plus the caches) and a host that can back the outer VM's memory with room to spare.
+
 ## Still open
 
 - S1–S3 on the Mac: GitHub's macOS runners have no Hypervisor.framework, so this needs a
