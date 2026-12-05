@@ -211,7 +211,7 @@ func (u *Upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"latest":"2.1.345","stable":"2.1.340"}`)
 		return
 	}
-	if u.pulls.serve(w, r) || u.serveMCP(w, r) {
+	if u.pulls.serve(w, r) || u.serveMCP(w, r) || u.serveRegistry(w, r) {
 		return
 	}
 	prefix, rest, ok := strings.Cut(r.URL.Path, ".git/")

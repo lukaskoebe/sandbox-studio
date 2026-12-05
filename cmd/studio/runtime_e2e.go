@@ -20,6 +20,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/e2e"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostlogins"
+	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/npmrelease"
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
@@ -143,6 +144,18 @@ func mcpClient() *http.Client { return fakeUpstream.Client() }
 
 // mcpHold is short, so tests see a call to review queued without waiting 30 s.
 const mcpHold = 5 * time.Second
+
+// mcpConnectHold leaves a test time to answer an mcp.connect card in the UI while the call
+// waits.
+const mcpConnectHold = 30 * time.Second
+
+// mcpRegistry searches the fake upstream's registry. It follows forgeClient.
+func mcpRegistry() *mcp.Registry {
+	return &mcp.Registry{BaseURL: "https://" + e2e.RegistryHost, HTTPClient: fakeUpstream.Client()}
+}
+
+// mcpTemplates adds the e2e template, which sets up the fake upstream's MCP server.
+func mcpTemplates() []mcp.Template { return e2e.MCPTemplates() }
 
 // harnessReleases asks the fake upstream, which stands in for npm too.
 func harnessReleases() api.HarnessReleases {

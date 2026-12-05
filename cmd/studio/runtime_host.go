@@ -24,6 +24,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostlogins"
+	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/msbdb"
 	"github.com/lukaskoebe/sandbox-studio/internal/npmrelease"
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
@@ -381,6 +382,15 @@ func mcpClient() *http.Client { return nil }
 
 // mcpHold is how long a call to review is held for a decision; 0 is mcp's 30 s.
 const mcpHold = 0
+
+// mcpConnectHold is how long request_mcp waits for the user; 0 is mcpHold.
+const mcpConnectHold = 0
+
+// mcpRegistry searches the official MCP Registry, public addresses only.
+func mcpRegistry() *mcp.Registry { return &mcp.Registry{} }
+
+// mcpTemplates are templates besides Studio's own: none.
+func mcpTemplates() []mcp.Template { return nil }
 
 // harnessReleases asks npm for the harnesses' newest releases.
 func harnessReleases() api.HarnessReleases { return &npmrelease.Finder{} }
