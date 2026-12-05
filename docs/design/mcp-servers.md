@@ -1,7 +1,9 @@
 # MCP servers that Studio owns (design)
 
 Status: proposal, 2026-12-05. Nothing is built. It's queued after v0.34.0, from the user's request of
-2026-12-05. The research is in `mcp-research.md` next to this file. Line numbers are from `main` at
+2026-12-05. The user's answers of 2026-12-05 are in: D1 as recommended (asked for a recommendation), D5
+changed to "listed, calls at Review", D10 changed to "upgrade OpenCode first", D11 "not yet". Spike S-M4
+is done (go-sdk); S-M1 to S-M3 are still to run. The research is in `mcp-research.md` next to this file. Line numbers are from `main` at
 e7f27079. **Unverified** marks what nobody has run, or read in a primary source, yet; stage 0 turns most
 of those into spikes.
 
@@ -18,7 +20,7 @@ edits MCP config inside a computer.
   with no headers, written where the agent's normal tools don't edit it.
 - **Generic.** One proxy for remote servers, one runner in a broker microVM for stdio servers, no
   per-server shims.
-- **One gate.** Each tool is Allow, Review or Off, and unknown tools are reviewed.
+- **One gate.** Each tool is Allow, Review or Off, and new or changed tools start at Review.
 - **No logins in the chat.** OAuth starts in Studio's UI, and `request_mcp("jira")` raises a card.
 
 ## Non-goals
@@ -116,10 +118,12 @@ is also the harness's server name.
 |---|---|---|
 | Claude Code 2.1.325 | `/etc/claude-code/managed-settings.json`: `managedMcpServers: {jira: {type: "http", url}}`, `env.MCP_TOOL_TIMEOUT` | same file: `allowedMcpServers` = `serverUrl https://mcp.studio.internal/*` + `serverCommand` for `studio-agent mcp` and `studio-agent claude-permission`; `allowManagedMcpServersOnly: true` |
 | Codex 0.162.1 | `/etc/codex/config.toml`: `[mcp_servers.jira] url`, `tool_timeout_sec`, `default_tools_approval_mode` | `/etc/codex/requirements.toml`: `identity.url` per server, `identity.command` for `studio` (the user layer merges per field and could change `url`) |
-| OpenCode 1.18.35 | the managed `~/.config/opencode/opencode.json`, rewritten every session start (`internal/harness/opencode.go:43-45`): `mcp.jira = {type: "remote", url, enabled: true}`; `OPENCODE_CONFIG_CONTENT` too if 1.18 reads it (unverified) | **weak**: the agent can add servers in project config. A real lock needs 2.x (D10). |
+| OpenCode 2.x (≥ 2.2.3, after stage 0b) | `/etc/opencode/opencode.json`: `mcp.jira = {type: "remote", url, enabled: true, oauth: false}` | the same file's `mcp.use` policy, which project and user config can't widen |
 
-The research read OpenCode 2.x sources, but the base image pins `opencode-ai` 1.18.35
-(`images/base/Dockerfile:55`). So `/etc/opencode` (2.0.28+) and `mcp.use` (2.2.3+) don't apply yet.
+The base image pins `opencode-ai` 1.18.35 (`images/base/Dockerfile:55`). The S-M3 source read found that
+1.18.35 already reads `/etc/opencode/opencode.json` as its highest layer below macOS MDM and takes
+`oauth: false`, but its layers are deep-merged, so project config can still add servers. The lock is
+`mcp.use` in 2.2.3+, so OpenCode moves to 2.x first (D10, stage 0b).
 
 **Claude Code: why not `managed-mcp.json`.** Today Studio's server reaches Claude three ways:
 
@@ -236,9 +240,11 @@ During the install job the registry's hosts are `Request.Preapproved`, as in tem
 - **Defaults at setup.** Setup shows every tool's full description. `readOnlyHint: true` preselects
   Allow ("the server says read-only"); the rest start at Review. Annotations are hints by the spec, so
   they only set defaults and card text.
-- **Unknown tools are hidden** (D5). A new tool, or one changed since it was accepted, stays out of
-  `tools/list` until an `mcp.tools` card accepts it. Then it starts at Review. Descriptions reach the
-  model at list time ("line jumping"), so reviewing calls alone is too late.
+- **New and changed tools start at Review** (D5, the user's choice). A tool that's new, or changed
+  since it was last seen, is listed at once with the policy Review, so every call raises a card. An
+  `mcp.tools` card shows the diff, and can turn the tool Off. Descriptions do reach the model at list
+  time ("line jumping"); the full description on the call card and the diff card are what a person
+  sees of that.
 - **A review is an `mcp.call` approval** through `RequestExactApproval`, with subject
   `<slug>/<tool>/<16 hex of sha256(canonical args)>` and payload `{mcp, tool, toolHash, arguments,
   computer, chat}`. Different calls are different cards; a retried identical call only raises
@@ -263,8 +269,8 @@ integrity, wheel hashes or OCI digest); and each tool's definition (name, title,
 annotations), with a hash.
 
 **How changes surface.** The upstream list is re-read on connect, on `list_changed` and when `ttlMs`
-runs out. A difference raises an `mcp.tools` card with a diff, drawn by `@pierre/diffs`. A removed tool
-goes at once.
+runs out. A difference raises an `mcp.tools` card with a diff, drawn by `@pierre/diffs`, and sets the
+changed tools back to Review, even ones that were Allow. A removed tool goes at once.
 
 **The limit.** Pinning catches changed descriptions, not changed behavior. A tool poisoned in the first
 list is shown in full at setup instead.
@@ -332,7 +338,7 @@ Migration 078, or whatever number is next. Every table cascades from `environmen
 | `mcp_servers` | `id`, `environment_id`, `slug`, `title`, `source` (template/registry/custom), `server_json`, `target` (`remote:<i>`/`package:<i>`), `field_values` (non-secret JSON), `auth` (none/header/oauth-studio/oauth-broker), `secret_mode` (value/placeholder/gated), `assign_all`, `status` (installing/ready/failed/needs-login/off), `status_note`, `artifact`, `broker_id`, timestamps | `UNIQUE(environment_id, slug)`. `server_json` is the file installed from, `_meta` included; `latest` is never resolved again. |
 | `mcp_secret_refs` | `mcp_id`, `field`, `secret_id` | `ON DELETE RESTRICT`, so the secrets page names the server that uses a secret |
 | `mcp_assignments` | `mcp_id`, `sandbox_id` | used only when `assign_all` is 0; forks and copies inherit the rows |
-| `mcp_tools` | `mcp_id`, `name`, `def`, `def_hash`, `policy` (allow/review/off), `state` (accepted/pending/removed), `seen_at`, `accepted_at` | `pending` tools are never listed |
+| `mcp_tools` | `mcp_id`, `name`, `def`, `def_hash`, `policy` (allow/review/off), `state` (seen/changed/removed), `seen_at`, `changed_at` | a `changed` tool is listed at Review until its card is read |
 | `mcp_calls` | `id`, `mcp_id`, `sandbox_id`, `chat_id`, `tool`, `args_hash`, `decided_by`, `status`, `ms`, `at` | kept 7 days, at most 5,000 rows per server |
 
 - **`assign_all`** covers every agent and plain computer, present and future. Browser, build, system
@@ -411,22 +417,34 @@ Approvals stay on `TopicApprovals`.
 - **Call card** (`mcp.call`): the tool, server, computer and chat; the arguments as a tree with long
   strings folded; the tool's description. Then **Allow once**, **Always allow this tool**, and
   **Deny** with a note.
-- **Tool-change card** (`mcp.tools`): added, changed and removed tools, with diffs, and **Accept** or
-  **Keep hidden**.
+- **Tool-change card** (`mcp.tools`): added, changed and removed tools, with diffs. They're already
+  listed at Review; the card offers **OK**, **Turn off** per tool, and **Allow** for a tool marked
+  read-only.
 - **Sign-in dialog:** see path 2, with paste-back as the fallback.
 
 ## Build stages
 
 Each stage ships on its own, without a flag. Sizes are rough: agent days, and lines including tests.
 
-**Stage 0: spikes (2–3 days).** Results go to `docs/spikes.md`.
+**Stage 0: spikes (2–3 days).** Results go to `docs/spikes.md`. S-M4 is done (below); S-M1 to S-M3
+were cut short by a full host disk and run again with stage 0b.
 
 - **S-M1, Claude Code.** The allowlist and `managedMcpServers` against `--mcp-config`, `--plugin-dir`
   and ACP; hot reload.
 - **S-M2, Codex.** The `/etc` layers, requirements and approval mode; CA trust for Rust and Bun.
 - **S-M3, OpenCode 1.18.35.** Remote entries, `OPENCODE_CONFIG_CONTENT`, `oauth: false`.
-- **S-M4, the MCP library.** go-sdk (both eras, server and client, stdio over an `io.ReadWriteCloser`,
-  Go 1.26, binary size) against a hand-written subset.
+- **S-M4, the MCP library: done, use go-sdk v1.9.0.** It speaks 2024-11-05 through 2026-07-28, as a
+  server and as a client, and its client falls back from `server/discover` to `initialize` for old
+  upstreams. stdio over any `io.ReadWriteCloser` works (`IOTransport`). A proxy keeps unknown schema
+  keys, `_meta` and `structuredContent`. Two settings matter: the agent-facing handler must be
+  `Stateless: true`, the only mode that serves both eras on one URL (it never sends `Mcp-Session-Id`, so
+  S-M1 to S-M3 check the harnesses accept that), and `DisableLocalhostProtection: true`, since the
+  gateway serves virtual hosts on the sandbox's connection. It adds about 2.5 MB to the binary.
+
+**Stage 0b: OpenCode 2.x** (D10; about 1 week). The image moves from `opencode-ai` 1.18.35 to the
+current 2.x (at least 2.2.3). The plugin, ACP and compaction (`internal/harness/opencode.go`, the
+OpenCode plugin, chat compaction) are ported and live-tested, and it ships as its own release before
+stage 1.
 
 **Stage 1: remote servers with a static header secret** (about 2.5 weeks; ~5k lines of Go, ~1.5k of TS).
 
@@ -436,7 +454,7 @@ Each stage ships on its own, without a flag. Sizes are rough: agent days, and li
 - **Reuses:** VirtualHost, approvals, the vault, `Configure`, `studio wait`, `@pierre/diffs`.
 - **New:** `Config.System` and its guest allowlist; the MCP server and client; the tables, API and UI.
 - **Go tests:** a fake upstream (httptest) in both eras and on old SSE; `Authorization` and cookies are
-  never forwarded; no 401 reaches the agent; policies, with pending tools hidden; hold, queue,
+  never forwarded; no 401 reaches the agent; policies, with changed tools back at Review; hold, queue,
   `Outcome` and merged retries; golden files for the `/etc` output; `applyConfig` refuses paths off the
   list.
 - **e2e:** a fake upstream in `internal/e2e`. Add it from Custom JSON, assign it, have the scripted
@@ -489,8 +507,8 @@ CIMD (D11).
 
 | Risk | Mitigation |
 |---|---|
-| Tool-description poisoning and shadowing (Invariant Labs; Trail of Bits' "line jumping") | Full descriptions at setup; pending tools hidden; only the pinned list served |
-| Rug pull (CVE-2025-54136, not re-checked) | Hashed definitions, the diff card, artifact pins |
+| Tool-description poisoning and shadowing (Invariant Labs; Trail of Bits' "line jumping") | Full descriptions at setup and on every card; new tools only at Review (D5 leaves them listed) |
+| Rug pull (CVE-2025-54136, not re-checked) | Hashed definitions; a changed tool drops back to Review with a diff card; artifact pins |
 | Injection through results; the lethal trifecta | Results are untrusted; the computer's network approvals stay the backstop; secrets masked |
 | Harness OAuth on a 401 | `mcp.studio.internal` never sends one |
 | Confused deputy, SSRF, URL injection in OAuth | Flows start only in Studio's UI; `DialPublic`; https-only URLs, never passed to a shell |
@@ -504,26 +522,27 @@ CIMD (D11).
 Each one has a recommended answer.
 
 - **D1. Studio terminates MCP and is the client for remote servers,** instead of a proxy that adds the
-  header. *Yes:* tokens never leave Studio, the protocol eras get translated, and there's one gate.
+  header. *Yes:* tokens never leave Studio, the protocol eras get translated, and there's one gate. The
+  user asked for a recommendation; S-M4 makes this cheaper than feared, since go-sdk does both sides.
 - **D2. One broker VM per stdio server,** shared by its computers, with a process per computer.
   *Yes*, rather than one broker per environment.
 - **D3. stdio secrets: the value in the broker by default** (your order), with a placeholder switch per
   server that's on for tested templates. Write-gating comes later. *Yes.*
 - **D4. A review holds the call for 30 s, then queues it,** and the result comes through
   `studio wait`. *Yes.* Always-sync runs into timeouts, and always-async slows down quick yeses.
-- **D5. New or changed tools stay hidden until you accept them on a diff card,** then start at Review.
-  This is stricter than "unknown → review". *Yes:* descriptions reach the model before any call.
+- **D5. New or changed tools are listed at once, at Review,** with a diff card. *Decided 2026-12-05:*
+  the user chose this over keeping them hidden until accepted.
 - **D6. Brokers ask for every host no rule covers, whatever the level.** No curated list, and no AI
   reviewer for broker hosts or `mcp.call`. *Yes.*
 - **D7. Tools only at first.** Resources, prompts and elicitation (as cards) come later; sampling isn't
   planned. *Yes.*
 - **D8. One account per server per environment.** Per-teammate accounts come later. *Yes.*
 - **D9. npm and PyPI first, OCI next;** no NuGet, MCPB or cargo. *Yes.*
-- **D10. OpenCode stays on 1.18.35 with a weak lock.** The real lock comes with a separate 2.x
-  upgrade, a major version for the plugin, ACP and compaction. *Yes.*
+- **D10. OpenCode moves to 2.x first** (stage 0b), so all three harnesses get a real lock from
+  stage 1. *Decided 2026-12-05.*
 - **D11. Outward-facing OAuth steps:** registering Studio as an OAuth app with GitHub, Atlassian and
-  others, and hosting a CIMD document on the project site. *Not yet.* Start with DCR, your own client
-  ID and paste-back, and ask again per provider.
+  others, and hosting a CIMD document on the project site. *Decided 2026-12-05: not yet.* Start with
+  DCR, your own client ID and paste-back, and ask again per provider.
 - **D12. OAuth path 2 uses a Studio-only login browser VM that forwards into the broker,** not Chromium
   inside the broker. *Yes.*
 - **D13. A new server defaults to All my computers,** plain computers included, with its tools at
