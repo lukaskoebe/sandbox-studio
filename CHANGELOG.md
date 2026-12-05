@@ -10,6 +10,11 @@
   wait for you again. While Studio owns a server, agents can't add MCP servers of their own,
   and a **Restart to apply** chip on a computer names the agents that need a restart to see a
   change.
+- MCP servers can also be local: an npm or PyPI package at an exact version, such as one run
+  with `npx` or `uvx`. Studio installs it in a VM of its own, shows the exact commands first,
+  and runs it there for each computer that calls it, so it never runs on a computer. Its key
+  stays in that VM, or as a placeholder Studio swaps in on the way out, and the hosts it reaches
+  ask on Home like a computer's. For now you set one up through the API.
 - New computers, and computers you rebase, run OpenCode 2.4.5. Its chats keep their sessions
   from before and show a marker when OpenCode compacts the conversation; a computer you don't
   rebase keeps OpenCode 1.18.35.
