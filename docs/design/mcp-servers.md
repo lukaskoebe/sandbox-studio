@@ -441,6 +441,25 @@ were cut short by a full host disk and run again with stage 0b.
   S-M1 to S-M3 check the harnesses accept that), and `DisableLocalhostProtection: true`, since the
   gateway serves virtual hosts on the sandbox's connection. It adds about 2.5 MB to the binary.
 
+**Source reads for S-M1 to S-M3** (2026-12-05, without a VM; they still run for real with stage 0b):
+
+- **Claude Code 2.1.337's binary** agrees with the docs: with `managed-mcp.json` present, every
+  `--mcp-config` server is refused, and `--strict-mcp-config` too. So no `managed-mcp.json`. Still
+  open: whether the allowlist filters `--mcp-config` and `--plugin-dir` stdio servers, whether a
+  `serverUrl` pattern matches, hot reload, a server that sends no session ID, and ACP `session/new`.
+- **Codex 0.162.1** speaks 2025-06-18 `initialize`; 2026-07-28 sits behind `features.mcp_2026_07_28`,
+  off by default. That's fine against the stateless endpoint. `requirements.toml` `identity.url` pins
+  the exact URL (headers stay free), and `identity.command` compares only the executable, not its
+  arguments. CA trust: `CODEX_CA_CERTIFICATE`, then `SSL_CERT_FILE`, then the system roots.
+  `default_tools_approval_mode` takes `auto`, `prompt`, `writes` or `approve`; under Studio's
+  `approval_policy = "never"` every mode is auto-approved already, so write `approve`.
+- **OpenCode 1.18.35** reads `/etc/opencode/opencode.json` as its top layer, above
+  `OPENCODE_CONFIG_CONTENT`, and remote entries take `oauth: false`. Set `timeout` explicitly: its
+  default is 5000 ms.
+- **go-sdk:** `AddTool` panics when an upstream schema isn't `type: "object"`. So Studio serves the
+  pinned list and the gate from `AddReceivingMiddleware`, which passes definitions through verbatim in
+  both eras. `internal/agentcall/mcp.go` stays hand-written.
+
 **Stage 0b: OpenCode 2.x** (D10; about 1 week). The image moves from `opencode-ai` 1.18.35 to the
 current 2.x (at least 2.2.3). The plugin, ACP and compaction (`internal/harness/opencode.go`, the
 OpenCode plugin, chat compaction) are ported and live-tested, and it ships as its own release before
