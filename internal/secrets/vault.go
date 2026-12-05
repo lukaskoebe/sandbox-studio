@@ -255,7 +255,7 @@ func (v *Vault) Create(ctx context.Context, sec store.Secret, value string) (sto
 	}
 	sec = store.Secret{
 		ID: id, EnvironmentID: sec.EnvironmentID, TeammateIDs: sec.TeammateIDs, SandboxID: sec.SandboxID,
-		Name: sec.Name, Sealed: v.Seal([]byte(value), []byte(id)), Hosts: hosts, Placeholder: newPlaceholder(), Note: sec.Note,
+		Name: sec.Name, Sealed: v.Seal([]byte(value), []byte(id)), Hosts: hosts, Placeholder: NewPlaceholder(), Note: sec.Note,
 		StudioOnly: sec.StudioOnly, BrowserOnly: sec.BrowserOnly, Username: sec.Username, AgentMayUse: sec.AgentMayUse && sec.BrowserOnly,
 		Kind: sec.Kind, Fields: sec.Fields,
 	}
@@ -384,8 +384,11 @@ func (v *Vault) Bindings(ctx context.Context, sb store.Sandbox) ([]Binding, erro
 	// unsealed leaves out secrets with a kind: a sandbox gets credentials made from them,
 	// never their value or a placeholder (internal/credentials).
 	visible := map[string]bool{}
-	for _, sec := range store.VisibleSecrets(list, sb.ID, sb.TeammateID) {
-		visible[sec.ID] = true
+	broker := sb.Kind == store.SandboxKindMCPBroker
+	if !broker {
+		for _, sec := range store.VisibleSecrets(list, sb.ID, sb.TeammateID) {
+			visible[sec.ID] = true
+		}
 	}
 	out := make([]Binding, 0, len(all))
 	for _, u := range all {
@@ -394,6 +397,37 @@ func (v *Vault) Bindings(ctx context.Context, sb store.Sandbox) ([]Binding, erro
 		} else {
 			out = append(out, Binding{Name: u.sec.Name, Placeholder: u.sec.Placeholder, Foreign: true})
 		}
+	}
+	if broker {
+		own, err := v.brokerBindings(ctx, sb)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, own...)
+	}
+	return out, nil
+}
+
+// brokerBindings are the secrets of an MCP broker VM: its server's secret fields in placeholder
+// mode, each bound to the hosts the user named for it. They are studio-only secrets, which no
+// other sandbox sees, and the placeholders are the server's own, not the secrets'. A broker
+// sees none of the environment's other secrets.
+func (v *Vault) brokerBindings(ctx context.Context, sb store.Sandbox) ([]Binding, error) {
+	list, err := v.st.BrokerSecrets(ctx, sb.EnvironmentID, sb.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Binding, 0, len(list))
+	for _, b := range list {
+		sec, err := v.st.SecretByID(ctx, sb.EnvironmentID, b.SecretID)
+		if err != nil {
+			return nil, fmt.Errorf("the secret of field %s: %w", b.Field, err)
+		}
+		value, err := v.Unseal(sec.Sealed, []byte(sec.ID))
+		if err != nil {
+			return nil, fmt.Errorf("secret %s: %w", sec.Name, err)
+		}
+		out = append(out, Binding{Name: sec.Name, Placeholder: b.Placeholder, Hosts: b.Hosts, Value: value})
 	}
 	return out, nil
 }
@@ -454,8 +488,12 @@ func (v *Vault) unsealed(ctx context.Context, envID string) ([]unsealed, error) 
 
 // Env maps the name of each secret sandbox sb sees to its placeholder. These are the
 // environment variables the sandbox gets. Secrets with a credential kind have none: their names
-// are a namespace of their own, which shadows no plain secret.
+// are a namespace of their own, which shadows no plain secret. An MCP broker VM gets none: its
+// server's processes get their secrets from Studio when they start (internal/mcp).
 func (v *Vault) Env(ctx context.Context, sb store.Sandbox) (map[string]string, error) {
+	if sb.Kind == store.SandboxKindMCPBroker {
+		return map[string]string{}, nil
+	}
 	list, err := v.st.Secrets(ctx, sb.EnvironmentID)
 	if err != nil {
 		return nil, err
@@ -559,9 +597,9 @@ func normalizeValue(value string) (string, error) {
 	return value, nil
 }
 
-// newPlaceholder returns what a sandbox sees instead of a value: 160 random bits in lower-case
+// NewPlaceholder returns what a sandbox sees instead of a value: 160 random bits in lower-case
 // base32, which is 32 characters without padding.
-func newPlaceholder() string {
+func NewPlaceholder() string {
 	b := make([]byte, 20)
 	rand.Read(b)
 	return "studio-" + strings.ToLower(base32.StdEncoding.EncodeToString(b))

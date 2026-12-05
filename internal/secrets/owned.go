@@ -24,7 +24,7 @@ func (v *Vault) Prepare(envID, name, value string, hosts []string, note string) 
 	id := store.NewID()
 	return store.Secret{
 		ID: id, EnvironmentID: envID, Name: name, Sealed: v.Seal([]byte(value), []byte(id)),
-		Hosts: hosts, Placeholder: newPlaceholder(), Note: note,
+		Hosts: hosts, Placeholder: NewPlaceholder(), Note: note,
 	}, nil
 }
 

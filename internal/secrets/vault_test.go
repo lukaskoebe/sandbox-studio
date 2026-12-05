@@ -588,6 +588,72 @@ func TestKindSecret(t *testing.T) {
 	}
 }
 
+// An MCP broker VM sees only its server's secret fields in placeholder mode, each bound to the
+// hosts named for it. The environment's secrets are foreign to it, a field in value mode isn't
+// there at all, and no computer sees the broker's placeholders.
+func TestBrokerBindings(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	env := newEnv(t, st, "work")
+	v := newVault(t, st)
+	shared, err := v.Create(ctx, store.Secret{EnvironmentID: env, Name: "API_KEY", Hosts: []string{"example.com"}}, "shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := v.Create(ctx, store.Secret{EnvironmentID: env, Name: "MCP_GH_TOKEN", StudioOnly: true}, "ghp_real")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := v.Create(ctx, store.Secret{EnvironmentID: env, Name: "MCP_GH_OTHER", StudioOnly: true}, "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := st.CreateMCPServer(ctx, store.MCPServer{EnvironmentID: env, Slug: "gh", Title: "GitHub", Source: "custom", ServerJSON: []byte(`{}`),
+		Target: "package:0", Secrets: map[string]string{"TOKEN": token.ID, "OTHER": other.ID},
+		PlaceholderHosts: map[string][]string{"TOKEN": {"api.github.com"}}, Placeholders: map[string]string{"TOKEN": "studio-brokertoken"},
+		Auth: "header", AssignAll: true, Status: "ready"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker, err := st.CreateBrokerSandbox(ctx, store.Sandbox{EnvironmentID: env, Name: "mcp-gh", CPUs: 1, MemoryMiB: 1024, WorkspaceMiB: 1024, DockerMiB: 256}, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := v.Bindings(ctx, broker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("bindings %+v; want the shared secret, foreign, and the token", got)
+	}
+	for _, b := range got {
+		switch b.Name {
+		case shared.Name:
+			if !b.Foreign || b.Value != nil {
+				t.Errorf("the environment's secret reached the broker: %+v", b)
+			}
+		case token.Name:
+			if b.Foreign || b.Placeholder != "studio-brokertoken" || string(b.Value) != "ghp_real" || !slices.Equal(b.Hosts, []string{"api.github.com"}) {
+				t.Errorf("the token's binding %+v", b)
+			}
+		default:
+			t.Errorf("unexpected binding %+v", b)
+		}
+	}
+	if e, err := v.Env(ctx, broker); err != nil || len(e) != 0 {
+		t.Fatalf("broker environment %v, %v; want none", e, err)
+	}
+	computer, err := v.Bindings(ctx, store.Sandbox{EnvironmentID: env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range computer {
+		if b.Placeholder == "studio-brokertoken" || b.Name == token.Name {
+			t.Errorf("a computer sees the broker's token: %+v", b)
+		}
+	}
+}
+
 // A browser login belongs to a teammate and carries a username; no sandbox of the teammate sees
 // it, in its environment or its requests, and only the teammate's browser logins list it.
 func TestBrowserLogin(t *testing.T) {
