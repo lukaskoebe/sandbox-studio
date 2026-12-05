@@ -31,6 +31,9 @@ const (
 	// tray's Quit and the UI's Quit ask, so pages say so and the Studio app closes. A restart
 	// or a signal sends nothing.
 	TopicStudio = "studio"
+	// TopicMCP: an MCP server Studio owns changed (its setup, assignments, tools or status);
+	// ID names it. Its computers get their harnesses' MCP config written again.
+	TopicMCP = "mcp"
 )
 
 // StudioQuit is the ID of the TopicStudio event sent as Studio quits.

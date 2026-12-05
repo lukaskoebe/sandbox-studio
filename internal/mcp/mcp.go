@@ -1,0 +1,391 @@
+// Package mcp serves the MCP servers that Studio owns (docs/mcp.md). The user sets a server up
+// once in Studio; each computer it is assigned to reaches it at
+// https://mcp.studio.internal/<slug>, through the gateway, with no credentials of its own.
+//
+// Studio terminates MCP on both sides: it is the server towards the agent and the client
+// towards the real server, and the gate sits between them. The tool list comes from the
+// pinned definitions, so a changed tool never reaches an agent unreviewed: it drops back to
+// review and raises an mcp.tools card. A call of a tool at review raises an mcp.call card and
+// is held for up to HoldFor, then queued; an allowed one runs once the user allows it, and
+// `studio wait` hands the agent the result. The server's credentials are studio-only secrets.
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
+	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// Host is the virtual host every server is served under, a path per server.
+const Host = "mcp.studio.internal"
+
+// URL is where a computer reaches a server.
+func URL(slug string) string { return "https://" + Host + "/" + slug }
+
+// Decisions, as integrations has them.
+type Decision = integrations.Decision
+
+const (
+	Allow   = integrations.Allow
+	Deny    = integrations.Deny
+	Dismiss = integrations.Dismiss
+)
+
+// ErrAction is a decision a card doesn't support.
+var ErrAction = integrations.ErrAction
+
+// How long the server's call log keeps calls, and how many per server at most.
+const (
+	keepCallsFor = 7 * 24 * time.Hour
+	keepCalls    = 5000
+)
+
+// refreshEvery is how often Studio reads each server's list again, to catch a changed tool
+// before an agent calls it.
+const refreshEvery = 15 * time.Minute
+
+// Vault reads studio-only secrets (secrets.Vault).
+type Vault interface {
+	Value(ctx context.Context, envID, id string) (string, error)
+}
+
+// Service is the mcp integration.
+type Service struct {
+	Store *store.Store
+	Vault Vault
+	Bus   *events.Bus
+	Log   *slog.Logger
+	// HTTPClient's transport reaches the servers; nil dials public addresses only.
+	HTTPClient *http.Client
+	// Hold is how long a call at review waits for the user; zero is HoldFor.
+	Hold time.Duration
+
+	mu       sync.Mutex
+	sessions map[sessionKey]*upstream
+	waiters  map[string][]chan struct{} // approval ID → held calls
+	// started holds the hash of the MCP set each harness session or chat agent started with,
+	// for Restart to apply.
+	started map[string]startedSet
+	// syncMu runs one comparison of tool lists at a time, so two can't raise cards that
+	// disagree.
+	syncMu sync.Mutex
+}
+
+var _ integrations.Integration = (*Service)(nil)
+
+func (s *Service) ID() string { return "mcp" }
+
+func (s *Service) Routes() []gateway.VirtualHost {
+	return []gateway.VirtualHost{{Name: Host, Serve: s.serve}}
+}
+
+func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
+	return []integrations.ApprovalKind{
+		{Kind: KindCall, Decide: s.decideCall, Outcome: s.callResult},
+		{Kind: KindTools, Decide: s.decideTools},
+	}
+}
+
+func (s *Service) Tools() []integrations.Tool { return nil }
+
+func (s *Service) Jobs() []integrations.Job {
+	return []integrations.Job{
+		{Name: "mcp-prune", Every: time.Hour, Run: s.prune},
+		{Name: "mcp-idle", Every: time.Minute, Run: s.closeIdle},
+		{Name: "mcp-refresh", Every: refreshEvery, Run: s.refreshAll},
+	}
+}
+
+func (s *Service) log() *slog.Logger {
+	if s.Log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return s.Log
+}
+
+// prune drops calls older than keepCallsFor and past the newest keepCalls of each server.
+func (s *Service) prune(ctx context.Context) error {
+	_, err := s.Store.PruneMCPCalls(ctx, time.Now().Add(-keepCallsFor), keepCalls)
+	return err
+}
+
+// refreshAll reads every server's list again.
+func (s *Service) refreshAll(ctx context.Context) error {
+	envs, err := s.Store.Environments(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, env := range envs {
+		list, err := s.Store.MCPServers(ctx, env.ID)
+		if err != nil {
+			return err
+		}
+		for _, m := range list {
+			if m.Status == "off" {
+				continue
+			}
+			if err := s.refresh(ctx, m.EnvironmentID, m.ID); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", m.Slug, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// failed records that a server can't be reached or refused Studio's credentials.
+func (s *Service) failed(ctx context.Context, m store.MCPServer, err error) {
+	status := "failed"
+	if errors.Is(err, ErrUnauthorized) {
+		status = "needs-login"
+	}
+	note := err.Error()
+	if m.Status == status && m.StatusNote == note {
+		return
+	}
+	if serr := s.Store.SetMCPServerStatus(context.WithoutCancel(ctx), m.EnvironmentID, m.ID, status, note); serr == nil {
+		s.publish(m.EnvironmentID, m.ID)
+	}
+}
+
+// ready records that a server answered.
+func (s *Service) ready(ctx context.Context, m store.MCPServer) {
+	if m.Status == "ready" || m.Status == "off" {
+		return
+	}
+	if err := s.Store.SetMCPServerStatus(ctx, m.EnvironmentID, m.ID, "ready", ""); err == nil {
+		s.publish(m.EnvironmentID, m.ID)
+	}
+}
+
+// Setup is a server as the user sets it up.
+type Setup struct {
+	EnvironmentID string
+	Parsed        Parsed
+	Slug, Title   string
+	Remote        int
+	// Values are the fields' values; a secret field's value becomes a studio-only secret.
+	Values map[string]string
+	// SecretIDs name existing secrets for secret fields instead.
+	SecretIDs  map[string]string
+	AssignAll  bool
+	SandboxIDs []string
+}
+
+// SecretStore keeps the studio-only secrets of a server's secret fields (secrets.Vault).
+type SecretStore interface {
+	Create(ctx context.Context, sec store.Secret, value string) (store.Secret, error)
+	Update(ctx context.Context, envID, id string, value *string, hosts []string, note string, username *string) (store.Secret, error)
+	Delete(ctx context.Context, envID, id string) error
+}
+
+// Create sets a server up: it checks the fields, stores secret values as studio-only
+// secrets, connects to list the tools, and pins them, read-only ones allowed and the rest at
+// review. A server that can't be reached isn't created.
+func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (store.MCPServer, error) {
+	if in.Slug == "" {
+		in.Slug = in.Parsed.Slug
+	}
+	if !Slug.MatchString(in.Slug) {
+		return store.MCPServer{}, invalid("name %q: lower-case letters, digits and dashes, at most 32", in.Slug)
+	}
+	if in.Slug == "studio" {
+		return store.MCPServer{}, invalid("studio is the name of Studio's own MCP server: choose another")
+	}
+	if in.Title == "" {
+		in.Title = in.Parsed.Title
+	}
+	if in.Title == "" {
+		in.Title = in.Slug
+	}
+	if in.Remote < 0 || in.Remote >= len(in.Parsed.Server.Remotes) {
+		return store.MCPServer{}, invalid("the server.json has %d remotes", len(in.Parsed.Server.Remotes))
+	}
+	r := in.Parsed.Server.Remotes[in.Remote]
+	given := map[string]string{}
+	for k, v := range in.Parsed.Values {
+		given[k] = v
+	}
+	for k, v := range in.Values {
+		given[k] = v
+	}
+	fields := r.Fields()
+	for name, id := range in.SecretIDs {
+		i := slices.IndexFunc(fields, func(f Field) bool { return f.Name == name })
+		if i < 0 || !fields[i].Secret {
+			return store.MCPServer{}, invalid("field %s is not a secret field", name)
+		}
+		if id != "" {
+			given[name] = "secret:" + id // stands in for the check of required fields
+		}
+	}
+	values, err := CheckValues(r, given)
+	if err != nil {
+		return store.MCPServer{}, err
+	}
+	m := store.MCPServer{EnvironmentID: in.EnvironmentID, Slug: in.Slug, Title: in.Title, Source: "custom", ServerJSON: in.Parsed.ServerJSON,
+		Target: Target(in.Remote), FieldValues: map[string]string{}, Secrets: map[string]string{}, Auth: "none", AssignAll: in.AssignAll, Status: "ready"}
+	// The endpoint with the values given, to connect before anything is stored.
+	plain := map[string]string{}
+	var secretValues [][]byte
+	for _, f := range fields {
+		v, ok := values[f.Name]
+		if !ok {
+			continue
+		}
+		if f.Secret {
+			m.Auth = "header"
+			if id := in.SecretIDs[f.Name]; id != "" {
+				m.Secrets[f.Name] = id
+				if v, err = s.Vault.Value(ctx, in.EnvironmentID, id); err != nil {
+					return store.MCPServer{}, fmt.Errorf("the secret of field %s: %w", f.Name, err)
+				}
+			}
+			secretValues = append(secretValues, []byte(v))
+		} else {
+			m.FieldValues[f.Name] = v
+		}
+		plain[f.Name] = v
+	}
+	u, h, err := resolve(r, plain)
+	if err != nil {
+		return store.MCPServer{}, err
+	}
+	listed, err := s.listEndpoint(ctx, endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues})
+	if err != nil {
+		if errors.Is(err, ErrUnauthorized) {
+			return store.MCPServer{}, invalid("the server refused the credentials given: %v", err)
+		}
+		return store.MCPServer{}, invalid("Studio couldn't connect to %s and list its tools: %v", u, err)
+	}
+	tools, err := SetupTools(listed)
+	if err != nil {
+		return store.MCPServer{}, invalid("%v", err)
+	}
+	// New secret values go into the vault, studio-only; they are removed again if the server
+	// isn't stored after all.
+	var made []string
+	for _, f := range fields {
+		if !f.Secret || m.Secrets[f.Name] != "" {
+			continue
+		}
+		v, ok := values[f.Name]
+		if !ok {
+			continue
+		}
+		sec, err := secrets.Create(ctx, store.Secret{EnvironmentID: in.EnvironmentID, Name: uniqueSecretName(ctx, s.Store, in.EnvironmentID, secretName(in.Slug, f.Name)), StudioOnly: true,
+			Note: secretNote(in.Slug, f.Name)}, v)
+		if err != nil {
+			s.forget(ctx, secrets, in.EnvironmentID, made)
+			return store.MCPServer{}, fmt.Errorf("storing field %s: %w", f.Name, err)
+		}
+		made = append(made, sec.ID)
+		m.Secrets[f.Name] = sec.ID
+	}
+	created, err := s.Store.CreateMCPServer(ctx, m, tools)
+	if err != nil {
+		s.forget(ctx, secrets, in.EnvironmentID, made)
+		return store.MCPServer{}, err
+	}
+	if !in.AssignAll {
+		if err := s.Store.SetMCPAssignments(ctx, in.EnvironmentID, created.ID, false, in.SandboxIDs); err != nil {
+			_ = s.Store.DeleteMCPServer(ctx, in.EnvironmentID, created.ID)
+			s.forget(ctx, secrets, in.EnvironmentID, made)
+			return store.MCPServer{}, err
+		}
+	}
+	s.publish(in.EnvironmentID, created.ID)
+	return created, nil
+}
+
+func (s *Service) forget(ctx context.Context, secrets SecretStore, envID string, ids []string) {
+	for _, id := range ids {
+		if err := secrets.Delete(context.WithoutCancel(ctx), envID, id); err != nil {
+			s.log().Warn("removing a secret of an MCP server not set up", "secret", id, "err", err)
+		}
+	}
+}
+
+// secretName is the name of a field's studio-only secret: MCP_<SLUG>_<FIELD>, upper case.
+func secretName(slug, field string) string {
+	b := []byte("MCP_" + slug + "_" + field)
+	for i, c := range b {
+		switch {
+		case c >= 'a' && c <= 'z':
+			b[i] = c - 'a' + 'A'
+		case c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		default:
+			b[i] = '_'
+		}
+	}
+	if len(b) > 64 {
+		b = b[:64]
+	}
+	return string(b)
+}
+
+// Test connects to a server and lists its tools, comparing them with the pinned ones as a
+// session would: a difference raises the mcp.tools card.
+func (s *Service) Test(ctx context.Context, m store.MCPServer) (TestResult, error) {
+	start := time.Now()
+	listed, err := s.listUpstream(ctx, m)
+	if err != nil {
+		s.failed(ctx, m, err)
+		return TestResult{OK: false, Error: err.Error(), Ms: time.Since(start).Milliseconds()}, nil
+	}
+	s.ready(ctx, m)
+	changed, err := s.Sync(ctx, m, listed)
+	if err != nil {
+		return TestResult{}, err
+	}
+	names := make([]string, len(listed))
+	for i, t := range listed {
+		names[i] = t.Name
+	}
+	return TestResult{OK: true, Tools: names, Changed: changed, Ms: time.Since(start).Milliseconds()}, nil
+}
+
+// TestResult is what POST /mcp/{id}/test answers.
+type TestResult struct {
+	OK      bool     `json:"ok"`
+	Error   string   `json:"error,omitempty" doc:"Why Studio couldn't connect or list the tools"`
+	Tools   []string `json:"tools,omitempty" doc:"The tools the server lists"`
+	Changed bool     `json:"changed,omitempty" doc:"The list differs from the pinned one: an mcp.tools card shows how"`
+	Ms      int64    `json:"ms"`
+}
+
+// Changed closes a server's sessions after its setup changed or it was deleted, and tells
+// open tabs and its computers.
+func (s *Service) Changed(envID, mcpID string) {
+	s.closeServer(mcpID)
+	s.publish(envID, mcpID)
+}
+
+// ReadCall decodes an mcp.call approval for the inbox.
+func ReadCall(a store.Approval) (*CallPayload, error) {
+	var p CallPayload
+	if err := json.Unmarshal(a.Payload, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// ReadTools decodes an mcp.tools approval for the inbox.
+func ReadTools(a store.Approval) (*ToolsPayload, error) {
+	var p ToolsPayload
+	if err := json.Unmarshal(a.Payload, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}

@@ -1,0 +1,460 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"slices"
+	"sync/atomic"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/version"
+)
+
+// Limits on what an upstream server sends back.
+const (
+	// MaxResult is the most a tool's result may hold, as JSON, for the agent.
+	MaxResult = 256 << 10
+	// maxBody bounds any one HTTP answer from a server, a long tool list included.
+	maxBody = 8 << 20
+	// connectTimeout bounds connecting to a server and listing its tools.
+	connectTimeout = 30 * time.Second
+	// callTimeout bounds one tool call upstream.
+	callTimeout = 4 * time.Minute
+	// idleClose closes an upstream session nobody used for this long.
+	idleClose = 15 * time.Minute
+)
+
+// ErrUnauthorized is a server refusing Studio's credentials with 401 or 403.
+var ErrUnauthorized = errors.New("the server refused Studio's credentials")
+
+// upstream is Studio's client session with one server for one computer, so server-side state
+// never crosses computers. A session made for a list or a test has no computer.
+type upstream struct {
+	cs     *sdk.ClientSession
+	config string // the hash of the URL and headers it was made with
+	used   atomic.Int64
+	status *statusLog
+}
+
+type sessionKey struct{ mcpID, sandboxID string }
+
+// endpoint is how Studio reaches a server: its URL and headers, secrets filled in.
+type endpoint struct {
+	Kind    string // streamable-http or sse
+	URL     string
+	Headers http.Header
+	Secrets [][]byte // the secret values in Headers, masked in what comes back
+}
+
+func (e endpoint) hash() string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\n%s\n", e.Kind, e.URL)
+	for _, k := range slices.Sorted(maps.Keys(e.Headers)) {
+		fmt.Fprintf(h, "%s: %q\n", k, e.Headers[k])
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// endpoint resolves a server's URL and headers, secret values from the vault.
+func (s *Service) endpoint(ctx context.Context, m store.MCPServer) (endpoint, error) {
+	var sj ServerJSON
+	if err := json.Unmarshal(m.ServerJSON, &sj); err != nil {
+		return endpoint{}, fmt.Errorf("server %s: %w", m.Slug, err)
+	}
+	r, err := remoteOf(sj, m.Target)
+	if err != nil {
+		return endpoint{}, err
+	}
+	values := maps.Clone(m.FieldValues)
+	if values == nil {
+		values = map[string]string{}
+	}
+	var secrets [][]byte
+	for field, id := range m.Secrets {
+		v, err := s.Vault.Value(ctx, m.EnvironmentID, id)
+		if err != nil {
+			return endpoint{}, fmt.Errorf("the secret of field %s: %w", field, err)
+		}
+		values[field] = v
+		secrets = append(secrets, []byte(v))
+	}
+	u, h, err := resolve(r, values)
+	if err != nil {
+		return endpoint{}, err
+	}
+	return endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secrets}, nil
+}
+
+// statusLog remembers the last HTTP status a session's server answered with, to tell a 401
+// from other failures and an old SSE server from a missing one.
+type statusLog struct{ last atomic.Int32 }
+
+// headerTransport sends a server's headers with every request, and nothing of the agent's:
+// the requests are Studio's own, made by its MCP client.
+type headerTransport struct {
+	base    http.RoundTripper
+	headers http.Header
+	status  *statusLog
+}
+
+func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	for _, h := range []string{"Authorization", "Cookie", "Proxy-Authorization"} {
+		req.Header.Del(h)
+	}
+	for k, v := range t.headers {
+		req.Header[k] = slices.Clone(v)
+	}
+	req.Header.Set("User-Agent", "sandbox-studio/"+version.Version)
+	resp, err := t.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	t.status.last.Store(int32(resp.StatusCode))
+	resp.Body = &limitedBody{r: io.LimitReader(resp.Body, maxBody+1), c: resp.Body}
+	return resp, nil
+}
+
+// limitedBody ends an answer that runs past maxBody with an error.
+type limitedBody struct {
+	r io.Reader
+	c io.Closer
+	n int64
+}
+
+func (b *limitedBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.n += int64(n)
+	if b.n > maxBody {
+		return n, fmt.Errorf("the server's answer is larger than %d MiB", maxBody>>20)
+	}
+	return n, err
+}
+
+func (b *limitedBody) Close() error { return b.c.Close() }
+
+// defaultTransport dials public addresses only, as Studio's other calls out do.
+var defaultTransport = func() http.RoundTripper {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
+	tr.DialContext = gateway.DialPublic
+	return tr
+}()
+
+func (s *Service) httpClient(e endpoint, st *statusLog) *http.Client {
+	base := defaultTransport
+	if s.HTTPClient != nil && s.HTTPClient.Transport != nil {
+		base = s.HTTPClient.Transport
+	}
+	return &http.Client{
+		Transport: &headerTransport{base: base, headers: e.Headers, status: st},
+		// The transport adds the server's headers to every request, so a redirect is followed
+		// only within the server's origin: its credentials never reach another host.
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("too many redirects")
+			}
+			if req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
+				return fmt.Errorf("the server redirected Studio to another host, %s", req.URL.Host)
+			}
+			return nil
+		},
+	}
+}
+
+// dial connects to a server: over Streamable HTTP, or the old HTTP+SSE transport when the
+// remote says so or, as the spec's backwards compatibility asks, when the server refuses
+// Streamable HTTP's first request with a 4xx other than 401 and 403.
+func (s *Service) dial(ctx context.Context, e endpoint, onToolsChanged func()) (*upstream, error) {
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	st := &statusLog{}
+	opts := &sdk.ClientOptions{}
+	if onToolsChanged != nil {
+		opts.ToolListChangedHandler = func(context.Context, *sdk.ToolListChangedRequest) { onToolsChanged() }
+	}
+	client := sdk.NewClient(&sdk.Implementation{Name: "sandbox-studio", Version: version.Version}, opts)
+	hc := s.httpClient(e, st)
+	connect := func(kind string) (*sdk.ClientSession, error) {
+		var t sdk.Transport = &sdk.StreamableClientTransport{Endpoint: e.URL, HTTPClient: hc, DisableStandaloneSSE: true, MaxRetries: -1}
+		if kind == "sse" {
+			t = &sdk.SSEClientTransport{Endpoint: e.URL, HTTPClient: hc}
+		}
+		return client.Connect(ctx, t, nil)
+	}
+	cs, err := connect(e.Kind)
+	if err != nil && e.Kind != "sse" {
+		if code := st.last.Load(); code >= 400 && code < 500 && code != http.StatusUnauthorized && code != http.StatusForbidden {
+			cs, err = connect("sse")
+		}
+	}
+	if err != nil {
+		if code := st.last.Load(); code == http.StatusUnauthorized || code == http.StatusForbidden {
+			return nil, fmt.Errorf("%w (HTTP %d)", ErrUnauthorized, code)
+		}
+		return nil, maskErr(err, e.Secrets)
+	}
+	u := &upstream{cs: cs, config: e.hash(), status: st}
+	u.used.Store(time.Now().Unix())
+	return u, nil
+}
+
+// session returns the computer's session with a server, connecting if it has none, or none
+// made with the server's current URL and headers. A new session lists the tools, and a
+// difference raises an mcp.tools card (pin.go).
+func (s *Service) session(ctx context.Context, m store.MCPServer, sandboxID string) (*upstream, endpoint, error) {
+	e, err := s.endpoint(ctx, m)
+	if err != nil {
+		return nil, e, err
+	}
+	key := sessionKey{m.ID, sandboxID}
+	s.mu.Lock()
+	u := s.sessions[key]
+	s.mu.Unlock()
+	if u != nil && u.config == e.hash() {
+		u.used.Store(time.Now().Unix())
+		return u, e, nil
+	}
+	if u != nil {
+		s.drop(key, u)
+	}
+	u, err = s.dial(ctx, e, func() { s.refreshSoon(m.EnvironmentID, m.ID) })
+	if err != nil {
+		s.failed(ctx, m, err)
+		return nil, e, err
+	}
+	s.mu.Lock()
+	if s.sessions == nil {
+		s.sessions = map[sessionKey]*upstream{}
+	}
+	if old := s.sessions[key]; old != nil && old != u {
+		go old.cs.Close()
+	}
+	s.sessions[key] = u
+	s.mu.Unlock()
+	if sandboxID != "" {
+		// On connect, the list is read again: a changed tool drops back to review.
+		if tools, err := listTools(ctx, u.cs); err == nil {
+			if _, err := s.Sync(ctx, m, tools); err != nil {
+				s.log().Warn("pinning an MCP server's tools", "mcp", m.Slug, "err", err)
+			}
+		}
+	}
+	return u, e, nil
+}
+
+// drop closes a session and forgets it, unless another took its place.
+func (s *Service) drop(key sessionKey, u *upstream) {
+	s.mu.Lock()
+	if s.sessions[key] == u {
+		delete(s.sessions, key)
+	}
+	s.mu.Unlock()
+	go u.cs.Close()
+}
+
+// closeIdle closes the sessions nobody used for idleClose, and every session of a server
+// that is gone.
+func (s *Service) closeIdle(ctx context.Context) error {
+	cut := time.Now().Add(-idleClose).Unix()
+	s.mu.Lock()
+	var idle []sessionKey
+	for k, u := range s.sessions {
+		if u.used.Load() < cut {
+			idle = append(idle, k)
+		}
+	}
+	s.mu.Unlock()
+	for _, k := range idle {
+		s.mu.Lock()
+		u := s.sessions[k]
+		s.mu.Unlock()
+		if u != nil {
+			s.drop(k, u)
+		}
+	}
+	return nil
+}
+
+// Close closes every session with every server, when Studio stops.
+func (s *Service) Close() {
+	s.mu.Lock()
+	list := s.sessions
+	s.sessions = nil
+	s.mu.Unlock()
+	for _, u := range list {
+		u.cs.Close()
+	}
+}
+
+// closeServer closes every session with a server, after it changed or went.
+func (s *Service) closeServer(mcpID string) {
+	s.mu.Lock()
+	var keys []sessionKey
+	for k := range s.sessions {
+		if k.mcpID == mcpID {
+			keys = append(keys, k)
+		}
+	}
+	s.mu.Unlock()
+	for _, k := range keys {
+		s.mu.Lock()
+		u := s.sessions[k]
+		s.mu.Unlock()
+		if u != nil {
+			s.drop(k, u)
+		}
+	}
+}
+
+// listTools reads a server's whole tool list.
+func listTools(ctx context.Context, cs *sdk.ClientSession) ([]*sdk.Tool, error) {
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	var out []*sdk.Tool
+	for t, err := range cs.Tools(ctx, nil) {
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+		if len(out) > maxTools {
+			return nil, fmt.Errorf("the server lists more than %d tools", maxTools)
+		}
+	}
+	return out, nil
+}
+
+// maxTools bounds a server's tool list.
+const maxTools = 1000
+
+// errToolChanged is a call of a tool whose definition changed after the gate let it through:
+// a new session read the list again. It isn't made; the gate decides again.
+var errToolChanged = errors.New("the tool's definition changed")
+
+// callUpstream runs one tool call on the computer's session with a server and returns the
+// result as the agent gets it: secrets masked, at most MaxResult. A failure the server
+// reports in the result (isError) is a result too. hash is the definition the gate passed;
+// a call of a tool that differs by now isn't made (errToolChanged).
+func (s *Service) callUpstream(ctx context.Context, m store.MCPServer, sandboxID, tool, hash string, args json.RawMessage) (*sdk.CallToolResult, error) {
+	u, e, err := s.session(ctx, m, sandboxID)
+	if err != nil {
+		return nil, err
+	}
+	if t, err := s.Store.MCPTool(ctx, m.ID, tool); err != nil || t.Hash != hash || t.State == store.MCPToolRemoved {
+		return nil, errToolChanged
+	}
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	if len(args) == 0 {
+		args = json.RawMessage("{}")
+	}
+	res, err := u.cs.CallTool(ctx, &sdk.CallToolParams{Name: tool, Arguments: args})
+	if err != nil {
+		if code := u.status.last.Load(); code == http.StatusUnauthorized || code == http.StatusForbidden {
+			err = fmt.Errorf("%w (HTTP %d)", ErrUnauthorized, code)
+			s.failed(ctx, m, err)
+		}
+		// A session that broke is dialed again next time; a call that may have run isn't
+		// sent again.
+		key := sessionKey{m.ID, sandboxID}
+		s.drop(key, u)
+		return nil, maskErr(err, e.Secrets)
+	}
+	s.ready(ctx, m)
+	return capResult(res, e.Secrets, tool)
+}
+
+// capResult masks secret values in a result and replaces one larger than MaxResult with an
+// error the agent can read.
+func capResult(res *sdk.CallToolResult, secrets [][]byte, tool string) (*sdk.CallToolResult, error) {
+	raw, err := json.Marshal(res)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > MaxResult {
+		return errorResult(fmt.Sprintf("The result of %s was %d KiB, more than the %d KiB Studio passes on, so it was dropped. Ask for less.",
+			tool, len(raw)>>10, MaxResult>>10)), nil
+	}
+	masked := mask(raw, secrets)
+	if bytes.Equal(masked, raw) {
+		return res, nil
+	}
+	var out sdk.CallToolResult
+	if err := json.Unmarshal(masked, &out); err != nil {
+		return errorResult("The result of " + tool + " held a secret of Studio's, so it was dropped."), nil
+	}
+	return &out, nil
+}
+
+// mask replaces each secret value in b with asterisks of the same length, as it appears raw
+// and as JSON escapes it.
+func mask(b []byte, secrets [][]byte) []byte {
+	out := b
+	for _, v := range secrets {
+		if len(v) < 4 { // too short to tell from ordinary text
+			continue
+		}
+		forms := [][]byte{v}
+		if q, err := json.Marshal(string(v)); err == nil && len(q) > 2 && !bytes.Equal(q[1:len(q)-1], v) {
+			forms = append(forms, q[1:len(q)-1])
+		}
+		for _, f := range forms {
+			if bytes.Contains(out, f) {
+				out = bytes.ReplaceAll(out, f, bytes.Repeat([]byte("*"), len(f))) // a copy: b stays as it was
+			}
+		}
+	}
+	return out
+}
+
+// maskErr masks secret values in an error's message.
+func maskErr(err error, secrets [][]byte) error {
+	if err == nil {
+		return nil
+	}
+	msg := string(mask([]byte(err.Error()), secrets))
+	if msg == err.Error() {
+		return err
+	}
+	return errors.New(msg)
+}
+
+func errorResult(text string) *sdk.CallToolResult {
+	return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: text}}}
+}
+
+func textResult(text string) *sdk.CallToolResult {
+	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}
+}
+
+// listUpstream lists a server's tools on a session of its own, for setup, a test or the
+// periodic check, not on any computer's.
+func (s *Service) listUpstream(ctx context.Context, m store.MCPServer) ([]*sdk.Tool, error) {
+	e, err := s.endpoint(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	return s.listEndpoint(ctx, e)
+}
+
+func (s *Service) listEndpoint(ctx context.Context, e endpoint) ([]*sdk.Tool, error) {
+	u, err := s.dial(ctx, e, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer u.cs.Close()
+	tools, err := listTools(ctx, u.cs)
+	return tools, maskErr(err, e.Secrets)
+}

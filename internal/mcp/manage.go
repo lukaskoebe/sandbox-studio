@@ -1,0 +1,248 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net/url"
+	"slices"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// secretNote is the note of a secret Studio made for a server's field. Deleting the server
+// deletes the secrets with this note, and only those.
+func secretNote(slug, field string) string { return "Field " + field + " of MCP server " + slug }
+
+// RemoteOf returns the server.json entry a server uses.
+func RemoteOf(m store.MCPServer) (Remote, error) {
+	var sj ServerJSON
+	if err := json.Unmarshal(m.ServerJSON, &sj); err != nil {
+		return Remote{}, fmt.Errorf("server %s: %w", m.Slug, err)
+	}
+	return remoteOf(sj, m.Target)
+}
+
+// DisplayURL is a server's URL with its field values filled in, a secret one as asterisks.
+func DisplayURL(m store.MCPServer) string {
+	r, err := RemoteOf(m)
+	if err != nil {
+		return ""
+	}
+	return variable.ReplaceAllStringFunc(r.URL, func(v string) string {
+		name := v[1 : len(v)-1]
+		if _, ok := m.Secrets[name]; ok {
+			return "****"
+		}
+		return url.PathEscape(m.FieldValues[name])
+	})
+}
+
+// Change is what PATCH changes of a server; nil and empty leave a part as it is.
+type Change struct {
+	Title *string
+	// Off turns the server off: its computers lose it, and it is no longer called.
+	Off *bool
+	// Values are new field values; a secret field's replaces its secret's value, and an empty
+	// one clears a field that isn't required.
+	Values map[string]string
+	// SecretIDs point secret fields at other secrets of the environment.
+	SecretIDs map[string]string
+}
+
+// Update changes a server. New field values or secrets are tried first: Studio connects with
+// them and lists the tools, and changes nothing if that fails.
+func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPServer, c Change) (store.MCPServer, error) {
+	next := m
+	next.FieldValues = maps.Clone(m.FieldValues)
+	next.Secrets = maps.Clone(m.Secrets)
+	if next.FieldValues == nil {
+		next.FieldValues = map[string]string{}
+	}
+	if next.Secrets == nil {
+		next.Secrets = map[string]string{}
+	}
+	if c.Title != nil {
+		if *c.Title == "" {
+			return m, invalid("a server needs a title")
+		}
+		next.Title = *c.Title
+	}
+	if c.Off != nil {
+		switch {
+		case *c.Off:
+			next.Status, next.StatusNote = "off", ""
+		case m.Status == "off":
+			next.Status, next.StatusNote = "ready", ""
+		}
+	}
+	reconnect := len(c.Values) > 0 || len(c.SecretIDs) > 0
+	newValues := map[string]string{} // secret fields' new values
+	if reconnect {
+		r, err := RemoteOf(m)
+		if err != nil {
+			return m, err
+		}
+		fields := r.Fields()
+		field := func(name string) (Field, error) {
+			i := slices.IndexFunc(fields, func(f Field) bool { return f.Name == name })
+			if i < 0 {
+				return Field{}, invalid("the server has no field %s", name)
+			}
+			return fields[i], nil
+		}
+		for name, v := range c.Values {
+			f, err := field(name)
+			if err != nil {
+				return m, err
+			}
+			switch {
+			case f.Secret && v != "":
+				newValues[name] = v
+			case f.Secret:
+				delete(next.Secrets, name)
+			case v == "":
+				delete(next.FieldValues, name)
+			default:
+				next.FieldValues[name] = v
+			}
+		}
+		for name, id := range c.SecretIDs {
+			f, err := field(name)
+			if err != nil {
+				return m, err
+			}
+			if !f.Secret {
+				return m, invalid("field %s is not a secret field", name)
+			}
+			if _, err := s.Vault.Value(ctx, m.EnvironmentID, id); err != nil {
+				return m, invalid("field %s: no such secret", name)
+			}
+			next.Secrets[name] = id
+			delete(newValues, name)
+		}
+		// The values as Studio will send them, to check and to connect with.
+		given := maps.Clone(next.FieldValues)
+		var secretValues [][]byte
+		for name, id := range next.Secrets {
+			v, err := s.Vault.Value(ctx, m.EnvironmentID, id)
+			if err != nil {
+				return m, fmt.Errorf("the secret of field %s: %w", name, err)
+			}
+			given[name] = v
+		}
+		for name, v := range newValues {
+			given[name] = v
+		}
+		for _, f := range fields {
+			if f.Secret && given[f.Name] != "" {
+				secretValues = append(secretValues, []byte(given[f.Name]))
+			}
+		}
+		values, err := CheckValues(r, given)
+		if err != nil {
+			return m, err
+		}
+		u, h, err := resolve(r, values)
+		if err != nil {
+			return m, err
+		}
+		tools, err := s.listEndpoint(ctx, endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues})
+		if err != nil {
+			if errors.Is(err, ErrUnauthorized) {
+				return m, invalid("the server refused the credentials given: %v", err)
+			}
+			return m, invalid("Studio couldn't connect to %s and list its tools: %v", u, err)
+		}
+		// New secret values replace the value of a secret Studio made for the field, or go
+		// into a new one.
+		for name, v := range newValues {
+			if id := m.Secrets[name]; id != "" && s.ownSecret(ctx, m, name, id) {
+				if _, err := secrets.Update(ctx, m.EnvironmentID, id, &v, nil, secretNote(m.Slug, name), nil); err != nil {
+					return m, fmt.Errorf("storing field %s: %w", name, err)
+				}
+				next.Secrets[name] = id
+				continue
+			}
+			sec, err := secrets.Create(ctx, store.Secret{EnvironmentID: m.EnvironmentID, Name: uniqueSecretName(ctx, s.Store, m.EnvironmentID, secretName(m.Slug, name)),
+				StudioOnly: true, Note: secretNote(m.Slug, name)}, v)
+			if err != nil {
+				return m, fmt.Errorf("storing field %s: %w", name, err)
+			}
+			next.Secrets[name] = sec.ID
+		}
+		next.Auth = "none"
+		if len(next.Secrets) > 0 {
+			next.Auth = "header"
+		}
+		if next.Status != "off" {
+			next.Status, next.StatusNote = "ready", ""
+		}
+		defer func() {
+			// The tools as the new credentials list them: a difference raises the card.
+			if fresh, err := s.Store.MCPServer(context.WithoutCancel(ctx), m.EnvironmentID, m.ID); err == nil {
+				_, _ = s.Sync(context.WithoutCancel(ctx), fresh, tools)
+			}
+		}()
+	}
+	out, err := s.Store.UpdateMCPServer(ctx, next)
+	if err != nil {
+		return m, err
+	}
+	// Secrets Studio made for fields that now use another, or none, go.
+	for name, id := range m.Secrets {
+		if next.Secrets[name] != id && s.ownSecret(ctx, m, name, id) {
+			if err := secrets.Delete(ctx, m.EnvironmentID, id); err != nil {
+				s.log().Warn("removing an MCP server's old secret", "mcp", m.Slug, "secret", id, "err", err)
+			}
+		}
+	}
+	s.Changed(m.EnvironmentID, m.ID)
+	return out, nil
+}
+
+// ownSecret tells whether Studio made the secret for the server's field.
+func (s *Service) ownSecret(ctx context.Context, m store.MCPServer, field, id string) bool {
+	sec, err := s.Store.SecretByID(ctx, m.EnvironmentID, id)
+	return err == nil && sec.StudioOnly && sec.Note == secretNote(m.Slug, field)
+}
+
+// uniqueSecretName is name, or name with a number when the environment has a secret of that
+// name.
+func uniqueSecretName(ctx context.Context, st *store.Store, envID, name string) string {
+	list, err := st.Secrets(ctx, envID)
+	if err != nil {
+		return name
+	}
+	taken := func(n string) bool {
+		return slices.ContainsFunc(list, func(sec store.Secret) bool { return sec.Name == n })
+	}
+	out := name
+	for i := 2; taken(out) && i < 100; i++ {
+		out = fmt.Sprintf("%s_%d", name, i)
+	}
+	return out
+}
+
+// Delete removes a server, the secrets Studio made for its fields, and its sessions. Its
+// computers lose it with their next config.
+func (s *Service) Delete(ctx context.Context, secrets SecretStore, m store.MCPServer) error {
+	var own []string
+	for name, id := range m.Secrets {
+		if s.ownSecret(ctx, m, name, id) {
+			own = append(own, id)
+		}
+	}
+	if err := s.Store.DeleteMCPServer(ctx, m.EnvironmentID, m.ID); err != nil {
+		return err
+	}
+	for _, id := range own {
+		if err := secrets.Delete(ctx, m.EnvironmentID, id); err != nil {
+			s.log().Warn("removing a deleted MCP server's secret", "mcp", m.Slug, "secret", id, "err", err)
+		}
+	}
+	s.Changed(m.EnvironmentID, m.ID)
+	return nil
+}

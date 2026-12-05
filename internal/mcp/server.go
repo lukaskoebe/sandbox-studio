@@ -1,0 +1,212 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/version"
+)
+
+// codeStudio is the JSON-RPC error code of Studio's own refusals: a server the computer
+// doesn't have, or one that can't be reached. Never an HTTP 401, which would start the
+// harness's own OAuth sign-in.
+const codeStudio = -32000
+
+func studioError(format string, args ...any) error {
+	return &jsonrpc.Error{Code: codeStudio, Message: fmt.Sprintf(format, args...)}
+}
+
+func invalidParams(format string, args ...any) error {
+	return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf(format, args...)}
+}
+
+// serve answers a computer's MCP requests to https://mcp.studio.internal/<slug>. Studio is the
+// MCP server here: it answers the tool list from the pinned tools and passes each call through
+// the gate, then makes it itself as the client of the real server. It never forwards the
+// agent's Authorization, cookies or session, and answers in both protocol eras on one URL
+// (stateless).
+func (s *Service) serve(sb store.Sandbox) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		slug := strings.Trim(r.URL.Path, "/")
+		for _, h := range []string{"Authorization", "Cookie", "Mcp-Session-Id", "Proxy-Authorization"} {
+			r.Header.Del(h)
+		}
+		srv := s.agentServer(sb, slug)
+		h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{
+			Stateless: true,
+			// The gateway serves the virtual host on the computer's own connection, whose peer
+			// address is the loopback.
+			DisableLocalhostProtection: true,
+			JSONResponse:               true,
+			MaxRequestBodyBytes:        1 << 20,
+		})
+		h.ServeHTTP(w, r)
+	})
+}
+
+// agentServer is the MCP server a computer reaches for one slug. Its tools are served from
+// receiving middleware, not AddTool, which refuses schemas that aren't objects: the pinned
+// definitions pass through as the real server listed them.
+func (s *Service) agentServer(sb store.Sandbox, slug string) *sdk.Server {
+	srv := sdk.NewServer(&sdk.Implementation{Name: "studio-" + slug, Title: slug + " through Sandbox Studio", Version: version.Version},
+		&sdk.ServerOptions{Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}}})
+	srv.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			switch method {
+			case "tools/list":
+				return s.listForAgent(ctx, sb, slug)
+			case "tools/call":
+				p, ok := req.GetParams().(*sdk.CallToolParamsRaw)
+				if !ok {
+					return nil, invalidParams("tools/call without params")
+				}
+				return s.callForAgent(ctx, sb, slug, p)
+			}
+			return next(ctx, method, req)
+		}
+	})
+	return srv
+}
+
+// assigned returns the server a computer may use under slug.
+func (s *Service) assigned(ctx context.Context, sb store.Sandbox, slug string) (store.MCPServer, error) {
+	if !Slug.MatchString(slug) {
+		return store.MCPServer{}, studioError("Studio serves MCP servers at https://%s/<name>; %q is no server's name", Host, slug)
+	}
+	if sb.BuildJobID != "" || sb.Kind != "" {
+		return store.MCPServer{}, studioError("this computer gets no MCP servers from Studio")
+	}
+	list, err := s.Store.MCPServersFor(ctx, sb)
+	if err != nil {
+		return store.MCPServer{}, err
+	}
+	for _, m := range list {
+		if m.Slug == slug {
+			return m, nil
+		}
+	}
+	return store.MCPServer{}, studioError("Studio has no MCP server %q for this computer. The user sets servers up in Studio's Settings → MCP servers "+
+		"and assigns them to computers; ask them if you need it.", slug)
+}
+
+// listForAgent answers tools/list from the pinned tools: those not off and still listed.
+func (s *Service) listForAgent(ctx context.Context, sb store.Sandbox, slug string) (*sdk.ListToolsResult, error) {
+	m, err := s.assigned(ctx, sb, slug)
+	if err != nil {
+		return nil, err
+	}
+	if err := usable(m); err != nil {
+		return nil, err
+	}
+	tools, err := s.Store.MCPTools(ctx, m.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := &sdk.ListToolsResult{Tools: []*sdk.Tool{}}
+	for _, t := range tools {
+		if t.Policy == store.MCPOff || t.State == store.MCPToolRemoved {
+			continue
+		}
+		var tool sdk.Tool
+		if err := json.Unmarshal(t.Def, &tool); err != nil {
+			s.log().Warn("a pinned MCP tool doesn't parse", "mcp", m.Slug, "tool", t.Name, "err", err)
+			continue
+		}
+		out.Tools = append(out.Tools, &tool)
+	}
+	return out, nil
+}
+
+// usable refuses a server the user turned off, naming Studio. One that refused Studio's
+// credentials is still tried: the user may have updated the secret since.
+func usable(m store.MCPServer) error {
+	if m.Status == "off" {
+		return studioError("the user turned %s off in Studio", m.Title)
+	}
+	return nil
+}
+
+// callForAgent passes a call through the gate: an allowed tool's call goes upstream at once,
+// a tool at review raises an mcp.call card first, and an off or unknown tool is refused.
+func (s *Service) callForAgent(ctx context.Context, sb store.Sandbox, slug string, p *sdk.CallToolParamsRaw) (*sdk.CallToolResult, error) {
+	m, err := s.assigned(ctx, sb, slug)
+	if err != nil {
+		return nil, err
+	}
+	if err := usable(m); err != nil {
+		return nil, err
+	}
+	if len(p.Arguments) > 0 && string(p.Arguments) != "null" {
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(p.Arguments, &obj); err != nil {
+			return nil, invalidParams("a tool's arguments are a JSON object")
+		}
+	}
+	// A second try when a new session found the tool changed after the gate passed it.
+	for try := 0; ; try++ {
+		t, err := s.Store.MCPTool(ctx, m.ID, p.Name)
+		if errors.Is(err, store.ErrNotFound) || err == nil && t.State == store.MCPToolRemoved {
+			return nil, invalidParams("%s has no tool %q", m.Slug, p.Name)
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch t.Policy {
+		case store.MCPOff:
+			s.logCall(m, sb, t.Name, p.Arguments, "policy", "off", 0)
+			return errorResult(fmt.Sprintf("The user turned %s off in Studio, so it can't be called.", t.Name)), nil
+		case store.MCPReview:
+			return s.review(ctx, sb, m, t, p.Arguments)
+		}
+		start := time.Now()
+		res, err := s.callUpstream(ctx, m, sb.ID, t.Name, t.Hash, p.Arguments)
+		if errors.Is(err, errToolChanged) && try == 0 {
+			continue
+		}
+		if err != nil {
+			s.logCall(m, sb, t.Name, p.Arguments, "policy", "error", time.Since(start))
+			return nil, s.upstreamError(m, err)
+		}
+		status := "ok"
+		if res.IsError {
+			status = "error"
+		}
+		s.logCall(m, sb, t.Name, p.Arguments, "policy", status, time.Since(start))
+		return res, nil
+	}
+}
+
+// upstreamError is the MCP error the agent gets when the real server can't be reached or
+// refused Studio: it names Studio, never asks for a sign-in of the agent's own.
+func (s *Service) upstreamError(m store.MCPServer, err error) error {
+	if errors.Is(err, ErrUnauthorized) {
+		return studioError("%s refused Studio's credentials. The user updates them in Studio's Settings → MCP servers.", m.Title)
+	}
+	if errors.Is(err, errToolChanged) {
+		return studioError("the tool's definition on %s changed just now, so the call wasn't made: list the tools again", m.Title)
+	}
+	var we *jsonrpc.Error
+	if errors.As(err, &we) {
+		return &jsonrpc.Error{Code: we.Code, Message: m.Title + ": " + we.Message}
+	}
+	return studioError("Studio couldn't reach %s: %v", m.Title, err)
+}
+
+func (s *Service) logCall(m store.MCPServer, sb store.Sandbox, tool string, args json.RawMessage, by, status string, took time.Duration) {
+	hash, _, _ := argsHash(args)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Store.AddMCPCall(ctx, store.MCPCall{MCPID: m.ID, SandboxID: sb.ID, Tool: tool, ArgsHash: hash, DecidedBy: by, Status: status,
+		Ms: took.Milliseconds()}); err != nil {
+		s.log().Debug("logging an MCP call", "mcp", m.Slug, "err", err)
+	}
+}
