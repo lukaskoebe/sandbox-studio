@@ -374,6 +374,9 @@ func modelsClient() *http.Client { return nil }
 // mcpClient reaches the MCP servers Studio owns; nil is its default, public addresses only.
 func mcpClient() *http.Client { return nil }
 
+// mcpHold is how long a call to review is held for a decision; 0 is mcp's 30 s.
+const mcpHold = 0
+
 // harnessReleases asks npm for the harnesses' newest releases.
 func harnessReleases() api.HarnessReleases { return &npmrelease.Finder{} }
 

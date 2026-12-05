@@ -481,7 +481,7 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	// Settles teammate.soul approvals: an agent's proposed soul, saved only once the user agrees.
 	integs = append(integs, &souls.Service{Store: st, Bus: bus, Log: log})
 	// Serves the MCP servers Studio owns at mcp.studio.internal; settles mcp.call and mcp.tools approvals.
-	mcpServers := &mcp.Service{Store: st, Vault: vault, Bus: bus, Log: log, HTTPClient: mcpClient()}
+	mcpServers := &mcp.Service{Store: st, Vault: vault, Bus: bus, Log: log, HTTPClient: mcpClient(), Hold: mcpHold}
 	defer mcpServers.Close()
 	integs = append(integs, mcpServers)
 	transfers := &sandboxes.Transfers{} // archives source VMs upload when a copy moves their disks

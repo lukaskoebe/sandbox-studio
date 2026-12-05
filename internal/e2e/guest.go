@@ -63,6 +63,7 @@ type Guest struct {
 	forwards []int             // a browser VM's forwarded ports
 	conns    []*Connection
 	calls    []*Call
+	mcp      []*MCPCall // calls to the MCP servers Studio owns, see mcp.go
 	browser  *browserVM // the browser of this boot, once Studio sent a browser stream
 	acp      []*acpProcess
 	noImages bool // the chat agents it starts can't take images
@@ -919,6 +920,10 @@ type State struct {
 	Calls      []Call               `json:"calls"`
 	ACP        []ACPAgent           `json:"acp"`
 	Clones     []string             `json:"clones"` // the folders repositories were cloned to
+	// SystemFiles are the paths of the system files its last config carried, such as the
+	// harnesses' MCP locks under /etc.
+	SystemFiles []string  `json:"systemFiles"`
+	MCP         []MCPCall `json:"mcp"`
 	// Browser is the fake browser of a browser VM, once Studio drove it.
 	Browser *BrowserState `json:"browser,omitempty"`
 }
@@ -938,7 +943,15 @@ func (g *Guest) State() State {
 		Connected: g.sess != nil && !g.sess.IsClosed(), Configs: g.configs, Env: env,
 		CA: g.config != nil && strings.Contains(g.config.CA, "BEGIN CERTIFICATE"), HomeFiles: append([]string{}, g.home...),
 		Sessions: sessions, Ports: slices.Clone(g.ports), Connection: []Connection{}, Calls: []Call{}, ACP: agents, Browser: browser,
-		Clones: append([]string{}, g.clones...),
+		Clones: append([]string{}, g.clones...), SystemFiles: []string{}, MCP: []MCPCall{},
+	}
+	if g.config != nil {
+		for _, f := range g.config.System {
+			s.SystemFiles = append(s.SystemFiles, f.Path)
+		}
+	}
+	for _, c := range g.mcp {
+		s.MCP = append(s.MCP, *c)
 	}
 	for _, c := range g.conns {
 		s.Connection = append(s.Connection, *c)

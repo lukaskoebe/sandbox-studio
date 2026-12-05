@@ -72,6 +72,13 @@ var SetBase func(ctx context.Context, sandboxID, image, version string) error
 //	                                    has; without, at once with 202, the call going on in the
 //	                                    background and its outcome in the guest's State
 //	GET  /api/e2e/sandboxes/{id}/calls/{n} one call and its outcome
+//	POST /api/e2e/sandboxes/{id}/mcp      {"slug": "tracker", "tool": "search", "arguments": {}, "wait": false}:
+//	                                    a call to https://mcp.studio.internal/<slug> through the
+//	                                    gateway, as a harness makes to an MCP server Studio owns;
+//	                                    no tool lists the tools. wait as for calls
+//	GET  /api/e2e/sandboxes/{id}/mcp/{n}  one MCP call and its outcome
+//	PUT  /api/e2e/mcp                     {"description": "…"}: the fake upstream MCP server's
+//	                                    create_issue gets that description; "" the first one
 //	GET  /api/e2e/teammates/{id}/browser  the State of the teammate's browser VM's guest, with its
 //	                                    fake browser's sessions and live-view input
 //	POST /api/e2e/sandboxes/{id}/push     a Push: the guest clones through the gateway, commits one
@@ -338,6 +345,64 @@ func (r *Runtime) Control() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, c)
+	})
+	mux.HandleFunc("POST /api/e2e/sandboxes/{id}/mcp", func(w http.ResponseWriter, req *http.Request) {
+		g, ok := r.Guest(req.PathValue("id"))
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		var body struct {
+			Slug      string          `json:"slug"`
+			Tool      string          `json:"tool"`
+			Arguments json.RawMessage `json:"arguments"`
+			Wait      bool            `json:"wait"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 64<<10)).Decode(&body); err != nil || body.Slug == "" {
+			http.Error(w, "want {slug, tool, arguments, wait}", http.StatusBadRequest)
+			return
+		}
+		id, done := g.MCP(body.Slug, body.Tool, body.Arguments)
+		status := http.StatusAccepted
+		if body.Wait {
+			select {
+			case <-done:
+				status = http.StatusOK
+			case <-req.Context().Done():
+				return
+			}
+		}
+		c, _ := g.MCPState(id)
+		writeJSON(w, status, c)
+	})
+	mux.HandleFunc("GET /api/e2e/sandboxes/{id}/mcp/{n}", func(w http.ResponseWriter, req *http.Request) {
+		g, ok := r.Guest(req.PathValue("id"))
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		n, err := strconv.Atoi(req.PathValue("n"))
+		c, ok := g.MCPState(n)
+		if err != nil || !ok {
+			http.NotFound(w, req)
+			return
+		}
+		writeJSON(w, http.StatusOK, c)
+	})
+	mux.HandleFunc("PUT /api/e2e/mcp", func(w http.ResponseWriter, req *http.Request) {
+		if r.Upstream == nil {
+			http.Error(w, "no upstream", http.StatusNotImplemented)
+			return
+		}
+		var body struct {
+			Description string `json:"description"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "want {description}", http.StatusBadRequest)
+			return
+		}
+		r.Upstream.SetMCPDescription(body.Description)
+		writeJSON(w, http.StatusOK, struct{}{})
 	})
 	mux.HandleFunc("GET /api/e2e/teammates/{id}/browser", func(w http.ResponseWriter, req *http.Request) {
 		g, ok := r.BrowserGuest(req.PathValue("id"))

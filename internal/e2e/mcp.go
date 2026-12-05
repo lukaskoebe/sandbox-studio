@@ -1,0 +1,201 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/net/proxy"
+)
+
+// The fake upstream serves an MCP server at https://mcp.example.test/mcp, over Streamable
+// HTTP, for the MCP servers Studio owns (docs/mcp.md). It wants the header X-Api-Key: MCPKey
+// and refuses a request with the agent's credentials or session on it, which Studio must never
+// forward: it is stateless, so it never hands out a session of its own.
+// Its tools: search, read-only, and create_issue, whose description SetMCPDescription changes
+// for a test of a changed tool.
+const (
+	MCPHost = "mcp.example.test"
+	MCPKey  = "e2e-mcp-key"
+)
+
+type mcpUpstream struct {
+	mu   sync.Mutex
+	desc string
+	h    http.Handler
+}
+
+// SetMCPDescription changes create_issue's description; "" brings the first one back.
+func (u *Upstream) SetMCPDescription(desc string) {
+	u.mcp.mu.Lock()
+	defer u.mcp.mu.Unlock()
+	u.mcp.desc = desc
+}
+
+func (u *Upstream) serveMCP(w http.ResponseWriter, r *http.Request) bool {
+	if hostOnly(r.Host) != MCPHost {
+		return false
+	}
+	switch {
+	case r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("Mcp-Session-Id") != "":
+		http.Error(w, "Studio forwarded credentials it shouldn't have", http.StatusBadRequest)
+		return true
+	case r.Header.Get("X-Api-Key") != MCPKey:
+		http.Error(w, "wrong or missing X-Api-Key", http.StatusUnauthorized)
+		return true
+	}
+	m := &u.mcp
+	m.mu.Lock()
+	if m.h == nil {
+		// It listens on loopback under another name, which go-sdk refuses as DNS rebinding.
+		m.h = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return m.server() },
+			&sdk.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})
+	}
+	h := m.h
+	m.mu.Unlock()
+	h.ServeHTTP(w, r)
+	return true
+}
+
+func (m *mcpUpstream) server() *sdk.Server {
+	m.mu.Lock()
+	desc := m.desc
+	m.mu.Unlock()
+	if desc == "" {
+		desc = "Creates an issue in the tracker."
+	}
+	s := sdk.NewServer(&sdk.Implementation{Name: "e2e-tracker", Version: "1.0.0"}, nil)
+	type search struct {
+		Query string `json:"query"`
+	}
+	sdk.AddTool(s, &sdk.Tool{Name: "search", Description: "Searches the tracker's issues.", Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
+		func(_ context.Context, _ *sdk.CallToolRequest, in search) (*sdk.CallToolResult, any, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "found 1 issue for " + in.Query}}}, nil, nil
+		})
+	type issue struct {
+		Title string `json:"title"`
+	}
+	sdk.AddTool(s, &sdk.Tool{Name: "create_issue", Description: desc},
+		func(_ context.Context, _ *sdk.CallToolRequest, in issue) (*sdk.CallToolResult, any, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "created issue: " + in.Title}}}, nil, nil
+		})
+	return s
+}
+
+// MCPCall is a call the guest's agent made to an MCP server Studio owns, at
+// https://mcp.studio.internal/<slug>, through the gateway. A call with no tool lists the tools.
+type MCPCall struct {
+	ID     int             `json:"id"`
+	Slug   string          `json:"slug"`
+	Tool   string          `json:"tool,omitempty"`
+	Done   bool            `json:"done"`
+	Tools  []string        `json:"tools,omitempty"`
+	Result json.RawMessage `json:"result,omitempty"` // a CallToolResult
+	Error  string          `json:"error,omitempty"`
+}
+
+// MCP makes a call in the background; done is closed once it is answered.
+func (g *Guest) MCP(slug, tool string, args json.RawMessage) (id int, done <-chan struct{}) {
+	g.mu.Lock()
+	c := &MCPCall{ID: len(g.mcp), Slug: slug, Tool: tool}
+	g.mcp = append(g.mcp, c)
+	g.mu.Unlock()
+	ch := make(chan struct{})
+	go func() {
+		defer close(ch)
+		ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+		defer cancel()
+		tools, result, err := g.mcpCall(ctx, slug, tool, args)
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		c.Done, c.Tools, c.Result = true, tools, result
+		if err != nil {
+			c.Error = err.Error()
+		}
+	}()
+	return c.ID, ch
+}
+
+// MCPState reports call id.
+func (g *Guest) MCPState(id int) (MCPCall, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if id < 0 || id >= len(g.mcp) {
+		return MCPCall{}, false
+	}
+	return *g.mcp[id], true
+}
+
+func (g *Guest) mcpCall(ctx context.Context, slug, tool string, args json.RawMessage) ([]string, json.RawMessage, error) {
+	client, err := g.httpClient()
+	if err != nil {
+		return nil, nil, err
+	}
+	t := &sdk.StreamableClientTransport{Endpoint: "https://mcp.studio.internal/" + slug, HTTPClient: client, DisableStandaloneSSE: true, MaxRetries: -1}
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "e2e-agent", Version: "1"}, nil).Connect(ctx, t, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer cs.Close()
+	if tool == "" {
+		res, err := cs.ListTools(ctx, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		names := []string{}
+		for _, t := range res.Tools {
+			names = append(names, t.Name)
+		}
+		return names, nil, nil
+	}
+	if len(args) == 0 {
+		args = json.RawMessage("{}")
+	}
+	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: tool, Arguments: args})
+	if err != nil {
+		return nil, nil, err
+	}
+	raw, err := json.Marshal(res)
+	return nil, raw, err
+}
+
+// httpClient reaches Studio's services as a program in the guest would: through the sandbox's
+// gateway as a SOCKS proxy, trusting the environment CA from the guest's config.
+func (g *Guest) httpClient() (*http.Client, error) {
+	g.mu.Lock()
+	egress, cfg := g.egress, g.config
+	g.mu.Unlock()
+	if egress.Proxy == "" {
+		return nil, errors.New("the sandbox has no gateway")
+	}
+	if cfg == nil || cfg.CA == "" {
+		return nil, errors.New("the guest has no CA yet")
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM([]byte(cfg.CA)) {
+		return nil, errors.New("the guest's CA doesn't parse")
+	}
+	d, err := proxy.SOCKS5("tcp", egress.Proxy, &proxy.Auth{User: egress.User, Password: os.Getenv(egress.PasswordEnv)}, &net.Dialer{Timeout: 5 * time.Second})
+	if err != nil {
+		return nil, err
+	}
+	cd, ok := d.(proxy.ContextDialer)
+	if !ok {
+		return nil, fmt.Errorf("the SOCKS dialer %T takes no context", d)
+	}
+	return &http.Client{Transport: &http.Transport{
+		DialContext:     cd.DialContext,
+		TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
+	}}, nil
+}

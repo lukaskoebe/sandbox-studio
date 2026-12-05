@@ -39,6 +39,8 @@ export type GuestState = {
   }[]
   /** The folders repositories were cloned to (POST …/sandboxes/{id}/clone). */
   clones: string[]
+  /** The paths of the system files its last config carried, such as the harnesses' MCP locks. */
+  systemFiles: string[]
 }
 
 /** A branch of a fake upstream repository (internal/e2e, /api/e2e/upstream). */
