@@ -373,16 +373,29 @@ func (s *Service) viewDrives(st *state, pg *page, envID, vm, session string) boo
 	return s.streamCurrentLocked(st, pg, envID, vm, session) && pg.takeover
 }
 
-// pageEvent tells the view that the page asks for files, or would open a list, while the user
-// drives. An agent's click on a file input gets nothing, as it did before, and its click on a
-// list opens it in Chromium.
+// pageEvent tells the view that the page asks for files, would open a list, or has a password
+// field focused, while the user drives. An agent's click on a file input gets nothing, as it
+// did before, and its click on a list opens it in Chromium.
 func (s *Service) pageEvent(ctx context.Context, st *state, pg *page, envID, vm, session string, client *websocket.Conn, w *pageWatch, method string, params json.RawMessage) {
 	switch method {
 	case "Page.fileChooserOpened":
 	case "Runtime.bindingCalled":
-		if s.viewDrives(st, pg, envID, vm, session) {
-			s.selectOpened(ctx, client, w, params)
+		if !s.viewDrives(st, pg, envID, vm, session) {
+			return
 		}
+		var p struct {
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(params, &p)
+		switch p.Name {
+		case selectBinding:
+			s.selectOpened(ctx, client, w, params)
+		case passwordBinding:
+			s.passwordFocused(ctx, client, pg, params)
+		}
+		return
+	case "Page.frameNavigated":
+		s.frameNavigated(pg, params)
 		return
 	default:
 		s.documentEvent(ctx, w, func() bool { return s.viewDrives(st, pg, envID, vm, session) }, method, params)

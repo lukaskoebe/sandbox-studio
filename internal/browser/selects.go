@@ -37,11 +37,34 @@ const (
 // one, while the lease runs, calls selectBinding with its options instead of opening it;
 // __studioSelect.pick then sets the one chosen as a user's choice would, with input and change
 // events. It installs itself once per document.
+//
+// While the lease runs it also calls passwordBinding when a password field gets the focus, by
+// a press, Tab or the page's own script, with the field's box (passwords.go). The focused
+// field is looked at again with each renewal, so a field that had the focus before the user
+// took over, or that the page focused before the lease reached a new document, counts too. It
+// never reads what a field holds.
 const selectScript = `(() => {
   if (globalThis.__studioSelect) return
-  const binding = "` + selectBinding + `"
-  let until = 0, open = null, seq = 0
+  const binding = "` + selectBinding + `", passwordCall = "` + passwordBinding + `"
+  let until = 0, open = null, seq = 0, focused = null
   const plain = (s) => s instanceof HTMLSelectElement && !s.multiple && s.size <= 1 && !s.disabled
+  const box = (el) => {
+    if (window !== window.top) return null
+    const r = el.getBoundingClientRect()
+    return { x: r.left, y: r.top, width: r.width, height: r.height }
+  }
+  const password = (el) => {
+    const call = globalThis[passwordCall]
+    if (!(el instanceof HTMLInputElement) || el.type !== "password" || performance.now() > until || typeof call !== "function") return
+    focused = el
+    call(JSON.stringify({ rect: box(el) }))
+  }
+  const active = () => {
+    let el = document.activeElement
+    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement
+    return el
+  }
+  addEventListener("focusin", (e) => password(e.composedPath()[0]), true)
   const report = (s) => {
     const call = globalThis[binding]
     if (performance.now() > until || typeof call !== "function") return false
@@ -52,12 +75,7 @@ const selectScript = `(() => {
     }
     open = s
     seq++
-    let rect = null
-    if (window === window.top) {
-      const r = s.getBoundingClientRect()
-      rect = { x: r.left, y: r.top, width: r.width, height: r.height }
-    }
-    call(JSON.stringify({ seq, options, selected: s.selectedIndex, rect }))
+    call(JSON.stringify({ seq, options, selected: s.selectedIndex, rect: box(s) }))
     return true
   }
   addEventListener("mousedown", (e) => {
@@ -76,7 +94,11 @@ const selectScript = `(() => {
     }
   }, true)
   Object.defineProperty(globalThis, "__studioSelect", { value: Object.freeze({
-    lease(ms) { until = performance.now() + Math.min(ms, 60000) },
+    lease(ms) {
+      until = performance.now() + Math.min(ms, 60000)
+      const el = active()
+      if (el !== focused) password(el)
+    },
     pick(n, i) {
       const s = open
       if (n !== seq || !s || !s.isConnected) return false
@@ -117,8 +139,9 @@ type selectRect struct {
 	Height float64 `json:"height"`
 }
 
-// enableSelects has the watched page tell Studio of the lists it opens. A browser that refuses
-// any of it leaves lists as they were; the watch goes on for files.
+// enableSelects has the watched page tell Studio of the lists it opens and of the password
+// fields the user focuses. A browser that refuses any of it leaves lists as they were; the
+// watch goes on for files.
 func (s *Service) enableSelects(ctx context.Context, w *pageWatch) {
 	for _, c := range []struct {
 		method string
@@ -126,6 +149,7 @@ func (s *Service) enableSelects(ctx context.Context, w *pageWatch) {
 	}{
 		{"Runtime.enable", nil},
 		{"Runtime.addBinding", map[string]string{"name": selectBinding}},
+		{"Runtime.addBinding", map[string]string{"name": passwordBinding}},
 		{"Page.addScriptToEvaluateOnNewDocument", map[string]string{"source": selectScript}},
 	} {
 		if _, err := w.call(ctx, c.method, c.params); err != nil {

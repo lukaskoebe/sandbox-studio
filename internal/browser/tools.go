@@ -551,7 +551,11 @@ func (c *call) snapshot(ctx context.Context, params json.RawMessage) (any, error
 	if err := c.authorize(ctx, Request{Action: "snapshot", Origin: Origin(snap.Origin)}, snap.Origin, ""); err != nil {
 		return nil, err
 	}
-	text, refs, err := c.s.redactSnapshot(ctx, c.st, c.pg, snap)
+	// The page the snapshot shows may be another than the one the user typed a password into.
+	c.s.mu.Lock()
+	hidden := c.pg.userPassword && snap.Origin == c.pg.url
+	c.s.mu.Unlock()
+	text, refs, err := c.s.redactSnapshot(ctx, c.st, c.pg, snap, hidden)
 	if err != nil {
 		return nil, err
 	}
@@ -564,12 +568,16 @@ func (c *call) snapshot(ctx context.Context, params json.RawMessage) (any, error
 	if text == "" {
 		text = "(no elements)"
 	}
+	if hidden {
+		text = passwordNote + "\n" + text
+	}
 	return c.scrub("page: " + snap.Origin + "\n" + c.s.loginsFor(ctx, c.st.env, c.st.teammate, snap.Origin) + "\n" + clip(text, maxAgentText)), nil
 }
 
 // redactSnapshot reads the attributes of the snapshot's valued fields and blanks the
-// sensitive ones; it returns the text the agent may see and the refs it knows.
-func (s *Service) redactSnapshot(ctx context.Context, st *state, pg *page, snap snapshotData) (string, map[string]refInfo, error) {
+// sensitive ones, or every one when hidden; it returns the text the agent may see and the
+// refs it knows.
+func (s *Service) redactSnapshot(ctx context.Context, st *state, pg *page, snap snapshotData, hidden bool) (string, map[string]refInfo, error) {
 	patterns, err := s.Store.BrowserPatterns(ctx, st.env, st.teammate)
 	if err != nil {
 		return "", nil, err
@@ -587,7 +595,7 @@ func (s *Service) redactSnapshot(ctx context.Context, st *state, pg *page, snap 
 		}
 		items, err := s.batch(ctx, st, pg, cmds)
 		for i, l := range probes {
-			f := Field{Ref: l.Ref, Role: l.Role, Name: l.Name}
+			f := Field{Ref: l.Ref, Role: l.Role, Name: l.Name, Hidden: hidden}
 			if err == nil && items[2*i].Success && items[2*i+1].Success {
 				f.Type, f.Probed = attrValue(items[2*i].Result), true
 				f.Autocomplete = attrValue(items[2*i+1].Result)
@@ -610,7 +618,7 @@ func (s *Service) redactSnapshot(ctx context.Context, st *state, pg *page, snap 
 		if f, ok := fields[ref]; ok {
 			info.Sensitive = f.Sensitive(origin, patterns)
 		} else {
-			info.Sensitive = Field{Role: r.Role, Name: r.Name, Probed: true}.Sensitive(origin, patterns)
+			info.Sensitive = Field{Role: r.Role, Name: r.Name, Probed: true, Hidden: hidden}.Sensitive(origin, patterns)
 		}
 		refs[ref] = info
 	}
@@ -765,6 +773,13 @@ func (c *call) screenshot(ctx context.Context, params json.RawMessage) (any, err
 		return nil, refuse("a credential Studio filled may be visible on this page, so screenshots are off until the page changes; use `studio browser snapshot`")
 	}
 	url, _ := c.currentURL(ctx)
+	// Asked after the address, which forgets the password once the page has moved on.
+	c.s.mu.Lock()
+	typed := c.pg.userPassword
+	c.s.mu.Unlock()
+	if typed {
+		return nil, refuse("the user typed into a password field on this page, so screenshots are off until the page's address changes; use `studio browser snapshot`")
+	}
 	if err := c.authorize(ctx, Request{Action: "screenshot", Origin: Origin(url)}, url, ""); err != nil {
 		return nil, err
 	}

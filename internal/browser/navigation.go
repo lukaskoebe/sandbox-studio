@@ -163,7 +163,7 @@ func (s *Service) drive(ctx context.Context, envID, teammateID, session, compute
 	if actualURL != "" {
 		pg.navigated(actualURL)
 	} else {
-		pg.url, pg.refs, pg.credRefs, pg.visible = "", nil, nil, false
+		pg.url, pg.refs, pg.credRefs, pg.visible, pg.userPassword = "", nil, nil, false, false
 	}
 	st.lastUsed, pg.used = s.now(), s.now()
 	status := st.statusLocked(string(runtime.StatusRunning))
