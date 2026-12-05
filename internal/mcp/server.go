@@ -191,6 +191,9 @@ func (s *Service) callForAgent(ctx context.Context, sb store.Sandbox, slug strin
 // upstreamError is the MCP error the agent gets when the real server can't be reached or
 // refused Studio: it names Studio, never asks for a sign-in of the agent's own.
 func (s *Service) upstreamError(m store.MCPServer, err error) error {
+	if errors.Is(err, ErrUnauthorized) && m.Auth == "oauth" {
+		return studioError("Studio's sign-in to %s ran out or lacks access. The user signs in again in Studio, which asks them on Home.", m.Title)
+	}
 	if errors.Is(err, ErrUnauthorized) {
 		return studioError("%s refused Studio's credentials. The user updates them in Studio's Settings → MCP servers.", m.Title)
 	}

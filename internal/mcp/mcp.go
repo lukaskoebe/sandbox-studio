@@ -95,6 +95,8 @@ type Service struct {
 	// syncMu runs one comparison of tool lists at a time, so two can't raise cards that
 	// disagree.
 	syncMu sync.Mutex
+	// oauth is the OAuth sign-ins under way (oauth.go).
+	oauth oauthState
 }
 
 var _ integrations.Integration = (*Service)(nil)
@@ -110,6 +112,7 @@ func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 		{Kind: KindCall, Decide: s.decideCall, Outcome: s.callResult},
 		{Kind: KindTools, Decide: s.decideTools},
 		{Kind: KindConnect, Decide: s.decideConnect, Outcome: s.connectResult},
+		{Kind: KindLogin, Decide: s.decideLogin},
 	}
 }
 
@@ -122,6 +125,7 @@ func (s *Service) Jobs() []integrations.Job {
 		{Name: "mcp-prune", Every: time.Hour, Run: s.prune},
 		{Name: "mcp-idle", Every: time.Minute, Run: s.closeIdle},
 		{Name: "mcp-refresh", Every: refreshEvery, Run: s.refreshAll},
+		{Name: "mcp-login", Every: refreshLoginsEvery, Run: s.refreshLogins},
 	}
 }
 
@@ -169,6 +173,9 @@ func (s *Service) failed(ctx context.Context, m store.MCPServer, err error) {
 		status = "needs-login"
 	}
 	note := err.Error()
+	if status == "needs-login" && m.Auth == "oauth" {
+		note = s.loginRefused(ctx, m, err)
+	}
 	if m.Status == status && m.StatusNote == note {
 		return
 	}
@@ -296,6 +303,9 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 	}
 	listed, err := s.listEndpoint(ctx, endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues})
 	if err != nil {
+		if out, ok, err := s.createLogin(ctx, secrets, in, m, fields, values, u, err); ok {
+			return out, err
+		}
 		return store.MCPServer{}, setupError(u, err, secretValues)
 	}
 	tools, err := SetupTools(listed)
@@ -488,7 +498,7 @@ func (s *Service) Test(ctx context.Context, m store.MCPServer) (TestResult, erro
 	listed, err := s.listUpstream(ctx, m)
 	if err != nil {
 		s.failed(ctx, m, err)
-		return TestResult{OK: false, Error: err.Error(), Ms: time.Since(start).Milliseconds()}, nil
+		return TestResult{OK: false, Error: err.Error(), Login: m.Auth == "oauth" && errors.Is(err, ErrUnauthorized), Ms: time.Since(start).Milliseconds()}, nil
 	}
 	s.ready(ctx, m)
 	changed, err := s.Sync(ctx, m, listed)
@@ -508,6 +518,7 @@ type TestResult struct {
 	Error   string   `json:"error,omitempty" doc:"Why Studio couldn't connect or list the tools"`
 	Tools   []string `json:"tools,omitempty" doc:"The tools the server lists"`
 	Changed bool     `json:"changed,omitempty" doc:"The list differs from the pinned one: an mcp.tools card shows how"`
+	Login   bool     `json:"login,omitempty" doc:"The server wants a sign-in: Sign in on its page"`
 	Ms      int64    `json:"ms"`
 }
 

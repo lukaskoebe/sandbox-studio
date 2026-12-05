@@ -61,6 +61,7 @@ type endpoint struct {
 	Start   agentproto.StartMCP // stdio: the program, its arguments and environment
 	Secrets [][]byte            // the secret values in Headers or Start, masked in what comes back
 	server  store.MCPServer     // stdio: the server, whose broker VM runs it
+	login   *loginSource        // OAuth: the sign-in whose token each request carries (oauth_token.go)
 }
 
 func (e endpoint) hash() string {
@@ -69,7 +70,7 @@ func (e endpoint) hash() string {
 	for _, k := range slices.Sorted(maps.Keys(e.Headers)) {
 		fmt.Fprintf(h, "%s: %q\n", k, e.Headers[k])
 	}
-	fmt.Fprintf(h, "%q\n", e.Start.Command)
+	fmt.Fprintf(h, "%q\nlogin=%t\n", e.Start.Command, e.login != nil)
 	for _, k := range slices.Sorted(maps.Keys(e.Start.Env)) {
 		fmt.Fprintf(h, "%s=%q\n", k, e.Start.Env[k])
 	}
@@ -107,12 +108,38 @@ func (s *Service) endpoint(ctx context.Context, m store.MCPServer) (endpoint, er
 	if err != nil {
 		return endpoint{}, err
 	}
-	return endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secrets}, nil
+	e := endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secrets}
+	if m.Auth == "oauth" {
+		e.login = &loginSource{s: s, m: m}
+		e.Secrets = append(e.Secrets, s.loginSecrets(ctx, m)...)
+	}
+	return e, nil
 }
 
 // statusLog remembers the last HTTP status a session's server answered with, to tell a 401
-// from other failures and an old SSE server from a missing one.
-type statusLog struct{ last atomic.Int32 }
+// from other failures and an old SSE server from a missing one, and what a 401 or 403 said
+// about signing in.
+type statusLog struct {
+	last   atomic.Int32
+	header atomic.Pointer[[]string] // WWW-Authenticate
+}
+
+func (st *statusLog) record(resp *http.Response) {
+	st.last.Store(int32(resp.StatusCode))
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		h := resp.Header.Values("WWW-Authenticate")
+		st.header.Store(&h)
+	}
+}
+
+// refused is the error for the server's last 401 or 403.
+func (st *statusLog) refused() error {
+	e := &refusedError{code: int(st.last.Load())}
+	if h := st.header.Load(); h != nil {
+		e.header = *h
+	}
+	return e
+}
 
 // headerTransport sends a server's headers with every request, and nothing of the agent's:
 // the requests are Studio's own, made by its MCP client.
@@ -120,6 +147,7 @@ type headerTransport struct {
 	base    http.RoundTripper
 	headers http.Header
 	status  *statusLog
+	login   *loginSource
 }
 
 func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -131,13 +159,21 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		req.Header[k] = slices.Clone(v)
 	}
 	req.Header.Set("User-Agent", "sandbox-studio/"+version.Version)
+	if t.login != nil {
+		return t.roundTripLogin(req)
+	}
 	resp, err := t.base.RoundTrip(req)
 	if err != nil {
 		return nil, err
 	}
-	t.status.last.Store(int32(resp.StatusCode))
+	return t.finish(resp), nil
+}
+
+// finish records an answer's status and bounds its body.
+func (t *headerTransport) finish(resp *http.Response) *http.Response {
+	t.status.record(resp)
 	resp.Body = &limitedBody{r: io.LimitReader(resp.Body, maxBody+1), c: resp.Body}
-	return resp, nil
+	return resp
 }
 
 // limitedBody ends an answer that runs past maxBody with an error.
@@ -172,7 +208,7 @@ func (s *Service) httpClient(e endpoint, st *statusLog) *http.Client {
 		base = s.HTTPClient.Transport
 	}
 	return &http.Client{
-		Transport: &headerTransport{base: base, headers: e.Headers, status: st},
+		Transport: &headerTransport{base: base, headers: e.Headers, status: st, login: e.login},
 		// The transport adds the server's headers to every request, so a redirect is followed
 		// only within the server's origin: its credentials never reach another host.
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -219,7 +255,7 @@ func (s *Service) dial(ctx context.Context, e endpoint, computer string, onTools
 	}
 	if err != nil {
 		if code := st.last.Load(); code == http.StatusUnauthorized || code == http.StatusForbidden {
-			return nil, fmt.Errorf("%w (HTTP %d)", ErrUnauthorized, code)
+			return nil, st.refused()
 		}
 		return nil, maskErr(err, e.Secrets)
 	}
@@ -389,7 +425,7 @@ func (s *Service) callUpstream(ctx context.Context, m store.MCPServer, sandboxID
 	res, err := u.cs.CallTool(ctx, &sdk.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
 		if code := u.status.last.Load(); code == http.StatusUnauthorized || code == http.StatusForbidden {
-			err = fmt.Errorf("%w (HTTP %d)", ErrUnauthorized, code)
+			err = u.status.refused()
 			s.failed(ctx, m, err)
 		}
 		// A session that broke is dialed again next time; a call that may have run isn't

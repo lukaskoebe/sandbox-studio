@@ -203,7 +203,11 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 			if err != nil {
 				return m, err
 			}
-			if tools, err = s.listEndpoint(ctx, endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues}); err != nil {
+			e := endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues}
+			if m.Auth == "oauth" && len(next.Secrets)+len(newValues) == 0 {
+				e.login = &loginSource{s: s, m: m} // the sign-in stays the server's
+			}
+			if tools, err = s.listEndpoint(ctx, e); err != nil {
 				return m, setupError(u, err, secretValues)
 			}
 		}
@@ -225,9 +229,11 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 			next.Secrets[name] = sec.ID
 		}
 		if !IsPackage(m) {
-			next.Auth = "none"
-			if len(next.Secrets) > 0 {
+			switch {
+			case len(next.Secrets) > 0:
 				next.Auth = "header"
+			case m.Auth != "oauth":
+				next.Auth = "none"
 			}
 			if next.Status != "off" {
 				next.Status, next.StatusNote = "ready", ""
@@ -302,6 +308,7 @@ func (s *Service) Delete(ctx context.Context, secrets SecretStore, m store.MCPSe
 			own = append(own, id)
 		}
 	}
+	own = append(own, s.loginSecretIDs(ctx, m)...)
 	if err := s.Store.DeleteMCPServer(ctx, m.EnvironmentID, m.ID); err != nil {
 		return err
 	}
