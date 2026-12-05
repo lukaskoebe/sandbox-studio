@@ -35,13 +35,22 @@ const (
 	PreviewLoginPath = "/__studio/preview-login"
 
 	loginTicketLifetime   = 10 * time.Minute
-	previewTicketLifetime = time.Minute
 	sessionLifetime       = 30 * 24 * time.Hour
 	previewSessionLife    = 8 * time.Hour
 	maxOutstandingTickets = 1024
 	maxExchangeBody       = 4096
 	maxSignedCookieBytes  = 2048
+
+	// maxRedirectTickets bounds the preview tickets that redirects of the computers' apps
+	// hold, and maxRedirectTicketsPerGroup those of one computer: an app can have the browser
+	// fetch as many as it likes, and its oldest go first, so the launch and preview tickets
+	// Studio hands out itself keep their places (IssuePreviewRedirect).
+	maxRedirectTickets         = 128
+	maxRedirectTicketsPerGroup = 32
 )
+
+// PreviewTicketLifetime is how long a preview ticket can be redeemed.
+const PreviewTicketLifetime = time.Minute
 
 var errInvalidPreviewHost = errors.New("not a preview host")
 
@@ -56,6 +65,9 @@ type ticket struct {
 	kind    ticketKind
 	host    string
 	expires time.Time
+	// redirect marks a preview ticket a redirect asked for, of group's computer.
+	redirect bool
+	group    string
 }
 
 // Auth owns an install key and a bounded, in-memory registry of one-time
@@ -94,7 +106,7 @@ func New(key []byte, isPreview func(string) bool) (*Auth, error) {
 // IssueLogin creates a one-time login token that expires after ten minutes.
 // It returns an empty token only if the operating system random source fails.
 func (a *Auth) IssueLogin() string {
-	token, err := a.issue(loginTicket, "", loginTicketLifetime)
+	token, err := a.issue(ticket{kind: loginTicket}, loginTicketLifetime)
 	if err != nil {
 		return ""
 	}
@@ -107,10 +119,21 @@ func (a *Auth) IssuePreview(host string) (string, error) {
 	if a.isPreview == nil || !a.isPreview(host) {
 		return "", errInvalidPreviewHost
 	}
-	return a.issue(previewTicket, strings.ToLower(host), previewTicketLifetime)
+	return a.issue(ticket{kind: previewTicket, host: strings.ToLower(host)}, PreviewTicketLifetime)
 }
 
-func (a *Auth) issue(kind ticketKind, host string, lifetime time.Duration) (string, error) {
+// IssuePreviewRedirect is IssuePreview for a redirect of an app in a computer, group, to
+// another of its ports (internal/preview/redirect.go). The app decides how many the browser
+// asks for, so these have places of their own: past maxRedirectTicketsPerGroup of group's,
+// or maxRedirectTickets in all, the oldest of them goes, and no other ticket does.
+func (a *Auth) IssuePreviewRedirect(host, group string) (string, error) {
+	if a.isPreview == nil || !a.isPreview(host) {
+		return "", errInvalidPreviewHost
+	}
+	return a.issue(ticket{kind: previewTicket, host: strings.ToLower(host), redirect: true, group: group}, PreviewTicketLifetime)
+}
+
+func (a *Auth) issue(t ticket, lifetime time.Duration) (string, error) {
 	for {
 		var raw [32]byte
 		if _, err := rand.Read(raw[:]); err != nil {
@@ -128,13 +151,43 @@ func (a *Auth) issue(kind ticketKind, host string, lifetime time.Duration) (stri
 			a.mu.Unlock()
 			continue
 		}
+		if t.redirect {
+			a.makeRedirectRoomLocked(t.group)
+		}
 		for len(a.tickets) >= maxOutstandingTickets {
 			a.removeLocked(a.order.Front())
 		}
-		entry := &ticketEntry{token: token, ticket: ticket{kind: kind, host: host, expires: now.Add(lifetime)}}
+		t.expires = now.Add(lifetime)
+		entry := &ticketEntry{token: token, ticket: t}
 		a.tickets[token] = a.order.PushBack(entry)
 		a.mu.Unlock()
 		return token, nil
+	}
+}
+
+// makeRedirectRoomLocked drops the oldest redirect tickets until one more of group's fits
+// under both of their bounds.
+func (a *Auth) makeRedirectRoomLocked(group string) {
+	all, own := 0, 0
+	for el := a.order.Front(); el != nil; el = el.Next() {
+		if t := el.Value.(*ticketEntry).ticket; t.redirect {
+			all++
+			if t.group == group {
+				own++
+			}
+		}
+	}
+	for el := a.order.Front(); el != nil && (all >= maxRedirectTickets || own >= maxRedirectTicketsPerGroup); {
+		next := el.Next()
+		t := el.Value.(*ticketEntry).ticket
+		if t.redirect && (all >= maxRedirectTickets || (t.group == group && own >= maxRedirectTicketsPerGroup)) {
+			a.removeLocked(el)
+			all--
+			if t.group == group {
+				own--
+			}
+		}
+		el = next
 	}
 }
 

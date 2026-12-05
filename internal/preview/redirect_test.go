@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
 )
@@ -164,11 +165,21 @@ func TestRedirectOtherPortInTab(t *testing.T) {
 		"http://localhost/":                {"80-sb1.localhost:7878", ""},
 		"http://8080-sb1.localhost:7878/x": {"8080-sb1.localhost:7878", "/x"},
 	} {
-		rec := f.location(http.StatusFound, loc, "GET", page3000, "document")
-		if rec.Code != http.StatusFound {
-			t.Fatalf("%s: %d", loc, rec.Code)
+		for _, status := range []int{http.StatusFound, http.StatusMovedPermanently, http.StatusPermanentRedirect} {
+			rec := f.location(status, loc, "GET", page3000, "document")
+			if rec.Code != status {
+				t.Fatalf("%s: %d", loc, rec.Code)
+			}
+			// A cached redirect would send the browser to a used ticket from then on.
+			if rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("%s with %d: a ticket in a cacheable response, Cache-Control %q", loc, status, rec.Header().Get("Cache-Control"))
+			}
+			f.login(rec.Header().Get("Location"), want.host, want.next, false)
 		}
-		f.login(rec.Header().Get("Location"), want.host, want.next, false)
+	}
+	// One without a ticket keeps the app's caching.
+	if rec := f.answer(http.StatusMovedPermanently, http.Header{"Location": {"http://localhost:3000/a"}, "Cache-Control": {"max-age=60"}}, "GET", page3000, "document"); rec.Header().Get("Cache-Control") != "max-age=60" {
+		t.Fatalf("same port: Cache-Control %q", rec.Header().Get("Cache-Control"))
 	}
 	// A POST's 303 becomes a GET, which the login takes; the fragment rides on the login.
 	rec := f.location(http.StatusSeeOther, "http://localhost:8080/done#top", "POST", page3000, "document")
@@ -201,6 +212,9 @@ func TestRedirectOtherPortInTab(t *testing.T) {
 	}
 	if rec := f.location(http.StatusFound, "http://localhost:3000/a", "GET", "http://"+keyed3000+"/", "document"); rec.Header().Get("Location") != "http://"+keyed3000+"/a" {
 		t.Fatalf("keyed same port: %q", rec.Header().Get("Location"))
+	}
+	if rec := f.location(http.StatusMovedPermanently, "http://localhost:8080/api", "GET", "http://"+keyed3000+"/", "document"); rec.Header().Get("Cache-Control") != "" {
+		t.Fatalf("keyed: Cache-Control %q without a ticket", rec.Header().Get("Cache-Control"))
 	}
 }
 
@@ -269,16 +283,32 @@ func frameNext(t *testing.T, page string) string {
 // can't follow, where it would loop or leave the preview; a fetch keeps its redirect.
 func TestRedirectToHTTPS(t *testing.T) {
 	f := newRedirectFixture(t, studioRedirects)
-	for _, loc := range []string{"https://localhost:5001/", "https://localhost:3000/start?x=1", "https://my-app/"} {
+	for loc, port := range map[string]string{
+		"https://localhost:5001/":          "5001",
+		"https://localhost:3000/start?x=1": "3000",
+		"https://my-app/":                  "443",
+		// An app that builds the address from the Host header, which is the preview's.
+		"https://3000-sb1.localhost:7878/start?x=1": "3000",
+		"https://8080-sb1.localhost:7878/":          "8080",
+	} {
 		for _, dest := range []string{"document", "iframe"} {
-			rec := f.location(http.StatusTemporaryRedirect, loc, "GET", page3000, dest)
-			if rec.Code != http.StatusOK || rec.Header().Get("Location") != "" || !strings.Contains(rec.Body.String(), "The app sent you to HTTPS") {
-				t.Fatalf("%s in %s: %d %q", loc, dest, rec.Code, rec.Header().Get("Location"))
+			rec := f.location(http.StatusMovedPermanently, loc, "GET", page3000, dest)
+			body := rec.Body.String()
+			if rec.Code != http.StatusOK || rec.Header().Get("Location") != "" || !strings.Contains(body, "The app sent you to HTTPS") ||
+				!strings.Contains(body, "HTTPS on port "+port+".") {
+				t.Fatalf("%s in %s: %d %q\n%s", loc, dest, rec.Code, rec.Header().Get("Location"), body)
 			}
 		}
 	}
-	if rec := f.location(http.StatusFound, "https://localhost:5001/", "GET", page3000, ""); rec.Header().Get("Location") != "https://localhost:5001/" {
-		t.Fatalf("fetch: %q", rec.Header().Get("Location"))
+	for _, loc := range []string{"https://localhost:5001/", "https://3000-sb1.localhost:7878/a"} {
+		if rec := f.location(http.StatusFound, loc, "GET", page3000, ""); rec.Header().Get("Location") != loc {
+			t.Fatalf("fetch: %q", rec.Header().Get("Location"))
+		}
+	}
+	// A preview reached over HTTPS follows one.
+	rec := f.location(http.StatusFound, "https://3000-sb1.localhost:7878/a", "GET", "https://3000-sb1.localhost:7878/start", "document")
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://3000-sb1.localhost:7878/a" {
+		t.Fatalf("preview over HTTPS: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 }
 
@@ -302,14 +332,42 @@ func TestRedirectRefresh(t *testing.T) {
 			t.Errorf("Refresh %q: %q, want %q", v, got, want)
 		}
 	}
-	tab := refresh("2; url=http://localhost:8080/x", "document")
-	frame := refresh("2; url=http://localhost:8080/x", "iframe")
-	for to, embed := range map[string]bool{tab: false, frame: true} {
-		login, ok := strings.CutPrefix(to, "2; url=")
-		if !ok {
-			t.Fatalf("Refresh to another port: %q", to)
+	for _, delay := range []string{"2", "30", ".5"} {
+		for dest, embed := range map[string]bool{"document": false, "iframe": true} {
+			rec := f.answer(http.StatusOK, http.Header{"Refresh": {delay + "; url=http://localhost:8080/x"}, "Cache-Control": {"max-age=3600"}}, "GET", page3000, dest)
+			login, ok := strings.CutPrefix(rec.Header().Get("Refresh"), delay+"; url=")
+			if !ok {
+				t.Fatalf("Refresh to another port: %q", rec.Header().Get("Refresh"))
+			}
+			// The page names a one-time ticket: a cached copy would name a used one.
+			if rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("Refresh %s with a ticket: Cache-Control %q", delay, rec.Header().Get("Cache-Control"))
+			}
+			f.login(login, "8080-sb1.localhost:7878", "/x", embed)
 		}
-		f.login(login, "8080-sb1.localhost:7878", "/x", embed)
+	}
+	// A delay the ticket wouldn't last goes to the plain address, and the page stays cacheable.
+	for _, delay := range []string{"31", "300", "99999999999"} {
+		rec := f.answer(http.StatusOK, http.Header{"Refresh": {delay + "; url=http://localhost:8080/x"}, "Cache-Control": {"max-age=3600"}}, "GET", page3000, "document")
+		if got := rec.Header().Get("Refresh"); got != delay+"; url=http://8080-sb1.localhost:7878/x" || rec.Header().Get("Cache-Control") != "max-age=3600" {
+			t.Fatalf("Refresh after %s: %q, Cache-Control %q", delay, got, rec.Header().Get("Cache-Control"))
+		}
+	}
+}
+
+func TestRefreshDelay(t *testing.T) {
+	for v, want := range map[string]time.Duration{"0": 0, "5": 5 * time.Second, "5.9": 5 * time.Second, ".5": 0, "30x": 30 * time.Second} {
+		if d, ok := refreshDelay(v); !ok || d != want {
+			t.Errorf("refreshDelay(%q) = %v %v, want %v", v, d, ok, want)
+		}
+	}
+	for _, v := range []string{"", "x", "-1"} {
+		if _, ok := refreshDelay(v); ok {
+			t.Errorf("refreshDelay(%q) took a delay browsers ignore", v)
+		}
+	}
+	if d, ok := refreshDelay("12345678901234567890"); !ok || d <= ticketRefresh {
+		t.Errorf("a huge delay: %v %v", d, ok)
 	}
 }
 

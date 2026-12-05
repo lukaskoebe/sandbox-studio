@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
 )
@@ -78,7 +80,7 @@ func (o origin) local(host string) bool {
 
 // computerPort reports whether u is an address of one of the computer's ports, which port,
 // and whether it asks for HTTPS from a preview reached over plain HTTP, which the preview can't
-// give: Studio speaks plain HTTP to the computer.
+// give: Studio speaks plain HTTP to the computer, and serves its previews over plain HTTP.
 func (o origin) computerPort(u *url.URL) (port int, tls, ok bool) {
 	if !webAddress(u) {
 		return 0, false, false
@@ -90,8 +92,10 @@ func (o origin) computerPort(u *url.URL) (port int, tls, ok bool) {
 	if id, p, isPreview := Parse(u.Host); isPreview {
 		// A preview host of this computer on this Studio, such as one the app built from the
 		// Host header of another port's request. Another computer's stays as it is.
+		// An app that insists on HTTPS often builds its redirect from the Host header, which
+		// is the preview's: following it to http would loop.
 		_, suffix, _ := strings.Cut(strings.ToLower(u.Host), ".localhost")
-		return p, false, id == o.id && suffix == o.suffix
+		return p, scheme == "https" && o.scheme == "http", id == o.id && suffix == o.suffix
 	}
 	if !o.local(strings.ToLower(u.Hostname())) {
 		return 0, false, false
@@ -138,16 +142,18 @@ func (o origin) previewURL(port int, u *url.URL) *url.URL {
 }
 
 // loginURL is u on the preview of another port, through a one-time login there, since that
-// preview's cookie is its own. A keyed host needs none. embed logs in for a frame. The fragment
-// stays on the login, and the browser keeps it across the login's redirect to the page.
-func (o origin) loginURL(port int, u *url.URL, embed bool) *url.URL {
+// preview's cookie is its own, and reports whether it carries such a ticket: a response that
+// names it must not be cached, or the browser would come back to a ticket already used. A
+// keyed host needs none. embed logs in for a frame. The fragment stays on the login, and the
+// browser keeps it across the login's redirect to the page.
+func (o origin) loginURL(port int, u *url.URL, embed bool) (*url.URL, bool) {
 	page := o.previewURL(port, u)
 	if port == o.port || o.keyed || o.auth == nil {
-		return page
+		return page, false
 	}
-	token, err := o.auth.IssuePreview(page.Host)
+	token, err := o.auth.IssuePreviewRedirect(page.Host, o.id)
 	if err != nil {
-		return page
+		return page, false
 	}
 	q := url.Values{"token": {token}}
 	if next := page.RequestURI(); next != "/" {
@@ -157,7 +163,34 @@ func (o origin) loginURL(port int, u *url.URL, embed bool) *url.URL {
 		q.Set("embed", "1")
 	}
 	return &url.URL{Scheme: page.Scheme, Host: page.Host, Path: webauth.PreviewLoginPath, RawQuery: q.Encode(),
-		Fragment: page.Fragment, RawFragment: page.RawFragment}
+		Fragment: page.Fragment, RawFragment: page.RawFragment}, true
+}
+
+// ticketRefresh is the longest Refresh delay that goes through another port's login. The
+// browser counts the delay from when the page has loaded, and the ticket lasts
+// webauth.PreviewTicketLifetime from the response, so a longer one would find it gone.
+const ticketRefresh = webauth.PreviewTicketLifetime / 2
+
+// refreshDelay is the delay of a Refresh header as browsers read it, whole seconds up to the
+// first other character; ok is false for one they ignore.
+func refreshDelay(v string) (time.Duration, bool) {
+	digits := v[:len(v)-len(strings.TrimLeft(v, "0123456789"))]
+	switch {
+	case digits == "":
+		return 0, strings.HasPrefix(v, ".")
+	case len(digits) > 6:
+		return time.Duration(math.MaxInt64), true
+	}
+	n, _ := strconv.Atoi(digits)
+	return time.Duration(n) * time.Second, true
+}
+
+// noStore keeps a response that hands out a one-time ticket out of every cache: a 301 or 308
+// without caching headers, which browsers keep for good, would otherwise send the browser to
+// a used ticket from then on.
+func noStore(resp *http.Response) {
+	resp.Header.Set("Cache-Control", "no-store")
+	resp.Header.Del("Expires")
 }
 
 // isRedirect reports a status the browser follows the Location of.
@@ -188,7 +221,7 @@ func (rd *Redirects) redirect(resp *http.Response) bool {
 			case ok && tls:
 				// Following it would leave the preview, or loop on an app that insists on HTTPS.
 				if follows {
-					tlsPage(resp, o, u)
+					tlsPage(resp, o, port, u)
 					return true
 				}
 			case ok && (!follows || port == o.port):
@@ -201,7 +234,11 @@ func (rd *Redirects) redirect(resp *http.Response) bool {
 				// The browser would send the body on to the login, which takes none.
 				resp.Header.Set("Location", o.previewURL(port, u).String())
 			case ok:
-				resp.Header.Set("Location", o.loginURL(port, u, false).String())
+				to, ticket := o.loginURL(port, u, false)
+				resp.Header.Set("Location", to.String())
+				if ticket {
+					noStore(resp)
+				}
 			case follows && frame && webAddress(u):
 				awayPage(resp, o, u)
 				return true
@@ -213,8 +250,13 @@ func (rd *Redirects) redirect(resp *http.Response) bool {
 			if u, err := url.Parse(raw); err == nil {
 				if port, tls, ok := o.computerPort(u); ok && !tls {
 					to := o.previewURL(port, u)
-					if nav && port != o.port {
-						to = o.loginURL(port, u, frame)
+					// A longer delay goes to the plain address, which a browser logged in
+					// to that port takes: a ticket would be gone by the time it is used.
+					if d, ok := refreshDelay(delay); ok && d <= ticketRefresh && nav && port != o.port {
+						var ticket bool
+						if to, ticket = o.loginURL(port, u, frame); ticket {
+							noStore(resp)
+						}
 					}
 					resp.Header.Set("Refresh", delay+"; url="+to.String())
 				}
@@ -301,7 +343,8 @@ func portPage(resp *http.Response, o origin, port int, u *url.URL) {
 	body := fmt.Sprintf(`<h1 style="font-size:1.2rem">The app sent you to port %d</h1>
 <p>Port %d redirected to <code style="word-break:break-all">%s</code>, another port of this computer. Studio shows it here once something listens on port %d: if nothing does yet, start it, then reload.</p>`,
 		port, o.port, html.EscapeString(u.String()), port)
-	framePage(resp, fmt.Sprintf("Opening port %d", port), body, o.loginURL(port, u, true).String(),
+	next, _ := o.loginURL(port, u, true) // the page is never stored (studioPage)
+	framePage(resp, fmt.Sprintf("Opening port %d", port), body, next.String(),
 		map[string]any{"post": map[string]string{"event": "link", "href": where}})
 }
 
@@ -324,15 +367,12 @@ func awayPage(resp *http.Response, o origin, u *url.URL) {
 	framePage(resp, "Leaving the preview", body, u.String(), map[string]any{"path": path})
 }
 
-// tlsPage stands in for a redirect to HTTPS on the computer, in a tab as in a frame.
-func tlsPage(resp *http.Response, o origin, u *url.URL) {
-	port := u.Port()
-	if port == "" {
-		port = "443"
-	}
+// tlsPage stands in for a redirect to HTTPS on port of the computer, or on its preview, in a
+// tab as in a frame.
+func tlsPage(resp *http.Response, o origin, port int, u *url.URL) {
 	page := fmt.Appendf(nil, `<!doctype html><meta charset="utf-8"><title>The app asks for HTTPS</title>
 <body style="%s"><h1 style="font-size:1.2rem">The app sent you to HTTPS</h1>
-<p>Port %d redirected to <code style="word-break:break-all">%s</code>. Studio reaches the computer's ports over plain HTTP, so a preview can't follow it to port %s.</p>
+<p>Port %d redirected to <code style="word-break:break-all">%s</code>. Studio reaches the computer's ports and serves its previews over plain HTTP, so a preview can't follow it to HTTPS on port %d.</p>
 <p>Have the app serve plain HTTP while you develop, such as by turning off its redirect to HTTPS, then reload. Each request tells it the preview came over HTTP, in X-Forwarded-Proto.</p>`,
 		pageStyle, o.port, html.EscapeString(u.String()), port)
 	studioPage(resp, page)

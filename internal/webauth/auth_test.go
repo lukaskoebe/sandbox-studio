@@ -3,6 +3,7 @@ package webauth
 import (
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -185,6 +186,72 @@ func TestLoginTicketExpiresAndRegistryIsBounded(t *testing.T) {
 	}
 	if rec := exchange(t, a, "localhost:7878", oldest); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("oldest token survived registry eviction: %d", rec.Code)
+	}
+}
+
+// Tickets an app's redirects ask for have places of their own: a flood of them takes the oldest
+// of its own computer's, then of all redirects', and leaves Studio's launch and preview tickets.
+func TestRedirectTicketsCannotPushOutOthers(t *testing.T) {
+	a := testAuth(t)
+	login := a.IssueLogin()
+	panel, err := a.IssuePreview("3000-sb.localhost:7878")
+	if err != nil {
+		t.Fatal(err)
+	}
+	redeem := func(host, token string) int {
+		return request(a, http.MethodGet, "http://"+host+"/__studio/preview-login?token="+token, host, nil, "", downstream()).Code
+	}
+	other, err := a.IssuePreviewRedirect("4000-sb2.localhost:7878", "sb2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := a.IssuePreviewRedirect("4001-sb.localhost:7878", "sb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last string
+	for i := 0; i < 2*maxOutstandingTickets; i++ {
+		if last, err = a.IssuePreviewRedirect("4002-sb.localhost:7878", "sb"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code := redeem("4001-sb.localhost:7878", first); code != http.StatusForbidden {
+		t.Fatalf("the computer's oldest redirect ticket survived its own flood: %d", code)
+	}
+	if code := redeem("4002-sb.localhost:7878", last); code != http.StatusSeeOther {
+		t.Fatalf("the newest redirect ticket: %d", code)
+	}
+	if code := redeem("4000-sb2.localhost:7878", other); code != http.StatusSeeOther {
+		t.Fatalf("another computer's redirect ticket went in the flood: %d", code)
+	}
+	if code := redeem("3000-sb.localhost:7878", panel); code != http.StatusSeeOther {
+		t.Fatalf("the panel's preview ticket went in the flood: %d", code)
+	}
+	if rec := exchange(t, a, "localhost:7878", login); rec.Code != http.StatusNoContent {
+		t.Fatalf("the launch ticket went in the flood: %d", rec.Code)
+	}
+
+	// Many computers together stay under the bound for all redirects.
+	a = testAuth(t)
+	login = a.IssueLogin()
+	oldest, _ := a.IssuePreviewRedirect("4000-c0.localhost:7878", "c0")
+	for i := 0; i < maxRedirectTickets; i++ {
+		g := fmt.Sprintf("c%d", 1+i%(maxRedirectTickets/maxRedirectTicketsPerGroup+2))
+		if _, err := a.IssuePreviewRedirect("4000-"+g+".localhost:7878", g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code := redeem("4000-c0.localhost:7878", oldest); code != http.StatusForbidden {
+		t.Fatalf("the oldest redirect ticket survived past the bound for all: %d", code)
+	}
+	if len(a.tickets) != maxRedirectTickets+1 {
+		t.Fatalf("%d tickets, want %d redirect tickets and the launch ticket", len(a.tickets), maxRedirectTickets)
+	}
+	if rec := exchange(t, a, "localhost:7878", login); rec.Code != http.StatusNoContent {
+		t.Fatalf("the launch ticket: %d", rec.Code)
+	}
+	if _, err := a.IssuePreviewRedirect("localhost:7878", "c0"); err == nil {
+		t.Fatal("a redirect ticket for Studio's own host")
 	}
 }
 
