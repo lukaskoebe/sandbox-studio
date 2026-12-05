@@ -172,6 +172,63 @@ test("a newer soul proposal replaces the card, and declining sends the note", as
   )
 })
 
+// The user's edit belongs to the teammate, not the card: a newer proposal opens with the edit
+// kept beside what the newer one changes, and a Save that loses the race to another proposal
+// says so and keeps the edit for the next card.
+test("an edit in progress survives a newer soul proposal, and a Save that lost says so", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const who = `Soul ${sandboxName("")}`
+  const teammate = await addTeammate(api, env, who, { soul: "Quiet." })
+  const id = await api.createSandbox(sandboxName("soul"), teammate)
+  await api.guestReady(id)
+
+  await page.goto(`/e/${env}`)
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${who} wants to change its instructions` })
+  const text = card.getByRole("textbox", { name: `${who}'s new instructions` })
+  await propose(api, id, "Loud.", "You asked me to speak up.")
+  await openRow(card)
+  await card.getByRole("button", { name: "Edit" }).click()
+  await text.fill("Loud in reviews, quiet otherwise.")
+
+  await propose(api, id, "Loud. Quick.", "You liked short answers.")
+  await expect(card).toContainText("You liked short answers.")
+  await expect(text).toHaveValue("Loud in reviews, quiet otherwise.")
+  const newer = card.getByTestId("soul-newer")
+  await expect(newer).toContainText(`${who} sent a newer proposal`)
+  const changes = newer.getByLabel("The newer proposal's changes")
+  await expect(changes.locator("ins")).toHaveText("Quick.")
+  await expect(changes.locator("del")).toHaveCount(0)
+
+  // Another proposal lands while the Save is on its way: Studio saves nothing, the toast says
+  // why, and the newest card has the edit.
+  await page.route("**/approvals/*/decide", async (route) => {
+    await propose(api, id, "Loud. Quick. Kind.", "You thanked me.")
+    await route.continue()
+  })
+  await card.getByRole("button", { name: "Save with my edits" }).click()
+  await expect(
+    page
+      .getByRole("listitem")
+      .filter({ hasText: `Not saved: ${who} sent a newer proposal first` })
+  ).toContainText("Your edit is kept on the newer one.")
+  await page.unroute("**/approvals/*/decide")
+  await expect(card).toContainText("You thanked me.")
+  await expect(text).toHaveValue("Loud in reviews, quiet otherwise.")
+  expect(await soulOf(api, env, teammate)).toBe("Quiet.")
+
+  await card.getByRole("button", { name: "Save with my edits" }).click()
+  await expect(card).toHaveCount(0)
+  await expect
+    .poll(() => soulOf(api, env, teammate))
+    .toBe("Loud in reviews, quiet otherwise.")
+})
+
 // A soul saved from a proposal while the teammate's settings are open shows in its Instructions,
 // and the settings' save as you type doesn't put the old soul back.
 test("open settings take a saved soul proposal instead of saving the old soul back", async ({

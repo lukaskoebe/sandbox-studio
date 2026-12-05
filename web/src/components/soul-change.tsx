@@ -15,9 +15,20 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
-import type { Approval } from "@/lib/api/client"
+import { toast } from "sonner"
+import { errorStatus, fetchClient, type Approval } from "@/lib/api/client"
+import type { paths } from "@/lib/api/schema.gen"
 import { diffSequences, type Edit } from "@/lib/myers"
+import {
+  carriedFrom,
+  dropSoulDraft,
+  keepSoulDraft,
+  soulDraft,
+} from "@/lib/soul-drafts"
 import { cn } from "@/lib/utils"
+
+type DecideBody =
+  paths["/api/environments/{env}/approvals/{id}/decide"]["post"]["requestBody"]["content"]["application/json"]
 
 /** The teammate form's limit of the instructions, as the server checks it. */
 const maxSoulBytes = 16 * 1024
@@ -47,11 +58,19 @@ function diffWords(a: string, b: string): Run[] {
 }
 
 /** The change as one text, removed words struck through and added ones marked. */
-function SoulDiff({ from, to }: { from: string; to: string }) {
+function SoulDiff({
+  from,
+  to,
+  label = "Changes",
+}: {
+  from: string
+  to: string
+  label?: string
+}) {
   const runs = useMemo(() => diffWords(from, to), [from, to])
   return (
     <div
-      aria-label="Changes"
+      aria-label={label}
       className="max-h-72 overflow-y-auto rounded-md bg-muted/50 p-2 font-mono text-xs/relaxed break-words whitespace-pre-wrap"
     >
       {runs.map((r, i) =>
@@ -82,12 +101,18 @@ function SoulDiff({ from, to }: { from: string; to: string }) {
  * with its reason. The card shows the change against the instructions as they are, and the
  * user saves it, edits it first, or declines it with a note the teammate reads. Studio saves it
  * as the teammate's settings would, so its computers get it at their next session.
+ *
+ * An edit is kept per teammate (lib/soul-drafts.ts): closing the card keeps it, and a newer
+ * proposal that replaces the card opens with it, beside what the newer proposal changes.
  */
 export function SoulChangeDecision({ approval }: { approval: Approval }) {
   const p = approval.soulChange
   const decide = useDecideApproval()
-  const [editing, setEditing] = useState(false)
-  const [text, setText] = useState(p?.soul ?? "")
+  const [draft] = useState(() => soulDraft(approval))
+  const [editing, setEditing] = useState(draft !== undefined)
+  const [text, setText] = useState(draft?.text ?? p?.soul ?? "")
+  // The earlier proposal the user's edit began from, when a newer one took its card's place.
+  const [carried, setCarried] = useState(() => carriedFrom(approval, draft))
   const [note, setNote] = useState("")
   if (!p) return null
   const who = p.teammateName
@@ -101,24 +126,63 @@ export function SoulChangeDecision({ approval }: { approval: Approval }) {
   const params = { path: { env: approval.environmentId, id: approval.id } }
   const busy = (action: string) =>
     decide.isPending && decide.variables.body.action === action
+  const edit = (next: string, from = carried) => {
+    setText(next)
+    if (next.trim() === p.soul && from === undefined) dropSoulDraft(approval)
+    else
+      keepSoulDraft(approval, {
+        approvalId: approval.id,
+        base: p.soul,
+        text: next,
+        carried: from,
+      })
+  }
+  const takeNewer = () => {
+    setCarried(undefined)
+    edit(p.soul, undefined)
+  }
+  // Settles the card: a decision that lost the race says so, as the refetch takes the card away
+  // before a callback of this component could.
+  const send = (body: DecideBody, verb: string) =>
+    decide.mutateAsync({ params, body }).then(
+      () => dropSoulDraft(approval),
+      async (err: unknown) => {
+        if (errorStatus(err) !== 409) return
+        const { data } = await fetchClient
+          .GET("/api/environments/{env}/approvals/{id}", { params })
+          .catch(() => ({ data: undefined }))
+        if (data?.soulChange?.state === "replaced") {
+          toast.error(`Not ${verb}: ${who} sent a newer proposal first`, {
+            description: soulDraft(approval)
+              ? "Your edit is kept on the newer one."
+              : "Review the newer one instead.",
+          })
+          return
+        }
+        dropSoulDraft(approval)
+        toast.error(`Not ${verb}: the proposal was already decided`, {
+          description: "Perhaps in another window.",
+        })
+      }
+    )
   const save = () =>
-    decide.mutate({
-      params,
-      body: {
+    send(
+      {
         action: "allow",
         scope: "environment",
         soul: edited ? text.trim() : undefined,
       },
-    })
+      "saved"
+    )
   const decline = (action: "deny" | "dismiss") =>
-    decide.mutate({
-      params,
-      body: {
+    send(
+      {
         action,
         scope: "environment",
         note: action === "deny" ? note.trim() || undefined : undefined,
       },
-    })
+      action === "deny" ? "declined" : "closed"
+    )
   return (
     <div className="grid min-w-0 gap-2 text-xs">
       <blockquote className="border-l-2 pl-2 break-words text-muted-foreground">
@@ -130,6 +194,32 @@ export function SoulChangeDecision({ approval }: { approval: Approval }) {
           against them as they are now.
         </p>
       )}
+      {carried !== undefined && (
+        <div className="grid gap-1" data-testid="soul-newer">
+          <p role="note">
+            {who} sent a newer proposal since you began editing, and your edit
+            is kept.{" "}
+            {carried === p.soul
+              ? "The newer proposal is the same text as the one you edited."
+              : "What the newer one changes from the one you edited:"}
+          </p>
+          {carried !== p.soul && (
+            <SoulDiff
+              from={carried}
+              to={p.soul}
+              label="The newer proposal's changes"
+            />
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="justify-self-start"
+            onClick={takeNewer}
+          >
+            Use the newer proposal
+          </Button>
+        </div>
+      )}
       {editing ? (
         <div className="grid gap-1">
           <textarea
@@ -138,7 +228,7 @@ export function SoulChangeDecision({ approval }: { approval: Approval }) {
             spellCheck
             value={text}
             aria-invalid={invalid}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => edit(e.target.value)}
             className={cn(
               textareaClass,
               "max-h-96 min-h-32 aria-invalid:border-destructive"

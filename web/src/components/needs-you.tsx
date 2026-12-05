@@ -81,6 +81,7 @@ import {
 } from "@/lib/approval-kinds"
 import { heldFor, isConnection, useHoldClock } from "@/lib/connection-holds"
 import { useSettled } from "@/lib/settled"
+import { soulDraft } from "@/lib/soul-drafts"
 import { cn, formatAge } from "@/lib/utils"
 import { left as leftTime } from "@/lib/time"
 
@@ -171,6 +172,15 @@ export function NeedsYouList({
   const review = onReview ?? own.review
   const envs = $api.useQuery("get", "/api/environments")
   const cards = approvalCards(approvals, split)
+  // A soul proposal the user began editing opens as it appears: the card a newer proposal put in
+  // its place carries the edit (lib/soul-drafts.ts), as does the same card on another page.
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set())
+  const fresh = cards.map(cardApproval).filter((a) => !seen.has(a.id))
+  if (fresh.length > 0) {
+    setSeen(new Set([...seen, ...fresh.map((a) => a.id)]))
+    const drafted = fresh.filter((a) => soulDraft(a)).map((a) => a.id)
+    if (drafted.length > 0) setOpen((prev) => new Set([...prev, ...drafted]))
+  }
   const settled = useSettled(approvalIds(cards))
   const envName = (a: Approval) =>
     envs.data?.find((e) => e.id === a.environmentId)?.name

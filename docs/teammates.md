@@ -194,6 +194,10 @@ soul" and names the command ([harnesses](harnesses.md#files)).
   refused with a message the agent reads, and the card waiting stays. Of its replaced or
   ignored proposals the newest ten stay for Activity, besides those of the last hour; older
   ones are deleted as a new one comes.
+- An edit the user began survives a newer proposal: the new card opens with the edit still in
+  the text field, a note that a newer proposal came in, and the newer proposal's change beside
+  it, with **Use the newer proposal** to start over from it. A Save or Decline that lost the
+  race to a newer proposal, or to a decision in another window, says so and keeps the edit.
 - The tool answers at once with `awaiting approval` and the approval ID; `approval_status` (or
   `studio wait <id>`) then says `saved` (with `edited` and the soul as saved when the user
   edited it), `declined` with the user's note, `dismissed`, or `replaced`. Activity lists
