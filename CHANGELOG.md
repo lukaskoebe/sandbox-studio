@@ -14,7 +14,8 @@
   result, so its timeout makes sense and the agent runs it again.
 - Teammates can propose new instructions (their soul) for themselves with
   `studio soul propose`. Home shows the change as a word diff with their reason, and you save
-  it, edit it first or decline it with a note they read.
+  it, edit it first or decline it with a note they read. A teammate can propose five times an
+  hour, and an edit you've begun stays when a newer proposal comes in.
 - **Details** shows how full each disk is, the root disk included: a bar per disk with what's
   used and what's free, amber when it's nearly full.
 - A computer's **Connections** group by domain: a domain's hosts under one row with the count
