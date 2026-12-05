@@ -226,7 +226,7 @@ func TestReplay(t *testing.T) {
 	}
 	// A program that refuses the answer: the attempt stays for another try.
 	res, err := f.svc.Replay(f.ctx, m, attempt, "http://localhost:43117/callback?code=bad")
-	if err != nil || res.Status != 400 || res.SignedIn || res.Text != "Signed in You can close this window." {
+	if err != nil || res.Status != 400 || res.SignedIn || res.Text != "Signed in. You can close this window." {
 		t.Fatalf("refused: %+v, %v", res, err)
 	}
 	cb.mu.Lock()
@@ -331,6 +331,21 @@ func TestWatchDevices(t *testing.T) {
 	}
 	if cards := f.loginCards(); len(cards) != 1 || cards[0].Broker.Device == nil || cards[0].Broker.Host != "login.microsoftonline.com" {
 		t.Fatalf("after open-url %+v", cards)
+	}
+	// A new code open-url found as the process opened its page isn't raised again by the watch.
+	guest.set(func(g *fakeGuest) {
+		g.logs = map[string]string{f.sb.ID: "Go to https://www.google.com/device\nEnter code: WDJB-MJHT\n"}
+	})
+	if _, err := f.svc.OpenURL(f.ctx, broker, "tracker/"+f.sb.ID, openParams("https://accounts.google.com/o/oauth2/auth?x=2")); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.svc.watchDevices(f.ctx)
+	list, err := f.st.ApprovalsByKind(f.ctx, KindLogin, store.StatusPending, 50)
+	if err != nil || len(list) != 1 || list[0].Attempts != 1 {
+		t.Fatalf("the code open-url showed was raised again: %+v, %v", list, err)
+	}
+	if p, err := ReadLogin(list[0]); err != nil || p.Broker.Device == nil || p.Broker.Device.Code != "WDJB-MJHT" {
+		t.Fatalf("card %+v, %v", p, err)
 	}
 }
 

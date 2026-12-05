@@ -473,16 +473,30 @@ func replayGet(conn net.Conn, target, host string) (ReplayResult, error) {
 }
 
 var (
-	htmlDrop = regexp.MustCompile(`(?is)<(script|style|head)\b.*?</(script|style|head)>`)
-	htmlTag  = regexp.MustCompile(`(?s)<[^>]*>`)
-	spaces   = regexp.MustCompile(`[\s\p{Zs}]+`)
+	htmlDrop  = regexp.MustCompile(`(?is)<(script|style|head)\b.*?</(script|style|head)>`)
+	htmlTag   = regexp.MustCompile(`(?s)<[^>]*>`)
+	htmlBlock = regexp.MustCompile(`(?i)</(h[1-6]|p|div|li|tr|pre)>|<br\s*/?>`)
+	spaces    = regexp.MustCompile(`[\s\p{Zs}]+`)
 )
 
 // plainText is the start of an answer as plain text, tags dropped, at most n runes.
 func plainText(body []byte, n int) string {
 	t := htmlDrop.ReplaceAllString(string(body), " ")
+	// A heading or paragraph ends a sentence: "Signed in. You can close this window."
+	t = htmlBlock.ReplaceAllString(t, "\n")
 	t = html.UnescapeString(htmlTag.ReplaceAllString(t, " "))
-	t = strings.TrimSpace(spaces.ReplaceAllString(t, " "))
+	var parts []string
+	for line := range strings.SplitSeq(t, "\n") {
+		line = strings.TrimSpace(spaces.ReplaceAllString(line, " "))
+		if line == "" {
+			continue
+		}
+		if k := len(parts) - 1; k >= 0 && !strings.ContainsAny(parts[k][len(parts[k])-1:], ".!?:;") {
+			parts[k] += "."
+		}
+		parts = append(parts, line)
+	}
+	t = strings.Join(parts, " ")
 	if !utf8.ValidString(t) {
 		t = strings.ToValidUTF8(t, "")
 	}
@@ -605,6 +619,11 @@ func (s *Service) deviceSeen(ctx context.Context, m store.MCPServer, brokerID, c
 		if old.MCPID == m.ID && old.Computer == computer {
 			a = old
 		}
+	}
+	if a != nil && a.Device != nil && *a.Device == *d {
+		// open-url found it as the process opened the page: the card shows it already.
+		o.mu.Unlock()
+		return
 	}
 	if a != nil {
 		a.Device = d
