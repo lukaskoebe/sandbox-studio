@@ -46,7 +46,7 @@ func TestRouteCallsSendsTaskToolsToTheTaskService(t *testing.T) {
 	defer st.Close()
 	tsk := &tasks.Service{Store: st}
 	var next []string
-	route := routeCalls(st, nil, nil, tsk, slog.New(slog.DiscardHandler), func(_ context.Context, _, method string, _ json.RawMessage) (any, error) {
+	route := routeCalls(st, nil, nil, tsk, nil, slog.New(slog.DiscardHandler), func(_ context.Context, _, method string, _ json.RawMessage) (any, error) {
 		next = append(next, method)
 		return nil, nil
 	})
@@ -97,5 +97,59 @@ func TestCallerChatIsTheSandboxs(t *testing.T) {
 		if got != c.want {
 			t.Errorf("chat %q from sandbox %q: %q; want %q", c.chat, c.sandbox, got, c.want)
 		}
+	}
+}
+
+// An MCP broker VM's only call is open-url, which goes to the MCP service with the process the
+// guest agent named; every other call of it is refused, and nobody else's open-url gets there.
+func TestRouteCallsFromABroker(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	env, err := st.CreateEnvironment(ctx, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := st.CreateMCPServer(ctx, store.MCPServer{EnvironmentID: env.ID, Slug: "jira", Title: "Jira", Source: "custom",
+		ServerJSON: json.RawMessage(`{"name":"x"}`), Target: "package:0", Auth: "none", Status: "ready"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker, err := st.CreateBrokerSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "mcp-jira", CPUs: 1}, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := st.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "plain", CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened []string
+	open := func(_ context.Context, sb store.Sandbox, process string, _ json.RawMessage) (any, error) {
+		opened = append(opened, sb.ID+" "+process)
+		return nil, nil
+	}
+	var next []string
+	route := routeCalls(st, nil, nil, nil, open, slog.New(slog.DiscardHandler), func(_ context.Context, id, method string, _ json.RawMessage) (any, error) {
+		next = append(next, id+" "+method)
+		return nil, nil
+	})
+	call := agentproto.WithCallerMCP(ctx, "jira/abc")
+	if _, err := route(call, broker.ID, agentproto.MCPOpenURLMethod, json.RawMessage(`{"url":"https://a.example/"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := route(call, broker.ID, "remember", json.RawMessage(`{}`)); err == nil {
+		t.Fatal("a broker VM's memory call went through")
+	}
+	if _, err := route(call, plain.ID, agentproto.MCPOpenURLMethod, json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) != 1 || opened[0] != broker.ID+" jira/abc" {
+		t.Fatalf("open-url got %q", opened)
+	}
+	if len(next) != 1 || next[0] != plain.ID+" "+agentproto.MCPOpenURLMethod {
+		t.Fatalf("next got %q", next)
 	}
 }
