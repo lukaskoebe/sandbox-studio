@@ -444,7 +444,7 @@ function ApprovalPageLink({
         {children}
       </Link>
     )
-  const mcp = a.mcpCall?.mcpId ?? a.mcpTools?.mcpId
+  const mcp = a.mcpCall?.mcpId ?? a.mcpTools?.mcpId ?? a.mcpConnect?.mcpId
   if (mcp)
     return (
       <Link

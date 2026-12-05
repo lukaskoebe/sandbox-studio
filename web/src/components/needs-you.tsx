@@ -49,6 +49,7 @@ import {
   McpCallDecision,
   McpToolsDecision,
 } from "@/components/mcp/approvals"
+import { McpConnectDecision } from "@/components/mcp/connect"
 import {
   ConflictSheet,
   MemoryConflictDecision,
@@ -870,6 +871,8 @@ export function ApprovalBody({
       return <McpCallDecision approval={approval} />
     case "mcp.tools":
       return <McpToolsDecision approval={approval} />
+    case "mcp.connect":
+      return <McpConnectDecision approval={approval} />
   }
   if (approval.kind === "chat.permission" && approval.chatPermission)
     return <ChatPermissionSummary approval={approval} />

@@ -13,6 +13,7 @@ import {
   KeyIcon,
   MegaphoneIcon,
   PlugsConnectedIcon,
+  PlugsIcon,
   ScalesIcon,
   SealCheckIcon,
   ShieldIcon,
@@ -319,6 +320,16 @@ const kinds: Record<string, ApprovalKind> = {
     icon: ToolboxIcon,
     area: "network",
   },
+  // An agent asks for an MCP server its computer doesn't have; you give one or set one up.
+  "mcp.connect": {
+    title: "MCP server",
+    summary: (a) => {
+      const c = a.mcpConnect
+      return c ? `${c.computer} asks for ${c.name}` : a.subject
+    },
+    icon: PlugsIcon,
+    area: "network",
+  },
 }
 
 kinds["network.request"] = kinds.network
@@ -376,6 +387,7 @@ export function approvalSource(a: Approval): string | undefined {
     a.report?.sandboxName ??
     a.soulChange?.sandboxName ??
     a.mcpCall?.computer ??
+    a.mcpConnect?.computer ??
     a.leadPlan?.lead
   )
 }
@@ -418,6 +430,12 @@ export function approvalDecision(a: Approval): string {
     if (c?.state === "failed" || resultFailed(c?.result))
       return `${word} · failed`
     return `${word} · ran`
+  }
+  if (a.kind === "mcp.connect") {
+    if (a.status === "approved")
+      return a.mcpConnect?.title ? `Gave ${a.mcpConnect.title}` : "Gave access"
+    if (a.status === "denied") return "Declined"
+    return "Dismissed"
   }
   if (a.kind === "mcp.tools") {
     if (a.status === "approved") return "Noted"
