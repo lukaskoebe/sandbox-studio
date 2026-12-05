@@ -99,6 +99,12 @@ function DiskRow({ disk: d }: { disk: DiskUse }) {
           {name}{" "}
           <span className="font-mono text-muted-foreground">{d.path}</span>
         </span>
+        {/* Up here rather than beside the free space, which a narrow card would wrap. */}
+        {d.measured && d.low && (
+          <span className="shrink-0 text-caption text-(--st-waiting-fg) dark:text-(--st-waiting)">
+            nearly full
+          </span>
+        )}
         <span className="shrink-0 font-mono tabular-nums">{size}</span>
       </span>
       {d.measured && total > 0 && (
@@ -122,15 +128,14 @@ function DiskRow({ disk: d }: { disk: DiskUse }) {
               }}
             />
           </span>
-          <span className="flex min-w-0 justify-between gap-2 font-mono text-caption text-muted-foreground tabular-nums">
+          <span className="flex min-w-0 justify-between gap-2 font-mono text-caption whitespace-nowrap text-muted-foreground tabular-nums">
             <span>{formatBytes(used)} used</span>
             <span
               className={cn(
-                "text-right",
                 d.low && "text-(--st-waiting-fg) dark:text-(--st-waiting)"
               )}
             >
-              {formatBytes(free)} free{d.low && ", nearly full"}
+              {formatBytes(free)} free
             </span>
           </span>
         </>

@@ -206,7 +206,12 @@ test("Details shows how full each disk is, and their sizes while it is off", asy
     "19 GB used, 300 MB free, nearly full",
     { timeout: 15_000 }
   )
-  await expect(disks).toContainText("300 MB free, nearly full")
+  await expect(
+    disks.getByRole("listitem").filter({ hasText: "Docker" })
+  ).toContainText("nearly full")
+  await expect(
+    disks.getByRole("listitem").filter({ hasText: "Workspace" })
+  ).not.toContainText("nearly full")
   // A disk the guest didn't name keeps its size, and the root disk goes without one.
   await expect(meter("Home")).toHaveCount(0)
   await expect(disks).toContainText("/home/agent")
