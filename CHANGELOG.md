@@ -21,9 +21,9 @@
   and the latest verdict, which opens to each connection. What waits for you stays on top.
 - The first time you click into a password field while driving a teammate's browser, a note
   says what the teammate can and can't see of what you type (the **⋯** menu shows it again).
-  Until that page's address changes, agents get no screenshots or field values of it, so a
-  **Show password** button can't reveal it; the same goes for a page Studio filled a saved
-  login or secret into.
+  Until that page loads again or moves on to another address, agents get no screenshots or
+  field values of it, so a **Show password** button can't reveal it; the same goes for a page
+  Studio filled a saved login or secret into.
 - Memory search follows the links of its best match, so a question about something the notes
   only mention in passing finds the page it's linked to. Popular pages no longer get a boost.
 - In memory, a newer state (a port, a version) replaces one you mentioned earlier without

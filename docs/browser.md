@@ -273,7 +273,8 @@ is blanked to `[redacted]` for:
 - `textbox` refs whose `type` is `password`;
 - `autocomplete` values `current-password`, `new-password`, `one-time-code` or `cc-*`;
 - fields matched by a `sensitive` pattern;
-- every field of a page a password was typed or filled into, until its address changes
+- every field of a page a password was typed or filled into, until the page loads again or
+  its address changes in more than the fragment
   ([passwords the user types](#passwords-the-user-types)).
 
 The broker probes the type and autocomplete of each textbox ref with `get attr` in one
@@ -306,15 +307,16 @@ The value never enters:
 
 - tool results, errors and logs (a failing fill is reported without its arguments);
 - the action log (it records the credential name);
-- snapshots (the field is blanked by redaction, and until the page's address changes every
-  field of the page is);
+- snapshots (the field is blanked by redaction, and until the page loads again every field
+  of the page is);
 - screenshots. Any fill marks the page as a password the user typed does
-  ([passwords the user types](#passwords-the-user-types)): until its address changes, the
+  ([passwords the user types](#passwords-the-user-types)): until the page loads again, the
   agents' screenshots of it are refused and the action log keeps no screenshot of it, as the
   page's "Show password" button could turn the field into text. Marked before the command
   runs, as a fill whose reply is lost may have gone in. A field that shows the value at once
-  (its `type` isn't `password`) also sets `visible`, which stops the live view's frames and
-  DevTools until the page changes.
+  (its `type` isn't `password`) also sets `visible`, which stops the live view's frames, the
+  action log's screenshots and DevTools until the page changes; a change of the fragment
+  alone keeps it too.
 
 `TestCredentialNeverLeaks` checks all of these with a sentinel secret, and
 `TestCredentialFillMarksThePage` a field the page turns into text after the fill.
@@ -384,18 +386,26 @@ when (`passwords.go`; the note is `web/src/components/browser-password-note.tsx`
   text field, and an agent could press it after the handback. So while the user drives, the
   [page watch's script](#drop-down-lists) also calls `__studioPasswordFocused` when an
   `<input type=password>` gets the focus, by a press, Tab or the page (`focusin`, through
-  shadow roots), and on each lease renewal for a field focused before. It sends the field's
-  box (top frame only) and never reads a value. Studio marks the page (`page.hasPassword`,
-  which a [credential fill](#credentials) sets too) and, until its address changes, refuses
-  the agents' screenshots of that session ("a password was typed or filled into this page, so
-  screenshots are off until the page's address changes"), keeps no screenshot of their
-  actions there in the action log, and blanks every field value in their snapshots
-  (`Field.Hidden`), with a note in front saying why. Any navigation clears the mark: the agent's or the user's, a new
-  document in the top frame (`Page.frameNavigated`), or another URL from the stream or a
-  status read (`observedURL`), as a single-page app leaves its sign-in form by changing the
-  address. A report while an agent drives is ignored.
-- **Other fields** reach agents with the page after the handback, on a marked page once its
-  address changes. Page text (`get_text`) isn't held back by the mark; a value in a field
+  shadow roots), and on each lease renewal while one has it: a field focused before, or one
+  that kept the focus after the mark went with the address. A renewal's report says `again`,
+  and reaches the view only if it marked the page anew. It sends the field's box (top frame
+  only) and never reads a value. Studio marks the page (`page.hasPassword`, which a
+  [credential fill](#credentials) sets too) and, until the page loads again, refuses the
+  agents' screenshots of that session ("a password was typed or filled into this page, so
+  screenshots are off until the page loads again: open it again with `studio browser open
+  <address>`, or go on to another page. Until then use `studio browser snapshot`."), keeps no
+  screenshot of anything done there in the action log (the agents' actions, a scroll, the
+  user's handback), and blanks every field value in their snapshots (`Field.Hidden`), with a
+  note in front saying why. A new document clears the mark: an open of an address, by the
+  agent or the user, a reload, a new document in the top frame (`Page.frameNavigated`), or
+  another address seen after a click, from the stream or in a status read (`page.moved`,
+  `observedURL`), as a single-page app leaves its sign-in form by changing the address. A
+  change of the fragment alone keeps it, since the document and its fields stay: a link to
+  `#`, an open of the address with a fragment (`page.afterOpen`), or back and forward between
+  such addresses. So does an address that follows one Studio doesn't know, as while a
+  command of the user's runs. A report while an agent drives is ignored.
+- **Other fields** reach agents with the page after the handback, on a marked page once it
+  has loaded again. Page text (`get_text`) isn't held back by the mark; a value in a field
   isn't part of it.
 - **The site** gets what the user submits. A page the driving sandbox serves itself
   ([localhost](#localhost)) is the agent's own code, which can log it.

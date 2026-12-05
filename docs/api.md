@@ -103,8 +103,13 @@ from other local users and from web pages:
   port becomes the preview's own host, keyed if it was, with the path, query and fragment.
   Another port's preview has a cookie of its own, so a tab's navigation there goes through a
   one-time login on it: a new ticket in the `Location`, with `next` (a keyed host goes straight
-  to the other port's keyed host). A script's fetch, a 201 and a POST's 307 or 308 get the plain
-  address, which lets in only a browser already logged in there. Relative addresses, other
+  to the other port's keyed host). A response that carries a ticket is `Cache-Control:
+  no-store`, as a cached 301 or 308 would send the browser to a used ticket from then on. A
+  `Refresh` gets one if its delay is 30 seconds at most, half a ticket's life; a longer one gets
+  the plain address. A script's fetch, a 201 and a POST's 307 or 308 get the plain address,
+  which lets in only a browser already logged in there. Tickets for redirects are kept apart
+  (`Auth.IssuePreviewRedirect`): 32 per sandbox and 128 in all, the oldest going first, so an
+  app that redirects in a loop can't push out the panel's or the desktop launch's tickets. Relative addresses, other
   schemes and sites, other sandboxes' previews, another Studio port and `*.localhost`
   subdomains stay as they are. Who reaches what doesn't change: the login is for the same
   sandbox, whose app reaches its other ports anyway.
@@ -119,10 +124,12 @@ from other local users and from web pages:
   sets in the cross-site frame, such as a sign-in's state, never reach a tab. Any other frame,
   such as one of the app's own, goes on at once to where the redirect went, another port
   through its login with `embed=1`, and without scripts by a `<noscript>` refresh.
-- An HTTPS address of the computer, from a preview reached over plain HTTP (`X-Forwarded-Proto:
-  http`), gets a page saying that the preview can't follow it: Studio speaks plain HTTP to the
-  guest, so it would loop on an app that insists on HTTPS (ASP.NET Core's
-  `UseHttpsRedirection`) or leave the preview. A script's fetch keeps the redirect.
+- An HTTPS address of the computer, or of a preview host of the same sandbox, from a preview
+  reached over plain HTTP (`X-Forwarded-Proto: http`), gets a page saying that the preview
+  can't follow it: Studio speaks plain HTTP to the guest and serves previews over plain HTTP, so
+  it would loop on an app that insists on HTTPS (ASP.NET Core's `UseHttpsRedirection`, which
+  builds the address from the preview's `Host`) or leave the preview. A script's fetch keeps the
+  redirect.
 - A guest's `Set-Cookie` whose `Domain` is the computer's (`localhost`, a loopback or
   unspecified address, its host name) or the preview's own host loses the attribute, so the
   cookie is host-only on that preview: in the computer it reaches every port of localhost, here

@@ -11,7 +11,7 @@ Each teammate has its own Chromium browser running in a separate microVM. Agents
 
 Read-only actions such as snapshots and reading text are allowed. Opening a page still follows the computer's network rules. Actions that change a page, such as clicking or filling a field, ask for approval unless an allow rule matches. Uploads and downloads always ask. You can deny actions or add rules for an origin and action.
 
-Script execution, cookie access, storage access, and page state inspection are not available to the agent tools. Password-like and marked-sensitive fields are redacted from snapshots. When the agent asks to fill a credential, the **Browser credential** card names the secret; choose **Fill**, and Studio fills the host-side secret into the page without showing the value to the agent. Until the page's address changes, the agent then gets no screenshots of that page and no values of its fields, in case the page has a **Show password** button it could press.
+Script execution, cookie access, storage access, and page state inspection are not available to the agent tools. Password-like and marked-sensitive fields are redacted from snapshots. When the agent asks to fill a credential, the **Browser credential** card names the secret; choose **Fill**, and Studio fills the host-side secret into the page without showing the value to the agent. Until the page loads again or moves on to another address, the agent then gets no screenshots of that page and no values of its fields, in case the page has a **Show password** button it could press.
 
 ### Save logins
 
@@ -69,8 +69,8 @@ The first time you click or tab into a password field while you drive, a note be
 
 - **While you drive**, the teammate's calls to your tab wait, so it gets no screenshots, page text or keys, and Studio keeps none of what you type to tell it later.
 - **After you hand back**, password fields are blank in what it reads of the page, and dots in its screenshots. It has no way to run scripts on the page, read its network requests, cookies or storage, or open DevTools, and the browser saves no passwords of its own.
-- **Until the page's address changes**, it gets no screenshots of a page you typed a password into and no values of its fields, in case the page has a **Show password** button the teammate could press. Once the page moves on, as it does when you sign in, that ends.
-- **Other fields**, such as a username or an email address, it reads with the page after you hand back, on that page once its address changes.
+- **Until the page loads again or moves on**, it gets no screenshots of a page you typed a password into and no values of its fields, in case the page has a **Show password** button the teammate could press. Once the page moves on to another address, as it does when you sign in, that ends; a jump within the page, such as to `#top`, doesn't end it. The teammate is told it can open the page again to have screenshots back.
+- **Other fields**, such as a username or an email address, it reads with the page after you hand back, on that page once it has loaded again or moved on.
 - **Signed in**, the browser stays signed in, and the teammate can use the site as you, within its [rules](#approve-actions-and-access), also in [a tab of its own](#tabs-of-their-own) while you drive.
 - **The site** gets what you send it, as it should. On a page the teammate serves itself, such as its own app on `localhost`, that is the teammate's code, which can log it.
 
