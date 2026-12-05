@@ -86,9 +86,10 @@ type Service struct {
 	runMu   sync.Mutex            // guards runs
 	runs    map[string]*planRun   // the plans being carried out, by id
 	orderMu sync.Mutex            // standing orders come due one at a time
-	// foldMu keeps two folds from reading the same note; callMu keeps two calls from passing
-	// the daily limit on the same usage.
+	// foldMu keeps two folds from reading the same note; callMu guards held, so two calls
+	// can't pass the daily limit on the same usage.
 	foldMu, callMu sync.Mutex
+	held           map[string]store.LeadUsage // environment/day -> the estimates of its calls in flight
 }
 
 // retryState is a day whose scheduled write failed: how often, and when it is tried next.
@@ -431,23 +432,45 @@ func (s *Service) call(ctx context.Context, env string, set store.LeadSettings, 
 	if err != nil {
 		return agentmem.Response{}, m, fmt.Errorf("Lead's model can't be called: %w", err)
 	}
+	// The call is checked against the day's usage and the calls still in flight, and holds its
+	// own estimate until it is counted, so two calls can't pass the limit on the same usage.
+	// The lock isn't held during the call: a slow one doesn't hold up the other environments.
+	estIn := (len(r.System) + len(r.User)) / 3
+	est := store.LeadUsage{Calls: 1, Cost: m.Cost(estIn, r.MaxTokens)}
+	inFlight := env + "/" + day
 	s.callMu.Lock()
-	defer s.callMu.Unlock()
 	u, err := s.Store.LeadUsage(ctx, env, day)
 	if err != nil {
+		s.callMu.Unlock()
 		return agentmem.Response{}, m, err
 	}
-	estIn := (len(r.System) + len(r.User)) / 3
+	held := s.held[inFlight]
+	u.Calls, u.Cost = u.Calls+held.Calls, u.Cost+held.Cost
 	if reason := overLimit(u, set, m, estIn, r.MaxTokens, kind); reason != "" {
 		_ = s.Store.AddLeadUsage(ctx, env, day, 0, 0, 0, 0)
+		s.callMu.Unlock()
 		return agentmem.Response{}, m, limitError{reason}
 	}
+	if s.held == nil {
+		s.held = map[string]store.LeadUsage{}
+	}
+	s.held[inFlight] = store.LeadUsage{Calls: held.Calls + est.Calls, Cost: held.Cost + est.Cost}
+	s.callMu.Unlock()
+
 	resp, err := llm.Complete(ctx, r)
+
+	s.callMu.Lock()
 	if resp.InputTokens > 0 || resp.OutputTokens > 0 || err == nil {
-		if uerr := s.Store.AddLeadUsage(ctx, env, day, 1, resp.InputTokens, resp.OutputTokens, m.Cost(resp.InputTokens, resp.OutputTokens)); uerr != nil {
+		if uerr := s.Store.AddLeadUsage(context.WithoutCancel(ctx), env, day, 1, resp.InputTokens, resp.OutputTokens, m.Cost(resp.InputTokens, resp.OutputTokens)); uerr != nil {
 			s.log().Warn("lead: counting a call failed", "err", uerr)
 		}
 	}
+	if h := s.held[inFlight]; h.Calls <= est.Calls {
+		delete(s.held, inFlight)
+	} else {
+		s.held[inFlight] = store.LeadUsage{Calls: h.Calls - est.Calls, Cost: h.Cost - est.Cost}
+	}
+	s.callMu.Unlock()
 	if err != nil {
 		if key != "" {
 			err = errors.New(strings.ReplaceAll(err.Error(), key, "[key]"))

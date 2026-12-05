@@ -176,8 +176,11 @@ Lead calls the utility model of the first teammate's provider that has one, as m
 (`agentmem.EnvironmentUtility`). Every call is counted in `lead_usage`. A priced model stops
 when the estimated next call would pass `daily_limit`; an unpriced one after 60 calls a day.
 The notes and questions keep the rest for the day itself: folds stop at 60% of the limit, or
-40 calls unpriced, and questions and plans at 80%, or 50 calls. Calls are counted one at a time, so a fold and Summarize now can't both pass the
-same check. The provider's key never appears in an error.
+40 calls unpriced, and questions and plans at 80%, or 50 calls. A call is checked against
+the day's usage plus the estimates of the environment's calls still in flight, and holds its
+own estimate until its real tokens are counted, so a fold and Summarize now can't both pass
+the same check. No lock is held during a call: a slow call of one environment doesn't hold
+up another's. The provider's key never appears in an error.
 
 ## API
 

@@ -435,6 +435,85 @@ func TestFoldsAndAnswersLeaveTheDayItsShare(t *testing.T) {
 	}
 }
 
+// gatedLLM answers once its gate opens, and says when a call arrived.
+type gatedLLM struct{ arrived, gate chan struct{} }
+
+func (g gatedLLM) Complete(ctx context.Context, _ agentmem.Request) (agentmem.Response, error) {
+	g.arrived <- struct{}{}
+	select {
+	case <-g.gate:
+		return agentmem.Response{Text: "ok", InputTokens: 1000, OutputTokens: 100}, nil
+	case <-ctx.Done():
+		return agentmem.Response{}, ctx.Err()
+	}
+}
+
+// A slow call of one environment's Lead doesn't hold up another's, and two calls in flight
+// can't both pass the daily limit.
+func TestCallsDontWaitForEachOther(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	other, err := f.st.CreateEnvironment(ctx, "billing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec := &store.Secret{ID: "sec-other", EnvironmentID: other.ID, Name: "PROVIDER_ANTHROPIC_KEY", Sealed: []byte("sealed"),
+		Hosts: []string{"api.anthropic.com"}, Placeholder: "studio-sec-other"}
+	if _, err := f.st.CreateProvider(ctx, store.Provider{ID: "p-other", EnvironmentID: other.ID, Name: "anthropic", Kind: "anthropic_api"}, sec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.CreateTeammate(ctx, store.Teammate{EnvironmentID: other.ID, Name: "Bob", Harness: "claude", ProviderID: "p-other",
+		Model: "claude-sonnet-5-5", GitName: "Bob", GitEmail: "bob@agents.invalid"}); err != nil {
+		t.Fatal(err)
+	}
+	slow := gatedLLM{arrived: make(chan struct{}, 4), gate: make(chan struct{})}
+	model := agentmem.UtilityModel{Model: "claude-haiku-4-5", PriceInPerM: 1, PriceOutPerM: 5, Priced: true}
+	f.svc.Utility = func(p store.Provider, _ string) (agentmem.LLM, agentmem.UtilityModel, error) {
+		if p.EnvironmentID == f.env {
+			return slow, model, nil
+		}
+		return f.llm, model, nil
+	}
+	set := store.DefaultLeadSettings()
+	r := agentmem.Request{System: "Write the day.", User: strings.Repeat("x", 3000), MaxTokens: 200}
+	// One call's estimate is 1000 tokens in and 200 out: $0.002. The limit has room for one.
+	set.DailyLimit = 3000
+
+	first := make(chan error, 1)
+	go func() {
+		_, _, err := f.svc.call(ctx, f.env, set, r, callDay)
+		first <- err
+	}()
+	<-slow.arrived
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := f.svc.call(ctx, other.ID, set, r, callDay)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("another environment's call waited for the slow one")
+	}
+	var limit limitError
+	if _, _, err := f.svc.call(ctx, f.env, set, r, callDay); !errors.As(err, &limit) {
+		t.Fatalf("a second call passed the limit with the first in flight: %v", err)
+	}
+	close(slow.gate)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := f.st.LeadUsage(ctx, f.env, time.Now().Format(time.DateOnly)); u.Calls != 1 || u.Skipped != 1 || u.Cost != 1500 {
+		t.Fatalf("usage %+v", u)
+	}
+	if len(f.svc.held) != 0 {
+		t.Fatalf("estimates left held: %v", f.svc.held)
+	}
+}
+
 func TestSummarizeOnce(t *testing.T) {
 	f := newFixture(t)
 	f.llm.day = goodDay
