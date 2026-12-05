@@ -241,8 +241,10 @@ func signs(p Teammate) bool {
 // the host, git handing what it signs to the agent run as ssh-keygen, and git trusts that key
 // for p's email when it shows or verifies a signature. Tags are signed when asked for with -s:
 // tag.gpgSign would make every tag an annotated one. Without a key the blocks are empty, which
-// takes them out of the files. A guest older than the host gets neither, as its agent can't
-// sign (agentchan.Hub.WriteHomeFiles): there git commits unsigned instead of failing.
+// takes them out of the files. A guest of another version than the host gets both empty
+// (EmptyElsewhere): an older agent may not sign, and what an earlier version set up may name a
+// key Studio no longer signs with, or signing the user turned off since. There git commits
+// unsigned until the computer restarts, instead of failing.
 func SigningFiles(p Teammate) []GuestFile {
 	var config, signers string
 	if signs(p) {
@@ -252,7 +254,7 @@ func SigningFiles(p Teammate) []GuestFile {
 	}
 	const comment = "# "
 	block := func(path, content string) GuestFile {
-		return GuestFile{Path: path, Mode: 0o644, Block: true, Comment: comment,
+		return GuestFile{Path: path, Mode: 0o644, Block: true, Comment: comment, EmptyElsewhere: true,
 			Content: comment + agentproto.BlockBegin + "\n" + content + comment + agentproto.BlockEnd + "\n"}
 	}
 	return []GuestFile{block(signingPath, config), block(allowedSignersPath, signers)}

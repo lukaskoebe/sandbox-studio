@@ -197,9 +197,12 @@ in `harness.SigningFiles`.
   and `commit.gpgSign`. `allowed_signers` holds the user's email with the key, for
   `namespaces="git"`, so `git log --show-signature` and `git verify-commit` work in the
   computer. Without signing both blocks are empty, which takes them out. Tags are signed with
-  `git tag -s`; `tag.gpgSign` would make every tag annotated. A computer whose agent is older
-  than Studio gets neither file (`Hub.WriteHomeFiles`), so it commits unsigned until it
-  restarts instead of failing.
+  `git tag -s`; `tag.gpgSign` would make every tag annotated. A computer whose agent is
+  another version than Studio's gets both blocks empty (`EmptyElsewhere`, `Hub.WriteHomeFiles`),
+  in a request of their own that only a guest from before commented blocks refuses: an older
+  agent may not sign, and what an earlier version set up may name a key no longer chosen or
+  signing turned off since. So after an update a computer commits unsigned until it restarts,
+  instead of failing every commit.
 - **Signing program:** git runs `studio-agent -Y sign -n git -f <key file> -U <buffer>` and
   reads `<buffer>.sig`. The agent sends the buffer, the key and the working directory over the
   call socket (`git_sign`, at most 512 KB) and writes the armored signature. Verification

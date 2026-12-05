@@ -258,7 +258,8 @@ func TestGitConfig(t *testing.T) {
 }
 
 // With a signing key, git signs every commit through the agent, run as ssh-keygen; a key that
-// isn't one authorized_keys line, or no identity to sign as, signs nothing.
+// isn't one authorized_keys line, or no identity to sign as, signs nothing. A guest of another
+// version gets the blocks empty (EmptyElsewhere).
 func TestGitConfigSigning(t *testing.T) {
 	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 	ada := Teammate{GitName: "Ada", GitEmail: "ada@example.com", SigningKey: key}
@@ -267,10 +268,10 @@ func TestGitConfigSigning(t *testing.T) {
 	}
 	files := SigningFiles(ada)
 	want := []GuestFile{
-		{Path: ".config/git/studio-signing", Mode: 0o644, Block: true, Comment: "# ", Content: "# " + agentproto.BlockBegin + "\n" +
+		{Path: ".config/git/studio-signing", Mode: 0o644, Block: true, Comment: "# ", EmptyElsewhere: true, Content: "# " + agentproto.BlockBegin + "\n" +
 			"[user]\n\tsigningkey = \"key::" + key + "\"\n[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tprogram = /opt/studio/bin/studio-agent\n" +
 			"\tallowedSignersFile = ~/.config/git/allowed_signers\n[commit]\n\tgpgsign = true\n# " + agentproto.BlockEnd + "\n"},
-		{Path: ".config/git/allowed_signers", Mode: 0o644, Block: true, Comment: "# ", Content: "# " + agentproto.BlockBegin + "\n" +
+		{Path: ".config/git/allowed_signers", Mode: 0o644, Block: true, Comment: "# ", EmptyElsewhere: true, Content: "# " + agentproto.BlockBegin + "\n" +
 			"ada@example.com namespaces=\"git\" " + key + "\n# " + agentproto.BlockEnd + "\n"},
 	}
 	if !reflect.DeepEqual(files, want) {

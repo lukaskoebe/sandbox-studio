@@ -204,7 +204,8 @@ type HomeFile struct {
 	Block bool `json:"block,omitempty"`
 	// Comment, with Block, comes before each marker, for a file whose syntax has no HTML
 	// comments: "# " for an INI or shell file. A guest older than the host would refuse
-	// such a block, so the host sends it only to a guest of its own version.
+	// such a block, so the host sends it only to a guest of its own version (or empty, alone,
+	// with EmptyElsewhere).
 	Comment string `json:"comment,omitempty"`
 	// Keys marks Content as a JSON object to merge into the file's JSON object: objects
 	// are merged key by key, any other value replaces the file's, and keys Content doesn't
@@ -215,6 +216,10 @@ type HomeFile struct {
 	// Defaults, with Keys, is a JSON object of keys set only where the file has none yet:
 	// a starting value the harness's user may change, which Studio doesn't set back.
 	Defaults string `json:"defaults,omitempty"`
+	// EmptyElsewhere, with Block, has a guest of another version than the host get the block
+	// empty (agentchan.Hub.WriteHomeFiles): that takes out what an earlier version wrote
+	// there, and sets up nothing its agent may not know. It stays on the host.
+	EmptyElsewhere bool `json:"-"`
 }
 
 // HomeDir is the body of a KindHomeDir stream: Dir, one name in the home, becomes a directory

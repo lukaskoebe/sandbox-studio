@@ -654,23 +654,48 @@ func homeWriteError(err error) error {
 }
 
 // WriteHomeFiles writes harness config files into the terminal user's home in the guest.
+//
+// A guest of another version than the host gets no Keys file, which an older guest would
+// write whole over the harness's own, and no block with a Comment, which a guest from before
+// comments refuses with the whole request. A block marked EmptyElsewhere goes to it empty
+// instead, in a request of its own: that takes out what an agent of an earlier version set up
+// there, such as commit signing it may no longer match, and only a guest from before comments,
+// which can't have such a block, refuses it.
 func (h *Hub) WriteHomeFiles(ctx context.Context, id string, files []agentproto.HomeFile) error {
-	// An older guest would write a Keys file whole over the harness's own, and refuse a block
-	// with a Comment, so it gets neither.
-	if hello, _ := h.Connected(id); hello.Version != version.Version {
-		kept := files[:0:0]
-		for _, f := range files {
-			if !f.Keys && f.Comment == "" {
-				kept = append(kept, f)
-			}
-		}
-		if len(kept) == 0 {
-			return nil
-		}
-		files = kept
+	if hello, _ := h.Connected(id); hello.Version == version.Version {
+		return h.writeHomeFiles(ctx, id, files)
 	}
+	var kept, emptied []agentproto.HomeFile
+	for _, f := range files {
+		switch {
+		case f.Block && f.EmptyElsewhere:
+			emptied = append(emptied, emptyBlock(f))
+		case !f.Keys && f.Comment == "":
+			kept = append(kept, f)
+		}
+	}
+	var err error
+	if len(kept) > 0 {
+		err = h.writeHomeFiles(ctx, id, kept)
+	}
+	if len(emptied) > 0 {
+		if eerr := h.writeHomeFiles(ctx, id, emptied); eerr != nil {
+			h.log.Debug("emptying blocks in a guest of another version", "sandbox", id, "err", eerr)
+		}
+	}
+	return err
+}
+
+func (h *Hub) writeHomeFiles(ctx context.Context, id string, files []agentproto.HomeFile) error {
 	var ok struct{}
 	return homeWriteError(h.request(ctx, id, agentproto.Header{Kind: agentproto.KindHomeFiles}, agentproto.HomeFiles{Files: files}, &ok))
+}
+
+// emptyBlock is f with nothing between its block's markers, which takes the block out of the
+// file.
+func emptyBlock(f agentproto.HomeFile) agentproto.HomeFile {
+	f.Content = f.Comment + agentproto.BlockBegin + "\n" + f.Comment + agentproto.BlockEnd + "\n"
+	return f
 }
 
 // WriteHomeDir replaces a directory in the terminal user's home as a whole; see

@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/yamux"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/version"
 )
 
 // fakeGuest dials the hub socket and answers like a minimal studio-agent. Configurations it
@@ -561,5 +562,119 @@ func TestHubHelloLimits(t *testing.T) {
 	defer g.Close()
 	if err := h.WaitConnected(ctx, "sb1"); err != nil {
 		t.Fatalf("the agent couldn't connect after the bad connections: %v", err)
+	}
+}
+
+// homeFilesGuest is a guest agent of version v that only writes home files: it sends each
+// request's files to got and accepts them, or, as a guest from before comments, refuses a
+// request with a commented block whole.
+func homeFilesGuest(t *testing.T, path, v string, comments bool, got chan<- []agentproto.HomeFile) {
+	t.Helper()
+	nc, err := Dial(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := yamux.Client(nc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sess.Close() })
+	st, err := sess.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = agentproto.WriteJSONLine(st, agentproto.Header{Kind: agentproto.KindHello})
+	_ = agentproto.WriteJSONLine(st, agentproto.Hello{Version: v, Arch: "amd64"})
+	st.Close()
+	go func() {
+		for {
+			st, err := sess.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer st.Close()
+				br := bufio.NewReader(st)
+				var h agentproto.Header
+				var req agentproto.HomeFiles
+				if agentproto.ReadJSONLine(br, &h) != nil || h.Kind != agentproto.KindHomeFiles || agentproto.ReadJSONLine(br, &req) != nil {
+					return
+				}
+				got <- req.Files
+				for _, f := range req.Files {
+					if f.Comment != "" && !comments {
+						_ = agentproto.WriteJSONLine(st, agentproto.Error{Error: f.Path + ": a managed block must start and end with its markers"})
+						return
+					}
+				}
+				_ = agentproto.WriteJSONLine(st, struct{}{})
+			}()
+		}
+	}()
+}
+
+// A guest of another version than the host gets the files it can take, and the blocks marked
+// EmptyElsewhere empty, on their own: an agent of the version before keeps no commit signing
+// it may no longer match, and a guest from before comments refuses only those.
+func TestWriteHomeFilesOtherVersion(t *testing.T) {
+	old := version.Version
+	t.Cleanup(func() { version.Version = old })
+	version.Version = "v1.1.0"
+
+	block := func(body string) string {
+		return "# " + agentproto.BlockBegin + "\n" + body + "# " + agentproto.BlockEnd + "\n"
+	}
+	plain := agentproto.HomeFile{Path: ".config/git/config", Content: "[user]\n", Mode: 0o644}
+	keys := agentproto.HomeFile{Path: ".claude.json", Content: "{}", Mode: 0o600, Keys: true}
+	gitBlock := agentproto.HomeFile{Path: ".gitconfig", Content: block("[user]\n"), Mode: 0o644, Block: true, Comment: "# "}
+	signing := agentproto.HomeFile{Path: ".config/git/studio-signing", Content: block("[commit]\n\tgpgsign = true\n"),
+		Mode: 0o644, Block: true, Comment: "# ", EmptyElsewhere: true}
+	files := []agentproto.HomeFile{plain, keys, gitBlock, signing}
+	emptied := signing
+	emptied.Content = block("")
+
+	for _, tc := range []struct {
+		name     string
+		version  string
+		comments bool
+		want     [][]agentproto.HomeFile
+	}{
+		{"the version before", "v1.0.0", true, [][]agentproto.HomeFile{{plain}, {emptied}}},
+		{"a guest from before comments", "v0.12.0", false, [][]agentproto.HomeFile{{plain}, {emptied}}},
+		{"the host's version", "v1.1.0", true, [][]agentproto.HomeFile{files}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, err := os.MkdirTemp("", "hub") // short: a socket's path has a limit
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.RemoveAll(dir)
+			path := filepath.Join(dir, "s.sock")
+			h := NewHub(slog.New(slog.NewTextHandler(io.Discard, nil)))
+			if err := h.Listen("sb1", path); err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close("sb1")
+			got := make(chan []agentproto.HomeFile, 4)
+			homeFilesGuest(t, path, tc.version, tc.comments, got)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := h.WaitConnected(ctx, "sb1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.WriteHomeFiles(ctx, "sb1", files); err != nil {
+				t.Fatalf("WriteHomeFiles: %v", err)
+			}
+			close(got)
+			var requests [][]agentproto.HomeFile
+			for r := range got {
+				requests = append(requests, r)
+			}
+			// What the guest got, as JSON: EmptyElsewhere stays on the host.
+			want, _ := json.Marshal(tc.want)
+			if have, _ := json.Marshal(requests); string(have) != string(want) {
+				t.Fatalf("the guest got\n%s\nwant\n%s", have, want)
+			}
+		})
 	}
 }
