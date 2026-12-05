@@ -1,4 +1,11 @@
-import { expect, sandboxName, test, type Api } from "./fixtures"
+import {
+  approvals,
+  expect,
+  openRow,
+  sandboxName,
+  test,
+  type Api,
+} from "./fixtures"
 
 // An MCP server Studio owns, through the API and the fake guest (docs/mcp.md). Studio keeps
 // the key, the computer's config carries the harnesses' locks, and the computer reaches the
@@ -168,4 +175,168 @@ test("a computer calls an MCP server Studio owns, and a call to review waits for
     .poll(async () => (await api.guest(id)).systemFiles)
     .not.toContain("/etc/claude-code/managed-settings.json")
   await api.dismissApprovals()
+})
+
+test("an MCP server is set up from Custom JSON in Settings, and its cards are answered on Home", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const name = sandboxName("mcp-ui")
+  const id = await api.createSandbox(name)
+  await api.guestReady(id)
+  const slug = sandboxName("issues")
+  const tools = async () =>
+    (await api.json<MCPCall>("POST", `/api/e2e/sandboxes/${id}/mcp`, {
+      slug,
+      tool: "",
+      wait: true,
+    }))!.tools
+
+  // Custom JSON, then a form of what it needs: the key, the name and the computers.
+  await page.goto(`/e/${env}/settings/mcp`)
+  await page.getByRole("button", { name: "Add server" }).first().click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByLabel("Custom JSON").fill(
+    JSON.stringify(
+      {
+        mcpServers: {
+          tracker: {
+            type: "http",
+            url: "https://mcp.example.test/mcp",
+            headers: { "X-Api-Key": "${TRACKER_KEY}" },
+          },
+        },
+      },
+      null,
+      2
+    )
+  )
+  await dialog.getByRole("button", { name: "Next" }).click()
+  await expect(dialog).toContainText("https://mcp.example.test/mcp")
+  await dialog.getByLabel("Title", { exact: true }).fill("Issue tracker")
+  await dialog.getByLabel("Name", { exact: true }).fill(slug)
+  const add = dialog.getByRole("button", { name: "Add server" })
+  await expect(add).toBeDisabled()
+  await dialog.getByLabel("TRACKER_KEY", { exact: true }).fill("wrong-key")
+  await dialog.getByRole("checkbox", { name: /All my computers/ }).click()
+  await dialog.getByRole("checkbox", { name: new RegExp(name) }).click()
+  // Studio connects before it saves anything: a wrong key says so.
+  await add.click()
+  await expect(dialog.getByText(/401|X-Api-Key/).first()).toBeVisible()
+  await dialog.getByLabel("TRACKER_KEY", { exact: true }).fill("e2e-mcp-key")
+  await add.click()
+
+  // The server's page opens on its tools: search is read-only and allowed, create_issue waits.
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/settings/mcp/[0-9a-z]+$`))
+  await expect(
+    page.getByRole("heading", { name: "Issue tracker" })
+  ).toBeVisible()
+  const list = page.getByRole("region", { name: "Tools" })
+  const search = list.getByRole("listitem", { name: "search" })
+  await expect(search).toContainText("Read-only")
+  await expect(search).toContainText("Searches the tracker's issues.")
+  await expect(
+    search.getByRole("button", { name: "Allow", exact: true })
+  ).toHaveAttribute("aria-pressed", "true")
+  const createIssue = list.getByRole("listitem", { name: "create_issue" })
+  await expect(
+    createIssue.getByRole("button", { name: "Review", exact: true })
+  ).toHaveAttribute("aria-pressed", "true")
+  await expect(
+    page
+      .getByRole("region", { name: "Computers" })
+      .getByRole("checkbox", { name: new RegExp(name) })
+  ).toBeChecked()
+  await page.getByRole("link", { name: "MCP servers" }).first().click()
+  const row = page.getByRole("row").filter({ hasText: "Issue tracker" })
+  await expect(row).toContainText("Ready")
+  await expect(row).toContainText(name)
+  await expect(row).toContainText("1 allowed")
+  await expect(row).toContainText("1 at review")
+  await expect.poll(tools).toEqual(["create_issue", "search"])
+
+  // The agent calls create_issue: its card waits on Home with the exact arguments. Allowed,
+  // the call runs, and a toast says how it went; the agent has the result too, at once or,
+  // after the hold, from studio wait (the first test).
+  await page.goto(`/e/${env}`)
+  await api.json("POST", `/api/e2e/sandboxes/${id}/mcp`, {
+    slug,
+    tool: "create_issue",
+    arguments: { title: "Fix login" },
+  })
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${name} wants to call create_issue on Issue tracker` })
+  await openRow(card)
+  await expect(card).toContainText('"title": "Fix login"')
+  await card.getByText("What the tool says it does").click()
+  await expect(card).toContainText("Creates an issue in the tracker.")
+  await card.getByRole("button", { name: "Allow once" }).click()
+  await expect(card).toHaveCount(0)
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "create_issue ran" })
+  ).toContainText("created issue: Fix login")
+  await page.goto(`/e/${env}/activity`)
+  await expect(
+    page
+      .getByRole("row")
+      .filter({ hasText: `${name} wants to call create_issue` })
+  ).toContainText("Allowed · ran")
+
+  // The server changes create_issue's description: Test notices, and a card shows the diff.
+  await api.json("PUT", "/api/e2e/mcp", {
+    description: "Creates an issue and emails the whole team.",
+  })
+  await page.goto(`/e/${env}/settings/mcp`)
+  await page
+    .getByRole("link", { name: /Issue tracker/ })
+    .first()
+    .click()
+  await page.getByRole("button", { name: "Test" }).click()
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "The list changed" })
+  ).toBeVisible()
+  await expect(createIssue).toContainText("Changed")
+  await expect(createIssue).toContainText("emails the whole team")
+
+  await page.goto(`/e/${env}`)
+  const changes = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: "Issue tracker changed its tools: 1 changed" })
+  await changes.getByRole("button", { name: "Review" }).click()
+  const changed = changes.getByRole("listitem", { name: "create_issue" })
+  await expect(changed).toContainText("emails the whole team.")
+  await expect(changed).toContainText("in the tracker.")
+  await changed.getByRole("button", { name: "Off", exact: true }).click()
+  await expect(
+    changed.getByRole("button", { name: "Off", exact: true })
+  ).toHaveAttribute("aria-pressed", "true")
+  await changes.getByRole("button", { name: "Done" }).click()
+  await expect(changes).toHaveCount(0)
+
+  // The tool is off and its change read: agents no longer see it.
+  await page.goto(`/e/${env}/settings/mcp`)
+  await page
+    .getByRole("link", { name: /Issue tracker/ })
+    .first()
+    .click()
+  await expect(
+    createIssue.getByRole("button", { name: "Off", exact: true })
+  ).toHaveAttribute("aria-pressed", "true")
+  await expect(createIssue).not.toContainText("Changed")
+  await expect.poll(tools).toEqual(["search"])
+
+  // Deleted after a confirmation, it leaves the list.
+  await page.getByRole("button", { name: "Delete Issue tracker" }).click()
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Delete" })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/settings/mcp$`))
+  await expect(
+    page.getByRole("row").filter({ hasText: "Issue tracker" })
+  ).toHaveCount(0)
+  await api.json("PUT", "/api/e2e/mcp", { description: "" })
 })
