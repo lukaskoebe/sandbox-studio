@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -7,6 +7,7 @@ import {
   ClockCounterClockwiseIcon,
   GearSixIcon,
   MonitorIcon,
+  PackageIcon,
   PlugsConnectedIcon,
   PowerIcon,
   ToolboxIcon,
@@ -22,6 +23,14 @@ import {
   newValue,
   useFieldSecrets,
 } from "@/components/mcp/fields"
+import {
+  InstallLog,
+  PackageCommand,
+  PlaceholderMode,
+  ReinstallButton,
+  hostless,
+  parseHosts,
+} from "@/components/mcp/package"
 import {
   ReadOnlyBadge,
   ToolDescription,
@@ -142,11 +151,63 @@ export function McpServerSettings({ env, id }: { env: string; id: string }) {
           <dd>{formatAge(m.createdAt)}</dd>
         </dl>
       </section>
+      {m.install && <Install env={env} server={m} />}
       <Setup key={m.updatedAt} env={env} server={m} />
       <Computers env={env} server={m} />
       <Tools env={env} server={m} />
       <Calls env={env} server={m} />
     </SettingsPage>
+  )
+}
+
+/**
+ * A package server's install: how it stands, what was pinned, the exact commands, Reinstall
+ * and the log.
+ */
+function Install({ env, server: m }: { env: string; server: McpServer }) {
+  const install = m.install!
+  return (
+    <section aria-label="Install" className="grid gap-2">
+      <SectionHeader
+        title="Install"
+        icon={PackageIcon}
+        actions={<ReinstallButton env={env} server={m} />}
+      />
+      <div className="grid min-w-0 gap-3 rounded-(--radius) border bg-card px-4 py-3 text-xs">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
+          <dt className="text-muted-foreground">State</dt>
+          <dd>
+            {m.installing ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Spinner />
+                {m.statusNote || "Installing"}
+              </span>
+            ) : install.at ? (
+              `Installed ${formatAge(install.at)}`
+            ) : (
+              "Not installed"
+            )}
+          </dd>
+          <dt className="text-muted-foreground">Package</dt>
+          <dd className="font-mono break-all">
+            {install.registry} {install.package} {install.version}
+          </dd>
+          {install.integrity && (
+            <>
+              <dt className="text-muted-foreground">Pinned</dt>
+              <dd className="grid gap-0.5">
+                <span className="font-mono break-all">{install.integrity}</span>
+                <span className="text-caption text-muted-foreground">
+                  A reinstall must find the same files.
+                </span>
+              </dd>
+            </>
+          )}
+        </dl>
+        {m.command && <PackageCommand command={m.command} />}
+        <InstallLog env={env} server={m} />
+      </div>
+    </section>
   )
 }
 
@@ -212,8 +273,14 @@ function ServerActions({ env, server }: { env: string; server: McpServer }) {
       <Button
         size="sm"
         variant="outline"
-        disabled={test.isPending || off}
-        title={off ? "Turn it on to test it" : "Connect and list its tools"}
+        disabled={test.isPending || off || server.installing}
+        title={
+          off
+            ? "Turn it on to test it"
+            : server.installing
+              ? "It installs now"
+              : "Connect and list its tools"
+        }
         onClick={() => test.mutate(path)}
       >
         {test.isPending && <Spinner />}
@@ -222,11 +289,13 @@ function ServerActions({ env, server }: { env: string; server: McpServer }) {
       <Button
         size="sm"
         variant="outline"
-        disabled={patch.isPending}
+        disabled={patch.isPending || server.installing}
         title={
-          off
-            ? "Its computers get it again"
-            : "Its computers lose it, and Studio calls it no more"
+          server.installing
+            ? "It installs now"
+            : off
+              ? "Its computers get it again"
+              : "Its computers lose it, and Studio calls it no more"
         }
         onClick={() => patch.mutate({ ...path, body: { off: !off } })}
       >
@@ -292,6 +361,20 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
         .map((f) => [f.name, f.secretId ?? newValue])
     )
   )
+  // A package's secret fields in placeholder mode: the hosts, as typed, by field.
+  const saved: Record<string, string | undefined> = Object.fromEntries(
+    Object.entries(m.placeholderHosts).map(([f, hs]) => [
+      f,
+      (hs ?? []).join(" "),
+    ])
+  )
+  const [placeholders, setPlaceholders] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      Object.entries(saved).flatMap(([f, h]) =>
+        h === undefined ? [] : [[f, h]]
+      )
+    )
+  )
   const save = $api.useMutation("patch", "/api/environments/{env}/mcp/{id}", {
     onSettled: () => {
       refreshMcp(queryClient)
@@ -300,6 +383,21 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
       })
     },
   })
+  const pkg = !!m.install
+  // A field that changed mode or hosts: its hosts, or none for the real value again.
+  const changedPlaceholders = Object.fromEntries(
+    fields.flatMap((f) => {
+      if (!pkg || !f.secret) return []
+      const was = saved[f.name]
+      if (!(f.name in placeholders))
+        return was === undefined ? [] : [[f.name, [] as string[]]]
+      const hosts = parseHosts(placeholders[f.name])
+      return was !== undefined && hosts.join(" ") === parseHosts(was).join(" ")
+        ? []
+        : [[f.name, hosts]]
+    })
+  )
+  const noHosts = pkg ? hostless(placeholders) : []
   const body = {
     title: title.trim() !== m.title ? title.trim() : undefined,
     values: Object.fromEntries(
@@ -319,11 +417,13 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
           : []
       )
     ),
+    placeholders: pkg ? changedPlaceholders : undefined,
   }
   const dirty =
     body.title !== undefined ||
     Object.keys(body.values).length > 0 ||
-    Object.keys(body.secretIds).length > 0
+    Object.keys(body.secretIds).length > 0 ||
+    Object.keys(changedPlaceholders).length > 0
   return (
     <section aria-label="Setup" className="grid gap-2">
       <SectionHeader title="Setup" icon={GearSixIcon} />
@@ -349,19 +449,39 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
           />
         </Field>
         {fields.map((f) => (
-          <McpFieldInput
-            key={f.name}
-            id={`mcp-edit-${f.name}`}
-            field={f}
-            value={values[f.name] ?? ""}
-            onValue={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))}
-            secretId={secretIds[f.name]}
-            onSecretId={(sid) =>
-              setSecretIds((cur) => ({ ...cur, [f.name]: sid }))
-            }
-            secrets={secrets}
-            current={f.secretId}
-          />
+          <Fragment key={f.name}>
+            <McpFieldInput
+              id={`mcp-edit-${f.name}`}
+              field={f}
+              value={values[f.name] ?? ""}
+              onValue={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))}
+              secretId={secretIds[f.name]}
+              onSecretId={(sid) =>
+                setSecretIds((cur) => ({ ...cur, [f.name]: sid }))
+              }
+              secrets={secrets}
+              current={f.secretId}
+              kept={
+                pkg && f.secret
+                  ? "Kept in Studio's vault. Computers never see it."
+                  : undefined
+              }
+            />
+            {pkg && f.secret && (
+              <PlaceholderMode
+                field={f}
+                hosts={placeholders[f.name]}
+                onHosts={(h) =>
+                  setPlaceholders((cur) => {
+                    const next = { ...cur }
+                    if (h === undefined) delete next[f.name]
+                    else next[f.name] = h
+                    return next
+                  })
+                }
+              />
+            )}
+          </Fragment>
         ))}
         {save.isError && (
           <p className="text-xs text-destructive" role="alert">
@@ -369,9 +489,18 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
           </p>
         )}
         <div className="flex justify-end">
-          <Button type="submit" size="sm" disabled={!dirty || save.isPending}>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={!dirty || save.isPending || noHosts.length > 0}
+            title={
+              noHosts.length > 0
+                ? `Name the hosts for ${noHosts.join(", ")}`
+                : undefined
+            }
+          >
             {save.isPending && <Spinner />}
-            {save.isPending ? "Connecting…" : "Save"}
+            {save.isPending ? (pkg ? "Saving…" : "Connecting…") : "Save"}
           </Button>
         </div>
       </form>
