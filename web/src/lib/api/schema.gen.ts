@@ -1183,6 +1183,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/mcp/{id}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Starts an OAuth sign-in to a remote server: Studio finds its authorization server, registers itself at the server's own registration endpoint unless the user set a client ID, and answers with the provider's address to open in a new tab. The provider sends the browser back to Studio's callback, which finishes the sign-in, or for a redirect URI of the user's own the user pastes the address it ended on (pasteMCPLogin). Only the user starts a sign-in. */
+        post: operations["startMCPLogin"];
+        /** @description Signs out of a server: Studio revokes the tokens where the provider offers revocation and deletes them. Agents can't use the server until the user signs in again. */
+        delete: operations["signOutMCPServer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/login/client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sets the OAuth client and scopes the server's sign-in uses. The current tokens stay until a sign-in or refresh replaces them. */
+        put: operations["setMCPLoginClient"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/login/{attempt}/paste": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Finishes a sign-in from the address the browser ended on, when the provider sent it somewhere Studio can't receive. The same checks apply as at the callback: the state, the redirect URI exactly, the issuer and PKCE. */
+        post: operations["pasteMCPLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/mcp/{id}/test": {
         parameters: {
             query?: never;
@@ -4248,6 +4300,8 @@ export interface components {
             mcpCall?: components["schemas"]["CallPayload"];
             /** @description An agent asking for an MCP server its computer doesn't have, with the best matches, and what became of it */
             mcpConnect?: components["schemas"]["ConnectPayload"];
+            /** @description An MCP server Studio signs in to with OAuth wants a sign-in again */
+            mcpLogin?: components["schemas"]["LoginPayload"];
             /** @description Tools an MCP server Studio owns added, changed or removed, with their definitions before and after */
             mcpTools?: components["schemas"]["ToolsPayload"];
             /** @description Two facts that disagree */
@@ -4649,6 +4703,16 @@ export interface components {
             everyHours: number;
             /** @description Why the last scheduled checkpoint was not taken, if it wasn't */
             note?: string;
+        };
+        ClientInBody: {
+            /** @description A client the user registered with the provider; empty has Studio register itself at the server's registration endpoint */
+            clientId: string;
+            /** @description The client's secret, kept as a studio-only secret; absent keeps the stored one, empty removes it */
+            clientSecret?: string;
+            /** @description The client's own redirect URI when the provider won't take Studio's callback: the sign-in ends with a paste */
+            redirectUri?: string;
+            /** @description Scopes to ask for instead of the ones the server's metadata names, space separated */
+            scopes?: string;
         };
         CloneInput: {
             /** @description Forge ID */
@@ -6907,6 +6971,69 @@ export interface components {
             /** @description Why it happened: the search explanation, threshold or extraction details */
             why?: unknown;
         };
+        LoginPayload: {
+            /** @description The server's slug */
+            mcp: string;
+            mcpId: string;
+            /**
+             * @description expired: the sign-in ran out or was revoked; scope: the server asks for more access
+             * @enum {string}
+             */
+            reason: "expired" | "scope";
+            /** @description The scopes the server asks for that the sign-in lacks */
+            scopes?: string[] | null;
+            /**
+             * @description Empty while it waits
+             * @enum {string}
+             */
+            state?: "signed-in" | "dismissed";
+            title: string;
+        };
+        LoginStart: {
+            /** @description The sign-in's ID, for a paste of the address the browser ended on */
+            attempt: string;
+            /**
+             * @description callback: the provider sends the browser back to Studio; paste: to the user's own redirect URI, and the user pastes the address it ended on
+             * @enum {string}
+             */
+            mode: "callback" | "paste";
+            redirectUri: string;
+            /** @description The authorization server's page, to open in a new tab */
+            url: string;
+        };
+        LoginState: {
+            clientId?: string;
+            /** @description Studio holds a client secret for the client */
+            clientSecret: boolean;
+            /**
+             * @description registered: Studio registered itself at the server; user: the user's own client
+             * @enum {string}
+             */
+            clientSource?: "registered" | "user";
+            /**
+             * Format: date-time
+             * @description When the access token runs out; Studio refreshes it before
+             */
+            expiresAt?: string;
+            /** @description The authorization server */
+            issuer?: string;
+            /** @description The user's own redirect URI: the sign-in ends with a paste */
+            redirectUri?: string;
+            /** @description Studio holds a refresh token */
+            refreshable: boolean;
+            /** @description Sign out revokes the tokens at the provider */
+            revocation: boolean;
+            /** @description The scopes the token was granted */
+            scopes?: string[] | null;
+            /** @description Studio holds a token for the server */
+            signedIn: boolean;
+            /** Format: date-time */
+            signedInAt?: string;
+            /** @description Scopes the server asked for that the sign-in lacks: signing in again asks for them */
+            stepUp?: string[] | null;
+            /** @description The scopes the user set, asked for instead of the server's */
+            userScopes?: string;
+        };
         LoginView: {
             /** @description The one-time code of ChatGPT's device sign-in */
             code?: string;
@@ -7039,10 +7166,10 @@ export interface components {
             /** @description Every agent and plain computer of the environment has it, present and future */
             assignAll: boolean;
             /**
-             * @description How Studio signs in to the server: none, or headers with a secret
+             * @description How Studio signs in to the server: none, headers with a secret, or OAuth (a sign-in in Studio)
              * @enum {string}
              */
-            auth: "none" | "header";
+            auth: "none" | "header" | "oauth";
             /** @description What Studio installs and runs for a package server; absent for a remote one */
             command?: components["schemas"]["Command"];
             /** Format: date-time */
@@ -7061,6 +7188,8 @@ export interface components {
             install?: components["schemas"]["MCPInstall"];
             /** @description The server's install runs now; reinstallMCPServer starts one */
             installing: boolean;
+            /** @description Studio's OAuth sign-in to the server, for auth oauth; never a token */
+            login?: components["schemas"]["LoginState"];
             /** @description Secret fields in placeholder mode, by field: the broker VM holds a placeholder, which the gateway swaps for the value in its requests to these hosts. Other secret fields are in value mode */
             placeholderHosts: {
                 [key: string]: string[] | null;
@@ -7112,6 +7241,8 @@ export interface components {
             keyUrl?: string;
             /** @description What else to know, such as a plan it needs */
             note?: string;
+            /** @description The server takes no key: the user signs in to its provider with OAuth on its page in Studio */
+            signIn?: boolean;
             title: string;
             /** @description Where Studio reaches it */
             url: string;
@@ -7150,6 +7281,10 @@ export interface components {
             /** @enum {string} */
             kind: "stopped" | "interrupted" | "error" | "limit" | "notice" | "compaction" | "terminal" | "undo";
             text: string;
+        };
+        McpPasteInBody: {
+            /** @description The address the browser ended on after the provider's page */
+            url: string;
         };
         MemoryExportView: {
             filename: string;
@@ -9354,6 +9489,8 @@ export interface components {
             changed?: boolean;
             /** @description Why Studio couldn't connect or list the tools */
             error?: string;
+            /** @description The server wants a sign-in: Sign in on its page */
+            login?: boolean;
             /** Format: int64 */
             ms: number;
             ok: boolean;
@@ -12694,6 +12831,153 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstallLog"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startMCPLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginStart"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    signOutMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setMCPLoginClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    pasteMCPLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description The sign-in's ID, from startMCPLogin */
+                attempt: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpPasteInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"];
                 };
             };
             /** @description Error */

@@ -245,6 +245,10 @@
             "$ref": "#/components/schemas/ConnectPayload",
             "description": "An agent asking for an MCP server its computer doesn't have, with the best matches, and what became of it"
           },
+          "mcpLogin": {
+            "$ref": "#/components/schemas/LoginPayload",
+            "description": "An MCP server Studio signs in to with OAuth wants a sign-in again"
+          },
           "mcpTools": {
             "$ref": "#/components/schemas/ToolsPayload",
             "description": "Tools an MCP server Studio owns added, changed or removed, with their definitions before and after"
@@ -1423,6 +1427,35 @@
         "required": [
           "everyHours",
           "afterTasks"
+        ],
+        "type": "object"
+      },
+      "ClientInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "clientId": {
+            "description": "A client the user registered with the provider; empty has Studio register itself at the server's registration endpoint",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "clientSecret": {
+            "description": "The client's secret, kept as a studio-only secret; absent keeps the stored one, empty removes it",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "redirectUri": {
+            "description": "The client's own redirect URI when the provider won't take Studio's callback: the sign-in ends with a paste",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "scopes": {
+            "description": "Scopes to ask for instead of the ones the server's metadata names, space separated",
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientId"
         ],
         "type": "object"
       },
@@ -7827,6 +7860,165 @@
         ],
         "type": "object"
       },
+      "LoginPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "mcp": {
+            "description": "The server's slug",
+            "type": "string"
+          },
+          "mcpId": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "expired: the sign-in ran out or was revoked; scope: the server asks for more access",
+            "enum": [
+              "expired",
+              "scope"
+            ],
+            "type": "string"
+          },
+          "scopes": {
+            "description": "The scopes the server asks for that the sign-in lacks",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "Empty while it waits",
+            "enum": [
+              "signed-in",
+              "dismissed"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mcpId",
+          "mcp",
+          "title",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "LoginStart": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "description": "The sign-in's ID, for a paste of the address the browser ended on",
+            "type": "string"
+          },
+          "mode": {
+            "description": "callback: the provider sends the browser back to Studio; paste: to the user's own redirect URI, and the user pastes the address it ended on",
+            "enum": [
+              "callback",
+              "paste"
+            ],
+            "type": "string"
+          },
+          "redirectUri": {
+            "type": "string"
+          },
+          "url": {
+            "description": "The authorization server's page, to open in a new tab",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "url",
+          "mode",
+          "redirectUri"
+        ],
+        "type": "object"
+      },
+      "LoginState": {
+        "additionalProperties": false,
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "clientSecret": {
+            "description": "Studio holds a client secret for the client",
+            "type": "boolean"
+          },
+          "clientSource": {
+            "description": "registered: Studio registered itself at the server; user: the user's own client",
+            "enum": [
+              "registered",
+              "user"
+            ],
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the access token runs out; Studio refreshes it before",
+            "format": "date-time",
+            "type": "string"
+          },
+          "issuer": {
+            "description": "The authorization server",
+            "type": "string"
+          },
+          "redirectUri": {
+            "description": "The user's own redirect URI: the sign-in ends with a paste",
+            "type": "string"
+          },
+          "refreshable": {
+            "description": "Studio holds a refresh token",
+            "type": "boolean"
+          },
+          "revocation": {
+            "description": "Sign out revokes the tokens at the provider",
+            "type": "boolean"
+          },
+          "scopes": {
+            "description": "The scopes the token was granted",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "signedIn": {
+            "description": "Studio holds a token for the server",
+            "type": "boolean"
+          },
+          "signedInAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "stepUp": {
+            "description": "Scopes the server asked for that the sign-in lacks: signing in again asks for them",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "userScopes": {
+            "description": "The scopes the user set, asked for instead of the server's",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signedIn",
+          "refreshable",
+          "clientSecret",
+          "revocation"
+        ],
+        "type": "object"
+      },
       "LoginView": {
         "additionalProperties": false,
         "properties": {
@@ -8276,10 +8468,11 @@
             "type": "boolean"
           },
           "auth": {
-            "description": "How Studio signs in to the server: none, or headers with a secret",
+            "description": "How Studio signs in to the server: none, headers with a secret, or OAuth (a sign-in in Studio)",
             "enum": [
               "none",
-              "header"
+              "header",
+              "oauth"
             ],
             "type": "string"
           },
@@ -8325,6 +8518,10 @@
           "installing": {
             "description": "The server's install runs now; reinstallMCPServer starts one",
             "type": "boolean"
+          },
+          "login": {
+            "$ref": "#/components/schemas/LoginState",
+            "description": "Studio's OAuth sign-in to the server, for auth oauth; never a token"
           },
           "placeholderHosts": {
             "additionalProperties": {
@@ -8478,6 +8675,10 @@
             "description": "What else to know, such as a plan it needs",
             "type": "string"
           },
+          "signIn": {
+            "description": "The server takes no key: the user signs in to its provider with OAuth on its page in Studio",
+            "type": "boolean"
+          },
           "title": {
             "type": "string"
           },
@@ -8601,6 +8802,20 @@
         "required": [
           "kind",
           "text"
+        ],
+        "type": "object"
+      },
+      "McpPasteInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "description": "The address the browser ended on after the provider's page",
+            "maxLength": 8192,
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
         ],
         "type": "object"
       },
@@ -14879,6 +15094,10 @@
             "description": "Why Studio couldn't connect or list the tools",
             "type": "string"
           },
+          "login": {
+            "description": "The server wants a sign-in: Sign in on its page",
+            "type": "boolean"
+          },
           "ms": {
             "format": "int64",
             "type": "integer"
@@ -20599,6 +20818,253 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InstallLog"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/login": {
+      "delete": {
+        "description": "Signs out of a server: Studio revokes the tokens where the provider offers revocation and deletes them. Agents can't use the server until the user signs in again.",
+        "operationId": "signOutMCPServer",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      },
+      "post": {
+        "description": "Starts an OAuth sign-in to a remote server: Studio finds its authorization server, registers itself at the server's own registration endpoint unless the user set a client ID, and answers with the provider's address to open in a new tab. The provider sends the browser back to Studio's callback, which finishes the sign-in, or for a redirect URI of the user's own the user pastes the address it ended on (pasteMCPLogin). Only the user starts a sign-in.",
+        "operationId": "startMCPLogin",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginStart"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/login/client": {
+      "put": {
+        "description": "Sets the OAuth client and scopes the server's sign-in uses. The current tokens stay until a sign-in or refresh replaces them.",
+        "operationId": "setMCPLoginClient",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/login/{attempt}/paste": {
+      "post": {
+        "description": "Finishes a sign-in from the address the browser ended on, when the provider sent it somewhere Studio can't receive. The same checks apply as at the callback: the state, the redirect URI exactly, the issuer and PKCE.",
+        "operationId": "pasteMCPLogin",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The sign-in's ID, from startMCPLogin",
+            "in": "path",
+            "name": "attempt",
+            "required": true,
+            "schema": {
+              "description": "The sign-in's ID, from startMCPLogin",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpPasteInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerView"
                 }
               }
             },
