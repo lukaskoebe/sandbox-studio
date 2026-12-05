@@ -16,10 +16,10 @@ import {
   type ComputerDialog,
 } from "@/components/computer/computer-menu"
 import { BaseMark } from "@/components/base-dialog"
+import { DiskUsageList } from "@/components/computer/disk-usage"
 import { ComputerTools } from "@/components/computer/tools"
 import { canCopyDisks, phase, phaseDot } from "@/components/status-badge"
 import { StatusDot } from "@/components/status-dot"
-import { formatMiB } from "@/components/sandbox-details"
 import { sizeLabel } from "@/components/resize-sandbox-dialog"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Button } from "@/components/ui/button"
@@ -82,14 +82,6 @@ export function ComputerDetails({
     .filter((c) => c.state === "ready")
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const template = shortTemplate(sb.templateId, sb.templateName)
-  const disks = [
-    { name: "Workspace", path: "/workspace", mib: sb.workspaceMiB },
-    { name: "Docker", path: "/var/lib/docker", mib: sb.dockerMiB },
-    ...(sb.homeMiB
-      ? [{ name: "Home", path: "/home/agent", mib: sb.homeMiB }]
-      : []),
-  ]
-  const low = new Map((sb.lowDisks ?? []).map((d) => [d.name, d]))
   const open = (d: ComputerDialog) => () => setDialog(d)
 
   const maintenance: {
@@ -304,34 +296,7 @@ export function ComputerDetails({
               </Button>
             }
           >
-            <dl className="grid gap-2">
-              {disks.map((d) => {
-                const l = low.get(
-                  d.name.toLowerCase() as "home" | "workspace" | "docker"
-                )
-                return (
-                  <div key={d.name} className="flex items-baseline gap-2">
-                    <dt className="min-w-0 flex-1">
-                      {d.name}{" "}
-                      <span className="font-mono text-muted-foreground">
-                        {d.path}
-                      </span>
-                    </dt>
-                    <dd
-                      className={cn(
-                        "shrink-0 font-mono tabular-nums",
-                        l && "text-(--st-waiting-fg) dark:text-(--st-waiting)"
-                      )}
-                      title={l ? "Nearly full" : undefined}
-                    >
-                      {l
-                        ? `${formatMiB(Math.round(l.free / 2 ** 20))} free of ${formatMiB(d.mib)}`
-                        : formatMiB(d.mib)}
-                    </dd>
-                  </div>
-                )
-              })}
-            </dl>
+            <DiskUsageList env={env} sandbox={sb} />
           </Card>
           <Card label="Ports and previews" icon={MonitorIcon}>
             {running && ports.data?.length ? (

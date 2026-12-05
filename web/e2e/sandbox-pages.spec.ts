@@ -152,6 +152,73 @@ test("Connections opens from the computer's Details as a sheet", async ({
   await expect(sheet).toBeHidden()
 })
 
+// The fake guest reports each disk's use (internal/e2e), and a test can set it.
+test("Details shows how full each disk is, and their sizes while it is off", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = sandboxName("disk-use")
+  const id = await api.createSandbox(name)
+  const details = await detailsOf(await screenOf(page, env, id, name), name)
+  const disks = details.getByRole("region", { name: "Disks" })
+  const meter = (disk: string) => disks.getByRole("meter", { name: disk })
+  await expect(meter("Workspace")).toHaveAttribute(
+    "aria-valuetext",
+    "2.0 GB used, 18 GB free"
+  )
+  await expect(meter("Home")).toHaveAttribute(
+    "aria-valuetext",
+    "1.0 GB used, 3.0 GB free"
+  )
+  await expect(meter("Docker")).toHaveAttribute(
+    "aria-valuetext",
+    "5.0 GB used, 15 GB free"
+  )
+  await expect(meter("Root")).toHaveAttribute(
+    "aria-valuetext",
+    "3.0 GB used, 5.0 GB free"
+  )
+  // The root disk's size is its filesystem's, as Studio doesn't set it.
+  await expect(
+    disks.getByRole("listitem").filter({ hasText: "Root" })
+  ).toContainText("8.0 GB")
+
+  // A nearly full disk says so in words as well as in its colour.
+  await api.json("PUT", `/api/e2e/sandboxes/${id}/disks`, {
+    disks: [
+      {
+        name: "workspace",
+        used: 2 * 2 ** 30,
+        free: 18 * 2 ** 30,
+        total: 20 * 2 ** 30,
+      },
+      {
+        name: "docker",
+        used: 19 * 2 ** 30,
+        free: 300 * 2 ** 20,
+        total: 20 * 2 ** 30,
+      },
+    ],
+  })
+  await expect(meter("Docker")).toHaveAttribute(
+    "aria-valuetext",
+    "19 GB used, 300 MB free, nearly full",
+    { timeout: 15_000 }
+  )
+  await expect(disks).toContainText("300 MB free, nearly full")
+  // A disk the guest didn't name keeps its size, and the root disk goes without one.
+  await expect(meter("Home")).toHaveCount(0)
+  await expect(disks).toContainText("/home/agent")
+  await expect(disks).not.toContainText("Root")
+
+  await api.json("POST", `/api/environments/${env}/sandboxes/${id}/stop`)
+  await expect(disks).toContainText("How full each is shows while it runs.")
+  await expect(disks.getByRole("meter")).toHaveCount(0)
+  for (const path of ["/workspace", "/home/agent", "/var/lib/docker"])
+    await expect(disks).toContainText(path)
+})
+
 test("the computer's menu lists its actions", async ({ page, api, env }) => {
   const name = sandboxName("menu")
   const id = await api.createSandbox(name)
