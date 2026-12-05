@@ -76,7 +76,7 @@ takes effect with the next session start, which rewrites the block.
 
 | | OpenCode | Claude Code | Codex |
 |---|---|---|---|
-| Config (managed) | `~/.config/opencode/opencode.json` | `~/.claude/settings.json` | `~/.codex/config.toml` |
+| Config (managed) | `~/.config/opencode/opencode.json`; `service.json` there turns the background service off | `~/.claude/settings.json` | `~/.codex/config.toml` |
 | Instructions (block) | `~/.config/opencode/AGENTS.md` | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` |
 | Provider | `provider.anthropic`/`openai` with `apiKey: "{env:VAR}"`; compatible: provider `studio` via `@ai-sdk/openai-compatible` with `baseURL` | key from `ANTHROPIC_API_KEY` | `[model_providers.studio]` with `base_url`, `env_key`, `wire_api = "responses"` |
 | Model | `model = "<provider>/<model>"` | `model` | `model` |
@@ -84,7 +84,7 @@ takes effect with the next session start, which rewrites the block.
 | Updates off | `"autoupdate": false` | `env.DISABLE_AUTOUPDATER = "1"` | `check_for_update_on_startup = false` |
 | Env | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` | `ANTHROPIC_API_KEY` | `OPENAI_API_KEY` |
 | Hooks | plugin `~/.config/opencode/plugins/studio-memory.js` | `hooks` in settings.json | `~/.codex/hooks.json` |
-| MCP | `"mcp": {"studio": {"type": "local", …}}` | `~/.claude/studio-mcp.json` | `[mcp_servers.studio]` |
+| MCP | `"mcp": {"studio": {"type": "local", "codemode": false, …}}` | `~/.claude/studio-mcp.json` | `[mcp_servers.studio]` |
 | TUI | `opencode` | `claude --mcp-config ~/.claude/studio-mcp.json` | `codex --dangerously-bypass-hook-trust` |
 | TUI for a chat | `opencode --session <id>` | `claude --resume <id> --mcp-config …` | `codex resume <id> --dangerously-bypass-hook-trust` |
 | State dirs | `~/.local/share/opencode`, `~/.local/state/opencode` | `~/.claude` (plus `~/.claude.json`) | `~/.codex` |
@@ -97,6 +97,18 @@ still wins.
 
 Codex needs an OpenAI-compatible endpoint that speaks the Responses API, its only
 `wire_api`. OpenCode works with Chat Completions endpoints.
+
+OpenCode's config keeps the 1.x key names. OpenCode 2 reads them as their 2.x forms
+([normalize.ts](https://github.com/anomalyco/opencode/blob/v2.4.5/packages/core/src/config/normalize.ts)):
+`permission` becomes an allow-all `permissions` rule, `autoupdate` becomes `update: "disable"`,
+`snapshot` becomes `snapshots`, `mcp.studio` becomes `mcp.servers.studio`, and a provider's
+`npm` and `options` become its `package` and `settings`. OpenCode 1.18.35, in computers still
+on an older base image, reads the same file and ignores `codemode`. `codemode: false` keeps
+Studio's MCP tools as tools of their own (`studio_<tool>`, as in 1.x); otherwise OpenCode 2
+offers them only inside its Code Mode tool, `execute`. `service.json` holds
+`{"disabled": true}`, so the TUI runs its own server instead of starting
+`opencode serve --service`. That service would outlive the terminal and listen on
+127.0.0.1:49374, where Studio would list it among the computer's ports.
 
 ## Hooks
 
@@ -122,29 +134,42 @@ Memory uses them, and so do the [host sleep notes](#host-sleep-notes).
   app-server reports in `hooks/list` (2026-12-05).
 - Codex's app-server also runs a short titling thread per chat. Its hooks come with
   `transcript_path` null and Codex's own title prompt, so studio-agent answers them neutrally.
-- OpenCode's plugin default-exports `sandbox-studio.memory` with both V2 `setup(ctx)` and
-  V1 `server()` entrypoints (V1 object plugins require 1.18.29+). V2 uses the `prompt`,
-  `context` and `compaction` hooks plus an abortable event subscription; both APIs inject
-  session and prompt context. V2 idle extraction reads [Session.Message.Info](https://github.com/anomalyco/opencode/blob/v2.0.26/packages/schema/src/session-message.ts)
-  user text and assistant text content; V2 compaction reads model messages. Both send bounded transcript
-  text. Context also resumes a session after plugin reload, including tool-driven
-  continuations. Hook registration failures fail plugin setup; runtime memory-hook failures
-  stay fail-open. The plugin resolves the session's directory and reads no OpenCode files.
-  V2 event handling follows the [v2.0.26 event envelope](https://github.com/anomalyco/opencode/blob/v2.0.26/packages/schema/src/event.ts),
-  [session lifecycle](https://github.com/anomalyco/opencode/blob/v2.0.26/packages/schema/src/session-event.ts),
-  [status events](https://github.com/anomalyco/opencode/blob/v2.0.26/packages/schema/src/session-status-event.ts)
-  and [compaction events](https://github.com/anomalyco/opencode/blob/v2.0.26/packages/schema/src/session-compaction-event.ts).
-  [Session.Info](https://github.com/anomalyco/opencode/blob/v2.0.26/packages/schema/src/session.ts)
-  and the [move payload](https://github.com/anomalyco/opencode/blob/v2.0.26/packages/schema/src/session-inbox.ts)
-  define `location.directory`. Event payloads use `data`; a move refreshes the cached
-  directory and session context.
-- OpenCode's tool events come from the V1 plugin: `tool.execute.before` notes when a call
-  began, and `tool.execute.after` sends `tool-end` with its duration and appends Studio's
-  note to the output (a text part for a result with `content`). A call that throws never
-  reaches `tool.execute.after`, so its `message.part.updated` event (a tool part in the
-  `error` state, with its start and end) sends `tool-error`. The note then goes into the
-  system prompt of the session's next model request, joined with those of other calls that
-  failed before it, so a call answered with no note doesn't replace one. V2 has no tool hooks.
+- OpenCode's plugin default-exports `sandbox-studio.memory` with OpenCode 2's `setup(ctx)`
+  entrypoint ([promise plugin API](https://github.com/anomalyco/opencode/blob/v2.4.5/packages/plugin/src/promise/index.ts)),
+  which 2.4.5 calls. It also keeps the V1 `server()` one, which OpenCode 1.18.35 calls in
+  computers on an older base image; OpenCode 2 never calls it. V2 uses the `prompt`, `context`
+  and `compaction` session hooks plus an abortable event subscription. Turn-end extraction
+  reads `ctx.session.context`, the
+  [session messages](https://github.com/anomalyco/opencode/blob/v2.4.5/packages/schema/src/session-message.ts)
+  the model sees: user text and assistant text content. That is only what follows a
+  compaction, so the guest starts the shorter transcript from the beginning again.
+  Compaction reads the model messages. Both send bounded transcript text. Context also
+  resumes a session after a plugin reload, including tool-driven continuations. Hook
+  registration failures fail plugin setup; runtime memory-hook failures stay fail-open. The
+  plugin resolves the session's directory and reads no OpenCode files. Events follow the
+  [v2.4.5 session events](https://github.com/anomalyco/opencode/blob/v2.4.5/packages/schema/src/session-event.ts),
+  with their payload in `data`:
+  - `session.created` starts a session;
+  - a turn ends in `session.execution.succeeded`, `failed` or `interrupted`, which send
+    `stop` (OpenCode 2 has no `session.idle`);
+  - `session.compaction.ended` refreshes the session start, with source `compact`;
+  - `session.moved` refreshes the cached directory (`location.directory`) and the session
+    context;
+  - `session.deleted` clears the caches.
+- OpenCode 2's tool events come from `ctx.tool.hook`.
+  - `execute.before` notes when a call began, by its `id`.
+  - `execute.after` sends `tool-end`, or `tool-error` for a call that failed, with its
+    duration. It runs for failed calls too.
+  - Studio's note goes after the result's content as a text part. OpenCode builds that
+    content from `output` when it has none
+    ([tool runtime](https://github.com/anomalyco/opencode/blob/v2.4.5/packages/core/src/tool/runtime.ts)).
+    For a failed call, the note goes after the error's message.
+  - Calls a Code Mode script makes (`codemode`) are skipped; the script's own `execute` call
+    carries the note.
+  - Neither callback throws, since a rejection would fail the call or the turn.
+  - OpenCode 1.x's V1 plugin is different. `tool.execute.after` misses a call that threw, so
+    the `message.part.updated` error part sends `tool-error`, and that note goes into the
+    next model request's system prompt.
 - Hook fixtures: `internal/harness/testdata/hooks/<harness>/<event>.json` hold one payload
   per harness and hook event, recorded from the pinned versions in spike S7 (2026-10-17).
   Claude Code's `tool-end` and `tool-error` were recorded from 2.1.337 (a Bash call and a
@@ -182,9 +207,9 @@ Studio tells the agent why (`internal/hostsleep`):
   previous hook. The note reads "The host computer was asleep from 14:02 to 16:10 CET
   (2 h 8 min) while this ran; it was paused, so a timeout may come from the sleep, not from
   the command. Run it again if needed."
-- **With the next prompt.** A sleep no tool event told (OpenCode V2 has no tool hooks; a
-  hook may fail while the channel comes back, though a later call's gets through; the model
-  may have been answering) is told with the next `user-prompt`, which says the host was
+- **With the next prompt.** A sleep no tool event told (a hook may fail while the channel
+  comes back, though a later call's gets through; the model may have been answering) is told
+  with the next `user-prompt`, which says the host was
   asleep during the last turn, when that turn began before the sleep ended and the agent was
   at work after it: a tool event or the turn's stop came after the wake. The guest sends
   every stop for this, bare when there is no transcript to send (memory never hears those).
@@ -196,8 +221,8 @@ Studio tells the agent why (`internal/hostsleep`):
   since their harnesses run the same hooks. Nothing else changes: nothing is woken, retried
   or stopped.
 - The notes stay out of memory: Claude Code keeps hook context as attachments and Codex as
-  developer messages, which extraction skips, and OpenCode's are in tool output or the
-  system prompt.
+  developer messages, which extraction skips, and OpenCode's are in tool results or errors
+  (1.x: also the system prompt).
 
 ## Persistence
 
@@ -222,7 +247,7 @@ The base image (`images/base/Dockerfile`) installs these versions.
 | Component | Version | Source |
 |---|---|---|
 | Node.js | 24.21.0 LTS | official tarball, checked against its sha256 |
-| `opencode-ai` | 1.18.35 | npm, exact version |
+| OpenCode | 2.4.5 | [GitHub release](https://github.com/anomalyco/opencode/releases/tag/v2.4.5) `opencode-linux-x64.tar.gz` or `-arm64`, checked against its `SHA256SUMS`; 2.x is not on npm. The version is in `/usr/local/lib/opencode/version`, which the guest agent reads for **Tools** (`opencode-ai`'s `package.json` on older images, which had 1.18.35) |
 | `@anthropic-ai/claude-code` | 2.1.325 (stable tag; 2.1.290 or newer runs Fable 5.2) | npm, exact version |
 | `@openai/codex` | 0.162.1 | npm, exact version |
 | `@agentclientprotocol/claude-agent-acp` | 0.107.3, whose Agent SDK (0.3.325) matches Claude Code | npm, exact version, `--omit=optional --before=2026-11-17`; it serves ACP v1 to Studio, which asks for v1 |
@@ -258,7 +283,7 @@ below; a golden test enforces it.
 
 | Harness | Command | Extra environment | MCP servers in `session/new` |
 |---|---|---|---|
-| OpenCode | `opencode acp` | none | none (read from `opencode.json`) |
+| OpenCode | `opencode acp`, which serves the agent from a server of its own on stdio, never the background service | none | none (read from `opencode.json`) |
 | Claude | `claude-agent-acp`; a Claude subscription: `studio-agent claude-acp` | `CLAUDE_CODE_EXECUTABLE=/usr/local/bin/claude` | `studio`: `studio-agent mcp` |
 | Codex | `codex-acp` | `CODEX_PATH=/usr/local/bin/codex`, `NO_BROWSER=1`, `INITIAL_AGENT_MODE=agent-full-access`, `MODEL_PROVIDER=studio` (API-key providers) | none (read from `config.toml`) |
 
@@ -285,10 +310,12 @@ an agent that couldn't read its sessions for a moment, leaves the chat as it is 
 agent could not reopen this chat (…); try again", and a chat on its way back from the
 terminal stays there.
 
-A message sent while a turn runs goes into it: with `_session/steering` for Claude's and
-Codex's adapters, and as a second `session/prompt` that joins the running loop for
-OpenCode (docs/design/chat-mode.md); the Claude subscription shim takes `_session/steering`
-too ([below](#claude-subscription-chats)). Otherwise,
+A message sent while a turn runs goes into it with `_session/steering`, which every adapter
+takes: Claude's, Codex's, OpenCode 2's and the Claude subscription shim
+([below](#claude-subscription-chats)). OpenCode 2 refuses a second `session/prompt` while one
+runs ("Session already has an active ACP prompt"). OpenCode 1.18.35, on an older base image,
+has no steering, and there the message goes as a second `session/prompt` that joins the
+running loop (docs/design/chat-mode.md). Otherwise,
 and when asked to wait (Alt+Enter), it waits in a queue in memory and goes once the chat is
 idle, one turn each. One that can't go then, because the agent can't start, stays first with the
 reason; the rest wait behind it until the user's next message, which tries again. Stop
@@ -307,19 +334,28 @@ Each adapter reports how full its context is with `usage_update` `used` and `siz
 Studio keeps with the turn (`chat_turns.usage`); the composer shows the latest as a meter
 (`components/chat/context-meter.tsx`). Its **Compact now** sends `/compact` as a message, a
 command every adapter takes (sources checked 2026-11-20, Claude's again 2026-11-25): `claude-agent-acp` 0.107.3 passes it
-to Claude Code, `codex-acp` 2.1.1 runs `thread/compact/start`, OpenCode 1.18.35 runs
-`session.summarize`, and the subscription shim passes it to `claude -p`. Each reports the
-smaller context after it.
+to Claude Code, `codex-acp` 2.1.1 runs `thread/compact/start`, OpenCode 2.4.5 runs its builtin
+`/compact` (1.18.35: `session.summarize`), and the subscription shim passes it to `claude -p`.
+Each reports the smaller context after it. Studio offers OpenCode ACP's `session.compaction`
+client capability (`harness.CompactionReporter`), so OpenCode 2 reports a compaction, its own
+or one it started, with `compaction_update` (`in_progress`, then `completed` with the summary
+as content blocks), which the chat shows as a marker. Without the capability it sends only a
+`session_info_update` with its own `_meta`. Claude's adapter is not offered it: it would
+switch from its compaction tool call to the same updates.
 
 A slash command goes to the agent as the whole prompt: OpenCode and the others take one only
 when the prompt starts with it. So Studio's notes (an undo, a rejected push, the Lead's word)
 don't go with it but wait for the next message, and an undo note counts the turns before it.
 
 An agent knows the context window of its vendor's models, but not of an OpenAI-compatible
-endpoint's: without one, OpenCode 1.18.35 never compacts on its own (`isOverflow` is false for
-a limit of 0) and sends no `usage_update`, so Studio shows no meter. The provider's
-[context window](teammates.md#providers) gives OpenCode the model's `limit` and Codex
-`model_context_window` (which compacts at 90% of it, 0.162.1).
+endpoint's. Without one, OpenCode 1.18.35 never compacts on its own (`isOverflow` is false for
+a limit of 0) and sends no `usage_update`, so Studio shows no meter. OpenCode 2.4.5 assumes a
+window of 200000 tokens and an output limit of 32000. It compacts once a request would leave
+less than 15% of the window, or 16000 tokens if that is more
+([compaction.ts](https://github.com/anomalyco/opencode/blob/v2.4.5/packages/core/src/session/compaction.ts)).
+Its summary must keep its template's headings (`## Objective`, …), or the compaction fails.
+The provider's [context window](teammates.md#providers) gives OpenCode the model's `limit` and
+Codex `model_context_window` (which compacts at 90% of it, 0.162.1).
 
 ### Switching a chat's model
 
@@ -333,7 +369,7 @@ harness; the agent's session goes on with its history.
 | Claude (`claude-agent-acp` 0.107.3) | the model id; `default` for Claude Code's own default | aliases and full ids |
 | Claude subscription (`studio-agent claude-acp`) | the same | a `set_model` control request to the running `claude -p`, so its background tasks go on; a Claude Code that refuses it is restarted with `--model` once idle, resuming the session |
 | Codex (`codex-acp` 2.1.1) | the model id | only models in Codex's own model list; with an OpenAI-compatible provider it may refuse every other model |
-| OpenCode | `<provider>/<model>`: `anthropic`, `openai`, or `studio` for a compatible provider | for a compatible provider, only models in `opencode.json`'s provider models, which Studio fills with the default and the offered ones |
+| OpenCode | `<provider>/<model>`: `anthropic`, `openai`, or `studio` for a compatible provider | for a compatible provider, only models in `opencode.json`'s provider models, which Studio fills with the default and the offered ones; 2.4.5 keeps the switched model across a resume (S13) |
 
 A refusal (JSON-RPC error) fails the message and leaves the agent on its model. A switch back
 to a default without a name, a subscription teammate with no model set on a harness other than
@@ -479,8 +515,9 @@ Fixed by S7:
 
 Still pending:
 
-- OpenCode V2: payload shapes are source-checked against the v2.0.26 schemas above, and the
-  plugin loaded in a 2.0.26 VM, but model-driven hook delivery is unrun.
+- OpenCode 2.4.5 in a VM. Spike S13 (docs/spikes.md) ran the plugin's hook delivery, tools,
+  compaction, steering and resume on the host against a fake endpoint, but not in the image,
+  in the TUI, or with a real model.
 - The model ID `gpt-6-luna` and its price: S7 had no OpenAI credentials. Codex itself titles
   chats with `gpt-5.6-luna`.
 - Claude subscription chats: whether the subscription's token is accepted by `claude -p` in

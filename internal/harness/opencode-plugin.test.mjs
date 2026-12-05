@@ -426,15 +426,21 @@ test("V2 resolves session directories, injects prompt context, extracts on compa
   assert.deepEqual(compactEvent.system, [{ type: "text", text: "start:startup" }])
 
   queue.push({
-    id: "evt_compacted",
-    type: "session.compacted",
+    id: "evt_compaction_failed",
+    type: "session.compaction.failed",
     created: 2,
-    data: { sessionID: "ses_v2" },
+    data: { sessionID: "ses_v2", reason: "manual" },
+  })
+  queue.push({
+    id: "evt_compacted",
+    type: "session.compaction.ended",
+    created: 2,
+    data: { sessionID: "ses_v2", reason: "manual", text: "## Objective" },
   })
   await settleUntil(() => records.filter((record) => record.args[1] === "session-start").length === 2)
   queue.push({
-    id: "evt_idle",
-    type: "session.idle",
+    id: "evt_succeeded",
+    type: "session.execution.succeeded",
     created: 3,
     data: { sessionID: "ses_v2" },
   })
@@ -460,6 +466,128 @@ test("V2 resolves session directories, injects prompt context, extracts on compa
     transcript: "user: idle transcript\nassistant: assistant transcript\n",
     transcriptOffset: 0,
   })
+})
+
+function v2Context(queue, registered, tools) {
+  return {
+    location: { directory: "/plugin-root" },
+    session: {
+      hook: async (name, callback) => {
+        registered.set(name, callback)
+        return { dispose() {} }
+      },
+      get: async ({ sessionID }) => v2SessionInfo(sessionID, `/session/${sessionID}`),
+      context: async () => [v2UserMessage("msg_user", "hello")],
+    },
+    event: { subscribe: (options) => queue.subscribe(options) },
+    ...(tools ? {
+      tool: {
+        hook: async (name, callback) => {
+          tools.set(name, callback)
+          return { dispose() {} }
+        },
+      },
+    } : {}),
+  }
+}
+
+// A copy in this realm: the plugin's objects come from the vm context's.
+function plain(value) {
+  return JSON.parse(JSON.stringify(value))
+}
+
+function toolEvent(id, extra = {}) {
+  return { tool: "shell", codemode: false, sessionID: "ses_tools", agent: "build", messageID: "msg_1", id, input: {}, ...extra }
+}
+
+test("V2 ends a turn on each of OpenCode 2's execution end events", async () => {
+  const records = []
+  const plugin = loadPlugin(fakeSpawn(() => ({}), records))
+  const queue = createEventQueue()
+  const cleanup = await plugin.setup(v2Context(queue, new Map()))
+  for (const type of ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted", "session.idle"]) {
+    queue.push({ id: `evt_${type}`, type, created: 1, data: { sessionID: "ses_turns" } })
+  }
+  queue.push({ id: "evt_marker", type: "session.deleted", created: 2, data: { sessionID: "ses_turns" } })
+  await settleUntil(() => records.filter((record) => record.args[1] === "stop").length === 3)
+  await new Promise((resolve) => setImmediate(resolve))
+  const stops = records.filter((record) => record.args[1] === "stop")
+  assert.equal(stops.length, 3)
+  assert.deepEqual(stops[0].payload, {
+    sessionID: "ses_turns",
+    cwd: "/session/ses_turns",
+    transcript: "user: hello\n",
+    transcriptOffset: 0,
+  })
+  await cleanup()
+})
+
+test("V2 tells tool calls about a host sleep after their result or error", async () => {
+  const records = []
+  const plugin = loadPlugin(fakeSpawn((event) => (event === "tool-end" || event === "tool-error" ? { context: `slept (${event})` } : {}), records))
+  const tools = new Map()
+  const cleanup = await plugin.setup(v2Context(createEventQueue(), new Map(), tools))
+  assert.deepEqual(plain([...tools.keys()]), ["execute.before", "execute.after"])
+
+  await tools.get("execute.before")(toolEvent("call_1"))
+  const done = toolEvent("call_1", { status: "completed", result: { output: { exit: 0 }, content: [{ type: "text", text: "ok" }], metadata: { exit: 0 } } })
+  await tools.get("execute.after")(done)
+  assert.deepEqual(plain(done.result), {
+    output: { exit: 0 },
+    content: [{ type: "text", text: "ok" }, { type: "text", text: "slept (tool-end)" }],
+    metadata: { exit: 0 },
+  })
+
+  // A result without content is what OpenCode would make of its output, then the note.
+  const stringContent = toolEvent("call_2", { status: "completed", result: { content: "plain" } })
+  await tools.get("execute.after")(stringContent)
+  assert.deepEqual(plain(stringContent.result.content.map((part) => part.text)), ["plain", "slept (tool-end)"])
+  const outputOnly = toolEvent("call_3", { status: "completed", result: { output: { a: 1 }, content: [] } })
+  await tools.get("execute.after")(outputOnly)
+  assert.deepEqual(plain(outputOnly.result.content.map((part) => part.text)), ['{"a":1}', "slept (tool-end)"])
+
+  const failed = toolEvent("call_4", { status: "error", error: { message: "exit 1", metadata: { exit: 1 } } })
+  await tools.get("execute.after")(failed)
+  assert.deepEqual(plain(failed.error), { message: "exit 1\n\nslept (tool-error)", metadata: { exit: 1 } })
+
+  // A call a Code Mode script makes leaves its note to the script's own call.
+  await tools.get("execute.before")(toolEvent("call_5", { codemode: true }))
+  const inner = toolEvent("call_5", { codemode: true, status: "completed", result: { content: [{ type: "text", text: "inner" }] } })
+  await tools.get("execute.after")(inner)
+  assert.deepEqual(plain(inner.result.content), [{ type: "text", text: "inner" }])
+
+  const calls = records.map((record) => [record.args[1], record.payload])
+  assert.deepEqual(calls.map(([event]) => event), ["tool-end", "tool-end", "tool-end", "tool-error"])
+  assert.equal(calls[0][1].sessionID, "ses_tools")
+  assert.equal(typeof calls[0][1].durationMs, "number")
+  assert.equal(calls[1][1].durationMs, 0)
+  await cleanup()
+})
+
+test("V2 leaves a tool result alone when Studio has no note or is unavailable", async () => {
+  const plugin = loadPlugin(fakeSpawn(() => {
+    throw new Error("studio-agent unavailable")
+  }))
+  const tools = new Map()
+  const cleanup = await plugin.setup(v2Context(createEventQueue(), new Map(), tools))
+  const result = { content: [{ type: "text", text: "ok" }] }
+  const done = toolEvent("call_1", { status: "completed", result })
+  await tools.get("execute.after")(done)
+  assert.equal(done.result, result)
+  const error = { message: "boom" }
+  const failed = toolEvent("call_2", { status: "error", error })
+  await tools.get("execute.after")(failed)
+  assert.equal(failed.error, error)
+  // Malformed events never throw: a rejected execute.before would fail the call.
+  await tools.get("execute.before")(undefined)
+  await tools.get("execute.after")(undefined)
+  await cleanup()
+
+  // Without OpenCode's tool hook API, setup still registers the memory hooks.
+  const registered = new Map()
+  const without = await plugin.setup(v2Context(createEventQueue(), registered))
+  assert.deepEqual(plain([...registered.keys()]), ["prompt", "context", "compaction"])
+  await without()
 })
 
 test("V2 session.moved updates the directory and refreshes session context", async () => {

@@ -136,7 +136,8 @@ var homeSkipped = []string{
 	".local/state/studio",
 	".claude.json", ".claude/settings.json", ".claude/.credentials.json",
 	".codex/auth.json", ".codex/config.toml", ".codex/hooks.json",
-	".config/opencode/opencode.json", ".config/opencode/plugins/studio-memory.js",
+	".config/opencode/opencode.json", ".config/opencode/service.json",
+	".config/opencode/plugins/studio-memory.js",
 	".config/git/config", "memory",
 }
 

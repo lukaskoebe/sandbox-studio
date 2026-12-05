@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New computers, and computers you rebase, run OpenCode 2.4.5. Its chats keep their sessions
+  from before and show a marker when OpenCode compacts the conversation; a computer you don't
+  rebase keeps OpenCode 1.18.35.
+
 ## v0.34.0 — 2026-12-05
 
 - **Sign my commits**, in **Settings → Git forges**, signs the commits made in your name in

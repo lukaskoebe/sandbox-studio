@@ -7,6 +7,7 @@
   "autoupdate": false,
   "mcp": {
     "studio": {
+      "codemode": false,
       "command": [
         "/opt/studio/bin/studio-agent",
         "mcp"
@@ -34,12 +35,16 @@
   },
   "snapshot": false
 }
+== .config/opencode/service.json mode=600 block=false
+{"disabled": true}
 == .config/opencode/plugins/studio-memory.js mode=644 block=false
 // Managed by Sandbox Studio: rewritten when a session starts.
 //
-// This file exposes both OpenCode's V1 `server()` entrypoint and its V2 `setup(ctx)`
-// entrypoint. Subprocess and hook runtime failures are fail-open; setup registration
-// failures propagate so OpenCode does not report a plugin without its memory hooks.
+// This file exposes OpenCode 2's `setup(ctx)` entrypoint, which the base image's OpenCode
+// 2.4.5 calls, and the V1 `server()` one, which OpenCode 1.18.35 in computers on an older
+// base image calls until they are rebased. Subprocess and hook runtime failures are
+// fail-open; setup registration failures propagate so OpenCode does not report a plugin
+// without its memory hooks.
 
 import { spawn } from "node:child_process"
 import { Buffer } from "node:buffer"
@@ -274,8 +279,39 @@ function appendToolNote(output, note) {
   }
 }
 
-// OpenCode V1 server plugin. Keep the existing V1 hook names and behavior for the pinned
-// base image; V1 object entrypoints are supported by OpenCode 1.18.29 and newer.
+// OpenCode 2's tool result with the note after its content. OpenCode makes the content the
+// model reads from `content`, or from `output` when there is none (normalizeContent in
+// packages/core/src/tool/runtime.ts), so the note goes after that.
+function v2ResultWithNote(result, note) {
+  if (!note) return result
+  let content = []
+  if (typeof result?.content === "string") content = [{ type: "text", text: result.content }]
+  else if (Array.isArray(result?.content) && result.content.length > 0) content = [...result.content]
+  else if (result?.output !== undefined) {
+    let text
+    try {
+      text = typeof result.output === "string" ? result.output : JSON.stringify(result.output)
+    } catch {}
+    content = [{ type: "text", text: text ?? String(result.output) }]
+  }
+  content.push({ type: "text", text: note })
+  return { ...(result ?? {}), content }
+}
+
+// OpenCode 2's tool error with the note after its message. OpenCode takes a plain object
+// with a message for a Tool.Error.
+function v2ErrorWithNote(error, note) {
+  if (!note) return error
+  const message = typeof error?.message === "string" && error.message ? `${error.message}\n\n${note}` : note
+  return {
+    message,
+    ...(error?.error === undefined ? {} : { error: error.error }),
+    ...(error?.metadata && typeof error.metadata === "object" ? { metadata: error.metadata } : {}),
+  }
+}
+
+// OpenCode V1 server plugin, for computers whose base image still has OpenCode 1.18.35.
+// OpenCode 2 never calls it.
 async function StudioMemory({ client, directory }) {
   const started = new Map()
   const prompts = new Map()
@@ -425,14 +461,15 @@ async function StudioMemory({ client, directory }) {
   }
 }
 
-// OpenCode V2 Promise plugin. The plugin location can differ from a session's directory,
-// so resolve each session's own directory from its event or session record before falling
-// back to the plugin location. It has no tool hooks: Studio tells a session about a host
-// sleep during its turn with the next prompt instead.
+// OpenCode 2 Promise plugin (packages/plugin/src/promise in OpenCode 2.4.5). The plugin
+// location can differ from a session's directory, so resolve each session's own directory
+// from its event or session record before falling back to the plugin location.
 async function setupV2(ctx) {
   const started = new Map()
   const prompts = new Map()
   const directories = new Map()
+  // Tool calls running, by call ID.
+  const running = new Map()
   const registrations = []
   const fallbackDirectory = ctx?.location?.directory ?? ""
 
@@ -524,6 +561,38 @@ async function setupV2(ctx) {
       const context = started.has(sessionID) ? await started.get(sessionID) : ""
       appendUniqueSystemParts(event.system, [context])
     })
+
+    // Tool calls, for Studio's note about a host sleep while one ran. execute.after runs for
+    // a call that failed too. Calls a Code Mode script makes (codemode) are left out: the
+    // script's own `execute` call carries the note. A rejection of execute.before would fail
+    // the call, and of execute.after the turn, so neither throws.
+    if (typeof ctx?.tool?.hook === "function") {
+      registrations.push(
+        await ctx.tool.hook("execute.before", (event) => {
+          try {
+            if (!event?.id || !event?.sessionID || event.codemode) return
+            if (running.size >= MAX_RUNNING_TOOLS) running.delete(running.keys().next().value)
+            running.set(event.id, clockMs())
+          } catch {}
+        }),
+      )
+      registrations.push(
+        await ctx.tool.hook("execute.after", async (event) => {
+          try {
+            const sessionID = event?.sessionID
+            if (!sessionID || event.codemode) return
+            const start = running.get(event.id)
+            running.delete(event.id)
+            const ms = start === undefined ? 0 : durationMs(start, clockMs())
+            if (event.status === "error") {
+              event.error = v2ErrorWithNote(event.error, await hook("tool-error", { sessionID, durationMs: ms }))
+            } else if (event.status === "completed") {
+              event.result = v2ResultWithNote(event.result, await hook("tool-end", { sessionID, durationMs: ms }))
+            }
+          } catch {}
+        }),
+      )
+    }
   } catch (error) {
     await disposeRegistrations()
     throw error
@@ -553,7 +622,8 @@ async function setupV2(ctx) {
           if (sessionID) {
             await start(sessionID, "startup", await sessionDirectory(sessionID, data))
           }
-        } else if (event?.type === "session.compacted") {
+        } else if (event?.type === "session.compaction.ended") {
+          // Only a compaction that succeeded ends so; a failed one is session.compaction.failed.
           const sessionID = data.sessionID
           if (sessionID) {
             await start(
@@ -563,7 +633,8 @@ async function setupV2(ctx) {
               true,
             )
           }
-        } else if (event?.type === "session.idle") {
+        } else if (TURN_ENDS.has(event?.type)) {
+          // OpenCode 2 has no session.idle: a turn ends in one of these.
           const sessionID = data.sessionID
           if (sessionID) {
             const cwd = await sessionDirectory(sessionID)
@@ -597,11 +668,19 @@ async function setupV2(ctx) {
     started.clear()
     prompts.clear()
     directories.clear()
+    running.clear()
   }
 }
 
+// The events that end a turn in OpenCode 2 (Execution in packages/schema/src/session-event.ts).
+const TURN_ENDS = new Set([
+  "session.execution.succeeded",
+  "session.execution.failed",
+  "session.execution.interrupted",
+])
+
 // A plain definition object is intentional: this local plugin has no runtime dependency on
-// @opencode/plugin and V1 1.18.29+ calls server() while V2 calls setup().
+// OpenCode's plugin package. OpenCode 2 calls setup(); 1.18.29 to 1.x call server().
 export default {
   id: "sandbox-studio.memory",
   setup: setupV2,

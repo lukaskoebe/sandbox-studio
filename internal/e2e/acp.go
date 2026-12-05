@@ -102,10 +102,9 @@ func (g *Guest) serveACP(st net.Conn, br *bufio.Reader) error {
 	if err := agentproto.ReadJSONLine(br, &req); err != nil {
 		return err
 	}
-	// Like the adapters: OpenCode joins a prompt sent mid-turn into the turn, Claude and Codex
-	// take _session/steering.
+	// Like the adapters, every one takes _session/steering (OpenCode since 2.x).
 	// A model named "refused" is one the agent doesn't list, as Codex refuses one.
-	a := &acptest.Agent{SessionID: "e2e-session-" + req.Chat, Turns: acpTurns(20), Joins: req.Harness == "opencode", Steering: req.Harness != "opencode",
+	a := &acptest.Agent{SessionID: "e2e-session-" + req.Chat, Turns: acpTurns(20), Steering: true,
 		RefuseModel: []string{"refused", "studio/refused", "anthropic/refused", "openai/refused"}}
 	g.mu.Lock()
 	if g.noImages {

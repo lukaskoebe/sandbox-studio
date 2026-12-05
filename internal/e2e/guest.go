@@ -705,7 +705,7 @@ func (g *Guest) SetPorts(ports []int) {
 func defaultTools() agentproto.Tools {
 	const global = "/opt/mise/config/config.toml"
 	return agentproto.Tools{
-		Harnesses: []agentproto.HarnessVersion{{Harness: "claude", Version: "2.1.325"}, {Harness: "codex", Version: "0.162.1"}, {Harness: "opencode", Version: "1.18.35"}},
+		Harnesses: []agentproto.HarnessVersion{{Harness: "claude", Version: "2.1.325"}, {Harness: "codex", Version: "0.162.1"}, {Harness: "opencode", Version: "2.4.5"}},
 		Mise: []agentproto.MiseTool{
 			{Name: "node", Version: "22.1.0", Installed: true},
 			{Name: "node", Version: "24.11.0", Requested: "24", Config: global, Installed: true, Active: true},

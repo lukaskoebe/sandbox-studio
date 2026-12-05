@@ -21,7 +21,7 @@ test("Details lists a computer's tools, where each came from, and updates Claude
     timeout: 15_000,
   })
   await expect(harnesses).toContainText("Codex0.162.1")
-  await expect(harnesses).toContainText("OpenCode1.18.35")
+  await expect(harnesses).toContainText("OpenCode2.4.5")
   // Only Claude Code updates.
   await expect(card.getByRole("button", { name: /^Update/ })).toHaveCount(1)
 

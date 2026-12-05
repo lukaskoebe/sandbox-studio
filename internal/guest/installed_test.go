@@ -71,13 +71,28 @@ func TestHarnessVersions(t *testing.T) {
 	modules := t.TempDir()
 	writePackage(t, modules, "@anthropic-ai/claude-code", "2.1.325")
 	writePackage(t, modules, "opencode-ai", "1.18.35")
-	got := harnessVersions(modules)
+	files := map[string]string{"opencode": filepath.Join(t.TempDir(), "version")}
+	got := harnessVersions(modules, files)
 	want := []agentproto.HarnessVersion{{Harness: "claude", Version: "2.1.325"}, {Harness: "opencode", Version: "1.18.35"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v (codex isn't installed)", got, want)
 	}
-	if got := harnessVersions(filepath.Join(modules, "none")); got == nil || len(got) != 0 {
+	if got := harnessVersions(filepath.Join(modules, "none"), files); got == nil || len(got) != 0 {
 		t.Fatalf("no modules: %+v", got)
+	}
+	// The base image installs OpenCode 2 from its release and writes its version file.
+	if err := os.WriteFile(files["opencode"], []byte("2.4.5\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = harnessVersions(filepath.Join(modules, "none"), files)
+	if want := []agentproto.HarnessVersion{{Harness: "opencode", Version: "2.4.5"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("release install: got %+v, want %+v", got, want)
+	}
+	if err := os.WriteFile(files["opencode"], []byte("not a version"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := harnessVersions(filepath.Join(modules, "none"), files); len(got) != 0 {
+		t.Fatalf("junk version file: %+v", got)
 	}
 }
 

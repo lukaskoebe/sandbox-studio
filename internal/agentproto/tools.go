@@ -19,6 +19,8 @@ const (
 )
 
 // HarnessPackages are the npm packages of the harnesses the base image installs, by harness.
+// OpenCode 2 is not on npm: the base image installs it from its release (images/base/Dockerfile),
+// and opencode-ai is the package of OpenCode 1.x in computers on an older base image.
 var HarnessPackages = map[string]string{
 	"claude":   "@anthropic-ai/claude-code",
 	"codex":    "@openai/codex",

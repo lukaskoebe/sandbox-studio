@@ -25,6 +25,11 @@ import (
 // point it elsewhere.
 var harnessModules = "/usr/local/lib/node_modules"
 
+// harnessVersionFiles hold the versions of the harnesses the base image installs from their
+// release tarball rather than npm (images/base/Dockerfile), by harness; tests point them
+// elsewhere. A computer on an older base image has OpenCode from npm instead.
+var harnessVersionFiles = map[string]string{"opencode": "/usr/local/lib/opencode/version"}
+
 // npmBinary installs a harness's update; tests point it elsewhere.
 var npmBinary = "/usr/local/bin/npm"
 
@@ -44,7 +49,7 @@ func (a *Agent) replyTools(st net.Conn) error {
 }
 
 func (a *Agent) installedTools(ctx context.Context) agentproto.Tools {
-	t := agentproto.Tools{Harnesses: harnessVersions(harnessModules), Mise: []agentproto.MiseTool{}}
+	t := agentproto.Tools{Harnesses: harnessVersions(harnessModules, harnessVersionFiles), Mise: []agentproto.MiseTool{}}
 	out, err := a.miseList(ctx)
 	if err == nil {
 		t.Mise, err = parseMiseList(out)
@@ -55,15 +60,43 @@ func (a *Agent) installedTools(ctx context.Context) agentproto.Tools {
 	return t
 }
 
-// harnessVersions reads the versions of the harnesses' packages in modules.
-func harnessVersions(modules string) []agentproto.HarnessVersion {
+// harnessVersions reads the versions of the harnesses' packages in modules, or of a harness
+// without one, its version file in files.
+func harnessVersions(modules string, files map[string]string) []agentproto.HarnessVersion {
 	out := []agentproto.HarnessVersion{}
-	for _, h := range slices.Sorted(maps.Keys(agentproto.HarnessPackages)) {
-		if v := packageVersion(modules, agentproto.HarnessPackages[h]); v != "" {
+	harnesses := slices.Collect(maps.Keys(agentproto.HarnessPackages))
+	for h := range files {
+		if !slices.Contains(harnesses, h) {
+			harnesses = append(harnesses, h)
+		}
+	}
+	slices.Sort(harnesses)
+	for _, h := range harnesses {
+		v := ""
+		if pkg, ok := agentproto.HarnessPackages[h]; ok {
+			v = packageVersion(modules, pkg)
+		}
+		if v == "" && files[h] != "" {
+			v = fileVersion(files[h])
+		}
+		if v != "" {
 			out = append(out, agentproto.HarnessVersion{Harness: h, Version: v})
 		}
 	}
 	return out
+}
+
+// fileVersion is the version a version file holds, or "" for one that doesn't hold one.
+func fileVersion(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) > 64 {
+		return ""
+	}
+	v := strings.TrimSpace(string(b))
+	if !agentproto.HarnessVersionPattern.MatchString(v) {
+		return ""
+	}
+	return v
 }
 
 func packageVersion(modules, pkg string) string {
