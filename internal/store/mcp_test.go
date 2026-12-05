@@ -86,6 +86,10 @@ func TestMCPServers(t *testing.T) {
 		t.Fatalf("tool %+v", tool)
 	}
 	must(s.SetMCPToolPolicy(ctx, created.ID, "echo", MCPOff))
+	// Setting a policy takes note of the change.
+	if tool, err = s.MCPTool(ctx, created.ID, "echo"); err != nil || tool.Policy != MCPOff || tool.State != MCPToolSeen || len(tool.PrevDef) != 0 {
+		t.Fatalf("after a policy: %+v, %v", tool, err)
+	}
 	if err := s.SetMCPToolPolicy(ctx, created.ID, "nope", MCPOff); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("an unknown tool: %v", err)
 	}

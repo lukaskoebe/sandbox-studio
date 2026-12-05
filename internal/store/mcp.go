@@ -444,9 +444,14 @@ func putMCPToolTx(ctx context.Context, tx *sql.Tx, t MCPTool) error {
 	return err
 }
 
-// SetMCPToolPolicy sets one tool's policy. ErrNotFound if the server has no such tool.
+// SetMCPToolPolicy sets one tool's policy. Setting it takes note of a change: a changed tool
+// is seen from then on, as deciding its card would make it. ErrNotFound if the server has no
+// such tool.
 func (s *Store) SetMCPToolPolicy(ctx context.Context, mcpID, name, policy string) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE mcp_tools SET policy = ? WHERE mcp_id = ? AND name = ?", policy, mcpID, name)
+	res, err := s.db.ExecContext(ctx, `UPDATE mcp_tools SET policy = ?,
+		prev_def = CASE WHEN state = 'changed' THEN '' ELSE prev_def END,
+		state = CASE WHEN state = 'changed' THEN 'seen' ELSE state END
+		WHERE mcp_id = ? AND name = ?`, policy, mcpID, name)
 	if err != nil {
 		return err
 	}
