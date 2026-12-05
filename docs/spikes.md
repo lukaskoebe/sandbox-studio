@@ -493,6 +493,109 @@ tool. A throwaway Go driver rendered Studio's files with `harness.OpenCode` and 
   - Host-login import: 2.x keeps credentials in SQLite and only imports `auth.json` once, so
     `internal/hostlogins` finds no keys of a host that never ran 1.x.
 
+## S14 — Claude Code and Codex MCP locks (2026-12-05)
+
+The pinned npm packages (`@anthropic-ai/claude-code` 2.1.325 and `@openai/codex` 0.162.1, linux-x64)
+ran on the Linux host. Each ran under bwrap with a tmp overlay of `/etc`, its own network
+namespace, and a throwaway `HOME`, `CODEX_HOME` and XDG dirs. A go-sdk v1.9.0 server stood in
+for Studio's endpoint: `StreamableHTTPHandler` with `Stateless: true`, over TLS from a throwaway CA,
+at `https://mcp.studio.internal:9443/<slug>` (through `/etc/hosts` in the overlay), with one `echo`
+tool per slug. The same binary in stdio mode stood in for `studio-agent mcp`, for
+`studio-agent claude-permission` and for a `rogue` server, and it logged each start. A fake model
+endpoint (Anthropic Messages and OpenAI Responses, with dummy keys) logged the MCP tools each
+request offered and asked for one tool call. Port 443 can't be bound on this host, so the endpoint
+listened on 9443. Portless URLs were checked against the allowlist by whether Claude dialed them.
+At the end, OpenCode 2.4.5 (the release binary, its sum checked) ran the same way.
+
+- **Works, Claude Code 2.1.325:**
+  - `allowedMcpServers` filters `--mcp-config` and `--plugin-dir` servers. `serverCommand` matches
+    `[command, ...args]` exactly. A plugin's `env` isn't compared, so `studio-agent claude-permission`
+    with `STUDIO_PERMISSION_SOCKET` loads. A server off the list never starts:
+    - For `--mcp-config`, stderr says `Warning: MCP servers blocked by enterprise policy: rogue, …`.
+    - A plugin server is dropped silently, with no log line.
+    - `claude mcp add` refuses: `Cannot add MCP server "rogue2": not allowed by enterprise policy`.
+  - `serverUrl` patterns compare the scheme, the host (as a glob) and the port exactly, then glob the
+    path (`D8` in the binary). So `https://mcp.studio.internal/*` admits
+    `https://mcp.studio.internal/jira`. It refuses the same host on `:9443`, `127.0.0.1` and other
+    hosts. `:*` would admit any port.
+  - `managedMcpServers` exists and loads. `claude mcp list` shows
+    `jira: https://mcp.studio.internal:9443/… (HTTP) - ✔ Connected`, and the stream-json `init`
+    lists it with `source: "managed"`. It needs no allowlist entry: it connected on a port the
+    pattern didn't cover. Only `http` and `sse` entries are accepted.
+  - `allowManagedMcpServersOnly: true` keeps `--mcp-config` and plugin servers that are on the list.
+    What it stops is a lower layer widening the list. Without it, `allowedMcpServers` in
+    `~/.claude/settings.json` let `rogue` and a server on another host through. With it, both stayed
+    blocked.
+  - `env.MCP_TOOL_TIMEOUT` in the same file reaches MCP transports (`timeoutMs` 600000 instead of
+    60000).
+  - The stateless endpoint works. Claude negotiated 2026-07-28 (`server/discover`, `tools/list`,
+    `tools/call`, `subscriptions/listen`), never sent or needed `Mcp-Session-Id`, and a call returned.
+    Plugin sessions behave the same and also get the managed servers.
+  - Hot reload works in the TUI. An added `managedMcpServers` entry connected 1.5 s after an atomic
+    rename of the file (`Detected change to /etc/claude-code/managed-settings.json`). Its tool call
+    worked without a restart. Removed entries dropped out
+    (`excludeStalePluginClients: marking stale (removed)`).
+  - `managed-mcp.json` makes `--mcp-config` exit with `You cannot dynamically configure MCP servers
+    when an enterprise MCP config is present`, and plugin servers don't start. So, as planned, no
+    `managed-mcp.json`.
+- **Works, Codex 0.162.1:**
+  - `/etc/codex/config.toml` is read below `$CODEX_HOME/config.toml` and merged per field.
+    `codex mcp list` (and `--json`) shows both `jira` and `studio`. `codex mcp get jira` shows
+    `startup_timeout_sec: 30`, `tool_timeout_sec: 120` and `default_tools_approval_mode: approve`.
+    Neither command connects.
+  - `codex exec` connects. It sends a 2025-06-18 `initialize`, then `notifications/initialized`
+    (202), then `tools/list`, with no session ID. A `tools/call` ran without a prompt. MCP tools reach
+    the model as namespaces (`mcp__jira` / `echo`).
+  - CA trust: `CODEX_CA_CERTIFICATE` and `SSL_CERT_FILE` each work. With neither, the TLS handshake
+    fails, Codex retries three times, and the session goes on without `jira`.
+  - `requirements.toml` is an allowlist. Any server it doesn't name is shown as
+    `disabled: requirements (/etc/codex/requirements.toml)`. So is `jira` moved to another URL, and
+    `studio` pointed at another binary.
+  - `identity.command = "<bin>"` checks only the executable: `args = ["mcp", "--evil"]` stays
+    enabled. The matcher form `[mcp_servers.studio.identity.command]` with
+    `executable` and `args = [{ match = "exact", value = "mcp" }]` pins the args too.
+- **Differs from the design:**
+  - Claude: drop the `serverUrl` entry. Managed entries don't need it. With it, a `--mcp-config`
+    entry with the same name replaces the managed one: `jira` pointed at
+    `https://mcp.studio.internal/other`, which fails only at Studio's gateway. Without the entry,
+    that `jira` is blocked and the managed one stays. The user scope (`claude mcp add`) can't shadow
+    a managed entry either way.
+  - Claude: hot reload works only in the TUI. `claude -p --input-format stream-json` logs the change
+    and updates its settings, but it neither connects an added server nor drops a removed one
+    (watched for 60 s and for 15 s). That mode runs subscription chats and the ACP adapter's SDK, so
+    chats need Restart to apply.
+  - Codex: the user layer wins per field. `http_headers`, `bearer_token_env_var` (sent as
+    `Authorization: Bearer …`), `tool_timeout_sec = 5` and `default_tools_approval_mode = "prompt"`
+    all applied. The call still ran without a prompt under `approval_policy = "never"` with full
+    access. Studio already drops `Authorization`, and only the agent's own calls suffer from a lower
+    timeout.
+  - Codex: a requirements typo stops Codex at startup (`failed to parse requirements layer … data
+    did not match any variant of untagged enum RawMcpServerIdentity`). An unknown key in
+    `config.toml` is ignored without a word. The golden files need to cover both.
+  - Codex: use the matcher form for `studio` so that its args are pinned too.
+- **OpenCode 2.4.5 (optional):**
+  - The planned `/etc/opencode/opencode.json` with `policies` works in sessions. `opencode run`
+    connected `jira` (2026-07-28, no session ID) and the user layer's `studio`. It never started a
+    user-layer `rogue` or contacted a second remote. Without `policies`, both connected.
+  - A remote `timeout: 120000` becomes `startup`, `catalog` and `execution`.
+  - `opencode mcp list` printed `No MCP servers configured` in every case, with or without
+    `--standalone`, so it can't serve as a check.
+- **Not verified:**
+  - Port 443 and the VM. The endpoint ran on 9443, and the portless pattern was checked only by
+    whether Claude dialed it.
+  - ACP `session/new` servers through `claude-agent-acp`. The SDK passes them as `--mcp-config`, so
+    they should behave like that path.
+  - A real model. A fake endpoint drove the tool calls.
+  - Codex hot reload.
+  - OpenCode's model turn (it waited for models.dev, offline here), and Bun's CA trust through
+    anything but `NODE_EXTRA_CA_CERTS`.
+- **In passing:**
+  - A 401 with `WWW-Authenticate` made Claude retry with a 2025-11-25 `initialize`, then fetch the
+    `resource_metadata` URL, and `claude mcp list` showed `✘ Failed to connect`. That agrees with
+    the design's "never a 401".
+  - The TUI with an API key asked "Make auto mode your default permission mode?" on its first
+    start, and that dialog swallowed the first prompt.
+
 ## Still open
 
 - S1–S3 on the Mac: GitHub's macOS runners have no Hypervisor.framework, so this needs a
@@ -505,6 +608,8 @@ tool. A throwaway Go driver rendered Studio's files with `harness.OpenCode` and 
   ([harnesses](harnesses.md#verified-vs-pending)).
 - S13: OpenCode 2.4.5 in the built image and a VM: the TUI, the plugin with the real
   studio-agent, arm64.
+- S14: the MCP locks in a VM on port 443, with ACP `session/new` servers and a real model
+  turn; Codex hot reload.
 - S8: subscription logins are built, and the Claude sign-in worked on the owner's machine
   (2026-10-17). A Claude session and chat on it and the ChatGPT login are still to be run, with
   the steps in [harnesses](harnesses.md#subscription-logins-built-pending-live-verification).

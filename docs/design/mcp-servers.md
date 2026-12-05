@@ -3,7 +3,8 @@
 Status: proposal, 2026-12-05. Nothing is built. It's queued after v0.34.0, from the user's request of
 2026-12-05. The user's answers of 2026-12-05 are in: D1 as recommended (asked for a recommendation), D5
 changed to "listed, calls at Review", D10 changed to "upgrade OpenCode first", D11 "not yet". Spike S-M4
-is done (go-sdk); S-M1 to S-M3 are still to run. The research is in `mcp-research.md` next to this file. Line numbers are from `main` at
+is done (go-sdk), and S14 (docs/spikes.md) ran S-M1 and S-M2 on the host. Stage 1's server side is built
+(docs/mcp.md); its UI is not. The research is in `mcp-research.md` next to this file. Line numbers are from `main` at
 e7f27079. **Unverified** marks what nobody has run, or read in a primary source, yet; stage 0 turns most
 of those into spikes.
 
@@ -116,8 +117,8 @@ is also the harness's server name.
 
 | Harness (pinned) | Entries | Lock |
 |---|---|---|
-| Claude Code 2.1.325 | `/etc/claude-code/managed-settings.json`: `managedMcpServers: {jira: {type: "http", url}}`, `env.MCP_TOOL_TIMEOUT` | same file: `allowedMcpServers` = `serverUrl https://mcp.studio.internal/*` + `serverCommand` for `studio-agent mcp` and `studio-agent claude-permission`; `allowManagedMcpServersOnly: true` |
-| Codex 0.162.1 | `/etc/codex/config.toml`: `[mcp_servers.jira] url`, `tool_timeout_sec`, `default_tools_approval_mode` | `/etc/codex/requirements.toml`: `identity.url` per server, `identity.command` for `studio` (the user layer merges per field and could change `url`) |
+| Claude Code 2.1.325 | `/etc/claude-code/managed-settings.json`: `managedMcpServers: {jira: {type: "http", url}}`, `env.MCP_TOOL_TIMEOUT` | same file: `allowedMcpServers` = `serverCommand` for `studio-agent mcp` and `studio-agent claude-permission`, no `serverUrl` (S14: with it, an `--mcp-config` entry can take a managed server's name); `allowManagedMcpServersOnly: true` |
+| Codex 0.162.1 | `/etc/codex/config.toml`: `[mcp_servers.jira] url`, `tool_timeout_sec`, `default_tools_approval_mode` | `/etc/codex/requirements.toml`: `identity.url` per server; for `studio`, `identity.command` in the matcher form (`executable`, `args = [{match = "exact", value = "mcp"}]`), since the plain form checks only the executable (S14). The user layer still wins per field for headers and timeouts |
 | OpenCode 2.4.5 (stage 0b) | `/etc/opencode/opencode.json`: `mcp.jira = {type: "remote", url, enabled: true, oauth: false}` (2.x reads it as `mcp.servers.jira`) | the same file's `policies`: `{action: "mcp.use", resource: "*", effect: "deny"}`, then an `allow` per Studio server; project and user config can't widen them (S13) |
 
 Before stage 0b the base image pinned `opencode-ai` 1.18.35. The S-M3 source read found that
@@ -142,19 +143,19 @@ Per the Claude Code docs (not run here), the exclusive `managed-mcp.json` makes 
 startup. It also stops plugin servers, so subscription chats would lose Studio's tools and permission
 prompts. The allowlist keeps all three paths, because their commands are on it.
 
-S-M1 checks four unverified points: that the allowlist covers `--mcp-config` and plugin servers; that
-`serverCommand` matches despite the plugin's env; what happens to ACP `session/new` servers; and whether
-`managedMcpServers` in a local file hot-reloads.
+S14 confirmed it: the allowlist filters `--mcp-config` and plugin servers, and `serverCommand` matches
+despite the plugin's env. ACP `session/new` servers reach Claude as `--mcp-config` and weren't run.
 
-**TLS and approval modes.** Node trusts the CA through `NODE_EXTRA_CA_CERTS`; Codex's Rust client and
-Bun are unverified (S-M2). Claude already runs in `bypassPermissions` (`claude.go:37`). Codex's
+**TLS and approval modes.** Node trusts the CA through `NODE_EXTRA_CA_CERTS`; Codex takes
+`CODEX_CA_CERTIFICATE` or `SSL_CERT_FILE` (S14); Bun beyond `NODE_EXTRA_CA_CERTS` is unverified. Claude already runs in `bypassPermissions` (`claude.go:37`). Codex's
 `default_tools_approval_mode` is set so it doesn't prompt next to Studio's card (the exact semantics
 are unverified). The managed instructions block lists the assigned servers and `request_mcp`.
 
 **Restart to apply.**
 
 - An unassigned server stops at once: its endpoint refuses. A new one needs a reload: Codex has to
-  restart, Claude may reload on its own (S-M1), and OpenCode 1.18 is unverified.
+  restart; Claude's TUI reloads on its own within seconds, but `claude -p` (subscription chats and
+  the ACP adapter) doesn't (S14); OpenCode is unverified.
 - Studio records a hash of each session's MCP set when the session starts. When it differs, the
   computer and its threads show **Restart to apply**.
 - The button restarts idle chat agents. A TUI restarts only on a click on that session.
@@ -438,6 +439,9 @@ were cut short by a full host disk and run again with stage 0b.
 - **S-M1, Claude Code.** The allowlist and `managedMcpServers` against `--mcp-config`, `--plugin-dir`
   and ACP; hot reload.
 - **S-M2, Codex.** The `/etc` layers, requirements and approval mode; CA trust for Rust and Bun.
+- S-M1 and S-M2 ran on the host as **S14** (docs/spikes.md): bwrap over `/etc`, a fake model and a
+  stateless go-sdk endpoint. The table above follows its results; port 443, a VM and ACP
+  `session/new` are still open.
 - **S-M3, OpenCode 1.18.35.** Remote entries, `OPENCODE_CONFIG_CONTENT`, `oauth: false`.
 - **S-M4, the MCP library: done, use go-sdk v1.9.0.** It speaks 2024-11-05 through 2026-07-28, as a
   server and as a client, and its client falls back from `server/discover` to `initialize` for old
