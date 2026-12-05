@@ -16,6 +16,7 @@ import (
 // Retrieval tuning. One set of values, no knobs (docs/architecture.md, Principles).
 const (
 	rrfK          = 60  // reciprocal-rank fusion constant
+	linkShare     = 0.5 // the weight of the pages the best match links to, beside BM25's and the vectors' 1
 	candidates    = 200 // chunks taken from each ranker before fusion
 	minSimilarity = 0.2 // cosine below this is not a vector match
 	maxLimit      = 50
@@ -67,21 +68,20 @@ type Hit struct {
 	Why          Why     `json:"why"`
 }
 
-// Why explains a hit's score: score = rrf × tierBoost × recencyBoost × backlinkBoost.
+// Why explains a hit's score: score = rrf × tierBoost × recencyBoost.
 type Why struct {
-	BM25Rank      int     `json:"bm25Rank,omitempty" doc:"1-based rank among keyword matches; absent when it did not match"`
-	VectorRank    int     `json:"vectorRank,omitempty" doc:"1-based rank among vector matches; absent when it did not match"`
-	Similarity    float64 `json:"similarity,omitempty"`
-	Vector        string  `json:"vector" enum:"used,not_ready,not_embedded" doc:"not_ready: the embedding model is not loaded yet; not_embedded: this item has no vector yet. Both fall back to BM25 alone."`
-	RRF           float64 `json:"rrf"`
-	Tier          string  `json:"tier"`
-	TierBoost     float64 `json:"tierBoost"`
-	AgeDays       float64 `json:"ageDays"`
-	HalfLifeDays  float64 `json:"halfLifeDays"`
-	RecencyBoost  float64 `json:"recencyBoost"`
-	Backlinks     int     `json:"backlinks,omitempty" doc:"Pages only: the pages and facts that link to it"`
-	BacklinkBoost float64 `json:"backlinkBoost,omitempty" doc:"Pages only: 1 + 0.1 × log2(1 + backlinks)"`
-	Summary       string  `json:"summary"`
+	BM25Rank     int     `json:"bm25Rank,omitempty" doc:"1-based rank among keyword matches; absent when it did not match"`
+	VectorRank   int     `json:"vectorRank,omitempty" doc:"1-based rank among vector matches; absent when it did not match"`
+	Similarity   float64 `json:"similarity,omitempty"`
+	Vector       string  `json:"vector" enum:"used,not_ready,not_embedded" doc:"not_ready: the embedding model is not loaded yet; not_embedded: this item has no vector yet. Both fall back to BM25 alone."`
+	RRF          float64 `json:"rrf"`
+	Tier         string  `json:"tier"`
+	TierBoost    float64 `json:"tierBoost"`
+	AgeDays      float64 `json:"ageDays"`
+	HalfLifeDays float64 `json:"halfLifeDays"`
+	RecencyBoost float64 `json:"recencyBoost"`
+	LinkRank     int     `json:"linkRank,omitempty" doc:"Pages only: 1-based place among the pages the best match links to, which add half a ranker's share to rrf; absent when it links to none"`
+	Summary      string  `json:"summary"`
 }
 
 type candidate struct {
@@ -148,7 +148,7 @@ func ftsQuery(q string) string {
 }
 
 // Search runs BM25 and vector retrieval over the request's scopes, fuses them with
-// reciprocal-rank fusion and boosts by tier and recency. Retracted facts never match;
+// reciprocal-rank fusion, adds the pages the best match links to and boosts by tier and recency. Retracted facts never match;
 // superseded and expired ones only on request; disputed ones carry a marker; a fact with a context only when the query names it.
 func (s *Service) Search(ctx context.Context, envID string, req SearchRequest) ([]Hit, error) {
 	scopes := []string{SharedScope}
@@ -225,19 +225,6 @@ func (s *Service) Search(ctx context.Context, envID string, req SearchRequest) (
 		}
 	})
 
-	var backlinks map[string]int
-	for _, c := range cands {
-		if c != nil && c.hit.Type == "page" {
-			g, err := s.graph(ctx, envID, graphScopes(scopes[len(scopes)-1]))
-			if err != nil {
-				return nil, err
-			}
-			backlinks = g.backlinkCounts()
-			break
-		}
-	}
-
-	out := make([]Hit, 0, len(cands))
 	for _, key := range order {
 		c := cands[key]
 		if c == nil {
@@ -249,6 +236,56 @@ func (s *Service) Search(ctx context.Context, envID string, req SearchRequest) (
 		}
 		if w.VectorRank > 0 {
 			w.RRF += 1.0 / float64(rrfK+w.VectorRank)
+		}
+	}
+	// The pages the best match links to are likely what the query is after when it asks about
+	// the match's relations ("who attended the board meeting?" names the meeting, whose page
+	// links the people). They rank as a third list at half weight. A boost by how often a page is
+	// linked did this worse: popular pages beat the exact match, while the meeting itself, linked
+	// from nowhere, helped none of its people (BrainBench, docs/memory.md#search).
+	seed := ""
+	for _, key := range order {
+		if c := cands[key]; c != nil && (seed == "" || preScore(c) > preScore(cands[seed])) {
+			seed = key
+		}
+	}
+	if seed != "" {
+		g, err := s.graph(ctx, envID, graphScopes(scopes[len(scopes)-1]))
+		if err != nil {
+			return nil, err
+		}
+		var added []string
+		for i, p := range g.linkedFrom(cands[seed].hit) {
+			if !slices.Contains(scopes, p.Scope) {
+				continue
+			}
+			key := ownerKey("", p.ID)
+			c := cands[key]
+			if c == nil {
+				if slices.Contains(order, key) {
+					continue // gone since the search found it
+				}
+				c = &candidate{chunk: p.Compiled}
+				cands[key] = c
+				order = append(order, key)
+				added = append(added, key)
+			}
+			c.hit.Why.LinkRank = i + 1
+		}
+		if err := s.loadOwners(ctx, envID, added, cands, req.Query, req.IncludeSuperseded); err != nil {
+			return nil, err
+		}
+	}
+
+	out := make([]Hit, 0, len(cands))
+	for _, key := range order {
+		c := cands[key]
+		if c == nil {
+			continue
+		}
+		w := &c.hit.Why
+		if w.LinkRank > 0 {
+			w.RRF += linkShare / float64(rrfK+w.LinkRank)
 		}
 		switch {
 		case vectorState != "used":
@@ -262,13 +299,7 @@ func (s *Service) Search(ctx context.Context, envID string, req SearchRequest) (
 		w.RecencyBoost = recencyBoost(c.age, c.half)
 		w.AgeDays = round(c.age.Hours()/24, 1)
 		w.HalfLifeDays = c.half.Hours() / 24
-		boost := 1.0
-		if c.hit.Type == "page" {
-			w.Backlinks = backlinks[c.hit.ID]
-			boost = BacklinkBoost(w.Backlinks)
-			w.BacklinkBoost = round(boost, 4)
-		}
-		c.hit.Score = round(w.RRF*w.TierBoost*w.RecencyBoost*boost, 6)
+		c.hit.Score = round(w.RRF*w.TierBoost*w.RecencyBoost, 6)
 		w.RRF = round(w.RRF, 6)
 		w.RecencyBoost = round(w.RecencyBoost, 4)
 		w.Summary = summarize(c.hit)
@@ -449,6 +480,11 @@ func (s *Service) loadOwners(ctx context.Context, envID string, keys []string, c
 	return nil
 }
 
+// preScore is a candidate's score before the links of the best match count.
+func preScore(c *candidate) float64 {
+	return c.hit.Why.RRF * tierBoost[c.hit.Why.Tier] * recencyBoost(c.age, c.half)
+}
+
 func summarize(h Hit) string {
 	var parts []string
 	if h.Why.BM25Rank > 0 {
@@ -465,8 +501,8 @@ func summarize(h Hit) string {
 	}
 	parts = append(parts, fmt.Sprintf("tier %s ×%.2f", h.Why.Tier, h.Why.TierBoost),
 		fmt.Sprintf("%.0f days old ×%.2f", h.Why.AgeDays, h.Why.RecencyBoost))
-	if h.Why.Backlinks > 0 {
-		parts = append(parts, fmt.Sprintf("linked from %d ×%.2f", h.Why.Backlinks, h.Why.BacklinkBoost))
+	if h.Why.LinkRank > 0 {
+		parts = append(parts, fmt.Sprintf("linked from the best match (#%d)", h.Why.LinkRank))
 	}
 	if h.Disputed {
 		parts = append(parts, "disputed: an open conflict involves this fact")

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"regexp"
 	"slices"
 	"sort"
@@ -378,6 +377,28 @@ func (s *Service) AddCounts(ctx context.Context, envID, scope string, pages []Pa
 	return nil
 }
 
+// linkedFrom lists the pages h links to, in the order they first appear: a page's links from
+// its compiled truth and timeline, a fact's links and its entities' pages except the page that
+// records it, which only repeats it.
+func (g *linkGraph) linkedFrom(h Hit) []Page {
+	var out []Page
+	for _, src := range g.sources {
+		if src.typ != h.Type || src.id != h.ID {
+			continue
+		}
+		for _, t := range append(slices.Clone(src.targets), src.entitySlugs...) {
+			q, ok := g.resolve(src.scope, t)
+			switch {
+			case !ok, src.typ == "page" && q.ID == src.id, slices.ContainsFunc(out, func(p Page) bool { return p.ID == q.ID }):
+			case src.typ == "fact" && q.Slug == src.factPageSlug && q.Scope == src.scope && !slices.Contains(src.targets, t):
+			default:
+				out = append(out, q)
+			}
+		}
+	}
+	return out
+}
+
 // backlinkCounts counts, per page ID, the distinct pages and facts that link to it.
 func (g *linkGraph) backlinkCounts() map[string]int {
 	from := map[string]map[string]bool{}
@@ -402,10 +423,6 @@ func (g *linkGraph) backlinkCounts() map[string]int {
 	}
 	return out
 }
-
-// BacklinkBoost raises a page in search by how many pages and facts link to it, on a log
-// scale: ×1.1 for one, ×1.3 for seven.
-func BacklinkBoost(n int) float64 { return 1 + 0.1*math.Log2(1+float64(n)) }
 
 var indexKinds = []struct{ kind, heading string }{
 	{"project", "Projects"}, {"topic", "Topics"}, {"person", "People"}, {"procedure", "Procedures"},

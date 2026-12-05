@@ -8963,22 +8963,17 @@ export interface components {
             /** Format: double */
             ageDays: number;
             /**
-             * Format: double
-             * @description Pages only: 1 + 0.1 × log2(1 + backlinks)
-             */
-            backlinkBoost?: number;
-            /**
-             * Format: int64
-             * @description Pages only: the pages and facts that link to it
-             */
-            backlinks?: number;
-            /**
              * Format: int64
              * @description 1-based rank among keyword matches; absent when it did not match
              */
             bm25Rank?: number;
             /** Format: double */
             halfLifeDays: number;
+            /**
+             * Format: int64
+             * @description Pages only: 1-based place among the pages the best match links to, which add half a ranker's share to rrf; absent when it links to none
+             */
+            linkRank?: number;
             /** Format: double */
             recencyBoost: number;
             /** Format: double */

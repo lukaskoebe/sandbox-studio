@@ -14411,16 +14411,6 @@
             "format": "double",
             "type": "number"
           },
-          "backlinkBoost": {
-            "description": "Pages only: 1 + 0.1 × log2(1 + backlinks)",
-            "format": "double",
-            "type": "number"
-          },
-          "backlinks": {
-            "description": "Pages only: the pages and facts that link to it",
-            "format": "int64",
-            "type": "integer"
-          },
           "bm25Rank": {
             "description": "1-based rank among keyword matches; absent when it did not match",
             "format": "int64",
@@ -14429,6 +14419,11 @@
           "halfLifeDays": {
             "format": "double",
             "type": "number"
+          },
+          "linkRank": {
+            "description": "Pages only: 1-based place among the pages the best match links to, which add half a ranker's share to rrf; absent when it links to none",
+            "format": "int64",
+            "type": "integer"
           },
           "recencyBoost": {
             "format": "double",

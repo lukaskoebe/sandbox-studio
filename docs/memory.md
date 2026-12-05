@@ -52,7 +52,11 @@ scope plus shared.
 1. BM25 over FTS5 (terms ORed) and a brute-force int8 dot product over the vectors of the
    current model (similarity at least 0.2), up to 200 candidates each. Timeline hits count
    for their page.
-2. Reciprocal-rank fusion, k = 60.
+2. Reciprocal-rank fusion, k = 60, of BM25's and the vectors' ranks, and at half weight
+   (`0.5 / (60 + rank)`) of the pages the best match links to, in the order it links them:
+   a page's links from its compiled truth and timeline, a fact's links and the pages of its
+   entities other than the page that records it. The best match is the hit with the highest
+   score before this step; a linked page the rankers missed joins the hits.
 3. Times a tier boost (user 1.3, verified 1.2, document 1.1, inferred 1.0) and a recency
    boost `0.5 + 0.5 · 0.5^(age / half-life)`. Half-lives: preference 365 days, decision and
    procedure 180, fact 90, event 14, page 180.
@@ -67,7 +71,16 @@ scope plus shared.
    it) until the user resolves the conflict. A shared fact with a context does not win.
 
 Every hit carries `why`: both ranks, the similarity, whether vectors were used
-(`used`, `not_ready`, `not_embedded`), the RRF score, both boosts and a one-line summary.
+(`used`, `not_ready`, `not_embedded`), the RRF score, `linkRank` for a page the best match
+links to, both boosts and a one-line summary.
+
+Why links and not popularity: a question about a thing's relations ("who attended the Q1
+board meeting?") names the thing, whose page links the answers. Search used to multiply a
+page's score by `1 + 0.1 · log2(1 + backlinks)` instead. With k = 60 a rank-1 and a rank-20
+hit differ by only 1.3×, so a page linked from seven others beat the exact match, while the
+meeting's page, linked from nowhere, lifted none of its people. On BrainBench's world-v1 (240
+pages, 216 queries, R@5) the change took keyword-only search from 73.5 to 84.3 and the
+questions an outsider asks from 61.7 to 78.7 (2026-12-05).
 
 ## Retrieval eval
 
@@ -190,8 +203,8 @@ page, a list or the lint is asked for, so editing the text is all it takes.
 - `GET pages/{id}` returns `links` (in order, each `exists` or wanted, with the target's
   title and first sentence) and `linkedFrom` (pages and facts, newest first). The pages list
   returns `counts`.
-- Search multiplies a page hit's score by `1 + 0.1 · log2(1 + backlinks)`; `why` says
-  "linked from N".
+- Search ranks the pages its best match links to (see [Search](#search)); `why` says
+  "linked from the best match (#N)".
 - Lint (`GET lint`): **wanted**, a slug linked but without a page, with up to three of the
   items that link it; **orphan**, a page that isn't core, has no backlinks and wasn't
   touched in 30 days; **unpaged**, an entity with at least 3 active facts and no page.

@@ -112,3 +112,40 @@ func TestPageLinks(t *testing.T) {
 		t.Fatalf("shared lint %+v (%v)", findings, err)
 	}
 }
+
+// A search ranks the pages its best match links to, and how often a page is linked doesn't lift
+// it over the exact match.
+func TestSearchFollowsTheBestMatchsLinks(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	page := func(slug, compiled string) Page {
+		t.Helper()
+		p, err := f.svc.CreatePage(ctx, f.env, PageInput{Scope: SharedScope, Slug: slug, Title: slug, Kind: slugKind(slug), Compiled: compiled}, UserOrigin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	mia := page("person/mia", "Mia runs the warehouse robots.")
+	chris := page("person/chris", "Chris keeps the books.")
+	popular := page("person/sam", "Sam is a board member who reviews budgets.")
+	for i := range 6 {
+		page("topic/review-"+string(rune('a'+i)), "A review with [[person/sam]].")
+	}
+	page("topic/board-q1", "The Q1 board meeting, with [[person/mia]] and [[person/chris]].")
+	exact := page("person/ida", "Ida is the board member who audits the books.")
+
+	hits := f.search(f.env, SearchRequest{Query: "Q1 board meeting"})
+	if !contains(hits, mia.ID) || !contains(hits, chris.ID) {
+		t.Fatalf("the meeting's people are missing: %v", ids(hits))
+	}
+	for _, h := range hits {
+		if h.ID == mia.ID && (h.Why.LinkRank != 1 || !strings.Contains(h.Why.Summary, "linked from the best match (#1)")) {
+			t.Fatalf("mia's why %+v", h.Why)
+		}
+	}
+	hits = f.search(f.env, SearchRequest{Query: "board member audits the books"})
+	if len(hits) == 0 || hits[0].ID != exact.ID {
+		t.Fatalf("the exact match isn't first: %v (sam is %s)", ids(hits), popular.ID)
+	}
+}
