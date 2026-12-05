@@ -48,3 +48,23 @@
 {"context":""}
 -- with context
 {"context":"Remember: \"pnpm\" \u003cnot npm\u003e"}
+== tool-end
+-- stdin
+{"sessionID":"ses_eb5f524b2ffeSfgwe2MdoL2d4p","durationMs":1632}
+
+-- parsed (transcript path "")
+{"harness":"opencode","event":"tool-end","sessionId":"ses_eb5f524b2ffeSfgwe2MdoL2d4p","durationMs":1632}
+-- neutral
+{"context":""}
+-- with context
+{"context":"Remember: \"pnpm\" \u003cnot npm\u003e"}
+== tool-error
+-- stdin
+{"sessionID":"ses_eb5f524b2ffeSfgwe2MdoL2d4p","durationMs":120250}
+
+-- parsed (transcript path "")
+{"harness":"opencode","event":"tool-error","sessionId":"ses_eb5f524b2ffeSfgwe2MdoL2d4p","durationMs":120250}
+-- neutral
+{"context":""}
+-- with context
+{"context":"Remember: \"pnpm\" \u003cnot npm\u003e"}

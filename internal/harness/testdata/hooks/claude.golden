@@ -48,3 +48,23 @@
 {}
 -- with context
 {}
+== tool-end
+-- stdin
+{"session_id":"998237e6-3c99-46a1-9f0f-fff7845b26fc","transcript_path":"/home/agent/.claude/projects/-workspace/998237e6-3c99-46a1-9f0f-fff7845b26fc.jsonl","cwd":"/workspace","prompt_id":"bd8a1f08-5496-4ce5-a1a0-1cd5979a1dda","permission_mode":"bypassPermissions","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"echo hi","description":"say hi"},"tool_response":{"stdout":"hi","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false},"tool_use_id":"toolu_01REC","duration_ms":553}
+
+-- parsed (transcript path "/home/agent/.claude/projects/-workspace/998237e6-3c99-46a1-9f0f-fff7845b26fc.jsonl")
+{"harness":"claude","event":"tool-end","sessionId":"998237e6-3c99-46a1-9f0f-fff7845b26fc","cwd":"/workspace","durationMs":553}
+-- neutral
+{}
+-- with context
+{"hookSpecificOutput":{"additionalContext":"Remember: \"pnpm\" \u003cnot npm\u003e","hookEventName":"PostToolUse"}}
+== tool-error
+-- stdin
+{"session_id":"998237e6-3c99-46a1-9f0f-fff7845b26fc","transcript_path":"/home/agent/.claude/projects/-workspace/998237e6-3c99-46a1-9f0f-fff7845b26fc.jsonl","cwd":"/workspace","prompt_id":"1bf6c938-3078-44bb-8253-cd6a430b9cef","permission_mode":"bypassPermissions","hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_input":{"command":"sleep 5; echo late","timeout":1000,"description":"wait"},"tool_use_id":"toolu_01REC","error":"Exit code 143\nCommand timed out after 1s","is_interrupt":false,"duration_ms":1632}
+
+-- parsed (transcript path "/home/agent/.claude/projects/-workspace/998237e6-3c99-46a1-9f0f-fff7845b26fc.jsonl")
+{"harness":"claude","event":"tool-error","sessionId":"998237e6-3c99-46a1-9f0f-fff7845b26fc","cwd":"/workspace","durationMs":1632}
+-- neutral
+{}
+-- with context
+{"hookSpecificOutput":{"additionalContext":"Remember: \"pnpm\" \u003cnot npm\u003e","hookEventName":"PostToolUseFailure"}}

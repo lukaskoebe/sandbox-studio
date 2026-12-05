@@ -41,10 +41,24 @@ trusted_hash = "sha256:6aaeb713a2885b6687e6bae69578faef5fbc5d170cab57243dfa65241
 
 [hooks.state."/home/agent/.codex/hooks.json:session_end:0:0"]
 trusted_hash = "sha256:af2893467d1f6a18a295c41475ebbf55c452b96edba3d2caa5a65016c60e5283"
+
+[hooks.state."/home/agent/.codex/hooks.json:post_tool_use:0:0"]
+trusted_hash = "sha256:2ac03890c1fa5dc853afd589a15b6d80da5dd83f158b10813796c2786cf78668"
 == .codex/hooks.json mode=644 block=false
 {
   "description": "Managed by Sandbox Studio: rewritten when a session starts. Forwards to Studio's memory.",
   "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "/opt/studio/bin/studio-agent hook tool-end --harness codex",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
     "PreCompact": [
       {
         "hooks": [

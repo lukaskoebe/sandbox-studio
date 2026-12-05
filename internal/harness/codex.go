@@ -20,7 +20,7 @@ import (
 // with base_url, env_key and wire_api, approval_policy, sandbox_mode, projects trust),
 // instructions: https://developers.openai.com/codex/guides/agents-md (global
 // ~/.codex/AGENTS.md), hooks: https://learn.chatgpt.com/docs/hooks (~/.codex/hooks.json,
-// stdin fields, hookSpecificOutput.additionalContext on SessionStart and UserPromptSubmit,
+// stdin fields, hookSpecificOutput.additionalContext on SessionStart, UserPromptSubmit and PostToolUse,
 // SessionEnd timeout at most 3 s, trust by hash), MCP: config reference
 // (mcp_servers.<id>.command and args).
 type Codex struct{}
@@ -108,7 +108,7 @@ const codexHooksPath = Home + "/.codex/hooks.json"
 // codexHookKeys are Codex's own names of the events, as its trust state keys them.
 var codexHookKeys = map[string]string{
 	HookSessionStart: "session_start", HookUserPrompt: "user_prompt_submit", HookPreCompact: "pre_compact",
-	HookStop: "stop", HookSessionEnd: "session_end",
+	HookStop: "stop", HookSessionEnd: "session_end", HookToolEnd: "post_tool_use",
 }
 
 // codexHookTrust is the [hooks.state] tables that mark Studio's hooks as trusted. Codex runs a
@@ -120,7 +120,7 @@ var codexHookKeys = map[string]string{
 func codexHookTrust(hooks map[string]any) (string, error) {
 	var b strings.Builder
 	b.WriteString("\n[hooks.state]\n")
-	for _, event := range agenthook.Events {
+	for _, event := range agenthook.HarnessEvents(teammates.HarnessCodex) {
 		groups, _ := hooks[agenthook.VendorEvents[event]].([]any)
 		if len(groups) != 1 {
 			return "", fmt.Errorf("codex hooks: %s has %d groups", event, len(groups))

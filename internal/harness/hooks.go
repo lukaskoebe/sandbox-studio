@@ -22,6 +22,8 @@ const (
 	HookPreCompact   = agenthook.PreCompact
 	HookStop         = agenthook.Stop
 	HookSessionEnd   = agenthook.SessionEnd
+	HookToolEnd      = agenthook.ToolEnd
+	HookToolError    = agenthook.ToolError
 )
 
 // hookCommand is the shell command line a hook config runs.
@@ -30,16 +32,18 @@ func hookCommand(harness, event string) string {
 }
 
 // hookTimeouts are the seconds a harness waits for a hook before going on without it.
-// The guest agent answers well within them (agentcall.HookDeadline). Codex caps SessionEnd at 3.
+// The guest agent answers well within them (agentcall.HookDeadline, 2 s for the tool events,
+// which run after every tool call). Codex caps SessionEnd at 3.
 var hookTimeouts = map[string]int{
 	HookSessionStart: 15, HookUserPrompt: 10, HookPreCompact: 15, HookStop: 15, HookSessionEnd: 3,
+	HookToolEnd: 5, HookToolError: 5,
 }
 
 // claudeStyleHooks is the "hooks" object of Claude Code's settings and Codex's hooks.json:
-// one matcher-less group per event (no matcher matches every source).
+// one matcher-less group per event (no matcher matches every source, or every tool).
 func claudeStyleHooks(harness string) map[string]any {
 	hooks := map[string]any{}
-	for _, event := range agenthook.Events {
+	for _, event := range agenthook.HarnessEvents(harness) {
 		handler := map[string]any{"type": "command", "command": hookCommand(harness, event), "timeout": hookTimeouts[event]}
 		if harness == "claude" && event == HookSessionEnd {
 			handler["timeout"] = 10 // Claude Code's SessionEnd budget is 1.5 s unless raised

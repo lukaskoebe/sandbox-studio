@@ -8,6 +8,28 @@
     "DISABLE_AUTOUPDATER": "1"
   },
   "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "/opt/studio/bin/studio-agent hook tool-end --harness claude",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "command": "/opt/studio/bin/studio-agent hook tool-error --harness claude",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
     "PreCompact": [
       {
         "hooks": [

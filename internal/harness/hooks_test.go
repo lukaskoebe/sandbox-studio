@@ -15,7 +15,9 @@ import (
 // hookFixture is a hook payload as the harness sends it: testdata/hooks/<harness>/<event>.json,
 // one per harness and event, plus variants such as session-start-compact. They are live
 // recordings of the pinned versions against a fake model endpoint (spike S7, docs/harnesses.md,
-// "Hook fixtures"), except OpenCode's session-end, which the plugin never sends.
+// "Hook fixtures"), except OpenCode's session-end, which the plugin never sends, and the tool
+// events of Codex and OpenCode, written after their documented shapes. Claude Code's tool
+// events were recorded from 2.1.337.
 func hookFixture(t *testing.T, harness, event string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", "hooks", harness, event+".json"))
@@ -41,6 +43,8 @@ var hookWant = map[string]map[string]HookEvent{
 		HookPreCompact:   {SessionID: claudeSession, Cwd: "/workspace", TranscriptPath: claudeTranscript},
 		HookStop:         {SessionID: claudeSession, Cwd: "/workspace", TranscriptPath: claudeTranscript},
 		HookSessionEnd:   {SessionID: claudeSession, Cwd: "/workspace", TranscriptPath: claudeTranscript},
+		HookToolEnd:      {SessionID: claudeSession, Cwd: "/workspace", TranscriptPath: claudeTranscript, DurationMs: 553},
+		HookToolError:    {SessionID: claudeSession, Cwd: "/workspace", TranscriptPath: claudeTranscript, DurationMs: 1632},
 	},
 	"codex": {
 		HookSessionStart: {SessionID: codexSession, Source: "startup", Cwd: "/workspace", TranscriptPath: codexTranscript},
@@ -48,6 +52,7 @@ var hookWant = map[string]map[string]HookEvent{
 		HookPreCompact:   {SessionID: codexSession, Cwd: "/workspace", TranscriptPath: codexTranscript},
 		HookStop:         {SessionID: codexSession, Cwd: "/workspace", TranscriptPath: codexTranscript},
 		HookSessionEnd:   {SessionID: codexSession, Cwd: "/workspace", TranscriptPath: codexTranscript},
+		HookToolEnd:      {SessionID: codexSession, Cwd: "/workspace", TranscriptPath: codexTranscript},
 	},
 	"opencode": {
 		HookSessionStart: {SessionID: opencodeSession, Source: "startup", Cwd: "/workspace"},
@@ -56,6 +61,8 @@ var hookWant = map[string]map[string]HookEvent{
 		HookStop: {SessionID: opencodeSession, Cwd: "/workspace",
 			Transcript: "user: \"please run echo-please\"\nassistant: Done: it printed hi.\nassistant: Echo test\nuser: please run echo-please again\nassistant: Done: it printed hi.\n"},
 		HookSessionEnd: {SessionID: opencodeSession, Cwd: "/workspace"},
+		HookToolEnd:    {SessionID: opencodeSession, DurationMs: 1632},
+		HookToolError:  {SessionID: opencodeSession, DurationMs: 120250},
 	},
 }
 
@@ -63,7 +70,7 @@ var hookWant = map[string]map[string]HookEvent{
 // event it parses to.
 func TestHookFixtures(t *testing.T) {
 	for _, h := range all {
-		for _, event := range agenthook.Events {
+		for _, event := range agenthook.HarnessEvents(h.Name()) {
 			t.Run(h.Name()+"/"+event, func(t *testing.T) {
 				want, ok := hookWant[h.Name()][event]
 				if !ok {
@@ -89,7 +96,7 @@ func TestHookGolden(t *testing.T) {
 	for _, h := range all {
 		t.Run(h.Name(), func(t *testing.T) {
 			var b strings.Builder
-			for _, event := range agenthook.Events {
+			for _, event := range agenthook.HarnessEvents(h.Name()) {
 				in := hookFixture(t, h.Name(), event)
 				ev, err := h.ParseHook(event, []byte(in))
 				if err != nil {
@@ -147,6 +154,21 @@ func TestParseHookRefuses(t *testing.T) {
 		if _, err := h.ParseHook(HookStop, []byte(strings.Repeat(" ", agenthook.MaxInput+1))); err == nil {
 			t.Errorf("%s: oversized input parsed", h.Name())
 		}
+		// A tool event carries the tool's output, so it may be larger, up to its own bound.
+		big := `{"hook_event_name":"PostToolUse","sessionID":"s","session_id":"s","tool_response":"` + strings.Repeat("x", agenthook.MaxInput) + `"}`
+		if _, err := h.ParseHook(HookToolEnd, []byte(big)); err != nil {
+			t.Errorf("%s: large tool event refused: %v", h.Name(), err)
+		}
+		if _, err := h.ParseHook(HookToolEnd, []byte(strings.Repeat(" ", agenthook.MaxToolInput+1))); err == nil {
+			t.Errorf("%s: oversized tool event parsed", h.Name())
+		}
+		// A duration out of bounds is dropped rather than believed.
+		for _, d := range []string{"-5", "1e300", "\"x\""} {
+			ev, err := h.ParseHook(HookToolEnd, []byte(`{"hook_event_name":"PostToolUse","duration_ms":`+d+`,"durationMs":`+d+`}`))
+			if (err == nil) != (d != "\"x\"") || ev.DurationMs != 0 {
+				t.Errorf("%s: duration %s parsed %+v, %v", h.Name(), d, ev, err)
+			}
+		}
 		if _, err := h.ParseHook(HookStop, []byte(`{"session_id":"a\nb","sessionID":"a\nb"}`)); err == nil {
 			t.Errorf("%s: control characters in the session ID", h.Name())
 		}
@@ -182,6 +204,21 @@ func TestCodexHookTrust(t *testing.T) {
 		"pre_compact":        "f817d4889b44b7be637c1c64faeb2bdcd06dd383bf144bfe2cfc60a022828658",
 		"stop":               "613a8c80267cc374a133e894fbf8eae728fab2749287133ac5b05f7f8362b85f",
 		"session_end":        "83ff0d3f36d34ab2d67d57c36470b41b2d86a33515eea901ec5d7acc420d1f6d",
+	} {
+		want := fmt.Sprintf("[hooks.state.\"/home/agent/.codex/hooks.json:%s:0:0\"]\ntrusted_hash = \"sha256:%s\"\n", event, hash)
+		if !strings.Contains(got, want) {
+			t.Errorf("%s: no %q in\n%s", event, want, got)
+		}
+	}
+	// The hooks as Studio writes them: the currentHash Codex 0.162.1's app-server reported in
+	// hooks/list for a hooks.json of these two entries (2026-12-05).
+	got, err = codexHookTrust(claudeStyleHooks(teammates.HarnessCodex))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event, hash := range map[string]string{
+		"session_start": "c58fbb1d7834f9ef78e1ea005a278b20466481c74b3da9980d1d3454a1bffb66",
+		"post_tool_use": "2ac03890c1fa5dc853afd589a15b6d80da5dd83f158b10813796c2786cf78668",
 	} {
 		want := fmt.Sprintf("[hooks.state.\"/home/agent/.codex/hooks.json:%s:0:0\"]\ntrusted_hash = \"sha256:%s\"\n", event, hash)
 		if !strings.Contains(got, want) {
