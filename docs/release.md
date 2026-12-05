@@ -38,7 +38,8 @@ longer. The flakes so far came from:
 - a focus the page moves by itself: a terminal takes the keys once it connects, and a
   shortcut pressed after that goes to the shell;
 - a shared deadline on a slow runner (Windows), where a longer one costs a passing run
-  nothing.
+  nothing;
+- a size measured while a popover still zooms in from 95%: wait for its animations to end.
 
 Several of these were bugs in Studio as well, so check the app's side of the race before
 fixing only the test.

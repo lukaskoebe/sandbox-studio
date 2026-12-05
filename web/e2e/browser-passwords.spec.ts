@@ -104,7 +104,10 @@ test("the first password field you focus explains what the teammate sees", async
     "href",
     /\/browser\/#passwords-you-type$/
   )
-  // Beside the field, which it leaves free to type into.
+  // Beside the field, which it leaves free to type into, once it has zoomed in.
+  await note.evaluate((el) =>
+    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished))
+  )
   const box = (await canvas.boundingBox())!
   const shown = (await note.boundingBox())!
   const field = {

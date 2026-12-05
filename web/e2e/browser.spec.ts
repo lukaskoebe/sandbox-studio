@@ -655,7 +655,11 @@ test("a drop-down list on the page opens in the live view", async ({
   const open = at(170, 128)
   await page.mouse.click(open.x, open.y)
   await expect(list).toBeVisible()
-  // Under the list, as wide as it is.
+  // Under the list, as wide as it is, once its zoom-in has ended: measured during it the
+  // menu is up to 5% smaller.
+  await list.evaluate((el) =>
+    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished))
+  )
   const menu = (await list.boundingBox())!
   expect(Math.abs(menu.x - at(40, 0).x)).toBeLessThanOrEqual(4)
   expect(menu.y).toBeGreaterThan(at(0, 146).y - 2)
