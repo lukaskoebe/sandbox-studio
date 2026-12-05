@@ -125,6 +125,10 @@ type Service struct {
 	// OnTaskDone, when set, is told that a turn ended that changed the sandbox's files, or may
 	// have. A checkpoint schedule that runs after every task takes one then.
 	OnTaskDone func(sandboxID string)
+	// OnAgent, when set, is told that a chat's agent started or stopped. A harness reads its
+	// MCP config when it starts, so one that started before the computer's MCP servers
+	// changed needs a restart to get them (mcp.Service.Started).
+	OnAgent func(envID, sandboxID, chatID string, running bool)
 	// Images is the folder the pictures agents show in their messages are copied into
 	// (images.go); without it they aren't.
 	Images string
@@ -990,12 +994,21 @@ func (s *Service) startAgent(ctx context.Context, c store.Chat, launch Launch, r
 	l.mu.Lock()
 	l.rest()
 	l.mu.Unlock()
+	if s.OnAgent != nil {
+		s.OnAgent(c.EnvironmentID, c.SandboxID, c.ID, true)
+	}
 	go func() {
 		<-l.conn.Done()
 		l.mu.Lock()
 		l.idle.Stop()
 		l.mu.Unlock()
 		s.forgetLive(l)
+		s.mu.Lock()
+		replaced := s.live[c.ID] != nil
+		s.mu.Unlock()
+		if s.OnAgent != nil && !replaced {
+			s.OnAgent(c.EnvironmentID, c.SandboxID, c.ID, false)
+		}
 	}()
 	return l, replay, nil
 }

@@ -30,6 +30,14 @@ func (m *Manager) SetHarnessConfig(f HarnessConfig) { m.harness.f.Store(&f) }
 // sandbox's tools ask for credentials (credentials.Service.Config).
 func (m *Manager) SetCredentialConfig(f HarnessConfig) { m.credentials.f.Store(&f) }
 
+// SystemConfig is the system-wide harness config of a public sandbox: the MCP servers Studio
+// owns and assigns to it, and the locks that keep others out (mcp.Service.SystemFiles).
+type SystemConfig func(ctx context.Context, sb store.Sandbox) ([]agentproto.SystemFile, error)
+
+// SetSystemConfig makes Configure send a public sandbox its system files, which the guest
+// writes under /etc.
+func (m *Manager) SetSystemConfig(f SystemConfig) { m.system.Store(&f) }
+
 // Configure sends a sandbox's guest agent its configuration: the CA the gateway intercepts
 // TLS with, and the placeholders of the secrets the sandbox sees. With a HarnessConfig it also
 // writes the owner teammate's harness config. It runs whenever the agent connects (see
@@ -86,8 +94,8 @@ func (m *Manager) configure(ctx context.Context, envID, sandboxID string) error 
 	return err
 }
 
-// FollowEnvironments reconfigures the connected sandboxes a secret change affects, until
-// ctx ends.
+// FollowEnvironments reconfigures the connected sandboxes a change of secrets, teammates or
+// MCP servers affects, until ctx ends.
 func (m *Manager) FollowEnvironments(ctx context.Context, bus *events.Bus) {
 	for ctx.Err() == nil {
 		ch, unsubscribe := bus.Subscribe()
@@ -107,7 +115,7 @@ func (m *Manager) follow(ctx context.Context, ch <-chan events.Event) {
 			if !ok {
 				return
 			}
-			if (e.Topic == events.TopicSecrets || e.Topic == events.TopicTeammates) && e.EnvironmentID != "" {
+			if (e.Topic == events.TopicSecrets || e.Topic == events.TopicTeammates || e.Topic == events.TopicMCP) && e.EnvironmentID != "" {
 				m.configureAll(ctx, e)
 			}
 		}
@@ -179,11 +187,18 @@ func (m *Manager) config(ctx context.Context, sb store.Sandbox) (agentproto.Conf
 			maps.Copy(env, cenv)
 		}
 	}
+	var system []agentproto.SystemFile
+	if f := m.system.Load(); f != nil && Public(sb) {
+		// An error sends nothing rather than no files, which the guest would take as none.
+		if system, err = (*f)(ctx, sb); err != nil {
+			return agentproto.Config{}, err
+		}
+	}
 	ts, err := m.TerminalSetting(ctx)
 	if err != nil {
 		return agentproto.Config{}, err
 	}
-	return agentproto.Config{CA: string(ca), Env: env, Shell: ts.Shell}, nil
+	return agentproto.Config{CA: string(ca), Env: env, Shell: ts.Shell, System: system}, nil
 }
 
 // settingTerminal stores the shell sandboxes' terminals start; absent means bash.
