@@ -12,10 +12,11 @@ export const studioBinary = path.resolve(
 
 /**
  * The listen port of a test Studio. Studio also takes the next two ports (gateway and
- * template registry), so slots are 10 apart, in 18400–18999.
+ * template registry), so slots are 10 apart, from 18400 or STUDIO_E2E_PORT_BASE, which lets
+ * runs in two worktrees go on at once.
  */
 export function studioPort(slot: number) {
-  return 18400 + slot * 10
+  return (Number(process.env.STUDIO_E2E_PORT_BASE) || 18400) + slot * 10
 }
 
 export type Studio = {
