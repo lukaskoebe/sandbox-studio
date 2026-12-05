@@ -133,6 +133,10 @@ func forgeClient(data string) *http.Client {
 // which answers every /models with the same two models. It follows forgeClient.
 func modelsClient() *http.Client { return fakeUpstream.Client() }
 
+// mcpClient sends the calls of the MCP servers Studio owns to the fake upstream, which
+// serves an MCP server at every https://mcp.example.test/... URL. It follows forgeClient.
+func mcpClient() *http.Client { return fakeUpstream.Client() }
+
 // harnessReleases asks the fake upstream, which stands in for npm too.
 func harnessReleases() api.HarnessReleases {
 	return &npmrelease.Finder{Client: fakeUpstream.Client()}

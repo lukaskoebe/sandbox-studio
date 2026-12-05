@@ -1062,6 +1062,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The MCP servers Studio owns in the environment. Computers reach each at its endpoint, with no credentials of their own. */
+        get: operations["listMCPServers"];
+        put?: never;
+        /** @description Sets a server up: Studio connects with the values given and lists its tools, and refuses with 422 if it can't. Read-only tools start allowed, every other at review. Assigned computers get it with their next config, in moments for a running one; harnesses that are running pick it up on a restart. */
+        post: operations["createMCPServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Reads custom JSON without storing anything: the name it suggests, and the fields each remote takes, for the setup form. Values the JSON held are never echoed. */
+        post: operations["parseMCPServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMCPServer"];
+        put?: never;
+        post?: never;
+        /** @description Deletes the server, its tools and call log, and the secrets Studio made for its fields. Its computers lose it with their next config. */
+        delete: operations["deleteMCPServer"];
+        options?: never;
+        head?: never;
+        /** @description New values or secrets are tried first: Studio connects with them and lists the tools, and changes nothing if that fails (422). */
+        patch: operations["updateMCPServer"];
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Which computers get the server. One that loses it is refused at once; one that gets it has it once its harnesses restart. */
+        put: operations["setMCPAssignments"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The server's call log, newest first: who decided each call and how it went. Arguments are kept as a hash only. Calls are kept 7 days, at most 5000 per server. */
+        get: operations["listMCPCalls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Connects to the server and lists its tools. A list that differs from the pinned one raises an mcp.tools card, as a session would. */
+        post: operations["testMCPServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The server's tools as Studio pinned them, removed ones included: their definitions in full, policies and states. */
+        get: operations["listMCPTools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/tools/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description A changed tool's policy applies to its new definition: setting it is taking note of the change. */
+        patch: operations["setMCPToolPolicy"];
+        trace?: never;
+    };
     "/api/environments/{env}/memory/conflicts": {
         parameters: {
             query?: never;
@@ -2214,6 +2352,23 @@ export interface paths {
         };
         /** @description The sandbox's history: its events in order, the sandbox it was forked from, the forks made from it and its checkpoints. Deleted forks and sources stay visible as tombstones. */
         get: operations["getSandboxLineage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/sandboxes/{id}/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The MCP servers a computer has, and whether a chat agent or harness session of it started with another set and needs a restart to get them. */
+        get: operations["getSandboxMCP"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4021,6 +4176,10 @@ export interface components {
             kind: string;
             /** @description The messages Lead sends to teammates once the user approves */
             leadPlan?: components["schemas"]["PlanPayload"];
+            /** @description An agent's call of a tool at review on an MCP server Studio owns, and what became of it */
+            mcpCall?: components["schemas"]["CallPayload"];
+            /** @description Tools an MCP server Studio owns added, changed or removed, with their definitions before and after */
+            mcpTools?: components["schemas"]["ToolsPayload"];
             /** @description Two facts that disagree */
             memoryConflict?: components["schemas"]["ConflictPayload"];
             /** @description A teammate's proposal for shared memory */
@@ -4047,6 +4206,12 @@ export interface components {
         };
         AskInBody: {
             question: string;
+        };
+        AssignInBody: {
+            /** @description Every agent and plain computer of the environment, present and future */
+            all: boolean;
+            /** @description With all false: the computers that get it */
+            sandboxIds?: string[] | null;
         };
         Attachment: {
             mimeType: string;
@@ -4303,6 +4468,37 @@ export interface components {
         BuildSourceValidation: {
             ok: boolean;
             problems: components["schemas"]["BuildSourceProblem"][] | null;
+        };
+        CallPayload: {
+            /** @description The call's arguments, canonical JSON: what an Allow runs, exactly */
+            arguments: unknown;
+            /** @description The computer whose agent made the call */
+            computer: string;
+            /** @description The tool's description, in full */
+            description?: string;
+            /** @description Why the allowed call failed */
+            error?: string;
+            /** @description The server's slug */
+            mcp: string;
+            mcpId: string;
+            /** @description The user's note on denying it */
+            note?: string;
+            /** @description The server marks the tool read-only (readOnlyHint), a hint only */
+            readOnly?: boolean;
+            /** @description The user allowed the tool from now on */
+            remembered?: boolean;
+            /** @description The server's answer, once it ran: an MCP CallToolResult */
+            result?: unknown;
+            sandboxId: string;
+            /**
+             * @description Empty while it waits
+             * @enum {string}
+             */
+            state?: "running" | "done" | "failed" | "denied" | "dismissed";
+            title: string;
+            tool: string;
+            /** @description The hash of the tool's definition the call was made against */
+            toolHash: string;
         };
         Chat: {
             acpSessionId?: string;
@@ -4651,6 +4847,30 @@ export interface components {
         };
         CreateEnvBody: {
             name: string;
+        };
+        CreateInBody: {
+            /** @description Every agent and plain computer of the environment gets it, present and future; the default */
+            assignAll?: boolean;
+            /** @description Custom JSON, as parseMCPServer reads it */
+            json: string;
+            /**
+             * Format: int64
+             * @description Which of the remotes to use
+             */
+            remote?: number;
+            /** @description With assignAll false: the computers that get it */
+            sandboxIds?: string[] | null;
+            /** @description Existing secrets of the environment for secret fields, by field, instead of values */
+            secretIds?: {
+                [key: string]: string;
+            };
+            /** @description The server's name in the harnesses and its path; omit it for the one parseMCPServer suggests */
+            slug?: string;
+            title?: string;
+            /** @description The fields' values. A secret field's value goes into the vault as a studio-only secret and never comes back. */
+            values?: {
+                [key: string]: string;
+            };
         };
         CreateProviderInBody: {
             /** @description API-key kinds: the key. It is sealed in the vault on arrival and never returned. */
@@ -6549,6 +6769,131 @@ export interface components {
             /** @description The page the user opens to finish the sign-in */
             url?: string;
         };
+        MCPCall: {
+            approvalId?: string;
+            argsHash: string;
+            /** Format: date-time */
+            at: string;
+            chatId?: string;
+            /** @enum {string} */
+            decidedBy: "policy" | "user" | "rule";
+            id: string;
+            /** Format: int64 */
+            ms: number;
+            sandboxId?: string;
+            /** @enum {string} */
+            status: "ok" | "error" | "denied" | "off" | "queued";
+            tool: string;
+        };
+        MCPFieldView: {
+            choices?: string[] | null;
+            default?: string;
+            description?: string;
+            format?: string;
+            name: string;
+            required: boolean;
+            /** @description The value is kept in Studio's vault as a studio-only secret, and never reaches a computer */
+            secret: boolean;
+            /** @description The studio-only secret a secret field takes its value from */
+            secretId?: string;
+            /** @description The value of a field that isn't secret */
+            value?: string;
+        };
+        MCPParsed: {
+            description?: string;
+            remotes: components["schemas"]["MCPRemote"][] | null;
+            /** @description The name Studio suggests */
+            slug: string;
+            title: string;
+        };
+        MCPRemote: {
+            fields: components["schemas"]["SetupField"][] | null;
+            /** @description Fields whose value the JSON held, such as a Claude-style entry's literal headers: they need no value in createMCPServer */
+            given: string[] | null;
+            /** @enum {string} */
+            transport: "streamable-http" | "sse";
+            /** @description The URL, {field} parts filled in from fields */
+            url: string;
+        };
+        MCPServerView: {
+            /** @description Every agent and plain computer of the environment has it, present and future */
+            assignAll: boolean;
+            /**
+             * @description How Studio signs in to the server: none, or headers with a secret
+             * @enum {string}
+             */
+            auth: "none" | "header";
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Where its computers reach it: https://mcp.studio.internal/<slug> */
+            endpoint: string;
+            environmentId: string;
+            /** @description The values of its fields that aren't secret, by name */
+            fieldValues: {
+                [key: string]: string;
+            };
+            /** @description The values the server's setup takes */
+            fields: components["schemas"]["MCPFieldView"][] | null;
+            id: string;
+            /** @description The computers it is assigned to, when assignAll is false */
+            sandboxIds: string[] | null;
+            /** @description The secret each secret field takes its value from, by field: a secret ID */
+            secrets: {
+                [key: string]: string;
+            };
+            /** @description The server.json it was set up from */
+            serverJson: unknown;
+            /** @description The server's name in the harnesses and its path under https://mcp.studio.internal/ */
+            slug: string;
+            /**
+             * @description What it was set up from
+             * @enum {string}
+             */
+            source: "custom";
+            /** @enum {string} */
+            status: "ready" | "failed" | "needs-login" | "off";
+            statusNote?: string;
+            /** @description Which of server.json's entries Studio uses: remote:<index> */
+            target: string;
+            title: string;
+            tools: components["schemas"]["MCPToolCounts"];
+            /** @enum {string} */
+            transport: "streamable-http" | "sse";
+            /** Format: date-time */
+            updatedAt: string;
+            /** @description The server's own URL, secret parts as asterisks */
+            url: string;
+        };
+        MCPTool: {
+            /** Format: date-time */
+            changedAt: string;
+            /** @description The tool's definition as the server listed it */
+            def: unknown;
+            /** @description The SHA-256 of the definition, canonical JSON */
+            hash: string;
+            name: string;
+            /** @enum {string} */
+            policy: "allow" | "review" | "off";
+            /** @description The definition before the change the user hasn't read yet; absent for a new tool */
+            prevDef?: unknown;
+            /** Format: date-time */
+            seenAt: string;
+            /** @enum {string} */
+            state: "seen" | "changed" | "removed";
+        };
+        MCPToolCounts: {
+            /** Format: int64 */
+            allow: number;
+            /**
+             * Format: int64
+             * @description New or changed tools whose mcp.tools card the user hasn't answered
+             */
+            changed: number;
+            /** Format: int64 */
+            off: number;
+            /** Format: int64 */
+            review: number;
+        };
         MarkerBody: {
             /** @enum {string} */
             kind: "stopped" | "interrupted" | "error" | "limit" | "notice" | "compaction" | "terminal" | "undo";
@@ -6890,6 +7235,10 @@ export interface components {
             detect?: boolean;
             url: string;
         };
+        ParseInBody: {
+            /** @description Custom JSON: a server.json with remotes, or a Claude-style mcpServers entry of type http or sse with url and headers */
+            json: string;
+        };
         PasteTokenInBody: {
             /** @description The long-lived token from claude setup-token, as the terminal printed it */
             token: string;
@@ -6899,6 +7248,19 @@ export interface components {
             path: string;
             /** Format: int64 */
             size: number;
+        };
+        PatchInBody: {
+            /** @description Turns the server off, or on again: its computers lose it, and Studio calls it no more */
+            off?: boolean;
+            /** @description Other secrets of the environment for secret fields, by field */
+            secretIds?: {
+                [key: string]: string;
+            };
+            title?: string;
+            /** @description New field values; a secret field's replaces its secret's value, and an empty one clears a field that isn't required */
+            values?: {
+                [key: string]: string;
+            };
         };
         Payload: {
             /** @description What the agent found, anonymized: the issue's text above its footer */
@@ -7927,6 +8289,16 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        SandboxMCP: {
+            /** @description Names this set of servers */
+            hash: string;
+            /** @description A chat agent or harness session of the computer started with another set of servers: Restart to apply */
+            restartNeeded: boolean;
+            /** @description The slugs of the servers assigned to it */
+            servers: string[] | null;
+            /** @description Those agents and sessions: chat:<chat ID> or session:<session name> */
+            stale: string[] | null;
+        };
         SandboxTerminals: {
             sandboxId: string;
             terminals: components["schemas"]["Terminal"][] | null;
@@ -8245,6 +8617,16 @@ export interface components {
             /** @description The user dismissed the setup, so Home stops showing it */
             dismissed: boolean;
             steps: components["schemas"]["SetupSteps"];
+        };
+        SetupField: {
+            choices?: string[] | null;
+            default?: string;
+            description?: string;
+            format?: string;
+            name: string;
+            required: boolean;
+            /** @description The value is kept in Studio's vault as a studio-only secret, and never reaches a computer */
+            secret: boolean;
         };
         SetupSteps: {
             /**
@@ -8686,6 +9068,17 @@ export interface components {
              */
             shell: "bash" | "zsh";
         };
+        TestResult: {
+            /** @description The list differs from the pinned one: an mcp.tools card shows how */
+            changed?: boolean;
+            /** @description Why Studio couldn't connect or list the tools */
+            error?: string;
+            /** Format: int64 */
+            ms: number;
+            ok: boolean;
+            /** @description The tools the server lists */
+            tools?: string[] | null;
+        };
         TextBody: {
             text: string;
             truncated?: boolean;
@@ -8766,6 +9159,41 @@ export interface components {
             status?: string;
             title?: string;
             toolCallId: string;
+        };
+        ToolChange: {
+            /** @description The definition the server lists now */
+            after?: unknown;
+            /** @description The definition the user saw before */
+            before?: unknown;
+            /** @description The hash of After, which the card's decision applies to */
+            hash?: string;
+            name: string;
+            /** @description The server marks the tool read-only (readOnlyHint), a hint only */
+            readOnly?: boolean;
+        };
+        ToolInBody: {
+            /**
+             * @description allow: calls go through; review: each call raises an mcp.call card; off: agents don't see it
+             * @enum {string}
+             */
+            policy: "allow" | "review" | "off";
+        };
+        ToolsPayload: {
+            /** @description Tools the server lists that it didn't before; they are listed at review */
+            added: components["schemas"]["ToolChange"][] | null;
+            /** @description Tools whose definition changed; they are listed at review, even those that were allowed */
+            changed: components["schemas"]["ToolChange"][] | null;
+            /** @description The server's slug */
+            mcp: string;
+            mcpId: string;
+            /** @description Tools the server no longer lists; they are gone from the agents' list */
+            removed: components["schemas"]["ToolChange"][] | null;
+            /**
+             * @description Empty while it waits; read when the user took note, off when they turned the tools off
+             * @enum {string}
+             */
+            state?: "read" | "off" | "dismissed";
+            title: string;
         };
         TrackersView: {
             /** @description Whether the environment's browsers are denied the listed domains */
@@ -11635,6 +12063,396 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LineageTree"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listMCPServers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    parseMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParseInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPParsed"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setMCPAssignments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listMCPCalls: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPCall"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    testMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listMCPTools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTool"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setMCPToolPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description Tool name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTool"];
                 };
             };
             /** @description Error */
@@ -14709,6 +15527,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Lineage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getSandboxMCP: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Sandbox ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxMCP"];
                 };
             };
             /** @description Error */

@@ -233,6 +233,12 @@ func (s *Server) registerSecrets(api huma.API) {
 		if err := s.checkUnmanaged(ctx, in.Env, in.ID); err != nil {
 			return nil, err
 		}
+		// A secret field of an MCP server can change value, but not go while the server uses it.
+		if slug, err := s.Store.SecretMCPServer(ctx, in.Env, in.ID); err != nil {
+			return nil, apiError(err)
+		} else if slug != "" {
+			return nil, huma.Error409Conflict(fmt.Sprintf("MCP server %s uses the secret; delete the server or give it another in Settings → MCP servers", slug))
+		}
 		sec, err := s.Store.SecretByID(ctx, in.Env, in.ID)
 		if err != nil {
 			return nil, apiError(err)

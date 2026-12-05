@@ -28,6 +28,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
+	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/secretcheck"
@@ -85,6 +86,10 @@ type ApprovalView struct {
 	Report *reports.Payload `json:"report,omitempty" doc:"An agent offers a report, for Studio's developers, of something in Studio or its computer that confused or misled it"`
 	// SoulChange is set for teammate.soul approvals.
 	SoulChange *souls.Proposal `json:"soulChange,omitempty" doc:"A teammate proposes a new soul for itself, and what became of it"`
+	// MCPCall is set for mcp.call approvals.
+	MCPCall *mcp.CallPayload `json:"mcpCall,omitempty" doc:"An agent's call of a tool at review on an MCP server Studio owns, and what became of it"`
+	// MCPTools is set for mcp.tools approvals.
+	MCPTools *mcp.ToolsPayload `json:"mcpTools,omitempty" doc:"Tools an MCP server Studio owns added, changed or removed, with their definitions before and after"`
 }
 
 func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalView {
@@ -177,6 +182,10 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		}
 	case souls.Kind:
 		v.SoulChange, _ = souls.ReadProposal(ctx, s.Store, a)
+	case mcp.KindCall:
+		v.MCPCall, _ = mcp.ReadCall(a)
+	case mcp.KindTools:
+		v.MCPTools, _ = mcp.ReadTools(a)
 	}
 	if policy.IsNetworkKind(a.Kind) {
 		v.Teammate = s.approvalOwner(ctx, a)

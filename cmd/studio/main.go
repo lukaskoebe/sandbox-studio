@@ -56,6 +56,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
 	"github.com/lukaskoebe/sandbox-studio/internal/login"
+	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/msbdb"
 	"github.com/lukaskoebe/sandbox-studio/internal/netreview"
@@ -479,6 +480,10 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	}})
 	// Settles teammate.soul approvals: an agent's proposed soul, saved only once the user agrees.
 	integs = append(integs, &souls.Service{Store: st, Bus: bus, Log: log})
+	// Serves the MCP servers Studio owns at mcp.studio.internal; settles mcp.call and mcp.tools approvals.
+	mcpServers := &mcp.Service{Store: st, Vault: vault, Bus: bus, Log: log, HTTPClient: mcpClient()}
+	defer mcpServers.Close()
+	integs = append(integs, mcpServers)
 	transfers := &sandboxes.Transfers{} // archives source VMs upload when a copy moves their disks
 	gw := &gateway.Gateway{
 		Addr: gatewayAddr, Key: key, Policy: engine, Sandbox: st.LookupSandbox,
@@ -585,7 +590,7 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	// Chats drive the teammates' harnesses over ACP. Turns that ran when Studio stopped
 	// end interrupted before anything new starts.
 	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled,
-		OnTaskDone: mgr.TaskDone, Images: filepath.Join(p.Data, "chat-images")}
+		OnTaskDone: mgr.TaskDone, OnAgent: mcpServers.ChatAgent, Images: filepath.Join(p.Data, "chat-images")}
 	if err := chats.Recover(ctx); err != nil {
 		return fmt.Errorf("chats: %w", err)
 	}
@@ -680,7 +685,7 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	previewLogins := preview.NewLogins()
 	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, Log: log, Addr: addr,
 		Integrations: integs, Git: gitRemote, System: system, Browser: brw, Chats: chats, Login: logins, Reach: gw, HostGit: api.HostGitIdentity,
-		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases()}
+		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers}
 	// Heartbeats give teammates with open tasks their check-ins, and run scheduled tasks at their
 	// times, until ctx ends (docs/teammates.md).
 	beats := &heartbeat.Service{Store: st, Sandboxes: mgr, Chats: chats, Plan: apiServer.ChatLaunch, Bus: bus, Log: log}
@@ -698,6 +703,7 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	go apiServer.Lead.Run(ctx)
 	mgr.SetHarnessConfig(apiServer.HarnessConfig)
 	mgr.SetCredentialConfig(creds.Config)
+	mgr.SetSystemConfig(mcpServers.SystemFiles)
 	apiServer.Register(mux)
 	mux.Handle("/", webui.Handler())
 	registerControl(mux, st, engine, gw)

@@ -28,6 +28,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
 	"github.com/lukaskoebe/sandbox-studio/internal/login"
+	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/preview"
@@ -83,6 +84,9 @@ type Server struct {
 	// HarnessReleases finds the harnesses' newest releases, for updating one in a computer;
 	// GET /api/harnesses/{harness}/release answers 501 without it.
 	HarnessReleases HarnessReleases
+	// MCP serves the MCP servers Studio owns (docs/mcp.md); the /mcp endpoints answer 501
+	// without it.
+	MCP *mcp.Service
 	// Reach says why no sandbox can make the connections a rule allows (Rule.Unreachable); nil
 	// leaves rules without warnings.
 	Reach interface {
@@ -131,6 +135,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerNetwork(api)
 	s.registerPrivateHosts(api)
 	s.registerSecrets(api)
+	s.registerMCP(api)
 	s.registerMemory(api)
 	s.registerMemoryAgent(api)
 	s.registerLead(api)

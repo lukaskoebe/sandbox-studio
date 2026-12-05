@@ -237,6 +237,14 @@
             "$ref": "#/components/schemas/PlanPayload",
             "description": "The messages Lead sends to teammates once the user approves"
           },
+          "mcpCall": {
+            "$ref": "#/components/schemas/CallPayload",
+            "description": "An agent's call of a tool at review on an MCP server Studio owns, and what became of it"
+          },
+          "mcpTools": {
+            "$ref": "#/components/schemas/ToolsPayload",
+            "description": "Tools an MCP server Studio owns added, changed or removed, with their definitions before and after"
+          },
           "memoryConflict": {
             "$ref": "#/components/schemas/ConflictPayload",
             "description": "Two facts that disagree"
@@ -317,6 +325,30 @@
         },
         "required": [
           "question"
+        ],
+        "type": "object"
+      },
+      "AssignInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "description": "Every agent and plain computer of the environment, present and future",
+            "type": "boolean"
+          },
+          "sandboxIds": {
+            "description": "With all false: the computers that get it",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "all"
         ],
         "type": "object"
       },
@@ -1082,6 +1114,83 @@
         "required": [
           "ok",
           "problems"
+        ],
+        "type": "object"
+      },
+      "CallPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "description": "The call's arguments, canonical JSON: what an Allow runs, exactly"
+          },
+          "computer": {
+            "description": "The computer whose agent made the call",
+            "type": "string"
+          },
+          "description": {
+            "description": "The tool's description, in full",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the allowed call failed",
+            "type": "string"
+          },
+          "mcp": {
+            "description": "The server's slug",
+            "type": "string"
+          },
+          "mcpId": {
+            "type": "string"
+          },
+          "note": {
+            "description": "The user's note on denying it",
+            "type": "string"
+          },
+          "readOnly": {
+            "description": "The server marks the tool read-only (readOnlyHint), a hint only",
+            "type": "boolean"
+          },
+          "remembered": {
+            "description": "The user allowed the tool from now on",
+            "type": "boolean"
+          },
+          "result": {
+            "description": "The server's answer, once it ran: an MCP CallToolResult"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "state": {
+            "description": "Empty while it waits",
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "denied",
+              "dismissed"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "toolHash": {
+            "description": "The hash of the tool's definition the call was made against",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mcpId",
+          "mcp",
+          "title",
+          "tool",
+          "toolHash",
+          "arguments",
+          "sandboxId",
+          "computer"
         ],
         "type": "object"
       },
@@ -2100,6 +2209,65 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "CreateInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "assignAll": {
+            "description": "Every agent and plain computer of the environment gets it, present and future; the default",
+            "type": "boolean"
+          },
+          "json": {
+            "description": "Custom JSON, as parseMCPServer reads it",
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "remote": {
+            "description": "Which of the remotes to use",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sandboxIds": {
+            "description": "With assignAll false: the computers that get it",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "secretIds": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Existing secrets of the environment for secret fields, by field, instead of values",
+            "type": "object"
+          },
+          "slug": {
+            "description": "The server's name in the harnesses and its path; omit it for the one parseMCPServer suggests",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The fields' values. A secret field's value goes into the vault as a studio-only secret and never comes back.",
+            "type": "object",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "json"
         ],
         "type": "object"
       },
@@ -7483,6 +7651,404 @@
         ],
         "type": "object"
       },
+      "MCPCall": {
+        "additionalProperties": false,
+        "properties": {
+          "approvalId": {
+            "type": "string"
+          },
+          "argsHash": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "chatId": {
+            "type": "string"
+          },
+          "decidedBy": {
+            "enum": [
+              "policy",
+              "user",
+              "rule"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "error",
+              "denied",
+              "off",
+              "queued"
+            ],
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tool",
+          "argsHash",
+          "decidedBy",
+          "status",
+          "ms",
+          "at"
+        ],
+        "type": "object"
+      },
+      "MCPFieldView": {
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "default": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "secret": {
+            "description": "The value is kept in Studio's vault as a studio-only secret, and never reaches a computer",
+            "type": "boolean"
+          },
+          "secretId": {
+            "description": "The studio-only secret a secret field takes its value from",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value of a field that isn't secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "required",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "MCPParsed": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "remotes": {
+            "items": {
+              "$ref": "#/components/schemas/MCPRemote"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "slug": {
+            "description": "The name Studio suggests",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "remotes"
+        ],
+        "type": "object"
+      },
+      "MCPRemote": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SetupField"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "given": {
+            "description": "Fields whose value the JSON held, such as a Claude-style entry's literal headers: they need no value in createMCPServer",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "transport": {
+            "enum": [
+              "streamable-http",
+              "sse"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "The URL, {field} parts filled in from fields",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transport",
+          "url",
+          "fields",
+          "given"
+        ],
+        "type": "object"
+      },
+      "MCPServerView": {
+        "additionalProperties": false,
+        "properties": {
+          "assignAll": {
+            "description": "Every agent and plain computer of the environment has it, present and future",
+            "type": "boolean"
+          },
+          "auth": {
+            "description": "How Studio signs in to the server: none, or headers with a secret",
+            "enum": [
+              "none",
+              "header"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "Where its computers reach it: https://mcp.studio.internal/\u003cslug\u003e",
+            "type": "string"
+          },
+          "environmentId": {
+            "type": "string"
+          },
+          "fieldValues": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The values of its fields that aren't secret, by name",
+            "type": "object"
+          },
+          "fields": {
+            "description": "The values the server's setup takes",
+            "items": {
+              "$ref": "#/components/schemas/MCPFieldView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "sandboxIds": {
+            "description": "The computers it is assigned to, when assignAll is false",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The secret each secret field takes its value from, by field: a secret ID",
+            "type": "object"
+          },
+          "serverJson": {
+            "description": "The server.json it was set up from"
+          },
+          "slug": {
+            "description": "The server's name in the harnesses and its path under https://mcp.studio.internal/",
+            "type": "string"
+          },
+          "source": {
+            "description": "What it was set up from",
+            "enum": [
+              "custom"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "failed",
+              "needs-login",
+              "off"
+            ],
+            "type": "string"
+          },
+          "statusNote": {
+            "type": "string"
+          },
+          "target": {
+            "description": "Which of server.json's entries Studio uses: remote:\u003cindex\u003e",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tools": {
+            "$ref": "#/components/schemas/MCPToolCounts"
+          },
+          "transport": {
+            "enum": [
+              "streamable-http",
+              "sse"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "description": "The server's own URL, secret parts as asterisks",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint",
+          "url",
+          "transport",
+          "fields",
+          "sandboxIds",
+          "tools",
+          "id",
+          "environmentId",
+          "slug",
+          "title",
+          "source",
+          "serverJson",
+          "target",
+          "fieldValues",
+          "secrets",
+          "auth",
+          "assignAll",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "MCPTool": {
+        "additionalProperties": false,
+        "properties": {
+          "changedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "def": {
+            "description": "The tool's definition as the server listed it"
+          },
+          "hash": {
+            "description": "The SHA-256 of the definition, canonical JSON",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "policy": {
+            "enum": [
+              "allow",
+              "review",
+              "off"
+            ],
+            "type": "string"
+          },
+          "prevDef": {
+            "description": "The definition before the change the user hasn't read yet; absent for a new tool"
+          },
+          "seenAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "seen",
+              "changed",
+              "removed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "def",
+          "hash",
+          "policy",
+          "state",
+          "seenAt",
+          "changedAt"
+        ],
+        "type": "object"
+      },
+      "MCPToolCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "allow": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "changed": {
+            "description": "New or changed tools whose mcp.tools card the user hasn't answered",
+            "format": "int64",
+            "type": "integer"
+          },
+          "off": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "review": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "allow",
+          "review",
+          "off",
+          "changed"
+        ],
+        "type": "object"
+      },
       "MarkerBody": {
         "additionalProperties": false,
         "properties": {
@@ -8513,6 +9079,20 @@
         ],
         "type": "object"
       },
+      "ParseInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "json": {
+            "description": "Custom JSON: a server.json with remotes, or a Claude-style mcpServers entry of type http or sse with url and headers",
+            "maxLength": 65536,
+            "type": "string"
+          }
+        },
+        "required": [
+          "json"
+        ],
+        "type": "object"
+      },
       "PasteTokenInBody": {
         "additionalProperties": false,
         "properties": {
@@ -8544,6 +9124,35 @@
           "path",
           "size"
         ],
+        "type": "object"
+      },
+      "PatchInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "off": {
+            "description": "Turns the server off, or on again: its computers lose it, and Studio calls it no more",
+            "type": "boolean"
+          },
+          "secretIds": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Other secrets of the environment for secret fields, by field",
+            "type": "object"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "New field values; a secret field's replaces its secret's value, and an empty one clears a field that isn't required",
+            "type": "object",
+            "writeOnly": true
+          }
+        },
         "type": "object"
       },
       "Payload": {
@@ -11432,6 +12041,46 @@
         ],
         "type": "object"
       },
+      "SandboxMCP": {
+        "additionalProperties": false,
+        "properties": {
+          "hash": {
+            "description": "Names this set of servers",
+            "type": "string"
+          },
+          "restartNeeded": {
+            "description": "A chat agent or harness session of the computer started with another set of servers: Restart to apply",
+            "type": "boolean"
+          },
+          "servers": {
+            "description": "The slugs of the servers assigned to it",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "stale": {
+            "description": "Those agents and sessions: chat:\u003cchat ID\u003e or session:\u003csession name\u003e",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "servers",
+          "hash",
+          "restartNeeded",
+          "stale"
+        ],
+        "type": "object"
+      },
       "SandboxTerminals": {
         "additionalProperties": false,
         "properties": {
@@ -12308,6 +12957,45 @@
         "required": [
           "steps",
           "dismissed"
+        ],
+        "type": "object"
+      },
+      "SetupField": {
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "default": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "secret": {
+            "description": "The value is kept in Studio's vault as a studio-only secret, and never reaches a computer",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "required",
+          "secret"
         ],
         "type": "object"
       },
@@ -13566,6 +14254,41 @@
         ],
         "type": "object"
       },
+      "TestResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "The list differs from the pinned one: an mcp.tools card shows how",
+            "type": "boolean"
+          },
+          "error": {
+            "description": "Why Studio couldn't connect or list the tools",
+            "type": "string"
+          },
+          "ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "tools": {
+            "description": "The tools the server lists",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "ms"
+        ],
+        "type": "object"
+      },
       "TextBody": {
         "additionalProperties": false,
         "properties": {
@@ -13847,6 +14570,113 @@
         },
         "required": [
           "toolCallId"
+        ],
+        "type": "object"
+      },
+      "ToolChange": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "description": "The definition the server lists now"
+          },
+          "before": {
+            "description": "The definition the user saw before"
+          },
+          "hash": {
+            "description": "The hash of After, which the card's decision applies to",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "readOnly": {
+            "description": "The server marks the tool read-only (readOnlyHint), a hint only",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ToolInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "policy": {
+            "description": "allow: calls go through; review: each call raises an mcp.call card; off: agents don't see it",
+            "enum": [
+              "allow",
+              "review",
+              "off"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy"
+        ],
+        "type": "object"
+      },
+      "ToolsPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "description": "Tools the server lists that it didn't before; they are listed at review",
+            "items": {
+              "$ref": "#/components/schemas/ToolChange"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "changed": {
+            "description": "Tools whose definition changed; they are listed at review, even those that were allowed",
+            "items": {
+              "$ref": "#/components/schemas/ToolChange"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "mcp": {
+            "description": "The server's slug",
+            "type": "string"
+          },
+          "mcpId": {
+            "type": "string"
+          },
+          "removed": {
+            "description": "Tools the server no longer lists; they are gone from the agents' list",
+            "items": {
+              "$ref": "#/components/schemas/ToolChange"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "Empty while it waits; read when the user took note, off when they turned the tools off",
+            "enum": [
+              "read",
+              "off",
+              "dismissed"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mcpId",
+          "mcp",
+          "title",
+          "added",
+          "changed",
+          "removed"
         ],
         "type": "object"
       },
@@ -18623,6 +19453,635 @@
         },
         "tags": [
           "sandboxes"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp": {
+      "get": {
+        "description": "The MCP servers Studio owns in the environment. Computers reach each at its endpoint, with no credentials of their own.",
+        "operationId": "listMCPServers",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MCPServerView"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      },
+      "post": {
+        "description": "Sets a server up: Studio connects with the values given and lists its tools, and refuses with 422 if it can't. Read-only tools start allowed, every other at review. Assigned computers get it with their next config, in moments for a running one; harnesses that are running pick it up on a restart.",
+        "operationId": "createMCPServer",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/parse": {
+      "post": {
+        "description": "Reads custom JSON without storing anything: the name it suggests, and the fields each remote takes, for the setup form. Values the JSON held are never echoed.",
+        "operationId": "parseMCPServer",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPParsed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}": {
+      "delete": {
+        "description": "Deletes the server, its tools and call log, and the secrets Studio made for its fields. Its computers lose it with their next config.",
+        "operationId": "deleteMCPServer",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      },
+      "get": {
+        "operationId": "getMCPServer",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      },
+      "patch": {
+        "description": "New values or secrets are tried first: Studio connects with them and lists the tools, and changes nothing if that fails (422).",
+        "operationId": "updateMCPServer",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/assignments": {
+      "put": {
+        "description": "Which computers get the server. One that loses it is refused at once; one that gets it has it once its harnesses restart.",
+        "operationId": "setMCPAssignments",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/calls": {
+      "get": {
+        "description": "The server's call log, newest first: who decided each call and how it went. Arguments are kept as a hash only. Calls are kept 7 days, at most 5000 per server.",
+        "operationId": "listMCPCalls",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MCPCall"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/test": {
+      "post": {
+        "description": "Connects to the server and lists its tools. A list that differs from the pinned one raises an mcp.tools card, as a session would.",
+        "operationId": "testMCPServer",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/tools": {
+      "get": {
+        "description": "The server's tools as Studio pinned them, removed ones included: their definitions in full, policies and states.",
+        "operationId": "listMCPTools",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MCPTool"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/tools/{name}": {
+      "patch": {
+        "description": "A changed tool's policy applies to its new definition: setting it is taking note of the change.",
+        "operationId": "setMCPToolPolicy",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tool name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "Tool name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPTool"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
         ]
       }
     },
@@ -23611,6 +25070,59 @@
         },
         "tags": [
           "sandboxes"
+        ]
+      }
+    },
+    "/api/environments/{env}/sandboxes/{id}/mcp": {
+      "get": {
+        "description": "The MCP servers a computer has, and whether a chat agent or harness session of it started with another set and needs a restart to get them.",
+        "operationId": "getSandboxMCP",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Sandbox ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxMCP"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
         ]
       }
     },

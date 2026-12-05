@@ -371,6 +371,9 @@ func forgeClient(string) *http.Client { return nil }
 // addresses only.
 func modelsClient() *http.Client { return nil }
 
+// mcpClient reaches the MCP servers Studio owns; nil is its default, public addresses only.
+func mcpClient() *http.Client { return nil }
+
 // harnessReleases asks npm for the harnesses' newest releases.
 func harnessReleases() api.HarnessReleases { return &npmrelease.Finder{} }
 

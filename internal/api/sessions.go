@@ -274,6 +274,10 @@ func (s *Server) startSession(ctx context.Context, envID, id string) (agentproto
 		}
 		return agentproto.Session{}, apiError(fmt.Errorf("starting %s: %w", name, err))
 	}
+	if s.MCP != nil {
+		// The harness read the computer's MCP servers as it started (getSandboxMCP).
+		s.MCP.Started(ctx, sb, "session:"+name)
+	}
 	return agentproto.Session{Name: name, Harness: req.Harness, Windows: 1}, nil
 }
 
