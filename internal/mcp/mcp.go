@@ -222,7 +222,7 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 	}
 	fields := r.Fields()
 	for name, id := range in.SecretIDs {
-		i := slices.IndexFunc(fields, func(f Field) bool { return f.Name == name })
+		i := slices.IndexFunc(fields, func(f SetupField) bool { return f.Name == name })
 		if i < 0 || !fields[i].Secret {
 			return store.MCPServer{}, invalid("field %s is not a secret field", name)
 		}

@@ -1,0 +1,55 @@
+package mcp
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestParseCustom(t *testing.T) {
+	// A Claude-style entry: ${VAR} headers become secret fields, literal ones secret values.
+	p, err := ParseCustom([]byte(`{"mcpServers":{"Jira Cloud":{"type":"http","url":"https://mcp.example.com/v1",
+		"headers":{"Authorization":"Bearer ${JIRA_TOKEN}","X-Team":"core-team"}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Slug != "jira-cloud" || len(p.Server.Remotes) != 1 || p.Server.Remotes[0].Type != "streamable-http" {
+		t.Fatalf("parsed %+v", p)
+	}
+	fields := p.Server.Remotes[0].Fields()
+	if len(fields) != 2 || !fields[0].Secret || !fields[1].Secret || p.Values["X-Team"] != "core-team" {
+		t.Fatalf("fields %+v, values %v", fields, p.Values)
+	}
+	u, h, err := resolve(p.Server.Remotes[0], map[string]string{"JIRA_TOKEN": "t0k3n", "X-Team": "core-team"})
+	if err != nil || u != "https://mcp.example.com/v1" || h.Get("Authorization") != "Bearer t0k3n" || h.Get("X-Team") != "core-team" {
+		t.Fatalf("resolved %s %v %v", u, h, err)
+	}
+
+	// A server.json with a URL variable.
+	p, err = ParseCustom([]byte(`{"name":"io.example/tracker","title":"Tracker","remotes":[{"type":"sse","url":"https://{tenant}.example.com/sse",
+		"variables":{"tenant":{"isRequired":true,"choices":["acme","initech"]}}}]}`))
+	if err != nil || p.Title != "Tracker" || p.Server.Remotes[0].Type != "sse" {
+		t.Fatalf("server.json: %+v, %v", p, err)
+	}
+	r := p.Server.Remotes[0]
+	if _, err := CheckValues(r, nil); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a missing required field: %v", err)
+	}
+	if _, err := CheckValues(r, map[string]string{"tenant": "evil.com/x"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a value off the choices: %v", err)
+	}
+
+	for name, raw := range map[string]string{
+		"stdio":        `{"mcpServers":{"x":{"command":"npx","args":["x"]}}}`,
+		"packages":     `{"name":"x","packages":[{"registryType":"npm","identifier":"x"}]}`,
+		"plain http":   `{"mcpServers":{"x":{"type":"http","url":"http://mcp.example.com"}}}`,
+		"userinfo":     `{"mcpServers":{"x":{"type":"http","url":"https://a:b@mcp.example.com"}}}`,
+		"two servers":  `{"mcpServers":{"x":{"url":"https://a.example.com"},"y":{"url":"https://b.example.com"}}}`,
+		"Host header":  `{"mcpServers":{"x":{"url":"https://a.example.com","headers":{"Host":"evil"}}}}`,
+		"not JSON":     `{`,
+		"no transport": `{"name":"x"}`,
+	} {
+		if _, err := ParseCustom([]byte(raw)); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

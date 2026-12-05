@@ -86,10 +86,10 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 			return m, err
 		}
 		fields := r.Fields()
-		field := func(name string) (Field, error) {
-			i := slices.IndexFunc(fields, func(f Field) bool { return f.Name == name })
+		field := func(name string) (SetupField, error) {
+			i := slices.IndexFunc(fields, func(f SetupField) bool { return f.Name == name })
 			if i < 0 {
-				return Field{}, invalid("the server has no field %s", name)
+				return SetupField{}, invalid("the server has no field %s", name)
 			}
 			return fields[i], nil
 		}

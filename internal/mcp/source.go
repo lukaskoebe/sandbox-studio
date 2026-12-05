@@ -62,8 +62,8 @@ type Input struct {
 	Choices     []string `json:"choices,omitempty"`
 }
 
-// Field is a value a server's setup needs from the user.
-type Field struct {
+// SetupField is a value a server's setup needs from the user.
+type SetupField struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
 	Required    bool     `json:"required"`
@@ -275,13 +275,13 @@ func checkURL(s string) (*url.URL, error) {
 
 // Fields lists what a remote needs from the user, in order: the URL's variables, then the
 // headers'.
-func (r Remote) Fields() []Field {
-	var out []Field
+func (r Remote) Fields() []SetupField {
+	var out []SetupField
 	add := func(name string, in Input) {
-		if slices.ContainsFunc(out, func(f Field) bool { return f.Name == name }) {
+		if slices.ContainsFunc(out, func(f SetupField) bool { return f.Name == name }) {
 			return
 		}
-		out = append(out, Field{Name: name, Description: in.Description, Required: in.IsRequired, Secret: in.IsSecret, Default: in.Default,
+		out = append(out, SetupField{Name: name, Description: in.Description, Required: in.IsRequired, Secret: in.IsSecret, Default: in.Default,
 			Choices: in.Choices, Format: in.Format})
 	}
 	for _, m := range variable.FindAllStringSubmatch(r.URL, -1) {
@@ -319,7 +319,7 @@ func CheckValues(r Remote, values map[string]string) (map[string]string, error) 
 	out := map[string]string{}
 	fields := r.Fields()
 	for name := range values {
-		if !slices.ContainsFunc(fields, func(f Field) bool { return f.Name == name }) {
+		if !slices.ContainsFunc(fields, func(f SetupField) bool { return f.Name == name }) {
 			return nil, invalid("the server has no field %s", name)
 		}
 	}
