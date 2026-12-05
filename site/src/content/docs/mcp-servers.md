@@ -7,12 +7,13 @@ An MCP server gives agents tools: an issue tracker's search, a wiki's pages, an 
 
 ## Add a server
 
-Open **Settings → MCP servers** and choose **Add server**. Paste the server's JSON, as its docs give it:
+Open **Settings → MCP servers** and choose **Add server**. Start from one of three tabs:
 
-- a `server.json` of the MCP registry, with `remotes`;
-- or a Claude-style `mcpServers` entry with one server of `type` `http` or `sse`, with its `url` and `headers`. A header's `${VAR}` becomes a field named `VAR`; a header with a value written out needs nothing more.
+- **Templates:** servers Studio knows, each with the kind of key it takes: GitHub, Linear, Sentry, Notion, Stripe, Context7, Hugging Face, Cloudflare, Supabase, Neon, Exa, Firecrawl and Tavily. The form says where to make the key, with a link to the provider's docs.
+- **Registry:** search the official [MCP Registry](https://registry.modelcontextprotocol.io) by name, open an entry to see where it's reached, and choose **Set up**. Studio keeps the entry's `server.json`. Anyone can list a server there, so read what it does before you add it. A server that runs from a package comes with local servers, later.
+- **Custom JSON:** paste the server's JSON, as its docs give it: a `server.json` of the MCP registry, with `remotes`, or a Claude-style `mcpServers` entry with one server of `type` `http` or `sse`, with its `url` and `headers`. A header's `${VAR}` becomes a field named `VAR`; a header with a value written out needs nothing more. Then choose **Next**.
 
-Choose **Next**, then fill in what the server needs:
+Then fill in what the server needs:
 
 - **Title:** what Studio calls it.
 - **Name:** what agents call it, in lower case, digits and dashes. `studio` is taken: it's Studio's own MCP server.
@@ -21,7 +22,18 @@ Choose **Next**, then fill in what the server needs:
 
 **Add server** connects with those values and lists the tools before it saves anything. A wrong key, or a server Studio can't reach, says so, and nothing is kept.
 
-Studio connects to servers over HTTPS, with Streamable HTTP or the older SSE transport. A server that runs as a local command (stdio), and signing in with OAuth, come later.
+Studio connects to servers over HTTPS, with Streamable HTTP or the older SSE transport. A server that runs as a local command (stdio), and servers you sign in to, such as Atlassian's for Jira, come later.
+
+## When an agent asks for a server
+
+An agent that needs a server its computer doesn't have asks for it, with a reason. An **MCP server** card on Home names the computer, what it asks for and why, and the best matches: a server you have, a template, or an entry of the MCP Registry. Asking for `jira` finds Atlassian, for example.
+
+- **Give access** gives the computer a server you have, and turns it on if it was off.
+- **Set up…** opens **Add server** at the template or registry entry, for the computer that asked. Adding the server answers the card.
+- **Another server…** opens **Add server** to pick something else.
+- **Decline…** says no, with a note the agent reads.
+
+The agent never gets the key: you set the server up in Studio. It hears your answer within 30 seconds, or later with `studio wait` ([Command line](../cli/)), and sees the server's tools once it restarts (see **Restart to apply** below).
 
 ## Tools and what agents may do
 

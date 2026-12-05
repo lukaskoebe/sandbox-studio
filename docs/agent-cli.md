@@ -59,6 +59,11 @@ work:
 - **`studio soul propose --reason <why> --soul-file <file>`** proposes the whole new soul of
   the sandbox's teammate, which the user saves, edits or declines; it waits like `pr comment`.
   See [teammates.md](teammates.md#soul-changes).
+- **`studio mcp request <name> --reason <why>`** asks the user for an MCP server the computer
+  doesn't have, such as `jira` or `github`. The user gives one they have or sets one up in
+  Studio, so no token passes through the agent. It waits up to 30 seconds and answers
+  `connected` with the server's slug, or `declined` with the user's note; the agent sees the
+  server's tools after a restart. See [mcp.md](mcp.md#asking-for-a-server).
 - **`studio forge sync`** is the one command that is not an MCP tool
   (`agentproto.MethodForgeSync`); see below.
 
@@ -101,7 +106,7 @@ With `--wait` the command keeps asking every 5 seconds:
 ### Waiting for the user
 
 An answer that waits for the user names its approval: `approval` in `pr review`'s, `pr
-comment`'s and `soul propose`'s answers and in `pr create`'s `pullRequest`, and on a pending push in `git pushes`. The command's stderr
+comment`'s, `soul propose`'s and `mcp request`'s answers and in `pr create`'s `pullRequest`, and on a pending push in `git pushes`. The command's stderr
 then names `studio wait <id>`.
 
 `studio wait <id>` asks `approval_status` every 5 seconds until the approval is settled, then

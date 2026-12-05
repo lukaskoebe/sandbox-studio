@@ -504,6 +504,11 @@ image build and a run in a VM are still open.
   (`internal/agentcall/mcp.go:78`), so a VM gets the tool when it restarts.
 - **Why here:** it's small, it needs only stage 1, and it spares a trip to Settings.
 - **Tests:** Go for name matching and decide; e2e and live for ask, card, Give access, Restart to apply.
+- **Built** 2026-12-05 (docs/mcp.md#asking-for-a-server). Templates checked against each provider's
+  docs: GitHub, Linear, Sentry, Notion, Stripe, Context7, Hugging Face, Cloudflare, Supabase, Neon, Exa,
+  Firecrawl, Tavily. Left out for stage 4: Atlassian Rovo (an API token works only as Basic
+  `email:token` and when an admin allows it; otherwise OAuth) and Vercel (OAuth only). Browserbase takes
+  its key in the URL's query, which Studio refuses. No live test yet.
 
 **Stage 3: stdio servers in brokers** (about 2 weeks; ~4k lines of Go).
 

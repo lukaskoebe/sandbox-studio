@@ -9,7 +9,10 @@
   start allowed. When a server changes a tool, Home shows the change as a diff and calls to it
   wait for you again. While Studio owns a server, agents can't add MCP servers of their own,
   and a **Restart to apply** chip on a computer names the agents that need a restart to see a
-  change.
+  change. **Add server** starts from a template (GitHub, Linear, Sentry, Notion, Stripe and
+  more, each saying what key it takes and where to make it), a search of the MCP Registry, or
+  custom JSON. An agent that needs a server asks for it with a reason; on Home you give it one
+  you have, set one up, or decline with a note, and the key never passes through the agent.
 - MCP servers can also be local: an npm or PyPI package at an exact version, such as one run
   with `npx` or `uvx`. Studio installs it in a VM of its own, shows the exact commands first,
   and runs it there for each computer that calls it, so it never runs on a computer. Its key

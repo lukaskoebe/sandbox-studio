@@ -7,17 +7,25 @@ Studio is the MCP client of the real server. It pins each tool's definition and 
 through a gate, which can ask the user first. Package `internal/mcp`; the design and the user's
 decisions are in [design/mcp-servers.md](design/mcp-servers.md).
 
-Stage 1 is built: remote servers, set up from custom JSON in Settings → MCP servers
-(`web/src/components/settings/mcp*.tsx`), with the `mcp.call` and `mcp.tools` cards on Home
-and a **Restart to apply** chip on a computer's screen (`web/src/components/mcp/`). The user
-guide is `site/src/content/docs/mcp-servers.md`. Stage 3's server side is built too:
-[local servers](#local-servers), npm and PyPI packages that run in a broker VM of their own,
-through the API; the Settings page doesn't set them up yet. Templates, the registry, OCI images
-and sign-in with OAuth are later stages.
+Stages 1 to 3 are built:
+
+- Remote servers, set up in Settings → MCP servers (`web/src/components/settings/mcp*.tsx`)
+  from one of Studio's templates, an entry of the MCP Registry, or custom JSON.
+- [Local servers](#local-servers): npm and PyPI packages that run in a broker VM of their own,
+  set up through the API; the Settings page doesn't set them up yet.
+- The `mcp.call` and `mcp.tools` cards on Home, and a **Restart to apply** chip on a
+  computer's screen (`web/src/components/mcp/`).
+- `request_mcp`: an agent asks for a server it doesn't have, and the user answers on an
+  `mcp.connect` card.
+
+The user guide is `site/src/content/docs/mcp-servers.md`. OCI images and sign-in with OAuth
+are later stages.
 
 ## Setting a server up
 
-`POST /api/environments/{env}/mcp` takes custom JSON and the values of its fields:
+`POST /api/environments/{env}/mcp` takes one source and the values of its fields. The source
+is `template` (an ID, see below), `registry` (`{name, version}`, see below) or `json`, custom
+JSON, which is one of:
 
 - A `server.json` of the MCP registry with `remotes`: `streamable-http` or `sse`, and its
   `headers` and URL `variables` as fields.
@@ -42,6 +50,33 @@ made.
 
 A server is assigned to every agent and plain computer of its environment, present and future,
 unless the user picks some (`PUT /mcp/{id}/assignments`). Builds and system VMs never get one.
+
+The server keeps where it came from (`source`: `custom`, `template` or `registry`) and its
+server.json.
+
+## Templates and the registry
+
+**Templates** (`internal/mcp/templates.json`, embedded) are remote servers that take a plain
+API key or token in a header, as their provider's docs say: GitHub, Linear, Sentry, Notion,
+Stripe, Context7, Hugging Face, Cloudflare, Supabase, Neon, Exa, Firecrawl and Tavily. Each
+holds a server.json, other names (`aliases`, such as `gh`), a `docs` URL, what the key is
+called (`key`), and where the user makes it (`keyHelp`, `keyUrl`). Some have a read-only
+second remote, which the form offers. A header's `{VAR}` is a secret field. A server that
+needs a sign-in, such as Atlassian's or Vercel's, has no template: OAuth comes later.
+`GET /api/mcp/templates` lists them; the e2e build adds `e2e-tracker`.
+
+**The MCP Registry** (`registry.modelcontextprotocol.io`, API v0.1) is searched from Studio's
+side (`mcp.Registry`), through the public dialer:
+
+- `GET /api/mcp/registry?search=` takes three characters or more and answers the latest
+  version of each match, 30 a page, without deleted entries. Answers are kept in memory for 5
+  minutes. A registry that fails answers 502.
+- An entry shows its remotes, and which of them Studio reaches (`usable`: https, secrets in
+  headers only), and its packages. An entry that also has a template says so (`template`), as
+  the template says what key it takes.
+- Setting one up reads the entry again and keeps its server.json, without the remotes Studio
+  can't reach. An entry with packages only is refused for now: it will run in a VM of its own
+  with local servers.
 
 ## Reaching it
 
@@ -187,6 +222,37 @@ Every call goes into the server's call log (`GET /mcp/{id}/calls`): the computer
 hash of the arguments (never the arguments), who decided and how it went. The log keeps 7 days,
 at most 5,000 calls per server (job `mcp-prune`).
 
+## Asking for a server
+
+An agent that needs a server its computer doesn't have calls `request_mcp(name, reason)`, an
+integration tool of Studio's own `studio` MCP server, or `studio mcp request <name> --reason
+<why>` ([agent command](agent-cli.md)). It never asks the user for a token: the user sets the
+server up in Studio's UI.
+
+1. Studio matches the name, case aside, against its servers (slug and title), then its
+   templates (ID, title and other names), then the registry. Product names lead to their
+   maker's server, so `jira` finds Atlassian; a close spelling counts too. The best three are
+   kept (`mcp.Match`).
+2. A server the computer has already, and that is on, answers `connected` at once. The agent's
+   harness may still need a restart.
+3. Otherwise an `mcp.connect` card shows on Home, with the computer, the reason and the
+   matches. A computer has at most three waiting; the same request again counts as an
+   attempt of the first.
+4. The call waits 30 seconds for the answer, like a call to review. Undecided by then, it
+   answers `awaiting approval` with the approval's ID, for `studio wait <id>`.
+
+On the card, the user can:
+
+- **Give access** to a server they have: Studio assigns it to the computer (`allow` with
+  `mcpId`), and turns it on if it was off.
+- **Set up** a template or registry entry: the Add server form opens prefilled, for the
+  computer that asked. Adding the server answers the card with it.
+- **Decline**, with a note for the agent (`deny`), or ignore it (`dismiss`).
+
+The answer is `connected`, with the server's slug and URL and a message that the agent sees
+its tools after a restart (the **Restart to apply** chip), or `declined` with the user's note.
+The error for a slug the computer doesn't have points to `studio mcp request` as well.
+
 ## In the harnesses
 
 A computer's config carries system files (`agentproto.Config.System`), which the guest writes as
@@ -219,8 +285,8 @@ Under `/api/environments/{env}`:
 
 | Endpoint | Does |
 |---|---|
-| `GET /mcp`, `POST /mcp` | list; set up from custom JSON with `values`, `secretIds`, `assignAll`, `sandboxIds`, and for a package `package` (which one) and `placeholders` |
-| `POST /mcp/parse` | reads custom JSON for the form: the suggested slug, the remotes and packages with their fields, which fields the JSON already filled, a package's `command`, or why it can't be used (`unusable`). Echoes no value |
+| `GET /mcp`, `POST /mcp` | list; set up from `json`, `template` or `registry` with `values`, `secretIds`, `assignAll`, `sandboxIds`, and for a package `package` (which one) and `placeholders` |
+| `POST /mcp/parse` | reads a source for the form: the suggested slug, the remotes and packages with their fields, which fields the JSON already filled, a package's `command`, or why it can't be used (`unusable`). Echoes no value |
 | `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds` and `placeholders`. A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts` and `installing` |
 | `POST /mcp/{id}/install` | reinstalls a package server: 202; 409 while an install runs, 422 for a remote server |
 | `GET /mcp/{id}/log` | a package server's last install output (`install`), and its processes' stderr while the broker runs (`processes`, by computer) |
@@ -230,10 +296,14 @@ Under `/api/environments/{env}`:
 | `GET /mcp/{id}/calls` | the call log, newest first |
 | `GET /sandboxes/{id}/mcp` | the computer's servers, the hash of the set, `restartNeeded` and `stale` |
 
+Templates and the registry are the same for every environment: `GET /api/mcp/templates` and
+`GET /api/mcp/registry?search=&cursor=`.
+
 Without a configured service the endpoints answer 501. Changes publish `events.TopicMCP`
 (`mcp`), with the server as `ID`. Cards are on `TopicApprovals`, and `ApprovalView` carries
-`mcpCall` (`mcp.CallPayload`) or `mcpTools` (`mcp.ToolsPayload`). They are decided with the
-decide endpoint: `allow`, `deny` with a `note`, or `dismiss`, and `remember` on `mcp.call`.
+`mcpCall` (`mcp.CallPayload`), `mcpTools` (`mcp.ToolsPayload`) or `mcpConnect`
+(`mcp.ConnectPayload`). They are decided with the decide endpoint: `allow`, `deny` with a
+`note`, or `dismiss`, with `remember` on `mcp.call` and `mcpId` on `mcp.connect`.
 
 ## Tests
 
@@ -255,3 +325,10 @@ installs by reaching the registry, and its process is a scripted stdio server
 (`internal/e2e/broker.go`). `web/e2e/mcp-broker.spec.ts` sets one up with its key in placeholder
 mode, calls it from a computer, allows its host on the card, and checks that the gateway swapped
 the key in.
+Stage 2: `connect_test.go` checks name matching, Give access and Decline, the hold, the queue
+and the cap; `registry_test.go` runs the registry client against a fake; every template must
+parse into a setup. The e2e build serves a fake registry at `https://registry.example.test`
+(`internal/e2e/registry.go`) whose entries point at the fake upstream, and holds a request 30
+seconds. `web/e2e/mcp-connect.spec.ts` has the fake guest call `request_mcp`, then Give access,
+Set up from a template and Decline on the card, and adds servers from a template and the
+registry in Settings.
