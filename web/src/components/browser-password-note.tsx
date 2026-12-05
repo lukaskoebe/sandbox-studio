@@ -66,13 +66,12 @@ export function PasswordNote({
                 as dots in screenshots.
               </li>
               <li>
-                Until this page&apos;s address changes, it gets no screenshots
-                or field values of the page at all, in case the page shows the
-                password.
+                Until the page loads again, it gets no screenshots or field
+                values of the page at all, in case the page shows the password.
               </li>
               <li>
                 Text in other fields it can read after you hand back (on this
-                page, once the address changes).
+                page, once it loads again).
               </li>
               <li>
                 Signed in, {name} can use the site as you, within its site

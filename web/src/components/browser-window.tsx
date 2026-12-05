@@ -312,7 +312,7 @@ export function BrowserWindow({
     passwordNote?.first &&
     (!driving ||
       !liveView ||
-      passwordNote.page !== pageURL ||
+      passwordNote.page?.split("#")[0] !== pageURL?.split("#")[0] ||
       passwordNote.session !== sessionID)
   )
     setPasswordNote(undefined)

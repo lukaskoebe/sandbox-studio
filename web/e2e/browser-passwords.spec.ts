@@ -74,7 +74,7 @@ async function signInPage(page: Page, api: Api, env: string) {
 
 // The first password field the user focuses while driving brings a note on what the teammate
 // sees of it, until it is read; the menu shows it again. Handed back, the teammate gets no
-// screenshot of that page and no value of its fields until its address changes.
+// screenshot of that page and no value of its fields until it loads again.
 test("the first password field you focus explains what the teammate sees", async ({
   page,
   api,
