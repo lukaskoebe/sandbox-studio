@@ -219,6 +219,69 @@ test("Details shows how full each disk is, and their sizes while it is off", asy
     await expect(disks).toContainText(path)
 })
 
+// Several connections to one registrable domain are one row that opens to them, while what
+// waits for an answer stays on top of the panel.
+test("Connections group a domain's hosts, with what waits on top", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const name = sandboxName("by-domain")
+  const id = await api.createSandbox(name)
+  const label = Math.random().toString(36).slice(2, 8)
+  // co.uk is a public suffix, so its hosts group under domain-<label>.co.uk.
+  const domain = `domain-${label}.co.uk`
+  const solo = `solo-${label}.example.net`
+  const held = `held-${label}.example.org`
+  for (const host of [`*.${domain}`, solo])
+    await api.json("POST", `/api/environments/${env}/rules`, {
+      host,
+      action: "allow",
+      sandboxId: id,
+    })
+  const details = await detailsOf(await screenOf(page, env, id, name), name)
+  for (const host of [`api.${domain}`, `www.${domain}`, `cdn.${domain}`, solo])
+    await api.connect(id, host)
+  await api.connect(id, held)
+
+  await details.getByRole("button", { name: "Show its connections…" }).click()
+  const sheet = page.getByRole("dialog", { name: "Connections" })
+  const waiting = sheet
+    .getByTestId("waiting-held")
+    .getByTestId("waiting-request")
+    .filter({ hasText: held })
+  await expect(waiting.getByRole("button", { name: "Allow" })).toBeVisible()
+
+  const group = sheet.getByRole("button", {
+    name: new RegExp(
+      `^${domain.replace(/\./g, "\\.")}, 3 connections, latest (allowed|open)$`
+    ),
+  })
+  await expect(group).toBeVisible({ timeout: 15_000 })
+  await expect(group).toHaveAttribute("aria-expanded", "false")
+  await expect(group).toContainText(`api.${domain}:80`)
+  const entries = sheet.getByRole("list", { name: `Connections to ${domain}` })
+  await expect(entries).toBeHidden()
+  await group.click()
+  await expect(entries.getByRole("listitem")).toHaveCount(3)
+  for (const host of [`api.${domain}`, `www.${domain}`, `cdn.${domain}`])
+    await expect(entries).toContainText(`${host}:80`)
+  // It stays open as the log refreshes.
+  await page.waitForTimeout(2500)
+  await expect(entries.getByRole("listitem")).toHaveCount(3)
+
+  // A domain reached once is its connection's own row, and the held host is in no group.
+  await expect(sheet.getByText(`${solo}:80`)).toBeVisible()
+  await expect(
+    sheet.getByRole("button", { name: new RegExp(solo) })
+  ).toHaveCount(0)
+  await expect(
+    sheet.getByRole("button", { name: new RegExp(`^${held}`) })
+  ).toHaveCount(0)
+  await api.dismissApprovals()
+})
+
 test("the computer's menu lists its actions", async ({ page, api, env }) => {
   const name = sandboxName("menu")
   const id = await api.createSandbox(name)

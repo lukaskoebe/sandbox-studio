@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Link } from "@tanstack/react-router"
-import { ArrowsLeftRightIcon } from "@phosphor-icons/react"
+import { ArrowsLeftRightIcon, CaretRightIcon } from "@phosphor-icons/react"
 import { CountPill } from "@/components/count-pill"
 import { Ident } from "@/components/ident"
 import { WaitingRequests, approvalHost } from "@/components/waiting-requests"
@@ -72,7 +72,8 @@ export function ConnectionsSheet({
 
 /**
  * The body of a sandbox's Connections panel: what waits for an answer, where it connects, newest
- * first, and the requests a recording of its intercepted traffic kept.
+ * first and grouped by registrable domain, and the requests a recording of its intercepted
+ * traffic kept.
  */
 export function ConnectionsPanel({
   env,
@@ -97,7 +98,8 @@ export function ConnectionsPanel({
   return (
     <>
       <p className="px-4 pt-3 pb-2 text-xs text-muted-foreground">
-        Where {sandbox.name} connects, newest first. The rules are on the{" "}
+        Where {sandbox.name} connects, newest first, a domain reached more than
+        once as one row. The rules are on the{" "}
         <Link
           to="/e/$env/network"
           params={{ env }}
@@ -193,6 +195,8 @@ function ConnectionLog({
     { params: { path: { env, id } } },
     { refetchInterval: 2000 }
   )
+  // The domains opened, by name, so they stay open as the log refreshes.
+  const [open, setOpen] = useState<Set<string>>(() => new Set())
 
   if (conns.isPending) return <Spinner className="m-auto" />
   if (conns.isError) {
@@ -220,37 +224,169 @@ function ConnectionLog({
     )
   }
 
+  // A held connection without a card above stays in sight on top, not inside its domain's
+  // group; the rest group by registrable domain, the domain last reached first.
+  const held = list.filter((c) => c.verdict === "pending")
+  const groups = groupBySite(list.filter((c) => c.verdict !== "pending"))
   return (
     <ScrollArea className="min-h-0 flex-1" viewportClassName="px-4 pb-4">
       {waiting.length > 0 && (
         <h3 className="section-label text-muted-foreground">Earlier</h3>
       )}
       <ul>
-        {list.map((c) => (
-          <li key={c.id} className="grid gap-1 border-b py-2 text-xs">
-            <div className="flex min-w-0 items-center gap-2">
-              <VerdictDot conn={c} />
-              <Ident className="min-w-0 flex-1">
-                {hostPort(c.host, c.port)}
-              </Ident>
-              <time
-                dateTime={c.started}
-                className="shrink-0 font-mono text-caption text-muted-foreground tabular-nums"
-              >
-                {new Date(c.started).toLocaleTimeString()}
-              </time>
-            </div>
-            <div className="flex min-w-0 items-center gap-2 pl-4 text-caption text-muted-foreground">
-              <span className="min-w-0 truncate">{c.source}</span>
-              {c.intercepted && <InterceptedMarker conn={c} />}
-              <span className="ml-auto shrink-0 font-mono whitespace-nowrap tabular-nums">
-                ↑ {formatBytes(c.sent)} ↓ {formatBytes(c.received)}
-              </span>
-            </div>
-          </li>
+        {held.map((c) => (
+          <ConnectionRow key={c.id} conn={c} />
         ))}
+        {groups.map((g) =>
+          g.conns.length === 1 ? (
+            <ConnectionRow key={g.site} conn={g.conns[0]} />
+          ) : (
+            <SiteGroup
+              key={g.site}
+              site={g.site}
+              conns={g.conns}
+              open={open.has(g.site)}
+              onOpenChange={(o) =>
+                setOpen((prev) => {
+                  const next = new Set(prev)
+                  if (o) next.add(g.site)
+                  else next.delete(g.site)
+                  return next
+                })
+              }
+            />
+          )
+        )}
       </ul>
     </ScrollArea>
+  )
+}
+
+/** The connections by registrable domain, in the order of each domain's newest. */
+function groupBySite(conns: Connection[]) {
+  const bySite = new Map<string, Connection[]>()
+  for (const c of conns) {
+    const site = c.site || c.host
+    bySite.set(site, [...(bySite.get(site) ?? []), c])
+  }
+  return [...bySite].map(([site, list]) => ({ site, conns: list }))
+}
+
+/** One connection: its verdict, host and time, and where its name came from and its bytes. */
+function ConnectionRow({
+  conn: c,
+  nested = false,
+}: {
+  conn: Connection
+  nested?: boolean
+}) {
+  return (
+    <li
+      className={cn(
+        "grid gap-1 py-2 text-xs",
+        nested ? "border-t first:border-t-0" : "border-b"
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <VerdictDot conn={c} />
+        <Ident className="min-w-0 flex-1">{hostPort(c.host, c.port)}</Ident>
+        <time
+          dateTime={c.started}
+          className="shrink-0 font-mono text-caption text-muted-foreground tabular-nums"
+        >
+          {new Date(c.started).toLocaleTimeString()}
+        </time>
+      </div>
+      <div className="flex min-w-0 items-center gap-2 pl-4 text-caption text-muted-foreground">
+        <span className="min-w-0 truncate">{c.source}</span>
+        {c.intercepted && <InterceptedMarker conn={c} />}
+        <span className="ml-auto shrink-0 font-mono whitespace-nowrap tabular-nums">
+          ↑ {formatBytes(c.sent)} ↓ {formatBytes(c.received)}
+        </span>
+      </div>
+    </li>
+  )
+}
+
+/**
+ * A domain reached more than once, as one row: its latest verdict, how many connections and
+ * when the last was, the hosts reached and the bytes. It opens to the connections, indented.
+ */
+function SiteGroup({
+  site,
+  conns,
+  open,
+  onOpenChange,
+}: {
+  site: string
+  conns: Connection[]
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const latest = conns[0]
+  const hosts = [...new Set(conns.map((c) => hostPort(c.host, c.port)))]
+  const verdicts = new Map<string, number>()
+  for (const c of conns)
+    verdicts.set(c.verdict, (verdicts.get(c.verdict) ?? 0) + 1)
+  // Every verdict is named once the domain had more than one kind, so a denial among the
+  // allowed ones isn't missed.
+  const tally =
+    verdicts.size > 1
+      ? [...verdicts].map(([v, n]) => `${n} ${v}`).join(", ")
+      : undefined
+  const sent = conns.reduce((n, c) => n + c.sent, 0)
+  const received = conns.reduce((n, c) => n + c.received, 0)
+  const panel = `connections-${site}`
+  return (
+    <li className="border-b text-xs">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panel}
+        aria-label={`${site}, ${conns.length} connections, latest ${latest.verdict}`}
+        onClick={() => onOpenChange(!open)}
+        className="-mx-1 grid w-[calc(100%+0.5rem)] min-w-0 gap-1 rounded-sm px-1 py-2 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/40"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <VerdictDot conn={latest} />
+          <Ident className="min-w-0 flex-1">{site}</Ident>
+          <CountPill count={conns.length} />
+          <time
+            dateTime={latest.started}
+            className="shrink-0 font-mono text-caption text-muted-foreground tabular-nums"
+          >
+            {new Date(latest.started).toLocaleTimeString()}
+          </time>
+          <CaretRightIcon
+            aria-hidden
+            className={cn(
+              "size-3 shrink-0 text-muted-foreground transition-transform",
+              open && "rotate-90"
+            )}
+          />
+        </span>
+        <span className="flex min-w-0 items-center gap-2 pl-4 text-caption text-muted-foreground">
+          <span className="min-w-0 truncate">
+            {tally ? `${tally} · ` : ""}
+            {hosts.join(", ")}
+          </span>
+          <span className="ml-auto shrink-0 font-mono whitespace-nowrap tabular-nums">
+            ↑ {formatBytes(sent)} ↓ {formatBytes(received)}
+          </span>
+        </span>
+      </button>
+      {open && (
+        <ul
+          id={panel}
+          aria-label={`Connections to ${site}`}
+          className="mb-2 ml-1 border-l pl-3"
+        >
+          {conns.map((c) => (
+            <ConnectionRow key={c.id} conn={c} nested />
+          ))}
+        </ul>
+      )}
+    </li>
   )
 }
 
