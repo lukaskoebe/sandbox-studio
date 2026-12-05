@@ -332,7 +332,8 @@ A sandbox without a teammate gets no memory: hooks answer empty, tools fail.
 
 **Hooks never block.** `studio-agent hook <event> --harness <h>` reads at most 1 MiB of
 stdin, answers within 5 s (2.5 s at session end) and on any failure prints the neutral
-answer (`{}`) and exits 0.
+answer (`{}`) and exits 0. The tool events, which carry no memory, read up to 16 MiB and
+answer within 2 s ([host sleep notes](harnesses.md#host-sleep-notes)).
 
 - *Session start* (also resume and compact) injects a context pack of at most 12 000
   characters inside `<studio-memory>` tags: core pages (teammate, then shared), "Pages in

@@ -40,6 +40,10 @@ It looks at every copy kept next to the database: the broken ones, including one
 
 Claude Pro/Max and ChatGPT subscriptions sign in from Settings → AI providers. A Claude subscription works in terminal sessions and in chats.
 
+## An agent's command timed out while the computer slept
+
+Computers pause while your computer sleeps or hibernates, and agents carry on when it wakes. A command that was running can time out right then, because its timer counts the sleep. Studio tells the agent: next to that command's result it says when the host computer was asleep and that the timeout may come from the sleep, so the agent runs it again rather than hunting for a bug. Where a harness can't be told per command, the agent hears it with your next message.
+
 ## A command says it is waiting for network approval
 
 Answer the request: on the computer's screen, **1 request needs you** opens it; on other pages the count at the top right lists it, and Home and **Network** list it under **Needs you**. Studio holds the connection for a minute, and an answer in that time lets it through. After that the command sees a failure: choose **Allow** to make the rule and run it again. If a rule denies the host, change it on **Network**.

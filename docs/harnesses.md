@@ -96,19 +96,28 @@ still wins.
 Codex needs an OpenAI-compatible endpoint that speaks the Responses API, its only
 `wire_api`. OpenCode works with Chat Completions endpoints.
 
-## Memory hooks
+## Hooks
 
 Every hook runs `/opt/studio/bin/studio-agent hook <event> --harness <h>` (docs/memory.md).
+Memory uses them, and so do the [host sleep notes](#host-sleep-notes).
 
 - Claude Code and Codex: one matcher-less group each for `SessionStart`,
   `UserPromptSubmit`, `PreCompact`, `Stop` and `SessionEnd`, with timeouts of 15, 10, 15, 15
   and 3 seconds. They read `session_id`, `transcript_path`, `cwd`, `source` and `prompt`
   and answer `hookSpecificOutput.additionalContext` for session start and prompts.
+- The tool events: `PostToolUse` (`tool-end`) for both, and `PostToolUseFailure`
+  (`tool-error`) for Claude Code, which sends a failed call (a Bash timeout too) only there.
+  Their timeout is 5 seconds; studio-agent answers within 2. They read `session_id` and
+  `duration_ms` (Claude Code only; Codex 0.162.1 sends no duration), take up to 16 MiB of
+  stdin because the payload holds the tool's output, send Studio nothing else, and answer
+  `additionalContext`, which both put next to the tool's result.
 - Codex's hooks are in the home, not the system layer. Codex runs such hooks only once they
   are trusted, also in `codex exec` and the app-server behind codex-acp, where untrusted hooks
   are skipped silently. So `config.toml` gets a `[hooks.state]` entry per hook with the
   `trusted_hash` Codex computes for it. The TUI also starts with
-  `--dangerously-bypass-hook-trust`, as a fallback if the hash ever changes.
+  `--dangerously-bypass-hook-trust`, as a fallback if the hash ever changes. The
+  `post_tool_use` hash was checked against the `currentHash` that Codex 0.162.1's
+  app-server reports in `hooks/list` (2026-12-05).
 - Codex's app-server also runs a short titling thread per chat. Its hooks come with
   `transcript_path` null and Codex's own title prompt, so studio-agent answers them neutrally.
 - OpenCode's plugin default-exports `sandbox-studio.memory` with both V2 `setup(ctx)` and
@@ -127,8 +136,17 @@ Every hook runs `/opt/studio/bin/studio-agent hook <event> --harness <h>` (docs/
   and the [move payload](https://github.com/anomalyco/opencode/blob/v2.0.26/packages/schema/src/session-inbox.ts)
   define `location.directory`. Event payloads use `data`; a move refreshes the cached
   directory and session context.
+- OpenCode's tool events come from the V1 plugin: `tool.execute.before` notes when a call
+  began, and `tool.execute.after` sends `tool-end` with its duration and appends Studio's
+  note to the output (a text part for a result with `content`). A call that throws never
+  reaches `tool.execute.after`, so its `message.part.updated` event (a tool part in the
+  `error` state, with its start and end) sends `tool-error`. The note then goes into the
+  system prompt of the session's next model request. V2 has no tool hooks.
 - Hook fixtures: `internal/harness/testdata/hooks/<harness>/<event>.json` hold one payload
   per harness and hook event, recorded from the pinned versions in spike S7 (2026-10-17).
+  Claude Code's `tool-end` and `tool-error` were recorded from 2.1.337 (a Bash call and a
+  Bash timeout, 2026-12-05). Codex's `tool-end` and OpenCode's tool events follow the
+  documented shapes and were not recorded.
   `session-start-compact.json` is the session start after a compaction, and Codex's
   `user-prompt-title.json` is its titling thread. `TestHookFixtures` and
   `TestHookFixtureVariants` check the neutral event each one parses to. OpenCode's plugin
@@ -138,6 +156,42 @@ Every hook runs `/opt/studio/bin/studio-agent hook <event> --harness <h>` (docs/
 - Golden files: `internal/harness/testdata/hooks/<harness>.golden`, the rendered answers
   for the fixtures (`go test ./internal/harness -run TestHookGolden -args -update` after a
   deliberate change).
+
+### Host sleep notes
+
+When the host sleeps, its VMs are frozen with it. When it wakes, a guest's clocks catch
+up at once (KVM's kvmclock follows the host's boot time), so a running tool call's timer,
+such as Claude Code's Bash timeout or an MCP request's, fires as if the command had hung.
+Studio tells the agent why (`internal/hostsleep`):
+
+- **Noticing a sleep.** Studio sleeps too. Every 5 seconds, and again whenever a hook asks,
+  it reads a counter of the time the host has been asleep: CLOCK_BOOTTIME minus
+  CLOCK_MONOTONIC on Linux, CLOCK_MONOTONIC_RAW minus CLOCK_UPTIME_RAW on macOS, and on
+  Windows Go's monotonic clock (the interrupt time, which counts sleep) minus
+  QueryUnbiasedInterruptTime. A growth of 5 seconds or more is a sleep, which ended at the
+  look that saw it. Sleeps with less than 2 minutes awake between them are joined (a dark
+  wake), and the last 32 of the past week are kept, in Studio's wall clock. Each one is
+  logged.
+- **Per tool call.** A `tool-end` or `tool-error` hook is told about a sleep that ended after
+  the call began: Studio's now minus the call's duration, less 2 seconds. That holds whether
+  the guest's clock counted the sleep or not, and compares only Studio's times, so the
+  guest's clock may be off. Without a duration (Codex), the call began after the session's
+  previous hook. The note reads "The host computer was asleep from 14:02 to 16:10 CET
+  (2 h 8 min) while this ran; it was paused, so a timeout may come from the sleep, not from
+  the command. Run it again if needed."
+- **With the next prompt.** When no tool event of the session came after the wake (OpenCode
+  V2, or tool hooks that failed while the channel came back), but its turn began before the
+  sleep ended and a hook (the turn's stop, a compaction) came after it, the next
+  `user-prompt` says the host was asleep during the last turn. A turn that was over before
+  the host slept hears nothing.
+- Each sleep is told once per session (sandbox, harness and session ID). The notes are
+  answered in Studio from memory: tool events never reach agentmem, and a prompt's note
+  goes before the memory's context, or alone when memory fails. Chats get the same notes,
+  since their harnesses run the same hooks. Nothing else changes: nothing is woken, retried
+  or stopped.
+- The notes stay out of memory: Claude Code keeps hook context as attachments and Codex as
+  developer messages, which extraction skips, and OpenCode's are in tool output or the
+  system prompt.
 
 ## Persistence
 
