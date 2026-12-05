@@ -387,6 +387,9 @@ Under `/api/environments/{env}`:
   `POST /mcp/{id}/login/{attempt}/paste {url}` takes a pasted address; `DELETE /mcp/{id}/login` signs
   out. The callback is `GET /oauth/mcp/callback`, on Studio's own listener.
 - `GET /mcp/{id}/calls`, and `GET /mcp/{id}/log` for install output and stderr.
+- Stage 1 added `POST /mcp/parse`, which reads custom JSON for the form without storing it, and
+  `GET /sandboxes/{id}/mcp`, which says whether a computer needs **Restart to apply**
+  ([mcp.md](../mcp.md#api-and-events)).
 
 Elsewhere:
 
