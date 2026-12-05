@@ -261,7 +261,7 @@ var o=document.getElementById("open");if(o)o.onclick=function(e){e.preventDefaul
 var h=document.getElementById("here");if(h)h.onclick=function(e){e.preventDefault();location.replace(d.next)}})()</script>`
 
 // pageStyle is the look of the pages the proxy answers with itself.
-const pageStyle = `font:15px system-ui;margin:3rem;color:#444;max-width:40rem`
+const pageStyle = `font:15px system-ui;margin:clamp(1rem,6vw,3rem);color:#444;max-width:40rem`
 
 // studioPage answers in place of the app's response with a page of Studio's. The app's cookies
 // stay, so a redirect that also signed in still does.
