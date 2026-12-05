@@ -319,14 +319,17 @@ for its next time. The user marking a repeating task done ends its schedule.
 checks but doesn't wait: a run that can't start is a 409 that says why, and isn't logged.
 `GET .../tasks/{task}/runs` lists a task's runs, newest first, at most 100, and `GET
 .../teammates/{id}/task-runs` the latest 20 of all its tasks, which the Activity list merges
-with the check-ins. Outcomes are `started`, `done`, `skipped` and `missed`.
+with the check-ins. Outcomes are `started`, `done`, `skipped` and `missed`. Runs are kept 90
+days, and past that a task's newest 100, what its list shows, so its last run stays.
 
 ## Check-ins (heartbeats)
 
 Off by default. A teammate has one check-in schedule: `PUT
 /api/environments/{env}/teammates/{id}/heartbeat` with `everyHours` (1 to 24), `fromHour` (0 to
 23) and `toHour` (1 to 24, after `fromHour`), in the Studio host's local time. `DELETE` turns
-the schedule off and keeps its window for the next time. `GET .../heartbeats` lists the log.
+the schedule off and keeps its window for the next time. `GET .../heartbeats` lists the log,
+which keeps 90 days, and past that a teammate's newest 200 check-ins, as many as it lists.
+The scheduler prunes both logs once an hour.
 
 Every minute the scheduler (`heartbeat.Service`, run from `cmd/studio`) checks the schedules. A
 check-in is due when the local hour is inside the window and `everyHours` have passed since the

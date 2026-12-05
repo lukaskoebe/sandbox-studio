@@ -47,6 +47,11 @@ const (
 	// is tried again every retryEvery, maxRetries times.
 	retryEvery = 15 * time.Minute
 	maxRetries = 3
+	// keepDays is how long the written days, the questions about them, their usage and the
+	// closed plans are kept: history the user can still page back through. The notes only
+	// feed the writing of their day and are kept noteDays.
+	keepDays = 730
+	noteDays = 30
 )
 
 // ErrWriting means the day is being written already.
@@ -80,6 +85,7 @@ type Service struct {
 	retry   map[string]retryState // environment -> a scheduled write to try again
 	folded  map[string]time.Time  // environment/teammate -> the last fold
 	asking  map[string]bool       // environment -> an answer is being written
+	pruned  time.Time             // when old history was last pruned
 	asks    sync.WaitGroup        // the answers being written
 	plans   sync.WaitGroup        // the plans being drafted or carried out
 	planMu  sync.Mutex            // keeps two changes of a plan from crossing
@@ -146,6 +152,7 @@ func (s *Service) Tick(ctx context.Context) {
 		s.log().Warn("lead: listing environments failed", "err", err)
 		return
 	}
+	s.prune(ctx, envs, s.now())
 	for _, e := range envs {
 		set, err := s.Store.LeadSettings(ctx, e.ID)
 		if err != nil {
@@ -162,6 +169,52 @@ func (s *Service) Tick(ctx context.Context) {
 			}
 		}
 		s.orders(ctx, e.ID, now)
+	}
+}
+
+// prune forgets, once an hour, what no longer counts: the history older than keepDays (notes
+// older than noteDays), and what Lead holds in memory for environments that were deleted or
+// for days it no longer writes.
+func (s *Service) prune(ctx context.Context, envs []store.Environment, now time.Time) {
+	s.mu.Lock()
+	if now.Sub(s.pruned) < time.Hour {
+		s.mu.Unlock()
+		return
+	}
+	s.pruned = now
+	live := map[string]bool{}
+	for _, e := range envs {
+		live[e.ID] = true
+	}
+	// Only today and yesterday are written (due), so a quiet mark or a retry of an earlier
+	// day has no use; a fold older than foldEvery doesn't hold the next one back.
+	yesterday := now.AddDate(0, 0, -1).Format(time.DateOnly)
+	for k := range s.quiet {
+		env, rest, _ := strings.Cut(k, "/")
+		if day, _, _ := strings.Cut(rest, "@"); !live[env] || day < yesterday {
+			delete(s.quiet, k)
+		}
+	}
+	for env, r := range s.retry {
+		if !live[env] || r.day < yesterday {
+			delete(s.retry, env)
+		}
+	}
+	for k, at := range s.folded {
+		if env, _, _ := strings.Cut(k, "/"); !live[env] || now.Sub(at) >= foldEvery {
+			delete(s.folded, k)
+		}
+	}
+	s.mu.Unlock()
+
+	if err := s.Store.PruneLeadDays(ctx, now.AddDate(0, 0, -keepDays).Format(time.DateOnly)); err != nil {
+		s.log().Warn("lead: pruning old days failed", "err", err)
+	}
+	if err := s.Store.PruneLeadNotes(ctx, now.AddDate(0, 0, -noteDays).Format(time.DateOnly)); err != nil {
+		s.log().Warn("lead: pruning old notes failed", "err", err)
+	}
+	if err := s.Store.PruneLeadPlans(ctx, now.AddDate(0, 0, -keepDays)); err != nil {
+		s.log().Warn("lead: pruning old plans failed", "err", err)
 	}
 }
 

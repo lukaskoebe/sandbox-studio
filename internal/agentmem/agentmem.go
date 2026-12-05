@@ -311,6 +311,33 @@ func (s *Service) log(ctx context.Context, c caller, sessionID string, entries .
 	}
 }
 
+// logDays is how long memory keeps its sessions, their log and the judge's cached verdicts
+// and rejections. A teammate's newest maxPastSessions sessions with a summary stay longer, as
+// its next session's context still names them.
+const logDays = 90
+
+// prune deletes what memory kept past logDays, and the verdicts and rejections of an
+// earlier judge prompt, which no run asks for again.
+func (s *Service) prune(ctx context.Context, now time.Time) error {
+	before := now.AddDate(0, 0, -logDays).Unix()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`DELETE FROM memory_agent_sessions WHERE last_event_at < ? AND id NOT IN (SELECT id FROM
+			(SELECT id, ROW_NUMBER() OVER (PARTITION BY environment_id, teammate_id ORDER BY last_event_at DESC, id) AS n
+			FROM memory_agent_sessions WHERE summary != '') WHERE n <= ?)`, []any{before, maxPastSessions}},
+		{`DELETE FROM memory_session_log WHERE at < ?`, []any{before}},
+		{`DELETE FROM memory_judgments WHERE created_at < ? OR prompt_version != ?`, []any{before, judgePromptVersion}},
+		{`DELETE FROM memory_judge_rejections WHERE last_at < ? OR prompt_version != ?`, []any{before, judgePromptVersion}},
+	} {
+		if _, err := s.db.ExecContext(ctx, q.sql, q.args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // injectedIDs are the items already given to a session, which recall skips.
 func (s *Service) injectedIDs(ctx context.Context, sessionID string) (map[string]bool, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT item_id FROM memory_session_log WHERE session_id = ? AND kind IN ('context', 'recall') AND item_id != ''`, sessionID)

@@ -37,6 +37,14 @@ const Message = "Heartbeat: review your open tasks and continue the most importa
 // taskBytes bounds the task list in a message. The agent lists the rest with tasks_list.
 const taskBytes = 16 << 10
 
+// The logs of check-ins and task runs keep logDays, and past that what their lists show: a
+// teammate's newest keepBeats check-ins and a task's newest keepRuns runs.
+const (
+	logDays   = 90
+	keepBeats = 200
+	keepRuns  = 100
+)
+
 // Sandboxes is the part of the sandbox manager that check-ins use.
 type Sandboxes interface {
 	Get(ctx context.Context, envID, id string) (sandboxes.View, error)
@@ -65,9 +73,10 @@ type Service struct {
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 
-	mu    sync.Mutex
-	busy  map[string]bool     // teammates whose check-in or task run is being decided
-	waits map[string]waitInfo // due runs that wait for a busy teammate, by task
+	mu     sync.Mutex
+	busy   map[string]bool     // teammates whose check-in or task run is being decided
+	waits  map[string]waitInfo // due runs that wait for a busy teammate, by task
+	pruned time.Time           // when the logs were last pruned
 }
 
 func (s *Service) log() *slog.Logger {
@@ -105,6 +114,27 @@ func (s *Service) Tick(ctx context.Context) {
 	now := s.now()
 	s.beatDue(ctx, now)
 	s.runDue(ctx, now)
+	s.prune(ctx, now)
+}
+
+// prune deletes old entries of the logs, once an hour.
+func (s *Service) prune(ctx context.Context, now time.Time) {
+	s.mu.Lock()
+	due := now.Sub(s.pruned) >= time.Hour
+	if due {
+		s.pruned = now
+	}
+	s.mu.Unlock()
+	if !due {
+		return
+	}
+	before := now.AddDate(0, 0, -logDays)
+	if err := s.Store.PruneBeats(ctx, before, keepBeats); err != nil {
+		s.log().Warn("heartbeats: pruning the log", "err", err)
+	}
+	if err := s.Store.PruneTaskRuns(ctx, before, keepRuns); err != nil {
+		s.log().Warn("heartbeats: pruning the task runs", "err", err)
+	}
 }
 
 func (s *Service) beatDue(ctx context.Context, now time.Time) {

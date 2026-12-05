@@ -367,7 +367,10 @@ still land.
 
 Every injection and write goes to the session log (migration `015_memory_sessions.sql`)
 with the item, its score and why: the search explanation plus the threshold it passed, or
-the extraction's model, tokens, cost and any rejection.
+the extraction's model, tokens, cost and any rejection. The log keeps 90 days, and so do the
+sessions, except each teammate's three newest with a summary, which its next session's
+context still names; the judge's cached verdicts and rejections keep 90 days too, and only
+those of the current prompt. `RunDreams` prunes them once an hour.
 
 **Chats.** When a chat goes idle (a turn ended, or it came back from the terminal), Studio
 waits 3 minutes; another turn moves that out. Then it condenses the chat's items after its

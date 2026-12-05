@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -574,5 +575,74 @@ func TestDefaultUtilityNeverLogsKey(t *testing.T) {
 	// A provider whose key was never added has no utility model: its calls would carry no key.
 	if _, ok := UtilityFor(store.Provider{Kind: "openai_compatible", BaseURL: "http://x/v1", Model: "qwen"}); ok {
 		t.Fatal("a provider without its key can make utility calls")
+	}
+}
+
+// Memory forgets its sessions, their log and the judge's cache past logDays, but keeps the
+// sessions a teammate's next context still names.
+func TestPruneKeepsWhatContextNames(t *testing.T) {
+	f := newFixture(t)
+	db := f.st.DB()
+	old, recent := f.now.AddDate(0, 0, -logDays-1).Unix(), f.now.Add(-time.Hour).Unix()
+	session := func(id string, at int64, summary string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO memory_agent_sessions (id, environment_id, teammate_id, sandbox_id, harness, session_ref, started_at, last_event_at, summary)
+			VALUES (?, ?, ?, ?, 'claude', ?, ?, ?, ?)`, id, f.env, f.ada.ID, f.sbAda.ID, id, at, at, summary); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO memory_session_log (environment_id, session_id, teammate_id, sandbox_id, at, kind, summary)
+			VALUES (?, ?, ?, ?, ?, 'write', 'saved')`, f.env, id, f.ada.ID, f.sbAda.ID, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Four old sessions with a summary (the newest three stay), one without, one recent.
+	for i := range 4 {
+		session("old-"+strconv.Itoa(i), old-int64(i), "Worked on the importer.")
+	}
+	session("old-bare", old, "")
+	session("recent", recent, "")
+	judged := func(hash string, version int, at int64) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO memory_judgments (environment_id, pair_hash, model, prompt_version, verdict, created_at) VALUES (?, ?, 'm', ?, 'no_conflict', ?)`,
+			f.env, hash, version, at); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO memory_judge_rejections (environment_id, pair_hash, model, prompt_version, attempts, last_at) VALUES (?, ?, 'm', ?, 1, ?)`,
+			f.env, hash, version, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	judged("old", judgePromptVersion, old)
+	judged("earlier-prompt", judgePromptVersion-1, recent)
+	judged("recent", judgePromptVersion, recent)
+
+	if err := f.svc.prune(f.ctx, f.now); err != nil {
+		t.Fatal(err)
+	}
+	ids := func(q string) string {
+		t.Helper()
+		rows, err := db.Query(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, s)
+		}
+		return strings.Join(out, " ")
+	}
+	if got := ids("SELECT id FROM memory_agent_sessions ORDER BY id"); got != "old-0 old-1 old-2 recent" {
+		t.Errorf("sessions %q", got)
+	}
+	if got := ids("SELECT session_id FROM memory_session_log ORDER BY id"); got != "recent" {
+		t.Errorf("log of %q", got)
+	}
+	if got := ids("SELECT pair_hash FROM memory_judgments") + "/" + ids("SELECT pair_hash FROM memory_judge_rejections"); got != "recent/recent" {
+		t.Errorf("judgments/rejections %q", got)
 	}
 }

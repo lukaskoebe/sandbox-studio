@@ -50,6 +50,13 @@ Days are local dates (`YYYY-MM-DD`) in Studio's time zone, since the day is the 
   midnight, and `days`, as the settings' bits), whether it is on, the day it last came due
   (`last_day`), the plan it drafted last, and a note when it drafted none.
 
+Once an hour the tick prunes: written days, their usage and the questions about them after
+two years (730 days), which is more than the day page's previous and next reach; notes after
+30 days, as they only feed the writing of their day; and plans closed (`done`, `cancelled`,
+`failed`) and unchanged for two years, with their conversations, except the last plan of a
+standing order. Open plans stay. Lead also forgets what it holds in memory for environments
+that were deleted, and for days it no longer writes (which day was quiet, a retry).
+
 ## How a day is written
 
 `Service.Run` ticks every minute. Before `write_at` on a day it is written on, a tick folds

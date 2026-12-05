@@ -106,6 +106,14 @@ func (s *Store) Beats(ctx context.Context, envID, teammateID string, limit int) 
 	return out, rows.Err()
 }
 
+// PruneBeats deletes the check-ins logged before before, except each teammate's newest keep.
+func (s *Store) PruneBeats(ctx context.Context, before time.Time, keep int) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM teammate_heartbeats WHERE at < ? AND rowid NOT IN (SELECT rowid FROM
+		(SELECT rowid, ROW_NUMBER() OVER (PARTITION BY teammate_id ORDER BY at DESC, rowid DESC) AS n FROM teammate_heartbeats) WHERE n <= ?)`,
+		before.Unix(), keep)
+	return err
+}
+
 // RunningHeartbeats counts a teammate's heartbeat chats that are running a turn.
 func (s *Store) RunningHeartbeats(ctx context.Context, envID, teammateID string) (int, error) {
 	var n int

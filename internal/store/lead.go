@@ -620,6 +620,33 @@ func (s *Store) SaveLeadOrder(ctx context.Context, o LeadOrder) error {
 	return nil
 }
 
+// PruneLeadDays deletes what Lead kept of the days before before (YYYY-MM-DD): the written
+// days, their usage and the questions about them.
+func (s *Store) PruneLeadDays(ctx context.Context, before string) error {
+	for _, table := range []string{"lead_days", "lead_usage", "lead_asks"} {
+		if _, err := s.db.ExecContext(ctx, "DELETE FROM "+table+" WHERE day < ?", before); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PruneLeadNotes deletes the teammates' notes of the days before before (YYYY-MM-DD). The
+// notes only feed the writing of their day.
+func (s *Store) PruneLeadNotes(ctx context.Context, before string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM lead_notes WHERE day < ?", before)
+	return err
+}
+
+// PruneLeadPlans deletes the plans that closed (done, cancelled or failed) and last changed
+// before before, with their conversations. An open plan stays, and so does the last plan of
+// a standing order, which the order links to.
+func (s *Store) PruneLeadPlans(ctx context.Context, before time.Time) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM lead_plans WHERE state IN (?, ?, ?) AND updated_at < ?
+		AND id NOT IN (SELECT last_plan_id FROM lead_orders)`, LeadPlanDone, LeadPlanCancelled, LeadPlanFailed, before.Unix())
+	return err
+}
+
 // DeleteLeadOrder removes a standing order. The plans it drafted stay.
 func (s *Store) DeleteLeadOrder(ctx context.Context, envID, id string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM lead_orders WHERE id = ? AND environment_id = ?`, id, envID)

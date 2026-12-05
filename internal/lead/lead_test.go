@@ -514,6 +514,55 @@ func TestCallsDontWaitForEachOther(t *testing.T) {
 	}
 }
 
+// Lead forgets, once an hour, the history past its time and what it holds in memory for
+// deleted environments and days it no longer writes.
+func TestPruneForgetsWhatNoLongerCounts(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.Local)
+	day := func(d int) string { return now.AddDate(0, 0, d).Format(time.DateOnly) }
+	for _, d := range []string{day(-800), day(-1)} {
+		if err := f.st.PutLeadDay(ctx, store.LeadDay{EnvironmentID: f.env, Day: d, WrittenAt: now, Trigger: "schedule", Facts: []byte("{}")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := store.DefaultLeadSettings()
+	f.svc.quiet = map[string]bool{quietKey(f.env, day(0), set): true, quietKey(f.env, day(-1), set): true,
+		quietKey(f.env, day(-2), set): true, quietKey("gone", day(0), set): true}
+	f.svc.retry = map[string]retryState{f.env: {day: day(-3)}, "gone": {day: day(0)}}
+	f.svc.folded = map[string]time.Time{f.env + "/" + f.ada.ID: now.Add(-time.Minute), f.env + "/old": now.Add(-time.Hour), "gone/x": now}
+	envs, err := f.st.Environments(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.prune(ctx, envs, now)
+	if len(f.svc.quiet) != 2 || !f.svc.quiet[quietKey(f.env, day(0), set)] || !f.svc.quiet[quietKey(f.env, day(-1), set)] {
+		t.Errorf("quiet %v", f.svc.quiet)
+	}
+	if len(f.svc.retry) != 0 {
+		t.Errorf("retry %v", f.svc.retry)
+	}
+	if _, ok := f.svc.folded[f.env+"/"+f.ada.ID]; len(f.svc.folded) != 1 || !ok {
+		t.Errorf("folded %v", f.svc.folded)
+	}
+	if _, err := f.st.LeadDay(ctx, f.env, day(-800)); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a day of more than two years ago: %v", err)
+	}
+	if _, err := f.st.LeadDay(ctx, f.env, day(-1)); err != nil {
+		t.Errorf("yesterday: %v", err)
+	}
+	// Within the hour it waits.
+	f.svc.quiet[quietKey("gone", day(0), set)] = true
+	f.svc.prune(ctx, envs, now.Add(10*time.Minute))
+	if len(f.svc.quiet) != 3 {
+		t.Errorf("pruned again within the hour: %v", f.svc.quiet)
+	}
+	f.svc.prune(ctx, envs, now.Add(time.Hour))
+	if len(f.svc.quiet) != 2 {
+		t.Errorf("not pruned after the hour: %v", f.svc.quiet)
+	}
+}
+
 func TestSummarizeOnce(t *testing.T) {
 	f := newFixture(t)
 	f.llm.day = goodDay

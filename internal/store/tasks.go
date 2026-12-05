@@ -344,6 +344,15 @@ func (s *Store) TeammateTaskRuns(ctx context.Context, envID, teammateID string, 
 	return s.taskRuns(ctx, "environment_id = ? AND teammate_id = ?", limit, envID, teammateID)
 }
 
+// PruneTaskRuns deletes the runs logged before before, except each task's newest keep, so a
+// task keeps its latest run (LastRun).
+func (s *Store) PruneTaskRuns(ctx context.Context, before time.Time, keep int) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM task_runs WHERE at < ? AND rowid NOT IN (SELECT rowid FROM
+		(SELECT rowid, ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY at DESC, rowid DESC) AS n FROM task_runs) WHERE n <= ?)`,
+		before.Unix(), max(keep, 1))
+	return err
+}
+
 // RunningTaskChats counts the chats of a task's runs that are running a turn.
 func (s *Store) RunningTaskChats(ctx context.Context, envID, taskID string) (int, error) {
 	var n int

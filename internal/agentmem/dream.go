@@ -1307,15 +1307,23 @@ func (s *Service) DreamDue(ctx context.Context) {
 }
 
 // RunDreams consolidates memory on schedule until ctx ends; on-demand dreams started
-// with StartDream also stop with ctx.
+// with StartDream also stop with ctx. Once an hour it also prunes what memory kept past
+// its time (prune).
 func (s *Service) RunDreams(ctx context.Context) {
 	s.dreamMu.Lock()
 	s.bg = ctx
 	s.dreamMu.Unlock()
 	t := time.NewTicker(dreamTick)
 	defer t.Stop()
+	var pruned time.Time
 	for {
 		s.DreamDue(ctx)
+		if now := s.now(); now.Sub(pruned) >= time.Hour {
+			if err := s.prune(ctx, now); err != nil && ctx.Err() == nil {
+				s.Log.Warn("pruning memory's logs failed", "err", err)
+			}
+			pruned = now
+		}
 		select {
 		case <-ctx.Done():
 			return
