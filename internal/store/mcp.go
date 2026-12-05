@@ -44,7 +44,7 @@ type MCPServer struct {
 	PlaceholderHosts map[string][]string `json:"placeholderHosts" doc:"Secret fields in placeholder mode, by field: the broker VM holds a placeholder, which the gateway swaps for the value in its requests to these hosts. Other secret fields are in value mode"`
 	// Placeholders are those fields' placeholders, by field.
 	Placeholders map[string]string `json:"-"`
-	Auth         string            `json:"auth" enum:"none,header" doc:"How Studio signs in to the server: none, or headers with a secret"`
+	Auth         string            `json:"auth" enum:"none,header,oauth" doc:"How Studio signs in to the server: none, headers with a secret, or OAuth (a sign-in in Studio)"`
 	AssignAll    bool              `json:"assignAll" doc:"Every agent and plain computer of the environment has it, present and future"`
 	Status       string            `json:"status" enum:"ready,failed,needs-login,off,installing"`
 	// StatusNote says why it failed or needs a sign-in, or what an install is doing.
