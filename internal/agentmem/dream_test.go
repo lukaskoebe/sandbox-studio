@@ -514,6 +514,26 @@ func TestTidyForgetsWorkingStateTheUserMentioned(t *testing.T) {
 	if f.get(wrote.ID).Status != memory.StatusActive || f.get(x.ID).Status != memory.StatusActive {
 		t.Fatalf("written by the user: %s, rewritten %s", f.get(wrote.ID).Status, f.get(x.ID).Status)
 	}
+	// A rewrite from before rewrites recorded a source: the user tier and the resolved conflict
+	// say the user wrote it.
+	old := f.mkAs(ada, memory.KindFact, "In sandbox tektara, the web repo is on branch beispielhaus.", "tektara", "", day(4),
+		memory.Origin{Tier: memory.TierInferred, AuthorTeammate: f.ada.ID, SessionRef: "s4", Evidence: "test"})
+	other := f.mkAs(ada, memory.KindFact, "In sandbox tektara, the web repo is on branch main.", "tektara", "", day(5),
+		memory.Origin{Tier: memory.TierInferred, AuthorTeammate: f.ada.ID, SessionRef: "s5", Evidence: "test"})
+	c2, _, err := f.mem.OpenConflict(f.ctx, f.env, old.ID, other.ID, "contradiction", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.DB().Exec(`UPDATE memory_facts SET tier = 'user', status = 'active', text = 'In sandbox tektara, the web repo is on branch beispielhaus while the house is built.' WHERE id = ?`, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.DB().Exec(`UPDATE memory_conflicts SET status = 'resolved', resolution = 'keep_both' WHERE id = ?`, c2.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.dream(ada)
+	if f.get(old.ID).Status != memory.StatusActive {
+		t.Fatalf("an older rewrite was forgotten: %s", f.get(old.ID).Status)
+	}
 }
 
 func TestDreamLockAndManualStart(t *testing.T) {

@@ -523,15 +523,20 @@ func (s *Service) FactSources(ctx context.Context, envID, factID string) ([]Sour
 	return out, rows.Err()
 }
 
-// WrittenByUser reports whether the user wrote the fact's text in Studio: on the memory page,
-// or as a conflict's resolution. Those writes record a user source without a session or an
-// author, unlike a fact extraction raised to the user tier because the user said it in a
-// session.
+// WrittenByUser reports whether the user wrote or chose the fact's text in Studio: on the
+// memory page, or as a conflict's resolution. Those writes record a user source without a
+// session or an author, unlike a fact extraction raised to the user tier because the user said
+// it in a session. A conflict's rewrite from before rewrites recorded a source still counts:
+// keep_both's rewrite is the one resolution that raises a fact to the user tier.
 func (s *Service) WrittenByUser(ctx context.Context, envID, factID string) (bool, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_sources s JOIN memory_fact_sources fs ON fs.source_id = s.id
-		WHERE s.environment_id = ? AND fs.fact_id = ? AND s.kind = ? AND s.session_ref = '' AND s.author_teammate = ''`,
-		envID, factID, TierUser).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT
+		(SELECT COUNT(*) FROM memory_sources s JOIN memory_fact_sources fs ON fs.source_id = s.id
+			WHERE s.environment_id = ? AND fs.fact_id = ? AND s.kind = ? AND s.session_ref = '' AND s.author_teammate = '')
+		+ (SELECT COUNT(*) FROM memory_conflicts c JOIN memory_facts f ON f.id = ?
+			WHERE c.environment_id = ? AND c.status = 'resolved' AND c.resolution = 'keep_both'
+			AND f.tier = ? AND (c.fact_a = f.id OR c.fact_b = f.id))`,
+		envID, factID, TierUser, factID, envID, TierUser).Scan(&n)
 	return n > 0, err
 }
 
