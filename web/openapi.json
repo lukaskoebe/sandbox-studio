@@ -572,6 +572,95 @@
         ],
         "type": "object"
       },
+      "BrokerLogin": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "description": "The sign-in's ID, for a replay of the address the browser ended on",
+            "type": "string"
+          },
+          "computer": {
+            "description": "The computer whose process of the server asked: a sandbox ID, or studio for Studio's own",
+            "type": "string"
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceCode",
+            "description": "A device code the program printed: open its page and enter the code"
+          },
+          "expires": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "host": {
+            "description": "The page's host: the provider the user signs in to",
+            "type": "string"
+          },
+          "path": {
+            "description": "The path the answer must come back to",
+            "type": "string"
+          },
+          "port": {
+            "description": "The loopback port in the broker VM the program waits on for the answer; absent when it waits on none",
+            "format": "int64",
+            "type": "integer"
+          },
+          "url": {
+            "description": "The page the program opened, to open in a browser",
+            "type": "string"
+          },
+          "via": {
+            "description": "How the answer reached the program, once it did: the address the user pasted, replayed in the broker",
+            "enum": [
+              "paste"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "url",
+          "host",
+          "computer",
+          "expires"
+        ],
+        "type": "object"
+      },
+      "BrokerLoginState": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "description": "Where the program keeps its sign-in, as its server.json says: Sign out removes them. Absent when Studio doesn't know",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "host": {
+            "description": "The provider's host of that sign-in",
+            "type": "string"
+          },
+          "signedInAt": {
+            "description": "When the program last took a sign-in through Studio",
+            "format": "date-time",
+            "type": "string"
+          },
+          "via": {
+            "description": "How the answer reached the program: the address the user pasted, replayed in the broker",
+            "enum": [
+              "paste"
+            ],
+            "type": "string"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/BrokerLogin",
+            "description": "A sign-in the program asked for, waiting for the user"
+          }
+        },
+        "type": "object"
+      },
       "BrowserAction": {
         "additionalProperties": false,
         "properties": {
@@ -3030,6 +3119,26 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "DeviceCode": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "host",
+          "code"
+        ],
         "type": "object"
       },
       "DiffSummary": {
@@ -7863,6 +7972,10 @@
       "LoginPayload": {
         "additionalProperties": false,
         "properties": {
+          "broker": {
+            "$ref": "#/components/schemas/BrokerLogin",
+            "description": "A sign-in a local server's own program asked for, in its broker VM"
+          },
           "mcp": {
             "description": "The server's slug",
             "type": "string"
@@ -7871,10 +7984,11 @@
             "type": "string"
           },
           "reason": {
-            "description": "expired: the sign-in ran out or was revoked; scope: the server asks for more access",
+            "description": "expired: the sign-in ran out or was revoked; scope: the server asks for more access; requested: a local server's program asks for a sign-in (Broker)",
             "enum": [
               "expired",
-              "scope"
+              "scope",
+              "requested"
             ],
             "type": "string"
           },
@@ -8475,6 +8589,10 @@
               "oauth"
             ],
             "type": "string"
+          },
+          "brokerLogin": {
+            "$ref": "#/components/schemas/BrokerLoginState",
+            "description": "A package server's own sign-in: its program keeps the tokens in its broker VM, and Studio knows when and where the user signed in"
           },
           "command": {
             "$ref": "#/components/schemas/Command",
@@ -11612,6 +11730,33 @@
         },
         "required": [
           "title"
+        ],
+        "type": "object"
+      },
+      "ReplayOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "server": {
+            "$ref": "#/components/schemas/MCPServerView"
+          },
+          "signedIn": {
+            "description": "The program took the answer (a 2xx or 3xx status)",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "The HTTP status the program answered with",
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "description": "The start of its answer, as plain text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "status",
+          "signedIn"
         ],
         "type": "object"
       },
@@ -20841,7 +20986,7 @@
     },
     "/api/environments/{env}/mcp/{id}/login": {
       "delete": {
-        "description": "Signs out of a server: Studio revokes the tokens where the provider offers revocation and deletes them. Agents can't use the server until the user signs in again.",
+        "description": "Signs out of a server: Studio revokes the tokens where the provider offers revocation and deletes them. Agents can't use the server until the user signs in again. For a package server, whose program keeps its own sign-in in its broker VM, Studio stops its processes and removes the files its server.json names, or with reset empties the VM's home and seeds it again as the image left it. The install stays.",
         "operationId": "signOutMCPServer",
         "parameters": [
           {
@@ -20862,6 +21007,16 @@
             "schema": {
               "description": "MCP server ID",
               "type": "string"
+            }
+          },
+          {
+            "description": "For a package server: reset its broker VM's home instead of removing the files its server.json names",
+            "explode": false,
+            "in": "query",
+            "name": "reset",
+            "schema": {
+              "description": "For a package server: reset its broker VM's home instead of removing the files its server.json names",
+              "type": "boolean"
             }
           }
         ],
@@ -21065,6 +21220,79 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MCPServerView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/login/{attempt}/replay": {
+      "post": {
+        "description": "Hands the address the user's browser ended on to a package server's program that asked for a sign-in: Studio sends a GET of its exact path and query to the loopback port the program waits on, in its broker VM, and answers with how the program took it. Only an http address on localhost or 127.0.0.1, on that port and the redirect URI's path, is replayed, while the sign-in lasts and the program's process runs.",
+        "operationId": "replayMCPLogin",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The sign-in's ID, from startMCPLogin",
+            "in": "path",
+            "name": "attempt",
+            "required": true,
+            "schema": {
+              "description": "The sign-in's ID, from startMCPLogin",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpPasteInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayOutBody"
                 }
               }
             },

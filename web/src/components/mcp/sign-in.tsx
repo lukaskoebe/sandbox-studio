@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { KeyIcon, SignInIcon, SignOutIcon } from "@phosphor-icons/react"
 import { useDecideApproval } from "@/components/approval-decision"
 import { Ident } from "@/components/ident"
+import { BrokerSignIn } from "@/components/mcp/broker-sign-in"
 import { refreshMcp } from "@/components/mcp/tools"
 import { SectionHeader } from "@/components/section-header"
 import {
@@ -575,6 +576,7 @@ export function McpLoginDecision({ approval }: { approval: Approval }) {
   const decide = useDecideApproval()
   const env = approval.environmentId
   if (!p) return null
+  if (p.broker) return <BrokerLoginDecision approval={approval} />
   return (
     <div className="grid gap-2">
       <p className="text-xs text-muted-foreground">
@@ -625,6 +627,60 @@ export function McpLoginDecision({ approval }: { approval: Approval }) {
             server={{ id: p.mcpId, title: p.title }}
             again
           />
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The card of a sign-in a local server's own program asked for: it ran open-url in its broker
+ * VM, as it would open a browser. The provider's host is named plainly, as the user signs in
+ * there; the page, a device code and the paste-back are below. Not now dismisses it; the
+ * program asks again when an agent next needs it.
+ */
+function BrokerLoginDecision({ approval }: { approval: Approval }) {
+  const p = approval.mcpLogin
+  const decide = useDecideApproval()
+  const env = approval.environmentId
+  const b = p?.broker
+  if (!p || !b) return null
+  return (
+    <div className="grid gap-3">
+      <p className="text-xs text-muted-foreground">
+        <span className="text-foreground">{p.title}</span> wants you to sign in
+        at <Ident>{b.host}</Ident>. Its program runs in a VM of its own, for{" "}
+        <span className="text-foreground">{b.computer}</span>, and keeps the
+        sign-in there; Studio holds no token.{" "}
+        <Link
+          to="/e/$env/settings/mcp/$id"
+          params={{ env, id: p.mcpId }}
+          className="underline underline-offset-4 hover:text-foreground"
+        >
+          Its page
+        </Link>
+      </p>
+      <BrokerSignIn
+        env={env}
+        server={{ id: p.mcpId, title: p.title }}
+        login={b}
+      />
+      <div className="flex items-center gap-1.5">
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={decide.isPending}
+          onClick={() =>
+            decide.mutate({
+              params: { path: { env, id: approval.id } },
+              body: { action: "dismiss", scope: "environment" },
+            })
+          }
+        >
+          Not now
+        </Button>
+        <span className="ml-auto text-xs text-muted-foreground">
+          Works until {when(b.expires)}
         </span>
       </div>
     </div>

@@ -493,6 +493,13 @@ function RowActions({
       />
     )
   if (a.kind === "mcp.call" && a.mcpCall) return <McpCallActions approval={a} />
+  // A local server's own program asks for a sign-in: the card has the page and the paste.
+  if (a.kind === "mcp.login" && a.mcpLogin?.broker)
+    return (
+      <Button size="sm" onClick={onOpen}>
+        Sign in
+      </Button>
+    )
   if (a.kind === "mcp.login" && a.mcpLogin)
     return (
       <SignInButton

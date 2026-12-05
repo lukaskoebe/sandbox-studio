@@ -1194,7 +1194,7 @@ export interface paths {
         put?: never;
         /** @description Starts an OAuth sign-in to a remote server: Studio finds its authorization server, registers itself at the server's own registration endpoint unless the user set a client ID, and answers with the provider's address to open in a new tab. The provider sends the browser back to Studio's callback, which finishes the sign-in, or for a redirect URI of the user's own the user pastes the address it ended on (pasteMCPLogin). Only the user starts a sign-in. */
         post: operations["startMCPLogin"];
-        /** @description Signs out of a server: Studio revokes the tokens where the provider offers revocation and deletes them. Agents can't use the server until the user signs in again. */
+        /** @description Signs out of a server: Studio revokes the tokens where the provider offers revocation and deletes them. Agents can't use the server until the user signs in again. For a package server, whose program keeps its own sign-in in its broker VM, Studio stops its processes and removes the files its server.json names, or with reset empties the VM's home and seeds it again as the image left it. The install stays. */
         delete: operations["signOutMCPServer"];
         options?: never;
         head?: never;
@@ -1229,6 +1229,23 @@ export interface paths {
         put?: never;
         /** @description Finishes a sign-in from the address the browser ended on, when the provider sent it somewhere Studio can't receive. The same checks apply as at the callback: the state, the redirect URI exactly, the issuer and PKCE. */
         post: operations["pasteMCPLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/login/{attempt}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Hands the address the user's browser ended on to a package server's program that asked for a sign-in: Studio sends a GET of its exact path and query to the loopback port the program waits on, in its broker VM, and answers with how the program took it. Only an http address on localhost or 127.0.0.1, on that port and the redirect URI's path, is replayed, while the sign-in lasts and the program's process runs. */
+        post: operations["replayMCPLogin"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4412,6 +4429,50 @@ export interface components {
             ref?: string;
             repo: string;
         };
+        BrokerLogin: {
+            /** @description The sign-in's ID, for a replay of the address the browser ended on */
+            attempt: string;
+            /** @description The computer whose process of the server asked: a sandbox ID, or studio for Studio's own */
+            computer: string;
+            /** @description A device code the program printed: open its page and enter the code */
+            device?: components["schemas"]["DeviceCode"];
+            /** Format: date-time */
+            expires: string;
+            /** @description The page's host: the provider the user signs in to */
+            host: string;
+            /** @description The path the answer must come back to */
+            path?: string;
+            /**
+             * Format: int64
+             * @description The loopback port in the broker VM the program waits on for the answer; absent when it waits on none
+             */
+            port?: number;
+            /** @description The page the program opened, to open in a browser */
+            url: string;
+            /**
+             * @description How the answer reached the program, once it did: the address the user pasted, replayed in the broker
+             * @enum {string}
+             */
+            via?: "paste";
+        };
+        BrokerLoginState: {
+            /** @description Where the program keeps its sign-in, as its server.json says: Sign out removes them. Absent when Studio doesn't know */
+            files?: string[] | null;
+            /** @description The provider's host of that sign-in */
+            host?: string;
+            /**
+             * Format: date-time
+             * @description When the program last took a sign-in through Studio
+             */
+            signedInAt?: string;
+            /**
+             * @description How the answer reached the program: the address the user pasted, replayed in the broker
+             * @enum {string}
+             */
+            via?: "paste";
+            /** @description A sign-in the program asked for, waiting for the user */
+            waiting?: components["schemas"]["BrokerLogin"];
+        };
         BrowserAction: {
             action: string;
             /** @enum {string} */
@@ -5272,6 +5333,11 @@ export interface components {
             model?: string;
             /** @description Defaults to the environment's first provider */
             providerId?: string;
+        };
+        DeviceCode: {
+            code: string;
+            host: string;
+            url: string;
         };
         DiffSummary: {
             /** Format: int64 */
@@ -6972,14 +7038,16 @@ export interface components {
             why?: unknown;
         };
         LoginPayload: {
+            /** @description A sign-in a local server's own program asked for, in its broker VM */
+            broker?: components["schemas"]["BrokerLogin"];
             /** @description The server's slug */
             mcp: string;
             mcpId: string;
             /**
-             * @description expired: the sign-in ran out or was revoked; scope: the server asks for more access
+             * @description expired: the sign-in ran out or was revoked; scope: the server asks for more access; requested: a local server's program asks for a sign-in (Broker)
              * @enum {string}
              */
-            reason: "expired" | "scope";
+            reason: "expired" | "scope" | "requested";
             /** @description The scopes the server asks for that the sign-in lacks */
             scopes?: string[] | null;
             /**
@@ -7170,6 +7238,8 @@ export interface components {
              * @enum {string}
              */
             auth: "none" | "header" | "oauth";
+            /** @description A package server's own sign-in: its program keeps the tokens in its broker VM, and Studio knows when and where the user signed in */
+            brokerLogin?: components["schemas"]["BrokerLoginState"];
             /** @description What Studio installs and runs for a package server; absent for a remote one */
             command?: components["schemas"]["Command"];
             /** Format: date-time */
@@ -8239,6 +8309,18 @@ export interface components {
         RenameTerminalInBody: {
             /** @description The terminal's name in the UI; empty goes back to the one Studio picks */
             title: string;
+        };
+        ReplayOutBody: {
+            server: components["schemas"]["MCPServerView"];
+            /** @description The program took the answer (a 2xx or 3xx status) */
+            signedIn: boolean;
+            /**
+             * Format: int64
+             * @description The HTTP status the program answered with
+             */
+            status: number;
+            /** @description The start of its answer, as plain text */
+            text?: string;
         };
         Repo: {
             description?: string;
@@ -12881,7 +12963,10 @@ export interface operations {
     };
     signOutMCPServer: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description For a package server: reset its broker VM's home instead of removing the files its server.json names */
+                reset?: boolean;
+            };
             header?: never;
             path: {
                 /** @description Environment ID */
@@ -12978,6 +13063,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MCPServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    replayMCPLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description The sign-in's ID, from startMCPLogin */
+                attempt: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpPasteInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayOutBody"];
                 };
             };
             /** @description Error */

@@ -39,6 +39,7 @@ import {
   useSetToolPolicy,
 } from "@/components/mcp/tools"
 import { Ident } from "@/components/ident"
+import { BrokerSignInSection } from "@/components/mcp/broker-sign-in"
 import { SignInSection } from "@/components/mcp/sign-in"
 import { SectionHeader } from "@/components/section-header"
 import { ServerStatus } from "@/components/settings/mcp"
@@ -154,6 +155,7 @@ export function McpServerSettings({ env, id }: { env: string; id: string }) {
         </dl>
       </section>
       <SignInSection env={env} server={m} />
+      <BrokerSignInSection env={env} server={m} />
       {m.install && <Install env={env} server={m} />}
       <Setup key={m.updatedAt} env={env} server={m} />
       <Computers env={env} server={m} />

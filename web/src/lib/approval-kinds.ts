@@ -330,12 +330,14 @@ const kinds: Record<string, ApprovalKind> = {
     icon: PlugsIcon,
     area: "network",
   },
-  // Studio's OAuth sign-in to an MCP server ran out or lacks a scope; Sign in starts one.
+  // Studio's OAuth sign-in to an MCP server ran out or lacks a scope; Sign in starts one. Or a
+  // local server's own program asks for a sign-in (the broker case).
   "mcp.login": {
     title: "MCP sign-in",
     summary: (a) => {
       const l = a.mcpLogin
       if (!l) return a.subject
+      if (l.broker) return `${l.title} wants you to sign in at ${l.broker.host}`
       return l.reason === "scope"
         ? `${l.title} needs more access: sign in again`
         : `Sign in again to ${l.title}`
