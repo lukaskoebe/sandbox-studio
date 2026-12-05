@@ -85,9 +85,14 @@ takes effect with the next session start, which rewrites the block.
 | Env | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` | `ANTHROPIC_API_KEY` | `OPENAI_API_KEY` |
 | Hooks | plugin `~/.config/opencode/plugins/studio-memory.js` | `hooks` in settings.json | `~/.codex/hooks.json` |
 | MCP | `"mcp": {"studio": {"type": "local", "codemode": false, …}}` | `~/.claude/studio-mcp.json` | `[mcp_servers.studio]` |
+| Studio's MCP servers (system) | `/etc/opencode/opencode.json`: `mcp` entries and `policies` | `/etc/claude-code/managed-settings.json` | `/etc/codex/config.toml` and `requirements.toml` |
 | TUI | `opencode` | `claude --mcp-config ~/.claude/studio-mcp.json` | `codex --dangerously-bypass-hook-trust` |
 | TUI for a chat | `opencode --session <id>` | `claude --resume <id> --mcp-config …` | `codex resume <id> --dangerously-bypass-hook-trust` |
 | State dirs | `~/.local/share/opencode`, `~/.local/state/opencode` | `~/.claude` (plus `~/.claude.json`) | `~/.codex` |
+
+A computer that has [MCP servers Studio owns](mcp.md#in-the-harnesses) also gets system files
+under `/etc`, which the agent user can't change. They name the servers and lock each harness's
+MCP list to them and Studio's own `studio` server.
 
 Auto-approve is safe here because the VM is the sandbox and the gateway's policy governs
 the network. Every harness also gets the git identity in `~/.config/git/config` (managed),

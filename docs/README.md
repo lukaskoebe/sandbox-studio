@@ -26,6 +26,7 @@ data locations, repository layout, security model, testing and conventions.
 | [Logins on this computer](host-logins.md) | offering providers from the host's Claude Code, Codex and opencode logins, and what Studio reads of them | `internal/hostlogins` |
 | [Harnesses and agent sessions](harnesses.md) | adapters, files, hooks, host sleep notes, versions, chats over ACP | `internal/harness`, `internal/chat`, `internal/hostsleep` |
 | [Agent command](agent-cli.md) | `studio` in the sandbox: the MCP tools as commands, flags from schemas, exit codes, `--wait`; `~/forge` | `internal/agentcall`, `internal/gitreview/forgefiles.go` |
+| [MCP servers Studio owns](mcp.md) | remote MCP servers at `mcp.studio.internal`: setup, pinned tools and policies, the call gate, the harnesses' locks under `/etc` | `internal/mcp`, `internal/harness/mcp.go` |
 | [Reports from agents](reports.md) | `studio report`: what Studio takes out, the card, GitHub's new-issue page | `internal/reports` |
 | [Lead](lead.md) | the day written up: notes, facts, sentences, budget, API, pages | `internal/lead` |
 | [Memory](memory.md) | store, search, embeddings, hooks and tools, extraction, consolidation | `internal/memory`, `internal/agentmem` |
@@ -39,5 +40,5 @@ data locations, repository layout, security model, testing and conventions.
 
 - [Decisions and history](decisions.md): decisions log, what changed from v1, milestones.
 - [Spikes](spikes.md): M0 spikes and later live qualifications, with what is still open.
-- Design docs: [chat mode](design/chat-mode.md), [git remotes](design/git-remotes.md), [the TUI's frame](design/tui-frame.md), [scheduled tasks](design/scheduled-tasks.md).
+- Design docs: [chat mode](design/chat-mode.md), [git remotes](design/git-remotes.md), [the TUI's frame](design/tui-frame.md), [scheduled tasks](design/scheduled-tasks.md), [MCP servers](design/mcp-servers.md).
 - [PLAN.md](../PLAN.md): the backlog, what is still open.

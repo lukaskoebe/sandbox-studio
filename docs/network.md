@@ -69,8 +69,9 @@ stops the gateway: it tries again after 5 ms, doubling up to a second, and logs 
    the address. An intercepted connection still serves the name: its certificate is for the
    name the client sent in SNI, and a Host header naming it passes as the address
    (`gateway.standsFor`). Other names under `*.studio.internal` are virtual hosts served by the gateway
-   itself, e.g. `git.studio.internal` for [git review](git-review.md) and
-   `transfer.studio.internal` for the [copies between VMs](rebase.md#workspace-and-home-copy), except
+   itself, e.g. `git.studio.internal` for [git review](git-review.md),
+   `transfer.studio.internal` for the [copies between VMs](rebase.md#workspace-and-home-copy) and
+   `mcp.studio.internal` for the [MCP servers Studio owns](mcp.md), except
    `host.studio.internal`, which goes on like any host.
 4. Ask the policy (below). Without a decision, the connection is held.
 5. Act:

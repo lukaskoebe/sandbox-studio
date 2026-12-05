@@ -28,7 +28,7 @@ Stream kinds:
 | `tcp` | host → guest | raw bytes to a guest loopback port (previews) |
 | `sessions`, `kill`, `title` | host → guest | list, end or name tmux sessions; a listing has each session's foreground command line from `/proc`, its directory and the guest's clock |
 | `ports` | host → guest | listening TCP ports |
-| `config` | host → guest | CA and placeholders; acknowledged when applied |
+| `config` | host → guest | CA, placeholders and system files; acknowledged when applied |
 | `home-files` | host → guest | harness config files into `/home/agent` (at most 16 files, 256 KiB each, no symlinks) |
 | `start-session` | host → guest | a harness TUI in a detached tmux session |
 | `run` | host → guest | one command as the agent user, from an allowlist (`claude`, `codex`, `tmux`, `cat`, `git`): CLI logins, review feedback typed into an agent's terminal, repositories cloned into `/workspace`. It runs in a session of its own; past its time limit the whole session's process group is killed, with what it started, such as git's ssh |
@@ -201,6 +201,10 @@ When the agent applies a config (`internal/guest/config.go`):
 - it writes the placeholders to a profile hook, `/etc/profile.d/sandbox-studio-env.sh`, so
   new login shells export `NAME=studio-…` for each secret, and `STUDIO_SANDBOX_ID` and
   `STUDIO_SANDBOX_NAME`.
+- it writes the config's system files as root, mode 0644, atomically: the harnesses' MCP
+  locks under `/etc` ([MCP servers](mcp.md#in-the-harnesses)). It writes only the paths in
+  `agentproto.SystemPaths`, refuses the config if one names another, and removes those it
+  wrote before that the config no longer carries (listed in `/etc/sandbox-studio/system-files`).
 
 The base image points `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` and
 `GIT_SSL_CAINFO` at the system bundle, and sets `PIP_DEFAULT_TIMEOUT=60` and an apt

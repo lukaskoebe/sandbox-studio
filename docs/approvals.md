@@ -23,6 +23,7 @@ it allows, and an answer to the old card finds it gone (`Store.RequestExactAppro
 | `credential.issue` | `studio-agent credential` asking for credentials from a secret with a kind | `internal/credentials` ([network](network.md#credentials)) |
 | `studio.report` | an agent offering a report for Studio's developers (`report_issue`) | `internal/reports` ([reports](reports.md)) |
 | `teammate.soul` | a teammate's agent proposing a new soul for itself (`soul_propose`); a newer proposal of the teammate replaces the card | `internal/souls` ([teammates](teammates.md#soul-changes)) |
+| `mcp.call`, `mcp.tools` | a call to an MCP server's tool at review; tools a server added, changed or removed | `internal/mcp` ([MCP servers](mcp.md)) |
 | `chat.permission` | a permission request from an ACP agent | `internal/chat` ([chat design](design/chat-mode.md)) |
 
 Kinds other than `network` belong to an integration (`internal/integrations`): each declares

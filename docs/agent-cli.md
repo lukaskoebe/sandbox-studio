@@ -110,10 +110,11 @@ prints it:
 - `status` is pending, approved, denied or dismissed, and `settled` says whether it's over.
 - An approved push, pull request or review is settled once Studio has carried it out, with
   `result` saying what became of it (pushed, opened, posted, or failed with the forge's
-  answer). These come from the kind's `Outcome` (`integrations.ApprovalKind`). Any other kind
+  answer). So is a call to an [MCP server Studio owns](mcp.md#the-gate) that was queued for
+  review: `result` has the server's answer. These come from the kind's `Outcome` (`integrations.ApprovalKind`). Any other kind
   is settled once decided.
 - It exits 0 when the user approved and that went through, and 1 when they denied or dismissed
-  it or the forge refused it.
+  it, or the forge or MCP server refused it.
 - A push that still waits has a `result` once the reviewer left comments on it (`status`
   pending and `note`, see [git review](git-review.md#review-feedback)). Comments that change
   while it waits end it early with 75, printing them, so the agent can act on them; `studio
