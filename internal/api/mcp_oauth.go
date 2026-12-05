@@ -128,15 +128,53 @@ func (s *Server) registerMCPLogin(api huma.API, tags []string) {
 		return &struct{ Body MCPServerView }{v}, apiError(err)
 	})
 
+	type replayOut struct {
+		Body struct {
+			mcp.ReplayResult
+			Server MCPServerView `json:"server"`
+		}
+	}
 	huma.Register(api, huma.Operation{
-		OperationID: "signOutMCPServer", Method: http.MethodDelete, Path: "/api/environments/{env}/mcp/{id}/login", Tags: tags,
-		Description: "Signs out of a server: Studio revokes the tokens where the provider offers revocation and deletes them. Agents can't use the server until the user signs in again.",
-	}, func(ctx context.Context, in *mcpPath) (*struct{ Body MCPServerView }, error) {
+		OperationID: "replayMCPLogin", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/{id}/login/{attempt}/replay", Tags: tags,
+		Description: "Hands the address the user's browser ended on to a package server's program that asked for a sign-in: Studio sends a GET of its exact path and query to the loopback port the program waits on, in its broker VM, and answers with how the program took it. " +
+			"Only an http address on localhost or 127.0.0.1, on that port and the redirect URI's path, is replayed, while the sign-in lasts and the program's process runs.",
+	}, func(ctx context.Context, in *mcpPasteIn) (*replayOut, error) {
 		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
 		if err != nil {
 			return nil, err
 		}
-		m, err = svc.SignOut(ctx, s.Vault, m)
+		res, err := svc.Replay(ctx, m, in.Attempt, in.Body.URL)
+		if err != nil {
+			return nil, mcpLoginError(err)
+		}
+		out := &replayOut{}
+		out.Body.ReplayResult = res
+		if m, err = s.Store.MCPServer(ctx, m.EnvironmentID, m.ID); err != nil {
+			return nil, apiError(err)
+		}
+		out.Body.Server, err = s.mcpView(ctx, m)
+		return out, apiError(err)
+	})
+
+	type signOutIn struct {
+		Env   string `path:"env" doc:"Environment ID"`
+		ID    string `path:"id" doc:"MCP server ID"`
+		Reset bool   `query:"reset" doc:"For a package server: reset its broker VM's home instead of removing the files its server.json names"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "signOutMCPServer", Method: http.MethodDelete, Path: "/api/environments/{env}/mcp/{id}/login", Tags: tags,
+		Description: "Signs out of a server: Studio revokes the tokens where the provider offers revocation and deletes them. Agents can't use the server until the user signs in again. " +
+			"For a package server, whose program keeps its own sign-in in its broker VM, Studio stops its processes and removes the files its server.json names, or with reset empties the VM's home and seeds it again as the image left it. The install stays.",
+	}, func(ctx context.Context, in *signOutIn) (*struct{ Body MCPServerView }, error) {
+		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if mcp.IsPackage(m) {
+			m, err = svc.ForgetSignIn(ctx, m, in.Reset)
+		} else {
+			m, err = svc.SignOut(ctx, s.Vault, m)
+		}
 		if err != nil {
 			return nil, mcpLoginError(err)
 		}

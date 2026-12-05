@@ -26,6 +26,8 @@ type MCPServerView struct {
 	Command    *mcp.Command    `json:"command,omitempty" doc:"What Studio installs and runs for a package server; absent for a remote one"`
 	Installing bool            `json:"installing" doc:"The server's install runs now; reinstallMCPServer starts one"`
 	Login      *mcp.LoginState `json:"login,omitempty" doc:"Studio's OAuth sign-in to the server, for auth oauth; never a token"`
+	// BrokerLogin is a package server's own sign-in, which its program keeps in its broker VM.
+	BrokerLogin *mcp.BrokerLoginState `json:"brokerLogin,omitempty" doc:"A package server's own sign-in: its program keeps the tokens in its broker VM, and Studio knows when and where the user signed in"`
 }
 
 // MCPFieldView is one field of a server's setup and its value; a secret field's value stays in
@@ -133,6 +135,9 @@ func (s *Server) mcpView(ctx context.Context, m store.MCPServer) (MCPServerView,
 			return v, err
 		}
 		v.Login = login
+		if v.BrokerLogin, err = s.MCP.BrokerLoginOf(ctx, m); err != nil {
+			return v, err
+		}
 	}
 	tools, err := s.Store.MCPTools(ctx, m.ID)
 	if err != nil {
