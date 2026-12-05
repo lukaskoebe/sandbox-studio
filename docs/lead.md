@@ -130,9 +130,13 @@ the thread shows the message as Lead's, approved by the user. **Wait** polls eve
 each thread has finished the turn Lead's message started, for at most 6 hours. **Tell**
 gives the model each thread's answer (its first 1500 characters) and has it write the report,
 with links to the threads; without a model, the report lists the answers as they are. A plan
-whose messages all failed is `failed`, else `done`. When Studio starts, a plan left drafting
-asks the user to send their message again, and a running one carries on (a message that was
-being sent is marked failed rather than sent twice).
+whose messages all failed is `failed`, else `done`. A step runs once: the run that carries
+it out first moves it from pending to running under the plans' lock (`claimStep`), and a
+second run of the plan, as a follow-up's approval can start while the first is still going,
+leaves that step and the ones after it to the first, so they keep their order. When Studio
+starts, a plan left drafting asks the user to send their message again, and a running one
+carries on (a message that was being sent is marked failed rather than sent twice; a wait
+or report that was running starts again, the wait from when it first began).
 
 Lead still only messages teammates: a teammate it messages asks the user for pushes, pull
 requests and requests as before, and steering, stopping or a task's run aren't plan steps.

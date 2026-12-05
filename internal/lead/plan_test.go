@@ -458,6 +458,61 @@ func TestPlanCancelTakesBackWhatHasntGone(t *testing.T) {
 	}
 }
 
+// Two runs of one plan, as when a follow-up is approved while the first still goes through
+// the steps, carry out each step once.
+func TestPlanStepRunsOnce(t *testing.T) {
+	f, m := planFixture(t)
+	ctx := context.Background()
+	f.turn(t, "Write the coupon importer", "Done.", 1)
+	f.llm.plan = twoSteps
+	f.llm.report = "Ada answered."
+	p := f.draft(t, "Have Ada check the coupon tests")
+	// Approved as Approve does, without starting a run: the test starts them.
+	err := f.svc.updatePlan(ctx, f.env, p.ID, func(p *store.LeadPlan, steps []PlanStep) ([]PlanStep, error) {
+		now := time.Now()
+		p.State, p.ApprovedAt = store.LeadPlanRunning, &now
+		steps[0].State = StepPending
+		return append(steps, PlanStep{Kind: StepWait, State: StepPending}, PlanStep{Kind: StepTell, State: StepPending}), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.svc.claimStep(ctx, f.env, p.ID, 1) != stepClaimed || f.svc.claimStep(ctx, f.env, p.ID, 1) != stepBusy {
+		t.Fatal("a step was claimed twice, or not at all")
+	}
+	f.svc.releaseStep(p.ID, 1)
+	f.svc.setStep(ctx, f.env, p.ID, 1, func(st *PlanStep) { st.State = StepPending })
+
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			f.svc.execute(ctx, f.env, p.ID)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if calls := m.calls(); len(calls) != 1 {
+		t.Fatalf("sent %d times: %v", len(calls), calls)
+	}
+	v, _ := f.svc.Plan(ctx, f.env, p.ID)
+	reports := 0
+	for _, it := range v.Items {
+		if it.Kind == ItemReport {
+			reports++
+		}
+	}
+	if v.State != store.LeadPlanDone || reports != 1 || !v.Items[len(v.Items)-1].Threads[0].Answered {
+		t.Fatalf("plan %s with %d reports: %+v", v.State, reports, v.Items)
+	}
+	if len(f.svc.runs) != 0 {
+		t.Errorf("runs left: %v", f.svc.runs)
+	}
+}
+
 func TestRosterLeavesOutTheUsersOwnComputers(t *testing.T) {
 	f, _ := planFixture(t)
 	ctx := context.Background()

@@ -1050,6 +1050,7 @@ type planRun struct {
 	cancel context.CancelFunc
 	users  int
 	queued map[int][2]string // step → the thread and the id the message waits under
+	active map[int]bool      // steps an execute carries out now (claimStep)
 }
 
 // run is the plan's planRun, made if it has none; runMu is held.
@@ -1067,7 +1068,7 @@ func (s *Service) run(id string) *planRun {
 
 // dropRun forgets a plan's run once nothing of it is in flight; runMu is held.
 func (s *Service) dropRun(id string, r *planRun) {
-	if r.users == 0 && len(r.queued) == 0 && s.runs[id] == r {
+	if r.users == 0 && len(r.queued) == 0 && len(r.active) == 0 && s.runs[id] == r {
 		delete(s.runs, id)
 	}
 }
@@ -1138,10 +1139,18 @@ func (s *Service) execute(ctx context.Context, env, id string) {
 			return
 		}
 		st := steps[i]
-		// A pending step runs; a wait or report that was running when Studio stopped resumes.
-		resumes := st.State == StepRunning && (st.Kind == StepWait || st.Kind == StepTell)
-		if st.State != StepPending && !resumes {
+		// A follow-up's approval can start a second execute while the first still goes
+		// through the steps: a step runs only in the execute that claims it, and the other
+		// leaves it the steps after too, so they keep their order. A wait or report that was
+		// running when Studio stopped is pending again (recoverPlans).
+		if st.State != StepPending && st.State != StepRunning {
 			continue
+		}
+		switch s.claimStep(ctx, env, id, i) {
+		case stepPassed:
+			continue
+		case stepBusy:
+			return
 		}
 		from := chat.FromLead{Name: set.Name, PlanID: id, Plan: p.Title, Auto: st.Auto}
 		switch {
@@ -1153,10 +1162,6 @@ func (s *Service) execute(ctx context.Context, env, id string) {
 		}
 		switch st.Kind {
 		case StepMessage:
-			// The turn starts before the message is in the thread, once the computer's files
-			// are snapshotted, so it is found from when the sending began (leadTurn).
-			began := s.now()
-			s.setStep(ctx, env, id, i, func(st *PlanStep) { st.State, st.Sending = StepRunning, &began })
 			n, chatID := i, st.ChatID
 			var went atomic.Bool
 			queued, err := s.Send.Queue(ctx, env, chatID, st.Text, from, func() {
@@ -1189,8 +1194,6 @@ func (s *Service) execute(ctx context.Context, env, id string) {
 				}
 			}
 		case StepStart:
-			began := s.now()
-			s.setStep(ctx, env, id, i, func(st *PlanStep) { st.State, st.Sending = StepRunning, &began })
 			chatID, err := s.Send.Start(ctx, env, st.SandboxID, st.Thread, st.Text, from)
 			t := s.now()
 			s.setStep(context.WithoutCancel(ctx), env, id, i, func(st *PlanStep) {
@@ -1209,6 +1212,7 @@ func (s *Service) execute(ctx context.Context, env, id string) {
 		case StepTell:
 			s.tell(ctx, env, id, i, set)
 		}
+		s.releaseStep(id, i)
 	}
 }
 
@@ -1216,6 +1220,77 @@ func failNote(err error) string { return clip(oneLine(err.Error()), 300) }
 
 // notSent is the note of a message a cancel kept from going.
 const notSent = "Not sent: the plan was cancelled first."
+
+// What claimStep found of a step.
+const (
+	stepClaimed = iota // it was pending: the caller carries it out
+	stepPassed         // over, or a message that waits in its thread's queue: go on
+	stepBusy           // another execute carries it out, and the steps after it
+)
+
+// claimStep marks a pending step of a running plan as running, under the plans' lock, so
+// that one execute carries it out. A message or a new thread notes when the sending began:
+// the turn starts before the message is in the thread, once the computer's files are
+// snapshotted, so it is found from then (leadTurn). A wait notes when it began, once.
+func (s *Service) claimStep(ctx context.Context, env, id string, i int) int {
+	found := stepPassed
+	err := s.updatePlan(ctx, env, id, func(p *store.LeadPlan, steps []PlanStep) ([]PlanStep, error) {
+		if p.State != store.LeadPlanRunning || i >= len(steps) {
+			return nil, nil
+		}
+		st, now := &steps[i], s.now()
+		if st.State != StepPending {
+			if st.State == StepRunning && s.stepActive(id, i) {
+				found = stepBusy
+			}
+			return nil, nil
+		}
+		st.State = StepRunning
+		switch st.Kind {
+		case StepMessage, StepStart:
+			st.Sending = &now
+		case StepWait:
+			if st.Began == nil {
+				st.Began = &now
+			}
+		}
+		s.runMu.Lock()
+		r := s.run(id)
+		if r.active == nil {
+			r.active = map[int]bool{}
+		}
+		r.active[i] = true
+		s.runMu.Unlock()
+		found = stepClaimed
+		return steps, nil
+	})
+	if err != nil && found == stepClaimed {
+		s.releaseStep(id, i) // the step stays pending
+		found = stepPassed
+	}
+	if err != nil {
+		s.log().Warn("lead: starting a plan step failed", "env", env, "err", err)
+	}
+	return found
+}
+
+// stepActive reports whether an execute carries out the step now.
+func (s *Service) stepActive(id string, i int) bool {
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
+	r := s.runs[id]
+	return r != nil && r.active[i]
+}
+
+// releaseStep notes that the execute that claimed a step is through with it.
+func (s *Service) releaseStep(id string, i int) {
+	s.runMu.Lock()
+	defer s.runMu.Unlock()
+	if r := s.runs[id]; r != nil {
+		delete(r.active, i)
+		s.dropRun(id, r)
+	}
+}
 
 // setStep changes one step of a plan.
 func (s *Service) setStep(ctx context.Context, env, id string, i int, f func(st *PlanStep)) {
@@ -1266,13 +1341,6 @@ func sentThreads(steps []PlanStep, round int) (threads []PlanStep, waiting bool)
 // wait waits until every thread a message of the round went to has finished the turn the
 // message started, up to planWaitMax after the wait began.
 func (s *Service) wait(ctx context.Context, env, id string, i int) {
-	s.setStep(ctx, env, id, i, func(st *PlanStep) {
-		st.State = StepRunning
-		if st.Began == nil {
-			t := s.now()
-			st.Began = &t
-		}
-	})
 	for {
 		p, err := s.Store.GetLeadPlan(ctx, env, id)
 		if err != nil || p.State != store.LeadPlanRunning {
@@ -1407,7 +1475,6 @@ func (s *Service) tell(ctx context.Context, env, id string, i int, set store.Lea
 	if now, err := s.Store.LeadSettings(ctx, env); err == nil {
 		set = now
 	}
-	s.setStep(ctx, env, id, i, func(st *PlanStep) { st.State = StepRunning })
 	p, err := s.Store.GetLeadPlan(ctx, env, id)
 	if err != nil {
 		return
@@ -1641,8 +1708,14 @@ func (s *Service) recoverPlans(ctx context.Context) {
 		}
 		_ = s.updatePlan(ctx, env, p.ID, func(_ *store.LeadPlan, steps []PlanStep) ([]PlanStep, error) {
 			for i := range steps {
-				if steps[i].State == StepRunning && (steps[i].Kind == StepMessage || steps[i].Kind == StepStart) {
+				if steps[i].State != StepRunning {
+					continue
+				}
+				switch steps[i].Kind {
+				case StepMessage, StepStart:
 					steps[i].State, steps[i].Note = StepFailed, "Studio stopped before the message was sent."
+				case StepWait, StepTell:
+					steps[i].State = StepPending // a wait keeps when it began
 				}
 			}
 			return steps, nil
