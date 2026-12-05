@@ -37,9 +37,12 @@ const (
 	PromoteSupport = 3
 	judgeMaxTokens = 300
 	maxJudgedPairs = 100 // per run; the rest waits for the next run
-	maxRelated     = 8   // facts each new fact is compared with
-	autoDreamGap   = time.Hour
-	dreamTick      = time.Minute
+	// maxJudgeRejections is how many rejected answers to one pair, by one model and prompt,
+	// end its judging. The pair stays as it is.
+	maxJudgeRejections = 2
+	maxRelated         = 8 // facts each new fact is compared with
+	autoDreamGap       = time.Hour
+	dreamTick          = time.Minute
 )
 
 // Dream triggers and statuses.
@@ -71,7 +74,7 @@ type DreamStats struct {
 	Facts        int    `json:"facts" doc:"New facts in the run's window"`
 	Pairs        int    `json:"pairs" doc:"Pairs of related facts to judge"`
 	Judged       int    `json:"judged" doc:"Pairs the utility model judged"`
-	Cached       int    `json:"cached" doc:"Pairs answered from earlier verdicts"`
+	Cached       int    `json:"cached" doc:"Pairs answered from earlier verdicts, or left as they are because the judge's answers to them were rejected twice"`
 	Rejected     int    `json:"rejected" doc:"Judge answers rejected as malformed; nothing was changed for them"`
 	Merged       int    `json:"merged" doc:"Near-duplicates merged"`
 	Superseded   int    `json:"superseded"`
@@ -933,6 +936,27 @@ func (d *dreamer) cached(ctx context.Context, hash string) (verdictOut, bool, er
 	return v, err == nil, err
 }
 
+// givenUp reports whether the judge's answers to a pair were rejected maxJudgeRejections
+// times by this model and prompt, so asking again would most likely only cost another call.
+func (d *dreamer) givenUp(ctx context.Context, hash string) (bool, error) {
+	var n int
+	err := d.s.db.QueryRowContext(ctx, `SELECT attempts FROM memory_judge_rejections
+		WHERE environment_id = ? AND pair_hash = ? AND model = ? AND prompt_version = ?`, d.env, hash, d.model.Model, judgePromptVersion).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return n >= maxJudgeRejections, err
+}
+
+// rejected counts a rejected answer to a pair.
+func (d *dreamer) rejected(ctx context.Context, hash string) error {
+	_, err := d.s.db.ExecContext(ctx, `INSERT INTO memory_judge_rejections (environment_id, pair_hash, model, prompt_version, attempts, last_at)
+		VALUES (?, ?, ?, ?, 1, ?)
+		ON CONFLICT (environment_id, pair_hash, model, prompt_version) DO UPDATE SET attempts = attempts + 1, last_at = excluded.last_at`,
+		d.env, hash, d.model.Model, judgePromptVersion, d.s.now().Unix())
+	return err
+}
+
 // judgeAndApply judges one pair, from the cache when it can, and applies the verdict.
 // called reports whether the utility model was called.
 func (d *dreamer) judgeAndApply(ctx context.Context, p [2]memory.Fact) (called bool, err error) {
@@ -945,6 +969,16 @@ func (d *dreamer) judgeAndApply(ctx context.Context, p [2]memory.Fact) (called b
 	v, hit, err := d.cached(ctx, hash)
 	if err != nil {
 		return false, err
+	}
+	if !hit {
+		gaveUp, err := d.givenUp(ctx, hash)
+		if err != nil {
+			return false, err
+		}
+		if gaveUp {
+			d.r.Stats.Cached++
+			return false, nil // nothing changes, as for the rejected answers
+		}
 	}
 	if hit {
 		d.r.Stats.Cached++
@@ -982,7 +1016,9 @@ func (d *dreamer) judgeAndApply(ctx context.Context, p [2]memory.Fact) (called b
 		if v, err = parseVerdict(resp.Text, a, b); err != nil {
 			d.r.Stats.Rejected++
 			s.Log.Info("memory judge answer rejected", "env", d.env, "err", err)
-			return true, nil // nothing changes; not cached, so a later run asks again
+			// Nothing changes. A later run asks again, as a malformed answer can be a
+			// one-off, until the pair's answers were rejected maxJudgeRejections times.
+			return true, d.rejected(ctx, hash)
 		}
 		if _, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO memory_judgments (environment_id, pair_hash, model, prompt_version, verdict, reason, context_a, context_b, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, d.env, hash, d.model.Model, judgePromptVersion, v.Verdict, v.Reason, v.ContextA, v.ContextB, s.now().Unix()); err != nil {

@@ -3018,7 +3018,7 @@
         "additionalProperties": false,
         "properties": {
           "cached": {
-            "description": "Pairs answered from earlier verdicts",
+            "description": "Pairs answered from earlier verdicts, or left as they are because the judge's answers to them were rejected twice",
             "format": "int64",
             "type": "integer"
           },

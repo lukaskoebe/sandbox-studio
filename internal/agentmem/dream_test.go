@@ -236,6 +236,30 @@ func TestMalformedVerdictChangesNothing(t *testing.T) {
 	if list, _ := f.mem.Conflicts(f.ctx, f.env, ""); len(list) != 0 {
 		t.Fatalf("conflicts %+v", list)
 	}
+
+	// A later run over the same facts asks once more, as a malformed answer can be a one-off;
+	// after the second rejection the pair is left as it is and no run pays for it again.
+	r = f.dream(ada)
+	if r.Stats.Judged != 1 || r.Stats.Rejected != 1 || f.llm.n() != 2 {
+		t.Fatalf("second run %+v, %d calls", r, f.llm.n())
+	}
+	r = f.dream(ada)
+	if r.Status != DreamDone || r.Stats.Judged != 0 || r.Stats.Cached != 1 || f.llm.n() != 2 {
+		t.Fatalf("third run %+v, %d calls", r, f.llm.n())
+	}
+	if f.get(x.ID).Status != memory.StatusActive || f.get(y.ID).Status != memory.StatusActive {
+		t.Fatal("facts changed")
+	}
+	// Another model judges the pair afresh.
+	f.svc.Utility = func(p store.Provider, _ string) (LLM, UtilityModel, error) {
+		m, _ := UtilityFor(p)
+		m.Model += "-next"
+		return f.llm, m, nil
+	}
+	f.llm.reply = `{"verdict": "contradiction", "reason": "both cannot hold"}`
+	if r = f.dream(ada); r.Stats.Judged != 1 || r.Stats.Conflicts != 1 {
+		t.Fatalf("run with another model %+v", r)
+	}
 }
 
 // sixFacts writes six related facts of one scope: 15 pairs.

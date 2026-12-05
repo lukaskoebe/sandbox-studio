@@ -5008,7 +5008,7 @@ export interface components {
         DreamStats: {
             /**
              * Format: int64
-             * @description Pairs answered from earlier verdicts
+             * @description Pairs answered from earlier verdicts, or left as they are because the judge's answers to them were rejected twice
              */
             cached: number;
             /**

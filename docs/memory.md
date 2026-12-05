@@ -39,7 +39,8 @@ Tables live in the catalog database (`013_memory.sql`, all prefixed `memory_`):
   as `withdrawn`: the other fact is active again unless another conflict disputes it, and
   the conflict's approval is dismissed.
 - `dream_runs` and `judgments` (`016_memory_dream.sql`): consolidation runs and cached
-  verdicts, with the contexts the judge named (`029_memory_consolidation.sql`).
+  verdicts, with the contexts the judge named (`029_memory_consolidation.sql`), and
+  `judge_rejections`: how often the judge's answer to a pair was rejected.
 - `chunks`: the searchable text of facts, pages (split at about 1200 characters) and
   timeline entries, indexed by FTS5 (`porter unicode61`) through triggers.
 - `embeddings`: one int8 vector per chunk with its scale, dimensions and model name.
@@ -504,7 +505,10 @@ ends included); a teammate's run also takes new shared facts.
    superseded only when B says the thing itself changed (an upgrade, a move, a new value);
    B claiming otherwise is a contradiction. Anything else is counted as rejected and
    changes nothing. Valid verdicts are cached per pair (with the contexts the judge saw),
-   model and prompt version.
+   model and prompt version. Rejections are counted the same way
+   (`077_memory_judge_rejections.sql`): a later run asks again, as a malformed answer can be
+   a one-off, but after two rejections the pair is left as it is and counted as cached,
+   until the model, the prompt or one of the facts changes.
 4. Apply: `duplicate` merges (same scope and context). `supersedes` applies by itself, with
    a timeline entry on the entity page, when B is in A's scope or shared (a teammate fact
    never replaces a shared one) and B may replace A (`replaces` in `dream.go`):
