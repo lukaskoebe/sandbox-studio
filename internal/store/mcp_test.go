@@ -1,0 +1,129 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+)
+
+func TestMCPServers(t *testing.T) {
+	ctx := context.Background()
+	s, work, other := openTeammateStore(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	sec, err := s.CreateSecret(ctx, Secret{ID: NewID(), EnvironmentID: work.ID, Name: "MCP_JIRA_TOKEN", Sealed: []byte("x"), Placeholder: "p1", StudioOnly: true})
+	must(err)
+	foreign, err := s.CreateSecret(ctx, Secret{ID: NewID(), EnvironmentID: other.ID, Name: "MCP_OTHER", Sealed: []byte("x"), Placeholder: "p2", StudioOnly: true})
+	must(err)
+
+	m := MCPServer{EnvironmentID: work.ID, Slug: "jira", Title: "Jira", Source: "custom", ServerJSON: json.RawMessage(`{"name":"x"}`),
+		Target: "remote:0", FieldValues: map[string]string{"site": "acme"}, Secrets: map[string]string{"token": sec.ID}, Auth: "header",
+		AssignAll: true, Status: "ready"}
+	tools := []MCPTool{{Name: "echo", Def: json.RawMessage(`{"name":"echo"}`), Hash: "h1", Policy: MCPAllow, State: MCPToolSeen}}
+	created, err := s.CreateMCPServer(ctx, m, tools)
+	must(err)
+	if _, err := s.CreateMCPServer(ctx, m, nil); !errors.Is(err, ErrExists) {
+		t.Fatalf("a taken slug: %v", err)
+	}
+	bad := m
+	bad.Slug, bad.Secrets = "bad", map[string]string{"token": foreign.ID}
+	if _, err := s.CreateMCPServer(ctx, bad, nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another environment's secret: %v", err)
+	}
+	got, err := s.MCPServerBySlug(ctx, work.ID, "jira")
+	must(err)
+	if got.ID != created.ID || got.Secrets["token"] != sec.ID || got.FieldValues["site"] != "acme" || !got.AssignAll {
+		t.Fatalf("read back %+v", got)
+	}
+	if slug, err := s.SecretMCPServer(ctx, work.ID, sec.ID); err != nil || slug != "jira" {
+		t.Fatalf("the secret's server: %q, %v", slug, err)
+	}
+	// A secret in use can't be deleted.
+	if err := s.DeleteSecret(ctx, work.ID, sec.ID); err == nil {
+		t.Fatal("deleted a secret a server uses")
+	}
+
+	// Assignments: every computer, or the listed ones.
+	sb, err := s.CreateSandbox(ctx, Sandbox{EnvironmentID: work.ID, Name: "box", CPUs: 1, MemoryMiB: 512, WorkspaceMiB: 1024, DockerMiB: 1024})
+	must(err)
+	sb2, err := s.CreateSandbox(ctx, Sandbox{EnvironmentID: work.ID, Name: "box2", CPUs: 1, MemoryMiB: 512, WorkspaceMiB: 1024, DockerMiB: 1024})
+	must(err)
+	for _, b := range []Sandbox{sb, sb2} {
+		if list, err := s.MCPServersFor(ctx, b); err != nil || len(list) != 1 {
+			t.Fatalf("assigned to all: %v, %v", list, err)
+		}
+	}
+	must(s.SetMCPAssignments(ctx, work.ID, created.ID, false, []string{sb.ID, sb.ID}))
+	if list, _ := s.MCPServersFor(ctx, sb2); len(list) != 0 {
+		t.Fatalf("an unassigned computer has %v", list)
+	}
+	if list, _ := s.MCPServersFor(ctx, sb); len(list) != 1 {
+		t.Fatalf("the assigned computer has %v", list)
+	}
+	if ids, _ := s.MCPAssignments(ctx, created.ID); len(ids) != 1 || ids[0] != sb.ID {
+		t.Fatalf("assignments %v", ids)
+	}
+	if err := s.SetMCPAssignments(ctx, work.ID, created.ID, false, []string{"nope"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an unknown sandbox: %v", err)
+	}
+	must(s.SetMCPServerStatus(ctx, work.ID, created.ID, "off", ""))
+	if list, _ := s.MCPServersFor(ctx, sb); len(list) != 0 {
+		t.Fatalf("a server that is off is listed: %v", list)
+	}
+
+	// Tools.
+	must(s.PutMCPTools(ctx, []MCPTool{{MCPID: created.ID, Name: "echo", Def: json.RawMessage(`{"name":"echo","description":"new"}`), Hash: "h2",
+		PrevDef: json.RawMessage(`{"name":"echo"}`), Policy: MCPReview, State: MCPToolChanged}}))
+	tool, err := s.MCPTool(ctx, created.ID, "echo")
+	must(err)
+	if tool.Hash != "h2" || tool.State != MCPToolChanged || string(tool.PrevDef) != `{"name":"echo"}` || tool.Policy != MCPReview {
+		t.Fatalf("tool %+v", tool)
+	}
+	must(s.SetMCPToolPolicy(ctx, created.ID, "echo", MCPOff))
+	if err := s.SetMCPToolPolicy(ctx, created.ID, "nope", MCPOff); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an unknown tool: %v", err)
+	}
+
+	// Calls are pruned by age and by count.
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	must(s.AddMCPCall(ctx, MCPCall{MCPID: created.ID, Tool: "echo", ArgsHash: "a", DecidedBy: "policy", Status: "ok", At: old}))
+	for range 3 {
+		must(s.AddMCPCall(ctx, MCPCall{MCPID: created.ID, Tool: "echo", ArgsHash: "a", DecidedBy: "policy", Status: "ok"}))
+	}
+	if n, err := s.PruneMCPCalls(ctx, time.Now().Add(-7*24*time.Hour), 2); err != nil || n != 2 {
+		t.Fatalf("pruned %d, %v", n, err)
+	}
+	if calls, _ := s.MCPCalls(ctx, created.ID, 10); len(calls) != 2 {
+		t.Fatalf("calls left: %v", calls)
+	}
+
+	// Deleting the server takes its rows and frees the secret.
+	must(s.DeleteMCPServer(ctx, work.ID, created.ID))
+	if tools, _ := s.MCPTools(ctx, created.ID); len(tools) != 0 {
+		t.Fatalf("tools left: %v", tools)
+	}
+	must(s.DeleteSecret(ctx, work.ID, sec.ID))
+}
+
+// Deleting an environment takes its servers with the secrets they use.
+func TestMCPServerEnvironmentDelete(t *testing.T) {
+	ctx := context.Background()
+	s, work, _ := openTeammateStore(t)
+	sec, err := s.CreateSecret(ctx, Secret{ID: NewID(), EnvironmentID: work.ID, Name: "MCP_JIRA_TOKEN", Sealed: []byte("x"), Placeholder: "p1", StudioOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateMCPServer(ctx, MCPServer{EnvironmentID: work.ID, Slug: "jira", Title: "Jira", Source: "custom", ServerJSON: json.RawMessage(`{}`),
+		Target: "remote:0", Secrets: map[string]string{"token": sec.ID}, Auth: "header", AssignAll: true, Status: "ready"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteEnvironment(ctx, work.ID); err != nil {
+		t.Fatal(err)
+	}
+}
