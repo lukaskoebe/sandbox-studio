@@ -94,8 +94,8 @@ func (s *Service) assigned(ctx context.Context, sb store.Sandbox, slug string) (
 			return m, nil
 		}
 	}
-	return store.MCPServer{}, studioError("Studio has no MCP server %q for this computer. The user sets servers up in Studio's Settings → MCP servers "+
-		"and assigns them to computers; ask them if you need it.", slug)
+	return store.MCPServer{}, studioError("Studio has no MCP server %q for this computer. If you need it, ask the user for it with "+
+		"`studio mcp request %s --reason <why>` (the request_mcp tool): they give it to this computer or set it up in Studio.", slug, slug)
 }
 
 // listForAgent answers tools/list from the pinned tools: those not off and still listed.

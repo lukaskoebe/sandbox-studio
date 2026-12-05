@@ -33,7 +33,7 @@ type MCPServer struct {
 	EnvironmentID string            `json:"environmentId"`
 	Slug          string            `json:"slug" doc:"The server's name in the harnesses and its path under https://mcp.studio.internal/"`
 	Title         string            `json:"title"`
-	Source        string            `json:"source" enum:"custom" doc:"What it was set up from"`
+	Source        string            `json:"source" enum:"custom,template,registry" doc:"What it was set up from"`
 	ServerJSON    json.RawMessage   `json:"serverJson" doc:"The server.json it was set up from"`
 	Target        string            `json:"target" doc:"Which of server.json's entries Studio uses: remote:<index> or package:<index>"`
 	FieldValues   map[string]string `json:"fieldValues" doc:"The values of its fields that aren't secret, by name"`

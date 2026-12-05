@@ -348,6 +348,9 @@ const (
 	// MethodSoulPropose proposes a new soul for the sandbox's teammate, which the user reviews
 	// before Studio saves it (docs/teammates.md#soul-changes).
 	MethodSoulPropose = "soul_propose"
+	// MethodRequestMCP asks the user to give the sandbox an MCP server Studio owns, which they
+	// set up in Studio's UI (docs/mcp.md#asking-for-a-server).
+	MethodRequestMCP = "request_mcp"
 
 	// MethodForgeSync fetches ~/forge again now (docs/agent-cli.md#forge). It is no MCP tool:
 	// only `studio forge sync` makes it.

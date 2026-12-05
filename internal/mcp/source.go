@@ -321,7 +321,14 @@ func (r Remote) Fields() []SetupField {
 			continue
 		}
 		for _, m := range variable.FindAllStringSubmatch(h.Value, -1) {
-			add(m[1], h.Variables[m[1]])
+			in, ok := h.Variables[m[1]]
+			if !ok {
+				// Registry entries often leave a header's variable out: it takes the header's.
+				in = Input{Description: h.Description, IsRequired: h.IsRequired}
+			}
+			// A secret header's parts are secret.
+			in.IsSecret = in.IsSecret || h.IsSecret
+			add(m[1], in)
 		}
 	}
 	return out

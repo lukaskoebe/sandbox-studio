@@ -11,6 +11,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
@@ -72,6 +74,12 @@ type Service struct {
 	HTTPClient *http.Client
 	// Hold is how long a call at review waits for the user; zero is HoldFor.
 	Hold time.Duration
+	// ConnectHold is how long request_mcp waits for the user; zero is Hold.
+	ConnectHold time.Duration
+	// Registry searches the MCP Registry; nil has no registry.
+	Registry *Registry
+	// ExtraTemplates are offered after Studio's own templates, as the e2e build's.
+	ExtraTemplates []Template
 	// Brokers runs package servers' broker VMs, and Guest reaches their guest agents. Without
 	// them, Studio can't set up a package server.
 	Brokers Brokers
@@ -101,10 +109,13 @@ func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 	return []integrations.ApprovalKind{
 		{Kind: KindCall, Decide: s.decideCall, Outcome: s.callResult},
 		{Kind: KindTools, Decide: s.decideTools},
+		{Kind: KindConnect, Decide: s.decideConnect, Outcome: s.connectResult},
 	}
 }
 
-func (s *Service) Tools() []integrations.Tool { return nil }
+func (s *Service) Tools() []integrations.Tool {
+	return []integrations.Tool{{Def: agentcall.RequestMCPTool, Handle: s.requestMCP}}
+}
 
 func (s *Service) Jobs() []integrations.Job {
 	return []integrations.Job{
@@ -194,6 +205,8 @@ type Setup struct {
 	Placeholders map[string][]string
 	AssignAll    bool
 	SandboxIDs   []string
+	// Source is what it was set up from: custom (the default), template or registry.
+	Source string
 }
 
 // SecretStore keeps the studio-only secrets of a server's secret fields (secrets.Vault).
@@ -253,7 +266,7 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 	if err != nil {
 		return store.MCPServer{}, err
 	}
-	m := store.MCPServer{EnvironmentID: in.EnvironmentID, Slug: in.Slug, Title: in.Title, Source: "custom", ServerJSON: in.Parsed.ServerJSON,
+	m := store.MCPServer{EnvironmentID: in.EnvironmentID, Slug: in.Slug, Title: in.Title, Source: cmp.Or(in.Source, "custom"), ServerJSON: in.Parsed.ServerJSON,
 		Target: Target(in.Remote), FieldValues: map[string]string{}, Secrets: map[string]string{}, Auth: "none", AssignAll: in.AssignAll, Status: "ready"}
 	// The endpoint with the values given, to connect before anything is stored.
 	plain := map[string]string{}
@@ -367,7 +380,7 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 	if err != nil {
 		return store.MCPServer{}, err
 	}
-	m := store.MCPServer{EnvironmentID: in.EnvironmentID, Slug: in.Slug, Title: in.Title, Source: "custom", ServerJSON: in.Parsed.ServerJSON,
+	m := store.MCPServer{EnvironmentID: in.EnvironmentID, Slug: in.Slug, Title: in.Title, Source: cmp.Or(in.Source, "custom"), ServerJSON: in.Parsed.ServerJSON,
 		Target: PackageTarget(i), FieldValues: map[string]string{}, Secrets: map[string]string{}, PlaceholderHosts: map[string][]string{},
 		Placeholders: map[string]string{}, Auth: "none", AssignAll: in.AssignAll, Status: "installing", StatusNote: "Waiting to install",
 		Install: &store.MCPInstall{Registry: p.RegistryType, Package: p.Identifier, Version: p.Version}}

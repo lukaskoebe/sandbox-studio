@@ -52,6 +52,8 @@ type Decision struct {
 	// Soul, for a teammate.soul approved with allow, is the soul as the user edited it. Nil
 	// saves the proposal as it is.
 	Soul *string
+	// MCPID, for an mcp.connect approved with allow, is the MCP server to give the computer.
+	MCPID string
 }
 
 // CommentEdit is a comment on a pull request's conversation as the user posts it.

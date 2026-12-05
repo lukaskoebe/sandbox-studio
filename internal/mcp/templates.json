@@ -1,0 +1,598 @@
+[
+  {
+    "id": "github",
+    "title": "GitHub",
+    "aliases": [
+      "gh",
+      "github.com",
+      "pull requests"
+    ],
+    "description": "Repositories, issues, pull requests, Actions and code search on github.com.",
+    "docs": "https://github.com/github/github-mcp-server",
+    "key": "Personal access token",
+    "keyHelp": "GitHub → Settings → Developer settings → Personal access tokens.",
+    "keyUrl": "https://github.com/settings/personal-access-tokens/new",
+    "note": "The second remote has read-only tools. GitHub Enterprise Server has no remote MCP server.",
+    "server": {
+      "name": "io.github.github/github-mcp-server",
+      "title": "GitHub",
+      "description": "Repositories, issues, pull requests, Actions and code search on github.com.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://api.githubcopilot.com/mcp/",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {TOKEN}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "TOKEN": {
+                  "description": "A GitHub personal access token, fine-grained or classic. Its permissions decide what agents can do.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "streamable-http",
+          "url": "https://api.githubcopilot.com/mcp/readonly",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {TOKEN}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "TOKEN": {
+                  "description": "A GitHub personal access token, fine-grained or classic. Its permissions decide what agents can do.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "linear",
+    "title": "Linear",
+    "aliases": [
+      "linear app",
+      "issues"
+    ],
+    "description": "Issues, projects, cycles and documents in your Linear workspace.",
+    "docs": "https://linear.app/docs/mcp",
+    "key": "Personal API key",
+    "keyHelp": "Linear → Settings → Account → Security & access.",
+    "keyUrl": "https://linear.app/settings/account/security",
+    "note": "The second remote has read-only tools. Workspace admins can stop members from making keys.",
+    "server": {
+      "name": "app.linear/linear",
+      "title": "Linear",
+      "description": "Issues, projects, cycles and documents in your Linear workspace.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.linear.app/mcp",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {API_KEY}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "API_KEY": {
+                  "description": "A Linear personal API key. A key with read permission only gives read-only access.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.linear.app/mcp/readonly",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {API_KEY}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "API_KEY": {
+                  "description": "A Linear personal API key. A key with read permission only gives read-only access.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "sentry",
+    "title": "Sentry",
+    "aliases": [
+      "errors",
+      "sentry.io"
+    ],
+    "description": "Issues, errors, traces and releases in Sentry.",
+    "docs": "https://github.com/getsentry/sentry-mcp",
+    "key": "User auth token",
+    "keyHelp": "Sentry → User settings → Personal tokens, with the scopes the field names.",
+    "note": "Sentry takes the token as Sentry-Bearer, not Bearer, which it keeps for OAuth.",
+    "server": {
+      "name": "io.sentry/sentry-mcp",
+      "title": "Sentry",
+      "description": "Issues, errors, traces and releases in Sentry.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.sentry.dev/mcp",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Sentry-Bearer {TOKEN}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "TOKEN": {
+                  "description": "A Sentry user auth token with the scopes org:read, project:read, project:write, team:read, team:write and event:write.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "notion",
+    "title": "Notion",
+    "aliases": [
+      "notion.so",
+      "wiki",
+      "pages"
+    ],
+    "description": "Pages, databases and comments in your Notion workspace.",
+    "docs": "https://developers.notion.com/guides/mcp/get-started-with-mcp",
+    "key": "MCP token",
+    "keyHelp": "Notion's Developer portal → New MCP token. Workspace owners on the Business and Enterprise plans can make one.",
+    "keyUrl": "https://www.notion.so/developers",
+    "note": "MCP tokens need a Business or Enterprise plan.",
+    "server": {
+      "name": "com.notion/mcp",
+      "title": "Notion",
+      "description": "Pages, databases and comments in your Notion workspace.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.notion.com/mcp",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {TOKEN}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "TOKEN": {
+                  "description": "A Notion MCP token. Only workspace owners can make one.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "stripe",
+    "title": "Stripe",
+    "aliases": [
+      "payments",
+      "billing"
+    ],
+    "description": "Customers, payments, invoices and the Stripe docs.",
+    "docs": "https://docs.stripe.com/mcp",
+    "key": "Agent API key",
+    "keyHelp": "Stripe Dashboard → Developers → API keys: a restricted key with “Authorize agent access to your account”.",
+    "keyUrl": "https://dashboard.stripe.com/apikeys",
+    "note": "From 11 January 2027 Stripe's MCP server takes only keys made for agents. Use a test-mode key to try it.",
+    "server": {
+      "name": "com.stripe/mcp",
+      "title": "Stripe",
+      "description": "Customers, payments, invoices and the Stripe docs.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.stripe.com",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {API_KEY}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "API_KEY": {
+                  "description": "A Stripe agent API key: a restricted key (rk_…) made with “Authorize agent access to your account”.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "context7",
+    "title": "Context7",
+    "aliases": [
+      "upstash",
+      "library docs",
+      "documentation"
+    ],
+    "description": "Up-to-date documentation and code examples for libraries.",
+    "docs": "https://context7.com/docs/resources/all-clients",
+    "key": "API key",
+    "keyHelp": "Context7 dashboard → Settings.",
+    "keyUrl": "https://context7.com/dashboard",
+    "server": {
+      "name": "io.github.upstash/context7",
+      "title": "Context7",
+      "description": "Up-to-date documentation and code examples for libraries.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.context7.com/mcp",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {API_KEY}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "API_KEY": {
+                  "description": "A Context7 API key, for higher rate limits and private repositories.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "huggingface",
+    "title": "Hugging Face",
+    "aliases": [
+      "hf",
+      "hugging face",
+      "models",
+      "datasets"
+    ],
+    "description": "Models, datasets, Spaces and papers on the Hugging Face Hub.",
+    "docs": "https://huggingface.co/docs/hub/hf-mcp-server",
+    "key": "Access token",
+    "keyHelp": "Hugging Face → Settings → Access Tokens.",
+    "keyUrl": "https://huggingface.co/settings/tokens",
+    "note": "Which tools the server offers is chosen at huggingface.co/settings/mcp.",
+    "server": {
+      "name": "co.huggingface/hf-mcp-server",
+      "title": "Hugging Face",
+      "description": "Models, datasets, Spaces and papers on the Hugging Face Hub.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://huggingface.co/mcp",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {TOKEN}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "TOKEN": {
+                  "description": "A Hugging Face access token. Its scopes decide which tools appear.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "cloudflare",
+    "title": "Cloudflare",
+    "aliases": [
+      "workers",
+      "cloudflare api"
+    ],
+    "description": "Cloudflare's API: Workers, DNS, R2, zones and more.",
+    "docs": "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/",
+    "key": "API token",
+    "keyHelp": "Cloudflare dashboard → My Profile → API Tokens, or an account's API tokens.",
+    "keyUrl": "https://dash.cloudflare.com/profile/api-tokens",
+    "server": {
+      "name": "com.cloudflare/mcp",
+      "title": "Cloudflare",
+      "description": "Cloudflare's API: Workers, DNS, R2, zones and more.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.cloudflare.com/mcp",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {API_TOKEN}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "API_TOKEN": {
+                  "description": "A Cloudflare API token, of your user or of an account.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "supabase",
+    "title": "Supabase",
+    "aliases": [
+      "postgres",
+      "database"
+    ],
+    "description": "Projects, databases, logs and docs in Supabase.",
+    "docs": "https://supabase.com/docs/guides/getting-started/mcp",
+    "key": "Personal access token",
+    "keyHelp": "Supabase dashboard → Account → Access Tokens.",
+    "keyUrl": "https://supabase.com/dashboard/account/tokens",
+    "note": "The second remote is read-only.",
+    "server": {
+      "name": "com.supabase/mcp",
+      "title": "Supabase",
+      "description": "Projects, databases, logs and docs in Supabase.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.supabase.com/mcp",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {TOKEN}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "TOKEN": {
+                  "description": "A Supabase personal access token.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.supabase.com/mcp?read_only=true",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {TOKEN}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "TOKEN": {
+                  "description": "A Supabase personal access token.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "neon",
+    "title": "Neon",
+    "aliases": [
+      "postgres",
+      "database"
+    ],
+    "description": "Projects, branches and SQL on Neon's serverless Postgres.",
+    "docs": "https://neon.com/docs/ai/neon-mcp-server",
+    "key": "API key",
+    "keyHelp": "Neon Console → Account settings → API keys.",
+    "keyUrl": "https://neon.com/docs/manage/api-keys",
+    "note": "The second remote is read-only.",
+    "server": {
+      "name": "tech.neon/mcp",
+      "title": "Neon",
+      "description": "Projects, branches and SQL on Neon's serverless Postgres.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.neon.tech/mcp",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {API_KEY}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "API_KEY": {
+                  "description": "A Neon API key.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.neon.tech/mcp?readonly=true",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {API_KEY}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "API_KEY": {
+                  "description": "A Neon API key.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "exa",
+    "title": "Exa",
+    "aliases": [
+      "web search",
+      "search"
+    ],
+    "description": "Web search and page contents through Exa.",
+    "docs": "https://docs.exa.ai/reference/exa-mcp",
+    "key": "API key",
+    "keyHelp": "Exa dashboard → API keys.",
+    "keyUrl": "https://dashboard.exa.ai/api-keys",
+    "server": {
+      "name": "ai.exa/exa",
+      "title": "Exa",
+      "description": "Web search and page contents through Exa.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.exa.ai/mcp",
+          "headers": [
+            {
+              "name": "x-api-key",
+              "value": "{API_KEY}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "API_KEY": {
+                  "description": "An Exa API key.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "firecrawl",
+    "title": "Firecrawl",
+    "aliases": [
+      "scrape",
+      "crawl",
+      "web scraping"
+    ],
+    "description": "Scrape, crawl and search the web with Firecrawl.",
+    "docs": "https://docs.firecrawl.dev/mcp-server/keyless",
+    "key": "API key",
+    "keyHelp": "Firecrawl → API keys.",
+    "keyUrl": "https://www.firecrawl.dev/app/api-keys",
+    "server": {
+      "name": "dev.firecrawl/firecrawl",
+      "title": "Firecrawl",
+      "description": "Scrape, crawl and search the web with Firecrawl.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.firecrawl.dev/v2/mcp",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {API_KEY}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "API_KEY": {
+                  "description": "A Firecrawl API key.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "tavily",
+    "title": "Tavily",
+    "aliases": [
+      "web search",
+      "search"
+    ],
+    "description": "Web search, extraction and crawling with Tavily.",
+    "docs": "https://docs.tavily.com/documentation/mcp",
+    "key": "API key",
+    "keyHelp": "The Tavily app's overview page.",
+    "keyUrl": "https://app.tavily.com",
+    "server": {
+      "name": "com.tavily/tavily-mcp",
+      "title": "Tavily",
+      "description": "Web search, extraction and crawling with Tavily.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.tavily.com/mcp/",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {API_KEY}",
+              "isRequired": true,
+              "isSecret": true,
+              "variables": {
+                "API_KEY": {
+                  "description": "A Tavily API key.",
+                  "isRequired": true,
+                  "isSecret": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+]
