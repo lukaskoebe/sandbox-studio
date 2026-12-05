@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { Fragment, useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -13,6 +13,12 @@ import {
   newValue,
   useFieldSecrets,
 } from "@/components/mcp/fields"
+import {
+  PackageCommand,
+  PlaceholderMode,
+  hostless,
+  placeholderBody,
+} from "@/components/mcp/package"
 import { refreshMcp } from "@/components/mcp/tools"
 import { refreshDecisions } from "@/components/approval-decision"
 import { textareaClass } from "@/components/memory-dialogs"
@@ -107,11 +113,20 @@ function sourceKey(source: McpSource) {
   return "json"
 }
 
+/** The first way to reach a server: its first remote, else its first package Studio can run. */
+function firstWay(p: McpParsed) {
+  if ((p.remotes?.length ?? 0) > 0) return "r0"
+  const i = (p.packages ?? []).findIndex((x) => !x.unusable)
+  return i >= 0 ? `p${i}` : "r0"
+}
+
 /**
  * Adds a server in two steps: where it comes from, which Studio reads without storing
  * anything, then a form of the fields it found, the name and the computers. A server comes
- * from one of Studio's templates, the MCP Registry, or Custom JSON. Create has Studio connect
- * and list the tools, and the server's page opens on them; from an mcp.connect card, the
+ * from one of Studio's templates, the MCP Registry, or Custom JSON. It is reached at a remote
+ * URL, or it is a package, which Studio installs and runs in a VM of its own: the form shows
+ * the exact commands. Create has Studio connect and list the tools of a remote server, or
+ * start a package's install, and the server's page opens; from an mcp.connect card, the
  * computer that asked gets it, and the card is answered.
  */
 function AddServerForm({
@@ -134,11 +149,14 @@ function AddServerForm({
   const [source, setSource] = useState<McpSource>()
   const [picking, setPicking] = useState<string>()
   const [parsed, setParsed] = useState<McpParsed>()
-  const [remote, setRemote] = useState(0)
+  // r<i> is the i-th remote, p<i> the i-th package.
+  const [way, setWay] = useState("r0")
   const [title, setTitle] = useState("")
   const [slug, setSlug] = useState("")
   const [values, setValues] = useState<Record<string, string>>({})
   const [secretIds, setSecretIds] = useState<Record<string, string>>({})
+  // A package's secret fields in placeholder mode: the hosts typed, by field.
+  const [placeholders, setPlaceholders] = useState<Record<string, string>>({})
   const [assignment, setAssignment] = useState<Assignment>(
     start?.sandboxId
       ? { all: false, ids: [start.sandboxId] }
@@ -147,9 +165,23 @@ function AddServerForm({
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
 
-  const r = parsed?.remotes?.[remote]
-  const given = new Set(r?.given ?? [])
-  const fields = (r?.fields ?? []).filter((f) => !given.has(f.name))
+  const remotes = parsed?.remotes ?? []
+  const packages = parsed?.packages ?? []
+  const pkgIndex = way.startsWith("p") ? Number(way.slice(1)) : undefined
+  const remote = pkgIndex === undefined ? Number(way.slice(1)) : 0
+  const r = pkgIndex === undefined ? remotes[remote] : undefined
+  const pkg = pkgIndex === undefined ? undefined : packages[pkgIndex]
+  const ways = [
+    ...remotes.map((x, i) => ({ value: `r${i}`, label: x.url })),
+    ...packages.flatMap((x, i) =>
+      x.unusable
+        ? []
+        : [{ value: `p${i}`, label: `${x.registry} ${x.package} ${x.version}` }]
+    ),
+  ]
+  const given = new Set((r ?? pkg)?.given ?? [])
+  const fields = ((r ?? pkg)?.fields ?? []).filter((f) => !given.has(f.name))
+  const noHosts = pkg ? hostless(placeholders) : []
   const missing = fields.filter(
     (f) =>
       f.required &&
@@ -180,7 +212,8 @@ function AddServerForm({
     }
     setSource(from)
     setParsed(data)
-    setRemote(0)
+    setWay(firstWay(data))
+    setPlaceholders({})
     setTitle(data.title)
     setSlug(data.slug)
     setValues({})
@@ -196,7 +229,7 @@ function AddServerForm({
   }, [])
 
   const create = async () => {
-    if (!r || !source) return
+    if (!(r || pkg) || !source) return
     setBusy(true)
     setError(undefined)
     const typed = Object.fromEntries(
@@ -219,7 +252,9 @@ function AddServerForm({
         params: { path: { env } },
         body: {
           ...source,
-          remote,
+          remote: pkg ? undefined : remote,
+          package: pkgIndex,
+          placeholders: pkg ? placeholderBody(placeholders) : undefined,
           title: title.trim() || undefined,
           slug: slug.trim() || undefined,
           values: typed,
@@ -261,18 +296,28 @@ function AddServerForm({
           }
         )
       else
-        toast.success(`${data.title} is set up and given`, {
-          description:
-            "The agent sees its tools after a restart: Restart to apply, on the computer's screen.",
-          action: { label: "Tools", onClick: open },
-        })
+        toast.success(
+          pkg
+            ? `${data.title} is given, and installs now`
+            : `${data.title} is set up and given`,
+          {
+            description:
+              "The agent sees its tools after a restart: Restart to apply, on the computer's screen.",
+            action: { label: pkg ? "Its page" : "Tools", onClick: open },
+          }
+        )
       onDone()
       return
     }
     setBusy(false)
-    toast.success(`${data.title} is set up`, {
-      description: "Choose what agents may do with each tool.",
-    })
+    toast.success(
+      pkg ? `${data.title} is installing` : `${data.title} is set up`,
+      {
+        description: pkg
+          ? "Studio installs it in a VM of its own; its page shows how that goes."
+          : "Choose what agents may do with each tool.",
+      }
+    )
     onDone()
     open()
   }
@@ -294,8 +339,9 @@ function AddServerForm({
         <DialogHeader>
           <DialogTitle>Add MCP server</DialogTitle>
           <DialogDescription>
-            Studio connects to the server itself and keeps its keys. Agents
-            reach it through Studio, and you choose what they may call.
+            Studio connects to the server, or runs it in a VM of its own, and
+            keeps its keys. Agents reach it through Studio, and you choose what
+            they may call.
           </DialogDescription>
         </DialogHeader>
         {start?.request && <RequestLine text={start.request} />}
@@ -348,9 +394,10 @@ function AddServerForm({
                   className={`${textareaClass} max-h-96 min-h-40 aria-invalid:border-destructive`}
                 />
                 <FieldDescription>
-                  A server.json with remotes, or a Claude-style mcpServers entry
-                  of type http or sse. Studio runs only servers reached at a URL
-                  for now.
+                  A server.json with remotes or packages, or a Claude-style
+                  mcpServers entry: of type http or sse with a url, or an npx or
+                  uvx command with an exact version. Studio runs a package in a
+                  VM of its own.
                 </FieldDescription>
               </Field>
               <DialogFooter>
@@ -392,27 +439,29 @@ function AddServerForm({
           . Studio keeps its server.json.
         </p>
       )}
-      {(parsed.remotes?.length ?? 0) > 1 ? (
+      {ways.length > 1 ? (
         <Field>
-          <FieldLabel htmlFor="mcp-remote">Remote</FieldLabel>
+          <FieldLabel htmlFor="mcp-remote">
+            {packages.length > 0 ? "How Studio runs it" : "Remote"}
+          </FieldLabel>
           <Select
-            value={String(remote)}
+            value={way}
             onValueChange={(v) => {
-              setRemote(Number(v))
+              if (!v) return
+              setWay(v)
               setValues({})
               setSecretIds({})
+              setPlaceholders({})
             }}
-            items={Object.fromEntries(
-              (parsed.remotes ?? []).map((x, i) => [String(i), x.url])
-            )}
+            items={Object.fromEntries(ways.map((w) => [w.value, w.label]))}
           >
             <SelectTrigger id="mcp-remote" className="w-full font-mono">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {(parsed.remotes ?? []).map((x, i) => (
-                <SelectItem key={i} value={String(i)} className="font-mono">
-                  {x.url}
+              {ways.map((w) => (
+                <SelectItem key={w.value} value={w.value} className="font-mono">
+                  {w.label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -428,6 +477,21 @@ function AddServerForm({
           </p>
         )
       )}
+      {packages
+        .filter((x) => x.unusable)
+        .map((x) => (
+          <p
+            key={`${x.registry}:${x.package}`}
+            className="text-xs text-muted-foreground"
+          >
+            Studio can't use{" "}
+            <span className="font-mono">
+              {x.registry} {x.package}
+            </span>
+            : {x.unusable}
+          </p>
+        ))}
+      {pkg?.command && <PackageCommand command={pkg.command} />}
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor="mcp-title">Title</FieldLabel>
@@ -458,16 +522,38 @@ function AddServerForm({
         </Field>
       </div>
       {fields.map((f) => (
-        <McpFieldInput
-          key={`${remote}-${f.name}`}
-          id={`mcp-field-${f.name}`}
-          field={f}
-          value={values[f.name] ?? ""}
-          onValue={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))}
-          secretId={secretIds[f.name]}
-          onSecretId={(id) => setSecretIds((cur) => ({ ...cur, [f.name]: id }))}
-          secrets={secrets}
-        />
+        <Fragment key={`${way}-${f.name}`}>
+          <McpFieldInput
+            id={`mcp-field-${f.name}`}
+            field={f}
+            value={values[f.name] ?? ""}
+            onValue={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))}
+            secretId={secretIds[f.name]}
+            onSecretId={(id) =>
+              setSecretIds((cur) => ({ ...cur, [f.name]: id }))
+            }
+            secrets={secrets}
+            kept={
+              pkg && f.secret
+                ? "Kept in Studio's vault. Computers never see it."
+                : undefined
+            }
+          />
+          {pkg && f.secret && (
+            <PlaceholderMode
+              field={f}
+              hosts={placeholders[f.name]}
+              onHosts={(h) =>
+                setPlaceholders((cur) => {
+                  const next = { ...cur }
+                  if (h === undefined) delete next[f.name]
+                  else next[f.name] = h
+                  return next
+                })
+              }
+            />
+          )}
+        </Fragment>
       ))}
       {r && fields.length === 0 && given.size === 0 && (
         <p className="text-xs text-muted-foreground">
@@ -510,15 +596,19 @@ function AddServerForm({
         </Button>
         <Button
           type="submit"
-          disabled={busy || missing.length > 0 || !slug.trim()}
+          disabled={
+            busy || missing.length > 0 || noHosts.length > 0 || !slug.trim()
+          }
           title={
             missing.length > 0
               ? `Fill in ${missing.map((f) => f.name).join(", ")}`
-              : undefined
+              : noHosts.length > 0
+                ? `Name the hosts for ${noHosts.join(", ")}`
+                : undefined
           }
         >
           {busy && <Spinner />}
-          {busy ? "Connecting…" : "Add server"}
+          {busy ? (pkg ? "Adding…" : "Connecting…") : "Add server"}
         </Button>
       </DialogFooter>
     </form>

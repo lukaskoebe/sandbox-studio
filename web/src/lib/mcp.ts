@@ -9,6 +9,10 @@ export type McpPolicy = McpTool["policy"]
 export type McpCall = components["schemas"]["MCPCall"]
 export type McpField = components["schemas"]["SetupField"]
 export type McpParsed = components["schemas"]["MCPParsed"]
+/** A package of a server, which Studio installs and runs in a VM of its own. */
+export type McpPackage = components["schemas"]["MCPPackage"]
+/** What Studio installs and runs for a package server. */
+export type McpCommand = components["schemas"]["Command"]
 export type CallPayload = NonNullable<Approval["mcpCall"]>
 /** One of Studio's templates: a remote server that takes a key you make at the service. */
 export type McpTemplate = components["schemas"]["MCPTemplate"]

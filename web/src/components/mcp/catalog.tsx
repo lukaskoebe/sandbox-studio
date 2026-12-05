@@ -171,8 +171,8 @@ export function RegistrySearch({
         </ul>
       )}
       <FieldDescription>
-        The MCP Registry lists public servers. Studio sets up those reached at a
-        URL; read what a server does before you add it.
+        The MCP Registry lists public servers: anyone can add one. Read what a
+        server does before you add it.
       </FieldDescription>
     </div>
   )
@@ -194,6 +194,7 @@ function RegistryResult({
   const remotes = s.remotes ?? []
   const packages = s.packages ?? []
   const fromRegistry = { registry: { name: s.name, version: s.version } }
+  const settable = s.remote || s.local
   return (
     <li className="grid min-w-0">
       <button
@@ -204,7 +205,8 @@ function RegistryResult({
       >
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="font-medium">{s.title || s.name}</span>
-          <Badge variant="outline">{s.remote ? "Remote" : "Package"}</Badge>
+          {s.remote && <Badge variant="outline">Remote</Badge>}
+          {packages.length > 0 && <Badge variant="outline">Package</Badge>}
           {s.status === "deprecated" && (
             <Badge variant="destructive">Deprecated</Badge>
           )}
@@ -245,24 +247,25 @@ function RegistryResult({
               {packages.map((p) => (
                 <dd
                   key={`${p.registryType}:${p.identifier}`}
-                  className="font-mono break-all"
+                  className="grid min-w-0 gap-0.5"
                 >
-                  {p.registryType} {p.identifier}
-                  {p.version && ` ${p.version}`}
-                  {p.transport && (
-                    <span className="text-muted-foreground">
-                      {" "}
-                      · {p.transport}
-                    </span>
-                  )}
+                  <span className="font-mono break-all">
+                    {p.registryType} {p.identifier}
+                    {p.version && ` ${p.version}`}
+                  </span>
+                  <span className="text-caption text-muted-foreground">
+                    {p.usable
+                      ? "Studio installs it and runs it in a VM of its own"
+                      : `Studio can't run it: ${p.unusable}`}
+                  </span>
                 </dd>
               ))}
             </dl>
           )}
-          {!s.remote && (
+          {!settable && (
             <p className="text-muted-foreground">
-              This server runs from a package. Studio will run such servers in a
-              VM of their own; that comes with local servers.
+              Studio can't set this server up: it has no remote Studio reaches,
+              and no npm or PyPI package.
             </p>
           )}
           {s.template && (
@@ -292,7 +295,7 @@ function RegistryResult({
                 Source
               </a>
             )}
-            {s.remote && (
+            {settable && (
               <Button
                 type="button"
                 size="sm"
@@ -309,7 +312,7 @@ function RegistryResult({
               <Button
                 type="button"
                 size="sm"
-                className={cn(!s.remote && "ml-auto")}
+                className={cn(!settable && "ml-auto")}
                 disabled={!!busy}
                 onClick={() => onPick({ template: s.template! })}
               >

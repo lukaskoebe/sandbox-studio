@@ -40,6 +40,7 @@ export function McpFieldInput({
   onSecretId,
   secrets,
   current,
+  kept,
 }: {
   id: string
   field: McpField
@@ -51,6 +52,8 @@ export function McpFieldInput({
   secrets: Secret[]
   /** The secret the field uses now, on a server already set up: empty keeps it. */
   current?: string
+  /** Where a secret's value goes, when it isn't only to a remote server. */
+  kept?: string
 }) {
   const label = (
     <FieldLabel htmlFor={id}>
@@ -110,9 +113,10 @@ export function McpFieldInput({
         </div>
         {description}
         <FieldDescription>
-          {source === newValue
-            ? "Kept in Studio's vault and sent only to the server. Computers never see it."
-            : "Studio sends this secret's value to the server. Computers never see it."}
+          {kept ??
+            (source === newValue
+              ? "Kept in Studio's vault and sent only to the server. Computers never see it."
+              : "Studio sends this secret's value to the server. Computers never see it.")}
         </FieldDescription>
       </Field>
     )

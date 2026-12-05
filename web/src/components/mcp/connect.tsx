@@ -148,7 +148,7 @@ export function McpConnectDecision({ approval }: { approval: Approval }) {
                   {busy("allow", m.id) && <Spinner />}
                   Give access
                 </Button>
-              ) : m.kind === "template" || m.remote ? (
+              ) : m.kind === "template" || m.remote || m.local ? (
                 <Button
                   size="sm"
                   variant={i === 0 ? "default" : "outline"}
@@ -166,7 +166,7 @@ export function McpConnectDecision({ approval }: { approval: Approval }) {
                 </Button>
               ) : (
                 <span className="text-caption text-muted-foreground">
-                  Runs from a package: comes with local servers
+                  Studio can't run it yet
                 </span>
               )}
             </li>
