@@ -415,7 +415,7 @@ func (s *shim) open(t *testing.T) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
 	defer cancel()
-	init, err := s.conn.Initialize(ctx, acp.Implementation{Name: "test", Version: "1"})
+	init, err := s.conn.Initialize(ctx, acp.Implementation{Name: "test", Version: "1"}, acp.Offers{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -760,7 +760,7 @@ func TestSteeringJoinsTheRunningTurn(t *testing.T) {
 	s := startShim(t)
 	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
 	defer cancel()
-	init, err := s.conn.Initialize(ctx, acp.Implementation{Name: "test", Version: "1"})
+	init, err := s.conn.Initialize(ctx, acp.Implementation{Name: "test", Version: "1"}, acp.Offers{})
 	if err != nil || !init.CanSteer() {
 		t.Fatalf("initialize: %+v %v", init, err)
 	}
@@ -990,7 +990,7 @@ func TestResumeUsesTheTranscript(t *testing.T) {
 	s := startShim(t)
 	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
 	defer cancel()
-	if _, err := s.conn.Initialize(ctx, acp.Implementation{Name: "test", Version: "1"}); err != nil {
+	if _, err := s.conn.Initialize(ctx, acp.Implementation{Name: "test", Version: "1"}, acp.Offers{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.conn.ResumeSession(ctx, id, t.TempDir(), testServers()); err != nil {
@@ -1010,7 +1010,7 @@ func TestResumeWithoutTranscriptIsNotFound(t *testing.T) {
 	s := startShim(t)
 	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
 	defer cancel()
-	if _, err := s.conn.Initialize(ctx, acp.Implementation{Name: "test", Version: "1"}); err != nil {
+	if _, err := s.conn.Initialize(ctx, acp.Implementation{Name: "test", Version: "1"}, acp.Offers{}); err != nil {
 		t.Fatal(err)
 	}
 	err := s.conn.ResumeSession(ctx, "3f1c2b9a-7d4e-4f10-8a6b-5c2d1e0f9a8b", t.TempDir(), testServers())

@@ -81,7 +81,7 @@ func TestRoundTrip(t *testing.T) {
 	c := acp.NewConn(agent.Pipe(), rec)
 	defer c.Close()
 
-	init, err := c.Initialize(ctx(t), acp.Implementation{Name: "studio"})
+	init, err := c.Initialize(ctx(t), acp.Implementation{Name: "studio"}, acp.Offers{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +118,44 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if len(answers) != 1 || string(answers[0]) != `{"action":"accept","content":{"branch":"main"}}` {
 		t.Errorf("answers = %s", answers)
+	}
+}
+
+func TestInitializeOffersCompactionUpdates(t *testing.T) {
+	agent := &acptest.Agent{SessionID: "s1"}
+	c := acp.NewConn(agent.Pipe(), &recorder{})
+	defer c.Close()
+	if _, err := c.Initialize(ctx(t), acp.Implementation{Name: "studio"}, acp.Offers{CompactionUpdates: true}); err != nil {
+		t.Fatal(err)
+	}
+	var offered map[string]any
+	if err := json.Unmarshal(agent.Initial, &offered); err != nil {
+		t.Fatal(err)
+	}
+	caps, _ := json.Marshal(offered["clientCapabilities"])
+	if string(caps) != `{"elicitation":{"form":{}},"session":{"compaction":{}}}` {
+		t.Errorf("client capabilities = %s", caps)
+	}
+}
+
+// A completed compaction_update's summary is content blocks (OpenCode 2.4.5), where an async
+// task's is a string: the update still arrives.
+func TestCompactionUpdateWithSummaryBlocks(t *testing.T) {
+	agent := &acptest.Agent{SessionID: "s1", Turns: []acptest.Turn{{Steps: []acptest.Step{
+		{Update: json.RawMessage(`{"sessionUpdate":"compaction_update","compactionId":"m1","status":"completed","summary":[{"type":"text","text":"## Objective"}]}`)},
+		{Update: json.RawMessage(`{"sessionUpdate":"async_task_state_update","asyncTaskId":"t1","state":"failed","summary":"it broke"}`)},
+	}}}}
+	rec := &recorder{}
+	c := acp.NewConn(agent.Pipe(), rec)
+	defer c.Close()
+	if _, err := c.Prompt(ctx(t), "s1", []acp.ContentBlock{{Type: "text", Text: "/compact"}}); err != nil {
+		t.Fatal(err)
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.updates) != 2 || rec.updates[0].Kind != acp.UpdateCompaction || rec.updates[0].Status != "completed" ||
+		rec.updates[0].Summary != "" || rec.updates[1].Summary != "it broke" {
+		t.Errorf("updates = %+v", rec.updates)
 	}
 }
 

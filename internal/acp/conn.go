@@ -547,12 +547,16 @@ func (c *Conn) Notify(method string, params any) error {
 
 // --- typed calls ----------------------------------------------------------------------
 
-// Initialize negotiates protocol version 1 and offers form elicitation only.
-func (c *Conn) Initialize(ctx context.Context, client Implementation) (InitializeResponse, error) {
+// Initialize negotiates protocol version 1 and offers form elicitation, and what offers say.
+func (c *Conn) Initialize(ctx context.Context, client Implementation, offers Offers) (InitializeResponse, error) {
+	caps := ClientCapabilities{Elicitation: &ElicitationCapabilities{Form: &struct{}{}}}
+	if offers.CompactionUpdates {
+		caps.Session = &SessionClientCapabilities{Compaction: &struct{}{}}
+	}
 	var out InitializeResponse
 	err := c.Call(ctx, MethodInitialize, InitializeRequest{
 		ProtocolVersion:    ProtocolVersion,
-		ClientCapabilities: ClientCapabilities{Elicitation: &ElicitationCapabilities{Form: &struct{}{}}},
+		ClientCapabilities: caps,
 		ClientInfo:         &client,
 	}, &out)
 	if err == nil && out.ProtocolVersion != ProtocolVersion {

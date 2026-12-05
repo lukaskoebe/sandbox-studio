@@ -101,9 +101,24 @@ type InitializeRequest struct {
 	ClientInfo         *Implementation    `json:"clientInfo,omitempty"`
 }
 
-// ClientCapabilities is the only capability Studio has: form elicitation.
+// ClientCapabilities are what Studio offers: form elicitation, and compaction updates to an
+// agent that is asked for them (Offers).
 type ClientCapabilities struct {
-	Elicitation *ElicitationCapabilities `json:"elicitation,omitempty"`
+	Elicitation *ElicitationCapabilities   `json:"elicitation,omitempty"`
+	Session     *SessionClientCapabilities `json:"session,omitempty"`
+}
+
+// SessionClientCapabilities are the client's session capabilities. Compaction says it takes
+// compaction_update and compaction_summary_chunk, which agents send only then.
+type SessionClientCapabilities struct {
+	Compaction *struct{} `json:"compaction,omitempty"`
+}
+
+// Offers are the capabilities Studio offers one agent beyond form elicitation.
+type Offers struct {
+	// CompactionUpdates offers session.compaction: the agent reports a compaction with
+	// compaction_update rather than its own way.
+	CompactionUpdates bool
 }
 
 // ElicitationCapabilities declares the elicitation modes the client renders.
@@ -288,7 +303,22 @@ type SessionUpdate struct {
 	Name        string `json:"name,omitempty"`
 	Description string `json:"description,omitempty"`
 	State       string `json:"state,omitempty"`
-	Summary     string `json:"summary,omitempty"`
+	// Summary is an async task's. compaction_update has a summary too, as content blocks
+	// or null, which reads as "".
+	Summary StringOnly `json:"summary,omitempty"`
+}
+
+// StringOnly is a string field that another update kind fills with other JSON. Anything but
+// a string reads as "", rather than fail the whole update.
+type StringOnly string
+
+func (s *StringOnly) UnmarshalJSON(b []byte) error {
+	var v string
+	if json.Unmarshal(b, &v) != nil {
+		v = ""
+	}
+	*s = StringOnly(v)
+	return nil
 }
 
 // Chunk decodes Content as a single content block.

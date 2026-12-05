@@ -71,7 +71,7 @@ type Agent struct {
 	// of its own, as Codex does, and answers startedNewTurn.
 	Steering        bool
 	SteerStartsTurn bool
-	// Joins takes a session/prompt that comes while a turn runs into that turn, as OpenCode
+	// Joins takes a session/prompt that comes while a turn runs into that turn, as OpenCode 1.x
 	// does: it is answered when the turn is.
 	Joins bool
 	// RefuseModel refuses session/set_config_option for these models, as Codex does for a

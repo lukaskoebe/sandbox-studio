@@ -915,7 +915,7 @@ func (s *session) begin(m streamMessage) {
 
 // cycleEnded is the update that ends the async task of a cycle, in state.
 func cycleEnded(c *cycle, state, summary string) acp.SessionUpdate {
-	return acp.SessionUpdate{Kind: acp.UpdateAsyncTaskState, AsyncTaskID: c.id, State: state, Summary: summary}
+	return acp.SessionUpdate{Kind: acp.UpdateAsyncTaskState, AsyncTaskID: c.id, State: state, Summary: acp.StringOnly(summary)}
 }
 
 // measure keeps how full the context is after a top-level assistant message. Claude Code's

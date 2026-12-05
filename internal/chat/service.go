@@ -871,9 +871,10 @@ type live struct {
 	sandboxID string
 	conn      *acp.Conn
 	caps      acp.AgentCapabilities
-	textOnly  bool // the model can't take images, whatever caps says (Launch.NoImages)
-	steers    bool // the agent takes _session/steering
-	joins     bool // a session/prompt sent while a turn runs goes into it (harness.PromptJoiner)
+	textOnly  bool       // the model can't take images, whatever caps says (Launch.NoImages)
+	steers    bool       // the agent takes _session/steering
+	joins     bool       // a session/prompt sent while a turn runs goes into it (harness.PromptJoiner)
+	offers    acp.Offers // what Initialize offers beyond elicitation (harness.CompactionReporter)
 	session   string
 	model     string // the model the session was switched to (Launch.Model); "" while it runs on the default
 
@@ -961,6 +962,9 @@ func (s *Service) startAgent(ctx context.Context, c store.Chat, launch Launch, r
 	l := &live{s: s, envID: c.EnvironmentID, chatID: c.ID, sandboxID: c.SandboxID, textOnly: launch.NoImages, asks: map[string]*ask{}, used: time.Now()}
 	if j, ok := h.(harness.PromptJoiner); ok {
 		l.joins = j.JoinsPrompts()
+	}
+	if r, ok := h.(harness.CompactionReporter); ok {
+		l.offers.CompactionUpdates = r.ReportsCompaction()
 	}
 	l.conn = acp.NewConn(rwc, l)
 	replay, err := l.open(ctx, c, h.ACPMCPServers(), reload)
@@ -1131,7 +1135,7 @@ func (l *live) prompt(p Prompt) ([]acp.ContentBlock, []Attachment, error) {
 // session/resume, or session/load where the agent can't resume or reload asks for the
 // replay.
 func (l *live) open(ctx context.Context, c store.Chat, servers []acp.MCPServer, reload bool) (*folder, error) {
-	init, err := l.conn.Initialize(ctx, acp.Implementation{Name: "sandbox-studio", Version: version.Version})
+	init, err := l.conn.Initialize(ctx, acp.Implementation{Name: "sandbox-studio", Version: version.Version}, l.offers)
 	if err != nil {
 		return nil, fmt.Errorf("initialize: %w", err)
 	}
@@ -1381,7 +1385,7 @@ func (r *run) track(u acp.SessionUpdate) {
 	}
 	switch u.State {
 	case acp.TaskFailed:
-		r.failed = u.Summary
+		r.failed = string(u.Summary)
 		if r.failed == "" {
 			r.failed = "the agent's work failed"
 		}

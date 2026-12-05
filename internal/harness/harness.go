@@ -116,6 +116,13 @@ type PromptJoiner interface {
 	JoinsPrompts() bool
 }
 
+// CompactionReporter is a harness whose ACP agent reports a compaction with compaction_update,
+// which chats show as a marker, when the client offers ACP's session.compaction capability,
+// and otherwise in a way Studio doesn't show.
+type CompactionReporter interface {
+	ReportsCompaction() bool
+}
+
 var all = []Harness{OpenCode{}, Claude{}, Codex{}}
 
 // Lookup returns the adapter of a harness by its name (teammates.Harness*).

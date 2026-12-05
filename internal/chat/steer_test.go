@@ -97,7 +97,7 @@ func TestSteeringGoesIntoTheRunningTurn(t *testing.T) {
 	f.until(t, "the second turn", func(l Log) bool { return len(l.Turns) == 2 && strings.HasSuffix(userTexts(l), "|next") })
 }
 
-// OpenCode takes a session/prompt sent while a turn runs into that turn; the turn ends once
+// OpenCode 1.x takes a session/prompt sent while a turn runs into that turn; the turn ends once
 // both are answered.
 func TestSteeringJoinsTheRunningTurn(t *testing.T) {
 	a := &acptest.Agent{Joins: true, Turns: []acptest.Turn{{Steps: []acptest.Step{
