@@ -132,6 +132,9 @@ func usable(m store.MCPServer) error {
 	if m.Status == "off" {
 		return studioError("the user turned %s off in Studio", m.Title)
 	}
+	if m.Status == "installing" {
+		return studioError("Studio is still installing %s; try again in a minute", m.Title)
+	}
 	return nil
 }
 

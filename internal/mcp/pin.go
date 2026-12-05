@@ -289,6 +289,19 @@ func (s *Service) refresh(ctx context.Context, envID, mcpID string) error {
 	if err != nil {
 		return err
 	}
+	if IsPackage(m) {
+		// A list never starts a broker VM: it is read on a process that runs, if any.
+		u := s.liveSession(m.ID)
+		if u == nil {
+			return nil
+		}
+		tools, err := listTools(ctx, u.cs)
+		if err != nil {
+			return err
+		}
+		_, err = s.Sync(ctx, m, tools)
+		return err
+	}
 	tools, err := s.listUpstream(ctx, m)
 	if err != nil {
 		s.failed(ctx, m, err)

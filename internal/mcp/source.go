@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"golang.org/x/net/http/httpguts"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
 // ErrInvalid marks a server setup Studio can't use; the message says why, for the user.
@@ -28,11 +30,12 @@ var Slug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 // ServerJSON is the part of a server.json (the MCP registry's format) Studio reads. The whole
 // file is stored as it was given.
 type ServerJSON struct {
-	Name        string   `json:"name"`
-	Title       string   `json:"title,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Version     string   `json:"version,omitempty"`
-	Remotes     []Remote `json:"remotes,omitempty"`
+	Name        string    `json:"name"`
+	Title       string    `json:"title,omitempty"`
+	Description string    `json:"description,omitempty"`
+	Version     string    `json:"version,omitempty"`
+	Remotes     []Remote  `json:"remotes,omitempty"`
+	Packages    []Package `json:"packages,omitempty"`
 }
 
 // Remote is a server.json entry for a server reached over HTTP.
@@ -79,9 +82,15 @@ type Parsed struct {
 	Server     ServerJSON
 	Slug       string // suggested from the JSON
 	Title      string
-	// Values are field values the JSON itself held: the literal headers of a Claude-style
-	// entry, which are secret.
+	// Values are field values the JSON itself held: the literal headers or environment values
+	// of a Claude-style entry, which are secret.
 	Values map[string]string
+	// Unusable says, by index, why Studio can't run a package of the server.json; empty for one
+	// it can.
+	Unusable []string
+	// Bin is the program a Claude-style entry runs when it isn't the package's own, as in
+	// `uvx --from pkg==1.0 tool`.
+	Bin string
 }
 
 var variable = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_.-]*)\}`)
@@ -89,9 +98,9 @@ var variable = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_.-]*)\}`)
 // claudeVariable is ${NAME} or ${NAME:-default} in a Claude-style entry's headers.
 var claudeVariable = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)?\}`)
 
-// ParseCustom reads custom JSON: a server.json with remotes, a Claude-style
-// {"mcpServers": {"name": {...}}} with one server, or one such entry alone, of type http or
-// sse with a url and headers.
+// ParseCustom reads custom JSON: a server.json with remotes or packages, a Claude-style
+// {"mcpServers": {"name": {...}}} with one server, or one such entry alone. An entry is of type
+// http or sse with a url and headers, or a stdio command: npx or uvx with a pinned package.
 func ParseCustom(raw []byte) (Parsed, error) {
 	var probe map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &probe); err != nil {
@@ -109,19 +118,17 @@ func ParseCustom(raw []byte) (Parsed, error) {
 			return parseClaude(name, entry)
 		}
 	}
-	if _, ok := probe["remotes"]; ok {
+	_, remotes := probe["remotes"]
+	_, packages := probe["packages"]
+	if remotes || packages {
 		return parseServerJSON(raw)
 	}
-	if _, ok := probe["url"]; ok {
+	_, hasURL := probe["url"]
+	_, hasCommand := probe["command"]
+	if hasURL || hasCommand {
 		return parseClaude("", raw)
 	}
-	if _, ok := probe["command"]; ok {
-		return Parsed{}, invalid("Studio runs only remote servers for now, reached at a URL; a server with a command needs a broker VM, which comes later")
-	}
-	if _, ok := probe["packages"]; ok {
-		return Parsed{}, invalid("the server.json has packages but no remotes: Studio runs only remote servers for now")
-	}
-	return Parsed{}, invalid("give a server.json with remotes, or an mcpServers entry with a url")
+	return Parsed{}, invalid("give a server.json with remotes or packages, or an mcpServers entry with a url or a command")
 }
 
 func parseServerJSON(raw []byte) (Parsed, error) {
@@ -129,43 +136,64 @@ func parseServerJSON(raw []byte) (Parsed, error) {
 	if err := json.Unmarshal(raw, &sj); err != nil {
 		return Parsed{}, invalid("the server.json doesn't parse: %v", err)
 	}
-	if len(sj.Remotes) == 0 {
-		return Parsed{}, invalid("the server.json has no remotes")
+	if len(sj.Remotes) == 0 && len(sj.Packages) == 0 {
+		return Parsed{}, invalid("the server.json has no remotes and no packages")
 	}
 	for i, r := range sj.Remotes {
 		if err := checkRemote(r); err != nil {
 			return Parsed{}, invalid("remote %d: %v", i, err)
 		}
 	}
+	// A package Studio can't run, such as an OCI image, doesn't spoil the others.
+	unusable := make([]string, len(sj.Packages))
+	usable := len(sj.Remotes)
+	for i, p := range sj.Packages {
+		if err := checkPackage(p); err != nil {
+			unusable[i] = err.Error()
+			continue
+		}
+		usable++
+	}
+	if usable == 0 {
+		return Parsed{}, invalid("package 0: %s", unusable[0])
+	}
 	name := sj.Name[strings.LastIndex(sj.Name, "/")+1:]
 	title := sj.Title
 	if title == "" {
 		title = name
 	}
-	return Parsed{ServerJSON: json.RawMessage(raw), Server: sj, Slug: slugFrom(name), Title: title, Values: map[string]string{}}, nil
+	return Parsed{ServerJSON: json.RawMessage(raw), Server: sj, Slug: slugFrom(name), Title: title, Values: map[string]string{}, Unusable: unusable}, nil
 }
 
 // parseClaude converts a Claude-style entry into a server.json. Its headers' values are
 // secret, as an Authorization header is: a literal value becomes the field's value, kept in
-// the vault, and each ${NAME} a secret field of its own.
+// the vault, and each ${NAME} a secret field of its own. An entry with a command is a stdio
+// server (parseStdio).
 func parseClaude(name string, raw []byte) (Parsed, error) {
 	var e struct {
 		Type    string            `json:"type"`
 		URL     string            `json:"url"`
 		Headers map[string]string `json:"headers"`
+		Command string            `json:"command"`
+		Args    []string          `json:"args"`
+		Env     map[string]string `json:"env"`
 	}
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return Parsed{}, invalid("the entry doesn't parse: %v", err)
+	}
+	if e.Command != "" || e.Type == "stdio" {
+		if e.URL != "" {
+			return Parsed{}, invalid("the entry has both a url and a command: give one")
+		}
+		return parseStdio(name, e.Command, e.Args, e.Env)
 	}
 	kind := "streamable-http"
 	switch e.Type {
 	case "http", "streamable-http", "":
 	case "sse":
 		kind = "sse"
-	case "stdio":
-		return Parsed{}, invalid("Studio runs only remote servers for now, reached at a URL; a stdio server needs a broker VM, which comes later")
 	default:
-		return Parsed{}, invalid("type %q: want http or sse", e.Type)
+		return Parsed{}, invalid("type %q: want http, sse or stdio", e.Type)
 	}
 	if e.URL == "" {
 		return Parsed{}, invalid("the entry has no url")
@@ -302,6 +330,12 @@ func (r Remote) Fields() []SetupField {
 // Target is the server.json entry a server uses: "remote:<index>".
 func Target(i int) string { return "remote:" + strconv.Itoa(i) }
 
+// PackageTarget is a package of the server.json a server uses: "package:<index>".
+func PackageTarget(i int) string { return "package:" + strconv.Itoa(i) }
+
+// IsPackage tells whether a server runs a package in a broker VM, rather than being remote.
+func IsPackage(m store.MCPServer) bool { return strings.HasPrefix(m.Target, "package:") }
+
 // remoteOf returns the remote a target names.
 func remoteOf(sj ServerJSON, target string) (Remote, error) {
 	n, ok := strings.CutPrefix(target, "remote:")
@@ -316,8 +350,11 @@ func remoteOf(sj ServerJSON, target string) (Remote, error) {
 // as one of its choices where it has them, and no field is unknown. Defaults fill in what is
 // missing.
 func CheckValues(r Remote, values map[string]string) (map[string]string, error) {
+	return checkFields(r.Fields(), values)
+}
+
+func checkFields(fields []SetupField, values map[string]string) (map[string]string, error) {
 	out := map[string]string{}
-	fields := r.Fields()
 	for name := range values {
 		if !slices.ContainsFunc(fields, func(f SetupField) bool { return f.Name == name }) {
 			return nil, invalid("the server has no field %s", name)

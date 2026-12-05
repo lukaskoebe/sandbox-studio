@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"slices"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -59,19 +61,53 @@ type Change struct {
 	Values map[string]string
 	// SecretIDs point secret fields at other secrets of the environment.
 	SecretIDs map[string]string
+	// Placeholders put a package server's secret fields in placeholder mode with these hosts,
+	// or back in value mode with none, by field.
+	Placeholders map[string][]string
 }
 
-// Update changes a server. New field values or secrets are tried first: Studio connects with
-// them and lists the tools, and changes nothing if that fails.
+// serverFields lists what a server's setup takes, of its remote or its package.
+func serverFields(m store.MCPServer) ([]SetupField, error) {
+	if IsPackage(m) {
+		p, err := PackageOf(m)
+		return p.Fields(), err
+	}
+	r, err := RemoteOf(m)
+	return r.Fields(), err
+}
+
+// Update changes a server. New field values or secrets of a remote server are tried first:
+// Studio connects with them and lists the tools, and changes nothing if that fails. A package
+// server's processes start again with them at the next call.
 func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPServer, c Change) (store.MCPServer, error) {
 	next := m
 	next.FieldValues = maps.Clone(m.FieldValues)
 	next.Secrets = maps.Clone(m.Secrets)
+	next.PlaceholderHosts = maps.Clone(m.PlaceholderHosts)
+	next.Placeholders = maps.Clone(m.Placeholders)
 	if next.FieldValues == nil {
 		next.FieldValues = map[string]string{}
 	}
 	if next.Secrets == nil {
 		next.Secrets = map[string]string{}
+	}
+	if next.PlaceholderHosts == nil {
+		next.PlaceholderHosts, next.Placeholders = map[string][]string{}, map[string]string{}
+	}
+	if c.Off != nil && s.Installing(m.ID) {
+		return m, ErrInstalling
+	}
+	if len(c.Placeholders) > 0 {
+		if !IsPackage(m) {
+			return m, invalid("placeholder mode is for a package's secret fields: a remote server's secrets never leave Studio")
+		}
+		fields, err := serverFields(m)
+		if err != nil {
+			return m, err
+		}
+		if err := setPlaceholders(&next, fields, c.Placeholders); err != nil {
+			return m, err
+		}
 	}
 	if c.Title != nil {
 		if *c.Title == "" {
@@ -83,6 +119,8 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 		switch {
 		case *c.Off:
 			next.Status, next.StatusNote = "off", ""
+		case m.Status == "off" && IsPackage(m) && (m.Install == nil || m.Install.Path == ""):
+			next.Status, next.StatusNote = "failed", "Not installed: reinstall the server"
 		case m.Status == "off":
 			next.Status, next.StatusNote = "ready", ""
 		}
@@ -90,11 +128,10 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 	reconnect := len(c.Values) > 0 || len(c.SecretIDs) > 0
 	newValues := map[string]string{} // secret fields' new values
 	if reconnect {
-		r, err := RemoteOf(m)
+		fields, err := serverFields(m)
 		if err != nil {
 			return m, err
 		}
-		fields := r.Fields()
 		field := func(name string) (SetupField, error) {
 			i := slices.IndexFunc(fields, func(f SetupField) bool { return f.Name == name })
 			if i < 0 {
@@ -150,17 +187,25 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 				secretValues = append(secretValues, []byte(given[f.Name]))
 			}
 		}
-		values, err := CheckValues(r, given)
+		values, err := checkFields(fields, given)
 		if err != nil {
 			return m, err
 		}
-		u, h, err := resolve(r, values)
-		if err != nil {
-			return m, err
-		}
-		tools, err := s.listEndpoint(ctx, endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues})
-		if err != nil {
-			return m, setupError(u, err, secretValues)
+		// A remote server is tried with the new values; a package server would need its
+		// broker VM, so its next call tries them.
+		var tools []*sdk.Tool
+		if !IsPackage(m) {
+			r, err := RemoteOf(m)
+			if err != nil {
+				return m, err
+			}
+			u, h, err := resolve(r, values)
+			if err != nil {
+				return m, err
+			}
+			if tools, err = s.listEndpoint(ctx, endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues}); err != nil {
+				return m, setupError(u, err, secretValues)
+			}
 		}
 		// New secret values replace the value of a secret Studio made for the field, or go
 		// into a new one.
@@ -179,19 +224,21 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 			}
 			next.Secrets[name] = sec.ID
 		}
-		next.Auth = "none"
-		if len(next.Secrets) > 0 {
-			next.Auth = "header"
-		}
-		if next.Status != "off" {
-			next.Status, next.StatusNote = "ready", ""
-		}
-		defer func() {
-			// The tools as the new credentials list them: a difference raises the card.
-			if fresh, err := s.Store.MCPServer(context.WithoutCancel(ctx), m.EnvironmentID, m.ID); err == nil {
-				_, _ = s.Sync(context.WithoutCancel(ctx), fresh, tools)
+		if !IsPackage(m) {
+			next.Auth = "none"
+			if len(next.Secrets) > 0 {
+				next.Auth = "header"
 			}
-		}()
+			if next.Status != "off" {
+				next.Status, next.StatusNote = "ready", ""
+			}
+			defer func() {
+				// The tools as the new credentials list them: a difference raises the card.
+				if fresh, err := s.Store.MCPServer(context.WithoutCancel(ctx), m.EnvironmentID, m.ID); err == nil {
+					_, _ = s.Sync(context.WithoutCancel(ctx), fresh, tools)
+				}
+			}()
+		}
 	}
 	out, err := s.Store.UpdateMCPServer(ctx, next)
 	if err != nil {
@@ -233,8 +280,22 @@ func uniqueSecretName(ctx context.Context, st *store.Store, envID, name string) 
 }
 
 // Delete removes a server, the secrets Studio made for its fields, and its sessions. Its
-// computers lose it with their next config.
+// computers lose it with their next config. A package server's install stops, and its broker
+// VM goes with its disks and network rules.
 func (s *Service) Delete(ctx context.Context, secrets SecretStore, m store.MCPServer) error {
+	if IsPackage(m) {
+		s.stopInstall(m.ID)
+		s.closeServer(m.ID)
+		if s.Brokers != nil {
+			if err := s.Brokers.RemoveBroker(ctx, m.EnvironmentID, m.ID); err != nil {
+				return fmt.Errorf("removing the broker VM: %w", err)
+			}
+		}
+		s.mu.Lock()
+		delete(s.brokers.used, m.ID)
+		delete(s.brokers.locks, m.ID)
+		s.mu.Unlock()
+	}
 	var own []string
 	for name, id := range m.Secrets {
 		if s.ownSecret(ctx, m, name, id) {

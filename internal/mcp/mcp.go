@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"sync"
@@ -24,6 +25,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	vault "github.com/lukaskoebe/sandbox-studio/internal/secrets"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -70,8 +72,13 @@ type Service struct {
 	HTTPClient *http.Client
 	// Hold is how long a call at review waits for the user; zero is HoldFor.
 	Hold time.Duration
+	// Brokers runs package servers' broker VMs, and Guest reaches their guest agents. Without
+	// them, Studio can't set up a package server.
+	Brokers Brokers
+	Guest   Guest
 
 	mu       sync.Mutex
+	brokers  brokerState
 	sessions map[sessionKey]*upstream
 	waiters  map[string][]chan struct{} // approval ID → held calls
 	// started holds the hash of the MCP set each harness session or chat agent started with,
@@ -133,7 +140,7 @@ func (s *Service) refreshAll(ctx context.Context) error {
 			return err
 		}
 		for _, m := range list {
-			if m.Status == "off" {
+			if m.Status == "off" || m.Status == "installing" {
 				continue
 			}
 			if err := s.refresh(ctx, m.EnvironmentID, m.ID); err != nil {
@@ -161,7 +168,7 @@ func (s *Service) failed(ctx context.Context, m store.MCPServer, err error) {
 
 // ready records that a server answered.
 func (s *Service) ready(ctx context.Context, m store.MCPServer) {
-	if m.Status == "ready" || m.Status == "off" {
+	if m.Status == "ready" || m.Status == "off" || m.Status == "installing" {
 		return
 	}
 	if err := s.Store.SetMCPServerStatus(ctx, m.EnvironmentID, m.ID, "ready", ""); err == nil {
@@ -175,12 +182,18 @@ type Setup struct {
 	Parsed        Parsed
 	Slug, Title   string
 	Remote        int
+	// Package picks a package of the server.json instead of a remote; nil picks the first
+	// package when the server.json has no remotes.
+	Package *int
 	// Values are the fields' values; a secret field's value becomes a studio-only secret.
 	Values map[string]string
 	// SecretIDs name existing secrets for secret fields instead.
-	SecretIDs  map[string]string
-	AssignAll  bool
-	SandboxIDs []string
+	SecretIDs map[string]string
+	// Placeholders put a package's secret fields in placeholder mode, by field: the broker VM
+	// gets a placeholder, which the gateway swaps for the value in requests to these hosts.
+	Placeholders map[string][]string
+	AssignAll    bool
+	SandboxIDs   []string
 }
 
 // SecretStore keeps the studio-only secrets of a server's secret fields (secrets.Vault).
@@ -208,6 +221,12 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 	}
 	if in.Title == "" {
 		in.Title = in.Slug
+	}
+	if in.Package != nil || len(in.Parsed.Server.Remotes) == 0 {
+		return s.createPackage(ctx, secrets, in)
+	}
+	if len(in.Placeholders) > 0 {
+		return store.MCPServer{}, invalid("placeholder mode is for a package's secret fields: a remote server's secrets never leave Studio")
 	}
 	if in.Remote < 0 || in.Remote >= len(in.Parsed.Server.Remotes) {
 		return store.MCPServer{}, invalid("the server.json has %d remotes", len(in.Parsed.Server.Remotes))
@@ -270,8 +289,13 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 	if err != nil {
 		return store.MCPServer{}, invalid("%v", err)
 	}
-	// New secret values go into the vault, studio-only; they are removed again if the server
-	// isn't stored after all.
+	return s.saveNew(ctx, secrets, in, m, fields, values, tools)
+}
+
+// saveNew keeps a new server: new secret values go into the vault, studio-only, and are removed
+// again if the server isn't stored after all.
+func (s *Service) saveNew(ctx context.Context, secrets SecretStore, in Setup, m store.MCPServer, fields []SetupField, values map[string]string,
+	tools []store.MCPTool) (store.MCPServer, error) {
 	var made []string
 	for _, f := range fields {
 		if !f.Secret || m.Secrets[f.Name] != "" {
@@ -306,6 +330,115 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 	return created, nil
 }
 
+// createPackage sets a package server up: it checks the fields, stores secret values as
+// studio-only secrets and the server as installing, and starts the install in its broker VM.
+// The install pins the tools once it lists them.
+func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Setup) (store.MCPServer, error) {
+	if s.Brokers == nil || s.Guest == nil {
+		return store.MCPServer{}, invalid("%v", errNoBrokers)
+	}
+	i := 0
+	if in.Package != nil {
+		i = *in.Package
+	}
+	if i < 0 || i >= len(in.Parsed.Server.Packages) {
+		return store.MCPServer{}, invalid("the server.json has %d packages", len(in.Parsed.Server.Packages))
+	}
+	p := in.Parsed.Server.Packages[i]
+	if err := checkPackage(p); err != nil {
+		return store.MCPServer{}, invalid("package %d: %v", i, err)
+	}
+	fields := p.Fields()
+	given := maps.Clone(in.Parsed.Values)
+	if given == nil {
+		given = map[string]string{}
+	}
+	maps.Copy(given, in.Values)
+	for name, id := range in.SecretIDs {
+		f, ok := findField(fields, name)
+		if !ok || !f.Secret {
+			return store.MCPServer{}, invalid("field %s is not a secret field", name)
+		}
+		if id != "" {
+			given[name] = "secret:" + id // stands in for the check of required fields
+		}
+	}
+	values, err := checkFields(fields, given)
+	if err != nil {
+		return store.MCPServer{}, err
+	}
+	m := store.MCPServer{EnvironmentID: in.EnvironmentID, Slug: in.Slug, Title: in.Title, Source: "custom", ServerJSON: in.Parsed.ServerJSON,
+		Target: PackageTarget(i), FieldValues: map[string]string{}, Secrets: map[string]string{}, PlaceholderHosts: map[string][]string{},
+		Placeholders: map[string]string{}, Auth: "none", AssignAll: in.AssignAll, Status: "installing", StatusNote: "Waiting to install",
+		Install: &store.MCPInstall{Registry: p.RegistryType, Package: p.Identifier, Version: p.Version}}
+	if i == 0 {
+		m.Install.Bin = in.Parsed.Bin
+	}
+	if err := setPlaceholders(&m, fields, in.Placeholders); err != nil {
+		return store.MCPServer{}, err
+	}
+	for _, f := range fields {
+		v, ok := values[f.Name]
+		if !ok {
+			continue
+		}
+		if !f.Secret {
+			m.FieldValues[f.Name] = v
+			continue
+		}
+		if id := in.SecretIDs[f.Name]; id != "" {
+			if _, err := s.Vault.Value(ctx, in.EnvironmentID, id); err != nil {
+				return store.MCPServer{}, invalid("field %s: no such secret", f.Name)
+			}
+			m.Secrets[f.Name] = id
+		}
+	}
+	created, err := s.saveNew(ctx, secrets, in, m, fields, values, nil)
+	if err != nil {
+		return created, err
+	}
+	if err := s.startInstall(created); err != nil {
+		return created, err
+	}
+	return created, nil
+}
+
+// setPlaceholders puts secret fields of a package server in placeholder mode, or back in value
+// mode with no hosts. A field keeps its placeholder while it stays in placeholder mode.
+func setPlaceholders(m *store.MCPServer, fields []SetupField, hosts map[string][]string) error {
+	for _, name := range slices.Sorted(maps.Keys(hosts)) {
+		f, ok := findField(fields, name)
+		if !ok {
+			return invalid("the server has no field %s", name)
+		}
+		if !f.Secret {
+			return invalid("field %s isn't secret: only a secret field takes a placeholder", name)
+		}
+		if len(hosts[name]) == 0 {
+			delete(m.PlaceholderHosts, name)
+			delete(m.Placeholders, name)
+			continue
+		}
+		hs, err := vault.Hosts(hosts[name])
+		if err != nil {
+			return invalid("field %s: %v", name, err)
+		}
+		m.PlaceholderHosts[name] = hs
+		if m.Placeholders[name] == "" {
+			m.Placeholders[name] = vault.NewPlaceholder()
+		}
+	}
+	return nil
+}
+
+func findField(fields []SetupField, name string) (SetupField, bool) {
+	i := slices.IndexFunc(fields, func(f SetupField) bool { return f.Name == name })
+	if i < 0 {
+		return SetupField{}, false
+	}
+	return fields[i], true
+}
+
 func (s *Service) forget(ctx context.Context, secrets SecretStore, envID string, ids []string) {
 	for _, id := range ids {
 		if err := secrets.Delete(context.WithoutCancel(ctx), envID, id); err != nil {
@@ -336,6 +469,9 @@ func secretName(slug, field string) string {
 // session would: a difference raises the mcp.tools card.
 func (s *Service) Test(ctx context.Context, m store.MCPServer) (TestResult, error) {
 	start := time.Now()
+	if s.Installing(m.ID) {
+		return TestResult{Error: ErrInstalling.Error()}, nil
+	}
 	listed, err := s.listUpstream(ctx, m)
 	if err != nil {
 		s.failed(ctx, m, err)

@@ -1,0 +1,520 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/version"
+)
+
+// A package server (docs/mcp.md#local-servers) runs in a broker VM of its own. Studio installs
+// the package there at setup, then stops the VM. The first call that needs the server starts
+// the VM and a process of the server for the calling computer, whose stdio the guest agent
+// carries over a KindMCP stream; Studio's MCP client speaks to it as to a remote server. Lists
+// come from the pinned tools, so a list never starts the VM. A process stops after
+// processIdle without calls, and the VM once it has none left.
+
+// Brokers runs the broker VMs of package servers (sandboxes.Manager).
+type Brokers interface {
+	EnsureBroker(ctx context.Context, envID, mcpID, slug string) (store.Sandbox, error)
+	BrokerStatus(ctx context.Context, envID, mcpID string) (store.Sandbox, runtime.Status, error)
+	StopBroker(ctx context.Context, envID, mcpID string) error
+	RemoveBroker(ctx context.Context, envID, mcpID string) error
+}
+
+// Guest reaches the guest agent of a broker VM (agentchan.Hub).
+type Guest interface {
+	InstallMCP(ctx context.Context, id string, req agentproto.MCPInstall) (agentproto.MCPInstalled, error)
+	OpenMCP(ctx context.Context, id string, req agentproto.StartMCP) (io.ReadWriteCloser, error)
+	MCPLog(ctx context.Context, id, server string) (agentproto.MCPLog, error)
+}
+
+const (
+	// processIdle stops a computer's process of a package server after this long without calls.
+	processIdle = 10 * time.Minute
+	// brokerIdle stops a broker VM that ran no process for this long.
+	brokerIdle = 10 * time.Minute
+	// installTimeout bounds an install job: booting the VM, the install and listing the tools.
+	installTimeout = agentproto.MCPInstallTimeout*time.Second + 5*time.Minute
+	// fullWait bounds the wait for a slot in a broker that runs as many processes as it takes,
+	// after Studio closed the one used least recently.
+	fullWait = 10 * time.Second
+)
+
+// ErrInstalling is a change Studio can't make while the server's install runs.
+var ErrInstalling = errors.New("the server's install is running: wait for it to finish")
+
+// errNoBrokers is a package server on a Studio that runs no VMs, as in some tests.
+var errNoBrokers = errors.New("this Studio runs no broker VMs, so it can't run local MCP servers")
+
+type installJob struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+type brokerUse struct {
+	envID string
+	at    time.Time
+}
+
+// brokerState is the part of Service that tracks broker VMs and installs.
+type brokerState struct {
+	installs map[string]*installJob // server ID → its running install
+	used     map[string]brokerUse   // server ID → when its broker VM last served a call
+	locks    map[string]*sync.Mutex // server ID → one start of its VM at a time
+}
+
+// Installing tells whether a server's install runs now.
+func (s *Service) Installing(mcpID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.brokers.installs[mcpID] != nil
+}
+
+// startInstall installs a package server in the background (install).
+func (s *Service) startInstall(m store.MCPServer) error {
+	s.mu.Lock()
+	if s.brokers.installs[m.ID] != nil {
+		s.mu.Unlock()
+		return ErrInstalling
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), installTimeout)
+	job := &installJob{cancel: cancel, done: make(chan struct{})}
+	if s.brokers.installs == nil {
+		s.brokers.installs = map[string]*installJob{}
+	}
+	s.brokers.installs[m.ID] = job
+	s.mu.Unlock()
+	go func() {
+		defer func() {
+			cancel()
+			s.mu.Lock()
+			delete(s.brokers.installs, m.ID)
+			s.mu.Unlock()
+			close(job.done)
+		}()
+		if err := s.install(ctx, m); err != nil {
+			s.log().Warn("installing an MCP server", "mcp", m.Slug, "err", err)
+		}
+	}()
+	return nil
+}
+
+// stopInstall ends a server's running install, if any, and waits for it.
+func (s *Service) stopInstall(mcpID string) {
+	s.mu.Lock()
+	job := s.brokers.installs[mcpID]
+	s.mu.Unlock()
+	if job != nil {
+		job.cancel()
+		<-job.done
+	}
+}
+
+// install installs a package server in its broker VM and lists its tools. The first install
+// pins the package's integrity and the tools as a setup does; a reinstall must find the same
+// files, and compares the tools as a session does. The VM stops again afterwards.
+func (s *Service) install(ctx context.Context, m store.MCPServer) error {
+	if s.Brokers == nil || s.Guest == nil {
+		return s.installFailed(ctx, m, *m.Install, errNoBrokers, "")
+	}
+	in := *m.Install
+	s.setStatus(ctx, m, "installing", "Starting the broker VM")
+	sb, err := s.broker(ctx, m)
+	if err != nil {
+		return s.installFailed(ctx, m, in, fmt.Errorf("Studio couldn't start the broker VM: %w", err), "")
+	}
+	s.setStatus(ctx, m, "installing", "Installing "+in.Package+" "+in.Version)
+	res, err := s.Guest.InstallMCP(ctx, sb.ID, installRequest(m.Slug, in))
+	if err != nil {
+		return s.installFailed(ctx, m, in, err, "")
+	}
+	if res.Failure != "" {
+		return s.installFailed(ctx, m, in, errors.New(res.Failure), res.Log)
+	}
+	if in.Integrity != "" && !sameIntegrity(in.Registry, in.Integrity, res.Integrity) {
+		return s.installFailed(ctx, m, in, fmt.Errorf("the package's files differ from those pinned at the first install, so Studio doesn't run them. "+
+			"Remove the server and set it up again to trust the new files"), res.Log+"\nPinned: "+in.Integrity+"\nFound:  "+res.Integrity+"\n")
+	}
+	if in.Integrity == "" {
+		in.Integrity = res.Integrity
+	}
+	in.Path, in.At = res.Program, time.Now().UTC().Truncate(time.Second)
+	if err := s.Store.SetMCPInstall(ctx, m.EnvironmentID, m.ID, &in, res.Log); err != nil {
+		return err
+	}
+	s.setStatus(ctx, m, "installing", "Listing the tools")
+	fresh, err := s.Store.MCPServer(ctx, m.EnvironmentID, m.ID)
+	if err != nil {
+		return err
+	}
+	listed, err := s.listUpstream(ctx, fresh)
+	if err != nil {
+		s.stopBroker(ctx, m)
+		s.setStatus(ctx, m, "failed", "Installed, but Studio couldn't list the tools: "+err.Error())
+		return err
+	}
+	pinned, err := s.Store.MCPTools(ctx, m.ID)
+	if err != nil {
+		return err
+	}
+	if len(pinned) == 0 {
+		tools, err := SetupTools(listed)
+		if err != nil {
+			s.stopBroker(ctx, m)
+			s.setStatus(ctx, m, "failed", err.Error())
+			return err
+		}
+		for i := range tools {
+			tools[i].MCPID = m.ID
+		}
+		if err := s.Store.PutMCPTools(ctx, tools); err != nil {
+			return err
+		}
+	} else if _, err := s.Sync(ctx, fresh, listed); err != nil {
+		return err
+	}
+	s.stopBroker(ctx, m)
+	s.setStatus(ctx, m, "ready", "")
+	return nil
+}
+
+// installFailed records a failed install: the package is gone from the VM, so nothing runs
+// until a reinstall works. The pinned integrity stays.
+func (s *Service) installFailed(ctx context.Context, m store.MCPServer, in store.MCPInstall, err error, log string) error {
+	ctx = context.WithoutCancel(ctx)
+	in.Path = ""
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		err = fmt.Errorf("it took longer than %d minutes or was stopped", int(installTimeout.Minutes()))
+	}
+	log = strings.TrimRight(log, "\n")
+	if log != "" {
+		log += "\n"
+	}
+	log += "Sandbox Studio: the install failed: " + err.Error() + "\n"
+	if serr := s.Store.SetMCPInstall(ctx, m.EnvironmentID, m.ID, &in, log); serr != nil && !errors.Is(serr, store.ErrNotFound) {
+		s.log().Warn("recording an MCP server's failed install", "mcp", m.Slug, "err", serr)
+	}
+	s.stopBroker(ctx, m)
+	s.setStatus(ctx, m, "failed", "The install failed: "+err.Error())
+	return err
+}
+
+// sameIntegrity tells whether a reinstall found the files the first install pinned: the same
+// npm integrity, or PyPI files that were all pinned.
+func sameIntegrity(registry, pinned, found string) bool {
+	if registry != agentproto.RegistryPyPI {
+		return pinned == found
+	}
+	have := strings.Fields(pinned)
+	got := strings.Fields(found)
+	return len(got) > 0 && !slices.ContainsFunc(got, func(h string) bool { return !slices.Contains(have, h) })
+}
+
+// setStatus records a server's status and what it is doing, and tells open tabs.
+func (s *Service) setStatus(ctx context.Context, m store.MCPServer, status, note string) {
+	if err := s.Store.SetMCPServerStatus(context.WithoutCancel(ctx), m.EnvironmentID, m.ID, status, note); err == nil {
+		s.publish(m.EnvironmentID, m.ID)
+	}
+}
+
+// Reinstall installs a package server again, in the broker VM it has: its learned network
+// rules and its processes' files stay. Its sessions end first.
+func (s *Service) Reinstall(ctx context.Context, m store.MCPServer) error {
+	if !IsPackage(m) || m.Install == nil {
+		return invalid("%s is a remote server: there is nothing to install", m.Title)
+	}
+	if s.Installing(m.ID) {
+		return ErrInstalling
+	}
+	s.closeServer(m.ID)
+	s.setStatus(ctx, m, "installing", "Waiting to install")
+	return s.startInstall(m)
+}
+
+// InstallLog is a package server's install output, and the tail of each process's stderr
+// when its broker VM runs.
+type InstallLog struct {
+	Install   string            `json:"install" doc:"The output of the last install, its tail"`
+	Processes map[string]string `json:"processes" doc:"The tail of each process's stderr since it started, by computer: a sandbox ID, or studio for the one that lists the tools. Empty while the broker VM is stopped"`
+}
+
+// Logs returns a package server's install output and its processes' stderr.
+func (s *Service) Logs(ctx context.Context, m store.MCPServer) (InstallLog, error) {
+	out := InstallLog{Processes: map[string]string{}}
+	if !IsPackage(m) {
+		return out, invalid("%s is a remote server: it has no install log", m.Title)
+	}
+	log, err := s.Store.MCPInstallLog(ctx, m.EnvironmentID, m.ID)
+	if err != nil {
+		return out, err
+	}
+	out.Install = log
+	if s.Brokers == nil || s.Guest == nil {
+		return out, nil
+	}
+	sb, status, err := s.Brokers.BrokerStatus(ctx, m.EnvironmentID, m.ID)
+	if err != nil || !brokerRuns(status) {
+		return out, nil
+	}
+	if l, err := s.Guest.MCPLog(ctx, sb.ID, m.Slug); err == nil && l.Processes != nil {
+		out.Processes = l.Processes
+	}
+	return out, nil
+}
+
+func brokerRuns(st runtime.Status) bool {
+	return st == runtime.StatusRunning || st == runtime.StatusStarting || st == runtime.StatusSuspended
+}
+
+// BrokerInfo describes a broker VM to the gateway: its server's name for the network cards,
+// and the hosts its install downloads from while that runs (gateway.Gateway.Broker).
+func (s *Service) BrokerInfo(ctx context.Context, sb store.Sandbox) (string, []string) {
+	m, err := s.Store.BrokerServer(ctx, sb.EnvironmentID, sb.ID)
+	if err != nil {
+		return "an MCP server", nil
+	}
+	name := m.Title + " MCP server"
+	if m.Install != nil && s.Installing(m.ID) {
+		return name, agentproto.MCPInstallHosts(m.Install.Registry)
+	}
+	return name, nil
+}
+
+// broker starts a server's broker VM if it doesn't run, one start at a time per server, and
+// notes that it is in use.
+func (s *Service) broker(ctx context.Context, m store.MCPServer) (store.Sandbox, error) {
+	s.mu.Lock()
+	if s.brokers.locks == nil {
+		s.brokers.locks = map[string]*sync.Mutex{}
+	}
+	l := s.brokers.locks[m.ID]
+	if l == nil {
+		l = &sync.Mutex{}
+		s.brokers.locks[m.ID] = l
+	}
+	s.mu.Unlock()
+	l.Lock()
+	defer l.Unlock()
+	sb, err := s.Brokers.EnsureBroker(ctx, m.EnvironmentID, m.ID, m.Slug)
+	if err == nil {
+		s.touchBroker(m)
+	}
+	return sb, err
+}
+
+func (s *Service) touchBroker(m store.MCPServer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.brokers.used == nil {
+		s.brokers.used = map[string]brokerUse{}
+	}
+	s.brokers.used[m.ID] = brokerUse{envID: m.EnvironmentID, at: time.Now()}
+}
+
+func (s *Service) stopBroker(ctx context.Context, m store.MCPServer) {
+	s.mu.Lock()
+	delete(s.brokers.used, m.ID)
+	s.mu.Unlock()
+	if s.Brokers == nil {
+		return
+	}
+	if err := s.Brokers.StopBroker(context.WithoutCancel(ctx), m.EnvironmentID, m.ID); err != nil {
+		s.log().Warn("stopping an MCP server's broker VM", "mcp", m.Slug, "err", err)
+	}
+}
+
+// stopIdleBrokers stops the broker VMs that ran no process for brokerIdle.
+func (s *Service) stopIdleBrokers(ctx context.Context) {
+	cut := time.Now().Add(-brokerIdle)
+	s.mu.Lock()
+	busy := map[string]bool{}
+	for k := range s.sessions {
+		busy[k.mcpID] = true
+	}
+	for id := range s.brokers.installs {
+		busy[id] = true
+	}
+	var idle []store.MCPServer
+	for id, u := range s.brokers.used {
+		if !busy[id] && u.at.Before(cut) {
+			idle = append(idle, store.MCPServer{ID: id, EnvironmentID: u.envID})
+		}
+	}
+	s.mu.Unlock()
+	for _, m := range idle {
+		if _, st, err := s.Brokers.BrokerStatus(ctx, m.EnvironmentID, m.ID); err == nil && !brokerRuns(st) {
+			s.mu.Lock()
+			delete(s.brokers.used, m.ID)
+			s.mu.Unlock()
+			continue
+		}
+		s.log().Info("stopping an idle MCP broker VM", "mcp", m.ID)
+		s.stopBroker(ctx, m)
+	}
+}
+
+// Recover runs as Studio starts: an install that Studio's stop cut short failed, and every
+// broker VM is watched, so that one left running stops once idle.
+func (s *Service) Recover(ctx context.Context) error {
+	envs, err := s.Store.Environments(ctx)
+	if err != nil {
+		return err
+	}
+	for _, env := range envs {
+		list, err := s.Store.MCPServers(ctx, env.ID)
+		if err != nil {
+			return err
+		}
+		for _, m := range list {
+			if m.Status == "installing" && !s.Installing(m.ID) {
+				s.setStatus(ctx, m, "failed", "Studio stopped during the install: reinstall the server")
+			}
+			if m.BrokerID != "" && s.Brokers != nil {
+				s.touchBroker(m)
+			}
+		}
+	}
+	return nil
+}
+
+// launch is how Studio starts a package server's process: the installed program with its
+// arguments, and the environment with secret values, or the placeholders of fields in
+// placeholder mode, filled in.
+func (s *Service) launch(ctx context.Context, m store.MCPServer) (endpoint, error) {
+	p, err := PackageOf(m)
+	if err != nil {
+		return endpoint{}, err
+	}
+	if m.Install == nil || m.Install.Path == "" {
+		return endpoint{}, fmt.Errorf("%s isn't installed: reinstall it in Studio", m.Title)
+	}
+	values := maps.Clone(m.FieldValues)
+	if values == nil {
+		values = map[string]string{}
+	}
+	var secrets [][]byte
+	for field, id := range m.Secrets {
+		v, err := s.Vault.Value(ctx, m.EnvironmentID, id)
+		if err != nil {
+			return endpoint{}, fmt.Errorf("the secret of field %s: %w", field, err)
+		}
+		secrets = append(secrets, []byte(v))
+		if ph := m.Placeholders[field]; ph != "" && len(m.PlaceholderHosts[field]) > 0 {
+			v = ph
+		}
+		values[field] = v
+	}
+	args, env := p.run(values)
+	return endpoint{Kind: "stdio", Start: agentproto.StartMCP{Server: m.Slug, Command: append([]string{m.Install.Path}, args...), Env: env},
+		Secrets: secrets, server: m}, nil
+}
+
+// dialStdio starts a package server's process for a computer in its broker VM, starting the
+// VM if need be, and connects Studio's MCP client to its stdio. A broker that runs as many
+// processes as it takes loses the one of this server used least recently.
+func (s *Service) dialStdio(ctx context.Context, e endpoint, computer string, opts *sdk.ClientOptions) (*upstream, error) {
+	if s.Brokers == nil || s.Guest == nil {
+		return nil, errNoBrokers
+	}
+	m := e.server
+	sb, err := s.broker(ctx, m)
+	if err != nil {
+		return nil, fmt.Errorf("Studio couldn't start the broker VM: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	req := e.Start
+	req.Computer = computer
+	if req.Computer == "" {
+		req.Computer = agentproto.MCPStudio
+	}
+	rwc, err := s.Guest.OpenMCP(ctx, sb.ID, req)
+	if errors.Is(err, agentchan.ErrMCPFull) && s.dropOldest(m.ID) {
+		deadline := time.Now().Add(fullWait)
+		for errors.Is(err, agentchan.ErrMCPFull) && time.Now().Before(deadline) && ctx.Err() == nil {
+			time.Sleep(250 * time.Millisecond)
+			rwc, err = s.Guest.OpenMCP(ctx, sb.ID, req)
+		}
+	}
+	if err != nil {
+		return nil, maskErr(err, e.Secrets)
+	}
+	client := sdk.NewClient(&sdk.Implementation{Name: "sandbox-studio", Version: version.Version}, opts)
+	cs, err := client.Connect(ctx, &sdk.IOTransport{Reader: rwc, Writer: closeOnce{rwc}}, nil)
+	if err != nil {
+		rwc.Close()
+		err = fmt.Errorf("the server's process: %w", err)
+		if tail := s.stderrTail(ctx, sb.ID, m.Slug, req.Computer); tail != "" {
+			err = fmt.Errorf("%w; it wrote: %s", err, tail)
+		}
+		return nil, maskErr(err, e.Secrets)
+	}
+	u := &upstream{cs: cs, config: e.hash(), status: &statusLog{}, idle: processIdle}
+	u.used.Store(time.Now().Unix())
+	return u, nil
+}
+
+// closeOnce leaves the stream's closing to the reader's side: IOTransport closes both.
+type closeOnce struct{ io.Writer }
+
+func (closeOnce) Close() error { return nil }
+
+// stderrTail is the last lines a process wrote to stderr, to say why it didn't start.
+func (s *Service) stderrTail(ctx context.Context, brokerID, slug, computer string) string {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	l, err := s.Guest.MCPLog(ctx, brokerID, slug)
+	if err != nil {
+		return ""
+	}
+	tail := strings.TrimSpace(l.Processes[computer])
+	if len(tail) > 500 {
+		tail = "…" + tail[len(tail)-500:]
+	}
+	return tail
+}
+
+// dropOldest closes the session of a server used least recently, to make room for another.
+func (s *Service) dropOldest(mcpID string) bool {
+	s.mu.Lock()
+	var key sessionKey
+	var oldest *upstream
+	for k, u := range s.sessions {
+		if k.mcpID == mcpID && (oldest == nil || u.used.Load() < oldest.used.Load()) {
+			key, oldest = k, u
+		}
+	}
+	s.mu.Unlock()
+	if oldest == nil {
+		return false
+	}
+	s.drop(key, oldest)
+	return true
+}
+
+// liveSession returns a session of a server that is open, if any: a package server's list is
+// read on it, as a list never starts a broker VM.
+func (s *Service) liveSession(mcpID string) *upstream {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, u := range s.sessions {
+		if k.mcpID == mcpID {
+			return u
+		}
+	}
+	return nil
+}

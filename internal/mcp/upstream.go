@@ -17,6 +17,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/version"
@@ -46,16 +47,20 @@ type upstream struct {
 	config string // the hash of the URL and headers it was made with
 	used   atomic.Int64
 	status *statusLog
+	idle   time.Duration // closes it after this long unused; zero is idleClose
 }
 
 type sessionKey struct{ mcpID, sandboxID string }
 
-// endpoint is how Studio reaches a server: its URL and headers, secrets filled in.
+// endpoint is how Studio reaches a server: its URL and headers, secrets filled in, or for a
+// package server the process its broker VM starts.
 type endpoint struct {
-	Kind    string // streamable-http or sse
+	Kind    string // streamable-http, sse or stdio
 	URL     string
 	Headers http.Header
-	Secrets [][]byte // the secret values in Headers, masked in what comes back
+	Start   agentproto.StartMCP // stdio: the program, its arguments and environment
+	Secrets [][]byte            // the secret values in Headers or Start, masked in what comes back
+	server  store.MCPServer     // stdio: the server, whose broker VM runs it
 }
 
 func (e endpoint) hash() string {
@@ -64,11 +69,19 @@ func (e endpoint) hash() string {
 	for _, k := range slices.Sorted(maps.Keys(e.Headers)) {
 		fmt.Fprintf(h, "%s: %q\n", k, e.Headers[k])
 	}
+	fmt.Fprintf(h, "%q\n", e.Start.Command)
+	for _, k := range slices.Sorted(maps.Keys(e.Start.Env)) {
+		fmt.Fprintf(h, "%s=%q\n", k, e.Start.Env[k])
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// endpoint resolves a server's URL and headers, secret values from the vault.
+// endpoint resolves a server's URL and headers, secret values from the vault, or how its
+// broker VM starts a package server's process (launch).
 func (s *Service) endpoint(ctx context.Context, m store.MCPServer) (endpoint, error) {
+	if IsPackage(m) {
+		return s.launch(ctx, m)
+	}
 	var sj ServerJSON
 	if err := json.Unmarshal(m.ServerJSON, &sj); err != nil {
 		return endpoint{}, fmt.Errorf("server %s: %w", m.Slug, err)
@@ -176,15 +189,19 @@ func (s *Service) httpClient(e endpoint, st *statusLog) *http.Client {
 
 // dial connects to a server: over Streamable HTTP, or the old HTTP+SSE transport when the
 // remote says so or, as the spec's backwards compatibility asks, when the server refuses
-// Streamable HTTP's first request with a 4xx other than 401 and 403.
-func (s *Service) dial(ctx context.Context, e endpoint, onToolsChanged func()) (*upstream, error) {
-	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
-	defer cancel()
-	st := &statusLog{}
+// Streamable HTTP's first request with a 4xx other than 401 and 403. A package server's
+// session is a process for computer in its broker VM (dialStdio).
+func (s *Service) dial(ctx context.Context, e endpoint, computer string, onToolsChanged func()) (*upstream, error) {
 	opts := &sdk.ClientOptions{}
 	if onToolsChanged != nil {
 		opts.ToolListChangedHandler = func(context.Context, *sdk.ToolListChangedRequest) { onToolsChanged() }
 	}
+	if e.Kind == "stdio" {
+		return s.dialStdio(ctx, e, computer, opts)
+	}
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	st := &statusLog{}
 	client := sdk.NewClient(&sdk.Implementation{Name: "sandbox-studio", Version: version.Version}, opts)
 	hc := s.httpClient(e, st)
 	connect := func(kind string) (*sdk.ClientSession, error) {
@@ -230,7 +247,7 @@ func (s *Service) session(ctx context.Context, m store.MCPServer, sandboxID stri
 	if u != nil {
 		s.drop(key, u)
 	}
-	u, err = s.dial(ctx, e, func() { s.refreshSoon(m.EnvironmentID, m.ID) })
+	u, err = s.dial(ctx, e, sandboxID, func() { s.refreshSoon(m.EnvironmentID, m.ID) })
 	if err != nil {
 		s.failed(ctx, m, err)
 		return nil, e, err
@@ -265,18 +282,27 @@ func (s *Service) drop(key sessionKey, u *upstream) {
 	go u.cs.Close()
 }
 
-// closeIdle closes the sessions nobody used for idleClose, and every session of a server
-// that is gone.
+// closeIdle closes the sessions nobody used for idleClose, a package server's process after
+// processIdle, and then the broker VMs that run none.
 func (s *Service) closeIdle(ctx context.Context) error {
-	cut := time.Now().Add(-idleClose).Unix()
+	now := time.Now()
 	s.mu.Lock()
 	var idle []sessionKey
 	for k, u := range s.sessions {
-		if u.used.Load() < cut {
+		after := u.idle
+		if after == 0 {
+			after = idleClose
+		}
+		if u.used.Load() < now.Add(-after).Unix() {
 			idle = append(idle, k)
 		}
 	}
 	s.mu.Unlock()
+	defer func() {
+		if s.Brokers != nil {
+			s.stopIdleBrokers(ctx)
+		}
+	}()
 	for _, k := range idle {
 		s.mu.Lock()
 		u := s.sessions[k]
@@ -450,7 +476,7 @@ func (s *Service) listUpstream(ctx context.Context, m store.MCPServer) ([]*sdk.T
 }
 
 func (s *Service) listEndpoint(ctx context.Context, e endpoint) ([]*sdk.Tool, error) {
-	u, err := s.dial(ctx, e, nil)
+	u, err := s.dial(ctx, e, "", nil)
 	if err != nil {
 		return nil, err
 	}
