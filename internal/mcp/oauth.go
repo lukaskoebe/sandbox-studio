@@ -582,13 +582,12 @@ func (s *Service) SetLoginClient(ctx context.Context, secrets SecretStore, m sto
 			l.ClientSecretID = ""
 		}
 	}
-	switch {
-	case c.ClientID == "":
+	if c.ClientID == "" {
 		if l.ClientSource == "user" {
 			dropSecret()
 			l.ClientID, l.ClientSource = "", ""
 		}
-	default:
+	} else {
 		if l.ClientSource != "user" || l.ClientID != c.ClientID {
 			dropSecret() // a registered client's, or another client's
 		}
