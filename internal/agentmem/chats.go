@@ -135,12 +135,15 @@ func (s *Service) extractChat(ctx context.Context, d chatDue) error {
 func (s *Service) settle(ctx context.Context, chatID string, last int, err error) error {
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second) // ctx may have timed out
 	defer cancel()
+	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+		// Studio stops: the sweep of its next start reads them. If it stopped while the
+		// answer was being saved, that learns again what was saved of it, which loses less
+		// than skipping the facts it didn't get to.
+		return err
+	}
 	if errors.Is(err, errRead) {
 		// The model answered: another attempt would learn again what was saved of it.
 		return errors.Join(err, s.Store.SetChatMemorySeq(wctx, chatID, last))
-	}
-	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
-		return err // Studio stops: the sweep of its next start reads them
 	}
 	now := s.now()
 	switch {

@@ -1,6 +1,7 @@
 package agentmem
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -256,6 +257,22 @@ func TestChatExtractionSavesTheAnswerOnce(t *testing.T) {
 	}
 	if got := f.get(facts[0].ID); got.SupportCount != 1 {
 		t.Fatalf("support %d", got.SupportCount)
+	}
+}
+
+// Studio stopping while the answer is saved leaves the chat to be read again at its next start,
+// so the facts it didn't get to aren't lost.
+func TestChatStoppedMidSaveIsReadAgain(t *testing.T) {
+	f := newFixture(t)
+	c := f.newChat("acp-1")
+	ctx, cancel := context.WithCancel(f.ctx)
+	cancel()
+	err := f.svc.settle(ctx, c.ID, 5, fmt.Errorf("%w: %w", errRead, context.Canceled))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("settle: %v", err)
+	}
+	if seq, _ := f.st.ChatMemorySeq(f.ctx, c.ID); seq != 0 {
+		t.Fatalf("the cursor moved to %d, so the facts not yet saved are lost", seq)
 	}
 }
 
