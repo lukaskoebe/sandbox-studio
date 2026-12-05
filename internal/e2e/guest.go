@@ -565,10 +565,25 @@ const (
 		`<a href="/nav/two?x=1">Two</a> <button onclick="history.pushState({},'','/nav/pushed')">Push</button> ` +
 		`<a href="/nav/top" target="_top">Top</a> <button onclick="try{top.location.href='/escaped'}catch(e){}">Leave</button> ` +
 		`<a href="https://example.com/docs">Docs</a> <a href="http://localhost:5173/from-link">Other port</a></body></html>`
+	// A page whose script sends the frame to another port by localhost, as an app built for
+	// localhost does.
+	scriptRedirectPage = `<!doctype html><html><head><title>Script</title></head><body><p>Leaving</p><script>setTimeout(function(){location.href="http://localhost:5173/from-script"},100)</script></body></html>`
 )
 
+// redirects are the fake app's redirects, by path, as an app configured for localhost sends them:
+// to its own port, to another one, to one nothing listens on, and to a sign-in on another site.
+// /go/cookie sets a cookie for localhost on its way, as such an app's sign-in does.
+var redirects = map[string]string{
+	"/go/same":   "http://localhost:%d/landed?x=1#top",
+	"/go/other":  "http://127.0.0.1:5173/landed?from=redirect",
+	"/go/closed": "http://localhost:9999/nothing",
+	"/go/away":   "https://example.com/signin?state=e2e",
+	"/go/cookie": "http://localhost:%d/landed",
+}
+
 // serveTCP answers HTTP on the listening ports, as a dev server would: plain text, except for
-// /pwa and its service worker, and /private, which asks for HTTP basic auth as e2e/e2e.
+// /pwa and its service worker, /private, which asks for HTTP basic auth as e2e/e2e, and the
+// redirects under /go.
 func (g *Guest) serveTCP(st net.Conn, br *bufio.Reader, port int) error {
 	g.mu.Lock()
 	listening := slices.Contains(g.ports, port)
@@ -592,6 +607,26 @@ func (g *Guest) serveTCP(st net.Conn, br *bufio.Reader, port int) error {
 				continue
 			}
 			body = "Signed in to " + req.URL.Path + "\n"
+		}
+		if to, ok := redirects[req.URL.Path]; ok {
+			if strings.Contains(to, "%d") {
+				to = fmt.Sprintf(to, port)
+			}
+			cookie := ""
+			if req.URL.Path == "/go/cookie" {
+				cookie = "Set-Cookie: e2e_session=signed-in; Domain=localhost; Path=/\r\n"
+			}
+			if _, err := fmt.Fprintf(st, "HTTP/1.1 302 Found\r\nLocation: %s\r\n%sContent-Length: 0\r\n\r\n", to, cookie); err != nil {
+				return err
+			}
+			continue
+		}
+		if req.URL.Path == "/landed" {
+			// What a page that landed knows: its address, and its cookies.
+			body = fmt.Sprintf("Landed on port %d at %s, cookies %q\n", port, req.URL.RequestURI(), req.Header.Get("Cookie"))
+		}
+		if req.URL.Path == "/go/script" {
+			body, typ = scriptRedirectPage, "text/html"
 		}
 		if strings.HasPrefix(req.URL.Path, "/nav") {
 			body, typ = fmt.Sprintf(navPage, html.EscapeString(req.URL.Path)), "text/html"

@@ -464,3 +464,135 @@ test("previews: Close stops the app on the port and the next one shows", async (
     })
   }
 })
+
+// An app configured for localhost redirects to http://localhost:<port>: Studio's proxy points
+// that at the preview, logs a redirect to another port into that port's preview, and keeps a
+// cookie the app set for localhost as the preview's own.
+test("previews: an app's redirects to localhost land on its previews", async ({
+  page,
+  api,
+  env,
+}) => {
+  const id = await api.createSandbox(sandboxName("redirect"))
+  await api.guestReady(id)
+  await api.json("PUT", `/api/e2e/sandboxes/${id}/ports`, {
+    ports: [3000, 5173],
+  })
+  const login = (await api.json<{ url: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/previews/3000/open`
+  ))!.url
+  const origin = new URL(login).origin
+  await page.goto(login)
+  await expect(page.getByText(/Preview of sandbox/)).toBeVisible()
+
+  await page.goto(`${origin}/go/same`)
+  await expect(
+    page.getByText(/Landed on port 3000 at \/landed\?x=1/)
+  ).toBeVisible()
+  expect(page.url()).toBe(`${origin}/landed?x=1#top`)
+
+  await page.goto(`${origin}/go/cookie`)
+  await expect(
+    page.getByText(
+      `Landed on port 3000 at /landed, cookies "e2e_session=signed-in"`
+    )
+  ).toBeVisible()
+
+  // Another port's preview has a login of its own, which the redirect goes through.
+  await page.goto(`${origin}/go/other`)
+  await expect(
+    page.getByText(/Landed on port 5173 at \/landed\?from=redirect/)
+  ).toBeVisible()
+  expect(new URL(page.url()).host).toBe(
+    `5173-${id}.localhost:${new URL(origin).port}`
+  )
+})
+
+// In the panel's frame, a redirect to another port switches the panel to it, one to a port
+// nothing listens on says so, one to another site offers a tab of its own, and a script's
+// navigation to localhost stays in the preview.
+test("previews: the panel follows redirects to other ports and offers a tab for other sites", async ({
+  page,
+  context,
+  api,
+  env,
+}) => {
+  const previews = await api.json<{ enabled: boolean }>(
+    "GET",
+    "/api/system/previews"
+  )
+  await api.json("PUT", "/api/system/previews", { enabled: true })
+  await context.route("https://example.com/**", (route) =>
+    route.fulfill({ contentType: "text/plain", body: "the sign-in page" })
+  )
+  try {
+    const id = await api.createSandbox(sandboxName("panel-redirect"))
+    await api.guestReady(id)
+    await api.json("PUT", `/api/e2e/sandboxes/${id}/ports`, {
+      ports: [3000, 5173],
+    })
+    await page.goto(`/e/${env}/sandboxes/${id}?tab=preview&port=3000`)
+    const port = page.getByRole("combobox", { name: "Port" })
+    const path = page.getByLabel("Preview path")
+    const frame = page
+      .locator('iframe[title="Preview of port 3000"]')
+      .contentFrame()
+    await expect(frame.getByText(/Preview of sandbox/)).toBeVisible()
+    const open = async (to: string) => {
+      await path.fill(to)
+      await path.press("Enter")
+    }
+
+    await open("/go/same")
+    await expect(
+      frame.getByText(/Landed on port 3000 at \/landed\?x=1/)
+    ).toBeVisible()
+
+    await open("/go/away")
+    await expect(
+      frame.getByRole("heading", { name: "The app sent you to example.com" })
+    ).toBeVisible()
+    // The tab opens the page that redirected, where the app sends the browser on.
+    const [tab] = await Promise.all([
+      context.waitForEvent("page"),
+      frame.getByRole("link", { name: "Open in new tab" }).click(),
+    ])
+    await expect
+      .poll(() => tab.url())
+      .toBe("https://example.com/signin?state=e2e")
+    await tab.close()
+    await frame.getByRole("link", { name: "Continue here" }).click()
+    await expect(frame.getByText("the sign-in page")).toBeVisible()
+
+    await open("/go/closed")
+    await expect(
+      page.getByText("Port 9999 isn't listening on the computer.")
+    ).toBeVisible()
+    await expect(
+      frame.getByRole("heading", { name: "The app sent you to port 9999" })
+    ).toBeVisible()
+    await expect(port).toContainText("localhost:3000")
+
+    await open("/go/other")
+    await expect(port).toContainText("localhost:5173")
+    const other = page
+      .locator('iframe[title="Preview of port 5173"]')
+      .contentFrame()
+    await expect(
+      other.getByText(/Landed on port 5173 at \/landed\?from=redirect/)
+    ).toBeVisible()
+    await expect(path).toHaveValue("/landed?from=redirect")
+
+    // Without the bridge the script would take the frame to the user's own localhost:5173.
+    await open("/go/script")
+    await expect(
+      other.getByText(/on port 5173, path \/from-script/)
+    ).toBeVisible()
+    await expect(path).toHaveValue("/from-script")
+  } finally {
+    await api.json("PUT", "/api/system/previews", {
+      enabled: previews!.enabled,
+    })
+  }
+})
