@@ -43,6 +43,7 @@ type Upstream struct {
 	mu    sync.Mutex // one request at a time: pushes rewrite refs
 	pulls pulls
 	mcp   mcpUpstream
+	oauth oauthUpstream
 }
 
 // Reviews are the reviews posted to the upstream's pull requests, oldest first.
@@ -211,7 +212,7 @@ func (u *Upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"latest":"2.1.345","stable":"2.1.340"}`)
 		return
 	}
-	if u.pulls.serve(w, r) || u.serveMCP(w, r) || u.serveRegistry(w, r) {
+	if u.pulls.serve(w, r) || u.serveMCP(w, r) || u.serveOAuth(w, r) || u.serveRegistry(w, r) {
 		return
 	}
 	prefix, rest, ok := strings.Cut(r.URL.Path, ".git/")

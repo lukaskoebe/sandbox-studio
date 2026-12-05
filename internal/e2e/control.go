@@ -76,6 +76,11 @@ var SetBase func(ctx context.Context, sandboxID, image, version string) error
 //	GET  /api/e2e/sandboxes/{id}/mcp/{n}  one MCP call and its outcome
 //	PUT  /api/e2e/mcp                     {"description": "…"}: the fake upstream MCP server's
 //	                                    create_issue gets that description; "" the first one
+//	POST /api/e2e/oauth/authorize         {"url": "https://auth.example.test/authorize?…"}: the
+//	                                    fake authorization server's answer to a sign-in,
+//	                                    {"location": "…"}, where it sends the browser back
+//	PUT  /api/e2e/oauth                   {"expire": true}: every token it issued so far stops
+//	                                    working, refresh tokens too; answers {"issued", "refused"}
 //	GET  /api/e2e/teammates/{id}/browser  the State of the teammate's browser VM's guest, with its
 //	                                    fake browser's sessions and live-view input
 //	POST /api/e2e/sandboxes/{id}/push     a Push: the guest clones through the gateway, commits one
@@ -400,6 +405,43 @@ func (r *Runtime) Control() http.Handler {
 		}
 		r.Upstream.SetMCPDescription(body.Description)
 		writeJSON(w, http.StatusOK, struct{}{})
+	})
+	mux.HandleFunc("POST /api/e2e/oauth/authorize", func(w http.ResponseWriter, req *http.Request) {
+		if r.Upstream == nil {
+			http.Error(w, "no upstream", http.StatusNotImplemented)
+			return
+		}
+		var body struct {
+			URL string `json:"url"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 16<<10)).Decode(&body); err != nil {
+			http.Error(w, "want {url}", http.StatusBadRequest)
+			return
+		}
+		location, err := r.Upstream.Authorize(body.URL)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"location": location})
+	})
+	mux.HandleFunc("PUT /api/e2e/oauth", func(w http.ResponseWriter, req *http.Request) {
+		if r.Upstream == nil {
+			http.Error(w, "no upstream", http.StatusNotImplemented)
+			return
+		}
+		var body struct {
+			Expire bool `json:"expire"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "want {expire}", http.StatusBadRequest)
+			return
+		}
+		if body.Expire {
+			r.Upstream.ExpireLogins()
+		}
+		issued, refused := r.Upstream.OAuthStats()
+		writeJSON(w, http.StatusOK, map[string]int{"issued": issued, "refused": refused})
 	})
 	mux.HandleFunc("GET /api/e2e/teammates/{id}/browser", func(w http.ResponseWriter, req *http.Request) {
 		g, ok := r.BrowserGuest(req.PathValue("id"))
