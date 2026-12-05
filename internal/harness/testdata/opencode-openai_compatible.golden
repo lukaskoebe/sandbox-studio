@@ -50,6 +50,7 @@ const MAX_HOOK_INPUT_BYTES = 1024 * 1024
 const MAX_HOOK_OUTPUT_BYTES = 128 * 1024
 const MAX_TRANSCRIPT_CHARS = 128 * 1024
 const MAX_PROMPT_CHARS = 128 * 1024
+const MAX_RUNNING_TOOLS = 256
 
 // Use only an argv vector: no shell is involved. Bound both sides of the process pipe,
 // kill a stuck child, and always release the timer and child in finally.
@@ -251,12 +252,38 @@ function v1EventProperties(event) {
   return event?.properties ?? {}
 }
 
+// A difference of this clock is how long a tool call ran in the guest. Studio compares it with
+// the host's sleeps in its own clock, so the guest's clock may be off by any amount.
+function clockMs() {
+  return globalThis.performance?.now?.() ?? Date.now()
+}
+
+function durationMs(start, end) {
+  const ms = Math.round(end - start)
+  return Number.isFinite(ms) && ms > 0 ? ms : 0
+}
+
+// Studio's note about a host sleep goes after the tool's own output, where the agent reads
+// the result. A plain tool returns a string; an MCP tool's result may carry content parts.
+function appendToolNote(output, note) {
+  if (!note || !output) return
+  if (typeof output.output === "string") {
+    output.output = output.output ? `${output.output}\n\n${note}` : note
+  } else if (Array.isArray(output.content)) {
+    output.content.push({ type: "text", text: note })
+  }
+}
+
 // OpenCode V1 server plugin. Keep the existing V1 hook names and behavior for the pinned
 // base image; V1 object entrypoints are supported by OpenCode 1.18.29 and newer.
 async function StudioMemory({ client, directory }) {
   const started = new Map()
   const prompts = new Map()
   const directories = new Map()
+  // Tool calls running, by call ID, and Studio's notes about failed calls for the next
+  // model request of their session: tool.execute.after never runs for a call that threw.
+  const running = new Map()
+  const failedNotes = new Map()
 
   async function sessionDirectory(sessionID, hint) {
     const hinted = directoryIn(hint)
@@ -322,12 +349,37 @@ async function StudioMemory({ client, directory }) {
         const cwd = await sessionDirectory(sessionID, props)
         await hook("stop", { sessionID, cwd, ...(await transcript(sessionID)) })
         prompts.delete(sessionID)
+      } else if (event?.type === "message.part.updated") {
+        // A tool call that threw ends as a tool part in the error state, with its times.
+        const part = props.part
+        if (part?.type !== "tool" || part.state?.status !== "error" || !part.sessionID) return
+        running.delete(part.callID)
+        const ms = durationMs(part.state.time?.start, part.state.time?.end)
+        const pending = hook("tool-error", { sessionID: part.sessionID, durationMs: ms })
+          .then((note) => (note ? `About your ${part.tool} call that failed: ${note}` : ""))
+        failedNotes.set(part.sessionID, pending)
       } else if (event?.type === "session.deleted") {
         const sessionID = props.info?.id
         started.delete(sessionID)
         prompts.delete(sessionID)
         directories.delete(sessionID)
+        failedNotes.delete(sessionID)
       }
+    },
+
+    "tool.execute.before": async (input) => {
+      if (!input?.callID || !input?.sessionID) return
+      if (running.size >= MAX_RUNNING_TOOLS) running.delete(running.keys().next().value)
+      running.set(input.callID, clockMs())
+    },
+
+    "tool.execute.after": async (input, output) => {
+      const sessionID = input?.sessionID
+      if (!sessionID) return
+      const start = running.get(input.callID)
+      running.delete(input.callID)
+      const ms = start === undefined ? 0 : durationMs(start, clockMs())
+      appendToolNote(output, await hook("tool-end", { sessionID, durationMs: ms }))
     },
 
     "chat.message": async (input, output) => {
@@ -342,9 +394,12 @@ async function StudioMemory({ client, directory }) {
     "experimental.chat.system.transform": async (input, output) => {
       const sessionID = input?.sessionID
       if (!sessionID) return
+      const failed = failedNotes.get(sessionID)
+      failedNotes.delete(sessionID)
       appendUniqueStrings(output?.system, [
         started.has(sessionID) ? await started.get(sessionID) : "",
         prompts.get(sessionID) ?? "",
+        failed ? await failed : "",
       ])
     },
 
@@ -356,13 +411,16 @@ async function StudioMemory({ client, directory }) {
       started.clear()
       prompts.clear()
       directories.clear()
+      running.clear()
+      failedNotes.clear()
     },
   }
 }
 
 // OpenCode V2 Promise plugin. The plugin location can differ from a session's directory,
 // so resolve each session's own directory from its event or session record before falling
-// back to the plugin location.
+// back to the plugin location. It has no tool hooks: Studio tells a session about a host
+// sleep during its turn with the next prompt instead.
 async function setupV2(ctx) {
   const started = new Map()
   const prompts = new Map()

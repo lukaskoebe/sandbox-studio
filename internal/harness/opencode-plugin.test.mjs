@@ -236,6 +236,77 @@ test("V1 retains prompt/context hooks and bounded transcript extraction", async 
   assert.equal(calls.find(([event]) => event === "stop")[1].transcript, "user: remember this\nassistant: saved\n")
 })
 
+test("V1 tells tool calls about a host sleep, a failed one with the next model request", async () => {
+  const records = []
+  let now = 1000
+  const plugin = loadPlugin(
+    fakeSpawn((event, payload) => {
+      if (event === "tool-end" && payload.durationMs === 5000) return { context: "The host slept." }
+      if (event === "tool-error") return { context: "The host slept." }
+      return {}
+    }, records),
+    { setTimeout, clearTimeout, performance: { now: () => now } },
+  )
+  const hooks = await plugin.server({ client: {}, directory: "/plugin-root" })
+  const call = (callID) => ({ tool: "bash", sessionID: "ses-t", callID })
+
+  await hooks["tool.execute.before"](call("c1"), { args: {} })
+  now += 5000
+  const output = { title: "", output: "done", metadata: {} }
+  await hooks["tool.execute.after"]({ ...call("c1"), args: {} }, output)
+  assert.equal(output.output, "done\n\nThe host slept.")
+
+  // An MCP result with content parts gets a text part; a quiet answer changes nothing.
+  await hooks["tool.execute.before"](call("c2"), { args: {} })
+  now += 5000
+  const mcp = { title: "", metadata: {}, content: [{ type: "text", text: "r" }] }
+  await hooks["tool.execute.after"]({ ...call("c2"), args: {} }, mcp)
+  // The part is made in the plugin's realm, so compare its JSON.
+  assert.deepEqual(JSON.parse(JSON.stringify(mcp.content)), [
+    { type: "text", text: "r" },
+    { type: "text", text: "The host slept." },
+  ])
+  await hooks["tool.execute.before"](call("c3"), { args: {} })
+  now += 10
+  const quiet = { title: "", output: "fine", metadata: {} }
+  await hooks["tool.execute.after"]({ ...call("c3"), args: {} }, quiet)
+  assert.equal(quiet.output, "fine")
+
+  // A call that threw never reaches tool.execute.after: its error part does.
+  await hooks.event({
+    event: { type: "message.part.updated", properties: { sessionID: "ses-t", part: { type: "text", sessionID: "ses-t", text: "x" } } },
+  })
+  await hooks.event({
+    event: {
+      type: "message.part.updated",
+      properties: {
+        sessionID: "ses-t",
+        part: {
+          type: "tool",
+          tool: "webfetch",
+          callID: "c4",
+          sessionID: "ses-t",
+          state: { status: "error", error: "timed out", input: {}, time: { start: 1000, end: 121250 } },
+        },
+      },
+    },
+  })
+  const system = { system: [] }
+  await hooks["experimental.chat.system.transform"]({ sessionID: "ses-t" }, system)
+  assert.deepEqual(system.system, ["About your webfetch call that failed: The host slept."])
+  const later = { system: [] }
+  await hooks["experimental.chat.system.transform"]({ sessionID: "ses-t" }, later)
+  assert.deepEqual(later.system, [])
+
+  const calls = records.map((record) => [record.args[1], record.payload])
+  assert.deepEqual(calls, [
+    ["tool-end", { sessionID: "ses-t", durationMs: 5000 }],
+    ["tool-end", { sessionID: "ses-t", durationMs: 5000 }],
+    ["tool-end", { sessionID: "ses-t", durationMs: 10 }],
+    ["tool-error", { sessionID: "ses-t", durationMs: 120250 }],
+  ])
+})
+
 test("transcript extraction retains a bounded tail and its original offset", async () => {
   const records = []
   const plugin = loadPlugin(fakeSpawn(() => ({}), records))
