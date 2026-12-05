@@ -15,6 +15,7 @@ export const statusLabels: Record<McpServer["status"], string> = {
   ready: "Ready",
   failed: "Failed",
   "needs-login": "Needs sign-in",
+  installing: "Installing",
   off: "Off",
 }
 
@@ -23,8 +24,16 @@ export const statusDots = {
   ready: "running",
   failed: "failed",
   "needs-login": "waiting",
+  installing: "waiting",
   off: "stopped",
 } as const satisfies Record<McpServer["status"], string>
+
+/** How Studio reaches each server: a package runs in a broker VM (docs/mcp.md#local-servers). */
+export const transportLabels: Record<McpServer["transport"], string> = {
+  "streamable-http": "Streamable HTTP",
+  sse: "SSE",
+  stdio: "A package, run in a VM of its own",
+}
 
 export const policyLabels: Record<McpPolicy, string> = {
   allow: "Allow",

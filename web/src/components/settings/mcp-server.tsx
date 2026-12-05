@@ -64,6 +64,7 @@ import {
   decidedByLabels,
   toolDescription,
   toolReadOnly,
+  transportLabels,
   type McpServer,
   type McpTool,
 } from "@/lib/mcp"
@@ -129,9 +130,11 @@ export function McpServerSettings({ env, id }: { env: string; id: string }) {
           </dd>
           <dt className="text-muted-foreground">Server</dt>
           <dd className="grid">
-            <Ident>{m.url}</Ident>
+            <Ident>
+              {m.install ? `${m.install.package} ${m.install.version}` : m.url}
+            </Ident>
             <span className="text-muted-foreground">
-              {m.transport === "sse" ? "SSE" : "Streamable HTTP"}
+              {transportLabels[m.transport]}
               {m.auth === "header" && ", signed in with a header Studio sends"}
             </span>
           </dd>
