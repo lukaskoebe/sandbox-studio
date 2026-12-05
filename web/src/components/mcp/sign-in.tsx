@@ -650,8 +650,8 @@ function BrokerLoginDecision({ approval }: { approval: Approval }) {
       <p className="text-xs text-muted-foreground">
         <span className="text-foreground">{p.title}</span> wants you to sign in
         at <Ident>{b.host}</Ident>. Its program runs in a VM of its own, for{" "}
-        <span className="text-foreground">{b.computer}</span>, and keeps the
-        sign-in there; Studio holds no token.{" "}
+        <span className="text-foreground">{b.computerName ?? b.computer}</span>,
+        and keeps the sign-in there; Studio holds no token.{" "}
         <Link
           to="/e/$env/settings/mcp/$id"
           params={{ env, id: p.mcpId }}

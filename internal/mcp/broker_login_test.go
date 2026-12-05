@@ -129,7 +129,7 @@ func TestOpenURL(t *testing.T) {
 		t.Fatalf("cards %+v", cards)
 	}
 	b := cards[0].Broker
-	if b.Host != "auth.example.com" || b.Port != 43117 || b.Path != "/callback" || b.Computer != f.sb.ID || b.URL != authorizeURL {
+	if b.Host != "auth.example.com" || b.Port != 43117 || b.Path != "/callback" || b.Computer != f.sb.ID || b.ComputerName != f.sb.Name || b.URL != authorizeURL {
 		t.Fatalf("card %+v", b)
 	}
 	// The same page again is the same attempt, and no new card.

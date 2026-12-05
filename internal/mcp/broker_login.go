@@ -78,15 +78,16 @@ func (a *brokerAttempt) expires() time.Time { return a.Created.Add(loginTTL) }
 
 // BrokerLogin is what an mcp.login card shows of a sign-in a local server's program asked for.
 type BrokerLogin struct {
-	Attempt  string      `json:"attempt" doc:"The sign-in's ID, for a replay of the address the browser ended on"`
-	URL      string      `json:"url" doc:"The page the program opened, to open in a browser"`
-	Host     string      `json:"host" doc:"The page's host: the provider the user signs in to"`
-	Port     int         `json:"port,omitempty" doc:"The loopback port in the broker VM the program waits on for the answer; absent when it waits on none"`
-	Path     string      `json:"path,omitempty" doc:"The path the answer must come back to"`
-	Device   *DeviceCode `json:"device,omitempty" doc:"A device code the program printed: open its page and enter the code"`
-	Computer string      `json:"computer" doc:"The computer whose process of the server asked: a sandbox ID, or studio for Studio's own"`
-	Expires  time.Time   `json:"expires"`
-	Via      string      `json:"via,omitempty" enum:"paste" doc:"How the answer reached the program, once it did: the address the user pasted, replayed in the broker"`
+	Attempt      string      `json:"attempt" doc:"The sign-in's ID, for a replay of the address the browser ended on"`
+	URL          string      `json:"url" doc:"The page the program opened, to open in a browser"`
+	Host         string      `json:"host" doc:"The page's host: the provider the user signs in to"`
+	Port         int         `json:"port,omitempty" doc:"The loopback port in the broker VM the program waits on for the answer; absent when it waits on none"`
+	Path         string      `json:"path,omitempty" doc:"The path the answer must come back to"`
+	Device       *DeviceCode `json:"device,omitempty" doc:"A device code the program printed: open its page and enter the code"`
+	Computer     string      `json:"computer" doc:"The computer whose process of the server asked: a sandbox ID, or studio for Studio's own"`
+	ComputerName string      `json:"computerName,omitempty" doc:"The computer's name, when Studio knows it"`
+	Expires      time.Time   `json:"expires"`
+	Via          string      `json:"via,omitempty" enum:"paste" doc:"How the answer reached the program, once it did: the address the user pasted, replayed in the broker"`
 }
 
 // DeviceCode is a device sign-in a process printed (RFC 8628): a page to open and a code to
@@ -304,6 +305,11 @@ func (s *Service) raiseBrokerCard(ctx context.Context, m store.MCPServer, a *bro
 	s.oauth.mu.Lock()
 	view := a.view()
 	s.oauth.mu.Unlock()
+	if view.Computer == agentproto.MCPStudio {
+		view.ComputerName = "Studio itself"
+	} else if sb, err := s.Store.Sandbox(ctx, m.EnvironmentID, view.Computer); err == nil {
+		view.ComputerName = sb.Name
+	}
 	raw, err := json.Marshal(LoginPayload{MCPID: m.ID, Slug: m.Slug, Title: m.Title, Reason: "requested", Broker: view})
 	if err != nil {
 		return

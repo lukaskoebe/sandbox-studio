@@ -583,6 +583,10 @@
             "description": "The computer whose process of the server asked: a sandbox ID, or studio for Studio's own",
             "type": "string"
           },
+          "computerName": {
+            "description": "The computer's name, when Studio knows it",
+            "type": "string"
+          },
           "device": {
             "$ref": "#/components/schemas/DeviceCode",
             "description": "A device code the program printed: open its page and enter the code"

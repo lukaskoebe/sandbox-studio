@@ -4434,6 +4434,8 @@ export interface components {
             attempt: string;
             /** @description The computer whose process of the server asked: a sandbox ID, or studio for Studio's own */
             computer: string;
+            /** @description The computer's name, when Studio knows it */
+            computerName?: string;
             /** @description A device code the program printed: open its page and enter the code */
             device?: components["schemas"]["DeviceCode"];
             /** Format: date-time */
