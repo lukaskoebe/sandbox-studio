@@ -2,7 +2,7 @@ package agentproto
 
 // KindDisk (host → guest) asks how full the sandbox's disks are: no request line, and the
 // guest replies with a []Disk line, or an Error. A guest older than v0.10.1 replies with
-// an Error.
+// an Error, and one older than v0.34.0 leaves out the root disk and Used.
 const KindDisk = "disk"
 
 // Disk names.
@@ -10,6 +10,7 @@ const (
 	DiskHome      = "home"      // the terminal user's home: harness state, caches, snapshots
 	DiskWorkspace = "workspace" // /workspace
 	DiskDocker    = "docker"    // /var/lib/docker: images, containers, volumes, build cache
+	DiskRoot      = "root"      // /: the image's layers under what the sandbox wrote, such as apt's packages
 )
 
 // DockerDir is where the Docker disk is mounted.
@@ -33,12 +34,22 @@ const (
 )
 
 // Disk is one of the sandbox's disks, in bytes, as the one writing to it sees it: for the
-// home and workspace, the terminal user, so Free leaves out what only root may use; for
-// Docker's disk, root, as its daemon is.
+// home, workspace and root disks, the terminal user, so Free leaves out what only root may
+// use; for Docker's disk, root, as its daemon is. Used counts what is written whoever sees
+// it, so Used and Free add up to less than Total by the blocks ext4 keeps for root.
 type Disk struct {
-	Name  string `json:"name" enum:"home,workspace,docker"`
+	Name  string `json:"name" enum:"root,home,workspace,docker"`
+	Used  int64  `json:"used,omitempty" doc:"Bytes in use; absent from a guest older than v0.34.0"`
 	Free  int64  `json:"free"`
 	Total int64  `json:"total"`
+}
+
+// InUse is Used, or for a guest that leaves it out, what isn't free.
+func (d Disk) InUse() int64 {
+	if d.Used > 0 {
+		return d.Used
+	}
+	return max(d.Total-d.Free, 0)
 }
 
 // Low says the disk is nearly full: under a tenth of it, up to 512 MiB, is free. Agents

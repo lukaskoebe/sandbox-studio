@@ -13,6 +13,8 @@ const diskNames: Record<Disk["name"], string> = {
   home: "home disk",
   workspace: "workspace disk",
   docker: "Docker disk",
+  // Studio leaves the root disk out of the low disks; named in case one comes.
+  root: "root disk",
 }
 
 /** "The home disk has 180 MB of 4.0 GB free", for each nearly full disk. */

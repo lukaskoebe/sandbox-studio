@@ -642,12 +642,33 @@ func TestSnapshotFailsRatherThanLeaveOutAFile(t *testing.T) {
 // are kept, as on tmpfs, the two are equal but for what other tests write between the reads.
 func TestRootDiskSpace(t *testing.T) {
 	dir := t.TempDir()
-	free, total, err := diskSpace(dir)()
+	user, err := statDisk("docker", dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rootFree, rootTotal, err := rootDiskSpace(dir)()
-	if err != nil || rootTotal != total || rootFree+64<<20 < free {
-		t.Fatalf("root: %d of %d, user: %d of %d, %v", rootFree, rootTotal, free, total, err)
+	root, err := statDisk("docker", dir, true)
+	if err != nil || root.Total != user.Total || root.Free+64<<20 < user.Free {
+		t.Fatalf("root: %+v, user: %+v, %v", root, user, err)
+	}
+	if user.Used < 0 || user.Used+user.Free > user.Total {
+		t.Fatalf("used %d and free %d of %d", user.Used, user.Free, user.Total)
+	}
+}
+
+// A disk shows once however many folders are on it, and the root disk after the others even
+// when one of them is on it.
+func TestStatDisksNamesEachDiskOnce(t *testing.T) {
+	dir := t.TempDir()
+	got := statDisks([]diskDir{{agentproto.DiskHome, dir}, {agentproto.DiskWorkspace, dir},
+		{agentproto.DiskDocker, filepath.Join(dir, "missing")}}, dir)
+	var names []string
+	for _, d := range got {
+		names = append(names, d.Name)
+		if d.Total <= 0 || d.Used < 0 || d.Used > d.Total {
+			t.Errorf("%s: %+v", d.Name, d)
+		}
+	}
+	if !slices.Equal(names, []string{agentproto.DiskHome, agentproto.DiskRoot}) {
+		t.Fatalf("disks = %v, want home and root", names)
 	}
 }

@@ -22,8 +22,10 @@ func (s *Service) diskFull(ctx context.Context, sandboxID string) string {
 		return ""
 	}
 	for _, d := range disks {
-		// A full Docker disk fails Docker's builds and pulls, which say so, not the agent.
-		if !d.Full() || d.Name == agentproto.DiskDocker {
+		// A full Docker disk fails Docker's builds and pulls, which say so, not the agent. The
+		// agent writes its session to the home, which is on the root disk only when the guest
+		// names it home too.
+		if !d.Full() || d.Name == agentproto.DiskDocker || d.Name == agentproto.DiskRoot {
 			continue
 		}
 		free := fmt.Sprintf("%s free of %s", sizeText(d.Free), sizeText(d.Total))

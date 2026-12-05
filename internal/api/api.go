@@ -545,6 +545,16 @@ func (s *Server) registerSandboxes(api huma.API) {
 		}
 		return &struct{ Body sandboxes.ResourceUse }{v}, apiError(err)
 	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getSandboxDisks", Method: http.MethodGet, Path: "/api/environments/{env}/sandboxes/{id}/disks", Tags: []string{"sandboxes"},
+		Summary: "A sandbox's disks and how full each is",
+		Description: "The workspace, home, Docker and root disks with the sizes Studio made them with. While the sandbox runs, its guest says how full each is; " +
+			"a sandbox that doesn't run, or a guest that doesn't answer, has the sizes alone.",
+	}, func(ctx context.Context, in *sandboxPath) (*struct{ Body sandboxes.DiskUsage }, error) {
+		v, err := s.Sandboxes.Disks(ctx, in.Env, in.ID)
+		return &struct{ Body sandboxes.DiskUsage }{v}, apiError(err)
+	})
 }
 
 func (s *Server) previewURL(id string, port int) string {

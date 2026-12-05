@@ -2002,7 +2002,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * A sandbox's disks and how full each is
+         * @description The workspace, home, Docker and root disks with the sizes Studio made them with. While the sandbox runs, its guest says how full each is; a sandbox that doesn't run, or a guest that doesn't answer, has the sizes alone.
+         */
+        get: operations["getSandboxDisks"];
         /**
          * Resize a sandbox's disks
          * @description Gives /workspace, Docker's disk and /home/agent new sizes; a size left out stays. A disk can't change its size in place, so this is a rebase onto the sandbox's own template, or onto the current base image for a sandbox without one, that keeps its CPUs and memory and copies Docker's images, containers and volumes as well as the workspace and the home. A disk may shrink as long as what it holds fits. Software installed outside the three disks, such as apt packages, is lost, and tmux sessions end. A running sandbox is stopped for the copy and started again; a stopped one stays stopped. It returns at once in state creating, with the steps in progress. If the resize fails, the sandbox stays as it was, and its progress names the step that failed until it is dismissed (DELETE …/progress).
@@ -4850,9 +4854,14 @@ export interface components {
             /** Format: int64 */
             free: number;
             /** @enum {string} */
-            name: "home" | "workspace" | "docker";
+            name: "root" | "home" | "workspace" | "docker";
             /** Format: int64 */
             total: number;
+            /**
+             * Format: int64
+             * @description Bytes in use; absent from a guest older than v0.34.0
+             */
+            used?: number;
         };
         DiskMove: {
             environmentId: string;
@@ -4880,6 +4889,41 @@ export interface components {
              * @description The size of /workspace in MiB, at least 1024
              */
             workspaceMiB?: number;
+        };
+        DiskUsage: {
+            disks: components["schemas"]["DiskUse"][];
+            /** @description The sandbox's guest agent is from an older Studio and leaves out what it doesn't know: restart the sandbox to see all of it */
+            outdated?: boolean;
+        };
+        DiskUse: {
+            /**
+             * Format: int64
+             * @description Bytes free to the terminal user, or to root for Docker's disk
+             */
+            free?: number;
+            /** @description Nearly full: under a tenth of it, up to 512 MiB, is free */
+            low?: boolean;
+            /** @description The guest said how full it is just now, in the bytes below */
+            measured: boolean;
+            /** @enum {string} */
+            name: "workspace" | "home" | "docker" | "root";
+            /** @description Where the sandbox mounts it */
+            path: string;
+            /**
+             * Format: int64
+             * @description The size Studio made it with; absent for the root disk, whose size msb sets
+             */
+            sizeMiB?: number;
+            /**
+             * Format: int64
+             * @description The size of its filesystem in bytes, a little under SizeMiB
+             */
+            total?: number;
+            /**
+             * Format: int64
+             * @description Bytes in use
+             */
+            used?: number;
         };
         DisksToMoveOutBody: {
             /** @description Every sandbox, in every environment, and every VM Studio drives itself, whose disks microsandbox keeps in its old layout */
@@ -14128,6 +14172,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Conn"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getSandboxDisks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Sandbox ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiskUsage"];
                 };
             };
             /** @description Error */

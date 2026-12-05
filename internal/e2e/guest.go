@@ -248,7 +248,10 @@ func (g *Guest) handle(st net.Conn) {
 		g.mu.Lock()
 		disks := g.disks
 		if disks == nil {
-			disks = []agentproto.Disk{{Name: agentproto.DiskHome, Free: 3 << 30, Total: 4 << 30}, {Name: agentproto.DiskWorkspace, Free: 9 << 30, Total: 10 << 30}}
+			disks = []agentproto.Disk{{Name: agentproto.DiskHome, Used: 1 << 30, Free: 3 << 30, Total: 4 << 30},
+				{Name: agentproto.DiskWorkspace, Used: 2 << 30, Free: 18 << 30, Total: 20 << 30},
+				{Name: agentproto.DiskDocker, Used: 5 << 30, Free: 15 << 30, Total: 20 << 30},
+				{Name: agentproto.DiskRoot, Used: 3 << 30, Free: 5 << 30, Total: 8 << 30}}
 		}
 		g.mu.Unlock()
 		err = agentproto.WriteJSONLine(st, disks)

@@ -2657,6 +2657,7 @@
           },
           "name": {
             "enum": [
+              "root",
               "home",
               "workspace",
               "docker"
@@ -2664,6 +2665,11 @@
             "type": "string"
           },
           "total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "used": {
+            "description": "Bytes in use; absent from a guest older than v0.34.0",
             "format": "int64",
             "type": "integer"
           }
@@ -2724,6 +2730,77 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "DiskUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "disks": {
+            "items": {
+              "$ref": "#/components/schemas/DiskUse"
+            },
+            "type": "array"
+          },
+          "outdated": {
+            "description": "The sandbox's guest agent is from an older Studio and leaves out what it doesn't know: restart the sandbox to see all of it",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "disks"
+        ],
+        "type": "object"
+      },
+      "DiskUse": {
+        "additionalProperties": false,
+        "properties": {
+          "free": {
+            "description": "Bytes free to the terminal user, or to root for Docker's disk",
+            "format": "int64",
+            "type": "integer"
+          },
+          "low": {
+            "description": "Nearly full: under a tenth of it, up to 512 MiB, is free",
+            "type": "boolean"
+          },
+          "measured": {
+            "description": "The guest said how full it is just now, in the bytes below",
+            "type": "boolean"
+          },
+          "name": {
+            "enum": [
+              "workspace",
+              "home",
+              "docker",
+              "root"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the sandbox mounts it",
+            "type": "string"
+          },
+          "sizeMiB": {
+            "description": "The size Studio made it with; absent for the root disk, whose size msb sets",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "description": "The size of its filesystem in bytes, a little under SizeMiB",
+            "format": "int64",
+            "type": "integer"
+          },
+          "used": {
+            "description": "Bytes in use",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "measured"
+        ],
         "type": "object"
       },
       "DisksToMoveOutBody": {
@@ -22530,6 +22607,58 @@
       }
     },
     "/api/environments/{env}/sandboxes/{id}/disks": {
+      "get": {
+        "description": "The workspace, home, Docker and root disks with the sizes Studio made them with. While the sandbox runs, its guest says how full each is; a sandbox that doesn't run, or a guest that doesn't answer, has the sizes alone.",
+        "operationId": "getSandboxDisks",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Sandbox ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiskUsage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A sandbox's disks and how full each is",
+        "tags": [
+          "sandboxes"
+        ]
+      },
       "put": {
         "description": "Gives /workspace, Docker's disk and /home/agent new sizes; a size left out stays. A disk can't change its size in place, so this is a rebase onto the sandbox's own template, or onto the current base image for a sandbox without one, that keeps its CPUs and memory and copies Docker's images, containers and volumes as well as the workspace and the home. A disk may shrink as long as what it holds fits. Software installed outside the three disks, such as apt packages, is lost, and tmux sessions end. A running sandbox is stopped for the copy and started again; a stopped one stays stopped. It returns at once in state creating, with the steps in progress. If the resize fails, the sandbox stays as it was, and its progress names the step that failed until it is dismissed (DELETE …/progress).",
         "operationId": "resizeSandboxDisks",

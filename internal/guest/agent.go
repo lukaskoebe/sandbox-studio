@@ -474,26 +474,51 @@ func dialLoopback(port int) (net.Conn, error) {
 }
 
 func (a *Agent) replyDisks(st net.Conn) error {
-	var disks []agentproto.Disk
+	return agentproto.WriteJSONLine(st, statDisks([]diskDir{{agentproto.DiskHome, a.user.home}, {agentproto.DiskWorkspace, Workdir},
+		{agentproto.DiskDocker, agentproto.DockerDir}}, "/"))
+}
+
+// diskDir is a disk by its name and a folder on it.
+type diskDir struct{ name, dir string }
+
+// statDisks says how full each of disks is, a disk only once, and then the root disk. A disk
+// a folder can't be read on is left out.
+func statDisks(disks []diskDir, root string) []agentproto.Disk {
+	var out []agentproto.Disk
 	seen := map[uint64]bool{}
-	for _, d := range []struct{ name, dir string }{{agentproto.DiskHome, a.user.home}, {agentproto.DiskWorkspace, Workdir},
-		{agentproto.DiskDocker, agentproto.DockerDir}} {
+	for _, d := range disks {
 		var fs unix.Stat_t
 		if unix.Stat(d.dir, &fs) != nil || seen[fs.Dev] {
 			continue // a workspace on the home's disk is the home
 		}
 		seen[fs.Dev] = true
-		space := diskSpace(d.dir)
-		if d.name == agentproto.DiskDocker {
-			// Docker's daemon writes as root, which may use the blocks ext4 keeps for it:
-			// what the terminal user may use reads 0 B free while Docker still has a twentieth.
-			space = rootDiskSpace(d.dir)
-		}
-		if free, total, err := space(); err == nil {
-			disks = append(disks, agentproto.Disk{Name: d.name, Free: free, Total: total})
+		// Docker's daemon writes as root, which may use the blocks ext4 keeps for it:
+		// what the terminal user may use reads 0 B free while Docker still has a twentieth.
+		if disk, err := statDisk(d.name, d.dir, d.name == agentproto.DiskDocker); err == nil {
+			out = append(out, disk)
 		}
 	}
-	return agentproto.WriteJSONLine(st, disks)
+	// The root disk comes even when the home is on it, as in a sandbox without a home disk:
+	// Studio's warnings about a full home read the home, and the root disk is a disk of its
+	// own in Details.
+	if disk, err := statDisk(agentproto.DiskRoot, root, false); err == nil {
+		out = append(out, disk)
+	}
+	return out
+}
+
+// statDisk is how full the disk dir is on is. Free is what the terminal user may use, or
+// root with asRoot; Used is what is written, whoever wrote it.
+func statDisk(name, dir string, asRoot bool) (agentproto.Disk, error) {
+	var fs unix.Statfs_t
+	if err := unix.Statfs(dir, &fs); err != nil {
+		return agentproto.Disk{}, err
+	}
+	free := fs.Bavail
+	if asRoot {
+		free = fs.Bfree
+	}
+	return agentproto.Disk{Name: name, Used: int64(fs.Blocks-fs.Bfree) * fs.Bsize, Free: int64(free) * fs.Bsize, Total: int64(fs.Blocks) * fs.Bsize}, nil
 }
 
 func replyPorts(st net.Conn) error {
