@@ -131,3 +131,72 @@ func TestMCPServerEnvironmentDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A package server's broker VM, install record and placeholder fields.
+func TestMCPBroker(t *testing.T) {
+	ctx := context.Background()
+	s, work, _ := openTeammateStore(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	sec, err := s.CreateSecret(ctx, Secret{ID: NewID(), EnvironmentID: work.ID, Name: "MCP_GH_TOKEN", Sealed: []byte("x"), Placeholder: "p1", StudioOnly: true})
+	must(err)
+	plain, err := s.CreateSecret(ctx, Secret{ID: NewID(), EnvironmentID: work.ID, Name: "MCP_GH_OTHER", Sealed: []byte("x"), Placeholder: "p2", StudioOnly: true})
+	must(err)
+	in := &MCPInstall{Registry: "npm", Package: "@acme/gh-mcp", Version: "1.2.3"}
+	m, err := s.CreateMCPServer(ctx, MCPServer{EnvironmentID: work.ID, Slug: "gh", Title: "GitHub", Source: "custom", ServerJSON: json.RawMessage(`{}`),
+		Target: "package:0", Secrets: map[string]string{"TOKEN": sec.ID, "OTHER": plain.ID}, PlaceholderHosts: map[string][]string{"TOKEN": {"api.github.com"}},
+		Placeholders: map[string]string{"TOKEN": "studio-abc"}, Auth: "header", AssignAll: true, Status: "installing", Install: in}, nil)
+	must(err)
+	got, err := s.MCPServer(ctx, work.ID, m.ID)
+	must(err)
+	if got.Install == nil || got.Install.Package != "@acme/gh-mcp" || got.Placeholders["TOKEN"] != "studio-abc" || len(got.PlaceholderHosts["TOKEN"]) != 1 ||
+		got.Placeholders["OTHER"] != "" {
+		t.Fatalf("read back %+v", got)
+	}
+	if _, err := s.BrokerSandbox(ctx, work.ID, m.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a broker before one was made: %v", err)
+	}
+	sb, err := s.CreateBrokerSandbox(ctx, Sandbox{EnvironmentID: work.ID, Name: "mcp-gh", CPUs: 1, MemoryMiB: 1024, WorkspaceMiB: 1024, DockerMiB: 256}, m.ID)
+	must(err)
+	if sb.Kind != SandboxKindMCPBroker {
+		t.Fatalf("kind %q", sb.Kind)
+	}
+	if _, err := s.CreateBrokerSandbox(ctx, Sandbox{EnvironmentID: work.ID, Name: "mcp-gh", CPUs: 1, MemoryMiB: 1024}, m.ID); !errors.Is(err, ErrExists) {
+		t.Fatalf("a second broker: %v", err)
+	}
+	if b, err := s.BrokerSandbox(ctx, work.ID, m.ID); err != nil || b.ID != sb.ID {
+		t.Fatalf("the broker: %+v, %v", b, err)
+	}
+	if srv, err := s.BrokerServer(ctx, work.ID, sb.ID); err != nil || srv.ID != m.ID {
+		t.Fatalf("the broker's server: %+v, %v", srv, err)
+	}
+	list, err := s.BrokerSecrets(ctx, work.ID, sb.ID)
+	must(err)
+	if len(list) != 1 || list[0].SecretID != sec.ID || list[0].Placeholder != "studio-abc" || list[0].Hosts[0] != "api.github.com" {
+		t.Fatalf("broker secrets %+v", list)
+	}
+	in.Path, in.Integrity = "/opt/mcp/gh/node_modules/.bin/gh-mcp", "sha512-x"
+	must(s.SetMCPInstall(ctx, work.ID, m.ID, in, "added 1 package"))
+	if got, _ := s.MCPServer(ctx, work.ID, m.ID); got.Install.Path != in.Path || got.Install.Integrity != "sha512-x" {
+		t.Fatalf("install %+v", got.Install)
+	}
+	if log, err := s.MCPInstallLog(ctx, work.ID, m.ID); err != nil || log != "added 1 package" {
+		t.Fatalf("log %q, %v", log, err)
+	}
+	// Once the row is gone, a new broker can be made.
+	must(s.DeleteSandbox(ctx, work.ID, sb.ID))
+	if _, err := s.CreateBrokerSandbox(ctx, Sandbox{EnvironmentID: work.ID, Name: "mcp-gh", CPUs: 1, MemoryMiB: 1024, WorkspaceMiB: 1024, DockerMiB: 256}, m.ID); err != nil {
+		t.Fatalf("a new broker: %v", err)
+	}
+	if all, _ := s.BrokerSandboxes(ctx); len(all) != 1 {
+		t.Fatalf("brokers %v", all)
+	}
+	must(s.ClearBroker(ctx, work.ID, m.ID))
+	if got, _ := s.MCPServer(ctx, work.ID, m.ID); got.BrokerID != "" {
+		t.Fatalf("broker kept: %q", got.BrokerID)
+	}
+}

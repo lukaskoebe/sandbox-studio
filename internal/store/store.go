@@ -340,9 +340,10 @@ type Sandbox struct {
 	NestedVirt bool      `json:"nestedVirt,omitempty" doc:"The VM can run VMs of its own (nested virtualization); changed by a rebase"`
 	CreatedAt  time.Time `json:"createdAt"`
 	DNSPort    int       `json:"-"` // loopback port of the sandbox's Studio resolver
-	// Kind is empty for ordinary sandboxes, SandboxKindBrowser for a teammate's browser VM and
-	// a system kind (system.go) for the VMs of subscription logins. Studio drives those and
-	// never shows them as sandboxes.
+	// Kind is empty for ordinary sandboxes, SandboxKindBrowser for a teammate's browser VM,
+	// SandboxKindMCPBroker for an MCP server's broker VM (broker.go) and a system kind
+	// (system.go) for the VMs of subscription logins. Studio drives those and never shows them
+	// as sandboxes.
 	Kind string `json:"-"`
 	// ForkedFromID is the sandbox this one was forked from, at ForkedFromGeneration, at
 	// ForkedAt; empty for sandboxes that weren't forked. There is no foreign key: the source

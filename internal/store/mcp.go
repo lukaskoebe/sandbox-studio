@@ -35,17 +35,40 @@ type MCPServer struct {
 	Title         string            `json:"title"`
 	Source        string            `json:"source" enum:"custom" doc:"What it was set up from"`
 	ServerJSON    json.RawMessage   `json:"serverJson" doc:"The server.json it was set up from"`
-	Target        string            `json:"target" doc:"Which of server.json's entries Studio uses: remote:<index>"`
+	Target        string            `json:"target" doc:"Which of server.json's entries Studio uses: remote:<index> or package:<index>"`
 	FieldValues   map[string]string `json:"fieldValues" doc:"The values of its fields that aren't secret, by name"`
 	// Secrets name the secret each secret field takes its value from.
-	Secrets   map[string]string `json:"secrets" doc:"The secret each secret field takes its value from, by field: a secret ID"`
-	Auth      string            `json:"auth" enum:"none,header" doc:"How Studio signs in to the server: none, or headers with a secret"`
-	AssignAll bool              `json:"assignAll" doc:"Every agent and plain computer of the environment has it, present and future"`
-	Status    string            `json:"status" enum:"ready,failed,needs-login,off"`
-	// StatusNote says why it failed or needs a sign-in.
-	StatusNote string    `json:"statusNote,omitempty"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	Secrets map[string]string `json:"secrets" doc:"The secret each secret field takes its value from, by field: a secret ID"`
+	// PlaceholderHosts are the secret fields in placeholder mode, a package server's only: its
+	// broker holds a placeholder, which the gateway swaps for the value in requests to these hosts.
+	PlaceholderHosts map[string][]string `json:"placeholderHosts" doc:"Secret fields in placeholder mode, by field: the broker VM holds a placeholder, which the gateway swaps for the value in its requests to these hosts. Other secret fields are in value mode"`
+	// Placeholders are those fields' placeholders, by field.
+	Placeholders map[string]string `json:"-"`
+	Auth         string            `json:"auth" enum:"none,header" doc:"How Studio signs in to the server: none, or headers with a secret"`
+	AssignAll    bool              `json:"assignAll" doc:"Every agent and plain computer of the environment has it, present and future"`
+	Status       string            `json:"status" enum:"ready,failed,needs-login,off,installing"`
+	// StatusNote says why it failed or needs a sign-in, or what an install is doing.
+	StatusNote string `json:"statusNote,omitempty"`
+	// Install is how Studio installed a package server; nil for a remote one.
+	Install *MCPInstall `json:"install,omitempty" doc:"How Studio installs the package in the server's broker VM; absent for a remote server"`
+	// BrokerID is a package server's broker VM row, once Studio made it.
+	BrokerID  string    `json:"-"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// MCPInstall is a package server's install: the package pinned at setup, and what installing it
+// in the broker VM left (docs/mcp.md#local-servers).
+type MCPInstall struct {
+	Registry string `json:"registry" enum:"npm,pypi"`
+	Package  string `json:"package"`
+	Version  string `json:"version" doc:"The exact version, pinned at setup"`
+	// Bin is the program of the package that runs; empty is the package's own.
+	Bin string `json:"bin,omitempty" doc:"The program of the package Studio runs; absent for the one named like the package"`
+	// Path, Integrity and At are empty until the first install worked.
+	Path      string    `json:"path,omitempty" doc:"The program in the broker VM, as the install left it"`
+	Integrity string    `json:"integrity,omitempty" doc:"Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it"`
+	At        time.Time `json:"at,omitzero" doc:"When the last install finished"`
 }
 
 // MCPTool is one tool of a server, pinned by its definition's hash.
@@ -78,14 +101,14 @@ type MCPCall struct {
 	At         time.Time `json:"at"`
 }
 
-const mcpServerCols = "id, environment_id, slug, title, source, server_json, target, field_values, auth, assign_all, status, status_note, created_at, updated_at"
+const mcpServerCols = "id, environment_id, slug, title, source, server_json, target, field_values, auth, assign_all, status, status_note, artifact, broker_id, created_at, updated_at"
 
 func scanMCPServer(row interface{ Scan(...any) error }) (MCPServer, error) {
 	var m MCPServer
-	var serverJSON, fields string
+	var serverJSON, fields, install string
 	var created, updated int64
 	err := row.Scan(&m.ID, &m.EnvironmentID, &m.Slug, &m.Title, &m.Source, &serverJSON, &m.Target, &fields, &m.Auth, &m.AssignAll,
-		&m.Status, &m.StatusNote, &created, &updated)
+		&m.Status, &m.StatusNote, &install, &m.BrokerID, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, ErrNotFound
 	}
@@ -99,9 +122,23 @@ func scanMCPServer(row interface{ Scan(...any) error }) (MCPServer, error) {
 	if m.FieldValues == nil {
 		m.FieldValues = map[string]string{}
 	}
-	m.Secrets = map[string]string{}
+	if install != "" {
+		m.Install = &MCPInstall{}
+		if err := json.Unmarshal([]byte(install), m.Install); err != nil {
+			return m, fmt.Errorf("mcp server %s: install: %w", m.ID, err)
+		}
+	}
+	m.Secrets, m.PlaceholderHosts, m.Placeholders = map[string]string{}, map[string][]string{}, map[string]string{}
 	m.CreatedAt, m.UpdatedAt = time.Unix(created, 0), time.Unix(updated, 0)
 	return m, nil
+}
+
+func installJSON(in *MCPInstall) (string, error) {
+	if in == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(in)
+	return string(b), err
 }
 
 // secretRefs adds each server's secret references.
@@ -114,17 +151,25 @@ func (s *Store) secretRefs(ctx context.Context, list []MCPServer) error {
 	for i, m := range list {
 		at[m.ID], args[i] = i, m.ID
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT mcp_id, field, secret_id FROM mcp_secret_refs WHERE mcp_id IN (?"+strings.Repeat(", ?", len(list)-1)+")", args...)
+	rows, err := s.db.QueryContext(ctx, "SELECT mcp_id, field, secret_id, placeholder, hosts FROM mcp_secret_refs WHERE mcp_id IN (?"+strings.Repeat(", ?", len(list)-1)+")", args...)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, field, secret string
-		if err := rows.Scan(&id, &field, &secret); err != nil {
+		var id, field, secret, placeholder, hosts string
+		if err := rows.Scan(&id, &field, &secret, &placeholder, &hosts); err != nil {
 			return err
 		}
-		list[at[id]].Secrets[field] = secret
+		m := &list[at[id]]
+		m.Secrets[field] = secret
+		var hs []string
+		if err := json.Unmarshal([]byte(hosts), &hs); err != nil {
+			return fmt.Errorf("mcp server %s: hosts of field %s: %w", id, field, err)
+		}
+		if len(hs) > 0 && placeholder != "" {
+			m.PlaceholderHosts[field], m.Placeholders[field] = hs, placeholder
+		}
 	}
 	return rows.Err()
 }
@@ -146,10 +191,14 @@ func (s *Store) CreateMCPServer(ctx context.Context, m MCPServer, tools []MCPToo
 	if err != nil {
 		return m, err
 	}
+	install, err := installJSON(m.Install)
+	if err != nil {
+		return m, err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO mcp_servers (id, environment_id, slug, title, source, server_json, target, field_values, auth,
-		assign_all, status, status_note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		assign_all, status, status_note, artifact, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.ID, m.EnvironmentID, m.Slug, m.Title, m.Source, string(m.ServerJSON), m.Target, string(fields), m.Auth, m.AssignAll,
-		m.Status, m.StatusNote, t, t)
+		m.Status, m.StatusNote, install, t, t)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return m, fmt.Errorf("an MCP server named %q: %w", m.Slug, ErrExists)
 	}
@@ -172,6 +221,9 @@ func (s *Store) CreateMCPServer(ctx context.Context, m MCPServer, tools []MCPToo
 	if m.Secrets == nil {
 		m.Secrets = map[string]string{}
 	}
+	if m.PlaceholderHosts == nil {
+		m.PlaceholderHosts, m.Placeholders = map[string][]string{}, map[string]string{}
+	}
 	return m, nil
 }
 
@@ -187,7 +239,19 @@ func setSecretRefsTx(ctx context.Context, tx *sql.Tx, m MCPServer) error {
 		if n == 0 {
 			return fmt.Errorf("the secret of field %s: %w", field, ErrNotFound)
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO mcp_secret_refs (mcp_id, field, secret_id) VALUES (?, ?, ?)", m.ID, field, m.Secrets[field]); err != nil {
+		hosts, placeholder := []string{}, ""
+		if hs := m.PlaceholderHosts[field]; len(hs) > 0 {
+			if m.Placeholders[field] == "" {
+				return fmt.Errorf("field %s is in placeholder mode without a placeholder", field)
+			}
+			hosts, placeholder = hs, m.Placeholders[field]
+		}
+		hostsJSON, err := json.Marshal(hosts)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO mcp_secret_refs (mcp_id, field, secret_id, placeholder, hosts) VALUES (?, ?, ?, ?, ?)",
+			m.ID, field, m.Secrets[field], placeholder, string(hostsJSON)); err != nil {
 			return err
 		}
 	}
@@ -279,6 +343,39 @@ func (s *Store) SetMCPServerStatus(ctx context.Context, envID, id, status, note 
 		return ErrNotFound
 	}
 	return nil
+}
+
+// maxInstallLog is how much of an install's output the server keeps, its tail.
+const maxInstallLog = 64 << 10
+
+// SetMCPInstall records a package server's install and its output, which is cut to its tail.
+func (s *Store) SetMCPInstall(ctx context.Context, envID, id string, in *MCPInstall, log string) error {
+	install, err := installJSON(in)
+	if err != nil {
+		return err
+	}
+	if len(log) > maxInstallLog {
+		log = log[len(log)-maxInstallLog:]
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE mcp_servers SET artifact = ?, install_log = ?, updated_at = ? WHERE environment_id = ? AND id = ?",
+		install, log, now(), envID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// MCPInstallLog returns the output of a package server's last install.
+func (s *Store) MCPInstallLog(ctx context.Context, envID, id string) (string, error) {
+	var log string
+	err := s.db.QueryRowContext(ctx, "SELECT install_log FROM mcp_servers WHERE environment_id = ? AND id = ?", envID, id).Scan(&log)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return log, err
 }
 
 // DeleteMCPServer removes a server with its tools, assignments and calls. The secrets it
