@@ -133,11 +133,15 @@ func (s *Service) extractChat(ctx context.Context, d chatDue) error {
 // settle moves the chat's cursor past last once its turns were read, or puts the chat off by
 // what kept them from being read.
 func (s *Service) settle(ctx context.Context, chatID string, last int, err error) error {
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second) // ctx may have timed out
+	defer cancel()
+	if errors.Is(err, errRead) {
+		// The model answered: another attempt would learn again what was saved of it.
+		return errors.Join(err, s.Store.SetChatMemorySeq(wctx, chatID, last))
+	}
 	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
 		return err // Studio stops: the sweep of its next start reads them
 	}
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second) // ctx may have timed out
-	defer cancel()
 	now := s.now()
 	switch {
 	case err == nil:

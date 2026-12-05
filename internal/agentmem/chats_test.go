@@ -224,6 +224,41 @@ func TestChatExtractionRetries(t *testing.T) {
 	swept(false)
 }
 
+// A fact that can't be saved doesn't send the turns back to the model: the facts saved from
+// the same answer would be learned a second time.
+func TestChatExtractionSavesTheAnswerOnce(t *testing.T) {
+	f := newFixture(t)
+	c := f.newChat("acp-1")
+	if _, err := f.st.DB().Exec(`CREATE TRIGGER fail_tags BEFORE INSERT ON memory_facts WHEN NEW.text LIKE '%tagged%'
+		BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`); err != nil {
+		t.Fatal(err)
+	}
+	f.llm.reply = `{"facts": [
+		{"text": "Releases are tagged from main only", "kind": "decision", "tier": "user", "entities": [], "attribute": "", "evidence": "we tag from main only"},
+		{"text": "Run golangci-lint before committing", "kind": "preference", "tier": "user", "entities": [], "attribute": "", "evidence": "always run the linter with golangci-lint"}],
+		"summary": "Set up linting."}`
+	err := f.svc.extractChat(f.ctx, chatDue{env: f.env, chat: c.ID})
+	if !errors.Is(err, errRead) || !strings.Contains(err.Error(), "disk I/O error") {
+		t.Fatalf("extraction: %v", err)
+	}
+	facts, _ := f.mem.Facts(f.ctx, f.env, memory.FactFilter{Scope: memory.TeammateScope(f.ada.ID)})
+	if len(facts) != 1 || !strings.Contains(facts[0].Text, "golangci-lint") {
+		t.Fatalf("the fact after the failed one was not saved: %+v", facts)
+	}
+	if seq, _ := f.st.ChatMemorySeq(f.ctx, c.ID); seq == 0 {
+		t.Fatal("the cursor stayed, so the turns are read again")
+	}
+	if due := f.svc.sweepChats(f.ctx); len(due) != 0 {
+		t.Fatalf("swept again %+v", due)
+	}
+	if err := f.svc.extractChat(f.ctx, chatDue{env: f.env, chat: c.ID}); err != nil || f.llm.n() != 1 {
+		t.Fatalf("read again: %v, %d calls", err, f.llm.n())
+	}
+	if got := f.get(facts[0].ID); got.SupportCount != 1 {
+		t.Fatalf("support %d", got.SupportCount)
+	}
+}
+
 // A chat over the daily budget waits for the next day's, without counting as a failure.
 func TestChatExtractionWaitsForTheBudget(t *testing.T) {
 	f := newFixture(t)

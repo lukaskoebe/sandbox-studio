@@ -27,11 +27,18 @@ const (
 	dupSimilarity     = 0.92 // the same fact in other words
 	dupAttrSimilarity = 0.75 // the same entity attribute, close enough
 	dupJaccard        = 0.8  // word overlap, when vectors are not there yet
+	// writeTimeout bounds saving an answer's facts, after the call.
+	writeTimeout = 30 * time.Second
 )
 
 // errOverBudget is what extract returns when it skipped a run for today's budget, so a chat
 // can wait for the next day's.
 var errOverBudget = errors.New("over the daily budget")
+
+// errRead is what extract returns when the model answered but not all of the answer could be
+// saved. The turns count as read all the same: reading them again would learn the facts that
+// were saved a second time, and pay for the call again.
+var errRead = errors.New("the turns were read, but saving what was learned failed")
 
 type extractJob struct {
 	c  caller
@@ -199,15 +206,31 @@ func (s *Service) extract(ctx context.Context, j extractJob) error {
 	}
 	why.Facts = len(facts)
 	done(fmt.Sprintf("extracted %d facts with %s", len(facts), model.Model))
-	if summary != "" {
-		if err := s.setSessionSummary(ctx, se.id, summary); err != nil {
-			return err
+	// The answer is saved on its own deadline, as a slow call may have used up the job's;
+	// only Studio stopping cuts it short. One fact that fails doesn't keep the others out.
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			cancel()
 		}
+	})
+	defer stop()
+	var werr error
+	if summary != "" {
+		werr = s.setSessionSummary(wctx, se.id, summary)
 	}
 	for _, f := range facts {
-		if _, _, err := s.write(ctx, c, se, f, "extraction"); err != nil {
-			return err
+		if err := wctx.Err(); err != nil {
+			werr = errors.Join(werr, err)
+			break
 		}
+		if _, _, err := s.write(wctx, c, se, f, "extraction"); err != nil {
+			werr = errors.Join(werr, err)
+		}
+	}
+	if werr != nil {
+		return fmt.Errorf("%w: %w", errRead, werr)
 	}
 	return nil
 }

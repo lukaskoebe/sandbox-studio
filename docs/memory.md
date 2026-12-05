@@ -380,7 +380,10 @@ something, and is passed over otherwise. The memory session is the chat's harnes
 
 **Catching up on chats.** The cursor moves once the turns were read: after the call, after
 an answer that was rejected, or when there is nothing to read (no teammate, no provider or
-utility model). What wasn't read is read later (`chats.memory_retry_at` and
+utility model). It moves too when the answer came but a fact of it couldn't be saved: the
+other facts are still saved, on their own 30-second deadline after the call's, and the log
+names the failure; reading the turns again would learn the saved facts a second time.
+What wasn't read is read later (`chats.memory_retry_at` and
 `memory_attempts`, migration `041_chat_memory_retry.sql`):
 
 - A failed call (an error, a timeout, a utility VM that didn't start) is tried again after 15
