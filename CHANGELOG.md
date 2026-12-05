@@ -17,7 +17,8 @@
   with `npx` or `uvx`. Studio installs it in a VM of its own, shows the exact commands first,
   and runs it there for each computer that calls it, so it never runs on a computer. Its key
   stays in that VM, or as a placeholder Studio swaps in on the way out, and the hosts it reaches
-  ask on Home like a computer's. For now you set one up through the API.
+  ask on Home like a computer's. You set one up in Settings like a remote one, from custom JSON
+  or the MCP Registry, and its page shows the install, its log and a **Reinstall** button.
 - New computers, and computers you rebase, run OpenCode 2.4.5. Its chats keep their sessions
   from before and show a marker when OpenCode compacts the conversation; a computer you don't
   rebase keeps OpenCode 1.18.35.

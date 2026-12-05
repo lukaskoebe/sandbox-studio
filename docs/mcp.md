@@ -9,10 +9,10 @@ decisions are in [design/mcp-servers.md](design/mcp-servers.md).
 
 Stages 1 to 3 are built:
 
-- Remote servers, set up in Settings → MCP servers (`web/src/components/settings/mcp*.tsx`)
-  from one of Studio's templates, an entry of the MCP Registry, or custom JSON.
-- [Local servers](#local-servers): npm and PyPI packages that run in a broker VM of their own,
-  set up through the API; the Settings page doesn't set them up yet.
+- Remote servers, which Studio reaches over HTTPS, and [local servers](#local-servers): npm and
+  PyPI packages that run in a broker VM of their own.
+- Settings → MCP servers (`web/src/components/settings/mcp*.tsx`) sets either kind up from one
+  of Studio's templates, an entry of the MCP Registry, or custom JSON.
 - The `mcp.call` and `mcp.tools` cards on Home, and a **Restart to apply** chip on a
   computer's screen (`web/src/components/mcp/`).
 - `request_mcp`: an agent asks for a server it doesn't have, and the user answers on an
@@ -72,11 +72,11 @@ side (`mcp.Registry`), through the public dialer:
   version of each match, 30 a page, without deleted entries. Answers are kept in memory for 5
   minutes. A registry that fails answers 502.
 - An entry shows its remotes, and which of them Studio reaches (`usable`: https, secrets in
-  headers only), and its packages. An entry that also has a template says so (`template`), as
-  the template says what key it takes.
+  headers only), and its packages, and which of those Studio runs (`usable`, or `unusable` with
+  the reason). `remote` and `local` say whether Studio can set the entry up at all. An entry
+  that also has a template says so (`template`), as the template says what key it takes.
 - Setting one up reads the entry again and keeps its server.json, without the remotes Studio
-  can't reach. An entry with packages only is refused for now: it will run in a VM of its own
-  with local servers.
+  can't reach. An entry with only OCI images, or nothing Studio can use, is refused for now.
 
 ## Reaching it
 
@@ -131,7 +131,8 @@ an env name the guest sets itself, such as `PATH` or `NODE_OPTIONS`.
 
 **The command.** The parse and the server have `command`: the install's steps as shell lines,
 the hosts the install reaches, the program with its arguments, and its env. Secrets show as
-`****`; a field in placeholder mode shows its placeholder. The UI shows it before the install.
+`****`; a field in placeholder mode shows its placeholder. The Add server form shows it before
+the install, and the server's page shows it after.
 
 **The install.** The setup answers 201 at once, with the status `installing`, and the install
 runs in the background. Studio starts the broker and asks its guest agent to install
@@ -180,6 +181,14 @@ allows computers, not brokers: otherwise a server, and a secret it holds, could 
 the user allowed them (`brokerRules` in internal/policy). A host no rule covers raises the usual
 `network` card, which names "<title> MCP server". The rule it makes is the broker's alone, whatever
 scope the decision names: one for the environment would let every computer reach the host. Deleting the server deletes the broker, with its disks and rules.
+
+**In Settings** (`web/src/components/mcp/package.tsx`). Add server takes a package from any of its
+three tabs. With several usable packages, or a remote and packages, the form asks which one; a
+package it can't use says why. The form shows the command, and each secret field offers the two
+modes, with the hosts for a placeholder; Add stays off until each placeholder has a host. The
+server's page has an Install section: the state with the status note, the package and its pin,
+the command, **Reinstall**, and a **Log** that reads `GET /mcp/{id}/log` when opened. Setup
+changes a field's mode (`placeholders` on `PATCH`).
 
 ## Tools and policies
 
@@ -324,11 +333,13 @@ applies to a broker and that its rules are its own. In the e2e build a broker's 
 installs by reaching the registry, and its process is a scripted stdio server
 (`internal/e2e/broker.go`). `web/e2e/mcp-broker.spec.ts` sets one up with its key in placeholder
 mode, calls it from a computer, allows its host on the card, and checks that the gateway swapped
-the key in.
+the key in. Its UI test sets one up from Custom JSON in Settings, with the key as a placeholder,
+and watches its page go from Installing to Ready; a package ending in `-slow` installs for 3
+seconds so the page shows it.
 Stage 2: `connect_test.go` checks name matching, Give access and Decline, the hold, the queue
 and the cap; `registry_test.go` runs the registry client against a fake; every template must
 parse into a setup. The e2e build serves a fake registry at `https://registry.example.test`
 (`internal/e2e/registry.go`) whose entries point at the fake upstream, and holds a request 30
 seconds. `web/e2e/mcp-connect.spec.ts` has the fake guest call `request_mcp`, then Give access,
 Set up from a template and Decline on the card, and adds servers from a template and the
-registry in Settings.
+registry in Settings, where an npm entry can be set up and an OCI one can't.

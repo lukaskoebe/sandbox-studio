@@ -3,15 +3,15 @@ title: MCP servers
 description: Give agents the tools of an MCP server, such as an issue tracker, while Studio keeps its key and asks you before the calls you choose.
 ---
 
-An MCP server gives agents tools: an issue tracker's search, a wiki's pages, an error tracker's reports. Studio can own a remote MCP server for an environment. It keeps the server's key in its vault, connects to the server itself, and passes each call of an agent on. Computers reach the server through Studio at `https://mcp.studio.internal/<name>` and never see the key. Each tool runs without asking, waits for you, or is off.
+An MCP server gives agents tools: an issue tracker's search, a wiki's pages, an error tracker's reports. Studio can own an MCP server for an environment: a remote one it connects to, or a local one it runs in a VM of its own. It keeps the server's key in its vault and passes each call of an agent on. Computers reach the server through Studio at `https://mcp.studio.internal/<name>` and never see the key. Each tool runs without asking, waits for you, or is off.
 
 ## Add a server
 
 Open **Settings → MCP servers** and choose **Add server**. Start from one of three tabs:
 
 - **Templates:** servers Studio knows, each with the kind of key it takes: GitHub, Linear, Sentry, Notion, Stripe, Context7, Hugging Face, Cloudflare, Supabase, Neon, Exa, Firecrawl and Tavily. The form says where to make the key, with a link to the provider's docs.
-- **Registry:** search the official [MCP Registry](https://registry.modelcontextprotocol.io) by name, open an entry to see where it's reached, and choose **Set up**. Studio keeps the entry's `server.json`. Anyone can list a server there, so read what it does before you add it. A server that runs from a package comes with local servers, later.
-- **Custom JSON:** paste the server's JSON, as its docs give it: a `server.json` of the MCP registry, with `remotes`, or a Claude-style `mcpServers` entry with one server of `type` `http` or `sse`, with its `url` and `headers`. A header's `${VAR}` becomes a field named `VAR`; a header with a value written out needs nothing more. Then choose **Next**.
+- **Registry:** search the official [MCP Registry](https://registry.modelcontextprotocol.io) by name, open an entry to see where it's reached or what package it runs, and choose **Set up**. Studio keeps the entry's `server.json`. Anyone can list a server there, so read what it does before you add it. A server that runs from an OCI image can't be set up yet.
+- **Custom JSON:** paste the server's JSON, as its docs give it: a `server.json` of the MCP registry, with `remotes` or `packages`, or a Claude-style `mcpServers` entry with one server. That server is of `type` `http` or `sse`, with its `url` and `headers`, or a local one run with `npx` or `uvx` at an exact version, with its `args` and `env`. A header's or argument's `${VAR}` becomes a field named `VAR`, and so does each `env` entry; a value written out needs nothing more. Then choose **Next**.
 
 Then fill in what the server needs:
 
@@ -20,9 +20,22 @@ Then fill in what the server needs:
 - **Each field:** for a key, paste the value or pick one of the environment's secrets. A pasted value goes into the vault as a secret named `MCP_<NAME>_<FIELD>`, which no computer gets.
 - **Computers:** **All my computers, new ones too**, or the computers you tick.
 
-**Add server** connects with those values and lists the tools before it saves anything. A wrong key, or a server Studio can't reach, says so, and nothing is kept.
+For a remote server, **Add server** connects with those values and lists the tools before it saves anything. A wrong key, or a server Studio can't reach, says so, and nothing is kept. A local server installs first (see [Local servers](#local-servers)).
 
-Studio connects to servers over HTTPS, with Streamable HTTP or the older SSE transport. A server that runs as a local command (stdio), and servers you sign in to, such as Atlassian's for Jira, come later.
+Studio connects to remote servers over HTTPS, with Streamable HTTP or the older SSE transport. Servers you sign in to, such as Atlassian's for Jira, come later.
+
+## Local servers
+
+A local server is an npm or PyPI package at an exact version, such as one its docs run with `npx -y some-mcp@1.2.3`. Studio never runs it on a computer: it installs the package in a VM of its own, which runs only that server, and starts one process there for each computer that calls it.
+
+Before you add one, the form shows exactly what Studio will run: the install, the hosts it reaches while it installs, and the program with its arguments and variables. When the JSON names several packages, pick one. For each key, choose where the server's VM gets it:
+
+- **Keep the real value in the server's VM**, the default: the server's process gets the key when it starts. No computer can reach that VM.
+- **Give it a placeholder:** the VM gets a stand-in, and Studio swaps in the real value only on the server's requests to the hosts you name, such as `api.example.com`. The VM never holds the key, but a server that signs with the key or checks its format fails.
+
+**Add server** starts the install, and the server's page shows how it goes: **Installing**, then **Ready** once Studio has listed the tools. Its **Install** section shows the package, what Studio pinned, and the command. **Log** shows the install's output and what each process writes to stderr. **Reinstall** installs it again; it must find the same files the first install pinned, or the server fails and the log says what changed.
+
+A host the server's VM reaches, other than the package registry during the install, asks on Home like a computer's connection, naming the server: "Tracker MCP server", for example. What you allow there is for that server only.
 
 ## When an agent asks for a server
 
@@ -71,8 +84,8 @@ While Studio owns a server, the computers' Claude Code, Codex and OpenCode use o
 
 On a server's page:
 
-- **Status** says whether Studio reaches it: **Ready**, **Needs sign-in** when the server refused the key, **Failed**, or **Off**.
-- **Setup** changes the title and the fields. Studio tries a new value before it keeps it, as it does when you add a server.
+- **Status** says whether Studio reaches it: **Ready**, **Installing** for a local server, **Needs sign-in** when the server refused the key, **Failed**, or **Off**.
+- **Setup** changes the title and the fields, and for a local server where its VM gets each key. Studio tries a new value before it keeps it, as it does when you add a server.
 - **Computers** changes which computers have it.
 - **Test** connects and lists the tools.
 - **Turn off** takes the server from every computer and keeps its setup, for **Turn on** later.

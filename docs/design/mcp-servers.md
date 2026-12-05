@@ -535,6 +535,9 @@ image build and a run in a VM are still open.
   - A broker's card makes a rule for the broker alone, whatever scope the decision names.
   - Lists never start a broker, and a test does. A setup answers 201 at once, as `installing`.
   - uv comes through mise at 0.8.22, whose checksum mise checks. A real broker hasn't run yet.
+- **UI** (with stage 2's Add server): any of its three tabs takes a package, registry entries with npm
+  or PyPI packages included; OCI entries say they can't be set up. The form shows the command and a
+  mode per secret field; the page has an Install section with **Reinstall** and the log.
 
 **Stage 4: Studio-side OAuth** (about 1.5 weeks; ~2.5k lines of Go).
 
