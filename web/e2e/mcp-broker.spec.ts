@@ -272,3 +272,81 @@ test("a failed install keeps its output, and the server says so", async ({
   expect(log.install).toContain("404 Not Found")
   await api.json("DELETE", `${base}/${created.id}`)
 })
+
+test("a local MCP server is set up from Custom JSON in Settings, and its page shows the install", async ({
+  page,
+  api,
+  env,
+}) => {
+  const slug = sandboxName("local")
+  await page.goto(`/e/${env}/settings/mcp`)
+  await page.getByRole("button", { name: "Add server" }).first().click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("tab", { name: "Custom JSON" }).click()
+  await dialog
+    .getByRole("textbox", { name: "Custom JSON" })
+    .fill(entry("@e2e/tracker-slow@1.4.2"))
+  await dialog.getByRole("button", { name: "Next" }).click()
+
+  // Before anything runs, the form shows the exact commands.
+  await expect(dialog).toContainText("Studio runs this in a VM of its own")
+  await expect(dialog).toContainText(
+    "/opt/mcp/tracker/node_modules/.bin/tracker-slow --project '{PROJECT}'"
+  )
+  await expect(dialog).toContainText("npm install --prefix /opt/mcp/tracker ")
+  await dialog.getByLabel("Name", { exact: true }).fill(slug)
+  await dialog.getByLabel("PROJECT", { exact: true }).fill("core")
+  await dialog.getByLabel("TRACKER_KEY", { exact: true }).fill("e2e-mcp-key")
+  // The key as a placeholder, which needs the hosts it goes to.
+  await dialog
+    .getByRole("combobox", { name: "Where the server's VM gets TRACKER_KEY" })
+    .click()
+  await page
+    .getByRole("listbox")
+    .getByRole("option", { name: "Give it a placeholder" })
+    .click()
+  const add = dialog.getByRole("button", { name: "Add server" })
+  await expect(add).toBeDisabled()
+  await dialog
+    .getByLabel("Studio swaps in the real value only on requests to:")
+    .fill("mcp.example.test")
+  await add.click()
+
+  // The page shows the install as it goes, then the server ready, with its command.
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/settings/mcp/[0-9a-z]+$`))
+  const install = page.getByRole("region", { name: "Install" })
+  await expect(install).toContainText("Installing")
+  await expect(page.getByRole("region", { name: "Status" })).toContainText(
+    "Ready",
+    { timeout: 30_000 }
+  )
+  await expect(install).toContainText("Installed")
+  await expect(install).toContainText("npm @e2e/tracker-slow 1.4.2")
+  await expect(install).toContainText(
+    `/opt/mcp/${slug}/node_modules/.bin/tracker-slow --project core`
+  )
+  await expect(install).toContainText("TRACKER_KEY=studio-")
+  await expect(page.locator("body")).not.toContainText("e2e-mcp-key")
+  await install.getByRole("button", { name: "Log" }).click()
+  await expect(install).toContainText("added 1 package")
+
+  // Its key back in the VM, as the setup saves it.
+  const setup = page.getByRole("region", { name: "Setup" })
+  await setup
+    .getByRole("combobox", { name: "Where the server's VM gets TRACKER_KEY" })
+    .click()
+  await page
+    .getByRole("listbox")
+    .getByRole("option", { name: "Keep the real value in the server's VM" })
+    .click()
+  await setup.getByRole("button", { name: "Save" }).click()
+  await expect(install).toContainText("TRACKER_KEY=****")
+
+  const list =
+    (await api.json<(Server & { slug: string })[]>(
+      "GET",
+      `/api/environments/${env}/mcp`
+    )) ?? []
+  const made = list.find((s) => s.slug === slug)!
+  await api.json("DELETE", `/api/environments/${env}/mcp/${made.id}`)
+})

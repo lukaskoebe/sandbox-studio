@@ -12,6 +12,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -22,7 +23,8 @@ import (
 // mcp-log streams. An install reaches the package's registry through the gateway over HTTP, as
 // npm or uv would over HTTPS, and records the program a real install would make, with an
 // integrity that depends on the package and version only. A package whose name ends in
-// -missing fails as one the registry doesn't have. The installs outlive a boot, as /opt does.
+// -missing fails as one the registry doesn't have, and one in -slow takes 3 seconds, so a page
+// shows it installing. The installs outlive a boot, as /opt does.
 //
 // The process an mcp stream starts must run the recorded program, as the real guest checks.
 // It is a scripted stdio MCP server in place of the package's: search, read-only, names the
@@ -71,6 +73,9 @@ func (g *Guest) serveMCPInstall(st net.Conn, br *bufio.Reader) error {
 	case strings.HasSuffix(in.Package, "-missing"):
 		fmt.Fprintf(&log, "npm error 404 Not Found - GET https://%s/%s - Not found\n", host, in.Package)
 		return agentproto.WriteJSONLine(st, agentproto.MCPInstalled{Log: log.String(), Failure: "exit status 1"})
+	}
+	if strings.HasSuffix(in.Package, "-slow") {
+		time.Sleep(3 * time.Second)
 	}
 	fmt.Fprintf(&log, "%sadded 1 package\n", body)
 
