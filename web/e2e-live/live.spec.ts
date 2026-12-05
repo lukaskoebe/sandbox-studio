@@ -119,9 +119,12 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
     await expect(waiting).toBeHidden()
     expect(await term.result("npm", 2 * 60_000)).toBe("200")
 
-    // A Vite server, installed from the registry the rule now allows.
+    // A Vite server, installed from the registry the rule now allows, and beside it a server
+    // on another port that only redirects to the Vite one through localhost.
     await term.run(
       `mkdir -p ~/live-preview && cd ~/live-preview && ` +
+        `printf '%s\\n' "require('http').createServer((q, s) => { s.writeHead(302, { Location: 'http://localhost:5173/' }); s.end() }).listen(5174, '0.0.0.0')" > redirect.cjs && ` +
+        `(node redirect.cjs > /dev/null 2>&1 &) && ` +
         `echo '<h1>Live preview works</h1>' > index.html && ` +
         `echo 'export default { server: { allowedHosts: true } }' > vite.config.mjs && ` +
         `npx --yes vite@6.3.5 --host 0.0.0.0 --port 5173 --strictPort`
@@ -145,8 +148,25 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
       preview.getByRole("heading", { name: "Live preview works" })
     ).toBeVisible({ timeout: 60_000 })
 
+    // The app on 5174 redirects to localhost:5173: the preview follows it to port 5173's
+    // preview, logged in there too.
+    await page.bringToFront()
+    await port.click()
+    await page.getByRole("option", { name: "Port 5174", exact: true }).click()
+    const [redirected] = await Promise.all([
+      page.context().waitForEvent("page"),
+      screen.getByRole("button", { name: "Open in new tab" }).click(),
+    ])
+    await expect(
+      redirected.getByRole("heading", { name: "Live preview works" })
+    ).toBeVisible({ timeout: 60_000 })
+    expect(new URL(redirected.url()).hostname).toMatch(/^5173-/)
+    await redirected.close()
+
     // Close preview stops the server, which runs as the agent user, and its port goes.
     await page.bringToFront()
+    await port.click()
+    await page.getByRole("option", { name: "Port 5173", exact: true }).click()
     await screen.getByRole("button", { name: "Close preview" }).click()
     await expect(page.getByText("Closed the preview of port 5173")).toBeVisible(
       {
@@ -177,6 +197,16 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
       { timeout: 60_000 }
     )
     await expect(tools).not.toContainText("didn't")
+
+    // The guest agent measures each disk, the root disk included.
+    const disks = screen.getByRole("region", { name: "Disks" })
+    for (const disk of ["Workspace", "Docker", "Root"]) {
+      await expect(disks.getByRole("meter", { name: disk })).toHaveAttribute(
+        "aria-valuetext",
+        /used, .* free/,
+        { timeout: 60_000 }
+      )
+    }
   } finally {
     // Back to the default level and the previews setting, and the VM gone.
     await level("guarded")
