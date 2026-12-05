@@ -82,8 +82,12 @@ board meeting?") names the thing, whose page links the answers. Search used to m
 page's score by `1 + 0.1 · log2(1 + backlinks)` instead. With k = 60 a rank-1 and a rank-20
 hit differ by only 1.3×, so a page linked from seven others beat the exact match, while the
 meeting's page, linked from nowhere, lifted none of its people. On BrainBench's world-v1 (240
-pages, 216 queries, R@5) the change took keyword-only search from 73.5 to 84.3 and the
-questions an outsider asks from 61.7 to 78.7 (2026-12-05).
+pages, 216 queries, R@5) the change took keyword-only search from 73.5 to 84.3, and hybrid
+search with embeddinggemma from 80.3 to 83.1: relational questions 81.4 → 85.2, an outsider's
+79.8 → 85.1 (gbrain's hybrid search: 86.2), loosely worded ones 75.0 → 66.7 (gbrain: 46). A
+wrong best match on a loose question links off-topic pages into the top five; gating the step
+on the best match's ranks or its lead over the next one cost more than it won back
+(2026-12-05).
 
 ## Retrieval eval
 

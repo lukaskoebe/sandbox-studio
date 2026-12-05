@@ -7,6 +7,34 @@
   own computers and teammates that commit as you; the key never enters a computer, and each
   signature is in **Activity**. Off until you turn it on; computers started before this
   version sign once they restart.
+- Previews follow an app's redirects to `localhost`, `127.0.0.1` or the computer's name, on
+  the same or another port, and keep its cookies for `localhost`. A redirect to HTTPS or to
+  another site says so, with **Open in new tab** for sign-ins.
+- Agents hear when your computer slept: a command that ran across a sleep says so beside its
+  result, so its timeout makes sense and the agent runs it again.
+- Teammates can propose new instructions (their soul) for themselves with
+  `studio soul propose`. Home shows the change as a word diff with their reason, and you save
+  it, edit it first or decline it with a note they read.
+- **Details** shows how full each disk is, the root disk included: a bar per disk with what's
+  used and what's free, amber when it's nearly full.
+- A computer's **Connections** group by domain: a domain's hosts under one row with the count
+  and the latest verdict, which opens to each connection. What waits for you stays on top.
+- The first time you click into a password field while driving a teammate's browser, a note
+  says what the teammate can and can't see of what you type (the **⋯** menu shows it again).
+  Until that page's address changes, agents get no screenshots or field values of it, so a
+  **Show password** button can't reveal it; the same goes for a page Studio filled a saved
+  login or secret into.
+- Memory search follows the links of its best match, so a question about something the notes
+  only mention in passing finds the page it's linked to. Popular pages no longer get a boost.
+- In memory, a newer state (a port, a version) replaces one you mentioned earlier without
+  asking, while what you said you want still wins over what a teammate inferred. A conflict
+  you resolved no longer locks the fact, and facts about branches and unpushed work you only
+  mentioned in a chat are forgotten at the next tidy.
+- Studio prunes old memory logs after 90 days, check-in and task-run logs after 90 days
+  (keeping what the lists show), and Lead history after two years (notes after 30 days).
+  Open plans stay.
+- Files, chat pictures and uploads respect the folders on the way: what the agent's account
+  can't reach shows as unreadable, and uploads go only where it could write.
 
 ## v0.33.0 — 2026-12-04
 
