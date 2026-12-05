@@ -14,7 +14,7 @@ type Conflict struct {
 	ID         string     `json:"id"`
 	FactA      Fact       `json:"factA"`
 	FactB      Fact       `json:"factB"`
-	Verdict    string     `json:"verdict" enum:"contradiction,temporal_supersession,context_dependent,duplicate" doc:"temporal_supersession: B looks like a newer value of A but has a lower tier or another scope, so it is not applied automatically"`
+	Verdict    string     `json:"verdict" enum:"contradiction,temporal_supersession,context_dependent,duplicate" doc:"temporal_supersession: B looks like a newer value of A, but A is a preference, decision or procedure that B has a lower tier than, or B is a teammate fact and A a shared one, so it is not applied automatically"`
 	Reason     string     `json:"reason,omitempty" doc:"The judge's reasons"`
 	Status     string     `json:"status" enum:"open,resolved"`
 	Resolution string     `json:"resolution,omitempty" enum:"keep_a,keep_b,keep_both,edit,forget_both,withdrawn" doc:"withdrawn: one of the facts left memory (retracted, superseded or deleted) before the user chose"`
@@ -190,11 +190,21 @@ func (s *Service) ResolveConflict(ctx context.Context, envID, id string, r Confl
 		return err
 	}
 	var chunks []int64
+	// rewrite puts the user's qualified text in place. It is the user's words, so the fact
+	// becomes tier user with a source that says so; a fact or event still gives way to a
+	// newer one when its state changes (see agentmem's replaces).
 	rewrite := func(f Fact, text string) error {
 		if text == "" || text == f.Text {
 			return nil
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE memory_facts SET text = ?, tier = 'user', updated_at = ? WHERE id = ?", text, now, f.ID); err != nil {
+			return err
+		}
+		sourceID, err := s.insertSource(ctx, tx, envID, f.Scope, Origin{Tier: TierUser, Evidence: resolutionEvidence})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO memory_fact_sources (fact_id, source_id) VALUES (?, ?)", f.ID, sourceID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM memory_chunks WHERE fact_id = ?", f.ID); err != nil {
@@ -310,6 +320,9 @@ func withdrawConflicts(ctx context.Context, tx execer, factID, except string, no
 	return approvals, nil
 }
 
+// resolutionEvidence is the evidence of the sources a conflict's resolution writes.
+const resolutionEvidence = "resolution of a memory conflict"
+
 // replaceBoth writes the user's replacement for a conflicting pair and supersedes both.
 func (s *Service) replaceBoth(ctx context.Context, tx execer, envID string, a, b Fact, text string) (int64, error) {
 	scope := a.Scope
@@ -330,7 +343,7 @@ func (s *Service) replaceBoth(ctx context.Context, tx execer, envID string, a, b
 	if attr == "" {
 		attr = b.Attribute
 	}
-	sourceID, err := s.insertSource(ctx, tx, envID, scope, Origin{Tier: TierUser, Evidence: "resolution of a memory conflict"})
+	sourceID, err := s.insertSource(ctx, tx, envID, scope, Origin{Tier: TierUser, Evidence: resolutionEvidence})
 	if err != nil {
 		return 0, err
 	}
@@ -508,6 +521,18 @@ func (s *Service) FactSources(ctx context.Context, envID, factID string) ([]Sour
 		out = append(out, src)
 	}
 	return out, rows.Err()
+}
+
+// WrittenByUser reports whether the user wrote the fact's text in Studio: on the memory page,
+// or as a conflict's resolution. Those writes record a user source without a session or an
+// author, unlike a fact extraction raised to the user tier because the user said it in a
+// session.
+func (s *Service) WrittenByUser(ctx context.Context, envID, factID string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_sources s JOIN memory_fact_sources fs ON fs.source_id = s.id
+		WHERE s.environment_id = ? AND fs.fact_id = ? AND s.kind = ? AND s.session_ref = '' AND s.author_teammate = ''`,
+		envID, factID, TierUser).Scan(&n)
+	return n > 0, err
 }
 
 // FactTimeline returns the timeline entries linked to any of the facts, oldest first.

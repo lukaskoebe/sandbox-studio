@@ -49,7 +49,7 @@ type Resolution = components["schemas"]["ConflictResolution"]
 export const verdictText: Record<string, string> = {
   contradiction: "The two facts cannot both be true.",
   temporal_supersession:
-    "B looks like a newer value of A, but it comes from a less trusted source or would replace a shared fact, so it was not applied by itself.",
+    "B looks like a newer value of A, but A is something you said you want and B comes from a less trusted source, or B would replace a shared fact, so it was not applied by itself.",
   context_dependent: "Both may be true in different contexts.",
   duplicate: "The two facts say the same thing.",
 }

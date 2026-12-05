@@ -385,15 +385,110 @@ func TestSharedSupersedesTeammateInTeammateDream(t *testing.T) {
 	}
 }
 
+// mkAs writes a fact of kind with an origin of its own.
+func (f *fixture) mkAs(scope, kind, text, entity, attr string, observed time.Time, o memory.Origin) memory.Fact {
+	f.t.Helper()
+	in := memory.FactInput{Scope: scope, Kind: kind, Text: text, Attribute: attr, ObservedAt: &observed, EntityIDs: []string{entity}}
+	fact, err := f.mem.CreateFact(f.ctx, f.env, in, o)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return fact
+}
+
 func TestLowerTierNewerFactOpensConflict(t *testing.T) {
 	f := newFixture(t)
 	ada := memory.TeammateScope(f.ada.ID)
-	f.mk(ada, "Releases are tagged vMAJOR.MINOR", memory.TierUser, "", "release", "release.tag", day(1))
-	f.mk(ada, "Releases are tagged with dates", memory.TierInferred, f.ada.ID, "release", "release.tag", day(9))
+	f.mkAs(ada, memory.KindDecision, "Releases are tagged vMAJOR.MINOR", "release", "release.tag", day(1), memory.UserOrigin)
+	f.mkAs(ada, memory.KindDecision, "Releases are tagged with dates", "release", "release.tag", day(9),
+		memory.Origin{Tier: memory.TierInferred, AuthorTeammate: f.ada.ID, Evidence: "test"})
 	f.llm.respond = judge([3]string{"MAJOR", "dates", VerdictSupersedes})
 	r := f.dream(ada)
 	if r.Stats.Superseded != 0 || r.Stats.Conflicts != 1 || len(f.pending(ConflictApprovalKind)) != 1 {
 		t.Fatalf("run %+v", r)
+	}
+}
+
+// What the user wants keeps winning over what an agent inferred, but a state the user once
+// mentioned gives way to a newer one, and a conflict's resolution doesn't lock it.
+func TestNewerStateReplacesWhatTheUserSaid(t *testing.T) {
+	f := newFixture(t)
+	ada := memory.TeammateScope(f.ada.ID)
+	said := memory.Origin{Tier: memory.TierUser, AuthorTeammate: f.ada.ID, SessionRef: "s1", Evidence: "it listens on 5173"}
+	inferred := memory.Origin{Tier: memory.TierInferred, AuthorTeammate: f.ada.ID, SessionRef: "s2", Evidence: "test"}
+	port := f.mkAs(ada, memory.KindFact, "The dev server listens on port 5173", "web", "dev.port", day(1), said)
+	f.mkAs(ada, memory.KindPreference, "The user prefers pnpm", "web", "package.manager", day(1), said)
+	moved := f.mkAs(ada, memory.KindFact, "The dev server listens on port 3000", "web", "dev.port", day(9), inferred)
+	npm := f.mkAs(ada, memory.KindPreference, "The user prefers npm", "web", "package.manager", day(9), inferred)
+	f.llm.respond = judge([3]string{"5173", "3000", VerdictSupersedes}, [3]string{"pnpm", "prefers npm", VerdictSupersedes})
+	r := f.dream(ada)
+	if r.Stats.Superseded != 1 || f.get(port.ID).Status != memory.StatusSuperseded || f.get(moved.ID).Status != memory.StatusActive {
+		t.Fatalf("state: run %+v, %s", r.Stats, f.get(port.ID).Status)
+	}
+	conflicts, _ := f.mem.Conflicts(f.ctx, f.env, ada)
+	if r.Stats.Conflicts != 1 || len(conflicts) != 1 || conflicts[0].Verdict != "temporal_supersession" || conflicts[0].FactB.ID != npm.ID {
+		t.Fatalf("preference: run %+v, conflicts %+v", r.Stats, conflicts)
+	}
+
+	// The user settles a conflict about a state with their own words; a later change still
+	// replaces what they wrote.
+	a := f.mkAs(ada, memory.KindFact, "The api runs on Node 20", "api", "node.version", day(10), inferred)
+	b := f.mkAs(ada, memory.KindFact, "The api runs on Node 18", "api", "node.version", day(10), inferred)
+	f.llm.respond = judge([3]string{"Node 20", "Node 18", VerdictContradiction})
+	f.dream(ada)
+	c, err := f.mem.ConflictBetween(f.ctx, f.env, a.ID, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.ResolveConflict(f.ctx, f.env, c.ID, memory.ConflictResolution{Resolution: "edit", Text: "The api runs on Node 22"}); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := f.mem.Facts(f.ctx, f.env, memory.FactFilter{Scope: ada, Status: memory.StatusActive})
+	var mine memory.Fact
+	for _, x := range list {
+		if x.Text == "The api runs on Node 22" {
+			mine = x
+		}
+	}
+	if mine.ID == "" || mine.Tier != memory.TierUser {
+		t.Fatalf("resolution %+v", mine)
+	}
+	// The resolution is observed on memory's own clock; the change comes after it.
+	later := f.mkAs(ada, memory.KindFact, "The api runs on Node 24", "api", "node.version", time.Now().Add(48*time.Hour), inferred)
+	f.llm.respond = judge([3]string{"Node 22", "Node 24", VerdictSupersedes})
+	f.dream(ada)
+	if f.get(mine.ID).Status != memory.StatusSuperseded || f.get(later.ID).Status != memory.StatusActive {
+		t.Fatalf("after the resolution: %s %s", f.get(mine.ID).Status, f.get(later.ID).Status)
+	}
+}
+
+// Tidying forgets working state the user only mentioned in a session, whatever its tier,
+// and keeps what the user wrote in Studio.
+func TestTidyForgetsWorkingStateTheUserMentioned(t *testing.T) {
+	f := newFixture(t)
+	ada := memory.TeammateScope(f.ada.ID)
+	said := f.mkAs(ada, memory.KindFact, "In sandbox tektara, the fix is committed on branch fix-login and not pushed.", "tektara", "", day(1),
+		memory.Origin{Tier: memory.TierUser, AuthorTeammate: f.ada.ID, SessionRef: "s1", Evidence: "committed on fix-login, not pushed"})
+	wrote := f.mkAs(ada, memory.KindFact, "The release branch is not merged into main until QA signs off.", "release", "", day(1), memory.UserOrigin)
+	// Two inferred states the user kept with qualifiers of their own.
+	x := f.mkAs(ada, memory.KindFact, "In sandbox tektara, the api repo is on branch beispielhaus.", "tektara", "", day(2),
+		memory.Origin{Tier: memory.TierInferred, AuthorTeammate: f.ada.ID, SessionRef: "s2", Evidence: "test"})
+	y := f.mkAs(ada, memory.KindFact, "In sandbox tektara, the api repo is on branch main.", "tektara", "", day(3),
+		memory.Origin{Tier: memory.TierInferred, AuthorTeammate: f.ada.ID, SessionRef: "s3", Evidence: "test"})
+	c, _, err := f.mem.OpenConflict(f.ctx, f.env, x.ID, y.ID, "contradiction", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.ResolveConflict(f.ctx, f.env, c.ID, memory.ConflictResolution{Resolution: "keep_both",
+		TextA: "In sandbox tektara, the api repo is on branch beispielhaus while the house is built."}); err != nil {
+		t.Fatal(err)
+	}
+	r := f.dream(ada)
+	if r.Stats.Forgotten != 2 || f.get(said.ID).Status != memory.StatusRetracted || f.get(y.ID).Status != memory.StatusRetracted {
+		t.Fatalf("forgotten %d: said %s, kept as it was %s", r.Stats.Forgotten, f.get(said.ID).Status, f.get(y.ID).Status)
+	}
+	if f.get(wrote.ID).Status != memory.StatusActive || f.get(x.ID).Status != memory.StatusActive {
+		t.Fatalf("written by the user: %s, rewritten %s", f.get(wrote.ID).Status, f.get(x.ID).Status)
 	}
 }
 

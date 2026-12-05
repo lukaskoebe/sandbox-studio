@@ -31,7 +31,7 @@ const (
 	// DreamHour is the local hour after which the nightly dream runs.
 	DreamHour = 3
 
-	judgePromptVersion = 2
+	judgePromptVersion = 3
 	// PromoteSupport is how many times a teammate's fact must have been learned to be
 	// suggested for shared memory (a fact another teammate has too is suggested as well).
 	PromoteSupport = 3
@@ -78,7 +78,7 @@ type DreamStats struct {
 	Contextual   int    `json:"contextual" doc:"Facts that got a context: they stay, and surface only where it is named"`
 	Suggested    int    `json:"suggested" doc:"Suggestions opened: a teammate fact to promote, or a core page"`
 	Conflicts    int    `json:"conflicts" doc:"Conflicts opened for the user"`
-	Forgotten    int    `json:"forgotten,omitempty" doc:"Inferred facts retracted because they only recorded where a repository's work stood (a branch, unpushed work)"`
+	Forgotten    int    `json:"forgotten,omitempty" doc:"Facts retracted because they only recorded where a repository's work stood (a branch, unpushed work); what the user wrote in Studio stays"`
 	Pages        int    `json:"pages" doc:"Entity pages created or regenerated"`
 	InputTokens  int    `json:"inputTokens"`
 	OutputTokens int    `json:"outputTokens"`
@@ -416,10 +416,12 @@ func (d *dreamer) run(ctx context.Context) error {
 	return d.compile(ctx, nil)
 }
 
-// tidy retracts the scope's inferred facts that only record where a repository's work stood
-// (see WorkingState), which extraction no longer keeps; their conflicts close with them. It
-// then asks the user about open conflicts that have no card yet, as when a run stopped
-// between opening a conflict and asking.
+// tidy retracts the scope's facts that only record where a repository's work stood (see
+// WorkingState), which extraction no longer keeps; their conflicts close with them. The tier
+// doesn't save one: what the user said in a session about a branch is as stale an hour later,
+// and nothing newer will ever replace it. Only a fact whose text the user wrote in Studio
+// stays. It then asks the user about open conflicts that have no card yet, as when a run
+// stopped between opening a conflict and asking.
 func (d *dreamer) tidy(ctx context.Context) error {
 	s := d.s
 	facts, err := s.Memory.Facts(ctx, d.env, memory.FactFilter{Scope: d.r.Scope})
@@ -427,9 +429,18 @@ func (d *dreamer) tidy(ctx context.Context) error {
 		return err
 	}
 	for _, f := range facts {
-		if f.Tier != memory.TierInferred || f.Kind != memory.KindFact || !WorkingState(f.Text) ||
+		if f.Kind != memory.KindFact || !WorkingState(f.Text) ||
 			(f.Status != memory.StatusActive && f.Status != memory.StatusDisputed) {
 			continue
+		}
+		if f.Tier == memory.TierUser {
+			mine, err := s.Memory.WrittenByUser(ctx, d.env, f.ID)
+			if err != nil {
+				return err
+			}
+			if mine {
+				continue
+			}
 		}
 		if _, err := s.Memory.SetFactStatus(ctx, d.env, f.ID, memory.StatusRetracted); err != nil {
 			return err
@@ -818,6 +829,7 @@ Answer with one verdict:
 - "supersedes": B is a newer value of the same thing and replaces A (A was true until B was observed).
 - "context_dependent": both are true, each only in a different context (a project, an environment, a platform), so they do not contradict each other. Name the context of each fact that holds in one only, in contextA or contextB, with the fewest words that name it, e.g. "renart" or "staging". Leave a context empty for a fact that holds everywhere. Give at least one context.
 - "contradiction": they cannot both be true and B does not simply replace A, or you cannot tell which is right.
+A fact the user stated (tier user) is superseded only when B says the thing itself changed after A, such as an upgrade, a move or a new value; when B only claims otherwise, it is a contradiction.
 reason is one or two short sentences for the user. contextA and contextB are empty unless the verdict is "context_dependent".
 Answer with JSON only, no prose, matching this schema: ` + string(schema)
 	side := func(name string, f memory.Fact) string {
@@ -981,9 +993,9 @@ func (d *dreamer) judgeAndApply(ctx context.Context, p [2]memory.Fact) (called b
 	return called, d.apply(ctx, a, b, v)
 }
 
-// apply carries out a verdict on A (older) and B (newer). Automatic changes never lower
-// trust: B supersedes A only with at least A's tier, and a teammate fact never replaces a
-// shared one. Everything else goes to the user as a conflict.
+// apply carries out a verdict on A (older) and B (newer). B supersedes A by itself when it may
+// replace it (see replaces) and a teammate fact never replaces a shared one. Everything else
+// goes to the user as a conflict.
 func (d *dreamer) apply(ctx context.Context, a, b memory.Fact, v verdictOut) error {
 	s := d.s
 	switch v.Verdict {
@@ -1000,7 +1012,7 @@ func (d *dreamer) apply(ctx context.Context, a, b memory.Fact, v verdictOut) err
 		}
 		return err
 	case VerdictSupersedes:
-		if tierBoostOf(b.Tier) >= tierBoostOf(a.Tier) && (a.Scope == b.Scope || b.Scope == memory.SharedScope) {
+		if replaces(a, b) && (a.Scope == b.Scope || b.Scope == memory.SharedScope) {
 			ok, err := s.Memory.Supersede(ctx, d.env, a.ID, b.ID, v.Reason)
 			if ok {
 				d.r.Stats.Superseded++
@@ -1033,6 +1045,20 @@ func (d *dreamer) apply(ctx context.Context, a, b memory.Fact, v verdictOut) err
 		return d.conflict(ctx, a, b, "contradiction", v.Reason)
 	}
 	return nil
+}
+
+// replaces says whether B, which the judge found to be a newer value of A, may replace A
+// without asking the user. Facts and events say how things are or went, and things change:
+// a newer one replaces an older one whatever their tiers, so a state the user once mentioned
+// doesn't come back to the user every time it changes. Preferences, decisions and procedures
+// say what the user wants and how work is done: only one of at least A's tier replaces it, so
+// what the user said keeps winning over what an agent inferred.
+func replaces(a, b memory.Fact) bool {
+	state := func(f memory.Fact) bool { return f.Kind == memory.KindFact || f.Kind == memory.KindEvent }
+	if state(a) && state(b) {
+		return true
+	}
+	return tierBoostOf(b.Tier) >= tierBoostOf(a.Tier)
 }
 
 func tierBoostOf(tier string) int {

@@ -31,9 +31,11 @@ Tables live in the catalog database (`013_memory.sql`, all prefixed `memory_`):
 - `timeline`: dated entries per page, append-only (a trigger refuses updates).
 - `conflicts`: two facts (one conflict per pair), verdict, the judge's reason, status and
   the inbox approval. Resolutions: `keep_a` or `keep_b` retracts the other fact;
-  `keep_both` keeps both as tier `user`, optionally rewritten with a qualifier; `edit`
-  writes one new `user` fact that supersedes both; `forget_both` retracts both. Each adds a
-  timeline entry. A fact that is retracted, superseded or deleted closes its open conflicts
+  `keep_both` keeps both, and a fact the user rewrites with a qualifier becomes tier `user`
+  with a `user` source; `edit` writes one new `user` fact that supersedes both;
+  `forget_both` retracts both. Each adds a timeline entry. The user tier a resolution gives
+  doesn't lock a fact or event: a newer state still replaces it (see
+  [Consolidation](#consolidation), Apply). A fact that is retracted, superseded or deleted closes its open conflicts
   as `withdrawn`: the other fact is active again unless another conflict disputes it, and
   the conflict's approval is dismissed.
 - `dream_runs` and `judgments` (`016_memory_dream.sql`): consolidation runs and cached
@@ -474,10 +476,13 @@ works.
 **A run** covers the facts created between the end of the last finished run and now (both
 ends included); a teammate's run also takes new shared facts.
 
-0. Tidy: every `inferred` fact of kind `fact` in the scope that reads as working state (see
-   extraction) is retracted, which closes its conflicts (the run's `forgotten` count). An
-   open conflict without an approval, as when a run stopped between the two writes, gets
-   one.
+0. Tidy: every fact of kind `fact` in the scope that reads as working state (see
+   extraction) is retracted, which closes its conflicts (the run's `forgotten` count). The
+   tier doesn't keep one: what the user said in a session about a branch is just as stale an
+   hour later, and nothing newer ever replaces it, since extraction drops such facts. Only a
+   fact whose text the user wrote in Studio stays: one with a `user` source that has no
+   session and no author (the memory page, or a conflict's `edit` or rewrite). An open
+   conflict without an approval, as when a run stopped between the two writes, gets one.
 1. Dedupe: near-duplicates in one scope (same normalized text, or the same kind with word
    overlap ≥ 0.8 for the same attribute, ≥ 0.9 otherwise) are merged into the older fact:
    sources and timeline move over, support adds up, the better tier stays.
@@ -495,14 +500,24 @@ ends included); a teammate's run also takes new shared facts.
    `{"verdict", "reason"}` with a verdict of `no_conflict`, `duplicate`, `supersedes`,
    `contradiction` or `context_dependent`; `supersedes` needs B observed after A. Only
    `context_dependent` may also carry `contextA` and `contextB`: the context each fact holds
-   in, if one does (at least one is needed). Anything else is counted as rejected and
+   in, if one does (at least one is needed). The prompt says that a fact the user stated is
+   superseded only when B says the thing itself changed (an upgrade, a move, a new value);
+   B claiming otherwise is a contradiction. Anything else is counted as rejected and
    changes nothing. Valid verdicts are cached per pair (with the contexts the judge saw),
    model and prompt version.
 4. Apply: `duplicate` merges (same scope and context). `supersedes` applies by itself, with
-   a timeline entry on the entity page, when B's tier is at least A's and B is in A's scope
-   or shared; a teammate fact never replaces a shared one. Otherwise, and for every
-   `contradiction`, a conflict opens with a `memory.conflict` approval in the inbox.
-   Dismissing the approval only hides it; the conflict stays open until resolved on the
+   a timeline entry on the entity page, when B is in A's scope or shared (a teammate fact
+   never replaces a shared one) and B may replace A (`replaces` in `dream.go`):
+   - Facts and events say how things are or went, and things change. When both are facts
+     or events, B replaces A whatever their tiers, so a port, a version or a host the user
+     once mentioned doesn't come back to the user each time it changes.
+   - Preferences, decisions and procedures say what the user wants and how work is done.
+     B replaces A only with at least A's tier, so what the user said keeps winning over
+     what an agent inferred; a newer inferred preference is a conflict
+     (`temporal_supersession`) for the user.
+
+   Otherwise, and for every `contradiction`, a conflict opens with a `memory.conflict`
+   approval in the inbox. Dismissing the approval only hides it; the conflict stays open until resolved on the
    memory page. A fact that repeats a disputed one reinforces it, as for an active one,
    instead of adding a copy the judge would pair again. `context_dependent` opens nothing: both facts stay active, and each fact
    that holds in a context only gets that context (`context`, a timeline entry that names it

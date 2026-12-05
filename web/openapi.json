@@ -1661,7 +1661,7 @@
             "type": "string"
           },
           "verdict": {
-            "description": "temporal_supersession: B looks like a newer value of A but has a lower tier or another scope, so it is not applied automatically",
+            "description": "temporal_supersession: B looks like a newer value of A, but A is a preference, decision or procedure that B has a lower tier than, or B is a teammate fact and A a shared one, so it is not applied automatically",
             "enum": [
               "contradiction",
               "temporal_supersession",
@@ -1760,7 +1760,7 @@
             ]
           },
           "verdict": {
-            "description": "temporal_supersession: B looks like a newer value of A but has a lower tier or another scope, so it is not applied automatically",
+            "description": "temporal_supersession: B looks like a newer value of A, but A is a preference, decision or procedure that B has a lower tier than, or B is a teammate fact and A a shared one, so it is not applied automatically",
             "enum": [
               "contradiction",
               "temporal_supersession",
@@ -3042,7 +3042,7 @@
             "type": "integer"
           },
           "forgotten": {
-            "description": "Inferred facts retracted because they only recorded where a repository's work stood (a branch, unpushed work)",
+            "description": "Facts retracted because they only recorded where a repository's work stood (a branch, unpushed work); what the user wrote in Studio stays",
             "format": "int64",
             "type": "integer"
           },

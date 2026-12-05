@@ -4504,7 +4504,7 @@ export interface components {
             /** @enum {string} */
             status: "open" | "resolved";
             /**
-             * @description temporal_supersession: B looks like a newer value of A but has a lower tier or another scope, so it is not applied automatically
+             * @description temporal_supersession: B looks like a newer value of A, but A is a preference, decision or procedure that B has a lower tier than, or B is a teammate fact and A a shared one, so it is not applied automatically
              * @enum {string}
              */
             verdict: "contradiction" | "temporal_supersession" | "context_dependent" | "duplicate";
@@ -4534,7 +4534,7 @@ export interface components {
             /** @description Timeline entries about either fact, oldest first */
             timeline: components["schemas"]["TimelineEntry"][] | null;
             /**
-             * @description temporal_supersession: B looks like a newer value of A but has a lower tier or another scope, so it is not applied automatically
+             * @description temporal_supersession: B looks like a newer value of A, but A is a preference, decision or procedure that B has a lower tier than, or B is a teammate fact and A a shared one, so it is not applied automatically
              * @enum {string}
              */
             verdict: "contradiction" | "temporal_supersession" | "context_dependent" | "duplicate";
@@ -5030,7 +5030,7 @@ export interface components {
             facts: number;
             /**
              * Format: int64
-             * @description Inferred facts retracted because they only recorded where a repository's work stood (a branch, unpushed work)
+             * @description Facts retracted because they only recorded where a repository's work stood (a branch, unpushed work); what the user wrote in Studio stays
              */
             forgotten?: number;
             /** Format: int64 */
