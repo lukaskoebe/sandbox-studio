@@ -12,14 +12,17 @@ import {
   HandIcon,
   KeyIcon,
   MegaphoneIcon,
+  PlugsConnectedIcon,
   ScalesIcon,
   SealCheckIcon,
   ShieldIcon,
   SparkleIcon,
+  ToolboxIcon,
   type Icon,
 } from "@phosphor-icons/react"
 import type { Approval } from "@/lib/api/client"
 import type { Area } from "@/lib/accents"
+import { resultFailed } from "@/lib/mcp"
 
 /**
  * How an approval kind is described wherever an approval shows up: the stack's cards, its
@@ -288,6 +291,34 @@ const kinds: Record<string, ApprovalKind> = {
     icon: SparkleIcon,
     area: "chat",
   },
+  // A call to a tool of an MCP server Studio owns, which the tool's policy sends to the user.
+  "mcp.call": {
+    title: "MCP call",
+    summary: (a) => {
+      const c = a.mcpCall
+      return c
+        ? `${c.computer} wants to call ${c.tool} on ${c.title}`
+        : a.subject
+    },
+    icon: PlugsConnectedIcon,
+    area: "network",
+  },
+  "mcp.tools": {
+    title: "MCP tools",
+    summary: (a) => {
+      const t = a.mcpTools
+      if (!t) return a.subject
+      const counts: [number, string][] = [
+        [t.added?.length ?? 0, "new"],
+        [t.changed?.length ?? 0, "changed"],
+        [t.removed?.length ?? 0, "gone"],
+      ]
+      const parts = counts.flatMap(([n, w]) => (n > 0 ? [`${n} ${w}`] : []))
+      return `${t.title} changed its tools: ${parts.join(", ")}`
+    },
+    icon: ToolboxIcon,
+    area: "network",
+  },
 }
 
 kinds["network.request"] = kinds.network
@@ -344,6 +375,7 @@ export function approvalSource(a: Approval): string | undefined {
     a.report?.teammateName ??
     a.report?.sandboxName ??
     a.soulChange?.sandboxName ??
+    a.mcpCall?.computer ??
     a.leadPlan?.lead
   )
 }
@@ -377,6 +409,20 @@ export function approvalDecision(a: Approval): string {
       return c?.edited ? "Saved with your edits" : "Saved"
     if (a.status === "denied") return "Declined"
     return c?.state === "replaced" ? "Replaced by a newer one" : "Dismissed"
+  }
+  if (a.kind === "mcp.call") {
+    const c = a.mcpCall
+    if (a.status !== "approved") return decisionWords[a.status] ?? a.status
+    const word = c?.remembered ? "Always allowed" : "Allowed"
+    if (c?.state === "running") return `${word} · running`
+    if (c?.state === "failed" || resultFailed(c?.result))
+      return `${word} · failed`
+    return `${word} · ran`
+  }
+  if (a.kind === "mcp.tools") {
+    if (a.status === "approved") return "Noted"
+    if (a.status === "denied") return "Turned off"
+    return "Dismissed"
   }
   if (a.network?.tracker) return "Denied · tracker"
   if (a.reverted) return "Reverted · reviewer"

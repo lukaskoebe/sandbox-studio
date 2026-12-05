@@ -444,6 +444,17 @@ function ApprovalPageLink({
         {children}
       </Link>
     )
+  const mcp = a.mcpCall?.mcpId ?? a.mcpTools?.mcpId
+  if (mcp)
+    return (
+      <Link
+        to="/e/$env/settings/mcp/$id"
+        params={{ env: a.environmentId, id: mcp }}
+        className={className}
+      >
+        {children}
+      </Link>
+    )
   const conflict = a.memoryConflict?.conflictId
   if (conflict)
     return (

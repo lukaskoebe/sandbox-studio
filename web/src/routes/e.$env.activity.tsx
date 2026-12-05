@@ -28,6 +28,7 @@ import {
   approvalSource,
   gitSummary,
 } from "@/lib/approval-kinds"
+import { callOutcome } from "@/lib/mcp"
 import { cn, formatAge, hostPort } from "@/lib/utils"
 
 const chips: { kind?: Area; label: string }[] = [
@@ -201,6 +202,7 @@ function ActivitySettings() {
                         text={
                           a.network?.reason ||
                           soulDetails(a) ||
+                          callOutcome(a.mcpCall) ||
                           (a.ruleId ? notes.get(a.ruleId) : undefined)
                         }
                       />

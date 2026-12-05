@@ -45,6 +45,11 @@ import {
 } from "@/components/git-review"
 import { LeadPlanSummary } from "@/components/lead/plan-approval"
 import {
+  McpCallActions,
+  McpCallDecision,
+  McpToolsDecision,
+} from "@/components/mcp/approvals"
+import {
   ConflictSheet,
   MemoryConflictDecision,
 } from "@/components/memory-conflict"
@@ -485,8 +490,9 @@ function RowActions({
         scope="environment"
       />
     )
+  if (a.kind === "mcp.call" && a.mcpCall) return <McpCallActions approval={a} />
   // The change is read before it is saved: Review opens the card in place, with its diff.
-  if (a.kind === "teammate.soul")
+  if (a.kind === "teammate.soul" || a.kind === "mcp.tools")
     return (
       <Button size="sm" variant="outline" onClick={onOpen}>
         Review
@@ -860,6 +866,10 @@ export function ApprovalBody({
       return <ReportDecision approval={approval} />
     case "teammate.soul":
       return <SoulChangeDecision approval={approval} />
+    case "mcp.call":
+      return <McpCallDecision approval={approval} />
+    case "mcp.tools":
+      return <McpToolsDecision approval={approval} />
   }
   if (approval.kind === "chat.permission" && approval.chatPermission)
     return <ChatPermissionSummary approval={approval} />
