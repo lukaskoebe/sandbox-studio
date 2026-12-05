@@ -146,9 +146,10 @@ already reaches every fork). Add rule copying only if that falls short.
   [harnesses](docs/harnesses.md#subscription-logins-built-pending-live-verification)
 - The chat adapters' assumptions against the pinned CLIs →
   [chat mode](docs/design/chat-mode.md) ("Unverified")
-- What spike S7 left: OpenCode's V2 hook delivery (the pinned 1.18.35 uses V1), and the
-  `gpt-6-luna` utility model's ID and price, which need an OpenAI key →
-  [harnesses](docs/harnesses.md#verified-vs-pending)
+- What spike S7 left: the `gpt-6-luna` utility model's ID and price, which need an OpenAI
+  key → [harnesses](docs/harnesses.md#verified-vs-pending)
+- OpenCode 2.4.5 (S13) in the built image and a VM: the TUI, the plugin with the real
+  studio-agent, arm64 → [spikes](docs/spikes.md#s13--opencode-245-2026-12-05)
 - An OpenCode session started before a rebase resumes after it (the home disk's acceptance
   check, not yet run live)
 

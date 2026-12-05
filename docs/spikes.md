@@ -440,6 +440,59 @@ A scratch Studio (v0.33.0-62, msb 0.8.4) on a 14 GB, 8-core Linux host made a co
   image. Plan for about 30 GB of free host disk (the base image on the host, then again
   inside, plus the caches) and a host that can back the outer VM's memory with room to spare.
 
+## S13 — OpenCode 2.4.5 (2026-12-05)
+
+The linux-x64 release binary (its sum checked against `SHA256SUMS`) ran on the Linux host with
+a throwaway `HOME`. Its endpoint was a fake streaming Chat Completions server set up as
+Studio's `studio` provider, and studio-agent was a stub that logs hooks and serves one MCP
+tool. A throwaway Go driver rendered Studio's files with `harness.OpenCode` and drove
+`opencode acp` through `internal/acp`, as chats do. The 2.4.5 source was read at the tag.
+
+- **Unchanged and working:**
+  - Studio's 1.x-style `opencode.json`, which 2.x normalizes; AGENTS.md reaches the system
+    prompt; `{env:VAR}` keys; an output limit of 32000.
+  - `initialize`, `session/new`, prompts, a shell tool call.
+  - Set model (`session/set_config_option`); the switched model survives a resume.
+  - Cancel, close, resume and load. Load replays the compaction too.
+  - Errors still read "session not found" and "does not belong to cwd". Session IDs still
+    start with `ses_`.
+  - A 1.18.35 session opened in 2.4.5 with the same ID and its history, after the background
+    migration to `session_v2`.
+- **Changed, and ported:**
+  - Steering: `_session/steering` is supported, answering `promptRequired` when idle and
+    `injected` mid-turn. A second `session/prompt` mid-turn is refused. The steered message
+    reached the plugin's prompt hook.
+  - Compaction: `/compact` and auto-compaction (a 6000-token window) send `compaction_update`
+    only when the client offers `session.compaction`. The `completed` update's summary is
+    content blocks, which made Studio's decoder drop the whole update (fixed: `StringOnly`).
+  - MCP: tools sit inside Code Mode (`execute`) unless `codemode: false` is set; with it,
+    `studio_<tool>` is offered directly.
+  - Plugin: V1 `server()` is never called. `session.idle` and `session.compacted` are gone,
+    replaced by `session.execution.*` and `session.compaction.ended`. Tool hooks are
+    `ctx.tool.hook("execute.before" | "execute.after")`.
+  - Logged hooks after the port: session-start (startup, resume, compact), user-prompt,
+    stop per turn, tool-end with a duration, and pre-compact with the transcript. Studio's
+    note reached the model after the tool output.
+  - Most commands, the TUI among them, start a background `opencode serve --service`
+    (127.0.0.1:49374) unless `service.json` has `"disabled": true`. `opencode acp` always
+    runs its own stdio server.
+- **Config layers** (`opencode debug config`, source): the global
+  `~/.config/opencode/opencode.json(c)` and the directory around it, then `OPENCODE_CONFIG`,
+  then project files from every ancestor up to `/`, then `.opencode` dirs, then
+  `OPENCODE_CONFIG_CONTENT`, then the managed `/etc/opencode/opencode.json(c)`.
+  `OPENCODE_CONFIG_DIR` replaces the global directory. There is no environment override for
+  `/etc/opencode`, so the managed layer ran under a bwrap `--tmp-overlay /etc`. There, a
+  `policies` entry denying `mcp.use` for `*` and allowing `studio` removed an MCP server that
+  a project `opencode.json` added, although that file allowed `mcp.use` for `*`.
+- **Not verified:**
+  - The image build: Dockerfile, arm64 binary, `/usr/local/lib/opencode/version`.
+  - The plugin under the VM's OpenCode with the real studio-agent.
+  - The TUI in tmux, `opencode --session` and terminal detection.
+  - A real model.
+  - 1.18.35 running the new plugin; its plugin dependency install stalled on this host.
+  - Host-login import: 2.x keeps credentials in SQLite and only imports `auth.json` once, so
+    `internal/hostlogins` finds no keys of a host that never ran 1.x.
+
 ## Still open
 
 - S1–S3 on the Mac: GitHub's macOS runners have no Hypervisor.framework, so this needs a
@@ -448,8 +501,10 @@ A scratch Studio (v0.33.0-62, msb 0.8.4) on a 14 GB, 8-core Linux host made a co
   the live browser test (Docker inside, the gateway and DNS with an approval, the guest
   agent, a preview), which covers S1–S3. S9's model runs in that workflow on Linux, macOS and
   Windows (`TestLlamaEmbeds`); its timing on the Mac (Metal) is still unmeasured.
-- S7: OpenCode V2 hook delivery, and the `gpt-6-luna` model ID and price, which need an
-  OpenAI key ([harnesses](harnesses.md#verified-vs-pending)).
+- S7: the `gpt-6-luna` model ID and price, which need an OpenAI key
+  ([harnesses](harnesses.md#verified-vs-pending)).
+- S13: OpenCode 2.4.5 in the built image and a VM: the TUI, the plugin with the real
+  studio-agent, arm64.
 - S8: subscription logins are built, and the Claude sign-in worked on the owner's machine
   (2026-10-17). A Claude session and chat on it and the ChatGPT login are still to be run, with
   the steps in [harnesses](harnesses.md#subscription-logins-built-pending-live-verification).

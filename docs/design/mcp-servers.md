@@ -118,12 +118,18 @@ is also the harness's server name.
 |---|---|---|
 | Claude Code 2.1.325 | `/etc/claude-code/managed-settings.json`: `managedMcpServers: {jira: {type: "http", url}}`, `env.MCP_TOOL_TIMEOUT` | same file: `allowedMcpServers` = `serverUrl https://mcp.studio.internal/*` + `serverCommand` for `studio-agent mcp` and `studio-agent claude-permission`; `allowManagedMcpServersOnly: true` |
 | Codex 0.162.1 | `/etc/codex/config.toml`: `[mcp_servers.jira] url`, `tool_timeout_sec`, `default_tools_approval_mode` | `/etc/codex/requirements.toml`: `identity.url` per server, `identity.command` for `studio` (the user layer merges per field and could change `url`) |
-| OpenCode 2.x (≥ 2.2.3, after stage 0b) | `/etc/opencode/opencode.json`: `mcp.jira = {type: "remote", url, enabled: true, oauth: false}` | the same file's `mcp.use` policy, which project and user config can't widen |
+| OpenCode 2.4.5 (stage 0b) | `/etc/opencode/opencode.json`: `mcp.jira = {type: "remote", url, enabled: true, oauth: false}` (2.x reads it as `mcp.servers.jira`) | the same file's `policies`: `{action: "mcp.use", resource: "*", effect: "deny"}`, then an `allow` per Studio server; project and user config can't widen them (S13) |
 
-The base image pins `opencode-ai` 1.18.35 (`images/base/Dockerfile:55`). The S-M3 source read found that
+Before stage 0b the base image pinned `opencode-ai` 1.18.35. The S-M3 source read found that
 1.18.35 already reads `/etc/opencode/opencode.json` as its highest layer below macOS MDM and takes
 `oauth: false`, but its layers are deep-merged, so project config can still add servers. The lock is
-`mcp.use` in 2.2.3+, so OpenCode moves to 2.x first (D10, stage 0b).
+the `mcp.use` policy in 2.2.3+, so OpenCode moves to 2.x first (D10, stage 0b). `mcp.use` is a
+`policies` action, not a key under `mcp`: `mcp: {use: …}` would be read as a server named `use`.
+Policies resolve by document, the earliest wins, and within a document the last matching
+statement wins. 2.4.5 hardcodes `/etc/opencode` (`systemDirectory()` in
+`packages/core/src/config/discovery.ts`), with no environment override. Spike S13 (docs/spikes.md)
+tested the lock under a bwrap overlay of `/etc`: a project `opencode.json` that added a server and
+allowed `mcp.use` for everything lost the server.
 
 **Claude Code: why not `managed-mcp.json`.** Today Studio's server reaches Claude three ways:
 
@@ -463,7 +469,8 @@ were cut short by a full host disk and run again with stage 0b.
 **Stage 0b: OpenCode 2.x** (D10; about 1 week). The image moves from `opencode-ai` 1.18.35 to the
 current 2.x (at least 2.2.3). The plugin, ACP and compaction (`internal/harness/opencode.go`, the
 OpenCode plugin, chat compaction) are ported and live-tested, and it ships as its own release before
-stage 1.
+stage 1. Ported to 2.4.5 on 2026-12-05 and tested on the host against a fake endpoint (S13); the
+image build and a run in a VM are still open.
 
 **Stage 1: remote servers with a static header secret** (about 2.5 weeks; ~5k lines of Go, ~1.5k of TS).
 
