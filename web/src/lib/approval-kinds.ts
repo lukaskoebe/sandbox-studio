@@ -330,6 +330,19 @@ const kinds: Record<string, ApprovalKind> = {
     icon: PlugsIcon,
     area: "network",
   },
+  // Studio's OAuth sign-in to an MCP server ran out or lacks a scope; Sign in starts one.
+  "mcp.login": {
+    title: "MCP sign-in",
+    summary: (a) => {
+      const l = a.mcpLogin
+      if (!l) return a.subject
+      return l.reason === "scope"
+        ? `${l.title} needs more access: sign in again`
+        : `Sign in again to ${l.title}`
+    },
+    icon: KeyIcon,
+    area: "network",
+  },
 }
 
 kinds["network.request"] = kinds.network
@@ -437,6 +450,8 @@ export function approvalDecision(a: Approval): string {
     if (a.status === "denied") return "Declined"
     return "Dismissed"
   }
+  if (a.kind === "mcp.login")
+    return a.status === "approved" ? "Signed in" : "Not now"
   if (a.kind === "mcp.tools") {
     if (a.status === "approved") return "Noted"
     if (a.status === "denied") return "Turned off"

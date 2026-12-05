@@ -50,6 +50,7 @@ import {
   McpToolsDecision,
 } from "@/components/mcp/approvals"
 import { McpConnectDecision } from "@/components/mcp/connect"
+import { McpLoginDecision, SignInButton } from "@/components/mcp/sign-in"
 import {
   ConflictSheet,
   MemoryConflictDecision,
@@ -492,6 +493,14 @@ function RowActions({
       />
     )
   if (a.kind === "mcp.call" && a.mcpCall) return <McpCallActions approval={a} />
+  if (a.kind === "mcp.login" && a.mcpLogin)
+    return (
+      <SignInButton
+        env={a.environmentId}
+        server={{ id: a.mcpLogin.mcpId, title: a.mcpLogin.title }}
+        again
+      />
+    )
   // The change is read before it is saved: Review opens the card in place, with its diff.
   if (a.kind === "teammate.soul" || a.kind === "mcp.tools")
     return (
@@ -873,6 +882,8 @@ export function ApprovalBody({
       return <McpToolsDecision approval={approval} />
     case "mcp.connect":
       return <McpConnectDecision approval={approval} />
+    case "mcp.login":
+      return <McpLoginDecision approval={approval} />
   }
   if (approval.kind === "chat.permission" && approval.chatPermission)
     return <ChatPermissionSummary approval={approval} />

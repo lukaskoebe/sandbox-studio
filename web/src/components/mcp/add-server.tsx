@@ -315,7 +315,9 @@ function AddServerForm({
       {
         description: pkg
           ? "Studio installs it in a VM of its own; its page shows how that goes."
-          : "Choose what agents may do with each tool.",
+          : data.auth === "oauth"
+            ? "Sign in on its page for Studio to list its tools."
+            : "Choose what agents may do with each tool.",
       }
     )
     onDone()
@@ -557,8 +559,8 @@ function AddServerForm({
       ))}
       {r && fields.length === 0 && given.size === 0 && (
         <p className="text-xs text-muted-foreground">
-          This server takes no key. If it wants you to sign in, Studio can't set
-          it up yet: sign-ins come later.
+          This server takes no key. If it wants a sign-in, Studio sets it up
+          waiting for one, and you sign in on its page.
         </p>
       )}
       {given.size > 0 && (

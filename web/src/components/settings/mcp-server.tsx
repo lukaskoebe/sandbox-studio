@@ -39,6 +39,7 @@ import {
   useSetToolPolicy,
 } from "@/components/mcp/tools"
 import { Ident } from "@/components/ident"
+import { SignInSection } from "@/components/mcp/sign-in"
 import { SectionHeader } from "@/components/section-header"
 import { ServerStatus } from "@/components/settings/mcp"
 import { SettingsPage } from "@/components/settings/page"
@@ -145,12 +146,14 @@ export function McpServerSettings({ env, id }: { env: string; id: string }) {
             <span className="text-muted-foreground">
               {transportLabels[m.transport]}
               {m.auth === "header" && ", signed in with a header Studio sends"}
+              {m.auth === "oauth" && ", signed in with OAuth, by Studio"}
             </span>
           </dd>
           <dt className="text-muted-foreground">Added</dt>
           <dd>{formatAge(m.createdAt)}</dd>
         </dl>
       </section>
+      <SignInSection env={env} server={m} />
       {m.install && <Install env={env} server={m} />}
       <Setup key={m.updatedAt} env={env} server={m} />
       <Computers env={env} server={m} />
