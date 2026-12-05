@@ -284,7 +284,8 @@ function ConnectionRow({
     <li
       className={cn(
         "grid gap-1 py-2 text-xs",
-        nested ? "border-t first:border-t-0" : "border-b"
+        // Every top row has the inset a domain's row needs for its hover, so the dots align.
+        nested ? "border-t pr-1 first:border-t-0" : "border-b px-1"
       )}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -345,7 +346,7 @@ function SiteGroup({
         aria-controls={panel}
         aria-label={`${site}, ${conns.length} connections, latest ${latest.verdict}`}
         onClick={() => onOpenChange(!open)}
-        className="-mx-1 grid w-[calc(100%+0.5rem)] min-w-0 gap-1 rounded-sm px-1 py-2 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/40"
+        className="grid w-full min-w-0 gap-1 rounded-sm px-1 py-2 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/40"
       >
         <span className="flex min-w-0 items-center gap-2">
           <VerdictDot conn={latest} />
