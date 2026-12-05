@@ -34,6 +34,10 @@ func (g *Gateway) serveVirtual(c net.Conn, br *bufio.Reader, entry *Conn, sb sto
 	case vh == nil:
 		g.refuse(c, br, sb.EnvironmentID, host, proto, fmt.Sprintf("Sandbox Studio offers no service at %s.", host))
 		return VerdictDenied, 0, 0, "no such Studio service"
+	case sb.Kind == store.SandboxKindMCPBroker:
+		// An MCP server runs code from a registry: it gets no Studio service.
+		g.refuse(c, br, sb.EnvironmentID, host, proto, "An MCP server's broker VM reaches no Sandbox Studio service.")
+		return VerdictDenied, 0, 0, "an MCP broker VM reaches no Studio service"
 	case proto != "tls":
 		g.refuse(c, br, sb.EnvironmentID, host, proto, fmt.Sprintf("Use https://%s/.", host))
 		return VerdictDenied, 0, 0, "Studio services only speak HTTPS"

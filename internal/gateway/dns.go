@@ -30,11 +30,11 @@ func (g *Gateway) dnsHooks(sb store.Sandbox) dnsproxy.Hooks {
 // don't.
 func (g *Gateway) resolvable(sb store.Sandbox, name string) bool {
 	decider := g.decider(sb)
-	ok, err := g.Policy.Resolvable(context.Background(), policy.Request{
+	ok, err := g.Policy.Resolvable(context.Background(), g.brokerRequest(sb, policy.Request{
 		EnvironmentID: decider.EnvironmentID, SandboxID: decider.ID, Host: name,
 		Browser: sb.Kind == store.SandboxKindBrowser,
 		Allowed: policy.SystemHosts(sb.Kind), Preapproved: policy.BuildHosts(sb),
-	})
+	}))
 	if err != nil {
 		g.Log.Error("network policy", "sandbox", sb.ID, "host", name, "err", err)
 		return false

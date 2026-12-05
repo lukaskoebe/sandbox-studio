@@ -93,6 +93,9 @@ type Gateway struct {
 	// SignIn, if set, is told whether a page of browser VM sb on host asks for Basic
 	// credentials: ask is nil once one didn't.
 	SignIn func(sb store.Sandbox, host string, ask *BasicAsk)
+	// Broker, if set, describes the MCP broker VM sb (internal/mcp): the name its cards show,
+	// and the registry hosts it reaches without asking while its install runs, else none.
+	Broker func(ctx context.Context, sb store.Sandbox) (name string, install []string)
 
 	names         func(sandboxID string) Names // replaces Resolvers.Names in tests
 	upstreamRoots *x509.CertPool               // replaces the system roots in tests
@@ -297,14 +300,14 @@ func (g *Gateway) handle(c net.Conn) {
 	// A browser VM's HTTPS is always terminated, whatever rule allows it: the browser trusts the
 	// environment's CA, and its requests are checked one by one (docs/network.md).
 	browserTLS := sb.Kind == store.SandboxKindBrowser && proto == "tls"
-	rule, err := g.Policy.Decide(context.Background(), policy.Request{
+	rule, err := g.Policy.Decide(context.Background(), g.brokerRequest(sb, policy.Request{
 		EnvironmentID: decider.EnvironmentID, SandboxID: decider.ID, SandboxName: decider.Name, Host: host, Port: port,
 		Browser: sb.Kind == store.SandboxKindBrowser, Deferred: browserTLS,
 		// A system VM reaches only the hosts its kind needs, and nobody is asked (store/system.go).
 		Allowed: policy.SystemHosts(sb.Kind),
 		// A template build's VM reaches what its own steps download without asking.
 		Preapproved: policy.BuildHosts(sb),
-	})
+	}))
 	ruleID = rule.ID
 	// Without a rule, a browser VM's HTTPS is not held here: its requests are decided one by one
 	// once the connection is terminated (decideRequest).
@@ -437,6 +440,20 @@ func (g *Gateway) browserAuth(sb, decider store.Sandbox, host string) *browserAu
 		auth.logins = logins
 	}
 	return auth
+}
+
+// brokerRequest adds to req what an MCP broker VM's connections are decided with: no security
+// level, the name of its server on the cards, and the registry hosts of its install while that
+// runs. req is unchanged for any other sandbox.
+func (g *Gateway) brokerRequest(sb store.Sandbox, req policy.Request) policy.Request {
+	if sb.Kind != store.SandboxKindMCPBroker {
+		return req
+	}
+	req.NoLevel, req.Preapproved = true, nil
+	if g.Broker != nil {
+		req.SandboxName, req.Preapproved = g.Broker(context.Background(), sb)
+	}
+	return req
 }
 
 // decider returns the sandbox whose rules decide sb's connections: sb itself, unless the

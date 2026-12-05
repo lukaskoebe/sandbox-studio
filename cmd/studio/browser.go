@@ -79,6 +79,10 @@ func callerChat(ctx context.Context, st *store.Store, sandboxID string) context.
 func routeCalls(st *store.Store, integs integrations.Set, brw *browser.Service, tsk *tasks.Service, log *slog.Logger,
 	next func(ctx context.Context, id, method string, params json.RawMessage) (any, error)) func(ctx context.Context, id, method string, params json.RawMessage) (any, error) {
 	return func(ctx context.Context, id, method string, params json.RawMessage) (any, error) {
+		// An MCP server's broker VM runs code from a registry: it calls nothing in Studio.
+		if sb, err := st.LookupSandbox(ctx, id); err == nil && sb.Kind == store.SandboxKindMCPBroker {
+			return nil, errors.New("an MCP broker VM makes no calls to Studio")
+		}
 		if t, ok := integs.Tool(method); ok {
 			sb, err := st.LookupSandbox(ctx, id)
 			if err != nil {
