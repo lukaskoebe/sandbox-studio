@@ -103,8 +103,11 @@ var d=window.ServiceWorker&&Object.getOwnPropertyDescriptor(ServiceWorker.protot
 // hashchange, says when the page starts to leave, and hands a click on a link to another
 // site to Studio, which opens it in a new tab or switches to the sandbox port it names. The
 // frame may not navigate Studio's page (it is sandboxed without allow-top-navigation), so a
-// link on its own origin that targets _top or _parent opens in the frame instead. It takes
-// back, forward and go-to-a-path commands, the path on the preview's own origin.
+// link on its own origin that targets _top or _parent opens in the frame instead. Where the
+// browser has the Navigation API, a page's own navigation to localhost:<port> (a script setting
+// location, a meta refresh, a form) goes to Studio as such a link: in the frame it would reach
+// the user's own computer, not the sandbox. It takes back, forward and go-to-a-path commands,
+// the path on the preview's own origin.
 const previewBridge = `(function(){if(window.parent===window||window.__studioNav)return;window.__studioNav=1;
 var T="studio-preview-nav",s=location.protocol+"//",q=location.port?":"+location.port:"",ok=[s+"localhost"+q,s+"127.0.0.1"+q,s+"[::1]"+q],a=location.ancestorOrigins;
 if(a&&a.length)ok=ok.indexOf(a[0])>=0?[a[0]]:[];
@@ -119,6 +122,9 @@ var p=e.composedPath?e.composedPath():[e.target],l=null;for(var i=0;i<p.length;i
 if(!l)return;var t=(l.getAttribute("target")||"").toLowerCase();if(t&&t!=="_self"&&t!=="_top"&&t!=="_parent")return;
 var u;try{u=new URL(l.href,location.href)}catch(x){return}if(u.protocol!=="http:"&&u.protocol!=="https:")return;
 if(u.origin===location.origin){if(t==="_top"||t==="_parent"){e.preventDefault();location.assign(u.href)}return}
+e.preventDefault();post({event:"link",href:u.href})});
+var N=window.navigation,L=["localhost","127.0.0.1","0.0.0.0","[::1]"];if(N&&N.addEventListener)N.addEventListener("navigate",function(e){if(!e.cancelable||e.hashChange||e.downloadRequest!=null)return;
+var u;try{u=new URL(e.destination.url)}catch(x){return}if(u.origin===location.origin||(u.protocol!=="http:"&&u.protocol!=="https:")||L.indexOf(u.hostname)<0)return;
 e.preventDefault();post({event:"link",href:u.href})});
 addEventListener("message",function(e){var m=e.data;if(e.source!==parent||ok.indexOf(e.origin)<0||!m||m.type!==T)return;
 if(m.cmd==="back")history.back();else if(m.cmd==="forward")history.forward();else if(m.cmd==="hello")report();
