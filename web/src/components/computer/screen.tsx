@@ -34,6 +34,7 @@ import { StatusDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { WaitingChip } from "@/components/waiting-chip"
+import { McpRestartChip } from "@/components/mcp/restart-chip"
 import { usePendingApprovals } from "@/hooks/use-pending-approvals"
 import { $api, type Sandbox, type Teammate } from "@/lib/api/client"
 import { isBrowserAsk } from "@/lib/approval-kinds"
@@ -210,6 +211,7 @@ export function ComputerScreen({
               page), so the bezel holds only what the screen does. */}
           {lead}
           <WaitingChip env={env} sandbox={sb} />
+          <McpRestartChip env={env} sandbox={sb} />
           {shown.length ? (
             <div
               role="tablist"
