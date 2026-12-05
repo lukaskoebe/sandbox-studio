@@ -69,9 +69,13 @@ func acpArgs(req agentproto.StartACP) []string {
 
 // acpSlots admits at most MaxACPProcesses agents, one per chat, and knows each one's
 // process, so that a call can be told apart by the chat whose agent made it (callerChat).
+// An MCP broker's server processes take slots of their own, keyed by server and computer, with
+// max and what set.
 type acpSlots struct {
 	mu    sync.Mutex
 	chats map[string]*acpSlot
+	max   int    // 0 is MaxACPProcesses
+	what  string // what the slots run, for errFull; "" is chats
 }
 
 // acpSlot is the slot of one chat's agent.
@@ -99,9 +103,9 @@ func (s *acpSlots) acquire(chat string, wait time.Duration) error {
 		}
 		old, held := s.chats[chat]
 		if !held {
-			if len(s.chats) >= agentproto.MaxACPProcesses {
+			if full := (errFull{max: s.max, what: s.what}); len(s.chats) >= full.limit() {
 				s.mu.Unlock()
-				return errFull{}
+				return full
 			}
 			s.chats[chat] = &acpSlot{reaped: make(chan struct{})}
 			s.mu.Unlock()
@@ -140,10 +144,24 @@ func (s *acpSlots) leaders() map[int]string {
 }
 
 // errFull says every slot is taken.
-type errFull struct{}
+type errFull struct {
+	max  int
+	what string
+}
 
-func (errFull) Error() string {
-	return fmt.Sprintf("at most %d chats can run at once in a sandbox", agentproto.MaxACPProcesses)
+func (e errFull) limit() int {
+	if e.max > 0 {
+		return e.max
+	}
+	return agentproto.MaxACPProcesses
+}
+
+func (e errFull) Error() string {
+	what := e.what
+	if what == "" {
+		what = "chats"
+	}
+	return fmt.Sprintf("at most %d %s can run at once in a sandbox", e.limit(), what)
 }
 
 func (s *acpSlots) release(chat string) {

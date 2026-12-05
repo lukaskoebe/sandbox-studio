@@ -61,6 +61,10 @@ type Agent struct {
 	sess   *yamux.Session // the live host session, for relayed calls
 
 	acp acpSlots // the running ACP agents, one per chat
+	mcp acpSlots // an MCP broker's server processes, one per computer
+
+	mcpOnce sync.Once
+	mcpInst *mcpInstaller // an MCP broker's installs
 
 	snapOnce sync.Once
 	snap     *snapshots // the chats' turn snapshots
@@ -81,7 +85,7 @@ func New(log *slog.Logger) (*Agent, error) {
 	if err := os.WriteFile(tmuxConfPath, tmuxConf, 0o644); err != nil {
 		return nil, err
 	}
-	return &Agent{log: log, user: acct}, nil
+	return &Agent{log: log, user: acct, mcp: acpSlots{max: agentproto.MaxMCPProcesses, what: "MCP server processes"}}, nil
 }
 
 // Run dials the host and serves sessions until ctx is done, reconnecting with backoff.
@@ -238,6 +242,12 @@ func (a *Agent) handle(st net.Conn) {
 		err = a.serveRun(st, br)
 	case agentproto.KindForwards:
 		err = a.forwards(st, br)
+	case agentproto.KindMCPInstall:
+		err = a.installMCP(st, br)
+	case agentproto.KindMCP:
+		err = a.serveMCP(st, br)
+	case agentproto.KindMCPLog:
+		err = a.mcpLogs(st, br)
 	default:
 		err = agentproto.WriteJSONLine(st, agentproto.Error{Error: "unknown stream kind " + strconv.Quote(h.Kind)})
 	}
