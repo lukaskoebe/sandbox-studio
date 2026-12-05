@@ -99,6 +99,15 @@ func (s *Service) ChatAgent(envID, sandboxID, chatID string, running bool) {
 	s.Started(ctx, sb, key)
 }
 
+// SessionStarted records a harness session of a sandbox starting (chat.Service.OnTerminal).
+func (s *Service) SessionStarted(envID, sandboxID, name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if sb, err := s.Store.Sandbox(ctx, envID, sandboxID); err == nil {
+		s.Started(ctx, sb, "session:"+name)
+	}
+}
+
 // Stale lists the keys of sb's harness sessions and chat agents that started with another set
 // of servers than the computer has now: they need Restart to apply. Keys Studio has no record
 // of, as those started before Studio did, aren't listed.

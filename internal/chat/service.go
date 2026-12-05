@@ -129,6 +129,9 @@ type Service struct {
 	// MCP config when it starts, so one that started before the computer's MCP servers
 	// changed needs a restart to get them (mcp.Service.Started).
 	OnAgent func(envID, sandboxID, chatID string, running bool)
+	// OnTerminal, when set, is told that a chat's harness TUI started in the terminal session
+	// named, for the same reason.
+	OnTerminal func(envID, sandboxID, session string)
 	// Images is the folder the pictures agents show in their messages are copied into
 	// (images.go); without it they aren't.
 	Images string

@@ -76,13 +76,17 @@ func (s *Service) startTUI(ctx context.Context, c store.Chat, launch Launch) err
 		return fmt.Errorf("writing the harness config: %w", err)
 	}
 	h := launch.Harness
-	return s.Guest.StartSession(ctx, c.SandboxID, agentproto.StartSession{
+	err := s.Guest.StartSession(ctx, c.SandboxID, agentproto.StartSession{
 		Name:    TerminalSession(c.ID),
 		Harness: h.Name(),
 		Command: h.TUICommand(harness.SessionOpts{Workdir: Workdir, Resume: c.ACPSessionID}),
 		Env:     launch.TUIEnv,
 		Chat:    c.ID,
 	})
+	if err == nil && s.OnTerminal != nil {
+		s.OnTerminal(c.EnvironmentID, c.SandboxID, TerminalSession(c.ID))
+	}
+	return err
 }
 
 // killTUI ends the chat's tmux session if it runs.
