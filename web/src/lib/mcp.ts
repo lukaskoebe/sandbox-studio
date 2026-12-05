@@ -10,6 +10,19 @@ export type McpCall = components["schemas"]["MCPCall"]
 export type McpField = components["schemas"]["SetupField"]
 export type McpParsed = components["schemas"]["MCPParsed"]
 export type CallPayload = NonNullable<Approval["mcpCall"]>
+/** One of Studio's templates: a remote server that takes a key you make at the service. */
+export type McpTemplate = components["schemas"]["MCPTemplate"]
+/** A server of the MCP Registry, at its latest version. */
+export type McpRegistryServer = components["schemas"]["MCPRegistryServer"]
+/** An agent asking for an MCP server its computer doesn't have (mcp.connect). */
+export type ConnectPayload = NonNullable<Approval["mcpConnect"]>
+export type ConnectMatch = NonNullable<ConnectPayload["matches"]>[number]
+
+/** What a setup starts from: custom JSON, a template or a registry entry. */
+export type McpSource =
+  | { json: string }
+  | { template: string }
+  | { registry: { name: string; version?: string } }
 
 export const statusLabels: Record<McpServer["status"], string> = {
   ready: "Ready",

@@ -198,7 +198,8 @@ test("an MCP server is set up from Custom JSON in Settings, and its cards are an
   await page.goto(`/e/${env}/settings/mcp`)
   await page.getByRole("button", { name: "Add server" }).first().click()
   const dialog = page.getByRole("dialog")
-  await dialog.getByLabel("Custom JSON").fill(
+  await dialog.getByRole("tab", { name: "Custom JSON" }).click()
+  await dialog.getByRole("textbox", { name: "Custom JSON" }).fill(
     JSON.stringify(
       {
         mcpServers: {
