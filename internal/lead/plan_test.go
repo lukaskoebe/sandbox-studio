@@ -534,3 +534,38 @@ func TestRosterLeavesOutTheUsersOwnComputers(t *testing.T) {
 		t.Errorf("roster = %+v", r)
 	}
 }
+
+// A step whose claim can't be saved stays pending, and the run stops there instead of sending
+// the steps after it out of order.
+func TestPlanStopsAtAStepItCantClaim(t *testing.T) {
+	f, m := planFixture(t)
+	ctx := context.Background()
+	f.turn(t, "Write the coupon importer", "Done.", 1)
+	f.llm.plan = twoSteps
+	p := f.draft(t, "Have Ada check the coupon tests")
+	err := f.svc.updatePlan(ctx, f.env, p.ID, func(p *store.LeadPlan, steps []PlanStep) ([]PlanStep, error) {
+		now := time.Now()
+		p.State, p.ApprovedAt = store.LeadPlanRunning, &now
+		steps[0].State = StepPending
+		return append(steps, PlanStep{Kind: StepWait, State: StepPending}, PlanStep{Kind: StepTell, State: StepPending}), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.DB().Exec(`CREATE TRIGGER full_disk BEFORE UPDATE ON lead_plans BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.svc.claimStep(ctx, f.env, p.ID, 1); got != stepFailed {
+		t.Fatalf("claim %d, want failed", got)
+	}
+	run, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	f.svc.execute(run, f.env, p.ID)
+	if calls := m.calls(); len(calls) != 0 {
+		t.Fatalf("sent %v past a step it couldn't claim", calls)
+	}
+	v, _ := f.svc.Plan(ctx, f.env, p.ID)
+	if v.State != store.LeadPlanRunning {
+		t.Fatalf("plan %s, want it running for Studio's next start", v.State)
+	}
+}

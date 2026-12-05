@@ -1146,10 +1146,21 @@ func (s *Service) execute(ctx context.Context, env, id string) {
 		if st.State != StepPending && st.State != StepRunning {
 			continue
 		}
-		switch s.claimStep(ctx, env, id, i) {
+		claim := s.claimStep(ctx, env, id, i)
+		for try := 1; claim == stepFailed && try < 3; try++ {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+			claim = s.claimStep(ctx, env, id, i)
+		}
+		switch claim {
 		case stepPassed:
 			continue
-		case stepBusy:
+		case stepBusy, stepFailed:
+			// A step that can't be claimed stays pending, and so do the ones after it, so
+			// none goes out of order: Studio's next start carries on (recoverPlans).
 			return
 		}
 		from := chat.FromLead{Name: set.Name, PlanID: id, Plan: p.Title, Auto: st.Auto}
@@ -1226,6 +1237,7 @@ const (
 	stepClaimed = iota // it was pending: the caller carries it out
 	stepPassed         // over, or a message that waits in its thread's queue: go on
 	stepBusy           // another execute carries it out, and the steps after it
+	stepFailed         // the plan couldn't be saved: the step stays pending
 )
 
 // claimStep marks a pending step of a running plan as running, under the plans' lock, so
@@ -1264,12 +1276,12 @@ func (s *Service) claimStep(ctx context.Context, env, id string, i int) int {
 		found = stepClaimed
 		return steps, nil
 	})
-	if err != nil && found == stepClaimed {
-		s.releaseStep(id, i) // the step stays pending
-		found = stepPassed
-	}
 	if err != nil {
+		if found == stepClaimed {
+			s.releaseStep(id, i) // the step stays pending
+		}
 		s.log().Warn("lead: starting a plan step failed", "env", env, "err", err)
+		return stepFailed
 	}
 	return found
 }
