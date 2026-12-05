@@ -264,10 +264,7 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 	}
 	listed, err := s.listEndpoint(ctx, endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues})
 	if err != nil {
-		if errors.Is(err, ErrUnauthorized) {
-			return store.MCPServer{}, invalid("the server refused the credentials given: %v", err)
-		}
-		return store.MCPServer{}, invalid("Studio couldn't connect to %s and list its tools: %v", u, err)
+		return store.MCPServer{}, setupError(u, err, secretValues)
 	}
 	tools, err := SetupTools(listed)
 	if err != nil {

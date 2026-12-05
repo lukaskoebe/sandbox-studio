@@ -16,6 +16,15 @@ import (
 // deletes the secrets with this note, and only those.
 func secretNote(slug, field string) string { return "Field " + field + " of MCP server " + slug }
 
+// setupError is why a setup or a change couldn't connect, as the user reads it. Secret values
+// are masked: a URL can hold them too.
+func setupError(u string, err error, secrets [][]byte) error {
+	if errors.Is(err, ErrUnauthorized) {
+		return invalid("%v; check the values given", maskErr(err, secrets))
+	}
+	return invalid("Studio couldn't connect to %s and list its tools: %v", mask([]byte(u), secrets), maskErr(err, secrets))
+}
+
 // RemoteOf returns the server.json entry a server uses.
 func RemoteOf(m store.MCPServer) (Remote, error) {
 	var sj ServerJSON
@@ -151,10 +160,7 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 		}
 		tools, err := s.listEndpoint(ctx, endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues})
 		if err != nil {
-			if errors.Is(err, ErrUnauthorized) {
-				return m, invalid("the server refused the credentials given: %v", err)
-			}
-			return m, invalid("Studio couldn't connect to %s and list its tools: %v", u, err)
+			return m, setupError(u, err, secretValues)
 		}
 		// New secret values replace the value of a secret Studio made for the field, or go
 		// into a new one.

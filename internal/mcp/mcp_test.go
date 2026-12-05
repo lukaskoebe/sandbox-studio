@@ -415,7 +415,7 @@ func TestCreateRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, AssignAll: true}); !errors.Is(err, ErrInvalid) ||
-		!strings.Contains(err.Error(), "refused the credentials") || strings.Contains(err.Error(), "wrong") {
+		!strings.Contains(err.Error(), "refused Studio's credentials") || strings.Contains(err.Error(), "wrong") {
 		t.Fatalf("a wrong key: %v", err)
 	}
 	if secrets, _ := f.st.Secrets(f.ctx, f.sb.EnvironmentID); len(secrets) != 0 {
