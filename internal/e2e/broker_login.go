@@ -20,12 +20,13 @@ import (
 )
 
 // A local server that signs in as its own program does (docs/mcp.md#signing-in-to-a-local-server):
-// the scripted server of a package whose name ends in -login has an account tool. Called
+// the scripted server of a package whose name holds -login has an account tool. Called
 // without a sign-in, it registers a client with a loopback redirect at the fake authorization
 // server (oauth.go), listens on that port of the VM's loopback, and runs open-url with the
 // authorize page, as xdg-open would, then answers that the user must sign in. The answer that
 // reaches the port, replayed by Studio, is exchanged for a token with PKCE, which the program
-// keeps "in the home": it outlives the process and a reinstall, and mcp-forget clears it.
+// keeps "in the home": it outlives the process and a reinstall, and mcp-forget clears it. A
+// package whose name ends in -device also prints a device code to stderr, as gh or az do.
 
 // loginPortBase is the first loopback port a login server listens on.
 const loginPortBase = 43100

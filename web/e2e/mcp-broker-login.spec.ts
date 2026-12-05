@@ -173,3 +173,64 @@ test("a local MCP server's program asks for a sign-in: the card, the user's own 
   await api.json("DELETE", `${base}/${created.id}`)
   await api.dismissApprovals()
 })
+
+test("a local MCP server's program that prints a device code: the card shows it", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const base = `/api/environments/${env}/mcp`
+  const slug = sandboxName("device")
+  const title = "Device tracker"
+  const created = (await api.json<{ id: string }>("POST", base, {
+    json: JSON.stringify({
+      mcpServers: {
+        tracker: {
+          command: "npx",
+          args: ["-y", "@e2e/tracker-login-device@1.0.0"],
+        },
+      },
+    }),
+    slug,
+    title,
+  }))!
+  await expect
+    .poll(
+      async () =>
+        (await api.json<{ status: string }>("GET", `${base}/${created.id}`))!
+          .status,
+      { timeout: 30_000 }
+    )
+    .toBe("ready")
+  const id = await api.createSandbox(sandboxName("mcp"))
+  await api.guestReady(id)
+  const call = async (tool: string) =>
+    (await api.json<MCPCall>("POST", `/api/e2e/sandboxes/${id}/mcp`, {
+      slug,
+      tool,
+      wait: true,
+    }))!
+  await expect.poll(async () => (await call("")).tools).toContain("account")
+  expect((await call("account")).result?.content[0].text).toBe(
+    "not signed in: Studio asked the user to sign in"
+  )
+
+  // The program printed a code to stderr as it opened the page: the card has both.
+  await page.goto(`/e/${env}`)
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${title} wants you to sign in at auth.example.test` })
+  await card.getByRole("button", { name: "Sign in", exact: true }).click()
+  await expect(card).toContainText("Open auth.example.test and enter")
+  await expect(card).toContainText("WDJB-MJHT")
+  await expect(
+    card.getByRole("button", { name: "Open auth.example.test" })
+  ).toBeVisible()
+  await expect(
+    card.getByLabel("Paste the address your browser ended on")
+  ).toBeVisible()
+
+  await api.json("DELETE", `${base}/${created.id}`)
+  await api.dismissApprovals()
+})

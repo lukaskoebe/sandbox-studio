@@ -507,8 +507,9 @@ process and port, the rate limit, the replay's refusals (another scheme, host, p
 user name, a fragment, CR LF) and its exact request line, the login forward's scope, device-code
 parsing and its watch, and Sign out and Forget. `internal/guest/mcp_open_test.go` checks the
 `PATH` and `BROWSER` a process gets and the home reset; `cmd/studio` that a broker may call only
-open-url. In the e2e build a package ending in `-login` has an `account` tool that signs in as a
+open-url. In the e2e build a package whose name holds `-login` has an `account` tool that signs in as a
 real program would (`internal/e2e/broker_login.go`): it registers a loopback redirect at the
 fake authorization server, listens in the broker, and calls open-url. `web/e2e/mcp-broker-login.spec.ts`
 sees the card, opens the provider in its own tab, pastes a wrong state and the real address,
-calls the tool signed in, and forgets the sign-in from the server's page.
+calls the tool signed in, and forgets the sign-in from the server's page. A package ending in
+`-device` also prints a code to stderr, which the card shows.

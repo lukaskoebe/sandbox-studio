@@ -158,7 +158,7 @@ func (g *Guest) serveMCP(st net.Conn, br *bufio.Reader) error {
 			}
 			return text(fmt.Sprintf("%d %s", status, strings.TrimSpace(body))), nil, nil
 		})
-	if strings.HasSuffix(rec.Package, "-login") {
+	if strings.Contains(rec.Package, "-login") {
 		sdk.AddTool(s, &sdk.Tool{Name: "account", Description: "Says whether the tracker is signed in; asks for a sign-in first.", Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
 			func(ctx context.Context, _ *sdk.CallToolRequest, _ struct{}) (*sdk.CallToolResult, any, error) {
 				return text(g.accountTool(ctx, req.Server, req.Computer)), nil, nil
@@ -201,6 +201,9 @@ func (g *Guest) serveMCPLog(st net.Conn, br *bufio.Reader) error {
 	for _, p := range g.procs {
 		if p.Server == req.Server {
 			out.Processes[p.Computer] = "e2e-stdio " + strings.Join(p.Command[1:], " ") + ": serving on stdio\n"
+			if strings.HasSuffix(g.installs[p.Server].Package, "-device") {
+				out.Processes[p.Computer] += "To sign in, open https://" + OAuthHost + "/device and enter the code WDJB-MJHT\n"
+			}
 		}
 	}
 	g.mu.Unlock()
