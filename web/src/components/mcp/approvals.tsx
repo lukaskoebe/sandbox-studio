@@ -80,18 +80,21 @@ function useDecideCall(approval: Approval) {
     action: "allow" | "deny" | "dismiss",
     more: { remember?: boolean; note?: string } = {}
   ) =>
-    decide.mutate(
-      {
+    // mutateAsync rather than mutate's onSuccess: the card leaves the list, and unmounts, as
+    // soon as the approvals event comes, which can be before the answer does.
+    decide
+      .mutateAsync({
         params: { path: { env: approval.environmentId, id: approval.id } },
         body: { action, scope: "environment", ...more },
-      },
-      {
-        onSuccess: () => {
+      })
+      .then(
+        () => {
           if (action === "allow" && p)
             void followCall(approval.environmentId, approval.id, p.tool)
         },
-      }
-    )
+        // useDecideApproval says what went wrong.
+        () => undefined
+      )
   const busy = (action: string, remember = false) =>
     decide.isPending &&
     decide.variables.body.action === action &&
