@@ -389,7 +389,9 @@ something, and is passed over otherwise. The memory session is the chat's harnes
 an answer that was rejected, or when there is nothing to read (no teammate, no provider or
 utility model). It moves too when the answer came but a fact of it couldn't be saved: the
 other facts are still saved, on their own 30-second deadline after the call's, and the log
-names the failure; reading the turns again would learn the saved facts a second time.
+names the failure; reading the turns again would learn the saved facts a second time. Only
+Studio stopping while the answer is saved leaves the cursor, so its next start reads the turns
+again rather than skip the facts it didn't get to.
 What wasn't read is read later (`chats.memory_retry_at` and
 `memory_attempts`, migration `041_chat_memory_retry.sql`):
 

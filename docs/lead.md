@@ -140,7 +140,9 @@ with links to the threads; without a model, the report lists the answers as they
 whose messages all failed is `failed`, else `done`. A step runs once: the run that carries
 it out first moves it from pending to running under the plans' lock (`claimStep`), and a
 second run of the plan, as a follow-up's approval can start while the first is still going,
-leaves that step and the ones after it to the first, so they keep their order. When Studio
+leaves that step and the ones after it to the first, so they keep their order. A step whose
+claim can't be saved (a full disk) is tried twice more, then the run stops there with the step
+pending, so no later step goes first. When Studio
 starts, a plan left drafting asks the user to send their message again, and a running one
 carries on (a message that was being sent is marked failed rather than sent twice; a wait
 or report that was running starts again, the wait from when it first began).
