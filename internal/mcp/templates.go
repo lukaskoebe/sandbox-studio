@@ -7,8 +7,10 @@ import (
 )
 
 // Template is a remote MCP server Studio knows how to set up: one that takes a plain API key or
-// token in a header, as its provider's docs say (each was checked on 2026-12-05). Servers that
-// need an OAuth sign-in come with stage 4 (docs/design/mcp-servers.md).
+// token in a header, as its provider's docs say (each was checked on 2026-12-05), or one the
+// user signs in to with OAuth (SignIn), whose authorization server lets Studio register itself
+// (dynamic client registration) and takes a loopback redirect. Vercel's takes only reviewed
+// clients or a hosted client ID metadata document, which Studio doesn't have (decision D11).
 type Template struct {
 	ID          string   `json:"id"`
 	Title       string   `json:"title"`
@@ -19,6 +21,7 @@ type Template struct {
 	KeyHelp     string   `json:"keyHelp" doc:"Where the user makes the key"`
 	KeyURL      string   `json:"keyUrl,omitempty" doc:"The provider's page for making the key"`
 	Note        string   `json:"note,omitempty" doc:"What else to know, such as a plan it needs"`
+	SignIn      bool     `json:"signIn,omitempty" doc:"The server takes no key: the user signs in to its provider with OAuth on its page in Studio"`
 	// Server is the server.json the setup starts from.
 	Server json.RawMessage `json:"-"`
 	URL    string          `json:"url" doc:"Where Studio reaches it"`

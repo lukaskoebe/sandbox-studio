@@ -594,5 +594,32 @@
         }
       ]
     }
+  },
+  {
+    "id": "atlassian",
+    "title": "Atlassian",
+    "aliases": [
+      "jira",
+      "confluence",
+      "compass",
+      "rovo"
+    ],
+    "description": "Jira, Confluence and Compass in your Atlassian cloud site, with Rovo.",
+    "docs": "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/",
+    "key": "Atlassian sign-in",
+    "keyHelp": "No key: once it's set up, Sign in on its page opens Atlassian's own sign-in.",
+    "note": "Studio registers itself with Atlassian's server when you sign in. Site admins can turn off the localhost sign-ins Atlassian allows by default.",
+    "signIn": true,
+    "server": {
+      "name": "com.atlassian/atlassian-mcp-server",
+      "title": "Atlassian",
+      "description": "Jira, Confluence and Compass in your Atlassian cloud site, with Rovo.",
+      "remotes": [
+        {
+          "type": "streamable-http",
+          "url": "https://mcp.atlassian.com/v2/mcp"
+        }
+      ]
+    }
   }
 ]

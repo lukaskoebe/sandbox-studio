@@ -81,8 +81,8 @@ func TestMatch(t *testing.T) {
 		{"the Sentry MCP server", []string{"template:sentry"}},
 		{"Linear issues", []string{"template:linear"}},
 		{"postgres", []string{"template:supabase", "template:neon"}},
-		// jira is Atlassian's: the server the user has, then the registry's entry.
-		{"jira", []string{"server:" + tracker.ID, "registry:com.atlassian/atlassian-mcp-server"}},
+		// jira is Atlassian's: the server the user has, then the template, which signs in.
+		{"jira", []string{"server:" + tracker.ID, "template:atlassian"}},
 		{"Acme Tracker", []string{"registry:test.example/acme-tracker"}},
 		{"zzzz", []string{}},
 	} {
@@ -270,6 +270,12 @@ func TestTemplates(t *testing.T) {
 		}
 		for i, r := range p.Server.Remotes {
 			fields := r.Fields()
+			if tp.SignIn {
+				if len(fields) > 0 {
+					t.Errorf("template %s signs in, but takes %+v", tp.ID, fields)
+				}
+				continue
+			}
 			if !slices.ContainsFunc(fields, func(f SetupField) bool { return f.Secret && f.Required }) {
 				t.Errorf("template %s remote %d takes no secret: %+v", tp.ID, i, fields)
 			}
