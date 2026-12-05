@@ -82,6 +82,7 @@ func (a *Agent) relayCall(c net.Conn) {
 	}
 	// Whatever the caller wrote there, the chat is what its process says.
 	call.Chat = a.callerChat(c)
+	call.MCP = a.callerMCP(c)
 	sess := a.session()
 	if sess == nil || sess.IsClosed() {
 		reply(agentproto.CallReply{Error: "not connected to Studio"})

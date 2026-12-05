@@ -11,11 +11,13 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
 	"github.com/lukaskoebe/sandbox-studio/internal/agenthook"
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/claudeacp"
 	"github.com/lukaskoebe/sandbox-studio/internal/version"
 )
@@ -29,11 +31,18 @@ func main() {
 		stop()
 		os.Exit(code)
 	}
+	// Called as xdg-open or a kin of it in an MCP broker VM (agentproto.MCPOpenBin), it is
+	// open-url: Studio asks the user to open the page.
+	if slices.Contains(agentproto.MCPOpenCommands, filepath.Base(os.Args[0])) {
+		os.Exit(openURL(os.Args[1:]))
+	}
 	cmd := "connect"
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
 	}
 	switch cmd {
+	case "open-url":
+		os.Exit(openURL(os.Args[2:]))
 	case "version":
 		fmt.Println(version.Version)
 	case "connect":
@@ -236,7 +245,14 @@ func main() {
 			os.Exit(1)
 		}
 	default:
-		fmt.Fprintf(os.Stderr, "usage: studio-agent [connect|boot|shutdown|version|hook|mcp|info|git-credential|credential|oci-runtime|export-layer|workspace-export|workspace-import|home-export|home-import|tools-export|tools-have|tools-import|docker-export|docker-import|merge-base|merge-export|merge-apply|merge-status|merge-replay-export|merge-replay|claude-acp|claude-permission]\n")
+		fmt.Fprintf(os.Stderr, "usage: studio-agent [connect|boot|shutdown|version|hook|mcp|open-url|info|git-credential|credential|oci-runtime|export-layer|workspace-export|workspace-import|home-export|home-import|tools-export|tools-have|tools-import|docker-export|docker-import|merge-base|merge-export|merge-apply|merge-status|merge-replay-export|merge-replay|claude-acp|claude-permission]\n")
 		os.Exit(2)
 	}
+}
+
+// openURL runs open-url with args, the address, and returns its exit code.
+func openURL(args []string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return agentcall.RunOpenURL(ctx, agentcall.SocketCaller{}, args, os.Stderr)
 }

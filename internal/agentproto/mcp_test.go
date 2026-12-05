@@ -97,3 +97,33 @@ func TestStartMCPCheck(t *testing.T) {
 		}
 	}
 }
+
+// A sign-in file is a clean path below the home; anything else is refused before the guest
+// removes a thing.
+func TestMCPForgetCheck(t *testing.T) {
+	for _, f := range []MCPForget{
+		{Server: "jira", Reset: true},
+		{Server: "jira", Files: []string{"~/.config/jira/token.json", ".cache/x", "/.netrc"}},
+	} {
+		if err := f.Check(); err != nil {
+			t.Errorf("%+v: %v", f, err)
+		}
+	}
+	for name, f := range map[string]MCPForget{
+		"nothing":  {Server: "jira"},
+		"bad slug": {Server: "../x", Reset: true},
+		"home":     {Server: "jira", Files: []string{"~"}},
+		"home /":   {Server: "jira", Files: []string{"~/"}},
+		"dot":      {Server: "jira", Files: []string{"."}},
+		"parent":   {Server: "jira", Files: []string{"~/../root/.ssh"}},
+		"unclean":  {Server: "jira", Files: []string{".config/../../etc"}},
+		"NUL":      {Server: "jira", Files: []string{".config/x\x00"}},
+	} {
+		if err := f.Check(); err == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
+	if err := (StartMCP{Server: "gh", Computer: "c", Command: []string{"x"}, Env: map[string]string{"BROWSER": "/tmp/x"}}).Check(); err == nil {
+		t.Error("a field set BROWSER")
+	}
+}

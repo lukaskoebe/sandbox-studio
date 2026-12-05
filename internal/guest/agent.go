@@ -248,6 +248,8 @@ func (a *Agent) handle(st net.Conn) {
 		err = a.serveMCP(st, br)
 	case agentproto.KindMCPLog:
 		err = a.mcpLogs(st, br)
+	case agentproto.KindMCPForget:
+		err = a.forgetMCP(st, br)
 	default:
 		err = agentproto.WriteJSONLine(st, agentproto.Error{Error: "unknown stream kind " + strconv.Quote(h.Kind)})
 	}

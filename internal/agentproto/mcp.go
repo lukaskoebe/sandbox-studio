@@ -25,7 +25,76 @@ const (
 	// KindMCPLog (host → guest): the host writes an MCPLogRequest line; the guest replies with
 	// one MCPLog line.
 	KindMCPLog = "mcp-log"
+	// KindMCPForget (host → guest): the host writes an MCPForget line; the guest removes the
+	// server's sign-in from the agent user's home and replies with {} or an Error. No process
+	// of the server may run.
+	KindMCPForget = "mcp-forget"
 )
+
+// MCPOpenURLMethod is the call `studio-agent open-url` makes in a broker VM, where it stands in
+// for xdg-open and $BROWSER: a server's process wants a page opened, mostly to sign in. Studio
+// asks the user on a card (docs/mcp.md#signing-in-to-a-local-server); the call returns at once.
+// The guest agent names the calling process (Call.MCP); Studio refuses the call from anything
+// else in the VM.
+const MCPOpenURLMethod = "mcp_open_url"
+
+// MCPOpenURL is the params of an MCPOpenURLMethod call.
+type MCPOpenURL struct {
+	URL string `json:"url"`
+}
+
+// MaxOpenURL bounds the address an MCPOpenURL may hold.
+const MaxOpenURL = 8192
+
+// MCPOpenBin is the directory of the commands that stand in for a browser in a server's
+// process: links to the guest agent named as MCPOpenCommands, first on the process's PATH.
+// $BROWSER names its xdg-open.
+const MCPOpenBin = "/run/studio-agent/mcp-bin"
+
+// MCPOpenCommands are the names the guest agent answers to as open-url.
+var MCPOpenCommands = []string{"xdg-open", "x-www-browser", "www-browser", "sensible-browser", "gnome-open"}
+
+// MCPForget asks the guest to remove a server's sign-in: the files its program keeps it in,
+// relative to the agent user's home, or with Reset the whole home, seeded again as the image
+// left it.
+type MCPForget struct {
+	Server string   `json:"server"`
+	Files  []string `json:"files,omitempty"`
+	Reset  bool     `json:"reset,omitempty"`
+}
+
+// MaxForgetFiles bounds the files an MCPForget names.
+const MaxForgetFiles = 32
+
+// Check refuses a request whose server isn't a slug or whose files leave the home.
+func (f MCPForget) Check() error {
+	if !mcpSlug.MatchString(f.Server) {
+		return errors.New("bad server slug")
+	}
+	if len(f.Files) > MaxForgetFiles {
+		return errors.New("too many files")
+	}
+	for _, name := range f.Files {
+		if _, err := SignInFile(name); err != nil {
+			return err
+		}
+	}
+	if !f.Reset && len(f.Files) == 0 {
+		return errors.New("nothing to forget")
+	}
+	return nil
+}
+
+// SignInFile is a sign-in file's path below the home: a leading "~/" or "/" is dropped, and a
+// path that is empty, the home itself, not clean or leaves the home is refused.
+func SignInFile(name string) (string, error) {
+	rel := strings.TrimPrefix(strings.TrimPrefix(name, "~"), "/")
+	clean := path.Clean(rel)
+	if rel == "" || clean != rel || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.ContainsRune(name, 0) {
+		return "", fmt.Errorf("sign-in file %q must be a path below the home, such as ~/.config/tool/token.json", name)
+	}
+	return clean, nil
+}
 
 // MCPPrefix holds one directory per installed server, named by its slug. The install runs as
 // the agent user; the directory is then owned by root, so a server's processes can't change
@@ -233,6 +302,7 @@ var reservedMCPEnv = []string{
 	"NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP",
 	"SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO", "AWS_CA_BUNDLE", "DENO_TLS_CA_STORE",
 	"ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "all_proxy", "http_proxy", "https_proxy", "no_proxy",
+	"BROWSER", // open-url stands in for the browser (MCPOpenBin)
 }
 
 // CheckMCPEnv reports why name can't be a variable of a server's process, or nil.

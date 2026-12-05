@@ -27,6 +27,13 @@ func (h *Hub) MCPLog(ctx context.Context, id, server string) (agentproto.MCPLog,
 	return out, err
 }
 
+// ForgetMCP removes an MCP server's sign-in from the home of broker VM id: the files req names,
+// or the whole home with req.Reset. No process of the server may run.
+func (h *Hub) ForgetMCP(ctx context.Context, id string, req agentproto.MCPForget) error {
+	var out struct{}
+	return h.requestLimit(ctx, id, agentproto.Header{Kind: agentproto.KindMCPForget}, req, &out, 4096)
+}
+
 // ErrMCPFull is OpenMCP's error when the broker runs as many server processes as it takes.
 var ErrMCPFull = errors.New("no room for another MCP server process")
 

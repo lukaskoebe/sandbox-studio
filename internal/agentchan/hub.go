@@ -348,6 +348,9 @@ func (h *Hub) serveCall(ctx context.Context, id string, st net.Conn, br *bufio.R
 	if call.Chat != "" {
 		ctx = agentproto.WithCallerChat(ctx, call.Chat)
 	}
+	if call.MCP != "" {
+		ctx = agentproto.WithCallerMCP(ctx, call.MCP)
+	}
 	result, err := h.OnCall(ctx, id, call.Method, call.Params)
 	var reply agentproto.CallReply
 	if err != nil {

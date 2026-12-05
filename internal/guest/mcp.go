@@ -337,6 +337,9 @@ func (a *Agent) serveMCP(st net.Conn, br *bufio.Reader) error {
 	cmd := a.command(req.Command[0], req.Command[1:]...)
 	cmd.Dir = work
 	cmd.Env = append(cmd.Env, mcpEnv(req.Env)...)
+	if self, err := os.Executable(); err == nil && linkOpenCommands(agentproto.MCPOpenBin, self) == nil {
+		cmd.Env = openEnv(cmd.Env, agentproto.MCPOpenBin)
+	}
 	return runACP(&a.mcp, st, br, cmd, req.Server+"/"+req.Computer, filepath.Join(mcpLogDir, req.Server, req.Computer+".log"))
 }
 
