@@ -329,9 +329,13 @@ func instructions(p Teammate, s Sandbox) GuestFile {
 	}
 	b.WriteString(whereInstructions(s))
 	b.WriteString(machineInstructions)
+	b.WriteString("\n## Your soul\n\n")
 	if soul := strings.TrimSpace(p.Soul); soul != "" {
-		b.WriteString("\n## Your soul\n\n" + soul + "\n")
+		b.WriteString(soul + "\n\n")
+	} else {
+		b.WriteString("You have none yet. ")
 	}
+	b.WriteString(soulInstructions)
 	b.WriteString(memoryInstructions)
 	b.WriteString(tasksInstructions)
 	b.WriteString(agentproto.BlockEnd + "\n")
@@ -380,6 +384,11 @@ const machineInstructions = `
 - **Pull requests:** ` + "`studio pr create`, `list`, `read`, `review` and `comment`" + ` work on the forge; the user approves posts. ` + "`studio pr checks --wait`" + ` waits for CI, with a failed check's log. ` + "`~/forge`" + ` holds this sandbox's pull requests, their reviews, comments and checks as files, kept fresh.
 - **Reports:** when Studio or this machine misleads you or breaks these instructions, ` + "`studio report <title> --body-file -`" + ` offers the user a report for Studio's developers. Not for the user's code.
 `
+
+// soulInstructions tells the agent how its soul may change: through a proposal the user
+// reviews, and only for lasting lessons about how it works, since memory holds the rest.
+const soulInstructions = "Your soul is how you work, in the user's words. For a lasting lesson about working with them, such as a habit they keep correcting, " +
+	"propose a new one with `studio soul propose --reason <why> --soul-file <file>`; the user reviews it. Task notes and project facts belong in memory.\n"
 
 // tasksInstructions tells the agent about its task list, which the user sees in the Tasks tab.
 const tasksInstructions = `
