@@ -21,6 +21,10 @@ const HookDeadline = 5 * time.Second
 // sessionEndDeadline is shorter: Codex allows SessionEnd hooks at most 3 seconds.
 const sessionEndDeadline = 2500 * time.Millisecond
 
+// toolDeadline is shorter still: a tool event runs after every tool call, which waits for
+// it, and Studio answers it from memory.
+const toolDeadline = 2 * time.Second
+
 // HookOptions configures RunHook. Zero values take the guest's defaults.
 type HookOptions struct {
 	Caller    Caller
@@ -49,8 +53,11 @@ func (o *HookOptions) defaults(event string) {
 	}
 	if o.Deadline == 0 {
 		o.Deadline = HookDeadline
-		if event == agenthook.SessionEnd {
+		switch {
+		case event == agenthook.SessionEnd:
 			o.Deadline = sessionEndDeadline
+		case agenthook.IsTool(event):
+			o.Deadline = toolDeadline
 		}
 	}
 }
@@ -87,7 +94,7 @@ func RunHook(ctx context.Context, h agenthook.Format, event string, stdin io.Rea
 
 func hook(ctx context.Context, h agenthook.Format, event string, stdin io.Reader, o HookOptions) (agenthook.Result, error) {
 	neutral := agenthook.Result{Event: event}
-	in, err := io.ReadAll(io.LimitReader(stdin, agenthook.MaxInput+1))
+	in, err := io.ReadAll(io.LimitReader(stdin, int64(agenthook.InputLimit(event))+1))
 	if err != nil {
 		return neutral, err
 	}

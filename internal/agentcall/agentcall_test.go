@@ -440,6 +440,36 @@ func TestHookEphemeral(t *testing.T) {
 	}
 }
 
+// TestHookToolEvent: a tool event carries the tool's output, which may be larger than other
+// hooks' input, sends Studio only the session and the duration, waits for it no longer than
+// toolDeadline, and puts Studio's note next to the tool's result.
+func TestHookToolEvent(t *testing.T) {
+	h, _ := agenthook.Lookup("claude")
+	fc := &fakeCaller{reply: func(string, json.RawMessage) (any, error) {
+		return agenthook.Result{Context: "The host computer was asleep"}, nil
+	}}
+	big := strings.Repeat("x", agenthook.MaxInput)
+	stdin := `{"session_id":"s","transcript_path":"/home/agent/.claude/projects/-workspace/s.jsonl","cwd":"/workspace","hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_input":{"command":"sleep 5"},"error":"` + big + `","duration_ms":1632}`
+	var out bytes.Buffer
+	if err := RunHook(context.Background(), h, agenthook.ToolError, strings.NewReader(stdin), &out, HookOptions{Caller: fc, Home: guestHome(t)}); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"hookSpecificOutput":{"additionalContext":"The host computer was asleep","hookEventName":"PostToolUseFailure"}}` + "\n"; out.String() != want {
+		t.Fatalf("stdout %q, want %q", out.String(), want)
+	}
+	if len(fc.calls) != 1 || len(fc.calls[0].Params) > 300 {
+		t.Fatalf("calls %+v", fc.calls)
+	}
+	if ev := fc.events(t)[0]; ev.Event != agenthook.ToolError || ev.SessionID != "s" || ev.DurationMs != 1632 || ev.Transcript != "" {
+		t.Fatalf("event %+v", ev)
+	}
+	o := HookOptions{}
+	o.defaults(agenthook.ToolEnd)
+	if o.Deadline != toolDeadline {
+		t.Fatalf("deadline %s", o.Deadline)
+	}
+}
+
 // The credential helper hands git nothing, tells Studio about an HTTPS get only, and prints
 // Studio's hint where git shows it.
 func TestGitCredentialAsksStudioAndAnswersNothing(t *testing.T) {

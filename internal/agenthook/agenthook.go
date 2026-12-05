@@ -22,10 +22,35 @@ const (
 	PreCompact   = "pre-compact"
 	Stop         = "stop" // the end of a turn
 	SessionEnd   = "session-end"
+	// ToolEnd is the end of one tool call (Claude Code's and Codex's PostToolUse, OpenCode's
+	// tool.execute.after), and ToolError one that failed (Claude Code's PostToolUseFailure).
+	// They carry no memory: Studio answers them with a note when the host slept while the
+	// tool ran (internal/hostsleep).
+	ToolEnd   = "tool-end"
+	ToolError = "tool-error"
 )
 
-// Events lists every hook event.
+// Events lists the hook events of memory, which every harness runs.
 var Events = []string{SessionStart, UserPrompt, PreCompact, Stop, SessionEnd}
+
+// ToolEvents lists the events of single tool calls.
+var ToolEvents = []string{ToolEnd, ToolError}
+
+// IsTool reports whether event is one of ToolEvents.
+func IsTool(event string) bool { return slices.Contains(ToolEvents, event) }
+
+// known reports whether event is any hook event.
+func known(event string) bool { return slices.Contains(Events, event) || IsTool(event) }
+
+// HarnessEvents are the events a harness sends: memory's, plus the tool events it has.
+// Codex has no failure event: its PostToolUse also fires after a command that failed.
+// OpenCode's plugin sends tool-error for a call that threw, which tool.execute.after skips.
+func HarnessEvents(harness string) []string {
+	if harness == "codex" {
+		return append(slices.Clone(Events), ToolEnd)
+	}
+	return append(slices.Clone(Events), ToolEvents...)
+}
 
 // Extracts reports whether event sends the transcript to extraction.
 func Extracts(event string) bool {
@@ -34,8 +59,13 @@ func Extracts(event string) bool {
 
 // Limits of a hook's input.
 const (
-	MaxInput     = 1 << 20 // stdin
-	MaxPrompt    = 8000    // characters of a prompt that are searched
+	MaxInput = 1 << 20 // stdin
+	// MaxToolInput bounds the stdin of a tool event, which carries the tool's input and
+	// output: a long file read is more than MaxInput.
+	MaxToolInput = 16 << 20
+	// MaxDuration is the longest tool call a duration is believed for: 30 days.
+	MaxDuration  = 30 * 24 * 3600 * 1000
+	MaxPrompt    = 8000 // characters of a prompt that are searched
 	MaxSessionID = 128
 	MaxString    = 4096
 )
@@ -66,6 +96,18 @@ type Event struct {
 	// that titles a chat sends its hooks with transcript_path null. The guest agent answers
 	// its hooks without asking Studio.
 	Ephemeral bool `json:"-"`
+	// DurationMs is how long a tool call ran, in milliseconds, as the harness measured it
+	// (Claude Code's duration_ms, OpenCode's plugin); 0 when it didn't say. It is a
+	// difference within the guest's clock, so it means the same on the host.
+	DurationMs int64 `json:"durationMs,omitempty"`
+}
+
+// InputLimit is the most stdin a hook of event reads.
+func InputLimit(event string) int {
+	if IsTool(event) {
+		return MaxToolInput
+	}
+	return MaxInput
 }
 
 // Result is Studio's answer to a hook: context to add to the conversation, if any.
@@ -87,6 +129,8 @@ type claudeStyle struct {
 	HookEventName  string  `json:"hook_event_name"`
 	Source         string  `json:"source"`
 	Prompt         string  `json:"prompt"`
+	// DurationMs is Claude Code's tool time (recorded from 2.1.337); Codex 0.162.1 sends none.
+	DurationMs float64 `json:"duration_ms"`
 }
 
 // VendorEvents maps the neutral events to the event names of Claude Code and Codex.
@@ -96,14 +140,16 @@ var VendorEvents = map[string]string{
 	PreCompact:   "PreCompact",
 	Stop:         "Stop",
 	SessionEnd:   "SessionEnd",
+	ToolEnd:      "PostToolUse",
+	ToolError:    "PostToolUseFailure",
 }
 
 func parseClaudeStyle(harness, event string, stdin []byte) (Event, error) {
-	if !slices.Contains(Events, event) {
+	if !known(event) {
 		return Event{}, fmt.Errorf("%w %q", ErrUnknownEvent, event)
 	}
-	if len(stdin) > MaxInput {
-		return Event{}, fmt.Errorf("hook input larger than %d bytes", MaxInput)
+	if len(stdin) > InputLimit(event) {
+		return Event{}, fmt.Errorf("hook input larger than %d bytes", InputLimit(event))
 	}
 	in := claudeStyle{TranscriptPath: new(string)}
 	if err := json.Unmarshal(stdin, &in); err != nil {
@@ -120,6 +166,9 @@ func parseClaudeStyle(harness, event string, stdin []byte) (Event, error) {
 	}
 	if event == UserPrompt {
 		ev.Prompt = in.Prompt
+	}
+	if IsTool(event) {
+		ev.DurationMs = millis(in.DurationMs)
 	}
 	return ev.clean()
 }
@@ -146,16 +195,27 @@ func (ev Event) clean() (Event, error) {
 	if ev.TranscriptOffset < 0 {
 		ev.TranscriptOffset = 0
 	}
+	ev.DurationMs = millis(float64(ev.DurationMs))
 	return ev, nil
 }
 
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
 
+// millis is a duration a harness sent, or 0 when it is out of bounds.
+func millis(f float64) int64 {
+	if !(f > 0 && f <= MaxDuration) {
+		return 0
+	}
+	return int64(f)
+}
+
 // renderClaudeStyle answers Claude Code and Codex: hookSpecificOutput.additionalContext on
-// session-start and user-prompt, an empty JSON object otherwise. Both accept {} as "no
-// decision"; Codex refuses plain text on Stop, so the neutral answer is JSON too.
+// session-start, user-prompt and the tool events, an empty JSON object otherwise. Both
+// accept {} as "no decision"; Codex refuses plain text on Stop, so the neutral answer is
+// JSON too. Claude Code puts a tool event's context next to the tool's result (2.1.337), and
+// Codex 0.162.1's PostToolUse output schema takes it as developer context.
 func renderClaudeStyle(r Result) []byte {
-	if r.Context == "" || (r.Event != SessionStart && r.Event != UserPrompt) {
+	if r.Context == "" || (r.Event != SessionStart && r.Event != UserPrompt && !IsTool(r.Event)) {
 		return []byte("{}\n")
 	}
 	b, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{
@@ -168,20 +228,21 @@ func renderClaudeStyle(r Result) []byte {
 // opencodeHook is the stdin the OpenCode plugin writes; the plugin is Studio's own, so the
 // format is too.
 type opencodeHook struct {
-	SessionID        string `json:"sessionID"`
-	Source           string `json:"source"`
-	Prompt           string `json:"prompt"`
-	Cwd              string `json:"cwd"`
-	Transcript       string `json:"transcript"`
-	TranscriptOffset int64  `json:"transcriptOffset"`
+	SessionID        string  `json:"sessionID"`
+	Source           string  `json:"source"`
+	Prompt           string  `json:"prompt"`
+	Cwd              string  `json:"cwd"`
+	Transcript       string  `json:"transcript"`
+	TranscriptOffset int64   `json:"transcriptOffset"`
+	DurationMs       float64 `json:"durationMs"`
 }
 
 func parseOpenCode(event string, stdin []byte) (Event, error) {
-	if !slices.Contains(Events, event) {
+	if !known(event) {
 		return Event{}, fmt.Errorf("%w %q", ErrUnknownEvent, event)
 	}
-	if len(stdin) > MaxInput {
-		return Event{}, fmt.Errorf("hook input larger than %d bytes", MaxInput)
+	if len(stdin) > InputLimit(event) {
+		return Event{}, fmt.Errorf("hook input larger than %d bytes", InputLimit(event))
 	}
 	var in opencodeHook
 	if err := json.Unmarshal(stdin, &in); err != nil {
@@ -193,6 +254,9 @@ func parseOpenCode(event string, stdin []byte) (Event, error) {
 	}
 	if Extracts(event) {
 		ev.Transcript, ev.TranscriptOffset = in.Transcript, in.TranscriptOffset
+	}
+	if IsTool(event) {
+		ev.DurationMs = millis(in.DurationMs)
 	}
 	return ev.clean()
 }
