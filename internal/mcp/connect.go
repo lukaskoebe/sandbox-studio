@@ -63,7 +63,8 @@ type ConnectMatch struct {
 	Description string `json:"description,omitempty"`
 	Assigned    bool   `json:"assigned,omitempty" doc:"A server the computer has already"`
 	Off         bool   `json:"off,omitempty" doc:"A server the user turned off; Give access turns it on"`
-	Remote      bool   `json:"remote,omitempty" doc:"A registry entry Studio can set up now: it has a remote. One with packages only runs in a VM of its own, which comes later"`
+	Remote      bool   `json:"remote,omitempty" doc:"A registry entry with a remote Studio reaches"`
+	Local       bool   `json:"local,omitempty" doc:"A registry entry with an npm or PyPI package Studio can run in a VM of its own"`
 
 	score  int
 	direct bool // matched on the name or title itself, not an alias

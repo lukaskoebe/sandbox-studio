@@ -266,11 +266,11 @@ func (s *Service) matchRegistry(ctx context.Context, qs []query, known map[strin
 				continue
 			}
 			known[e.Name] = true
-			if !e.Remote {
-				score -= 10 // it can't be set up yet
+			if !e.Remote && !e.Local {
+				score -= 10 // it can't be set up
 			}
 			out = append(out, ConnectMatch{Kind: MatchRegistry, ID: e.Name, Version: e.Version, Title: cmp.Or(e.Title, e.Name),
-				Description: e.Description, Remote: e.Remote, score: score, direct: isDirect})
+				Description: e.Description, Remote: e.Remote, Local: e.Local, score: score, direct: isDirect})
 		}
 	}
 	return out, nil

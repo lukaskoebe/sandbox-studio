@@ -65,8 +65,10 @@ type RegistryServer struct {
 	Repository  string           `json:"repository,omitempty" doc:"Its source code"`
 	Remotes     []RegistryRemote `json:"remotes"`
 	Packages    []RegistryPkg    `json:"packages"`
-	// Remote says whether Studio can set it up now: it has a remote Studio reaches.
-	Remote    bool       `json:"remote" doc:"It has a remote Studio can set up; a server with packages only runs in a VM of its own, which comes later"`
+	// Remote and Local say whether Studio can set it up: it has a remote Studio reaches, or a
+	// package Studio can run.
+	Remote    bool       `json:"remote" doc:"It has a remote Studio reaches"`
+	Local     bool       `json:"local" doc:"It has an npm or PyPI package Studio can install and run in a VM of its own"`
 	Status    string     `json:"status,omitempty" doc:"The registry's status: active, deprecated or deleted"`
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
@@ -85,6 +87,8 @@ type RegistryPkg struct {
 	Identifier   string `json:"identifier"`
 	Version      string `json:"version,omitempty"`
 	Transport    string `json:"transport,omitempty" doc:"stdio, streamable-http or sse"`
+	Usable       bool   `json:"usable" doc:"Studio can install it and run it in a VM of its own"`
+	Unusable     string `json:"unusable,omitempty" doc:"Why Studio can't run it, such as an OCI image"`
 }
 
 // registryEntry is one entry of the registry's answers: a server.json and the registry's own
@@ -184,15 +188,8 @@ func readRegistryEntry(e registryEntry) (RegistryServer, error) {
 		Repository  struct {
 			URL string `json:"url"`
 		} `json:"repository"`
-		Remotes  []Remote `json:"remotes"`
-		Packages []struct {
-			RegistryType string `json:"registryType"`
-			Identifier   string `json:"identifier"`
-			Version      string `json:"version"`
-			Transport    struct {
-				Type string `json:"type"`
-			} `json:"transport"`
-		} `json:"packages"`
+		Remotes  []Remote  `json:"remotes"`
+		Packages []Package `json:"packages"`
 	}
 	if err := json.Unmarshal(e.Server, &sj); err != nil {
 		return RegistryServer{}, fmt.Errorf("%w has an entry Studio can't read: %v", ErrRegistry, err)
@@ -212,7 +209,15 @@ func readRegistryEntry(e registryEntry) (RegistryServer, error) {
 		s.Remote = s.Remote || x.Usable
 	}
 	for _, p := range sj.Packages {
-		s.Packages = append(s.Packages, RegistryPkg{RegistryType: p.RegistryType, Identifier: p.Identifier, Version: p.Version, Transport: p.Transport.Type})
+		x := RegistryPkg{RegistryType: p.RegistryType, Identifier: p.Identifier, Version: p.Version, Usable: true}
+		if p.Transport != nil {
+			x.Transport = p.Transport.Type
+		}
+		if err := checkPackage(p); err != nil {
+			x.Usable, x.Unusable = false, err.Error()
+		}
+		s.Packages = append(s.Packages, x)
+		s.Local = s.Local || x.Usable
 	}
 	return s, nil
 }
@@ -270,8 +275,7 @@ func (r *Registry) get(ctx context.Context, path string) ([]byte, error) {
 }
 
 // ParseRegistry reads a registry entry's server.json as custom JSON is read, keeping only the
-// remotes Studio reaches. An entry with packages only runs in a VM of its own, which comes with
-// local servers.
+// remotes Studio reaches. Its packages stay: those Studio can't run say why.
 func ParseRegistry(raw json.RawMessage) (Parsed, error) {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -286,14 +290,20 @@ func ParseRegistry(raw json.RawMessage) (Parsed, error) {
 			usable = append(usable, r)
 		}
 	}
-	if len(usable) == 0 {
+	var packages []json.RawMessage
+	_ = json.Unmarshal(doc["packages"], &packages)
+	if len(usable) == 0 && len(packages) == 0 {
 		if len(remotes) > 0 {
 			return Parsed{}, invalid("none of the server's remotes is one Studio reaches: it wants https, with secrets in headers only")
 		}
-		return Parsed{}, invalid("the server runs from a package, in a VM of its own, which comes with local servers: Studio sets up remote servers only for now")
+		return Parsed{}, invalid("the entry has no remotes and no packages")
 	}
 	if len(usable) < len(remotes) {
-		doc["remotes"], _ = json.Marshal(usable)
+		if len(usable) == 0 {
+			delete(doc, "remotes")
+		} else {
+			doc["remotes"], _ = json.Marshal(usable)
+		}
 		var err error
 		if raw, err = json.Marshal(doc); err != nil {
 			return Parsed{}, err

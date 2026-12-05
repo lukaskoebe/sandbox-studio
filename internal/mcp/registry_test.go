@@ -28,7 +28,9 @@ var fakeEntries = []string{
 	`{"name":"test.example/acme-tracker","title":"Acme Tracker","version":"1.2.0",
 	  "remotes":[{"type":"streamable-http","url":"https://mcp.example.test/mcp","headers":[{"name":"X-Api-Key","isRequired":true,"isSecret":true}]},
 	             {"type":"streamable-http","url":"http://mcp.example.test/plain"}]}`,
-	`{"name":"test.example/acme-local","version":"0.3.1","packages":[{"registryType":"npm","identifier":"@acme/local-mcp","version":"0.3.1","transport":{"type":"stdio"}}]}`,
+	`{"name":"test.example/acme-local","version":"0.3.1","packages":[{"registryType":"npm","identifier":"@acme/local-mcp","version":"0.3.1","transport":{"type":"stdio"},
+	  "environmentVariables":[{"name":"ACME_TOKEN","isRequired":true,"isSecret":true}]}]}`,
+	`{"name":"test.example/acme-image","version":"2.0.0","packages":[{"registryType":"oci","identifier":"ghcr.io/acme/mcp","version":"2.0.0","transport":{"type":"stdio"}}]}`,
 	`{"name":"ai.smithery/someone-tracker","version":"0.1.0",
 	  "remotes":[{"type":"streamable-http","url":"https://server.smithery.ai/tracker","headers":[{"name":"Authorization","value":"Bearer {smithery_api_key}","isRequired":true}]}]}`,
 	`{"name":"test.example/acme-gone","version":"0.0.1","remotes":[{"type":"sse","url":"https://gone.example.test/sse"}]}`,
@@ -124,7 +126,7 @@ func TestRegistrySearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The deleted entry is left out.
-	if len(page.Servers) != 2 || page.NextCursor != "page2" {
+	if len(page.Servers) != 3 || page.NextCursor != "page2" {
 		t.Fatalf("page: %+v", page)
 	}
 	tracker, local := page.Servers[0], page.Servers[1]
@@ -132,7 +134,7 @@ func TestRegistrySearch(t *testing.T) {
 		tracker.Remotes[1].Usable || tracker.Remotes[0].Headers[0] != "X-Api-Key" || tracker.Status != "active" || tracker.UpdatedAt == nil {
 		t.Errorf("tracker: %+v", tracker)
 	}
-	if local.Remote || len(local.Packages) != 1 || local.Packages[0].RegistryType != "npm" || local.Packages[0].Transport != "stdio" {
+	if local.Remote || !local.Local || len(local.Packages) != 1 || local.Packages[0].RegistryType != "npm" || local.Packages[0].Transport != "stdio" {
 		t.Errorf("local: %+v", local)
 	}
 	// A second search within a few minutes is the one kept; later, the registry is asked again.
@@ -192,9 +194,24 @@ func TestRegistryGetAndParse(t *testing.T) {
 		t.Errorf("fields: %+v", fields)
 	}
 
-	_, raw, _ = r.Get(ctx, "test.example/acme-local", "")
-	if _, err := ParseRegistry(raw); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "package") {
-		t.Errorf("a package-only entry: %v", err)
+	// A package Studio runs in a broker VM; an OCI image it doesn't.
+	s, raw, _ = r.Get(ctx, "test.example/acme-local", "")
+	if s.Remote || !s.Local || !s.Packages[0].Usable {
+		t.Errorf("a package entry: %+v", s)
+	}
+	p, err = ParseRegistry(raw)
+	if err != nil || len(p.Server.Packages) != 1 || len(p.Server.Remotes) != 0 || p.Unusable[0] != "" {
+		t.Fatalf("a package entry: %+v %v", p, err)
+	}
+	if fields := p.Server.Packages[0].Fields(); len(fields) != 1 || fields[0].Name != "ACME_TOKEN" || !fields[0].Secret {
+		t.Errorf("the package's fields: %+v", fields)
+	}
+	s, raw, _ = r.Get(ctx, "test.example/acme-image", "")
+	if s.Local || s.Packages[0].Usable || !strings.Contains(s.Packages[0].Unusable, "OCI") {
+		t.Errorf("an OCI entry: %+v", s)
+	}
+	if _, err := ParseRegistry(raw); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "OCI") {
+		t.Errorf("an OCI entry: %v", err)
 	}
 	if _, _, err := r.Get(ctx, "test.example/nothing", ""); !errors.Is(err, ErrInvalid) {
 		t.Errorf("an unknown entry: %v", err)

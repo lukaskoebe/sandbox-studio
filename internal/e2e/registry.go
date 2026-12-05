@@ -11,9 +11,10 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 )
 
-// RegistryHost is where the fake upstream serves an MCP Registry (API v0.1) with two entries:
-// test.example/acme-tracker, a remote at the fake MCP server that takes X-Api-Key, and
-// test.example/acme-local, which has an npm package only.
+// RegistryHost is where the fake upstream serves an MCP Registry (API v0.1) with three entries:
+// test.example/acme-tracker, a remote at the fake MCP server that takes X-Api-Key;
+// test.example/acme-local, an npm package that takes ACME_TOKEN, which a broker VM's fake guest
+// installs; and test.example/acme-image, an OCI image, which Studio doesn't run.
 const RegistryHost = "registry.example.test"
 
 var registryEntries = []string{
@@ -21,7 +22,10 @@ var registryEntries = []string{
 	  "remotes":[{"type":"streamable-http","url":"https://mcp.example.test/mcp",
 	    "headers":[{"name":"X-Api-Key","description":"The tracker's API key","isRequired":true,"isSecret":true}]}]}`,
 	`{"name":"test.example/acme-local","title":"Acme Local","description":"Runs from a package.","version":"0.3.1",
-	  "packages":[{"registryType":"npm","identifier":"@acme/local-mcp","version":"0.3.1","transport":{"type":"stdio"}}]}`,
+	  "packages":[{"registryType":"npm","identifier":"@acme/local-mcp","version":"0.3.1","transport":{"type":"stdio"},
+	    "environmentVariables":[{"name":"ACME_TOKEN","description":"The tracker's token","isRequired":true,"isSecret":true}]}]}`,
+	`{"name":"test.example/acme-image","title":"Acme Image","description":"Runs from an OCI image.","version":"2.0.0",
+	  "packages":[{"registryType":"oci","identifier":"ghcr.io/acme/mcp","version":"2.0.0","transport":{"type":"stdio"}}]}`,
 }
 
 func registryEntry(raw string) map[string]any {
