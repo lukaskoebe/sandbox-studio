@@ -223,12 +223,10 @@ func (p Package) run(values map[string]string) ([]string, map[string]string) {
 	}
 	var args []string
 	for _, a := range p.PackageArguments {
-		v, ok := a.Value, true
-		if v == "" {
+		v, ok := fill(a.Value)
+		if a.Value == "" {
 			v = values[a.fieldName()]
 			ok = v != ""
-		} else {
-			v, ok = fill(v)
 		}
 		switch {
 		case !ok:
@@ -244,12 +242,10 @@ func (p Package) run(values map[string]string) ([]string, map[string]string) {
 	}
 	env := map[string]string{}
 	for _, e := range p.EnvironmentVariables {
-		v, ok := e.Value, true
-		if v == "" {
+		v, ok := fill(e.Value)
+		if e.Value == "" {
 			v = values[e.Name]
 			ok = v != ""
-		} else {
-			v, ok = fill(v)
 		}
 		if ok {
 			env[e.Name] = v

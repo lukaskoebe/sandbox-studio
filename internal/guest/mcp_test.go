@@ -24,7 +24,9 @@ func fakeInstaller(t *testing.T, make func(dir string) error) (*mcpInstaller, *[
 		prefix: t.TempDir(),
 		run: func(_ context.Context, step agentproto.MCPStep, _ []string, dir string, out io.Writer) error {
 			ran = append(ran, step.Args)
-			io.WriteString(out, "step output\n")
+			if _, err := io.WriteString(out, "step output\n"); err != nil {
+				return err
+			}
 			if len(ran) == 1 {
 				return make(dir)
 			}
