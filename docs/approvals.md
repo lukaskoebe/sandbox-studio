@@ -22,6 +22,7 @@ it allows, and an answer to the old card finds it gone (`Store.RequestExactAppro
 | `secret.rejected` | a host answering 401 three times in ten minutes to requests carrying a secret | `internal/secretcheck` ([network](network.md#refused-secrets)) |
 | `credential.issue` | `studio-agent credential` asking for credentials from a secret with a kind | `internal/credentials` ([network](network.md#credentials)) |
 | `studio.report` | an agent offering a report for Studio's developers (`report_issue`) | `internal/reports` ([reports](reports.md)) |
+| `teammate.soul` | a teammate's agent proposing a new soul for itself (`soul_propose`); a newer proposal of the teammate replaces the card | `internal/souls` ([teammates](teammates.md#soul-changes)) |
 | `chat.permission` | a permission request from an ACP agent | `internal/chat` ([chat design](design/chat-mode.md)) |
 
 Kinds other than `network` belong to an integration (`internal/integrations`): each declares
@@ -44,6 +45,8 @@ its approval kinds with a decide function, and the API hands the decision to the
   request, with no rule (an `allow_once` leaves a held non-GET request other than the one shown to
   ask for itself); the approval then has `once: true`. Git approvals take an optional `note`;
   `browser.action` takes `remember` to allow or deny the action on that origin from now on.
+  `teammate.soul` takes `soul`, the soul as the user edited it, with allow (at most 16 KiB;
+  without it the proposal is saved), and `note` for the agent with deny.
 - `POST /api/environments/{env}/approvals/{id}/revert` undoes a decision of the AI reviewer. Other
   decisions can't be reverted, and a reviewer's decision only once.
 

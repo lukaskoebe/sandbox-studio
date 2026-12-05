@@ -162,6 +162,40 @@ computer, provider or harness, and only reads the environment's day.
   first: "Only the computer that asked", "<name>'s computers", "Every computer in <env>"). See
   [approvals](approvals.md#network-approval-cards).
 
+### Soul changes
+
+A teammate's agent can propose a new soul for itself, which Studio saves only once the user
+approves it (`internal/souls`). It is for a lasting lesson about working with this user, such
+as a habit they keep correcting or a way of working they asked for; task notes and facts about
+a project belong in [memory](memory.md). The managed instructions block says so under "Your
+soul" and names the command ([harnesses](harnesses.md#files)).
+
+- The agent calls `soul_propose`, or `studio soul propose --reason <why> --soul-file <file>`
+  ([agent CLI](agent-cli.md#commands)), with the whole new soul (at most 16 KiB, as the
+  settings form) and a reason of one or two sentences (at most 500 characters). Only a
+  computer with a teammate has a soul to change; an empty soul, one unchanged, or no reason is
+  refused with a message the agent reads.
+- The proposal is a `teammate.soul` [approval](approvals.md): its card on Home's **Needs you**
+  is titled "<teammate> wants to change its instructions" (settings call the soul
+  **Instructions**). Review opens it in place: the reason, then the change as a word diff
+  against the soul as it is now, removed words struck through and added ones marked. When the
+  user edited the soul since the agent proposed, the card says so, as saving would undo that
+  edit.
+- **Save** stores the proposal; **Edit** turns the diff into a text field, and Save then says
+  **Save with my edits** and stores the edit. **Decline…** takes an optional note for the
+  agent; the **⋯** menu's Ignore closes it without one.
+- Saving changes only the soul (`store.ApproveTeammateSoul`, in one transaction with the
+  approval) and publishes a teammates event as a save in the settings does: open settings
+  take the new soul unless their field was edited there, and connected computers get their
+  managed instructions written again, which sessions read from their next start.
+- One proposal per teammate waits: a newer one, from any of its computers, dismisses the older
+  card with its state `replaced` (`store.RequestApprovalInstead`). The same proposal again from
+  the same computer counts an attempt.
+- The tool answers at once with `awaiting approval` and the approval ID; `approval_status` (or
+  `studio wait <id>`) then says `saved` (with `edited` and the soul as saved when the user
+  edited it), `declined` with the user's note, `dismissed`, or `replaced`. Activity lists
+  decided proposals with the note, or else the reason.
+
 ### Models
 
 - `model` is the teammate's default, and `models` the ones it also offers in chats: at most

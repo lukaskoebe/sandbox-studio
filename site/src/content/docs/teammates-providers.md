@@ -37,6 +37,12 @@ Changes save as you make them: a field saves once you pause typing, and when you
 
 ![Ada's settings: Profile, Knowledge, and Routine and access](../../assets/screenshots/teammate-settings.jpg)
 
+### When a teammate proposes new instructions
+
+A teammate can propose new **Instructions** for itself when it learns something lasting about how you like to work, such as a habit you keep correcting. Nothing changes until you agree: a card on Home under **Needs you** says *Iris wants to change its instructions*. **Review** opens it with Iris's reason and the change, word by word: removed words struck through, added ones marked. **Save** keeps the change, **Edit** lets you rewrite it first (Save then reads **Save with my edits**), and **Decline…** takes an optional note that Iris reads. **Ignore** under **⋯** closes it without a note. Iris has one proposal waiting at a time: a newer one replaces the card. Saved instructions take effect from Iris's next session, as an edit in its settings does, and Activity lists each proposal with what you decided.
+
+Task notes and facts about a project don't go into the instructions: Iris keeps those in [memory](../memory/).
+
 To use the same teammate in another environment, choose **Copy to another environment**. The copy keeps its name, role, avatar, soul, agent, model, git identity and approval setting; its computers, chats, memory, secrets and keys stay behind.
 
 ## Choose a provider

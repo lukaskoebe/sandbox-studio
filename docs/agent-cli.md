@@ -56,6 +56,9 @@ work:
   with 2.
 - **`studio report <title> --body-file -`** offers the user a report for Studio's developers
   and returns at once; see [reports.md](reports.md).
+- **`studio soul propose --reason <why> --soul-file <file>`** proposes the whole new soul of
+  the sandbox's teammate, which the user saves, edits or declines; it waits like `pr comment`.
+  See [teammates.md](teammates.md#soul-changes).
 - **`studio forge sync`** is the one command that is not an MCP tool
   (`agentproto.MethodForgeSync`); see below.
 
@@ -82,8 +85,8 @@ number the first answer found.
 
 A call waits for the user when one of these is true:
 
-- The result's `status` is `awaiting approval`, as for `pr create`, `pr review`, `pr comment`
-  and `pr resolve`.
+- The result's `status` is `awaiting approval`, as for `pr create`, `pr review`, `pr comment`,
+  `pr resolve` and `soul propose`.
 - The error starts with "waiting for the user" or says "call again", as for a browser action
   on a site not yet allowed, or for a takeover.
 
@@ -91,14 +94,14 @@ With `--wait` the command keeps asking every 5 seconds:
 
 - `pr create` waits through `git_pull_request_status`.
 - `pr review` waits through `git_pull_request_review_status`.
-- `pr comment` and `pr resolve`, which have no status tool of their own, wait through
-  `approval_status`.
+- `pr comment`, `pr resolve` and `soul propose`, which have no status tool of their own, wait
+  through `approval_status`.
 - A refusal that only waits is retried as it was.
 
 ### Waiting for the user
 
-An answer that waits for the user names its approval: `approval` in `pr review`'s and `pr
-comment`'s answers and in `pr create`'s `pullRequest`, and on a pending push in `git pushes`. The command's stderr
+An answer that waits for the user names its approval: `approval` in `pr review`'s, `pr
+comment`'s and `soul propose`'s answers and in `pr create`'s `pullRequest`, and on a pending push in `git pushes`. The command's stderr
 then names `studio wait <id>`.
 
 `studio wait <id>` asks `approval_status` every 5 seconds until the approval is settled, then
@@ -126,6 +129,8 @@ Asking again, as after a timeout, doesn't make a second card:
   already asked with answers with what that call asked for instead of asking again, which
   for a review would replace the draft. The key is kept in the approval's payload as
   `idempotencyKey` (`store.ApprovalByKey`).
+- `soul propose` with the same text and reason from the same sandbox answers with the card
+  that waits; a different proposal of the teammate replaces it.
 
 ## Browser
 

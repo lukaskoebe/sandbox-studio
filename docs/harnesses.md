@@ -62,8 +62,10 @@ data-root stays, and how to free it when full, asking before removing volumes; t
 `mise use`; a held connection waits up
 to a minute for the user, and a 403 with `X-Sandbox-Studio: refused` is the policy; servers
 are reached through Studio's Previews, not localhost; `git push` goes to [git
-review](git-review.md)) and points to the memory and task tools. `TestInstructionsStayShort`
-caps the block at 5300 bytes without a soul: what changes per sandbox belongs behind a tool. Files the harness owns, like Claude Code's `~/.claude.json`, get
+review](git-review.md)) and points to the memory and task tools. Under "Your soul", after the
+soul or a line that there is none yet, it says how to propose a new one for the user to review
+([soul changes](teammates.md#soul-changes)). `TestInstructionsStayShort` caps the block at
+6900 bytes without a soul: what changes per sandbox belongs behind a tool. Files the harness owns, like Claude Code's `~/.claude.json`, get
 only a few keys merged in; the rest of the file is kept. A guest agent older than Studio
 gets no such file, since it would replace the whole file.
 

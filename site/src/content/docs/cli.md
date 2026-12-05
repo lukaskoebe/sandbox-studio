@@ -109,6 +109,7 @@ On a computer, the `studio` command runs Studio's tools for its teammate. Agents
 | `studio git pushes`, `git repos` | Lists the computer's pushes and what became of them, and the forges' repositories. |
 | `studio pr list`, `read`, `status`, `create`, `review`, `review-status`, `checks`, `comment` | Works with pull requests; see [Git review](../git-review/#pull-requests-on-the-computer). `~/forge` holds them as files, and `studio forge sync` writes it again. |
 | `studio browser …` | Drives the teammate's [browser](../browser/); `studio browser --help` lists its commands. |
+| `studio soul propose` | Proposes new [instructions](../teammates-providers/#when-a-teammate-proposes-new-instructions) for the teammate, which you save, edit or decline. |
 | `studio wait <approval>` | Waits for your answer to something that needs it, and says what became of it. |
 | `studio call <tool> '<json>'` | Calls any of Studio's tools by name. |
 
