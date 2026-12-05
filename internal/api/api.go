@@ -159,6 +159,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerSetup(api)
 	s.registerOnboarding(api)
 	mux.HandleFunc("GET /api/events", s.streamEvents)
+	mux.HandleFunc("GET "+mcp.CallbackPath, s.mcpCallback)
 	mux.HandleFunc("GET /api/environments/{env}/chats/{chat}/stream", s.streamChat)
 	mux.HandleFunc("GET /api/environments/{env}/chats/{chat}/items/{item}/image", s.chatImage)
 	mux.HandleFunc("GET /api/environments/{env}/approvals/{id}/pictures/{n}", s.approvalPicture)

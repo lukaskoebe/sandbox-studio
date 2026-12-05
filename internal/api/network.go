@@ -92,6 +92,8 @@ type ApprovalView struct {
 	MCPTools *mcp.ToolsPayload `json:"mcpTools,omitempty" doc:"Tools an MCP server Studio owns added, changed or removed, with their definitions before and after"`
 	// MCPConnect is set for mcp.connect approvals.
 	MCPConnect *mcp.ConnectPayload `json:"mcpConnect,omitempty" doc:"An agent asking for an MCP server its computer doesn't have, with the best matches, and what became of it"`
+	// MCPLogin is set for mcp.login approvals.
+	MCPLogin *mcp.LoginPayload `json:"mcpLogin,omitempty" doc:"An MCP server Studio signs in to with OAuth wants a sign-in again"`
 }
 
 func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalView {
@@ -190,6 +192,8 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.MCPTools, _ = mcp.ReadTools(a)
 	case mcp.KindConnect:
 		v.MCPConnect, _ = mcp.ReadConnect(a)
+	case mcp.KindLogin:
+		v.MCPLogin, _ = mcp.ReadLogin(a)
 	}
 	if policy.IsNetworkKind(a.Kind) {
 		v.Teammate = s.approvalOwner(ctx, a)

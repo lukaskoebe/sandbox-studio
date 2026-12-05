@@ -17,14 +17,15 @@ import (
 // MCPServerView is an MCP server Studio owns, as Settings → MCP servers shows it.
 type MCPServerView struct {
 	store.MCPServer
-	Endpoint   string         `json:"endpoint" doc:"Where its computers reach it: https://mcp.studio.internal/<slug>"`
-	URL        string         `json:"url" doc:"The server's own URL, secret parts as asterisks; empty for a package server"`
-	Transport  string         `json:"transport" enum:"streamable-http,sse,stdio" doc:"stdio for a package server, which runs in a broker VM of its own"`
-	Fields     []MCPFieldView `json:"fields" doc:"The values the server's setup takes"`
-	SandboxIDs []string       `json:"sandboxIds" doc:"The computers it is assigned to, when assignAll is false"`
-	Tools      MCPToolCounts  `json:"tools"`
-	Command    *mcp.Command   `json:"command,omitempty" doc:"What Studio installs and runs for a package server; absent for a remote one"`
-	Installing bool           `json:"installing" doc:"The server's install runs now; reinstallMCPServer starts one"`
+	Endpoint   string          `json:"endpoint" doc:"Where its computers reach it: https://mcp.studio.internal/<slug>"`
+	URL        string          `json:"url" doc:"The server's own URL, secret parts as asterisks; empty for a package server"`
+	Transport  string          `json:"transport" enum:"streamable-http,sse,stdio" doc:"stdio for a package server, which runs in a broker VM of its own"`
+	Fields     []MCPFieldView  `json:"fields" doc:"The values the server's setup takes"`
+	SandboxIDs []string        `json:"sandboxIds" doc:"The computers it is assigned to, when assignAll is false"`
+	Tools      MCPToolCounts   `json:"tools"`
+	Command    *mcp.Command    `json:"command,omitempty" doc:"What Studio installs and runs for a package server; absent for a remote one"`
+	Installing bool            `json:"installing" doc:"The server's install runs now; reinstallMCPServer starts one"`
+	Login      *mcp.LoginState `json:"login,omitempty" doc:"Studio's OAuth sign-in to the server, for auth oauth; never a token"`
 }
 
 // MCPFieldView is one field of a server's setup and its value; a secret field's value stays in
@@ -126,6 +127,13 @@ func (s *Server) mcpView(ctx context.Context, m store.MCPServer) (MCPServerView,
 		}
 		v.SandboxIDs = append(v.SandboxIDs, ids...)
 	}
+	if s.MCP != nil {
+		login, err := s.MCP.Login(ctx, m)
+		if err != nil {
+			return v, err
+		}
+		v.Login = login
+	}
 	tools, err := s.Store.MCPTools(ctx, m.ID)
 	if err != nil {
 		return v, err
@@ -174,6 +182,7 @@ func mcpError(err error) error {
 // and tool changes are mcp.call and mcp.tools, decided like any other.
 func (s *Server) registerMCP(api huma.API) {
 	tags := []string{"mcp"}
+	s.registerMCPLogin(api, tags)
 	huma.Register(api, huma.Operation{
 		OperationID: "listMCPServers", Method: http.MethodGet, Path: "/api/environments/{env}/mcp", Tags: tags,
 		Description: "The MCP servers Studio owns in the environment. Computers reach each at its endpoint, with no credentials of their own.",
