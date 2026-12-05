@@ -297,7 +297,12 @@ func TestASandboxHasAtMostMaxConnsOpen(t *testing.T) {
 		c.Close()
 		t.Fatal("a third connection opened past the limit of 2")
 	}
-	if log := h.gw.Conns.List("sb1"); len(log) != 3 || log[0].Verdict != VerdictFailed || log[0].Error != "too many connections open" {
+	// The client can read the refusal before the gateway has logged it.
+	log := h.gw.Conns.List("sb1")
+	for wait := time.Now().Add(2 * time.Second); len(log) < 3 && time.Now().Before(wait); log = h.gw.Conns.List("sb1") {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(log) != 3 || log[0].Verdict != VerdictFailed || log[0].Error != "too many connections open" {
 		t.Fatalf("connection log: %+v", log)
 	}
 	first.Close()
