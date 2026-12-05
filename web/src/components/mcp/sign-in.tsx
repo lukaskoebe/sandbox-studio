@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -47,6 +47,7 @@ type Target = { id: string; title: string }
 export function useSignIn(env: string, server: Target) {
   const [pending, setPending] = useState<LoginStart>()
   const [pasting, setPasting] = useState(false)
+  const done = useCallback(() => setPending(undefined), [])
   const start = $api.useMutation(
     "post",
     "/api/environments/{env}/mcp/{id}/login"
@@ -57,10 +58,12 @@ export function useSignIn(env: string, server: Target) {
       const s = await start.mutateAsync({
         params: { path: { env, id: server.id } },
       })
-      if (tab) {
+      if (!tab) window.open(s.url, "_blank", "noopener,noreferrer")
+      else if (!tab.closed) {
+        // A tab the user closed meanwhile stays closed; the paste is still there.
         tab.opener = null
         tab.location.href = s.url
-      } else window.open(s.url, "_blank", "noopener,noreferrer")
+      }
       setPending(s)
       setPasting(s.mode === "paste")
     } catch (err) {
@@ -77,13 +80,14 @@ export function useSignIn(env: string, server: Target) {
       pending={pending}
       open={pasting}
       onOpenChange={setPasting}
-      onDone={() => setPending(undefined)}
+      onDone={done}
     />
   )
   return {
     begin,
     busy: start.isPending,
     pending,
+    done,
     paste: () => setPasting(true),
     dialog,
   }
@@ -159,7 +163,7 @@ function PasteDialog({
         <DialogHeader>
           <DialogTitle>Paste the address your browser ended on</DialogTitle>
           <DialogDescription>
-            After you sign in, {server.title}'s provider sends your browser to{" "}
+            After you sign in, the provider sends your browser to{" "}
             <span className="font-mono break-all">
               {pending?.redirectUri ?? "its redirect address"}
             </span>
@@ -251,8 +255,10 @@ export function SignInSection({
   useEffect(() => {
     if (!l?.signedIn || l.signedInAt === signedInAt.current) return
     signedInAt.current = l.signedInAt
-    if (s.pending) toast.success(`Signed in to ${m.title}`)
-  }, [l?.signedIn, l?.signedInAt, m.title, s.pending])
+    if (!s.pending) return
+    toast.success(`Signed in to ${m.title}`)
+    s.done() // the hint and its paste are for that attempt only
+  }, [l?.signedIn, l?.signedInAt, m.title, s.pending, s.done])
   const signOut = $api.useMutation(
     "delete",
     "/api/environments/{env}/mcp/{id}/login",

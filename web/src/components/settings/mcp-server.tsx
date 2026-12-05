@@ -146,7 +146,7 @@ export function McpServerSettings({ env, id }: { env: string; id: string }) {
             <span className="text-muted-foreground">
               {transportLabels[m.transport]}
               {m.auth === "header" && ", signed in with a header Studio sends"}
-              {m.auth === "oauth" && ", signed in with OAuth, by Studio"}
+              {m.auth === "oauth" && ", with an OAuth sign-in Studio keeps"}
             </span>
           </dd>
           <dt className="text-muted-foreground">Added</dt>
