@@ -357,7 +357,15 @@ async function StudioMemory({ client, directory }) {
         const ms = durationMs(part.state.time?.start, part.state.time?.end)
         const pending = hook("tool-error", { sessionID: part.sessionID, durationMs: ms })
           .then((note) => (note ? `About your ${part.tool} call that failed: ${note}` : ""))
-        failedNotes.set(part.sessionID, pending)
+        // Calls that failed together each ask; Studio tells a sleep to one of them only, so
+        // join the answers rather than let a later empty one replace a note.
+        const earlier = failedNotes.get(part.sessionID)
+        failedNotes.set(
+          part.sessionID,
+          earlier
+            ? Promise.all([earlier, pending]).then((notes) => notes.filter(Boolean).join("\n\n"))
+            : pending,
+        )
       } else if (event?.type === "session.deleted") {
         const sessionID = props.info?.id
         started.delete(sessionID)

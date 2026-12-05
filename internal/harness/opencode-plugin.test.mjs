@@ -307,6 +307,44 @@ test("V1 tells tool calls about a host sleep, a failed one with the next model r
   ])
 })
 
+test("V1 keeps a failed call's sleep note when another failed call has none", async () => {
+  // Studio tells a sleep to one call of the session only; the others get nothing.
+  for (const [order, notes] of [
+    ["the note first", ["The host slept.", ""]],
+    ["the note last", ["", "The host slept."]],
+    ["two notes", ["The host slept.", "It slept again."]],
+  ]) {
+    const plugin = loadPlugin(
+      fakeSpawn((event, payload) => (event === "tool-error" ? { context: notes[payload.durationMs - 1] } : {})),
+    )
+    const hooks = await plugin.server({ client: {}, directory: "/plugin-root" })
+    for (const [i, tool] of ["webfetch", "github_search"].entries()) {
+      await hooks.event({
+        event: {
+          type: "message.part.updated",
+          properties: {
+            sessionID: "ses-p",
+            part: {
+              type: "tool",
+              tool,
+              callID: `p${i}`,
+              sessionID: "ses-p",
+              state: { status: "error", error: "timed out", input: {}, time: { start: 1000, end: 1001 + i } },
+            },
+          },
+        },
+      })
+    }
+    const system = { system: [] }
+    await hooks["experimental.chat.system.transform"]({ sessionID: "ses-p" }, system)
+    const want = notes
+      .map((note, i) => (note ? `About your ${["webfetch", "github_search"][i]} call that failed: ${note}` : ""))
+      .filter(Boolean)
+      .join("\n\n")
+    assert.deepEqual(system.system, [want], order)
+  }
+})
+
 test("transcript extraction retains a bounded tail and its original offset", async () => {
   const records = []
   const plugin = loadPlugin(fakeSpawn(() => ({}), records))

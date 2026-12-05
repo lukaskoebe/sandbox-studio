@@ -143,7 +143,8 @@ Memory uses them, and so do the [host sleep notes](#host-sleep-notes).
   note to the output (a text part for a result with `content`). A call that throws never
   reaches `tool.execute.after`, so its `message.part.updated` event (a tool part in the
   `error` state, with its start and end) sends `tool-error`. The note then goes into the
-  system prompt of the session's next model request. V2 has no tool hooks.
+  system prompt of the session's next model request, joined with those of other calls that
+  failed before it, so a call answered with no note doesn't replace one. V2 has no tool hooks.
 - Hook fixtures: `internal/harness/testdata/hooks/<harness>/<event>.json` hold one payload
   per harness and hook event, recorded from the pinned versions in spike S7 (2026-10-17).
   Claude Code's `tool-end` and `tool-error` were recorded from 2.1.337 (a Bash call and a
