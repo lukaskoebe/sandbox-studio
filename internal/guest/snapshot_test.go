@@ -538,6 +538,29 @@ func TestFiles(t *testing.T) {
 	if r, err := browse("/", me, agentproto.FilesRequest{Op: agentproto.FilesRead, Path: rel}); err != nil || string(r.Data) != "package a\n" {
 		t.Fatalf("from /: %+v %v", r, err)
 	}
+
+	// What lies in a folder the user can't search is out of its reach, however open it is
+	// itself: the guest reads as root, but not for the user.
+	put(t, ws, map[string]string{"locked/open/notes.txt": "n", "locked/pic.png": "\x89PNG\r\n\x1a\n0000"})
+	must(t, os.Chmod(filepath.Join(ws, "locked"), 0o700))
+	other := [2]int{-2, -2}
+	for _, p := range []string{"locked/open/notes.txt", "locked/pic.png", "locked/missing"} {
+		if r, err := browse(ws, other, agentproto.FilesRequest{Op: agentproto.FilesRead, Path: p}); err != nil || !r.Unreadable || r.Data != nil || r.Size != 0 {
+			t.Fatalf("read %s through a locked folder: %+v %v", p, r, err)
+		}
+		if r, err := browse(ws, other, agentproto.FilesRequest{Op: agentproto.FilesReadRange, Path: p, Limit: 100}); err != nil || !r.Unreadable || r.Data != nil {
+			t.Fatalf("range of %s through a locked folder: %+v %v", p, r, err)
+		}
+	}
+	if r, err := browse(ws, other, agentproto.FilesRequest{Op: agentproto.FilesList, Path: "locked/open"}); err == nil {
+		t.Fatalf("listed through a locked folder: %+v", r)
+	}
+	if r, err := browse(ws, me, agentproto.FilesRequest{Op: agentproto.FilesRead, Path: "locked/open/notes.txt"}); err != nil || string(r.Data) != "n" {
+		t.Fatalf("own locked folder: %+v %v", r, err)
+	}
+	if r, err := browse(ws, [2]int{0, 0}, agentproto.FilesRequest{Op: agentproto.FilesList, Path: "locked/open"}); err != nil || len(r.Entries) != 1 {
+		t.Fatalf("as root: %+v %v", r, err)
+	}
 }
 
 // storeBytes is the size of the store's files, which the fake disk counts as used.

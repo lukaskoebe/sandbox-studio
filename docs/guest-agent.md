@@ -33,7 +33,7 @@ Stream kinds:
 | `start-session` | host → guest | a harness TUI in a detached tmux session |
 | `run` | host → guest | one command as the agent user, from an allowlist (`claude`, `codex`, `tmux`, `cat`, `git`): CLI logins, review feedback typed into an agent's terminal, repositories cloned into `/workspace`. It runs in a session of its own; past its time limit the whole session's process group is killed, with what it started, such as git's ssh |
 | `acp` | host → guest | stdin/stdout of an ACP agent process (chats) |
-| `snapshot`, `files` | host → guest | chat turn snapshots, and the file browser's listings and reads of `/workspace`, `/tmp` or `/` (the request's `root`, `tmp` or `fs`, which the reply echoes; a folder the agent user can't read and search isn't listed, a file it can't read isn't shown) and parts of a file of `/` for the pictures in chat messages (`read-range`, at most 128 KiB from an offset, never through a symlink), and the workspace's index for mentions in a chat (`git ls-files` as the agent user in a repository), and the Changes tab's git: each repository's `git status --porcelain=v2 --branch` and `git diff --numstat`, and one change's `git diff` (`--cached` when staged, `--no-index` against `/dev/null` when untracked), without optional locks |
+| `snapshot`, `files` | host → guest | chat turn snapshots, and the file browser's listings and reads of `/workspace`, `/tmp` or `/` (the request's `root`, `tmp` or `fs`, which the reply echoes; a folder the agent user can't read and search isn't listed, a file it can't read isn't shown, and neither is anything in a folder on the way it can't search) and parts of a file of `/` for the pictures in chat messages (`read-range`, at most 128 KiB from an offset, never through a symlink), and the workspace's index for mentions in a chat (`git ls-files` as the agent user in a repository), and the Changes tab's git: each repository's `git status --porcelain=v2 --branch` and `git diff --numstat`, and one change's `git diff` (`--cached` when staged, `--no-index` against `/dev/null` when untracked), without optional locks |
 | `upload` | host → guest | a file streamed into a folder of `/workspace` (see [uploads](#uploads)) |
 | `tools` | host → guest | the harnesses' versions, from their `package.json` in `/usr/local/lib/node_modules`, and `mise ls --json` with `MISE_OFFLINE=1`, for the Details tab's Tools card |
 | `harness-update` | host → guest | `npm install -g` of one exact version of an updatable harness (Claude Code alone), as root, one at a time, at most 10 minutes; npm downloads through the computer's network rules with a throwaway cache, and the reply is a `tools` listing once the version is in place ([harnesses](harnesses.md#updating-claude-code-in-a-computer)) |
@@ -150,7 +150,10 @@ instead, which has its git name the chat to Studio's git remote
   `Accept-Encoding`); a page the guest compresses anyway, or that answers anything but 200,
   passes unchanged.
 - Files: the Files panel browses `/workspace` read-only. Listings and reads never follow
-  symlinks, and only files the `agent` user may read are shown.
+  symlinks, and only files the `agent` user may read are shown. The guest reads as root, so
+  it checks each folder on the way as the kernel would for the `agent` user: a readable file
+  in a folder it can't search (such as `/root`) shows as unreadable, without its size, and so
+  does a picture an agent names in a chat message.
 
 ## Uploads
 
@@ -174,6 +177,9 @@ bytes, then one reply line. A file has no bound but the free space on its folder
 - The folder is resolved beneath `/workspace` with `openat2` (`RESOLVE_BENEATH` and
   `RESOLVE_NO_SYMLINKS`), so no symlink on the way leads out of the workspace, and the folder
   must exist. The name is one file name: no separator, NUL, `.` or `..`, at most 255 bytes.
+- The guest writes as root, but only where the `agent` user could: each folder on the way
+  must be one it may search, and the folder one it may write (for a folder made on request,
+  its parent). Otherwise the upload fails with "the sandbox's user can't write to this folder".
 - The file is written under a hidden `.studio-upload-*` name in its folder, owned by the
   `agent` user with mode 0644, and synced. Only then is it linked or renamed to its name, so
   readers never see half a file and a failed upload leaves nothing behind.

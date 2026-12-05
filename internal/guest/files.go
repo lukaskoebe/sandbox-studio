@@ -20,8 +20,9 @@ import (
 
 // The chat's read-only file browser: lists directories and reads files of /workspace, of /tmp
 // or of the whole computer. Paths resolve beneath the root without following any symlink;
-// symlinks are listed as such and never opened. A folder is only listed and a file only shown
-// if the agent user may read it.
+// symlinks are listed as such and never opened. The guest runs as root, but a folder is only
+// listed and a file only shown if the agent user may reach and read it: pictures in chat
+// messages and files handed to a page come this way too, on the agent's word.
 
 // files serves a KindFiles stream.
 func (a *Agent) files(st net.Conn, br *bufio.Reader) error {
@@ -112,8 +113,67 @@ func browseError(err error) error {
 	return err
 }
 
+// errUnreachable is a path through a folder the agent user may not search.
+var errUnreachable = errors.New("the sandbox's user can't reach this path")
+
+// reach opens the folder that holds name's last part beneath root, one folder at a time and
+// without following a link, and returns it with that part ("." for the root itself). Each
+// folder on the way must be one owner may search, as the kernel checks it for the agent user:
+// a readable file in a folder it can't enter is out of its reach. The root isn't checked; the
+// roots are folders every user may search.
+func reach(root int, name string, owner [2]int) (int, string, error) {
+	dir, err := unix.Openat2(root, ".", pathOnly)
+	if err != nil {
+		return -1, "", err
+	}
+	parts := strings.Split(name, "/")
+	for _, part := range parts[:len(parts)-1] {
+		next, err := unix.Openat2(dir, part, pathOnly)
+		unix.Close(dir)
+		if err != nil {
+			return -1, "", err
+		}
+		dir = next
+		var st unix.Stat_t
+		if err := unix.Fstat(dir, &st); err != nil {
+			unix.Close(dir)
+			return -1, "", err
+		}
+		if !may(st, owner, 0o1) {
+			unix.Close(dir)
+			return -1, "", errUnreachable
+		}
+	}
+	return dir, parts[len(parts)-1], nil
+}
+
+// pathOnly opens a folder to resolve names in and stat, not to read.
+var pathOnly = &unix.OpenHow{
+	Flags:   unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC,
+	Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
+}
+
+// readOnly opens a file to read without following a link or blocking on a FIFO.
+var readOnly = &unix.OpenHow{
+	Flags:   unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC,
+	Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
+}
+
+// openReachable opens name beneath root with how, once reach found it within owner's reach.
+func openReachable(root int, name string, owner [2]int, how *unix.OpenHow) (int, error) {
+	dir, base, err := reach(root, name, owner)
+	if err != nil {
+		return -1, err
+	}
+	defer unix.Close(dir)
+	return unix.Openat2(dir, base, how)
+}
+
 func listDir(root int, name string, owner [2]int) (agentproto.FilesReply, error) {
-	fd, err := unix.Openat2(root, name, beneath)
+	fd, err := openReachable(root, name, owner, beneath)
+	if errors.Is(err, errUnreachable) {
+		return agentproto.FilesReply{}, errors.New("the sandbox's user can't reach this folder")
+	}
 	if err != nil {
 		return agentproto.FilesReply{}, browseError(err)
 	}
@@ -176,10 +236,10 @@ func readRange(root int, name string, owner [2]int, offset, limit int64) (agentp
 	if offset < 0 || limit < 0 {
 		return agentproto.FilesReply{}, errors.New("invalid range")
 	}
-	fd, err := unix.Openat2(root, name, &unix.OpenHow{
-		Flags:   unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC,
-		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
-	})
+	fd, err := openReachable(root, name, owner, readOnly)
+	if errors.Is(err, errUnreachable) {
+		return agentproto.FilesReply{Unreadable: true}, nil // whether it is there is out of reach too
+	}
 	if err != nil {
 		return agentproto.FilesReply{}, browseError(err)
 	}
@@ -207,10 +267,10 @@ func readRange(root int, name string, owner [2]int, offset, limit int64) (agentp
 }
 
 func readFile(root int, name string, owner [2]int) (agentproto.FilesReply, error) {
-	fd, err := unix.Openat2(root, name, &unix.OpenHow{
-		Flags:   unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC,
-		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
-	})
+	fd, err := openReachable(root, name, owner, readOnly)
+	if errors.Is(err, errUnreachable) {
+		return agentproto.FilesReply{Unreadable: true}, nil // whether it is there is out of reach too
+	}
 	if err != nil {
 		return agentproto.FilesReply{}, browseError(err)
 	}
@@ -256,9 +316,9 @@ func readFile(root int, name string, owner [2]int) (agentproto.FilesReply, error
 	return reply, nil
 }
 
-// may reports whether owner (uid, gid) has the permission bits want (4 read, 1 search) on a
-// file, from its owner, group or other bits, as the kernel checks them. The agent user's other
-// groups aren't counted.
+// may reports whether owner (uid, gid) has the permission bits want (4 read, 2 write, 1 search)
+// on a file, from its owner, group or other bits, as the kernel checks them. The agent user's
+// other groups aren't counted.
 func may(fs unix.Stat_t, owner [2]int, want uint32) bool {
 	mode := fs.Mode
 	switch {

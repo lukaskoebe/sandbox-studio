@@ -154,31 +154,51 @@ func storeUpload(workspace string, owner [2]int, req agentproto.UploadRequest, b
 }
 
 // openUploadDir opens the folder rel beneath the workspace root. With create, a missing folder is
-// made first, owned by owner; its parent must exist. No link on the way is followed.
+// made first, owned by owner; its parent must exist. No link on the way is followed. The guest
+// writes as root, but only where owner could: each folder on the way searchable (reach), and
+// the folder, or the parent a missing one is made in, writable.
 func openUploadDir(root int, rel string, create bool, owner [2]int) (int, error) {
-	dir, err := unix.Openat2(root, rel, beneath)
-	if !create || !errors.Is(err, unix.ENOENT) {
-		return dir, err
-	}
-	parent, base := ".", rel
-	if i := strings.LastIndexByte(rel, '/'); i >= 0 {
-		parent, base = rel[:i], rel[i+1:]
-	}
-	p, err := unix.Openat2(root, parent, beneath)
+	parent, base, err := reach(root, rel, owner)
 	if err != nil {
-		return 0, err
+		return -1, err
 	}
-	defer unix.Close(p)
-	switch err := unix.Mkdirat(p, base, 0o755); {
-	case err == nil:
-		if err := unix.Fchownat(p, base, owner[0], owner[1], unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			unix.Unlinkat(p, base, unix.AT_REMOVEDIR)
-			return 0, err
+	defer unix.Close(parent)
+	dir, err := unix.Openat2(parent, base, beneath)
+	if create && errors.Is(err, unix.ENOENT) {
+		if err := writable(parent, owner); err != nil {
+			return -1, err
 		}
-	case !errors.Is(err, unix.EEXIST):
-		return 0, err
+		switch err := unix.Mkdirat(parent, base, 0o755); {
+		case err == nil:
+			if err := unix.Fchownat(parent, base, owner[0], owner[1], unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				unix.Unlinkat(parent, base, unix.AT_REMOVEDIR)
+				return -1, err
+			}
+		case !errors.Is(err, unix.EEXIST):
+			return -1, err
+		}
+		dir, err = unix.Openat2(parent, base, beneath)
 	}
-	return unix.Openat2(root, rel, beneath)
+	if err != nil {
+		return -1, err
+	}
+	if err := writable(dir, owner); err != nil {
+		unix.Close(dir)
+		return -1, err
+	}
+	return dir, nil
+}
+
+// writable fails unless owner may write in and search the open folder dir.
+func writable(dir int, owner [2]int) error {
+	var st unix.Stat_t
+	if err := unix.Fstat(dir, &st); err != nil {
+		return err
+	}
+	if !may(st, owner, 0o3) {
+		return errors.New("the sandbox's user can't write to this folder")
+	}
+	return nil
 }
 
 // checkUploadName refuses anything but one file name: a separator, a NUL byte, "." and "..",

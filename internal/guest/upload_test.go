@@ -278,6 +278,59 @@ func TestStoreUploadCreatesItsFolderOnRequest(t *testing.T) {
 	}
 }
 
+// An upload goes only where the agent user could write it: through folders it may search,
+// into a folder, or a new folder's parent, it may write. (The folder is checked here, as the
+// upload itself is handed to the user with chown, which only root may do for another user.)
+func TestStoreUploadWritesOnlyWhereTheUserCould(t *testing.T) {
+	ws := t.TempDir()
+	for _, d := range []string{"locked/open", "readonly"} {
+		must(t, os.MkdirAll(filepath.Join(ws, d), 0o777))
+		must(t, os.Chmod(filepath.Join(ws, d), 0o777))
+	}
+	must(t, os.Chmod(filepath.Join(ws, "locked"), 0o700))
+	must(t, os.Chmod(filepath.Join(ws, "readonly"), 0o755))
+	root, err := os.Open(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	other := [2]int{-2, -2}
+	open := func(rel string, create bool) error {
+		dir, err := openUploadDir(int(root.Fd()), rel, create, other)
+		if err == nil {
+			must(t, os.NewFile(uintptr(dir), rel).Close())
+		}
+		return err
+	}
+	for _, c := range []struct {
+		rel    string
+		create bool
+	}{
+		{"locked/open", false}, // through a folder it can't search
+		{"readonly", false},    // into one it can't write
+		{"readonly/new", true}, // made in one it can't write
+		{"new", true},          // the workspace here is the test's own, closed to others
+	} {
+		if err := open(c.rel, c.create); err == nil {
+			t.Errorf("%s: open to a user who couldn't write there", c.rel)
+		}
+	}
+	for _, p := range []string{"readonly/new", "new"} {
+		if _, err := os.Stat(filepath.Join(ws, p)); !os.IsNotExist(err) {
+			t.Errorf("%s was made where the user couldn't: %v", p, err)
+		}
+	}
+	// Through a folder it may only search, into one open to all, is within its reach.
+	must(t, os.Chmod(filepath.Join(ws, "locked"), 0o711))
+	if err := open("locked/open", false); err != nil {
+		t.Fatalf("through a searchable folder into an open one: %v", err)
+	}
+	if _, err := storeUpload(ws, other, agentproto.UploadRequest{Dir: "readonly", Name: "a.txt", Size: 1}, strings.NewReader("x")); err == nil ||
+		!strings.Contains(err.Error(), "can't write to this folder") {
+		t.Fatalf("upload into a folder the user can't write: %v", err)
+	}
+}
+
 // A paste goes into its own folder, made when missing, whatever folder the request names.
 func TestServeUploadIntoPasteFolder(t *testing.T) {
 	tmp := t.TempDir()
