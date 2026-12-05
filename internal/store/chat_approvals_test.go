@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
+	"time"
 )
 
 type chatApprovalFixture struct {
@@ -72,6 +74,62 @@ func TestRequestExactApproval(t *testing.T) {
 	}
 	if err := f.store.DecideApproval(ctx, f.env.ID, first.ID, StatusApproved, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("an answer to the old card: %v", err)
+	}
+}
+
+// A request in place of others replaces the one waiting, up to Max of them within Within: past
+// that a new one is refused and the waiting one stays, while the same one again still counts an
+// attempt. Of the dismissed ones only the newest Keep stay, and other values aren't touched.
+func TestRequestApprovalInstead(t *testing.T) {
+	f := newChatApprovalFixture(t)
+	ctx := context.Background()
+	ask := func(n int, who string) (Approval, error) {
+		a, _, err := f.store.RequestApprovalInstead(ctx, Approval{EnvironmentID: f.env.ID, SandboxID: f.sb.ID, Kind: "k",
+			Subject: "change " + who, Payload: fmt.Appendf(nil, `{"who":%q,"n":%d}`, who, n)}, Instead{Field: "who", Value: who, Max: 3, Within: time.Hour, Keep: 1})
+		return a, err
+	}
+	grace, err := ask(0, "grace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var made []Approval
+	for n := range 3 {
+		a, err := ask(n, "ada")
+		if err != nil {
+			t.Fatalf("request %d: %v", n, err)
+		}
+		made = append(made, a)
+	}
+	if _, err := ask(3, "ada"); !errors.Is(err, ErrTooManyRequests) {
+		t.Fatalf("a fourth within the hour: %v", err)
+	}
+	if again, err := ask(2, "ada"); err != nil || again.ID != made[2].ID || again.Attempts != 2 {
+		t.Fatalf("the waiting one again past the cap: %+v, %v", again, err)
+	}
+	if a, err := f.store.Approval(ctx, f.env.ID, made[2].ID); err != nil || a.Status != StatusPending {
+		t.Fatalf("the refused one dismissed the waiting one: %+v, %v", a, err)
+	}
+	// Those made within the hour still count, so Keep leaves them.
+	if _, err := f.store.Approval(ctx, f.env.ID, made[0].ID); err != nil {
+		t.Errorf("a replaced one the cap still counts is gone: %v", err)
+	}
+	if a, err := f.store.Approval(ctx, f.env.ID, grace.ID); err != nil || a.Status != StatusPending {
+		t.Errorf("another value's request: %+v, %v", a, err)
+	}
+	// An hour on, there is room again, and of the replaced ones only the newest stays.
+	if _, err := f.store.db.ExecContext(ctx, "UPDATE approvals SET created_at = created_at - 3601"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ask(4, "ada"); err != nil {
+		t.Fatalf("a request an hour later: %v", err)
+	}
+	for _, a := range made[:2] {
+		if _, err := f.store.Approval(ctx, f.env.ID, a.ID); !errors.Is(err, ErrNotFound) {
+			t.Errorf("an older replaced one stayed: %v", err)
+		}
+	}
+	if a, err := f.store.Approval(ctx, f.env.ID, made[2].ID); err != nil || !Replaced(a) {
+		t.Errorf("the newest replaced one: %+v, %v", a, err)
 	}
 }
 

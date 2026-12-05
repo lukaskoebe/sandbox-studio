@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
@@ -26,6 +27,14 @@ const Kind = "teammate.soul"
 
 // MaxReason bounds the agent's reason, in characters: a sentence or two for the user.
 const MaxReason = 500
+
+// MaxPerHour is how many proposals a teammate may make in an hour: a lasting lesson comes
+// rarely, and each one replaces the card the user may be reading.
+const MaxPerHour = 5
+
+// keepClosed is how many of a teammate's replaced or dismissed proposals stay, for Activity;
+// older ones are deleted as a new one comes.
+const keepClosed = 10
 
 // What became of a proposal, in its payload's state.
 const (
@@ -132,7 +141,11 @@ func (s *Service) propose(ctx context.Context, sb store.Sandbox, params json.Raw
 	a, _, err := s.Store.RequestApprovalInstead(ctx, store.Approval{
 		EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: Kind,
 		Subject: tm.Name + " wants to change its instructions", Payload: raw,
-	}, "teammateId", tm.ID)
+	}, store.Instead{Field: "teammateId", Value: tm.ID, Max: MaxPerHour, Within: time.Hour, Keep: keepClosed})
+	if errors.Is(err, store.ErrTooManyRequests) {
+		return nil, integrations.ToolError("you proposed %d souls in the last hour, the most there may be: let the user answer the one waiting, "+
+			"and fold what you learn meanwhile into your next proposal", MaxPerHour)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +183,7 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 			return err
 		}
 		if err := s.Store.ApproveTeammateSoul(ctx, a.EnvironmentID, a.ID, p.TeammateID, text, raw); err != nil {
-			return err
+			return s.settled(ctx, a, err)
 		}
 		// As a save in the settings does: open tabs refetch the teammate, and its connected
 		// computers get their managed instructions written again.
@@ -186,13 +199,30 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 			return err
 		}
 		if err := s.Store.DecideApprovalPayload(ctx, a.EnvironmentID, a.ID, status, raw); err != nil {
-			return err
+			return s.settled(ctx, a, err)
 		}
 	default:
 		return fmt.Errorf("%w %q", integrations.ErrAction, d.Action)
 	}
 	s.publish(events.TopicApprovals, a.EnvironmentID, a.ID, "")
 	return nil
+}
+
+// settled says why a decision found nothing to decide: a newer proposal took the card's place,
+// or the proposal was decided already, while the user looked at it; else err as it is.
+func (s *Service) settled(ctx context.Context, a store.Approval, err error) error {
+	if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	switch now, rerr := s.Store.Approval(ctx, a.EnvironmentID, a.ID); {
+	case rerr != nil:
+		return err
+	case store.Replaced(now):
+		return store.ErrApprovalReplaced
+	case now.Status != store.StatusPending:
+		return store.ErrApprovalDecided
+	}
+	return err
 }
 
 // outcome is what became of a proposal, for approval_status: saved (with the soul as saved when

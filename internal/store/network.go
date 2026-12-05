@@ -375,29 +375,88 @@ func (s *Store) RequestExactApproval(ctx context.Context, a Approval) (out Appro
 // ApprovalReplaced is the payload state RequestApprovalInstead gives the requests it dismisses.
 const ApprovalReplaced = "replaced"
 
+// ErrApprovalReplaced is a decision on a request that a newer one took the place of
+// (RequestApprovalInstead): nothing was done.
+var ErrApprovalReplaced = errors.New("a newer request took this one's place, so nothing was done")
+
+// ErrApprovalDecided is a decision on a request that was decided already.
+var ErrApprovalDecided = errors.New("the approval was already decided")
+
+// Replaced reports whether a newer request took the place of a (RequestApprovalInstead).
+func Replaced(a Approval) bool {
+	var p struct {
+		State string `json:"state"`
+	}
+	return a.Status == StatusDismissed && json.Unmarshal(a.Payload, &p) == nil && p.State == ApprovalReplaced
+}
+
+// ErrTooManyRequests refuses a request made in place of others (Instead) when Instead.Max of
+// them were made within Instead.Within.
+var ErrTooManyRequests = errors.New("too many such requests were made recently")
+
+// Instead says which pending requests RequestApprovalInstead takes the place of: those of the
+// kind whose payload holds Value at Field.
+type Instead struct {
+	Field, Value string
+	// Max, if set, is how many such requests may be made within Within; past it a new one is
+	// refused with ErrTooManyRequests, and the one waiting stays.
+	Max    int
+	Within time.Duration
+	// Keep, if set, is how many of the dismissed ones stay, the newest, besides those Max still
+	// counts: replaced or closed requests are history, not something to keep forever.
+	Keep int
+}
+
 // RequestApprovalInstead records a pending request in place of the environment's pending
-// requests of the same kind whose payload holds the same value at field, from any sandbox, as
-// one proposal per teammate does: in the same transaction those are dismissed with their
-// payload's state set to ApprovalReplaced, so only the newest waits and an answer to an old card
-// finds it gone. An identical request from the same sandbox counts an attempt instead.
-func (s *Store) RequestApprovalInstead(ctx context.Context, a Approval, field, value string) (out Approval, created bool, err error) {
+// requests of the same kind that in names, from any sandbox, as one proposal per teammate does:
+// in the same transaction those are dismissed with their payload's state set to
+// ApprovalReplaced, so only the newest waits and an answer to an old card finds it gone. An
+// identical request from the same sandbox counts an attempt instead, even past in.Max.
+func (s *Store) RequestApprovalInstead(ctx context.Context, a Approval, in Instead) (out Approval, created bool, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return a, false, err
 	}
 	defer tx.Rollback()
 	t := now()
+	const same = `environment_id = ? AND kind = ? AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.' || ?) END = ?`
+	recent := t // requests made after it count against in.Max
+	if in.Max > 0 {
+		recent = t - int64(in.Within/time.Second)
+	}
 	_, err = tx.ExecContext(ctx, `UPDATE approvals SET status = ?, payload = json_set(payload, '$.state', ?), decided_at = ?, updated_at = ?
-		WHERE environment_id = ? AND kind = ? AND status = 'pending'
-		AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.' || ?) END = ?
-		AND NOT (IFNULL(sandbox_id, '') = ? AND subject = ? AND payload = ?)`,
-		StatusDismissed, ApprovalReplaced, t, t, a.EnvironmentID, a.Kind, field, value, a.SandboxID, a.Subject, string(a.Payload))
+		WHERE `+same+` AND status = 'pending' AND NOT (IFNULL(sandbox_id, '') = ? AND subject = ? AND payload = ?)`,
+		StatusDismissed, ApprovalReplaced, t, t, a.EnvironmentID, a.Kind, in.Field, in.Value, a.SandboxID, a.Subject, string(a.Payload))
 	if err != nil {
 		return a, false, err
+	}
+	if in.Max > 0 {
+		// What is still pending from this sandbox with this subject is the identical request,
+		// which only counts an attempt; anything else is a new one, which the cap counts. The
+		// update above took the write lock, so two requests can't both slip under it.
+		var identical, made int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM approvals WHERE environment_id = ? AND IFNULL(sandbox_id, '') = ? AND kind = ? AND subject = ? AND status = 'pending'",
+			a.EnvironmentID, a.SandboxID, a.Kind, a.Subject).Scan(&identical); err != nil {
+			return a, false, err
+		}
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM approvals WHERE "+same+" AND created_at > ?",
+			a.EnvironmentID, a.Kind, in.Field, in.Value, recent).Scan(&made); err != nil {
+			return a, false, err
+		}
+		if identical == 0 && made >= in.Max {
+			return a, false, ErrTooManyRequests
+		}
 	}
 	out, created, err = requestApprovalTx(ctx, tx, a)
 	if err != nil {
 		return out, created, err
+	}
+	if in.Keep > 0 {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM approvals WHERE "+same+" AND status = 'dismissed' AND created_at <= ? AND id NOT IN (SELECT id FROM approvals WHERE "+same+
+			" AND status = 'dismissed' ORDER BY decided_at DESC, rowid DESC LIMIT ?)",
+			a.EnvironmentID, a.Kind, in.Field, in.Value, recent, a.EnvironmentID, a.Kind, in.Field, in.Value, in.Keep); err != nil {
+			return out, created, err
+		}
 	}
 	return out, created, tx.Commit()
 }

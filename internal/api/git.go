@@ -27,8 +27,11 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 	if !ok {
 		return a, false, nil
 	}
+	if store.Replaced(a) {
+		return a, true, apiError(store.ErrApprovalReplaced)
+	}
 	if a.Status != store.StatusPending {
-		return a, true, huma.Error409Conflict("the approval was already decided")
+		return a, true, apiError(store.ErrApprovalDecided)
 	}
 	if err := k.Decide(ctx, a, d); err != nil {
 		return a, true, apiError(err)

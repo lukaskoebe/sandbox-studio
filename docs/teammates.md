@@ -190,7 +190,10 @@ soul" and names the command ([harnesses](harnesses.md#files)).
   managed instructions written again, which sessions read from their next start.
 - One proposal per teammate waits: a newer one, from any of its computers, dismisses the older
   card with its state `replaced` (`store.RequestApprovalInstead`). The same proposal again from
-  the same computer counts an attempt.
+  the same computer counts an attempt. A teammate may make five proposals an hour; a sixth is
+  refused with a message the agent reads, and the card waiting stays. Of its replaced or
+  ignored proposals the newest ten stay for Activity, besides those of the last hour; older
+  ones are deleted as a new one comes.
 - The tool answers at once with `awaiting approval` and the approval ID; `approval_status` (or
   `studio wait <id>`) then says `saved` (with `edited` and the soul as saved when the user
   edited it), `declined` with the user's note, `dismissed`, or `replaced`. Activity lists

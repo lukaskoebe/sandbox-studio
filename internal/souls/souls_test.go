@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -207,8 +208,8 @@ func TestANewProposalReplacesTheOld(t *testing.T) {
 		!strings.Contains(strings.Join(ids, " "), grace["approval"].(string)) {
 		t.Errorf("pending %v, want the second proposal and Grace's", ids)
 	}
-	if err := s.decide(ctx, a, integrations.Decision{Action: integrations.Allow}); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("approving the replaced card: %v, want ErrNotFound", err)
+	if err := s.decide(ctx, a, integrations.Decision{Action: integrations.Allow}); !errors.Is(err, store.ErrApprovalReplaced) {
+		t.Errorf("approving the replaced card: %v, want ErrApprovalReplaced", err)
 	}
 	if got := s.soul(t, sb); got != "Careful and terse." {
 		t.Errorf("soul %q", got)
@@ -255,7 +256,7 @@ func TestApprovingSavesTheSoul(t *testing.T) {
 	if err != nil || !settled || out["status"] != Saved || out["edited"] != nil {
 		t.Errorf("outcome %v %v %v", out, settled, err)
 	}
-	if err := s.decide(ctx, a, integrations.Decision{Action: integrations.Deny}); !errors.Is(err, store.ErrNotFound) {
+	if err := s.decide(ctx, a, integrations.Decision{Action: integrations.Deny}); !errors.Is(err, store.ErrApprovalDecided) {
 		t.Errorf("deciding twice: %v", err)
 	}
 }
@@ -354,5 +355,70 @@ func TestApprovingForAGoneTeammate(t *testing.T) {
 	}
 	if err := s.decide(ctx, a, integrations.Decision{Action: integrations.Dismiss}); err != nil {
 		t.Errorf("dismissing: %v", err)
+	}
+}
+
+// A teammate proposes at most MaxPerHour souls an hour: past that the agent hears why and the
+// card waiting stays, though the same proposal again still answers with it. Another teammate
+// has its own count, and of the replaced proposals only the newest stay.
+func TestProposalsAreCapped(t *testing.T) {
+	s, sb, _ := newService(t)
+	ctx := context.Background()
+	var last map[string]any
+	for i := range MaxPerHour {
+		res, err := s.call(t, sb, fmt.Sprintf("Careful, take %d.", i), "why")
+		if err != nil {
+			t.Fatalf("proposal %d: %v", i, err)
+		}
+		last = res
+	}
+	_, err := s.call(t, sb, "Careful, once more.", "why")
+	if !integrations.IsToolError(err) || !strings.Contains(err.Error(), fmt.Sprint(MaxPerHour)) {
+		t.Fatalf("one past the cap: %v", err)
+	}
+	if a, _ := s.approval(t, sb, last["approval"].(string)); a.Status != store.StatusPending {
+		t.Errorf("the refused proposal closed the waiting one: %s", a.Status)
+	}
+	if again, err := s.call(t, sb, fmt.Sprintf("Careful, take %d.", MaxPerHour-1), "why"); err != nil || again["approval"] != last["approval"] {
+		t.Errorf("the waiting proposal again: %v, %v", again, err)
+	}
+	tm2, err := s.Store.CreateTeammate(ctx, store.Teammate{EnvironmentID: sb.EnvironmentID, Name: "Grace", Harness: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := s.Store.CreateSandbox(ctx, store.Sandbox{EnvironmentID: sb.EnvironmentID, Name: "docs", TeammateID: tm2.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.call(t, theirs, "Grace's.", "hers"); err != nil {
+		t.Errorf("another teammate's proposal: %v", err)
+	}
+	dismissed, err := s.Store.Approvals(ctx, sb.EnvironmentID, store.StatusDismissed, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dismissed) != min(MaxPerHour-1, keepClosed) {
+		t.Errorf("%d replaced proposals, want %d", len(dismissed), min(MaxPerHour-1, keepClosed))
+	}
+}
+
+// A decision on a proposal the user declined since, from a card left open elsewhere, says so and
+// saves nothing.
+func TestDecidingADecidedProposal(t *testing.T) {
+	s, sb, _ := newService(t)
+	ctx := context.Background()
+	res, err := s.call(t, sb, "Kind.", "why")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := s.approval(t, sb, res["approval"].(string))
+	if err := s.decide(ctx, a, integrations.Decision{Action: integrations.Deny}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.decide(ctx, a, integrations.Decision{Action: integrations.Allow}); !errors.Is(err, store.ErrApprovalDecided) {
+		t.Errorf("saving the declined proposal: %v, want ErrApprovalDecided", err)
+	}
+	if got := s.soul(t, sb); got != "Careful and terse." {
+		t.Errorf("soul %q", got)
 	}
 }
