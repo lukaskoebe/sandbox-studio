@@ -31,6 +31,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/secretcheck"
+	"github.com/lukaskoebe/sandbox-studio/internal/souls"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -82,6 +83,8 @@ type ApprovalView struct {
 	LeadPlan *lead.PlanPayload `json:"leadPlan,omitempty" doc:"The messages Lead sends to teammates once the user approves"`
 	// Report is set for studio.report approvals.
 	Report *reports.Payload `json:"report,omitempty" doc:"An agent offers a report, for Studio's developers, of something in Studio or its computer that confused or misled it"`
+	// SoulChange is set for teammate.soul approvals.
+	SoulChange *souls.Proposal `json:"soulChange,omitempty" doc:"A teammate proposes a new soul for itself, and what became of it"`
 }
 
 func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalView {
@@ -172,6 +175,8 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		if json.Unmarshal(a.Payload, &p) == nil {
 			v.Report = &p
 		}
+	case souls.Kind:
+		v.SoulChange, _ = souls.ReadProposal(ctx, s.Store, a)
 	}
 	if policy.IsNetworkKind(a.Kind) {
 		v.Teammate = s.approvalOwner(ctx, a)
@@ -545,7 +550,7 @@ func (s *Server) registerNetwork(api huma.API) {
 		Env  string `path:"env" doc:"Environment ID"`
 		ID   string `path:"id" doc:"Approval ID"`
 		Body struct {
-			Action      string     `json:"action" enum:"allow,deny,dismiss,allow_once,deny_once,allow_site,allow_session" doc:"For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them"`
+			Action      string     `json:"action" enum:"allow,deny,dismiss,allow_once,deny_once,allow_site,allow_session" doc:"For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it"`
 			Host        string     `json:"host,omitempty" doc:"Host pattern the rule covers; empty means the requested host"`
 			Ports       []int      `json:"ports,omitempty" minimum:"1" maximum:"65535" doc:"Ports the rule covers; omitted means the default ports for the request, empty means any port"`
 			Scope       string     `json:"scope,omitempty" enum:"sandbox,teammate,environment" default:"environment" doc:"Whether the rule covers only the requesting sandbox, the sandboxes of its teammate, or the environment"`
@@ -563,6 +568,7 @@ func (s *Server) registerNetwork(api huma.API) {
 			Force            bool           `json:"force,omitempty" doc:"For git.push approved with allow: approve a push whose review is forced, which rewrites the branch and drops commits. allow without it is refused for such a push"`
 			Review           *ReviewEditIn  `json:"review,omitempty" doc:"For git.review approved with allow: the review as edited, which Studio posts. Omitted posts the draft as it is"`
 			Comment          *CommentEditIn `json:"comment,omitempty" doc:"For git.comment approved with allow: the comment as edited, which Studio posts. Omitted posts it as it is"`
+			Soul             *string        `json:"soul,omitempty" maxLength:"16384" doc:"For teammate.soul approved with allow: the soul as edited, which Studio saves. Omitted saves the proposal as it is"`
 			UpdateCheckedOut *bool          `json:"updateCheckedOut,omitempty" doc:"For git.push approved with allow, when the review says checkedOut: update the working copy's files along with the branch, as git's receive.denyCurrentBranch=updateInstead does. Omitted, it does; false pushes as git would, which refuses"`
 		}
 	}
@@ -583,6 +589,7 @@ func (s *Server) registerNetwork(api huma.API) {
 		if c := in.Body.Comment; c != nil {
 			id.Comment = &integrations.CommentEdit{Body: c.Body, Attribution: c.Attribution}
 		}
+		id.Soul = in.Body.Soul
 		if a, ok, err := s.decideIntegration(ctx, in.Env, in.ID, id); ok || err != nil {
 			if err != nil {
 				return nil, err

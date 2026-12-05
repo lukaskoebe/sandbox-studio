@@ -270,6 +270,10 @@
             "$ref": "#/components/schemas/RejectedPayload",
             "description": "A host keeps refusing a secret's value"
           },
+          "soulChange": {
+            "$ref": "#/components/schemas/Proposal",
+            "description": "A teammate proposes a new soul for itself, and what became of it"
+          },
           "status": {
             "enum": [
               "pending",
@@ -2502,7 +2506,7 @@
         "additionalProperties": false,
         "properties": {
           "action": {
-            "description": "For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them",
+            "description": "For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it",
             "enum": [
               "allow",
               "deny",
@@ -2581,6 +2585,11 @@
               "teammate",
               "environment"
             ],
+            "type": "string"
+          },
+          "soul": {
+            "description": "For teammate.soul approved with allow: the soul as edited, which Studio saves. Omitted saves the proposal as it is",
+            "maxLength": 16384,
             "type": "string"
           },
           "updateCheckedOut": {
@@ -9114,6 +9123,71 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "Proposal": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "description": "The teammate's soul now, while the proposal waits; absent once it is decided or if the teammate is gone",
+            "type": "string"
+          },
+          "edited": {
+            "description": "The user edited the proposal before saving it",
+            "type": "boolean"
+          },
+          "note": {
+            "description": "The user's note on declining it",
+            "type": "string"
+          },
+          "old": {
+            "description": "The teammate's soul when it proposed the change",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, in the teammate's words",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "sandboxName": {
+            "type": "string"
+          },
+          "saved": {
+            "description": "The soul as Studio saved it: the proposal, or the user's edit of it",
+            "type": "string"
+          },
+          "soul": {
+            "description": "The soul the teammate proposes, in full",
+            "type": "string"
+          },
+          "state": {
+            "description": "Empty while it waits; replaced when a newer proposal of the teammate took its place",
+            "enum": [
+              "saved",
+              "declined",
+              "dismissed",
+              "replaced"
+            ],
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          },
+          "teammateName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "teammateId",
+          "teammateName",
+          "sandboxId",
+          "sandboxName",
+          "old",
+          "soul",
+          "reason"
+        ],
         "type": "object"
       },
       "ProviderKind": {

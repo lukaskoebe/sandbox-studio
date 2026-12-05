@@ -4032,6 +4032,8 @@ export interface components {
             sandboxId?: string;
             /** @description A host keeps refusing a secret's value */
             secretRejected?: components["schemas"]["RejectedPayload"];
+            /** @description A teammate proposes a new soul for itself, and what became of it */
+            soulChange?: components["schemas"]["Proposal"];
             /** @enum {string} */
             status: "pending" | "approved" | "denied" | "dismissed";
             subject: string;
@@ -4784,7 +4786,7 @@ export interface components {
         };
         DecideInBody: {
             /**
-             * @description For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them
+             * @description For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it
              * @enum {string}
              */
             action: "allow" | "deny" | "dismiss" | "allow_once" | "deny_once" | "allow_site" | "allow_session";
@@ -4821,6 +4823,8 @@ export interface components {
              * @enum {string}
              */
             scope: "sandbox" | "teammate" | "environment";
+            /** @description For teammate.soul approved with allow: the soul as edited, which Studio saves. Omitted saves the proposal as it is */
+            soul?: string;
             /** @description For git.push approved with allow, when the review says checkedOut: update the working copy's files along with the branch, as git's receive.denyCurrentBranch=updateInstead does. Omitted, it does; false pushes as git would, which refuses */
             updateCheckedOut?: boolean;
         };
@@ -7053,6 +7057,31 @@ export interface components {
             /** @description Files of the workspace the text names as @path, and other chats of the environment it names as @"title" (at most 5); the agent gets a link to each file and each chat's conversation, condensed */
             mentions?: components["schemas"]["Mention"][] | null;
             text?: string;
+        };
+        Proposal: {
+            /** @description The teammate's soul now, while the proposal waits; absent once it is decided or if the teammate is gone */
+            current?: string;
+            /** @description The user edited the proposal before saving it */
+            edited?: boolean;
+            /** @description The user's note on declining it */
+            note?: string;
+            /** @description The teammate's soul when it proposed the change */
+            old: string;
+            /** @description Why, in the teammate's words */
+            reason: string;
+            sandboxId: string;
+            sandboxName: string;
+            /** @description The soul as Studio saved it: the proposal, or the user's edit of it */
+            saved?: string;
+            /** @description The soul the teammate proposes, in full */
+            soul: string;
+            /**
+             * @description Empty while it waits; replaced when a newer proposal of the teammate took its place
+             * @enum {string}
+             */
+            state?: "saved" | "declined" | "dismissed" | "replaced";
+            teammateId: string;
+            teammateName: string;
         };
         ProviderKind: {
             /** @description Whether the provider is an API key; otherwise it is a subscription login */
