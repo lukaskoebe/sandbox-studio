@@ -491,6 +491,8 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 		Virtual: append(integs.Routes(), transfers.VirtualHost()), Dial: upstreamDial(),
 		PrivateHosts: st.PrivateHosts, HostPorts: st.HostPorts, Own: []string{addr, gatewayAddr, templateRegistryAddr},
 		Rejected: secretCheck.Rejected,
+		// An MCP broker VM's cards name its server, and it reaches the registry during its install.
+		Broker: mcpServers.BrokerInfo,
 	}
 	gl, err := net.Listen("tcp", gatewayAddr)
 	if err != nil {
@@ -557,6 +559,11 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 		NestedVirt:  nestedVirt,
 	}
 	hub.OnConnect = mgr.Configure
+	// Package MCP servers install and run in broker VMs (docs/mcp.md#local-servers).
+	mcpServers.Brokers, mcpServers.Guest = mgr, hub
+	if err := mcpServers.Recover(ctx); err != nil {
+		log.Warn("checking MCP servers' installs", "err", err)
+	}
 	// Kinds reads integs when called, by when every integration is in it.
 	integs = append(integs, &sandboxinfo.Service{Store: st, Ports: hub.Ports, Level: engine.Level,
 		Kinds: func(kind string) (integrations.ApprovalKind, bool) { return integs.Kind(kind) }})
