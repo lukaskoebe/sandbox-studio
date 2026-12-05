@@ -207,6 +207,14 @@ export function TeammateForm({
   const hostGit = $api.useQuery("get", "/api/system/git-identity").data
   const hostGitSet = !!hostGit?.name && !!hostGit.email
   const [soul, setSoul] = useState(teammate?.soul ?? "")
+  // A soul the user approves from the teammate's proposal (docs/teammates.md#soul-changes)
+  // changes the teammate under an open form: the field takes it unless it was edited here, or
+  // the page's AutoSave would write the old soul back over the approved one.
+  const [savedSoul, setSavedSoul] = useState(teammate?.soul ?? "")
+  if (teammate && teammate.soul !== savedSoul) {
+    setSavedSoul(teammate.soul)
+    if (soul === savedSoul) setSoul(teammate.soul)
+  }
   const [avatar, setAvatar] = useState(teammate?.avatar ?? "")
   const [approvalScope, setApprovalScope] = useState<Teammate["approvalScope"]>(
     teammate?.approvalScope ?? "environment"
