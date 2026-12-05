@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.34.0 — 2026-12-05
 
 - **Sign my commits**, in **Settings → Git forges**, signs the commits made in your name in
   computers with a key of your SSH agent, so your forge shows them as verified. It covers your
