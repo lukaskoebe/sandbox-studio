@@ -114,14 +114,14 @@ func (g *Guest) serveDevTools(st net.Conn, br *bufio.Reader, b *browserVM, t *ta
 }
 
 // devToolsSocket answers a tab's debugging socket: the file chooser's interception, setting a
-// file input's files and dropping files, the script that reports drop-down lists and the
-// option chosen for one, as Chromium does for Studio's live view, and any other call with
-// the page's URL and title, for the fake frontend.
+// file input's files and dropping files, the script that reports drop-down lists, the option
+// chosen for one and focused password fields, as Chromium does for Studio's live view, and
+// any other call with the page's URL and title, for the fake frontend.
 func (b *browserVM) devToolsSocket(ctx context.Context, c *websocket.Conn, t *tab, page func() (string, string)) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	chooser := make(chan struct{}, 1)
-	list := make(chan struct{}, 1)
+	list := make(chan string, 4)
 	seq := 0 // the lists the page reported on this socket, under b.mu
 	defer func() {
 		b.mu.Lock()
@@ -135,7 +135,18 @@ func (b *browserVM) devToolsSocket(ctx context.Context, c *websocket.Conn, t *ta
 			select {
 			case <-ctx.Done():
 				return
-			case <-list:
+			case kind := <-list:
+				if kind == "password" {
+					// The password field of the sign-in page, with its box.
+					r := loginPage[1].rect
+					payload, _ := json.Marshal(map[string]any{"rect": map[string]int{"x": r.Min.X, "y": r.Min.Y, "width": r.Dx(), "height": r.Dy()}})
+					ev, _ := json.Marshal(map[string]any{"method": "Runtime.bindingCalled",
+						"params": map[string]any{"name": "__studioPasswordFocused", "payload": string(payload), "executionContextId": 1}})
+					if c.Write(ctx, websocket.MessageText, ev) != nil {
+						return
+					}
+					continue
+				}
 				b.mu.Lock()
 				seq++
 				options, selected := []map[string]any{}, 0

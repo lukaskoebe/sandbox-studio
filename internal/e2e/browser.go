@@ -125,15 +125,16 @@ type tab struct {
 	files    []string
 	dropped  []string
 	dropAt   *[2]float64
-	// lists are the DevTools sockets the page reports its drop-down lists to, until when:
-	// Studio's lease, renewed while the user drives. A press on a list nobody leases opens it
-	// as headless Chromium does, out of the frames: nothing shows.
-	lists map[chan struct{}]time.Time
+	// lists are the DevTools sockets the page reports its drop-down lists and focused password
+	// fields to ("list" or "password"), until when: Studio's lease, renewed while the user
+	// drives. A press on a list nobody leases opens it as headless Chromium does, out of the
+	// frames: nothing shows.
+	lists map[chan string]time.Time
 }
 
 func newTab() *tab {
 	return &tab{history: []string{"about:blank"}, values: map[string]string{}, watchers: map[chan struct{}]struct{}{},
-		choosers: map[chan struct{}]struct{}{}, lists: map[chan struct{}]time.Time{}, w: viewW, h: viewH, scale: 1}
+		choosers: map[chan struct{}]struct{}{}, lists: map[chan string]time.Time{}, w: viewW, h: viewH, scale: 1}
 }
 
 func (t *tab) url() string { return t.history[t.at] }
@@ -289,14 +290,7 @@ func (t *tab) activate(e element) {
 	}
 	if e.typ == "select" {
 		t.focus = e.ref
-		for ch, until := range t.lists {
-			if time.Now().Before(until) {
-				select {
-				case ch <- struct{}{}:
-				default:
-				}
-			}
-		}
+		t.report("list")
 		return
 	}
 	switch e.role {
@@ -306,10 +300,26 @@ func (t *tab) activate(e element) {
 		u.Path = "/login"
 	default:
 		t.focus = e.ref
+		if e.typ == "password" {
+			t.report("password")
+		}
 		return
 	}
 	u.RawQuery, u.Fragment = "", ""
 	t.open(u.String())
+}
+
+// report tells the DevTools sockets whose lease runs of a list opened or a password field
+// focused, as Studio's script in the page does.
+func (t *tab) report(kind string) {
+	for ch, until := range t.lists {
+		if time.Now().Before(until) {
+			select {
+			case ch <- kind:
+			default:
+			}
+		}
+	}
 }
 
 // focusedList is whether the focus is on a drop-down list.
