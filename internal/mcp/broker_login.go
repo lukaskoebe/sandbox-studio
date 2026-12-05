@@ -86,7 +86,7 @@ type BrokerLogin struct {
 	Device   *DeviceCode `json:"device,omitempty" doc:"A device code the program printed: open its page and enter the code"`
 	Computer string      `json:"computer" doc:"The computer whose process of the server asked: a sandbox ID, or studio for Studio's own"`
 	Expires  time.Time   `json:"expires"`
-	Via      string      `json:"via,omitempty" enum:"browser,paste,device" doc:"How the answer reached the program, once it did"`
+	Via      string      `json:"via,omitempty" enum:"paste" doc:"How the answer reached the program, once it did: the address the user pasted, replayed in the broker"`
 }
 
 // DeviceCode is a device sign-in a process printed (RFC 8628): a page to open and a code to
@@ -614,7 +614,7 @@ func SignInFiles(m store.MCPServer) []string {
 type BrokerLoginState struct {
 	SignedInAt *time.Time   `json:"signedInAt,omitempty" doc:"When the program last took a sign-in through Studio"`
 	Host       string       `json:"host,omitempty" doc:"The provider's host of that sign-in"`
-	Via        string       `json:"via,omitempty" enum:"browser,paste,device" doc:"How the answer reached the program"`
+	Via        string       `json:"via,omitempty" enum:"paste" doc:"How the answer reached the program: the address the user pasted, replayed in the broker"`
 	Files      []string     `json:"files,omitempty" doc:"Where the program keeps its sign-in, as its server.json says: Sign out removes them. Absent when Studio doesn't know"`
 	Waiting    *BrokerLogin `json:"waiting,omitempty" doc:"A sign-in the program asked for, waiting for the user"`
 }
