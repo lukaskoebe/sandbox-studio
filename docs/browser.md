@@ -273,7 +273,7 @@ is blanked to `[redacted]` for:
 - `textbox` refs whose `type` is `password`;
 - `autocomplete` values `current-password`, `new-password`, `one-time-code` or `cc-*`;
 - fields matched by a `sensitive` pattern;
-- every field of a page the user typed a password into, until its address changes
+- every field of a page a password was typed or filled into, until its address changes
   ([passwords the user types](#passwords-the-user-types)).
 
 The broker probes the type and autocomplete of each textbox ref with `get attr` in one
@@ -306,11 +306,18 @@ The value never enters:
 
 - tool results, errors and logs (a failing fill is reported without its arguments);
 - the action log (it records the credential name);
-- snapshots (the field is blanked by redaction);
-- the screenshot of that action (no screenshot is taken while a credential is in a field
-  on the page).
+- snapshots (the field is blanked by redaction, and until the page's address changes every
+  field of the page is);
+- screenshots. Any fill marks the page as a password the user typed does
+  ([passwords the user types](#passwords-the-user-types)): until its address changes, the
+  agents' screenshots of it are refused and the action log keeps no screenshot of it, as the
+  page's "Show password" button could turn the field into text. Marked before the command
+  runs, as a fill whose reply is lost may have gone in. A field that shows the value at once
+  (its `type` isn't `password`) also sets `visible`, which stops the live view's frames and
+  DevTools until the page changes.
 
-`TestCredentialNeverLeaks` checks all of these with a sentinel secret.
+`TestCredentialNeverLeaks` checks all of these with a sentinel secret, and
+`TestCredentialFillMarksThePage` a field the page turns into text after the fill.
 
 ## Browser logins
 
@@ -378,11 +385,12 @@ when (`passwords.go`; the note is `web/src/components/browser-password-note.tsx`
   [page watch's script](#drop-down-lists) also calls `__studioPasswordFocused` when an
   `<input type=password>` gets the focus, by a press, Tab or the page (`focusin`, through
   shadow roots), and on each lease renewal for a field focused before. It sends the field's
-  box (top frame only) and never reads a value. Studio marks the page (`page.userPassword`)
-  and, until its address changes, refuses the agents' screenshots of that session ("the user
-  typed into a password field on this page, so screenshots are off until the page's address
-  changes") and blanks every field value in their snapshots (`Field.Hidden`), with a note in
-  front saying why. Any navigation clears the mark: the agent's or the user's, a new
+  box (top frame only) and never reads a value. Studio marks the page (`page.hasPassword`,
+  which a [credential fill](#credentials) sets too) and, until its address changes, refuses
+  the agents' screenshots of that session ("a password was typed or filled into this page, so
+  screenshots are off until the page's address changes"), keeps no screenshot of their
+  actions there in the action log, and blanks every field value in their snapshots
+  (`Field.Hidden`), with a note in front saying why. Any navigation clears the mark: the agent's or the user's, a new
   document in the top frame (`Page.frameNavigated`), or another URL from the stream or a
   status read (`observedURL`), as a single-page app leaves its sign-in form by changing the
   address. A report while an agent drives is ignored.
