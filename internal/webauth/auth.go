@@ -31,6 +31,10 @@ const (
 	// PreviewFrameCookie is the preview authorization of the chat's preview panel for its
 	// service worker, which Chromium sends no partitioned cookie; see servePreviewLogin.
 	PreviewFrameCookie = "studio_preview_frame"
+	// DeviceCookie holds a paired device's ID and secret, on the remote listener only
+	// (internal/remote). The __Host- prefix keeps it to that exact host, over HTTPS, for every
+	// path. Middleware refuses requests that carry it.
+	DeviceCookie = "__Host-studio_device"
 	// PreviewLoginPath is where a preview host takes its one-time ticket and sets its cookies.
 	PreviewLoginPath = "/__studio/preview-login"
 
@@ -253,6 +257,13 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		if apiPath {
 			noStore(w)
 		}
+		// A paired device's cookie belongs to the remote listener (internal/remote), and the
+		// browser sends it only there. One here came another way, such as through a proxy:
+		// loopback never takes it.
+		if _, err := r.Cookie(DeviceCookie); err == nil {
+			http.Error(w, "a paired device's cookie is only good on the remote listener", http.StatusForbidden)
+			return
+		}
 
 		host := strings.ToLower(r.Host)
 		if isMainHost(r.Host) {
@@ -328,9 +339,13 @@ func (a *Auth) serveAuthEndpoint(w http.ResponseWriter, r *http.Request, host st
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return true
 		}
+		// remote and tier tell the web UI it runs on the host, where every control works; the
+		// remote listener answers its own status (internal/remote).
 		writeJSON(w, http.StatusOK, struct {
-			Authenticated bool `json:"authenticated"`
-		}{Authenticated: a.validCookie(r, SessionCookie, "session", host)})
+			Authenticated bool   `json:"authenticated"`
+			Remote        bool   `json:"remote"`
+			Tier          string `json:"tier"`
+		}{Authenticated: a.validCookie(r, SessionCookie, "session", host), Tier: "local"})
 		return true
 	case "/api/auth/exchange":
 		if r.Method != http.MethodPost {
