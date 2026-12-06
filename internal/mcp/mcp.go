@@ -295,6 +295,9 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 		if f.Secret {
 			m.Auth = "header"
 			if id := in.SecretIDs[f.Name]; id != "" {
+				if err := s.fieldSecret(ctx, in.EnvironmentID, f.Name, id); err != nil {
+					return store.MCPServer{}, err
+				}
 				m.Secrets[f.Name] = id
 				if v, err = s.Vault.Value(ctx, in.EnvironmentID, id); err != nil {
 					return store.MCPServer{}, fmt.Errorf("the secret of field %s: %w", f.Name, err)
@@ -419,8 +422,8 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 			continue
 		}
 		if id := in.SecretIDs[f.Name]; id != "" {
-			if _, err := s.Vault.Value(ctx, in.EnvironmentID, id); err != nil {
-				return store.MCPServer{}, invalid("field %s: no such secret", f.Name)
+			if err := s.fieldSecret(ctx, in.EnvironmentID, f.Name, id); err != nil {
+				return store.MCPServer{}, err
 			}
 			m.Secrets[f.Name] = id
 		}

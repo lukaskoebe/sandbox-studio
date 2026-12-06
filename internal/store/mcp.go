@@ -402,6 +402,22 @@ func (s *Store) SecretMCPServer(ctx context.Context, envID, secretID string) (st
 	return slug, err
 }
 
+// deleteOwnedSecret deletes a secret a provider or forge owned, in tx, unless an MCP server's
+// field uses it (ErrConflict): the server would lose its value without anybody knowing.
+func deleteOwnedSecret(ctx context.Context, tx *sql.Tx, envID, secretID string) error {
+	var slug string
+	err := tx.QueryRowContext(ctx, `SELECT m.slug FROM mcp_secret_refs r JOIN mcp_servers m ON m.id = r.mcp_id
+		WHERE m.environment_id = ? AND r.secret_id = ? ORDER BY m.slug LIMIT 1`, envID, secretID).Scan(&slug)
+	switch {
+	case err == nil:
+		return fmt.Errorf("%w: MCP server %s uses the secret; give it another in Settings → MCP servers first", ErrConflict, slug)
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM secrets WHERE environment_id = ? AND id = ?", envID, secretID)
+	return err
+}
+
 // SetMCPAssignments assigns a server to every agent and plain computer (all), or to the
 // sandboxes listed, which must be of its environment.
 func (s *Store) SetMCPAssignments(ctx context.Context, envID, id string, all bool, sandboxIDs []string) error {

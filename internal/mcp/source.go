@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,22 @@ var ErrInvalid = errors.New("invalid MCP server")
 
 func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...))
+}
+
+// fieldSecret checks that secret id of an environment may give a secret field its value: one
+// of the environment, not a computer's (it would go with the computer, and so would the
+// server's value), a browser login or a secret with a kind (Studio sends neither as is).
+func (s *Service) fieldSecret(ctx context.Context, envID, field, id string) error {
+	sec, err := s.Store.SecretByID(ctx, envID, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return invalid("field %s: no such secret", field)
+	} else if err != nil {
+		return err
+	}
+	if sec.SandboxID != "" || sec.BrowserOnly || sec.Kind != "" {
+		return invalid("field %s: secret %s belongs to a computer, is a browser login or has a kind; pick a secret of the environment", field, sec.Name)
+	}
+	return nil
 }
 
 // Slug is a server's name in the harnesses and its path under https://mcp.studio.internal/.

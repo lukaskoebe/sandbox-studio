@@ -153,7 +153,7 @@ func (s *Store) DetachProviderSecret(ctx context.Context, envID, id string) (Pro
 		if _, err := tx.ExecContext(ctx, "UPDATE providers SET secret_id = NULL, updated_at = ? WHERE environment_id = ? AND id = ?", now(), envID, id); err != nil {
 			return Provider{}, err
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM secrets WHERE environment_id = ? AND id = ?", envID, secretID); err != nil {
+		if err := deleteOwnedSecret(ctx, tx, envID, secretID); err != nil {
 			return Provider{}, err
 		}
 	}
@@ -275,7 +275,7 @@ func (s *Store) DeleteProvider(ctx context.Context, envID, id string) error {
 		return err
 	}
 	if secretID != "" {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM secrets WHERE environment_id = ? AND id = ?", envID, secretID); err != nil {
+		if err := deleteOwnedSecret(ctx, tx, envID, secretID); err != nil {
 			return err
 		}
 	}

@@ -147,6 +147,12 @@ func (s *Server) registerSecrets(api huma.API) {
 				return nil, huma.Error422UnprocessableEntity("scope sandbox needs sandboxId")
 			}
 			teammateIDs, sandboxID = nil, in.Body.SandboxID
+			// An MCP server's field takes environment secrets only: a computer's goes with it.
+			if slug, err := s.Store.SecretMCPServer(ctx, in.Env, in.ID); err != nil {
+				return nil, apiError(err)
+			} else if slug != "" {
+				return nil, huma.Error409Conflict(fmt.Sprintf("MCP server %s uses the secret; a computer's secret can't be a server's field", slug))
+			}
 		}
 		moved := in.Body.Scope != "" || name != cur.Name
 		if moved {

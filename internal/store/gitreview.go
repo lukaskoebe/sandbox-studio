@@ -178,7 +178,7 @@ func (s *Store) SetForgeAgent(ctx context.Context, envID, id string) error {
 		return err
 	}
 	if old != "" {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM secrets WHERE environment_id = ? AND id = ?", envID, old); err != nil {
+		if err := deleteOwnedSecret(ctx, tx, envID, old); err != nil {
 			return err
 		}
 	}
@@ -251,8 +251,7 @@ func clearForgeAPI(ctx context.Context, tx *sql.Tx, envID, id, old string) error
 		now(), envID, id); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, "DELETE FROM secrets WHERE environment_id = ? AND id = ?", envID, old)
-	return err
+	return deleteOwnedSecret(ctx, tx, envID, old)
 }
 
 // forgeSecret returns the secret ID of a forge, "" if it has none. With kind set, a forge of
@@ -384,7 +383,7 @@ func (s *Store) DeleteForge(ctx context.Context, envID, id string) error {
 		if sec.String == "" {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM secrets WHERE environment_id = ? AND id = ?", envID, sec.String); err != nil {
+		if err := deleteOwnedSecret(ctx, tx, envID, sec.String); err != nil {
 			return err
 		}
 	}

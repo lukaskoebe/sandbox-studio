@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -198,5 +199,29 @@ func TestMCPBroker(t *testing.T) {
 	must(s.ClearBroker(ctx, work.ID, m.ID))
 	if got, _ := s.MCPServer(ctx, work.ID, m.ID); got.BrokerID != "" {
 		t.Fatalf("broker kept: %q", got.BrokerID)
+	}
+}
+
+// A forge's or provider's secret that an MCP server's field uses isn't deleted with the
+// forge's credential: the delete is refused, and the forge keeps it.
+func TestOwnedSecretUsedByAnMCPServer(t *testing.T) {
+	ctx := context.Background()
+	st, env, _ := openTeammateStore(t)
+	sec, err := st.CreateSecret(ctx, Secret{ID: NewID(), EnvironmentID: env.ID, Name: "FORGE_TOKEN", Placeholder: "p-1", Sealed: []byte("x"), StudioOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := st.CreateMCPServer(ctx, MCPServer{EnvironmentID: env.ID, Slug: "tracker", Title: "Tracker", Source: "custom", ServerJSON: []byte(`{}`),
+		Target: "remote:0", Auth: "header", Status: "ready", Secrets: map[string]string{"X-Api-Key": sec.ID}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := deleteOwnedSecret(ctx, tx, env.ID, sec.ID); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), m.Slug) {
+		t.Fatalf("err %v, want ErrConflict naming %s", err, m.Slug)
 	}
 }

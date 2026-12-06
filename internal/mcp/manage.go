@@ -163,8 +163,8 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 			if !f.Secret {
 				return m, invalid("field %s is not a secret field", name)
 			}
-			if _, err := s.Vault.Value(ctx, m.EnvironmentID, id); err != nil {
-				return m, invalid("field %s: no such secret", name)
+			if err := s.fieldSecret(ctx, m.EnvironmentID, name, id); err != nil {
+				return m, err
 			}
 			next.Secrets[name] = id
 			delete(newValues, name)

@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"sync"
@@ -143,5 +145,35 @@ func TestTokenOnlyForItsResource(t *testing.T) {
 		if tok, err := f.svc.accessToken(f.ctx, m, u, "", 0); err == nil || !strings.Contains(err.Error(), "sign in again") {
 			t.Fatalf("%s got %q, %v", raw, tok, err)
 		}
+	}
+}
+
+// A secret field takes environment secrets only: a computer's secret would go with the
+// computer, and its delete would then fail on the server's reference.
+func TestFieldSecretOfTheEnvironment(t *testing.T) {
+	up := newFakeUpstream(t, "new")
+	f := newFixture(t, up)
+	p, err := ParseCustom([]byte(fmt.Sprintf(`{"mcpServers":{"fake":{"type":"http","url":%q,"headers":{"X-Api-Key":"x"}}}}`, up.url())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := f.vault.Create(f.ctx, store.Secret{EnvironmentID: f.sb.EnvironmentID, Name: "COMPUTER_KEY", SandboxID: f.sb.ID}, "secret-value-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, SecretIDs: map[string]string{"X-Api-Key": own.ID}})
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a computer's secret: err %v, want ErrInvalid", err)
+	}
+	env, err := f.vault.Create(f.ctx, store.Secret{EnvironmentID: f.sb.EnvironmentID, Name: "ENV_KEY"}, "secret-value-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, SecretIDs: map[string]string{"X-Api-Key": env.ID}})
+	if err != nil || m.Secrets["X-Api-Key"] != env.ID {
+		t.Fatalf("an environment secret: %+v, %v", m.Secrets, err)
+	}
+	if err := f.st.DeleteSandbox(f.ctx, f.sb.EnvironmentID, f.sb.ID); err != nil {
+		t.Fatalf("deleting the computer: %v", err)
 	}
 }

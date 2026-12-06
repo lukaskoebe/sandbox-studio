@@ -15,15 +15,15 @@ export const newValue = "new"
 
 /**
  * The secrets a secret field can take its value from: the environment's own and Studio's,
- * such as a forge's token. A browser login and a secret with a kind are left out: Studio
- * sends neither as a header value.
+ * such as a forge's token. A computer's secret would go with the computer, and a browser login
+ * or a secret with a kind isn't sent as a header value: those are left out.
  */
 export function useFieldSecrets(env: string) {
   const secrets = $api.useQuery("get", "/api/environments/{env}/secrets", {
     params: { path: { env } },
   })
   return (secrets.data ?? [])
-    .filter((s) => !s.browserOnly && !s.kind)
+    .filter((s) => !s.sandboxId && !s.browserOnly && !s.kind)
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
