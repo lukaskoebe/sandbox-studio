@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -395,5 +396,22 @@ func TestCheckGuestRefusesTheHostsPublicAddresses(t *testing.T) {
 	ownAddrs.ok = false
 	if err := checkGuest("tcp", "1.2.3.8:443", nil); err == nil {
 		t.Error("an unreadable address list let a connection through")
+	}
+}
+
+// TestReservedPortsFollowListening reserves the remote listener's port, which can change
+// while Studio runs: a private host or "This machine" entry on it is refused.
+func TestReservedPortsFollowListening(t *testing.T) {
+	port := "7881"
+	g := &Gateway{Addr: "127.0.0.1:7879", Own: []string{"127.0.0.1:7878"}, Listening: func() []string { return []string{":" + port} }}
+	if got := g.reservedPorts(); !slices.Contains(got, 7881) || !slices.Contains(got, 7878) || !slices.Contains(got, 7879) {
+		t.Fatalf("reservedPorts() = %v, want 7878, 7879 and 7881", got)
+	}
+	port = "9443"
+	if got := g.reservedPorts(); !slices.Contains(got, 9443) || slices.Contains(got, 7881) {
+		t.Fatalf("after a port change, reservedPorts() = %v, want 9443 and not 7881", got)
+	}
+	if err := checkPrivate(g.reservedPorts())("tcp", "10.0.0.5:9443", nil); err == nil || !strings.Contains(err.Error(), "Studio's own port") {
+		t.Fatalf("dialling the remote port: err = %v, want Studio's own port", err)
 	}
 }

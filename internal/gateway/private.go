@@ -264,7 +264,11 @@ func hostAddr(ip netip.Addr) bool {
 // reservedPorts are the ports of Studio's own listeners, which no private host is dialed on.
 func (g *Gateway) reservedPorts() []uint16 {
 	var out []uint16
-	for _, addr := range append([]string{g.Addr}, g.Own...) {
+	addrs := append([]string{g.Addr}, g.Own...)
+	if g.Listening != nil {
+		addrs = append(addrs, g.Listening()...)
+	}
+	for _, addr := range addrs {
 		if _, port, err := net.SplitHostPort(addr); err == nil {
 			if n, err := strconv.ParseUint(port, 10, 16); err == nil {
 				out = append(out, uint16(n))

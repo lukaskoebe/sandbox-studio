@@ -62,6 +62,9 @@ type Gateway struct {
 	HostPorts func(ctx context.Context, envID string) ([]int, error)
 	// Own are Studio's own listeners as host:port. No private host is dialed on their ports.
 	Own []string
+	// Listening returns Studio's listeners whose port can change while it runs, as host:port,
+	// such as remote access's; their ports are reserved like Own's. nil has none.
+	Listening func() []string
 	// CA issues the certificates presented to sandboxes on intercepted connections.
 	CA interface {
 		Leaf(ctx context.Context, envID, host string) (*tls.Certificate, error)
