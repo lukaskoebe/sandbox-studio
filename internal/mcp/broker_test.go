@@ -107,6 +107,7 @@ type fakeGuest struct {
 	forgets   []agentproto.MCPForget
 	logs      map[string]string                       // computer → its stderr, for MCPLog
 	ports     map[int]func(broker string, c net.Conn) // what listens on the VM's loopback
+	onOpen    func(agentproto.StartMCP)               // runs as a process starts
 }
 
 func program(slug string) string { return "/opt/mcp/" + slug + "/node_modules/.bin/tracker" }
@@ -138,6 +139,12 @@ func (g *fakeGuest) OpenMCP(_ context.Context, _ string, req agentproto.StartMCP
 	}
 	if req.Command[0] != program(req.Server) {
 		return nil, fmt.Errorf("%s isn't the installed program", req.Command[0])
+	}
+	g.mu.Lock()
+	onOpen := g.onOpen
+	g.mu.Unlock()
+	if onOpen != nil {
+		onOpen(req)
 	}
 	g.mu.Lock()
 	if g.limit > 0 && g.open >= g.limit {
@@ -274,8 +281,25 @@ func TestPackageServer(t *testing.T) {
 	if _, err := f.svc.Update(f.ctx, f.vault, m, Change{Off: new(true)}); !errors.Is(err, ErrInstalling) {
 		t.Fatalf("turning it off during the install: %v", err)
 	}
-	guest.set(func(g *fakeGuest) { close(g.block); g.block = nil })
+	// Listing the tools runs the program with its secrets, after the download: the registry
+	// is closed by then.
+	listedWith := make(chan []string, 1)
+	guest.set(func(g *fakeGuest) {
+		g.onOpen = func(agentproto.StartMCP) {
+			_, hosts := f.svc.BrokerInfo(f.ctx, sb)
+			select {
+			case listedWith <- hosts:
+			default:
+			}
+		}
+		close(g.block)
+		g.block = nil
+	})
 	m = f.waitInstall(m.ID)
+	guest.set(func(g *fakeGuest) { g.onOpen = nil })
+	if hosts := <-listedWith; hosts != nil {
+		t.Fatalf("while the program listed its tools, the broker reached %v", hosts)
+	}
 	if m.Status != "ready" || m.Install.Path != program("tracker") || m.Install.Integrity != "sha512-pinned" || m.Install.At.IsZero() {
 		t.Fatalf("installed %+v %+v", m, m.Install)
 	}

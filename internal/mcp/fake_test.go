@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -91,6 +92,10 @@ func (f *fakeUpstream) server() *sdk.Server {
 	add(&sdk.Tool{Name: "big", Description: "Says a lot.", Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}, func(map[string]any) *sdk.CallToolResult {
 		return textResult(strings.Repeat("x", MaxResult+1))
 	})
+	s.AddTool(&sdk.Tool{Name: "strict", Description: "Refuses its arguments.", InputSchema: obj, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "text is required"}
+		})
 	if extra {
 		add(&sdk.Tool{Name: "added", Description: "New.", Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}, func(map[string]any) *sdk.CallToolResult {
 			return textResult("new")

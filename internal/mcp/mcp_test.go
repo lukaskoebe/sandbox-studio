@@ -63,7 +63,7 @@ func TestEras(t *testing.T) {
 
 				cs := f.connect("fake", version)
 				// A tool at review is listed too (D5): the gate holds its calls.
-				if got := toolNames(t, cs); !slices.Equal(got, []string{"big", "create_issue", "echo", "leak"}) {
+				if got := toolNames(t, cs); !slices.Equal(got, []string{"big", "create_issue", "echo", "leak", "strict"}) {
 					t.Fatalf("listed %v", got)
 				}
 				if got := text(call(t, cs, "echo", map[string]any{"text": "hi"})); got != "echo: hi" {
