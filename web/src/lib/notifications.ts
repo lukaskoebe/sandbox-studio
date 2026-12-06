@@ -90,3 +90,51 @@ export function useConnectionNotices() {
 export function shouldNotifyConnections() {
   return shouldNotify() && connectionNoticesOn()
 }
+
+let worker: ServiceWorkerRegistration | undefined
+const clicks = new Map<string, () => void>()
+
+/**
+ * Registers Studio's service worker, on a paired device's origin (docs/design/remote-access.md).
+ * Chrome on Android shows notifications only through one. There is no web push: that needs the
+ * browser maker's push service, so a device is told only while a Studio page is open.
+ */
+export function registerWorker() {
+  if (!("serviceWorker" in navigator) || !window.isSecureContext) return
+  navigator.serviceWorker.addEventListener("message", (e: MessageEvent) => {
+    const data = e.data as { type?: string; tag?: string } | null
+    if (data?.type !== "studio-notification-click" || !data.tag) return
+    const click = clicks.get(data.tag)
+    clicks.delete(data.tag)
+    click?.()
+  })
+  navigator.serviceWorker.register("/sw.js").then(
+    (r) => {
+      worker = r
+    },
+    () => {
+      // A certificate the browser doesn't trust refuses a worker; the page notifies by itself.
+    }
+  )
+}
+
+/**
+ * Shows a notification: through the service worker where there is one, else from the page.
+ * onClick runs when it is tapped, with the page in front.
+ */
+export function showNotification(
+  title: string,
+  { body, tag, onClick }: { body: string; tag: string; onClick?: () => void }
+) {
+  if (worker?.active) {
+    if (onClick) clicks.set(tag, onClick)
+    void worker.showNotification(title, { body, tag }).catch(() => {})
+    return
+  }
+  const n = new Notification(title, { body, tag })
+  n.onclick = () => {
+    window.focus()
+    onClick?.()
+    n.close()
+  }
+}

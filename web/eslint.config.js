@@ -19,4 +19,8 @@ export default [
     // Vendored by `shadcn add`, which overwrites local edits.
     ignores: ["eslint.config.js", ".prettierrc", "src/components/ui/**"],
   },
+  {
+    // Copied as they are by Vite, outside the TypeScript project: the service worker.
+    ignores: ["public/**"],
+  },
 ]

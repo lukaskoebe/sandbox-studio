@@ -19,6 +19,7 @@ import { usePendingApprovals } from "@/hooks/use-pending-approvals"
 import {
   shouldNotify,
   shouldNotifyConnections,
+  showNotification,
   useNotificationPermission,
 } from "@/lib/notifications"
 import { WaitingCount } from "@/components/waiting-count"
@@ -280,11 +281,7 @@ function notifyConnections(sandboxId: string, held: Approval[]) {
       notifyApp({ id, title, body, allowAll: more <= 0 })
       return
     }
-    const n = new Notification(title, { body, tag: id })
-    n.onclick = () => {
-      window.focus()
-      n.close()
-    }
+    showNotification(title, { body, tag: id })
   } catch {
     // Some browsers only show notifications from a service worker; the page still shows them.
   }
@@ -300,14 +297,10 @@ function notify(a: Approval) {
       notifyApp({ id: a.id, title: kind.title, body })
       return
     }
-    const n = new Notification(kind.title, {
+    showNotification(kind.title, {
       body,
       tag: `${a.id}/${a.attempts}`, // the same tag would replace it silently
     })
-    n.onclick = () => {
-      window.focus()
-      n.close()
-    }
   } catch {
     // Some browsers only show notifications from a service worker; the stack still shows the request.
   }

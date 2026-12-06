@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router"
 import { $api } from "@/lib/api/client"
 import { appNotifies, notifyApp } from "@/lib/desktop"
 import { plural } from "@/lib/lead"
-import { shouldNotify } from "@/lib/notifications"
+import { shouldNotify, showNotification } from "@/lib/notifications"
 
 /**
  * Tells you when Lead has written today's day while you look elsewhere (docs/lead.md), as its
@@ -38,12 +38,11 @@ export function useLeadNotify(env: string) {
         notifyApp({ id, title, body })
         return
       }
-      const n = new Notification(title, { body, tag: `${id}-${written}` })
-      n.onclick = () => {
-        window.focus()
-        void navigate({ to: "/e/$env/lead", params: { env } })
-        n.close()
-      }
+      showNotification(title, {
+        body,
+        tag: `${id}-${written}`,
+        onClick: () => void navigate({ to: "/e/$env/lead", params: { env } }),
+      })
     } catch {
       // Some browsers only show notifications from a service worker; Home shows the day.
     }
