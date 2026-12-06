@@ -93,6 +93,13 @@ func TestRemotePasskeys(t *testing.T) {
 	if d := devices[1]; !d.SignedInAt.Equal(now) {
 		t.Fatalf("b signed in at %v, want its pairing %v", d.SignedInAt, now)
 	}
+	if err := s.SetRemoteDeviceSecret(ctx, "b", []byte{3}); err != nil {
+		t.Fatal(err)
+	}
+	devices, _ = s.RemoteDevices(ctx)
+	if d := devices[1]; d.SecretHash[0] != 3 || !d.SignedInAt.Equal(now) {
+		t.Fatalf("b after a new secret: %+v", d)
+	}
 	if _, err := s.RevokeRemoteDevices(ctx, now, "a"); err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +113,9 @@ func TestRemotePasskeys(t *testing.T) {
 	}
 	if err := s.SignInRemoteDevice(ctx, "a", nil, now); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("signing in a revoked device: err = %v, want ErrNotFound", err)
+	}
+	if err := s.SetRemoteDeviceSecret(ctx, "a", []byte{4}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a new secret for a revoked device: err = %v, want ErrNotFound", err)
 	}
 }
 

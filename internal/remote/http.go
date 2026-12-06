@@ -78,12 +78,12 @@ func (s *Server) deviceCheck(next http.Handler) http.Handler {
 
 		ds.mu.Lock()
 		d, state := ds.fromCookieLocked(w, r, ip)
-		ok := state == cookieOK
+		ok := state == cookieOK || state == cookieStale
 		var done func()
 		var cancel context.CancelFunc
 		ctx := r.Context()
 		if ok {
-			ctx, cancel = context.WithCancel(WithDevice(ctx, d.view(ds.clock())))
+			ctx, cancel = context.WithCancel(WithDevice(ctx, d.requestView(ds.clock(), state)))
 			done, ok = ds.trackLocked(d, &live{cancel: cancel, conn: connFrom(r.Context())}, stream(r))
 			if !ok {
 				ds.mu.Unlock()
@@ -130,7 +130,7 @@ func (ds *Devices) fromCookieLocked(w http.ResponseWriter, r *http.Request, ip s
 		clearDeviceCookie(w)
 	case cookieExpired:
 		clearDeviceCookie(w)
-	case cookieOK:
+	case cookieOK, cookieStale:
 		ds.seenLocked(r.Context(), d, ip)
 	}
 	return d, state
@@ -214,10 +214,10 @@ func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request, ip string) 
 	ds := &s.Devices
 	ds.mu.Lock()
 	d, state := ds.fromCookieLocked(w, r, ip)
-	if state == cookieOK || state == cookieSignedOut {
-		v := d.view(ds.clock())
+	if state == cookieOK || state == cookieStale || state == cookieSignedOut {
+		v := d.requestView(ds.clock(), state)
 		out.Device = &v
-		out.Authenticated, out.SignIn = state == cookieOK, state == cookieSignedOut
+		out.Authenticated, out.SignIn = state != cookieSignedOut, state == cookieSignedOut
 		if rpID != "" && d.usable(rpID) {
 			out.Tier = StepUp
 		}
@@ -236,7 +236,7 @@ func (s *Server) serveLogout(w http.ResponseWriter, r *http.Request, ip string) 
 	ds := &s.Devices
 	ds.mu.Lock()
 	d, state := ds.fromCookieLocked(w, r, ip)
-	ok := state == cookieOK || state == cookieSignedOut
+	ok := state == cookieOK || state == cookieStale || state == cookieSignedOut
 	id := ""
 	if ok {
 		id = d.ID

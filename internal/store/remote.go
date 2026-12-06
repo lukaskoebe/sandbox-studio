@@ -80,6 +80,19 @@ func (s *Store) SignInRemoteDevice(ctx context.Context, id string, secretHash []
 	return nil
 }
 
+// SetRemoteDeviceSecret gives a device a new secret, by its hash, without renewing its
+// lifetime: adding a passkey does that, so that copies of the old cookie stop working.
+func (s *Store) SetRemoteDeviceSecret(ctx context.Context, id string, secretHash []byte) error {
+	res, err := s.db.ExecContext(ctx, "UPDATE remote_devices SET secret_hash = ? WHERE id = ? AND revoked_at IS NULL", secretHash, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // TouchRemoteDevice records when a device was last seen, and from where.
 func (s *Store) TouchRemoteDevice(ctx context.Context, id string, seen time.Time, ip string) error {
 	_, err := s.db.ExecContext(ctx, "UPDATE remote_devices SET last_seen = ?, last_ip = ? WHERE id = ?", seen.Unix(), ip, id)

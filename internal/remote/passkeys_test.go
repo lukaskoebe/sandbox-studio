@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -249,8 +250,18 @@ func (p *passkeyTest) finish(cookie, use, credential string) (int, []byte, []*ht
 	return p.call("POST", "/api/auth/passkey", cookie, fmt.Sprintf(`{"use":%q,"credential":%s}`, use, credential))
 }
 
-// register adds k as a passkey of the device with cookie.
-func (p *passkeyTest) register(cookie string, k *softKey) []*http.Cookie {
+// next is the device's cookie after an answer: the new one the answer set, or the old one.
+func next(cookie string, cookies []*http.Cookie) string {
+	for _, c := range cookies {
+		if c.Name == DeviceCookie && c.Value != "" && c.MaxAge > 0 {
+			return c.Name + "=" + c.Value
+		}
+	}
+	return cookie
+}
+
+// register adds k as a passkey of the device with cookie, and returns the device's new cookie.
+func (p *passkeyTest) register(cookie string, k *softKey) string {
 	p.t.Helper()
 	code, opts := p.options(cookie, UseRegister)
 	if code != 200 {
@@ -260,7 +271,25 @@ func (p *passkeyTest) register(cookie string, k *softKey) []*http.Cookie {
 	if code != 200 {
 		p.t.Fatalf("register: %d %s", code, body)
 	}
-	return cookies
+	fresh := next(cookie, cookies)
+	if fresh == cookie {
+		p.t.Fatalf("adding a passkey kept the old cookie: %v", cookies)
+	}
+	return fresh
+}
+
+// stepUp runs a step-up check with k, and returns the device's new cookie.
+func (p *passkeyTest) stepUp(cookie string, k *softKey) string {
+	p.t.Helper()
+	code, body, cookies := p.check(cookie, UseStepUp, k)
+	if code != 200 {
+		p.t.Fatalf("step-up: %d %s", code, body)
+	}
+	fresh := next(cookie, cookies)
+	if fresh == cookie {
+		p.t.Fatalf("a passkey check kept the old cookie: %v", cookies)
+	}
+	return fresh
 }
 
 // check runs a passkey check of use with k, and returns the answer's status and body.
@@ -312,9 +341,11 @@ func TestPasskeyRegisterAndStepUp(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("register: %d %s", code, body)
 	}
-	if len(cookies) != 1 || cookies[0].MaxAge < int((300*24*time.Hour).Seconds()) || !cookies[0].Secure || !cookies[0].HttpOnly {
+	if len(cookies) != 1 || cookies[0].MaxAge < int((300*24*time.Hour).Seconds()) || !cookies[0].Secure || !cookies[0].HttpOnly ||
+		next(cookie, cookies) == cookie {
 		t.Fatalf("the cookie after adding a passkey: %+v", cookies)
 	}
+	cookie = next(cookie, cookies)
 	var d Device
 	_ = json.Unmarshal(body, &d)
 	if len(d.Passkeys) != 1 || d.Passkeys[0].Name != "testhost.fritz.box" || d.StepUpUntil == nil || d.PasskeyWindowUntil != nil {
@@ -340,9 +371,7 @@ func TestPasskeyRegisterAndStepUp(t *testing.T) {
 	if code, typ := p.push(cookie); code != 403 || typ != ProblemStepUp {
 		t.Fatalf("push after the window: %d %q", code, typ)
 	}
-	if code, body, _ := p.check(cookie, UseStepUp, k); code != 200 {
-		t.Fatalf("step-up: %d %s", code, body)
-	}
+	cookie = p.stepUp(cookie, k)
 	if code, _ := p.push(cookie); code != 200 {
 		t.Fatalf("push after the check: %d", code)
 	}
@@ -361,7 +390,8 @@ func TestPasskeyRegisterAndStepUp(t *testing.T) {
 }
 
 // TestPasskeyNeedsTheHostsOK: a device may add a first passkey only in the 10 minutes after
-// pairing, or after the host allowed it, so a stolen cookie can't add one of its own.
+// pairing, or after the host allowed it, and another only right after a check with one it
+// has, so a stolen cookie can't add one of its own.
 func TestPasskeyNeedsTheHostsOK(t *testing.T) {
 	p := newPasskeyTest(t)
 	cookie := pair(t, p.testServer, p.c)
@@ -374,20 +404,45 @@ func TestPasskeyNeedsTheHostsOK(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := newSoftKey(t)
-	p.register(cookie, k)
+	cookie = p.register(cookie, k)
 
-	// A second passkey needs a check with the first.
+	// A second passkey needs a check with the first, for that: not the step-up window, which
+	// adding the first opened, nor the host's OK.
+	if code, body := p.options(cookie, UseRegister); code != 403 || problem(body) != ProblemPasskeyCheck {
+		t.Fatalf("a second passkey in the step-up window: %d %s", code, body)
+	}
+	if _, err := p.Devices.AllowPasskey(context.Background(), list[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := p.options(cookie, UseRegister); code != 403 || problem(body) != ProblemPasskeyCheck {
+		t.Fatalf("a second passkey after the host's OK: %d %s", code, body)
+	}
 	p.clock.add(stepUpFor + time.Second)
-	if code, body := p.options(cookie, UseRegister); code != 403 || problem(body) != ProblemStepUp {
-		t.Fatalf("a second passkey without a check: %d %s", code, body)
+	cookie = p.stepUp(cookie, k)
+	if code, body := p.options(cookie, UseRegister); code != 403 || problem(body) != ProblemPasskeyCheck {
+		t.Fatalf("a second passkey after a step-up check: %d %s", code, body)
 	}
-	if code, body, _ := p.check(cookie, UseStepUp, k); code != 200 {
-		t.Fatalf("step-up: %d %s", code, body)
+	code, body, cookies := p.check(cookie, UseRegisterCheck, k)
+	if code != 200 || next(cookie, cookies) == cookie {
+		t.Fatalf("a check to add a passkey: %d %s, cookies %v", code, body, cookies)
 	}
-	p.register(cookie, newSoftKey(t))
+	cookie = p.register(next(cookie, cookies), newSoftKey(t))
 	list, _ = p.Devices.List(context.Background())
 	if len(list[0].Passkeys) != 2 {
 		t.Fatalf("passkeys: %+v", list[0].Passkeys)
+	}
+	// The check lets it add one passkey, within 2 minutes.
+	if code, body := p.options(cookie, UseRegister); code != 403 || problem(body) != ProblemPasskeyCheck {
+		t.Fatalf("a third passkey on the same check: %d %s", code, body)
+	}
+	code, _, cookies = p.check(cookie, UseRegisterCheck, k)
+	cookie = next(cookie, cookies)
+	p.clock.add(ceremonyFor + time.Second)
+	if code != 200 {
+		t.Fatalf("a check to add a passkey: %d", code)
+	}
+	if code, body := p.options(cookie, UseRegister); code != 403 || problem(body) != ProblemPasskeyCheck {
+		t.Fatalf("a passkey 2 minutes after the check: %d %s", code, body)
 	}
 
 	// Removing them all closes the step-up window.
@@ -411,13 +466,11 @@ func TestPasskeyChecksThatFail(t *testing.T) {
 	cookie := pair(t, p.testServer, p.c)
 	k := newSoftKey(t)
 	k.step = 5
-	p.register(cookie, k)
-	if code, body, _ := p.check(cookie, UseStepUp, k); code != 200 {
-		t.Fatalf("a good check: %d %s", code, body)
-	}
+	cookie = p.register(cookie, k)
+	cookie = p.stepUp(cookie, k)
 	other := pair(t, p.testServer, p.c)
 	theirs := newSoftKey(t)
-	p.register(other, theirs)
+	other = p.register(other, theirs)
 
 	refused := func(name string, answer func(opts []byte) string) {
 		t.Helper()
@@ -427,8 +480,9 @@ func TestPasskeyChecksThatFail(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("%s: options %d %s", name, code, opts)
 		}
-		if code, body, _ := p.finish(cookie, UseStepUp, answer(opts)); code != 400 {
-			t.Fatalf("%s: %d %s, want 400", name, code, body)
+		a := answer(opts)
+		if code, body, cookies := p.finish(cookie, UseStepUp, a); code != 400 || len(cookies) != 0 {
+			t.Fatalf("%s: %d %s, cookies %v; want 400 and no cookie", name, code, body, cookies)
 		}
 		if code, typ := p.push(cookie); code != 403 || typ != ProblemStepUp {
 			t.Fatalf("%s: push after it %d %q, want 403 step-up", name, code, typ)
@@ -474,9 +528,11 @@ func TestPasskeyChecksThatFail(t *testing.T) {
 	})
 	refused("a reused challenge", func(opts []byte) string {
 		answer := k.get(t, opts)
-		if code, body, _ := p.finish(cookie, UseStepUp, answer); code != 200 {
+		code, body, cookies := p.finish(cookie, UseStepUp, answer)
+		if code != 200 {
 			t.Fatalf("the first use: %d %s", code, body)
 		}
+		cookie = next(cookie, cookies)
 		p.clock.add(stepUpFor + time.Second)
 		return answer
 	})
@@ -509,7 +565,7 @@ func TestPasskeySignsInAgain(t *testing.T) {
 	p := newPasskeyTest(t)
 	cookie := pair(t, p.testServer, p.c)
 	k := newSoftKey(t)
-	p.register(cookie, k)
+	cookie = p.register(cookie, k)
 	plain := pair(t, p.testServer, p.c)
 
 	p.clock.add(deviceIdle + time.Hour)
@@ -561,9 +617,7 @@ func TestPasskeySignsInAgain(t *testing.T) {
 	// A check renews the 90 days: used every 10 days, the device lasts past them.
 	for range 10 {
 		p.clock.add(10 * 24 * time.Hour)
-		if code, body, _ := p.check(fresh, UseStepUp, k); code != 200 {
-			t.Fatalf("a check every 10 days: %d %s", code, body)
-		}
+		fresh = p.stepUp(fresh, k)
 	}
 	// Unseen for 90 days, it is revoked even with its passkey.
 	p.clock.add(deviceLifetime + time.Hour)
@@ -580,7 +634,7 @@ func TestPasskeyRevoke(t *testing.T) {
 	p := newPasskeyTest(t)
 	cookie := pair(t, p.testServer, p.c)
 	k := newSoftKey(t)
-	p.register(cookie, k)
+	cookie = p.register(cookie, k)
 	if code, _ := p.push(cookie); code != 200 {
 		t.Fatalf("push in the window: %d", code)
 	}
@@ -638,5 +692,122 @@ func TestStepUpProblem(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// TestCookieCopyLosesStepUp: a copy of a device's cookie can't add a passkey of its own, and
+// stops working at the owner's next passkey check. Requests the owner's browser sent before
+// the new cookie arrived still steer for a minute, without step-up.
+func TestCookieCopyLosesStepUp(t *testing.T) {
+	p := newPasskeyTest(t)
+	owner := pair(t, p.testServer, p.c)
+	k := newSoftKey(t)
+	owner = p.register(owner, k)
+	p.clock.add(time.Hour) // the pairing's window and the first passkey's step-up are long closed
+	stolen := owner
+
+	// No check at all, then the owner's step-up window: neither lets the copy add a passkey.
+	if code, body := p.options(stolen, UseRegister); code != 403 || problem(body) != ProblemPasskeyCheck {
+		t.Fatalf("the copy adding a passkey: %d %s", code, body)
+	}
+	owner = p.stepUp(owner, k)
+	if code, body := p.options(stolen, UseRegister); code != 409 {
+		t.Fatalf("the copy adding a passkey after the owner's check: %d %s, want 409", code, body)
+	}
+	if code, body := p.options(stolen, UseRegisterCheck); code != 409 {
+		t.Fatalf("the copy starting a check after the owner's: %d %s, want 409", code, body)
+	}
+	// In its last minute the old cookie steers, without step-up, and isn't cleared.
+	code, body, cookies := p.call("GET", "/api/whoami", stolen, "")
+	if code != 200 || len(cookies) != 0 {
+		t.Fatalf("the old cookie right after the check: %d %s, cookies %v", code, body, cookies)
+	}
+	if code, typ := p.push(stolen); code != 403 || typ != ProblemStepUp {
+		t.Fatalf("the old cookie pushing right after the check: %d %q", code, typ)
+	}
+	if code, _ := p.push(owner); code != 200 {
+		t.Fatalf("the owner pushing: %d", code)
+	}
+	code, body, _ = p.call("GET", "/api/auth/status", stolen, "")
+	var st statusView
+	_ = json.Unmarshal(body, &st)
+	if code != 200 || !st.Authenticated || st.Device == nil || st.Device.StepUpUntil != nil {
+		t.Fatalf("status with the old cookie: %d %s", code, body)
+	}
+	if kinds := p.logKinds(); slices.Contains(kinds, LogFailed) {
+		t.Fatalf("the old cookie counted as a failed check in its last minute: %v", kinds)
+	}
+	// Then it stops working, and is cleared.
+	p.clock.add(staleFor + time.Second)
+	code, _, cookies = p.call("GET", "/api/whoami", stolen, "")
+	if code != 401 || len(cookies) != 1 || cookies[0].MaxAge >= 0 {
+		t.Fatalf("the old cookie a minute on: %d, cookies %v", code, cookies)
+	}
+	if code, _, _ := p.call("GET", "/api/whoami", owner, ""); code != 200 {
+		t.Fatalf("the owner a minute on: %d", code)
+	}
+
+	// A copy made after the owner's check rides its step-up window, but can't keep it: adding
+	// a passkey needs a check of its own.
+	stolen = owner
+	if code, _ := p.push(stolen); code != 200 {
+		t.Fatalf("a fresh copy in the window: %d", code)
+	}
+	if code, body := p.options(stolen, UseRegister); code != 403 || problem(body) != ProblemPasskeyCheck {
+		t.Fatalf("a fresh copy adding a passkey: %d %s", code, body)
+	}
+}
+
+// TestRemovePasskeyNeedsACheck: the host removes any passkey. A device removes its own last
+// passkey without a check, and any other passkey only after one.
+func TestRemovePasskeyNeedsACheck(t *testing.T) {
+	p := newPasskeyTest(t)
+	ctx := context.Background()
+	a := pair(t, p.testServer, p.c)
+	ka := newSoftKey(t)
+	a = p.register(a, ka)
+	code, _, cookies := p.check(a, UseRegisterCheck, ka)
+	if code != 200 {
+		t.Fatalf("a check to add a passkey: %d", code)
+	}
+	a = p.register(next(a, cookies), newSoftKey(t))
+	b := pair(t, p.testServer, p.c)
+	b = p.register(b, newSoftKey(t))
+	_, _ = a, b
+	list, _ := p.Devices.List(ctx)
+	if len(list) != 2 {
+		t.Fatalf("devices: %+v", list)
+	}
+	devA, devB := list[0], list[1]
+	if len(devA.Passkeys) == 1 {
+		devA, devB = devB, devA
+	}
+	if len(devA.Passkeys) != 2 || len(devB.Passkeys) != 1 {
+		t.Fatalf("devices: %+v", list)
+	}
+	until := p.clock.now().Add(time.Minute)
+	steer := func(d Device) context.Context { d.StepUpUntil = nil; return WithDevice(ctx, d) }
+	checked := func(d Device) context.Context { d.StepUpUntil = &until; return WithDevice(ctx, d) }
+	stepUp := func(err error) bool {
+		var pr *Problem
+		return errors.As(err, &pr) && pr.Type == ProblemStepUp && pr.Status == 403
+	}
+	if err := p.Devices.RemovePasskey(steer(devA), "by A", devA.ID, devA.Passkeys[0].ID); !stepUp(err) {
+		t.Fatalf("A removing one of its two passkeys without a check: %v", err)
+	}
+	if err := p.Devices.RemovePasskey(steer(devA), "by A", devB.ID, devB.Passkeys[0].ID); !stepUp(err) {
+		t.Fatalf("A removing B's passkey without a check: %v", err)
+	}
+	if err := p.Devices.RemovePasskey(checked(devA), "by A", devA.ID, devA.Passkeys[0].ID); err != nil {
+		t.Fatalf("A removing one of its two passkeys after a check: %v", err)
+	}
+	if err := p.Devices.RemovePasskey(steer(devA), "by A", devA.ID, devA.Passkeys[1].ID); err != nil {
+		t.Fatalf("A removing its last passkey: %v", err)
+	}
+	if err := p.Devices.RemovePasskey(ctx, "on the host", devB.ID, devB.Passkeys[0].ID); err != nil {
+		t.Fatalf("the host removing B's passkey: %v", err)
+	}
+	if left, _ := p.st.RemotePasskeys(ctx); len(left) != 0 {
+		t.Fatalf("passkeys left: %v", left)
 	}
 }

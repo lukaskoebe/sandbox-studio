@@ -81,7 +81,8 @@ var tierLists = map[remote.Tier][]string{
 		"testForge", "dismissForgeAgentHint",
 		// the UI's own state
 		"setCurated", "setOnboarding", "setSetup", "setChatStepsSetting", "setTerminalSetting", "setPreviewSetting", "checkUpdates",
-		// remote access: a device may revoke devices and remove passkeys, its own included
+		// remote access: a device may revoke devices, itself included. Removing a passkey asks
+		// for a passkey check in the handler, unless a device removes its own last one.
 		"revokeRemoteDevice", "revokeAllRemoteDevices", "deleteRemotePasskey",
 	},
 	remote.StepUp: {

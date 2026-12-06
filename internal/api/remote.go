@@ -37,7 +37,10 @@ func (s *Server) remoteOn() error {
 }
 
 func remoteError(err error) error {
+	var p *remote.Problem
 	switch {
+	case errors.As(err, &p):
+		return &huma.ErrorModel{Type: p.Type, Status: p.Status, Title: p.Title, Detail: p.Detail}
 	case errors.Is(err, remote.ErrInvalid):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, remote.ErrOff), errors.Is(err, remote.ErrPairingGone):
@@ -226,7 +229,7 @@ func (s *Server) registerRemote(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "deleteRemotePasskey", Method: http.MethodDelete, Path: "/api/remote/devices/{id}/passkeys/{passkey}", Tags: []string{"remote"},
 		DefaultStatus: http.StatusNoContent,
-		Description:   "Removes a device's passkey: it no longer signs the device in or opens its step-up window. The passkey stays in the phone's keychain until removed there. A device may remove its own and others'.",
+		Description:   "Removes a device's passkey: it no longer signs the device in or opens its step-up window. The passkey stays in the phone's keychain until removed there. A device may remove its own last passkey; any other needs a passkey check on it.",
 	}, func(ctx context.Context, in *passkeyIn) (*struct{}, error) {
 		if err := s.remoteOn(); err != nil {
 			return nil, err

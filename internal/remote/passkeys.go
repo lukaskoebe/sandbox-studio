@@ -2,7 +2,6 @@ package remote
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -22,16 +21,18 @@ import (
 // Passkeys (docs/design/remote-access.md, stage 2). A paired device may add WebAuthn passkeys
 // for the listener's name. A check with one needs the owner's face, finger or PIN. It opens
 // the device's step-up window for 10 minutes, renews its pairing, and signs it in again once
-// its pairing expired. The ceremonies are plain handlers under /api/auth/passkey, on the
-// remote listener only: the host needs no passkey.
+// its pairing expired. Each ceremony that passes gives the device a new secret, so a copy of
+// its cookie stops working at the owner's next check. The ceremonies are plain handlers under
+// /api/auth/passkey, on the remote listener only: the host needs no passkey.
 
 const (
 	// stepUpFor is how long a passkey check lets a device do step-up operations.
 	stepUpFor = 10 * time.Minute
-	// passkeyWindowFor is how long a device may add a passkey without a check: after its
-	// pairing, or after the host allowed one.
+	// passkeyWindowFor is how long a device without a passkey may add one: after its pairing,
+	// or after the host allowed one.
 	passkeyWindowFor = 10 * time.Minute
-	// ceremonyFor is how long a challenge stays good.
+	// ceremonyFor is how long a challenge stays good, and how long a check for adding a
+	// passkey lets the device add one.
 	ceremonyFor = 2 * time.Minute
 	// maxPasskeys passkeys a device may have.
 	maxPasskeys = 8
@@ -42,11 +43,14 @@ const (
 	rpName         = "Sandbox Studio"
 )
 
-// What a passkey check is for.
+// What a passkey ceremony is for. A device with a passkey adds another in two: a check with
+// one it has ("register-check"), then the new one ("register"). The step-up window doesn't
+// let it: it belongs to the device, so a copy of the cookie could use it.
 const (
-	UseRegister = "register"
-	UseStepUp   = "step-up"
-	UseSignIn   = "sign-in"
+	UseRegister      = "register"
+	UseRegisterCheck = "register-check"
+	UseStepUp        = "step-up"
+	UseSignIn        = "sign-in"
 )
 
 // Problem types the web UI recognises.
@@ -59,6 +63,8 @@ const (
 	ProblemSignIn = "urn:sandbox-studio:sign-in"
 	// ProblemPasskeyWindow: adding a passkey needs the host's OK first.
 	ProblemPasskeyWindow = "urn:sandbox-studio:passkey-window"
+	// ProblemPasskeyCheck: adding another passkey needs a check with one the device has first.
+	ProblemPasskeyCheck = "urn:sandbox-studio:passkey-check"
 	// ProblemAddress: the device opens Studio by an address, which can't carry a passkey.
 	ProblemAddress = "urn:sandbox-studio:address"
 )
@@ -240,7 +246,11 @@ func (ds *Devices) AllowPasskey(ctx context.Context, id string) (Device, error) 
 	return d.view(now), nil
 }
 
-// RemovePasskey removes a device's passkey. by says who did, for the log.
+// RemovePasskey removes a device's passkey. by says who did, for the log. The host may remove
+// any. A device needs a passkey check, except to remove its own last passkey: that leaves it
+// as it was before it had one, which takes less than revoking itself, as any device may. A
+// new passkey then needs the host's OK. It is also the way out for a phone whose passkey is
+// gone from its keychain.
 func (ds *Devices) RemovePasskey(ctx context.Context, by, deviceID, passkeyID string) error {
 	id, err := base64.RawURLEncoding.DecodeString(passkeyID)
 	if err != nil {
@@ -255,6 +265,11 @@ func (ds *Devices) RemovePasskey(ctx context.Context, by, deviceID, passkeyID st
 	if !ok {
 		return store.ErrNotFound
 	}
+	if from, ok := DeviceFrom(ctx); ok && (from.ID != deviceID || len(d.passkeys) > 1) {
+		if p := StepUpProblem(ctx); p != nil {
+			return p
+		}
+	}
 	if err := ds.Store.DeleteRemotePasskey(ctx, deviceID, id); err != nil {
 		return err
 	}
@@ -266,7 +281,7 @@ func (ds *Devices) RemovePasskey(ctx context.Context, by, deviceID, passkeyID st
 		}
 	}
 	if len(d.passkeys) == 0 {
-		d.stepUpUntil = time.Time{}
+		d.stepUpUntil, d.addUntil = time.Time{}, time.Time{}
 	}
 	ds.publish()
 	return nil
@@ -285,8 +300,10 @@ func (s *Server) servePasskey(w http.ResponseWriter, r *http.Request, ip string)
 	if !readJSONMax(w, r, &in, maxPasskeyBody) {
 		return
 	}
-	if in.Use != UseRegister && in.Use != UseStepUp && in.Use != UseSignIn {
-		writeProblem(w, http.StatusBadRequest, "Unknown use", `use is "register", "step-up" or "sign-in".`)
+	switch in.Use {
+	case UseRegister, UseRegisterCheck, UseStepUp, UseSignIn:
+	default:
+		writeProblem(w, http.StatusBadRequest, "Unknown use", `use is "register", "register-check", "step-up" or "sign-in".`)
 		return
 	}
 	rpID, origin, ok := relyingParty(r)
@@ -305,6 +322,10 @@ func (s *Server) servePasskey(w http.ResponseWriter, r *http.Request, ip string)
 		return
 	case state == cookieOK && in.Use == UseSignIn:
 		writeProblem(w, http.StatusConflict, "Signed in", "This device is signed in already.")
+		return
+	case state == cookieStale:
+		// The browser has the new cookie by now; a copy of the old one gets nothing here.
+		writeProblem(w, http.StatusConflict, "Try again", "This device's sign-in changed a moment ago. Try again.")
 		return
 	case state != cookieOK && state != cookieSignedOut:
 		writeProblem(w, http.StatusUnauthorized, "Pair this device", "This device isn't paired with Studio, or its pairing ended. Open /pair to pair it.")
@@ -334,12 +355,15 @@ func (ds *Devices) passkeyOptionsLocked(w http.ResponseWriter, d *device, use, r
 	var session *webauthn.SessionData
 	switch use {
 	case UseRegister:
-		if !now.Before(d.passkeyUntil) && !now.Before(d.stepUpUntil) {
-			if d.usable(rpID) {
-				writeTyped(w, &Problem{Type: ProblemStepUp, Status: http.StatusForbidden, Title: "Check your passkey",
-					Detail: "Adding another passkey needs a check with one this device has."})
-				return
-			}
+		// A device with a passkey adds another right after a check with it, in this browser:
+		// the check gave it a new cookie. One without needs the window after pairing or the
+		// host's Allow.
+		switch {
+		case d.usable(rpID) && !now.Before(d.addUntil):
+			writeTyped(w, &Problem{Type: ProblemPasskeyCheck, Status: http.StatusForbidden, Title: "Check your passkey first",
+				Detail: "Adding another passkey needs a check with one this device has, just before."})
+			return
+		case !d.usable(rpID) && !now.Before(d.passkeyUntil):
 			writeTyped(w, &Problem{Type: ProblemPasskeyWindow, Status: http.StatusForbidden, Title: "Ask the host first",
 				Detail: "Adding a passkey needs an OK on the computer running Studio, as pairing did. There, open Settings → Remote access and choose Allow a passkey next to this device."})
 			return
@@ -416,12 +440,23 @@ func (ds *Devices) passkeyFinishLocked(w http.ResponseWriter, r *http.Request, i
 			return
 		}
 		d.passkeys = append(d.passkeys, p)
-		d.passkeyUntil, d.stepUpUntil = time.Time{}, now.Add(stepUpFor)
+		d.passkeyUntil, d.addUntil = time.Time{}, time.Time{}
 		ds.logLocked(ctx, store.RemoteLogEntry{Kind: LogPasskeyAdded, DeviceID: d.ID, Device: d.Name, IP: ip, Detail: describePasskey(p)})
-		// The browser keeps the cookie as long as it may now: the passkey signs it in again.
-		if value, ok := singleCookie(r, DeviceCookie); ok {
-			setDeviceCookie(w, value, cookieMaxAge)
+		// A new secret, so that a copy of the cookie made before gets no step-up, and the
+		// browser keeps it as long as it may now: the passkey signs it in again.
+		cookie, hash, err := newSecret(d.ID)
+		if err == nil {
+			err = ds.Store.SetRemoteDeviceSecret(ctx, d.ID, hash)
 		}
+		if err != nil {
+			// The passkey is kept; the device keeps its old secret, without the step-up.
+			ds.publish()
+			writeProblem(w, http.StatusInternalServerError, "Studio couldn't renew the device's cookie", err.Error())
+			return
+		}
+		d.replaceSecret(hash, now, true)
+		d.stepUpUntil = now.Add(stepUpFor)
+		setDeviceCookie(w, cookie, cookieMaxAge)
 		ds.publish()
 		writeJSON(w, http.StatusOK, d.view(now))
 		return
@@ -459,37 +494,32 @@ func (ds *Devices) passkeyFinishLocked(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	p.SignCount, p.BackupState, p.LastUsed = cred.Authenticator.SignCount, cred.Flags.BackupState, now
-	// A check renews the pairing: a tap instead of pairing again. Signing in again gives the
-	// device a new secret, so an old copy of its cookie stops working.
-	var hash []byte
-	var cookie string
-	if in.Use == UseSignIn {
-		secret, err := randomToken(32, base64.RawURLEncoding)
-		if err != nil {
-			writeProblem(w, http.StatusInternalServerError, "Studio couldn't sign the device in", err.Error())
-			return
-		}
-		sum := sha256.Sum256([]byte(secret))
-		hash, cookie = sum[:], d.ID+"."+secret
+	// A check renews the pairing: a tap instead of pairing again. It also gives the device a
+	// new secret, so a copy of its cookie stops working: the step-up window it opens is this
+	// browser's alone. The old cookie of a signed-out device gets no grace.
+	cookie, hash, err := newSecret(d.ID)
+	if err != nil {
+		writeProblem(w, http.StatusInternalServerError, "Studio couldn't sign the device in", err.Error())
+		return
 	}
 	if err := ds.Store.SignInRemoteDevice(ctx, d.ID, hash, now); err != nil {
 		writeProblem(w, http.StatusInternalServerError, "Studio couldn't sign the device in", err.Error())
 		return
 	}
-	if hash != nil {
-		d.SecretHash = hash
-	}
+	d.replaceSecret(hash, now, !d.signedOut)
 	d.LastSeen, d.SignedInAt, d.written, d.signedOut = now, now, now, false
 	d.LastIP = ip
 	d.stepUpUntil = now.Add(stepUpFor)
-	kind := LogStepUp
-	if in.Use == UseSignIn {
+	kind, detail := LogStepUp, "with "+describePasskey(*p)
+	switch in.Use {
+	case UseSignIn:
 		kind = LogSignedIn
-		setDeviceCookie(w, cookie, cookieMaxAge)
-	} else if value, ok := singleCookie(r, DeviceCookie); ok {
-		setDeviceCookie(w, value, cookieMaxAge)
+	case UseRegisterCheck:
+		d.addUntil = now.Add(ceremonyFor)
+		detail += ", to add a passkey"
 	}
-	ds.logLocked(ctx, store.RemoteLogEntry{Kind: kind, DeviceID: d.ID, Device: d.Name, IP: ip, Detail: "with " + describePasskey(*p)})
+	setDeviceCookie(w, cookie, cookieMaxAge)
+	ds.logLocked(ctx, store.RemoteLogEntry{Kind: kind, DeviceID: d.ID, Device: d.Name, IP: ip, Detail: detail})
 	ds.publish()
 	writeJSON(w, http.StatusOK, d.view(now))
 }

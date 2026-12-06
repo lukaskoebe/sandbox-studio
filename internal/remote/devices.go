@@ -42,6 +42,9 @@ const (
 	failedChecks = 10
 	failedBlock  = 10 * time.Minute
 	maxNameLen   = 64
+	// staleFor is how long the cookie a passkey ceremony replaced still steers. Requests the
+	// browser sent before the new cookie arrived mustn't sign the page out.
+	staleFor = time.Minute
 )
 
 // Log kinds.
@@ -112,11 +115,15 @@ type device struct {
 
 	passkeys []store.RemotePasskey
 	// stepUpUntil ends the step-up window a passkey check opened, and passkeyUntil the window
-	// in which the device may add a passkey without one. Both live in memory only: a restart
-	// closes them.
-	stepUpUntil, passkeyUntil time.Time
-	ceremony                  *ceremony
-	signedOut                 bool // its pairing expired, and it waits to sign in again
+	// in which the device may add a first passkey without one. addUntil ends the time in which
+	// a device with a passkey may add another, after a check for that. All live in memory
+	// only: a restart closes them.
+	stepUpUntil, passkeyUntil, addUntil time.Time
+	ceremony                            *ceremony
+	signedOut                           bool // its pairing expired, and it waits to sign in again
+	// staleHash is the secret a passkey ceremony replaced, which steers until staleUntil.
+	staleHash  []byte
+	staleUntil time.Time
 }
 
 // live is a request under way: revoking its device cancels it and closes its connection.
@@ -187,6 +194,16 @@ func (ds *Devices) List(ctx context.Context) ([]Device, error) {
 	return out, nil
 }
 
+// requestView is d as a request with a cookie in state sees it: a stale cookie has no
+// step-up window, and may not add a passkey.
+func (d *device) requestView(now time.Time, state cookieState) Device {
+	v := d.view(now)
+	if state == cookieStale {
+		v.StepUpUntil, v.PasskeyWindowUntil = nil, nil
+	}
+	return v
+}
+
 func (d *device) view(now time.Time) Device {
 	v := Device{ID: d.ID, Name: d.Name, UserAgent: d.UserAgent, PairedAt: d.PairedAt, LastSeen: d.LastSeen, LastIP: d.LastIP, Passkeys: []Passkey{},
 		SignedOut: d.signedOut || (d.expired(now) && len(d.passkeys) > 0)}
@@ -210,19 +227,41 @@ func (d *device) expired(now time.Time) bool {
 	return now.Sub(d.LastSeen) > deviceIdle || now.Sub(d.SignedInAt) > deviceLifetime
 }
 
+// newSecret makes a secret for the device with id: its cookie's value, and the hash the
+// store keeps.
+func newSecret(id string) (cookie string, hash []byte, err error) {
+	secret, err := randomToken(32, base64.RawURLEncoding)
+	if err != nil {
+		return "", nil, err
+	}
+	sum := sha256.Sum256([]byte(secret))
+	return id + "." + secret, sum[:], nil
+}
+
+// replaceSecret takes d's new secret hash, which the store has. The old cookie stops
+// working, except that with grace it still steers for staleFor, for the requests d's own
+// browser sent before the new cookie arrived.
+func (d *device) replaceSecret(hash []byte, now time.Time, grace bool) {
+	d.staleHash, d.staleUntil = nil, time.Time{}
+	if grace {
+		d.staleHash, d.staleUntil = d.SecretHash, now.Add(staleFor)
+	}
+	d.SecretHash = hash
+}
+
 // add pairs a device and returns the value of its cookie.
 func (ds *Devices) add(ctx context.Context, name, userAgent, ip string) (Device, string, error) {
 	id, err := randomToken(10, base32NoPad)
 	if err != nil {
 		return Device{}, "", err
 	}
-	secret, err := randomToken(32, base64.RawURLEncoding)
+	id = strings.ToLower(id)
+	cookie, hash, err := newSecret(id)
 	if err != nil {
 		return Device{}, "", err
 	}
-	sum := sha256.Sum256([]byte(secret))
 	now := ds.clock()
-	d := store.RemoteDevice{ID: strings.ToLower(id), Name: name, UserAgent: userAgent, SecretHash: sum[:], PairedAt: now, LastSeen: now, LastIP: ip,
+	d := store.RemoteDevice{ID: id, Name: name, UserAgent: userAgent, SecretHash: hash, PairedAt: now, LastSeen: now, LastIP: ip,
 		SignedInAt: now}
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
@@ -236,7 +275,7 @@ func (ds *Devices) add(ctx context.Context, name, userAgent, ip string) (Device,
 	dev := &device{RemoteDevice: d, written: now, live: map[*live]struct{}{}, passkeyUntil: now.Add(passkeyWindowFor)}
 	ds.devices[d.ID] = dev
 	ds.publish()
-	return dev.view(now), d.ID + "." + secret, nil
+	return dev.view(now), cookie, nil
 }
 
 // Rename names a device.
@@ -321,7 +360,7 @@ func (ds *Devices) endAll() {
 	defer ds.mu.Unlock()
 	for _, d := range ds.devices {
 		d.end()
-		d.stepUpUntil, d.passkeyUntil, d.ceremony = time.Time{}, time.Time{}, nil
+		d.stepUpUntil, d.passkeyUntil, d.addUntil, d.ceremony = time.Time{}, time.Time{}, time.Time{}, nil
 	}
 }
 
@@ -334,6 +373,10 @@ const (
 	cookieOK                           // a paired device
 	cookieSignedOut                    // a device whose pairing expired, and whose passkey may sign it in again
 	cookieExpired                      // a device whose pairing expired, revoked now
+	// cookieStale is a paired device's secret that a passkey ceremony replaced in the last
+	// minute. It steers, but has no step-up and starts no passkey ceremony; it is neither
+	// counted as a failed check nor cleared, since the browser has the new cookie by then.
+	cookieStale
 )
 
 // check finds the device a cookie value names, if its secret matches, and says whether its
@@ -349,17 +392,21 @@ func (ds *Devices) check(ctx context.Context, value string) (*device, cookieStat
 		return nil, cookieWrong
 	}
 	sum := sha256.Sum256([]byte(secret))
+	now := ds.clock()
 	if subtle.ConstantTimeCompare(sum[:], d.SecretHash) != 1 {
+		if d.staleHash != nil && now.Before(d.staleUntil) && subtle.ConstantTimeCompare(sum[:], d.staleHash) == 1 &&
+			!d.signedOut && !d.expired(now) {
+			return d, cookieStale
+		}
 		return nil, cookieWrong
 	}
-	now := ds.clock()
 	if !d.expired(now) {
 		return d, cookieOK
 	}
 	if len(d.passkeys) > 0 && now.Sub(d.LastSeen) <= deviceLifetime {
 		if !d.signedOut {
 			d.signedOut = true
-			d.stepUpUntil, d.passkeyUntil, d.ceremony = time.Time{}, time.Time{}, nil
+			d.stepUpUntil, d.passkeyUntil, d.addUntil, d.ceremony = time.Time{}, time.Time{}, time.Time{}, nil
 			d.end()
 			ds.logLocked(ctx, store.RemoteLogEntry{Kind: LogExpired, DeviceID: d.ID, Device: d.Name, IP: d.LastIP, Detail: "signed out until its passkey signs it in"})
 			ds.publish()
