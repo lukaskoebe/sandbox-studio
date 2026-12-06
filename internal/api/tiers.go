@@ -1,0 +1,217 @@
+package api
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
+)
+
+// Tiers: what a paired device may do (docs/design/remote-access.md#what-a-remote-device-may-do).
+// Every operation is named here; one that isn't is local only, so a new operation fails
+// closed until it is sorted. TestEveryOperationHasATier keeps the lists complete. Step-up
+// operations stay local only until passkeys come (stage 2).
+//
+// Read is everything the UI shows except secret values. Steer is chats, answers, comments,
+// approvals of network requests and browser clicks, starting and stopping computers,
+// terminals, tasks and Lead plans. Step-up is pushes and pull requests, rules, security levels,
+// providers, teammates, MCP servers and sign-ins, deleting computers and environments, restore,
+// export and import, updates, and writing secrets. Local only is what opens the host or the LAN,
+// reads the host's own secrets, or controls the Studio process.
+var tierLists = map[remote.Tier][]string{
+	remote.Read: {
+		// environments, computers and their files
+		"getHealth", "listEnvironments", "listSandboxes", "getSandbox", "getSandboxDisks", "getSandboxUsage", "getSandboxLineage", "getLineageTree",
+		"getSandboxImport", "getSandboxTools", "getSandboxMCP", "listDisksToMove", "getNestedVirt", "listPorts", "listFiles", "readFile", "downloadFile",
+		"indexFiles", "fileSpace", "gitStatus", "gitDiff", "getTurnChanges", "getPushCommit", "getPushPullRequest", "getReviewHead", "listCheckpoints",
+		"getCheckpointSchedule", "listSessions", "sessionLines", "listTerminals", "listEnvironmentTerminals", "getHarnessRelease", "listMerges", "getMerge",
+		// templates and builds
+		"listTemplates", "getTemplate", "getTemplateSpecVocabulary", "listBuildJobs", "getBuildJob", "getBuildJobLog",
+		// approvals, network and recordings
+		"listApprovals", "listEnvironmentApprovals", "getApproval", "getReviewer", "listRules", "listConnections", "getRecording", "listRecordedRequests",
+		"listPrivateHosts", "listHostPorts",
+		// chats, teammates, tasks and Lead
+		"listChats", "listSandboxChats", "getChat", "listTeammates", "getTeammate", "teammateTimeline", "listHeartbeats", "listTeammateTasks",
+		"listTeammateTaskRuns", "listTaskRuns", "getLead", "getLeadDay", "getLeadPlan", "listLeadAsks", "listLeadOrders", "listLeadPlans",
+		// memory
+		"getMemoryIndex", "getMemoryPage", "listMemoryPages", "listMemoryFacts", "getMemoryFact", "listMemoryScopes", "searchMemory", "listMemorySessions",
+		"getMemorySessionLog", "listMemorySuggestions", "listMemoryConflicts", "getMemoryConflict", "listMemoryDreams", "getMemoryQuality",
+		"getMemoryUsage", "lintMemory",
+		// providers, secrets (names only), MCP servers and forges
+		"listProviders", "listProviderKinds", "listSecrets", "listSecretKinds", "listMCPServers", "getMCPServer", "getMCPServerLog", "listMCPTools",
+		"listMCPCalls", "listMCPTemplates", "searchMCPRegistry", "listForges", "listForgeRepositories",
+		// the browser
+		"getBrowser", "getBrowserCursor", "getBrowserElement", "listBrowserActions", "listBrowserDownloads", "listBrowserPatterns",
+		// settings and system, as shown
+		"getDoctor", "getAutostart", "getSSHAccess", "getSSHAgent", "getGitSigning", "getHostGitIdentity", "getTrackers", "getUpdates", "getCurated",
+		"getOnboarding", "getSetup", "getChatStepsSetting", "getTerminalSetting", "getPreviewSetting",
+		// remote access
+		"getRemoteAccess", "listRemoteDevices", "listRemoteLog",
+	},
+	remote.Steer: {
+		// chats
+		"createChat", "sendPrompt", "queuePrompt", "unqueuePrompt", "cancelChat", "answerQuestion", "setChatModel", "returnToChat",
+		"openChatInTerminal", "renameChat", "undoTurn", "deleteChat",
+		// approvals and reviews: decideApproval refuses a device what isn't steering (deviceMayDecide)
+		"decideApproval", "sendReviewFeedback",
+		// Lead
+		"askLead", "leadSeen", "summarizeLeadDay", "createLeadOrder", "setLeadOrder", "deleteLeadOrder", "runLeadOrder", "createLeadPlan",
+		"messageLeadPlan", "cancelLeadPlan",
+		// memory edits
+		"createMemoryPage", "updateMemoryPage", "deleteMemoryPage", "createMemoryFact", "updateMemoryFact", "deleteMemoryFact", "promoteMemoryFact",
+		"retractMemoryFact", "acceptMemorySuggestion", "dismissMemorySuggestion", "resolveMemoryConflict", "appendMemoryTimeline", "startMemoryDream",
+		// merges between computers
+		"checkMerge", "startMerge", "acceptMerge", "abortMerge",
+		// computers
+		"createSandbox", "createTemplateSandbox", "startSandbox", "stopSandbox", "suspendSandbox", "resumeSandbox", "repairSandboxVM", "resizeSandbox",
+		"resizeSandboxDisks", "setSandboxBase", "clearSandboxBase", "forkSandbox", "rebaseSandbox", "createCheckpoint", "renameCheckpoint",
+		"setCheckpointSchedule", "cloneRepository", "uploadFile", "pasteFile", "updateSandboxHarness", "stopPort", "dismissSandboxProgress",
+		"startSession", "stopSession", "closeTerminal", "renameTerminal", "cancelSandboxImport",
+		// builds
+		"validateBuildSource", "cancelBuildJob",
+		// teammates' heartbeats and tasks
+		"setTeammateHeartbeat", "clearTeammateHeartbeat", "createTeammateTask", "updateTeammateTask", "runTeammateTask",
+		// the browser
+		"controlBrowser", "goBrowser", "navigateBrowser", "setBrowserTakeover", "resizeBrowser", "unkeepBrowserSize", "closeBrowserSession",
+		"setBrowserOwnTab", "setBrowserSharePages", "sendBrowserDownload", "pasteBrowserFile", "giveBrowserComputerFiles",
+		// forges, without changing them
+		"testForge", "dismissForgeAgentHint",
+		// the UI's own state
+		"setCurated", "setOnboarding", "setSetup", "setChatStepsSetting", "setTerminalSetting", "setPreviewSetting", "checkUpdates",
+		// remote access: a device may revoke devices, itself included
+		"revokeRemoteDevice", "revokeAllRemoteDevices",
+	},
+	remote.StepUp: {
+		// environments, builds and templates
+		"createEnvironment", "renameEnvironment", "deleteEnvironment", "submitBuildJob", "rebuildTemplate",
+		// pushes and pull requests
+		"openPullRequest", "pushAgain", "revertApproval",
+		// rules and security levels
+		"createRule", "updateRule", "deleteRule", "setSecurityLevel", "setTeammateSecurityLevel",
+		// teammates
+		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setLeadSettings",
+		// providers and their sign-ins
+		"createProvider", "updateProvider", "deleteProvider", "listProviderModels", "getProviderLogin", "startProviderLogin", "cancelProviderLogin",
+		"sendProviderLoginCode", "pasteProviderLoginToken",
+		// MCP servers and their sign-ins
+		"createMCPServer", "updateMCPServer", "deleteMCPServer", "parseMCPServer", "testMCPServer", "reinstallMCPServer", "setMCPToolPolicy",
+		"setMCPAssignments", "setMCPLoginClient", "startMCPLogin", "pasteMCPLogin", "replayMCPLogin", "signOutMCPServer",
+		// forges
+		"createForge", "deleteForge", "parseForgeURL", "scanForgeHostKey", "pinForgeHostKey", "replaceForgeToken", "setForgeAuth", "setForgeAPI",
+		"removeForgeAPI",
+		// secrets: written, never read
+		"createSecret", "updateSecret", "deleteSecret",
+		// computers: delete, restore, export and import, recordings, preview sign-ins
+		"deleteSandbox", "setSandboxTeammate", "deleteCheckpoint", "restoreCheckpoint", "exportSandbox", "importSandbox", "exportEnvironment",
+		"importEnvironment", "exportMemory", "importMemory", "moveSandboxDisks", "setRecording", "clearRecording", "signInPreview", "signOutPreview",
+		// the browser's sign-ins and patterns
+		"deleteBrowser", "setBrowserStealth", "createBrowserPattern", "deleteBrowserPattern",
+		// updates and trackers
+		"installUpdate", "setUpdates", "setTrackers",
+	},
+	remote.Local: {
+		// secret values and the host's own logins and files
+		"getSecretValue", "listHostFolders", "getHostLogins", "getHostCodexAccount", "listHostOpencodeKeys", "importOpencodeKey",
+		// what opens the host and the LAN to computers, and commit signing
+		"setHostPorts", "setPrivateHosts", "setGitSigning", "setSSHAccess",
+		// the Studio process
+		"setAutostart", "restart", "shutdown",
+		// DevTools and keyed preview hosts
+		"openBrowserDevTools", "openPreview",
+		// remote access itself
+		"updateRemoteAccess", "createRemoteCA", "openRemotePairing", "getRemotePairing", "allowRemotePairing", "denyRemotePairing",
+		"cancelRemotePairing", "renameRemoteDevice",
+	},
+}
+
+// opTiers is tierLists by operation ID.
+var opTiers = func() map[string]remote.Tier {
+	m := map[string]remote.Tier{}
+	for t, ids := range tierLists {
+		for _, id := range ids {
+			if prev, ok := m[id]; ok && prev != t {
+				panic("api: operation " + id + " has two tiers")
+			}
+			m[id] = t
+		}
+	}
+	return m
+}()
+
+// plainTiers are the tiers of the routes registered on the mux without huma, by pattern.
+// Studio's other routes, such as the e2e controls, have none: they are local only.
+var plainTiers = map[string]remote.Tier{
+	"GET /api/events":                                                                  remote.Read,
+	"GET " + mcp.CallbackPath:                                                          remote.Local,
+	"GET /api/environments/{env}/chats/{chat}/stream":                                  remote.Read,
+	"GET /api/environments/{env}/chats/{chat}/items/{item}/image":                      remote.Read,
+	"GET /api/environments/{env}/approvals/{id}/pictures/{n}":                          remote.Read,
+	"GET /api/environments/{env}/sandboxes/{id}/terminals/{name}/attach":               remote.Steer,
+	"GET /api/environments/{env}/providers/{id}/login/terminal":                        remote.StepUp,
+	"GET /api/environments/{env}/teammates/{teammate}/browser/live":                    remote.Steer,
+	"GET /api/environments/{env}/teammates/{teammate}/browser/frame":                   remote.Read,
+	"GET /api/environments/{env}/teammates/{teammate}/browser/actions/{id}/screenshot": remote.Read,
+	"/": remote.Read, // the web UI's files
+}
+
+// TierOf returns the tier of an operation; one without a tier is local only.
+func TierOf(operationID string) remote.Tier {
+	if t, ok := opTiers[operationID]; ok {
+		return t
+	}
+	return remote.Local
+}
+
+// tierExtension is the OpenAPI extension that carries an operation's tier.
+const tierExtension = "x-studio-tier"
+
+// addTier puts each operation's tier in the OpenAPI document as it is added.
+func addTier(_ *huma.OpenAPI, op *huma.Operation) {
+	if op.Extensions == nil {
+		op.Extensions = map[string]any{}
+	}
+	op.Extensions[tierExtension] = string(TierOf(op.OperationID))
+}
+
+// RouteTiers returns the tier of a request on mux: its operation's, or its plain route's.
+// A route with neither is local only.
+func RouteTiers(mux *http.ServeMux, oapi *huma.OpenAPI) func(*http.Request) remote.Tier {
+	byPattern := map[string]remote.Tier{}
+	for path, item := range oapi.Paths {
+		for method, op := range operations(item) {
+			if op != nil {
+				byPattern[method+" "+path] = TierOf(op.OperationID)
+			}
+		}
+	}
+	for p, t := range plainTiers {
+		byPattern[p] = t
+	}
+	return func(r *http.Request) remote.Tier {
+		_, pattern := mux.Handler(r)
+		if pattern == "/" && (r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/")) {
+			return remote.Local // no API route: the web UI's catch-all isn't a reason to let it through
+		}
+		if t, ok := byPattern[pattern]; ok {
+			return t
+		}
+		// A HEAD of a GET route matches the GET pattern.
+		if rest, ok := strings.CutPrefix(pattern, "HEAD "); ok {
+			if t, ok := byPattern["GET "+rest]; ok {
+				return t
+			}
+		}
+		return remote.Local
+	}
+}
+
+// operations lists a path's operations by method.
+func operations(item *huma.PathItem) map[string]*huma.Operation {
+	return map[string]*huma.Operation{
+		http.MethodGet: item.Get, http.MethodPut: item.Put, http.MethodPost: item.Post, http.MethodDelete: item.Delete,
+		http.MethodPatch: item.Patch, http.MethodHead: item.Head, http.MethodOptions: item.Options,
+	}
+}

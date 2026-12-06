@@ -32,6 +32,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/preview"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/secrets"
@@ -74,7 +75,7 @@ type Server struct {
 	// has none.
 	HostLogins *hostlogins.Finder
 	Chats      *chat.Service // its endpoints answer 503 without it
-	// Login runs the subscription sign-ins; their endpoints answer 503 without it.
+	// Login runs the subscription sign-ins; their endpoints answer 503 without it. See docs/design/remote-access.md.
 	Login *login.Service
 	// TaskRuns starts the runs of scheduled tasks for Run now; it answers 503 without it.
 	TaskRuns TaskRunner
@@ -97,6 +98,9 @@ type Server struct {
 	Templates interface {
 		DeleteEnvironment(ctx context.Context, env string) error
 	}
+	// Remote is remote access: its settings, pairings and devices; its
+	// endpoints answer 503 without it. See docs/design/remote-access.md.
+	Remote *remote.Server
 	// deleting runs one environment delete at a time, so two can't both see a second
 	// environment and leave none.
 	deleting sync.Mutex
@@ -112,6 +116,7 @@ type BuildService interface {
 // Register adds the API operations and websocket endpoints to mux.
 func (s *Server) Register(mux *http.ServeMux) huma.API {
 	api := humago.New(mux, config())
+	api.OpenAPI().OnAddOperation = append(api.OpenAPI().OnAddOperation, addTier)
 	s.registerEnvironments(api)
 	s.registerBuilds(api)
 	s.registerSandboxes(api)
@@ -158,6 +163,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerChats(api)
 	s.registerSetup(api)
 	s.registerOnboarding(api)
+	s.registerRemote(api)
 	mux.HandleFunc("GET /api/events", s.streamEvents)
 	mux.HandleFunc("GET "+mcp.CallbackPath, s.mcpCallback)
 	mux.HandleFunc("GET /api/environments/{env}/chats/{chat}/stream", s.streamChat)

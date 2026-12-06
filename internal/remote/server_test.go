@@ -145,7 +145,7 @@ func newTestServer(t *testing.T, app http.Handler, tier func(*http.Request) Tier
 	return &testServer{Server: s, net: fn, st: st, port: 17881}
 }
 
-func (ts *testServer) turnOn(t *testing.T) View {
+func (ts *testServer) turnOn(t *testing.T) Access {
 	t.Helper()
 	suffix := "fritz.box"
 	v, err := ts.Update(context.Background(), Update{Settings: Settings{Interfaces: []string{"wlan0"}}, Suffix: &suffix})

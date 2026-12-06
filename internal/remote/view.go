@@ -19,8 +19,8 @@ var (
 	ErrOff     = errors.New("remote access is off: tick a network in Settings → Remote access first")
 )
 
-// View is remote access as Settings shows it.
-type View struct {
+// Access is remote access as Settings shows it.
+type Access struct {
 	On          bool     `json:"on" doc:"The listener is listening on at least one address"`
 	OffByFlag   bool     `json:"offByFlag" doc:"Studio was started with -remote=off: the listener stays closed whatever the settings say"`
 	URL         string   `json:"url,omitempty" doc:"The address devices open, by the name they should use"`
@@ -53,19 +53,19 @@ type CAView struct {
 }
 
 // View returns remote access as Settings shows it.
-func (s *Server) View(ctx context.Context) (View, error) {
+func (s *Server) View(ctx context.Context) (Access, error) {
 	ifs, err := s.interfaces()
 	if err != nil {
-		return View{}, err
+		return Access{}, err
 	}
 	d := s.discover(ctx)
 	devices, err := s.Devices.List(ctx)
 	if err != nil {
-		return View{}, err
+		return Access{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := View{
+	v := Access{
 		On: len(s.listeners) > 0, OffByFlag: s.Off, URL: s.urlLocked(), Names: slices.Clone(s.names), Listening: []string{}, Problems: []string{},
 		Settings: s.settings, DefaultPort: s.DefaultPort, Interfaces: ifs, Hostname: d.host, RouterName: s.routerName,
 		Domains: d.domains, Devices: len(devices),
@@ -121,18 +121,18 @@ type Update struct {
 
 // Update saves the settings and applies them. Turning remote access on for the first time
 // makes the CA.
-func (s *Server) Update(ctx context.Context, u Update) (View, error) {
+func (s *Server) Update(ctx context.Context, u Update) (Access, error) {
 	set := u.Settings
 	set.Name = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(set.Name), "."))
 	if set.Port != 0 && (set.Port < 1 || set.Port > 65535) {
-		return View{}, fmt.Errorf("%w: the port must be between 1 and 65535", ErrInvalid)
+		return Access{}, fmt.Errorf("%w: the port must be between 1 and 65535", ErrInvalid)
 	}
 	if set.Port != 0 && slices.Contains(s.Reserved, set.Port) {
-		return View{}, fmt.Errorf("%w: port %d is one of Studio's own", ErrInvalid, set.Port)
+		return Access{}, fmt.Errorf("%w: port %d is one of Studio's own", ErrInvalid, set.Port)
 	}
 	ifs, err := s.interfaces()
 	if err != nil {
-		return View{}, err
+		return Access{}, err
 	}
 	known := map[string]Interface{}
 	for _, i := range ifs {
@@ -143,9 +143,9 @@ func (s *Server) Update(ctx context.Context, u Update) (View, error) {
 		i, ok := known[n]
 		switch {
 		case !ok:
-			return View{}, fmt.Errorf("%w: there's no interface %s with an address", ErrInvalid, n)
+			return Access{}, fmt.Errorf("%w: there's no interface %s with an address", ErrInvalid, n)
 		case len(i.Bindable) == 0:
-			return View{}, fmt.Errorf("%w: %s has no private address; remote access only listens on private ones", ErrInvalid, n)
+			return Access{}, fmt.Errorf("%w: %s has no private address; remote access only listens on private ones", ErrInvalid, n)
 		}
 		if !slices.Contains(names, n) {
 			names = append(names, n)
@@ -161,24 +161,24 @@ func (s *Server) Update(ctx context.Context, u Update) (View, error) {
 			suffix = *u.Suffix
 		}
 		if ca, err = s.makeCA(ctx, suffix); err != nil {
-			return View{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+			return Access{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 	}
 	if set.Name != "" {
 		if a, err := netip.ParseAddr(set.Name); err == nil && !a.Is4() {
-			return View{}, fmt.Errorf("%w: use a name or an IPv4 address", ErrInvalid)
+			return Access{}, fmt.Errorf("%w: use a name or an IPv4 address", ErrInvalid)
 		}
 		if ca != nil && !ca.Permits(set.Name) {
-			return View{}, fmt.Errorf("%w: the CA can't sign for %s; it may sign for names ending in %s. Make a new CA with your suffix to use it",
+			return Access{}, fmt.Errorf("%w: the CA can't sign for %s; it may sign for names ending in %s. Make a new CA with your suffix to use it",
 				ErrInvalid, set.Name, strings.Join(ca.Cert.PermittedDNSDomains, ", "))
 		}
 	}
 	raw, err := json.Marshal(set)
 	if err != nil {
-		return View{}, err
+		return Access{}, err
 	}
 	if err := s.Store.SetSetting(ctx, settingsKey, raw); err != nil {
-		return View{}, err
+		return Access{}, err
 	}
 	s.mu.Lock()
 	s.settings, s.ca = set, ca
@@ -190,10 +190,10 @@ func (s *Server) Update(ctx context.Context, u Update) (View, error) {
 
 // NewCA makes a new CA with suffix, which replaces the old one: every device installs it
 // again. Paired devices stay paired.
-func (s *Server) NewCA(ctx context.Context, suffix string) (View, error) {
+func (s *Server) NewCA(ctx context.Context, suffix string) (Access, error) {
 	ca, err := s.makeCA(ctx, suffix)
 	if err != nil {
-		return View{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+		return Access{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	s.mu.Lock()
 	s.ca, s.leaf = ca, nil
@@ -281,9 +281,9 @@ func (s *Server) CancelPairing(id string) {
 }
 
 // RevokeAll revokes every device and turns remote access off.
-func (s *Server) RevokeAll(ctx context.Context, by string) (View, error) {
+func (s *Server) RevokeAll(ctx context.Context, by string) (Access, error) {
 	if _, err := s.Devices.Revoke(ctx, by); err != nil && !errors.Is(err, store.ErrNotFound) {
-		return View{}, err
+		return Access{}, err
 	}
 	s.mu.Lock()
 	set := s.settings

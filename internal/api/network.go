@@ -30,6 +30,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/secretcheck"
 	"github.com/lukaskoebe/sandbox-studio/internal/souls"
@@ -593,6 +594,15 @@ func (s *Server) registerNetwork(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "decideApproval", Method: http.MethodPost, Path: "/api/environments/{env}/approvals/{id}/decide", Tags: []string{"approvals"},
 	}, func(ctx context.Context, in *decideIn) (*struct{ Body ApprovalView }, error) {
+		if _, ok := remote.DeviceFrom(ctx); ok {
+			a, err := s.approvalForDevice(ctx, in.Env, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			if err := deviceMayDecide(a, in.Body.Action, in.Body.Host, in.Body.Scope, in.Body.Remember); err != nil {
+				return nil, err
+			}
+		}
 		id := integrations.Decision{Action: in.Body.Action, Note: strings.TrimSpace(in.Body.Note), Remember: in.Body.Remember, Force: in.Body.Force,
 			UpdateCheckedOut: in.Body.UpdateCheckedOut}
 		if pr := in.Body.PullRequest; pr != nil {
