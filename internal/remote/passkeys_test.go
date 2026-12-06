@@ -523,8 +523,8 @@ func TestPasskeySignsInAgain(t *testing.T) {
 	code, body, _ = p.call("GET", "/api/auth/status", cookie, "")
 	var st statusView
 	_ = json.Unmarshal(body, &st)
-	if st.Authenticated || !st.SignIn || st.Device == nil || !st.Device.SignedOut {
-		t.Fatalf("status while signed out: %s", body)
+	if code != 200 || st.Authenticated || !st.SignIn || st.Device == nil || !st.Device.SignedOut {
+		t.Fatalf("status while signed out: %d %s", code, body)
 	}
 	if code, _, _ := p.call("GET", "/api/whoami", plain, ""); code != 401 {
 		t.Fatalf("the device without a passkey: %d", code)
