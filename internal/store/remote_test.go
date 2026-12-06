@@ -43,6 +43,72 @@ func TestRemoteDevicesRevoke(t *testing.T) {
 	}
 }
 
+// TestRemotePasskeys: a device's passkeys are kept, used and removed; revoking the device
+// deletes them, and signing in again renews it with a new secret.
+func TestRemotePasskeys(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.Now().Truncate(time.Second)
+	for _, id := range []string{"a", "b"} {
+		if err := s.AddRemoteDevice(ctx, RemoteDevice{ID: id, Name: "Phone " + id, SecretHash: []byte{1}, PairedAt: now, LastSeen: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []RemotePasskey{
+		{ID: []byte("key-a1"), DeviceID: "a", RPID: "studio.fritz.box", PublicKey: []byte{9}, Transports: []string{"internal", "hybrid"}, BackupEligible: true, CreatedAt: now},
+		{ID: []byte("key-a2"), DeviceID: "a", RPID: "studio.fritz.box", PublicKey: []byte{9}, CreatedAt: now.Add(time.Second)},
+		{ID: []byte("key-b1"), DeviceID: "b", RPID: "studio.fritz.box", PublicKey: []byte{9}, CreatedAt: now},
+	} {
+		if err := s.AddRemotePasskey(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := s.RemotePasskeys(ctx)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("passkeys = %v, %v", list, err)
+	}
+	if p := list[0]; string(p.ID) != "key-a1" || len(p.Transports) != 2 || !p.BackupEligible || !p.LastUsed.IsZero() {
+		t.Fatalf("first passkey = %+v", p)
+	}
+	if err := s.UseRemotePasskey(ctx, []byte("key-a1"), 7, true, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteRemotePasskey(ctx, "b", []byte("key-a2")); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleting a's passkey as b's: err = %v, want ErrNotFound", err)
+	}
+	if err := s.DeleteRemotePasskey(ctx, "a", []byte("key-a2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SignInRemoteDevice(ctx, "a", []byte{2}, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	devices, _ := s.RemoteDevices(ctx)
+	if d := devices[0]; d.ID != "a" || d.SecretHash[0] != 2 || !d.SignedInAt.Equal(now.Add(time.Hour)) || !d.PairedAt.Equal(now) {
+		t.Fatalf("after signing in: %+v", d)
+	}
+	if d := devices[1]; !d.SignedInAt.Equal(now) {
+		t.Fatalf("b signed in at %v, want its pairing %v", d.SignedInAt, now)
+	}
+	if _, err := s.RevokeRemoteDevices(ctx, now, "a"); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = s.RemotePasskeys(ctx)
+	if len(list) != 1 || string(list[0].ID) != "key-b1" {
+		t.Fatalf("passkeys after revoking a = %v", list)
+	}
+	var left int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM remote_passkeys WHERE device_id = 'a'").Scan(&left); err != nil || left != 0 {
+		t.Fatalf("a's passkeys in the table after its revoke: %d, %v", left, err)
+	}
+	if err := s.SignInRemoteDevice(ctx, "a", nil, now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("signing in a revoked device: err = %v, want ErrNotFound", err)
+	}
+}
+
 func TestRemoteLogGroupsByBucket(t *testing.T) {
 	ctx := context.Background()
 	s, err := Open(ctx, ":memory:")
