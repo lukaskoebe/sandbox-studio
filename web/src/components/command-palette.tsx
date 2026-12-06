@@ -65,6 +65,7 @@ import { rank } from "@/lib/mentions"
 import { setPaletteOpen, usePaletteOpen } from "@/lib/palette"
 import { newThreadWith } from "@/lib/new-thread"
 import { askPower } from "@/lib/power"
+import { onDevice } from "@/lib/remote"
 import { useStartNewChat } from "@/lib/new-chat"
 import { usePreviewSetting } from "@/lib/preview-setting"
 import { teammateSettings } from "@/lib/teammate-settings"
@@ -581,22 +582,25 @@ export function CommandPalette({
       resetStoredSizes,
       <ArrowsInLineHorizontalIcon />
     )
-    act(
-      "restart",
-      "Restart Studio…",
-      "Studio",
-      "reboot reload server",
-      () => askPower("restart"),
-      <ArrowClockwiseIcon />
-    )
-    act(
-      "quit",
-      "Quit Studio…",
-      "Studio",
-      "shut down shutdown stop exit close app server",
-      () => askPower("quit"),
-      <PowerIcon />
-    )
+    // A paired device can't restart or quit Studio, so it isn't offered there.
+    if (!onDevice())
+      act(
+        "restart",
+        "Restart Studio…",
+        "Studio",
+        "reboot reload server",
+        () => askPower("restart"),
+        <ArrowClockwiseIcon />
+      )
+    if (!onDevice())
+      act(
+        "quit",
+        "Quit Studio…",
+        "Studio",
+        "shut down shutdown stop exit close app server",
+        () => askPower("quit"),
+        <PowerIcon />
+      )
     return out
   }, [
     env,

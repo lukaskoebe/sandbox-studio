@@ -24,6 +24,7 @@ import {
 } from "@/lib/api/client"
 import type { paths } from "@/lib/api/schema.gen"
 import { cn } from "@/lib/utils"
+import { onDevice } from "@/lib/remote"
 
 type DecideBody =
   paths["/api/environments/{env}/approvals/{id}/decide"]["post"]["requestBody"]["content"]["application/json"]
@@ -556,11 +557,15 @@ export function initialDecision(approval: Approval) {
   const owner = approval.teammate
   // Without patterns from the server, the requested host itself is the one choice.
   const patterns = net?.patterns?.length ? net.patterns : net ? [net.host] : []
+  // A paired device may allow the exact host but not a wildcard (docs/design/remote-access.md).
+  const usable = onDevice()
+    ? patterns.filter((p) => !p.includes("*"))
+    : patterns
   return {
     patterns,
     pattern:
-      patterns.find((p) => patternLevel(p) === owner?.patternLevel) ??
-      patterns[0],
+      usable.find((p) => patternLevel(p) === owner?.patternLevel) ??
+      (usable.length > 0 ? usable[0] : (net?.host ?? patterns[0])),
     // A write starts as an allow of writes like it, not of every write to the host. One whose
     // headers name another method could be any method upstream, which an allow of its own
     // method doesn't cover, so it starts at the host.

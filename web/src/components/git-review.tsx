@@ -88,6 +88,7 @@ import { draftBase, useReviewDraft } from "@/lib/review-drafts"
 import { cn, formatAge } from "@/lib/utils"
 import { viewedScope } from "@/lib/viewed-files"
 import { DraftPictures } from "@/components/draft-pictures"
+import { hostOnlyShort, useOnDevice } from "@/lib/remote"
 
 type Action = "allow" | "deny" | "dismiss"
 
@@ -479,6 +480,8 @@ function PushReview({
 }) {
   const git = approval.git
   const diffView = useRef<DiffViewHandle>(null)
+  // A paired device can reject and comment; a push or pull request needs the host.
+  const device = useOnDevice()
   const review = git?.review
   const proposal = review?.pullRequest
   const pending = approval.status === "pending"
@@ -789,7 +792,8 @@ function PushReview({
               variant="outline"
               size="xs"
               className="ml-auto"
-              disabled={pushAgain.isPending}
+              disabled={device || pushAgain.isPending}
+              title={device ? hostOnlyShort : undefined}
               onClick={() => pushAgain.mutate({ ...params })}
             >
               {pushAgain.isPending && <Spinner className="size-3" />}
@@ -810,7 +814,8 @@ function PushReview({
               variant="outline"
               size="xs"
               className="ml-auto"
-              disabled={openLater.isPending}
+              disabled={device || openLater.isPending}
+              title={device ? hostOnlyShort : undefined}
               onClick={() =>
                 openLater.mutate({
                   ...params,
@@ -992,8 +997,11 @@ function PushReview({
               size="sm"
               variant={forced ? "destructive" : "default"}
               disabled={
-                decide.isPending || (!!proposal && openPR && !prTitle.trim())
+                device ||
+                decide.isPending ||
+                (!!proposal && openPR && !prTitle.trim())
               }
+              title={device ? hostOnlyShort : undefined}
               onClick={() => act("allow")}
             >
               {busy("allow") && <Spinner />}

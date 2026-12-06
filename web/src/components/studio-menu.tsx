@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Ident } from "@/components/ident"
 import { $api, errorMessage, fetchClient } from "@/lib/api/client"
+import { hostOnlyShort, useOnDevice } from "@/lib/remote"
 import {
   askPower,
   closePower,
@@ -78,6 +79,8 @@ async function awaitRestart(before: string | undefined): Promise<boolean> {
  */
 export function StudioMenu({ version }: { version?: string }) {
   const queryClient = useQueryClient()
+  // A paired device can't restart or quit Studio (docs/design/remote-access.md).
+  const device = useOnDevice()
   const navigate = useNavigate()
   const { env } = useParams({ strict: false })
   const showUpdates = () =>
@@ -159,16 +162,29 @@ export function StudioMenu({ version }: { version?: string }) {
             <SparkleIcon />
             What's new
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => askPower("restart")}>
+          <DropdownMenuItem
+            disabled={device}
+            title={device ? hostOnlyShort : undefined}
+            onClick={() => askPower("restart")}
+          >
             <ArrowClockwiseIcon />
             Restart Studio…
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => askPower("quit")}>
+        <DropdownMenuItem
+          disabled={device}
+          title={device ? hostOnlyShort : undefined}
+          onClick={() => askPower("quit")}
+        >
           <PowerIcon />
           Quit Studio…
         </DropdownMenuItem>
+        {device && (
+          <p className="px-2 py-1 text-caption text-muted-foreground">
+            Restart and quit work on the computer running Studio.
+          </p>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

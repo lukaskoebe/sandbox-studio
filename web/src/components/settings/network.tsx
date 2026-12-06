@@ -10,6 +10,8 @@ import {
   WarningIcon,
 } from "@phosphor-icons/react"
 import { SettingsPage } from "@/components/settings/page"
+import { HostOnlyNote } from "@/components/host-only"
+import { useOnDevice } from "@/lib/remote"
 import { SectionHeader } from "@/components/section-header"
 import {
   AlertDialog,
@@ -38,10 +40,19 @@ import {
 } from "@/lib/api/client"
 
 export function NetworkSettings({ env }: { env: string }) {
+  // A paired device sees what's open, but changes it only on the host.
+  const device = useOnDevice()
   return (
     <SettingsPage title="Ports and LAN">
-      <HostPortsSection key={`host-${env}`} env={env} />
-      <LocalNetworkSection key={`lan-${env}`} env={env} />
+      {device && (
+        <HostOnlyNote>
+          Change these on the computer running Studio.
+        </HostOnlyNote>
+      )}
+      <fieldset disabled={device} className="contents">
+        <HostPortsSection key={`host-${env}`} env={env} />
+        <LocalNetworkSection key={`lan-${env}`} env={env} />
+      </fieldset>
     </SettingsPage>
   )
 }

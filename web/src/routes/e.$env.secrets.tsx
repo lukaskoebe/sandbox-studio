@@ -40,6 +40,8 @@ import { SectionHeader } from "@/components/section-header"
 import { $api, type Secret } from "@/lib/api/client"
 import { groupByScope, scopeValue, type SecretGroup } from "@/lib/secrets"
 import { cn, formatAge } from "@/lib/utils"
+import { HostOnlyNote } from "@/components/host-only"
+import { hostOnlyShort, useOnDevice } from "@/lib/remote"
 
 export const Route = createFileRoute("/e/$env/secrets")({
   // edit opens the dialog of the secret with that ID, as a secret.rejected card does.
@@ -88,6 +90,8 @@ function SecretsPage() {
   const groups = groupByScope(secrets.data ?? [], teammateNames, sandboxNames)
   const empty = !secrets.isPending && groups.length === 0
   const managed = useManagedSecrets(env)
+  // A paired device never reads or writes a secret (docs/design/remote-access.md).
+  const device = useOnDevice()
 
   return (
     <>
@@ -96,7 +100,13 @@ function SecretsPage() {
         actions={
           <>
             {!empty && (
-              <Button ref={add} size="sm" onClick={() => setDialog({})}>
+              <Button
+                ref={add}
+                size="sm"
+                disabled={device}
+                title={device ? hostOnlyShort : undefined}
+                onClick={() => setDialog({})}
+              >
                 <PlusIcon />
                 Add secret
               </Button>
@@ -131,6 +141,12 @@ function SecretsPage() {
           </>
         }
       >
+        {device && (
+          <HostOnlyNote>
+            Add and change secrets on the computer running Studio. A paired
+            device never sees their values.
+          </HostOnlyNote>
+        )}
         {secrets.isPending ? (
           <Spinner className="mx-auto block" />
         ) : groups.length ? (
@@ -149,7 +165,13 @@ function SecretsPage() {
             icon={KeyIcon}
             title="No secrets yet"
             action={
-              <Button ref={add} size="sm" onClick={() => setDialog({})}>
+              <Button
+                ref={add}
+                size="sm"
+                disabled={device}
+                title={device ? hostOnlyShort : undefined}
+                onClick={() => setDialog({})}
+              >
                 <PlusIcon />
                 Add secret
               </Button>
