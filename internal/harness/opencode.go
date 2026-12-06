@@ -169,6 +169,11 @@ func (OpenCode) JoinsPrompts() bool { return true }
 // (packages/cli/src/acp at v2.4.5).
 func (OpenCode) ReportsCompaction() bool { return true }
 
+// SessionsLate: OpenCode 2 copies 1.x sessions into its new tables in the background once its
+// server starts, and until a session is copied it answers "session not found" for it, as it
+// does on the first start after a computer moved from a 1.x base image.
+func (OpenCode) SessionsLate() bool { return true }
+
 // ACPEnv is empty: `opencode acp` reads the same config as the TUI.
 func (OpenCode) ACPEnv(Provider) map[string]string { return nil }
 

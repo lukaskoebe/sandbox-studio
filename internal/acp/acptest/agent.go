@@ -60,6 +60,9 @@ type Agent struct {
 	// invalid params "session not found: <id>", as OpenCode does.
 	MissingSessions        bool
 	MissingAsInvalidParams bool
+	// LateSessions answers this many session/resume and session/load requests with invalid
+	// params "session not found", as OpenCode 2 does while it copies 1.x sessions.
+	LateSessions int
 	// ReopenFails answers session/resume and session/load with an internal error of this
 	// message, as an agent does when it can't read its sessions for a while.
 	ReopenFails string
@@ -279,7 +282,13 @@ func (a *Agent) call(id json.RawMessage, method string, params json.RawMessage) 
 			a.reply(id, nil, &rpcError{Code: -32603, Message: a.ReopenFails})
 			return
 		}
-		if (a.MissingSessions || p.SessionID != a.SessionID) && a.MissingAsInvalidParams {
+		a.mu.Lock()
+		late := a.LateSessions > 0
+		if late {
+			a.LateSessions--
+		}
+		a.mu.Unlock()
+		if late || (a.MissingSessions || p.SessionID != a.SessionID) && a.MissingAsInvalidParams {
 			a.reply(id, nil, &rpcError{Code: -32602, Message: "session not found: " + p.SessionID})
 			return
 		}

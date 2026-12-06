@@ -551,6 +551,8 @@ func TestChatOrphaned(t *testing.T) {
 }
 
 func chatOrphaned(t *testing.T, invalidParams bool) {
+	defer func(d time.Duration) { lateSessions = d }(lateSessions)
+	lateSessions = 450 * time.Millisecond
 	f := newFixture(t, &acptest.Agent{MissingSessions: true, MissingAsInvalidParams: invalidParams, Turns: []acptest.Turn{{Steps: steps(chunk(agentChunk, "Hi"))}}})
 	ctx := context.Background()
 	f.wait(t, f.send(t, "hello").ID)
@@ -569,6 +571,26 @@ func chatOrphaned(t *testing.T, invalidParams bool) {
 	}
 	if _, err := f.s.Send(ctx, f.sb.EnvironmentID, f.chat.ID, f.launch(), Prompt{Text: "hi"}); !strings.Contains(fmt_(err), "start a new chat") {
 		t.Fatalf("again: %v", err)
+	}
+}
+
+// OpenCode 2 doesn't know a 1.x session until it has copied it, which it does in the background
+// after it starts: the chat asks again rather than close.
+func TestChatLateSession(t *testing.T) {
+	defer func(d time.Duration) { lateSessions = d }(lateSessions)
+	lateSessions = 4500 * time.Millisecond
+	f := newFixture(t, &acptest.Agent{Turns: []acptest.Turn{{Steps: steps(chunk(agentChunk, "Hi"))}, {Steps: steps(chunk(agentChunk, "Again"))}}})
+	ctx := context.Background()
+	f.wait(t, f.send(t, "hello").ID)
+	f.g.killAgent()
+	waitGone(t, f)
+	f.agent.LateSessions = 3
+	turn, log := f.wait(t, f.send(t, "hi").ID)
+	if turn.StopReason != "end_turn" || !strings.Contains(kinds(log.Items), "agent") {
+		t.Fatalf("stop %q items %s", turn.StopReason, kinds(log.Items))
+	}
+	if c, _ := f.s.Store.Chat(ctx, f.sb.EnvironmentID, f.chat.ID); c.State == store.ChatOrphaned {
+		t.Fatal("the chat was closed")
 	}
 }
 

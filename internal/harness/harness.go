@@ -123,6 +123,13 @@ type CompactionReporter interface {
 	ReportsCompaction() bool
 }
 
+// LateSessions is a harness whose ACP agent may not know an existing session for a while after
+// it starts, and answers that it has none: chats try such a session again for a while before
+// they close the chat.
+type LateSessions interface {
+	SessionsLate() bool
+}
+
 var all = []Harness{OpenCode{}, Claude{}, Codex{}}
 
 // Lookup returns the adapter of a harness by its name (teammates.Harness*).

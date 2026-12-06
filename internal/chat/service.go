@@ -43,6 +43,7 @@ var (
 	steerTimeout = 30 * time.Second       // how long the agent may take to answer _session/steering
 	slotRetry    = 250 * time.Millisecond // how often a start looks for a free slot
 	slotWait     = 7 * time.Second        // how long a retired agent's slot may take to free
+	lateSessions = 45 * time.Second       // how long an agent may not know a session yet (harness.LateSessions)
 )
 
 // Conflict is a request the chat's state refuses; the API answers 409 with its text.
@@ -882,6 +883,7 @@ type live struct {
 	steers    bool       // the agent takes _session/steering
 	joins     bool       // a session/prompt sent while a turn runs goes into it (harness.PromptJoiner)
 	offers    acp.Offers // what Initialize offers beyond elicitation (harness.CompactionReporter)
+	late      bool       // the agent may not know an existing session at first (harness.LateSessions)
 	session   string
 	model     string // the model the session was switched to (Launch.Model); "" while it runs on the default
 
@@ -972,6 +974,9 @@ func (s *Service) startAgent(ctx context.Context, c store.Chat, launch Launch, r
 	}
 	if r, ok := h.(harness.CompactionReporter); ok {
 		l.offers.CompactionUpdates = r.ReportsCompaction()
+	}
+	if r, ok := h.(harness.LateSessions); ok {
+		l.late = r.SessionsLate()
 	}
 	l.conn = acp.NewConn(rwc, l)
 	replay, err := l.open(ctx, c, h.ACPMCPServers(), reload)
@@ -1169,20 +1174,31 @@ func (l *live) open(ctx context.Context, c store.Chat, servers []acp.MCPServer, 
 		return newSession()
 	}
 	l.session = c.ACPSessionID
-	var replay *folder
-	switch {
-	case l.caps.LoadSession && (reload || !l.caps.CanResume()):
-		replay, err = l.load(ctx, servers)
-	case l.caps.CanResume():
-		err = l.conn.ResumeSession(ctx, l.session, Workdir, servers)
-	default:
-		err = errCantResume
+	reopen := func() (*folder, error) {
+		switch {
+		case l.caps.LoadSession && (reload || !l.caps.CanResume()):
+			return l.load(ctx, servers)
+		case l.caps.CanResume():
+			return nil, l.conn.ResumeSession(ctx, l.session, Workdir, servers)
+		}
+		return nil, errCantResume
 	}
+	replay, err := reopen()
 	var ae *acp.Error
 	if errors.As(err, &ae) && !l.s.answered(ctx, c) {
 		// The agent never kept a session it didn't answer in, such as one whose first
 		// message was stopped: nothing is lost by starting over.
 		return newSession()
+	}
+	// An agent that copies its old sessions as it starts may not have this one yet: it is
+	// asked again for a while before the chat is closed (harness.LateSessions).
+	for until, wait := time.Now().Add(lateSessions), lateSessions/45; l.late && errors.As(err, &ae) && sessionGone(ae) && ae != errCantResume && time.Now().Before(until); wait = min(2*wait, lateSessions/9) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(wait):
+		}
+		replay, err = reopen()
 	}
 	if errors.As(err, &ae) && sessionGone(ae) {
 		l.s.orphan(c)
