@@ -34,6 +34,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { $api, errorMessage, type Approval } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
 import type { McpServer } from "@/lib/mcp"
+import { onDevice, useOnDevice } from "@/lib/remote"
 import { ago, when } from "@/lib/time"
 
 type LoginStart = components["schemas"]["LoginStart"]
@@ -54,6 +55,22 @@ export function useSignIn(env: string, server: Target) {
     "/api/environments/{env}/mcp/{id}/login"
   )
   const begin = async () => {
+    // A paired phone signs in in paste mode, from a link in the paste dialog: a tab opened
+    // first would hide the passkey check this may ask for.
+    if (onDevice()) {
+      try {
+        const s = await start.mutateAsync({
+          params: { path: { env, id: server.id } },
+        })
+        setPending(s)
+        setPasting(true)
+      } catch (err) {
+        toast.error(`Could not sign in to ${server.title}`, {
+          description: errorMessage(err),
+        })
+      }
+      return
+    }
     const tab = window.open("", "_blank")
     try {
       const s = await start.mutateAsync({
@@ -158,6 +175,7 @@ function PasteDialog({
     }
   )
   const valid = /^https?:\/\/\S+$/.test(address.trim())
+  const device = useOnDevice()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
@@ -168,10 +186,23 @@ function PasteDialog({
             <span className="font-mono break-all">
               {pending?.redirectUri ?? "its redirect address"}
             </span>
-            . That page may not load: copy the whole address from the tab's
-            address bar, code and all, and Studio finishes the sign-in with it.
+            .{" "}
+            {device
+              ? "That is the computer running Studio, so on this phone the page won't load. Copy the whole address from the tab's address bar, code and all, and paste it here."
+              : "That page may not load: copy the whole address from the tab's address bar, code and all, and Studio finishes the sign-in with it."}
           </DialogDescription>
         </DialogHeader>
+        {device && pending && (
+          <Button
+            variant="outline"
+            render={
+              <a href={pending.url} target="_blank" rel="noopener noreferrer" />
+            }
+          >
+            <SignInIcon />
+            Open the sign-in page
+          </Button>
+        )}
         <form
           className="grid gap-3"
           onSubmit={(e) => {
@@ -197,8 +228,9 @@ function PasteDialog({
               onChange={(e) => setAddress(e.target.value)}
             />
             <FieldDescription>
-              It works once, within 10 minutes of Sign in, and only in this
-              Studio session.
+              {device
+                ? "It works once, within 10 minutes of Sign in, and only on this device."
+                : "It works once, within 10 minutes of Sign in, and only in this Studio session."}
             </FieldDescription>
           </Field>
           {paste.isError && (
