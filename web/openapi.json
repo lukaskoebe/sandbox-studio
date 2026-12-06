@@ -22005,7 +22005,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "get": {
         "description": "Returns a sign-in's login window, open or ended, with why it ended.",
@@ -22066,7 +22067,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "post": {
         "description": "Opens Studio's login window for a sign-in a package server's program asked for: a browser VM of its own, started for this sign-in, opens the provider's page. It reaches only the sites the sign-in goes through, and its localhost reaches the program on the sign-in's port alone. It answers while the browser starts; watch it over .../window/live. A sign-in whose window is open gets it back, and one whose window ended gets none. Studio runs a few windows at once.",
@@ -22127,7 +22129,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/mcp/{id}/test": {
