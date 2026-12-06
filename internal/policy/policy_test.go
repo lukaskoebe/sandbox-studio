@@ -52,7 +52,7 @@ func TestSuggestionsAndPatterns(t *testing.T) {
 	if got := Suggestions("registry.npmjs.org"); !slices.Equal(got, []string{"registry.npmjs.org", "*.npmjs.org"}) {
 		t.Errorf("got %v", got)
 	}
-	if got := Suggestions("lukas.github.io"); !slices.Equal(got, []string{"lukas.github.io", "*.lukas.github.io"}) {
+	if got := Suggestions("sam.github.io"); !slices.Equal(got, []string{"sam.github.io", "*.sam.github.io"}) {
 		t.Errorf("public suffix offered as a wildcard: %v", got)
 	}
 	for _, ok := range []string{"*", "*.example.com", "Example.COM.", "10.0.0.1", "::1", "_dmarc.example.com"} {

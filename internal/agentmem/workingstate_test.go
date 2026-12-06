@@ -9,8 +9,8 @@ import (
 
 func TestWorkingState(t *testing.T) {
 	for _, s := range []string{
-		"In sandbox tektara, the example house is committed on branch beispielhaus in the tektara and tektara-system repos, not pushed, and both checkouts stay on that branch.",
-		"In sandbox tektara, steps 1 and 2 are committed on branch bim-schritt-1 and not pushed.",
+		"In sandbox atlas, the example house is committed on branch example-house in the atlas and atlas-system repos, not pushed, and both checkouts stay on that branch.",
+		"In sandbox atlas, steps 1 and 2 are committed on branch step-1 and not pushed.",
 		"The fix is committed to the feature branch.",
 		"The repo has fix-login checked out.",
 		"In sandbox dev, api is checked out on branch main.",
@@ -27,7 +27,7 @@ func TestWorkingState(t *testing.T) {
 		}
 	}
 	for _, s := range []string{
-		"In sandbox tektara, the repository is checked out at ~/work/tektara.",
+		"In sandbox atlas, the repository is checked out at ~/work/atlas.",
 		"The project's tests run with make test.",
 		"The dev server listens on port 5173.",
 		"The user prefers squash merges.",
@@ -43,11 +43,11 @@ func TestWorkingState(t *testing.T) {
 }
 
 func TestExtractionDropsWorkingState(t *testing.T) {
-	transcript := "user: commit it on beispielhaus but don't push. The tests run with make test."
+	transcript := "user: commit it on example-house but don't push. The tests run with make test."
 	got, _, err := parseFacts(`{"facts": [
-		{"text": "In sandbox tektara, the example house is committed on branch beispielhaus, not pushed.", "kind": "fact", "tier": "inferred", "reach": "project", "entities": ["tektara"], "attribute": "", "evidence": "commit it on beispielhaus but don't push"},
-		{"text": "The fix for the login bug is in progress.", "kind": "fact", "tier": "inferred", "reach": "task", "entities": ["tektara"], "attribute": "", "evidence": "commit it on beispielhaus"},
-		{"text": "In sandbox tektara, tests run with make test.", "kind": "fact", "tier": "inferred", "reach": "project", "entities": ["tektara"], "attribute": "test_command", "evidence": "The tests run with make test."}
+		{"text": "In sandbox atlas, the example house is committed on branch example-house, not pushed.", "kind": "fact", "tier": "inferred", "reach": "project", "entities": ["atlas"], "attribute": "", "evidence": "commit it on example-house but don't push"},
+		{"text": "The fix for the login bug is in progress.", "kind": "fact", "tier": "inferred", "reach": "task", "entities": ["atlas"], "attribute": "", "evidence": "commit it on example-house"},
+		{"text": "In sandbox atlas, tests run with make test.", "kind": "fact", "tier": "inferred", "reach": "project", "entities": ["atlas"], "attribute": "test_command", "evidence": "The tests run with make test."}
 	], "summary": "Committed the example house."}`, transcript)
 	if err != nil {
 		t.Fatal(err)
@@ -82,8 +82,8 @@ func TestDreamTidiesConflicts(t *testing.T) {
 
 	// Dreaming retracts inferred working-state facts, which closes their conflict, keeps a
 	// user's, and asks about an open conflict that never got a card.
-	a := f.mk(ada, "In sandbox tektara, steps 1 and 2 are committed on branch bim-schritt-1 and not pushed.", memory.TierInferred, "", "tektara", "", day(3))
-	b := f.mk(ada, "In sandbox tektara, the example house is committed on branch beispielhaus, not pushed.", memory.TierInferred, "", "tektara", "", day(3))
+	a := f.mk(ada, "In sandbox atlas, steps 1 and 2 are committed on branch step-1 and not pushed.", memory.TierInferred, "", "atlas", "", day(3))
+	b := f.mk(ada, "In sandbox atlas, the example house is committed on branch example-house, not pushed.", memory.TierInferred, "", "atlas", "", day(3))
 	mine := f.mk(ada, "The release branch is never pushed before review.", memory.TierUser, "", "release", "", day(3))
 	if _, _, err := f.mem.OpenConflict(f.ctx, f.env, a.ID, b.ID, "contradiction", ""); err != nil {
 		t.Fatal(err)

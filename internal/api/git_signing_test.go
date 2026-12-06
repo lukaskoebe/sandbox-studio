@@ -23,7 +23,7 @@ import (
 func TestCommitSigningReachesTheGitConfig(t *testing.T) {
 	h, s := newTestServer(t)
 	ctx := context.Background()
-	s.HostGit = func(context.Context) GitIdentity { return GitIdentity{Name: "Lukas", Email: "lukas@example.com"} }
+	s.HostGit = func(context.Context) GitIdentity { return GitIdentity{Name: "Sam", Email: "sam@example.com"} }
 	ring := agent.NewKeyring()
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	if err := ring.Add(agent.AddedKey{PrivateKey: priv, Comment: "laptop"}); err != nil {

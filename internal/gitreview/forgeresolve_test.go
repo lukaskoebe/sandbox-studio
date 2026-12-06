@@ -26,7 +26,7 @@ func newResolveHarness(t *testing.T) (*Service, *store.Store, store.Sandbox, *fa
 		t.Fatal(err)
 	}
 	g, fg := newFakeGitLab(t)
-	fg.me = "lukas"
+	fg.me = "sam"
 	sec := store.Secret{ID: store.NewID(), Name: "FORGE_TOKEN", Sealed: []byte("sealed"), Hosts: []string{"127.0.0.1"}}
 	f, err := st.CreateForge(ctx, store.Forge{ID: store.NewID(), EnvironmentID: env.ID, Name: "lab", Kind: KindGitLab, BaseURL: g.BaseURL}, sec)
 	if err != nil {
@@ -108,7 +108,7 @@ func TestResolvingThreadsWaitsForApproval(t *testing.T) {
 		t.Fatalf("pending: %v", pending)
 	}
 	d, err := ResolveDetail(pending[0])
-	if err != nil || d.Title != "Fix x" || d.Account != "lukas" || len(d.Threads) != 1 {
+	if err != nil || d.Title != "Fix x" || d.Account != "sam" || len(d.Threads) != 1 {
 		t.Fatalf("detail: %+v %v", d, err)
 	}
 	if th := d.Threads[0]; th.ID != "d1" || th.Path != "a.go" || th.Line != 2 || th.Author != "bob" || th.Body != "Why 2?" {

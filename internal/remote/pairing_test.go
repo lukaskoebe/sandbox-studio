@@ -30,11 +30,11 @@ func TestPairingCodeAndAllow(t *testing.T) {
 		t.Fatalf("code %q, want XXXX-XXXX in Crockford base32", p.Code)
 	}
 	// Typed in lower case, without the hyphen.
-	claim, token, err := ps.Claim("", strings.ToLower(strings.ReplaceAll(p.Code, "-", "")), "  Lukas's   iPhone ", "Mozilla/5.0 (iPhone)", "192.168.178.31")
+	claim, token, err := ps.Claim("", strings.ToLower(strings.ReplaceAll(p.Code, "-", "")), "  Sam's   iPhone ", "Mozilla/5.0 (iPhone)", "192.168.178.31")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claim.Name != "Lukas's iPhone" || len(claim.Words) != 2 || token == "" {
+	if claim.Name != "Sam's iPhone" || len(claim.Words) != 2 || token == "" {
 		t.Fatalf("claim %+v", claim)
 	}
 	// No device, and no cookie, before the host allows it.

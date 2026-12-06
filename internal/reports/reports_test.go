@@ -35,7 +35,7 @@ func newService(t *testing.T) (*Service, store.Sandbox) {
 	if err := st.SetPrivateHosts(ctx, env.ID, []store.PrivateHost{{Host: "*.corp.internal"}}); err != nil {
 		t.Fatal(err)
 	}
-	return &Service{Store: st, Host: func() []Name { return []Name{{"lkoebe", "user"}, {"thinkpad-x1", "machine"}} }}, sb
+	return &Service{Store: st, Host: func() []Name { return []Name{{"jdoe", "user"}, {"thinkpad-x1", "machine"}} }}, sb
 }
 
 func (s *Service) call(t *testing.T, sb store.Sandbox, title, body string) (Result, error) {
@@ -54,7 +54,7 @@ func (s *Service) call(t *testing.T, sb store.Sandbox, title, body string) (Resu
 func TestAReportIsAnonymizedAndWaitsForTheUser(t *testing.T) {
 	s, sb := newService(t)
 	res, err := s.call(t, sb, "studio pr checks hangs in checkout-service",
-		"Maximiliane ran `studio pr checks --wait` in /home/lkoebe/src and /workspace/checkout for git.corp.internal on thinkpad-x1; "+
+		"Maximiliane ran `studio pr checks --wait` in /home/jdoe/src and /workspace/checkout for git.corp.internal on thinkpad-x1; "+
 			"Max Mustermann <max@acme.example> saw it hang.")
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestAReportIsAnonymizedAndWaitsForTheUser(t *testing.T) {
 	if p.Body != want {
 		t.Errorf("body\n got %q\nwant %q", p.Body, want)
 	}
-	for _, leak := range []string{"Maximiliane", "lkoebe", "thinkpad", "acme", "corp.internal", "checkout"} {
+	for _, leak := range []string{"Maximiliane", "jdoe", "thinkpad", "acme", "corp.internal", "checkout"} {
 		if strings.Contains(strings.ToLower(p.Title+p.Body+p.Footer), strings.ToLower(leak)) {
 			t.Errorf("%q is still in the report", leak)
 		}

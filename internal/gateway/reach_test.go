@@ -9,7 +9,7 @@ import (
 )
 
 func TestUnreachableRules(t *testing.T) {
-	fakeHostAddrs(t, "192.168.178.63", "1.2.3.63")
+	fakeHostAddrs(t, "192.168.178.40", "1.2.3.63")
 	g := &Gateway{
 		Addr: "127.0.0.1:7879",
 		PrivateHosts: func(context.Context, string) ([]store.PrivateHost, error) {
@@ -26,9 +26,9 @@ func TestUnreachableRules(t *testing.T) {
 		{"github.com", nil, store.ActionAllow, ""},
 		{"8.8.8.8", []int{53}, store.ActionAllow, ""},
 		{"git.company.local", nil, store.ActionAllow, ""}, // a name may resolve anywhere
-		{"192.168.178.63", []int{22}, store.ActionAllow, "an address of this computer"},
+		{"192.168.178.40", []int{22}, store.ActionAllow, "an address of this computer"},
 		{"1.2.3.63", []int{443}, store.ActionAllow, "an address of this computer"},
-		{"192.168.178.63", []int{22}, store.ActionDeny, ""},
+		{"192.168.178.40", []int{22}, store.ActionDeny, ""},
 		{"localhost", []int{3000}, store.ActionAllow, "stay inside the sandbox"},
 		{"127.0.0.1", nil, store.ActionProxy, "stay inside the sandbox"},
 		{"169.254.169.254", nil, store.ActionAllow, "never reach"},

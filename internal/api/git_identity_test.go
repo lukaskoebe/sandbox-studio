@@ -39,7 +39,7 @@ func TestHostGitIdentityForTeammates(t *testing.T) {
 	if got := decode[GitIdentity](t, do(h, "GET", path, "")); got != (GitIdentity{}) {
 		t.Fatalf("without a reader: %+v", got)
 	}
-	host := GitIdentity{Name: "Lukas", Email: "lukas@example.com"}
+	host := GitIdentity{Name: "Sam", Email: "sam@example.com"}
 	s.HostGit = func(context.Context) GitIdentity { return host }
 	if got := decode[GitIdentity](t, do(h, "GET", path, "")); got != host {
 		t.Fatalf("host identity: %+v", got)
@@ -75,12 +75,12 @@ func TestHostGitIdentityForTeammates(t *testing.T) {
 		t.Fatal("no git config")
 		return ""
 	}
-	if got := gitConfig(); !strings.Contains(got, "name = \"Lukas\"\n\temail = \"lukas@example.com\"\n") {
+	if got := gitConfig(); !strings.Contains(got, "name = \"Sam\"\n\temail = \"sam@example.com\"\n") {
 		t.Fatalf("host identity not used:\n%s", got)
 	}
 
 	// A host without an identity, or with one git config can't hold, leaves the teammate's.
-	for _, id := range []GitIdentity{{Name: "Lukas"}, {Name: `Lukas "the" user`, Email: "lukas@example.com"}} {
+	for _, id := range []GitIdentity{{Name: "Sam"}, {Name: `Sam "the" user`, Email: "sam@example.com"}} {
 		host = id
 		if got := gitConfig(); !strings.Contains(got, "name = \"Ada L\"\n\temail = \"ada@agents.invalid\"\n") {
 			t.Fatalf("host %+v: teammate identity not used:\n%s", id, got)
@@ -88,7 +88,7 @@ func TestHostGitIdentityForTeammates(t *testing.T) {
 	}
 
 	// Turning it off is an edit like any other.
-	host = GitIdentity{Name: "Lukas", Email: "lukas@example.com"}
+	host = GitIdentity{Name: "Sam", Email: "sam@example.com"}
 	if rec := do(h, "PUT", teammates+"/"+ada.ID,
 		`{"name":"Ada","harness":"claude","providerId":"`+prov.ID+`","model":"claude-sonnet-4-5","gitName":"Ada L","gitEmail":"ada@agents.invalid"}`); rec.Code != http.StatusOK {
 		t.Fatalf("update: %d %s", rec.Code, rec.Body)
@@ -103,7 +103,7 @@ func TestHostGitIdentityForTeammates(t *testing.T) {
 func TestASandboxWithoutATeammateGetsGitsSetup(t *testing.T) {
 	_, s := newTestServer(t)
 	ctx := context.Background()
-	host := GitIdentity{Name: "Lukas", Email: "lukas@example.com"}
+	host := GitIdentity{Name: "Sam", Email: "sam@example.com"}
 	s.HostGit = func(context.Context) GitIdentity { return host }
 	env := newEnvironment(t, s, "work")
 	sb, err := s.Store.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "mine", CPUs: 1})
@@ -124,13 +124,13 @@ func TestASandboxWithoutATeammateGetsGitsSetup(t *testing.T) {
 	if f.Path != ".config/git/config" || !f.Block || f.Comment != "# " ||
 		!strings.HasPrefix(f.Content, "# "+agentproto.BlockBegin+"\n") ||
 		!strings.HasSuffix(f.Content, "# "+agentproto.BlockEnd+"\n") ||
-		!strings.Contains(f.Content, "name = \"Lukas\"\n\temail = \"lukas@example.com\"\n") ||
+		!strings.Contains(f.Content, "name = \"Sam\"\n\temail = \"sam@example.com\"\n") ||
 		!strings.Contains(f.Content, "helper = "+harness.AgentPath+" git-credential") {
 		t.Fatalf("git config = %+v", f)
 	}
 
 	// An identity git config can't hold is left out; the helper stays.
-	host = GitIdentity{Name: `Lukas "the" user`, Email: "lukas@example.com"}
+	host = GitIdentity{Name: `Sam "the" user`, Email: "sam@example.com"}
 	if f := config(); strings.Contains(f.Content, "[user]") || !strings.Contains(f.Content, "git-credential") {
 		t.Fatalf("git config = %s", f.Content)
 	}

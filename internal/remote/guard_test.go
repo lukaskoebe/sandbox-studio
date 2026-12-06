@@ -7,8 +7,8 @@ import (
 )
 
 func TestGuard(t *testing.T) {
-	const host = "lukas-um340.fritz.box:7881"
-	hosts := func() []string { return []string{host, "lukas-um340.local:7881", "192.168.178.63:7881"} }
+	const host = "studio-host.fritz.box:7881"
+	hosts := func() []string { return []string{host, "studio-host.local:7881", "192.168.178.20:7881"} }
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	g := Guard(hosts, ok)
 	cases := []struct {
@@ -20,18 +20,18 @@ func TestGuard(t *testing.T) {
 		want    int
 	}{
 		{"the name", "GET", host, "/api/environments", nil, 200},
-		{"the name, any case", "GET", "Lukas-UM340.Fritz.Box:7881", "/", nil, 200},
-		{"the address", "GET", "192.168.178.63:7881", "/", nil, 200},
+		{"the name, any case", "GET", "Studio-Host.Fritz.Box:7881", "/", nil, 200},
+		{"the address", "GET", "192.168.178.20:7881", "/", nil, 200},
 		{"a rebinding name", "GET", "evil.example:7881", "/api/environments", nil, 421},
 		{"localhost", "GET", "localhost:7881", "/api/environments", nil, 421},
 		{"loopback's main host", "GET", "127.0.0.1:7878", "/api/environments", nil, 421},
 		{"a preview host", "GET", "app-3000.localhost:7881", "/", nil, 421},
-		{"the name on another port", "GET", "lukas-um340.fritz.box:7878", "/", nil, 421},
+		{"the name on another port", "GET", "studio-host.fritz.box:7878", "/", nil, 421},
 		{"no Host", "GET", "", "/", nil, 421},
 		{"POST with the exact origin", "POST", host, "/api/x", map[string]string{"Origin": "https://" + host}, 200},
 		{"POST without Origin", "POST", host, "/api/x", nil, 403},
 		{"POST from http", "POST", host, "/api/x", map[string]string{"Origin": "http://" + host}, 403},
-		{"POST from another name of the host", "POST", host, "/api/x", map[string]string{"Origin": "https://192.168.178.63:7881"}, 403},
+		{"POST from another name of the host", "POST", host, "/api/x", map[string]string{"Origin": "https://192.168.178.20:7881"}, 403},
 		{"POST from another site", "POST", host, "/api/x", map[string]string{"Origin": "https://evil.example"}, 403},
 		{"DELETE from null", "DELETE", host, "/api/x", map[string]string{"Origin": "null"}, 403},
 		{"upgrade with the exact origin", "GET", host, "/api/t/attach", map[string]string{"Origin": "https://" + host, "Connection": "Upgrade", "Upgrade": "websocket"}, 200},

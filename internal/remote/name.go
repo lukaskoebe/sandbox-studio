@@ -13,7 +13,7 @@ import (
 )
 
 // The listener's name. The default is the router's name for the host, such as
-// lukas-um340.fritz.box: a FRITZ!Box names every device so, and its WireGuard sends phones to
+// studio-host.fritz.box: a FRITZ!Box names every device so, and its WireGuard sends phones to
 // the box for DNS, so the name works at home and over the VPN alike. Studio finds the DNS
 // domain the network hands out, adds the hostname, and uses the name only if it resolves to
 // an address the listener binds. Otherwise <hostname>.local, which multicast DNS answers on

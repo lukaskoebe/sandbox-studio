@@ -50,7 +50,7 @@ func newReviewForge(t *testing.T) *reviewForge {
 		send := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 		switch {
 		case p == "/user":
-			send(map[string]string{"login": "lukas"})
+			send(map[string]string{"login": "sam"})
 		case p == "/repos/acme/web/pulls/42" && r.Method == http.MethodGet:
 			f.mu.Lock()
 			send(map[string]any{"number": 42, "title": "Apply coupon codes", "state": "open", "html_url": "https://forge.example/acme/web/pulls/42",
@@ -87,7 +87,7 @@ func newReviewForge(t *testing.T) *reviewForge {
 			list := []map[string]any{
 				{"number": 42, "title": "Apply coupon codes", "state": "open", "user": map[string]string{"login": f.author},
 					"base": map[string]any{"ref": "main", "repo": repo("acme/web")}, "head": map[string]any{"ref": "feature/coupons", "repo": repo("Acme/Web")},
-					"requested_reviewers": []map[string]string{{"login": "lukas"}}, "labels": []map[string]string{{"name": "checkout"}},
+					"requested_reviewers": []map[string]string{{"login": "sam"}}, "labels": []map[string]string{{"name": "checkout"}},
 					"html_url": "https://forge.example/acme/web/pulls/42"},
 				{"number": 41, "title": "WIP: Gift cards", "state": "open", "draft": true, "user": map[string]string{"login": "erin"},
 					"base": map[string]string{"ref": "main"}, "head": map[string]string{"ref": "gift-cards"}},
@@ -227,7 +227,7 @@ func TestReviewDraftWaitsForApprovalAndPostsTheEdits(t *testing.T) {
 		t.Fatalf("outcome while pending: %v %v %v", res, settled, err)
 	}
 	detail, err := svc.ReviewDetail(ctx, a)
-	if err != nil || detail.Draft.Account != "lukas" || detail.Draft.Own || len(detail.Draft.Comments) != 2 || detail.Review.HeadSHA != "abc123" {
+	if err != nil || detail.Draft.Account != "sam" || detail.Draft.Own || len(detail.Draft.Comments) != 2 || detail.Review.HeadSHA != "abc123" {
 		t.Fatalf("detail: %+v %v", detail, err)
 	}
 	status, _ := callReviewTool(t, svc.toolReviewStatus, sb, `{"repository":"acme/web","number":42}`)
@@ -275,7 +275,7 @@ func TestReviewDraftWaitsForApprovalAndPostsTheEdits(t *testing.T) {
 
 func TestAVerdictOnYourOwnPullRequestPostsAsAComment(t *testing.T) {
 	svc, st, sb, ff := newReviewHarness(t)
-	ff.author = "Lukas"
+	ff.author = "Sam"
 	ctx := context.Background()
 	got, err := callReviewTool(t, svc.toolPullRequestReview, sb, `{"forge":"forge","repository":"acme/web","number":42,"verdict":"approve","summary":"Looks good."}`)
 	if err != nil || got["note"] == nil {

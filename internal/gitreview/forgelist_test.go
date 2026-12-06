@@ -23,7 +23,7 @@ func TestPullRequestListShowsAnyonesPullRequests(t *testing.T) {
 	first, second := prs[0].(map[string]any), prs[1].(map[string]any)
 	if len(prs) != 2 || got["repository"] != "acme/web" || got["forge"] != "forge" ||
 		first["number"] != float64(42) || first["author"] != "someone" || first["head"] != "feature/coupons" ||
-		first["requestedReviewers"].([]any)[0] != "lukas" || first["labels"].([]any)[0] != "checkout" ||
+		first["requestedReviewers"].([]any)[0] != "sam" || first["labels"].([]any)[0] != "checkout" ||
 		second["draft"] != true || second["author"] != "erin" {
 		t.Fatalf("list: %v", got)
 	}

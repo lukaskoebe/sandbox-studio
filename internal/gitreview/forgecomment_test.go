@@ -33,7 +33,7 @@ func TestACommentWaitsForApprovalAndPostsTheEdit(t *testing.T) {
 	}
 	a := pending[0]
 	d, err := CommentDetail(a)
-	if err != nil || d.Title != "Apply coupon codes" || d.Account != "lukas" || d.ForgeHost == "" {
+	if err != nil || d.Title != "Apply coupon codes" || d.Account != "sam" || d.ForgeHost == "" {
 		t.Fatalf("detail: %+v %v", d, err)
 	}
 	if res, settled, _ := svc.commentOutcome(ctx, a); settled || res != nil {

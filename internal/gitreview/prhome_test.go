@@ -47,13 +47,13 @@ func TestRemoteOnFindsTheForgeARemotePointsAt(t *testing.T) {
 	}
 }
 
-// localWithRemote adds a local forge whose folder has the repository lukas/web, with the given
+// localWithRemote adds a local forge whose folder has the repository sam/web, with the given
 // remotes, to the harness's environment.
 func localWithRemote(t *testing.T, st *store.Store, envID string, remotes map[string]string) store.Forge {
 	t.Helper()
 	run := gitRunner(t)
 	folder := t.TempDir()
-	repo := filepath.Join(folder, "lukas", "web")
+	repo := filepath.Join(folder, "sam", "web")
 	if err := os.MkdirAll(repo, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -78,20 +78,20 @@ func localWithRemote(t *testing.T, st *store.Store, envID string, remotes map[st
 func TestPullRequestToolsGoFromAFolderToItsForge(t *testing.T) {
 	svc, st, sb, ff := newReviewHarness(t)
 	localWithRemote(t, st, sb.EnvironmentID, map[string]string{"forgejo": ff.srv.URL + "/acme/web.git"})
-	got, err := callReviewTool(t, svc.toolPullRequestList, sb, `{"forge":"local","repository":"lukas/web"}`)
+	got, err := callReviewTool(t, svc.toolPullRequestList, sb, `{"forge":"local","repository":"sam/web"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got["forge"] != "forge" || got["repository"] != "acme/web" {
 		t.Fatalf("listed %v", got)
 	}
-	read, err := callReviewTool(t, svc.toolPullRequestRead, sb, `{"forge":"local","repository":"lukas/web","number":42}`)
+	read, err := callReviewTool(t, svc.toolPullRequestRead, sb, `{"forge":"local","repository":"sam/web","number":42}`)
 	if err != nil || read["title"] != "Apply coupon codes" {
 		t.Fatalf("read %v %v", read, err)
 	}
 
 	// A repository of the folder that pushes nowhere Studio knows says why there's nothing.
-	_, err = callReviewTool(t, svc.toolPullRequestList, sb, `{"forge":"local","repository":"lukas/other"}`)
+	_, err = callReviewTool(t, svc.toolPullRequestList, sb, `{"forge":"local","repository":"sam/other"}`)
 	if err == nil || !strings.Contains(err.Error(), "folder on the user's computer, without pull requests") {
 		t.Fatalf("err %v", err)
 	}
@@ -102,18 +102,18 @@ func TestPullRequestToolsGoFromAFolderToTheCloneOtherRemote(t *testing.T) {
 	svc, st, sb, _ := newReviewHarness(t)
 	localWithRemote(t, st, sb.EnvironmentID, nil)
 	g := &forgeGuest{branch: "main", remotes: []agentproto.GitRemote{
-		{Name: "origin", Forge: "local", Repository: "lukas/web"},
+		{Name: "origin", Forge: "local", Repository: "sam/web"},
 		{Name: "upstream", Forge: "forge", Repository: "acme/web"},
 	}}
 	svc.forgeState().guest = g
-	read, err := callReviewTool(t, svc.toolPullRequestRead, sb, `{"forge":"local","repository":"lukas/web","number":42}`)
+	read, err := callReviewTool(t, svc.toolPullRequestRead, sb, `{"forge":"local","repository":"sam/web","number":42}`)
 	if err != nil || read["title"] != "Apply coupon codes" {
 		t.Fatalf("read %v %v", read, err)
 	}
 
 	// Two forges with pull requests: the agent names one.
 	g.remotes = append(g.remotes, agentproto.GitRemote{Name: "fork", Forge: "forge", Repository: "ada/web"})
-	_, err = callReviewTool(t, svc.toolPullRequestRead, sb, `{"forge":"local","repository":"lukas/web","number":42}`)
+	_, err = callReviewTool(t, svc.toolPullRequestRead, sb, `{"forge":"local","repository":"sam/web","number":42}`)
 	if err == nil || !strings.Contains(err.Error(), "acme/web on forge, and ada/web on forge") {
 		t.Fatalf("err %v", err)
 	}
@@ -123,7 +123,7 @@ func TestPullRequestToolsGoFromAFolderToTheCloneOtherRemote(t *testing.T) {
 func TestForgeFilesGoFromAFolderToItsForge(t *testing.T) {
 	svc, st, sb, ff := newReviewHarness(t)
 	localWithRemote(t, st, sb.EnvironmentID, map[string]string{"origin": ff.srv.URL + "/acme/web.git"})
-	g := &forgeGuest{branch: "feature/coupons", remotes: []agentproto.GitRemote{{Name: "origin", Forge: "local", Repository: "lukas/web"}}}
+	g := &forgeGuest{branch: "feature/coupons", remotes: []agentproto.GitRemote{{Name: "origin", Forge: "local", Repository: "sam/web"}}}
 	svc.NoteCall(sb.ID, agentproto.MethodHook, json.RawMessage(`{"event":"session-start"}`))
 	svc.syncForgeFiles(context.Background(), g)
 	files := g.last(t)

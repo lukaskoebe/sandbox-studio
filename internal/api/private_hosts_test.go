@@ -81,10 +81,10 @@ func (f fakeReach) Unreachable(_ context.Context, r store.Rule) string { return 
 
 func TestRulesSayWhenNoSandboxReachesThem(t *testing.T) {
 	h, s := newTestServer(t)
-	s.Reach = fakeReach{"192.168.178.63": "an address of this computer"}
+	s.Reach = fakeReach{"192.168.178.40": "an address of this computer"}
 	env := newEnvironment(t, s, "work")
 	url := testOrigin + "/api/environments/" + env.ID + "/rules"
-	rec := do(h, "POST", url, `{"host":"192.168.178.63","ports":[22],"action":"allow"}`)
+	rec := do(h, "POST", url, `{"host":"192.168.178.40","ports":[22],"action":"allow"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
 	}

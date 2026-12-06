@@ -10,7 +10,7 @@ func TestConnLogNamesTheSite(t *testing.T) {
 		"api.github.com":      "github.com",
 		"github.com":          "github.com",
 		"www.bbc.co.uk":       "bbc.co.uk",
-		"lukas.github.io":     "lukas.github.io",
+		"sam.github.io":       "sam.github.io",
 		"registry.npmjs.org.": "npmjs.org",
 		"10.0.0.7":            "10.0.0.7",
 		"localhost":           "localhost",

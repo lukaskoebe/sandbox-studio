@@ -491,20 +491,20 @@ func TestNewerStateReplacesWhatTheUserSaid(t *testing.T) {
 func TestTidyForgetsWorkingStateTheUserMentioned(t *testing.T) {
 	f := newFixture(t)
 	ada := memory.TeammateScope(f.ada.ID)
-	said := f.mkAs(ada, memory.KindFact, "In sandbox tektara, the fix is committed on branch fix-login and not pushed.", "tektara", "", day(1),
+	said := f.mkAs(ada, memory.KindFact, "In sandbox atlas, the fix is committed on branch fix-login and not pushed.", "atlas", "", day(1),
 		memory.Origin{Tier: memory.TierUser, AuthorTeammate: f.ada.ID, SessionRef: "s1", Evidence: "committed on fix-login, not pushed"})
 	wrote := f.mkAs(ada, memory.KindFact, "The release branch is not merged into main until QA signs off.", "release", "", day(1), memory.UserOrigin)
 	// Two inferred states the user kept with qualifiers of their own.
-	x := f.mkAs(ada, memory.KindFact, "In sandbox tektara, the api repo is on branch beispielhaus.", "tektara", "", day(2),
+	x := f.mkAs(ada, memory.KindFact, "In sandbox atlas, the api repo is on branch example-house.", "atlas", "", day(2),
 		memory.Origin{Tier: memory.TierInferred, AuthorTeammate: f.ada.ID, SessionRef: "s2", Evidence: "test"})
-	y := f.mkAs(ada, memory.KindFact, "In sandbox tektara, the api repo is on branch main.", "tektara", "", day(3),
+	y := f.mkAs(ada, memory.KindFact, "In sandbox atlas, the api repo is on branch main.", "atlas", "", day(3),
 		memory.Origin{Tier: memory.TierInferred, AuthorTeammate: f.ada.ID, SessionRef: "s3", Evidence: "test"})
 	c, _, err := f.mem.OpenConflict(f.ctx, f.env, x.ID, y.ID, "contradiction", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.svc.ResolveConflict(f.ctx, f.env, c.ID, memory.ConflictResolution{Resolution: "keep_both",
-		TextA: "In sandbox tektara, the api repo is on branch beispielhaus while the house is built."}); err != nil {
+		TextA: "In sandbox atlas, the api repo is on branch example-house while the house is built."}); err != nil {
 		t.Fatal(err)
 	}
 	r := f.dream(ada)
@@ -516,15 +516,15 @@ func TestTidyForgetsWorkingStateTheUserMentioned(t *testing.T) {
 	}
 	// A rewrite from before rewrites recorded a source: the user tier and the resolved conflict
 	// say the user wrote it.
-	old := f.mkAs(ada, memory.KindFact, "In sandbox tektara, the web repo is on branch beispielhaus.", "tektara", "", day(4),
+	old := f.mkAs(ada, memory.KindFact, "In sandbox atlas, the web repo is on branch example-house.", "atlas", "", day(4),
 		memory.Origin{Tier: memory.TierInferred, AuthorTeammate: f.ada.ID, SessionRef: "s4", Evidence: "test"})
-	other := f.mkAs(ada, memory.KindFact, "In sandbox tektara, the web repo is on branch main.", "tektara", "", day(5),
+	other := f.mkAs(ada, memory.KindFact, "In sandbox atlas, the web repo is on branch main.", "atlas", "", day(5),
 		memory.Origin{Tier: memory.TierInferred, AuthorTeammate: f.ada.ID, SessionRef: "s5", Evidence: "test"})
 	c2, _, err := f.mem.OpenConflict(f.ctx, f.env, old.ID, other.ID, "contradiction", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.DB().Exec(`UPDATE memory_facts SET tier = 'user', status = 'active', text = 'In sandbox tektara, the web repo is on branch beispielhaus while the house is built.' WHERE id = ?`, old.ID); err != nil {
+	if _, err := f.st.DB().Exec(`UPDATE memory_facts SET tier = 'user', status = 'active', text = 'In sandbox atlas, the web repo is on branch example-house while the house is built.' WHERE id = ?`, old.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.st.DB().Exec(`UPDATE memory_conflicts SET status = 'resolved', resolution = 'keep_both' WHERE id = ?`, c2.ID); err != nil {

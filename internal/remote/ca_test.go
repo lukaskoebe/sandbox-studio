@@ -50,7 +50,7 @@ func verify(ca *CA, cert *x509.Certificate, name string) error {
 // TestNameConstraints checks the CA's constraints with Go's own verifier: a certificate the
 // CA's key signs for a public name or a public address fails, even though the key signed it.
 func TestNameConstraints(t *testing.T) {
-	ca, err := NewCA("lukas-um340", "fritz.box", time.Now())
+	ca, err := NewCA("studio-host", "fritz.box", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,10 +80,10 @@ func TestNameConstraints(t *testing.T) {
 		ip   string
 		name string
 	}{
-		{dns: "lukas-um340.fritz.box", name: "lukas-um340.fritz.box"},
-		{dns: "lukas-um340.local", name: "lukas-um340.local"},
+		{dns: "studio-host.fritz.box", name: "studio-host.fritz.box"},
+		{dns: "studio-host.local", name: "studio-host.local"},
 		{dns: "studio.home.arpa", name: "studio.home.arpa"},
-		{ip: "192.168.178.63", name: "192.168.178.63"},
+		{ip: "192.168.178.20", name: "192.168.178.20"},
 		{ip: "100.88.1.2", name: "100.88.1.2"},
 	} {
 		var cert *x509.Certificate
@@ -127,13 +127,13 @@ func TestLeaf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := []string{"host.fritz.box", "host.local", "192.168.178.63"}
+	names := []string{"host.fritz.box", "host.local", "192.168.178.20"}
 	leaf, err := ca.Leaf(names, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	l := leaf.Leaf
-	if l.Subject.CommonName != "host.fritz.box" || !slices.Equal(l.DNSNames, names[:2]) || len(l.IPAddresses) != 1 || !l.IPAddresses[0].Equal(net.ParseIP("192.168.178.63")) {
+	if l.Subject.CommonName != "host.fritz.box" || !slices.Equal(l.DNSNames, names[:2]) || len(l.IPAddresses) != 1 || !l.IPAddresses[0].Equal(net.ParseIP("192.168.178.20")) {
 		t.Fatalf("leaf names: CN %q, DNS %v, IP %v", l.Subject.CommonName, l.DNSNames, l.IPAddresses)
 	}
 	if !slices.Equal(l.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}) || l.IsCA {
@@ -159,10 +159,10 @@ func TestLeaf(t *testing.T) {
 	if !needsLeaf(leaf, names, now.Add(61*24*time.Hour)) {
 		t.Error("a leaf with 29 days left doesn't need replacing")
 	}
-	if !needsLeaf(leaf, []string{"host.fritz.box", "host.local", "192.168.178.64"}, now) {
+	if !needsLeaf(leaf, []string{"host.fritz.box", "host.local", "192.168.178.21"}, now) {
 		t.Error("a leaf for an old address doesn't need replacing")
 	}
-	if !needsLeaf(leaf, []string{"host.local", "host.fritz.box", "192.168.178.63"}, now) {
+	if !needsLeaf(leaf, []string{"host.local", "host.fritz.box", "192.168.178.20"}, now) {
 		t.Error("a leaf whose first name changed doesn't need replacing")
 	}
 }
@@ -221,7 +221,7 @@ func TestWords(t *testing.T) {
 }
 
 func TestBindable(t *testing.T) {
-	for _, a := range []string{"192.168.178.63", "10.1.2.3", "172.16.0.1", "172.31.255.254", "100.64.0.1", "100.127.1.1"} {
+	for _, a := range []string{"192.168.178.20", "10.1.2.3", "172.16.0.1", "172.31.255.254", "100.64.0.1", "100.127.1.1"} {
 		if !Bindable(netip.MustParseAddr(a)) {
 			t.Errorf("Bindable(%s) = false", a)
 		}
@@ -231,22 +231,22 @@ func TestBindable(t *testing.T) {
 			t.Errorf("Bindable(%s) = true", a)
 		}
 	}
-	i, ok := describe("wlp4s0", []netip.Prefix{netip.MustParsePrefix("192.168.178.63/24"), netip.MustParsePrefix("192.168.178.64/24"),
+	i, ok := describe("wlp4s0", []netip.Prefix{netip.MustParsePrefix("192.168.178.20/24"), netip.MustParsePrefix("192.168.178.21/24"),
 		netip.MustParsePrefix("203.0.113.9/28"), netip.MustParsePrefix("fe80::1/64"), netip.MustParsePrefix("169.254.3.3/16")}, Bindable)
-	if !ok || i.Label != "Wi-Fi" || !i.Real || !slices.Equal(i.Addrs, []string{"192.168.178.63", "192.168.178.64", "203.0.113.9"}) ||
-		!slices.Equal(i.Bindable, []string{"192.168.178.63", "192.168.178.64"}) {
+	if !ok || i.Label != "Wi-Fi" || !i.Real || !slices.Equal(i.Addrs, []string{"192.168.178.20", "192.168.178.21", "203.0.113.9"}) ||
+		!slices.Equal(i.Bindable, []string{"192.168.178.20", "192.168.178.21"}) {
 		t.Fatalf("describe(wlp4s0) = %+v", i)
 	}
 	// Its networks: the addresses in each, and whether one is private.
 	if want := []InterfaceNetwork{
-		{Subnet: "192.168.178.0/24", Addrs: []string{"192.168.178.63", "192.168.178.64"}, Bindable: true},
+		{Subnet: "192.168.178.0/24", Addrs: []string{"192.168.178.20", "192.168.178.21"}, Bindable: true},
 		{Subnet: "203.0.113.0/28", Addrs: []string{"203.0.113.9"}},
 	}; !reflect.DeepEqual(i.Networks, want) {
 		t.Fatalf("networks %+v, want %+v", i.Networks, want)
 	}
-	for mask, want := range map[string]string{"ffffff00": "192.168.178.0/24", "ffff0000": "192.168.0.0/16", "ff00ff00": "192.168.178.63/32"} {
+	for mask, want := range map[string]string{"ffffff00": "192.168.178.0/24", "ffff0000": "192.168.0.0/16", "ff00ff00": "192.168.178.20/32"} {
 		m, _ := hex.DecodeString(mask)
-		if p, ok := prefixOf(&net.IPNet{IP: net.ParseIP("192.168.178.63"), Mask: m}); !ok || p.Masked().String() != want {
+		if p, ok := prefixOf(&net.IPNet{IP: net.ParseIP("192.168.178.20"), Mask: m}); !ok || p.Masked().String() != want {
 			t.Errorf("prefixOf(mask %s) = %v, %v; want %s", mask, p.Masked(), ok, want)
 		}
 	}
@@ -287,7 +287,7 @@ func TestDomainDiscovery(t *testing.T) {
 	if s := suggestSuffix([]string{"home.arpa", "fritz.box"}); s != "fritz.box" {
 		t.Errorf("suggestSuffix = %q", s)
 	}
-	if h := dnsLabel("Lukas-UM340.fritz.box"); h != "lukas-um340" {
+	if h := dnsLabel("Studio-Host.fritz.box"); h != "studio-host" {
 		t.Errorf("dnsLabel = %q", h)
 	}
 }

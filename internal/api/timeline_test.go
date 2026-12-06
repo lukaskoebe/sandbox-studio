@@ -47,7 +47,7 @@ func TestTeammateTimeline(t *testing.T) {
 	}
 	c := chat(iris.ID, "Fix the broken links on the docs site", "Fixed 3 links.", "rg -n href", "pnpm build")
 	chat(other.ID, "Otto's question", "Otto's answer")
-	if _, err := s.Memory.CreateFact(ctx, env.ID, memory.FactInput{Scope: memory.TeammateScope(iris.ID), Kind: "preference", Text: "Lukas likes short commit messages"},
+	if _, err := s.Memory.CreateFact(ctx, env.ID, memory.FactInput{Scope: memory.TeammateScope(iris.ID), Kind: "preference", Text: "Sam likes short commit messages"},
 		memory.Origin{Tier: memory.TierUser}); err != nil {
 		t.Fatal(err)
 	}

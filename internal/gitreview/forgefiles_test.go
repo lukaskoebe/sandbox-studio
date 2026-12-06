@@ -233,7 +233,7 @@ func TestRenderForgeRedactsAndCuts(t *testing.T) {
 func TestForgeFilesTakeEveryRemoteThroughStudio(t *testing.T) {
 	svc, _, sb, _ := newReviewHarness(t)
 	g := &forgeGuest{branch: "feature/coupons", remotes: []agentproto.GitRemote{
-		{Name: "origin", Forge: "local", Repository: "lukas/web"},
+		{Name: "origin", Forge: "local", Repository: "sam/web"},
 		{Name: "forgejo", Forge: "forge", Repository: "acme/web"},
 	}}
 	svc.NoteCall(sb.ID, agentproto.MethodHook, json.RawMessage(`{"event":"session-start"}`))
