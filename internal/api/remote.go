@@ -9,6 +9,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -283,10 +284,11 @@ var stepUpKinds = map[string]bool{
 
 // deviceMayDecide says whether the paired device a request came from may make decision d on
 // approval a, or why not. A device steers: it may deny or dismiss anything, answer a network
-// request once or with a rule for its exact host in the teammate's usual scope, and allow
-// browser clicks. After a passkey check it may also remember a decision, allow wildcard and
-// wider rules, and allow the step-up kinds. Anything else needs the host.
-func deviceMayDecide(ctx context.Context, a ApprovalView, action, host, scope string, remember bool) error {
+// request once, or allow it with a rule for the request's own host and port in the teammate's
+// usual scope, and allow browser clicks. After a passkey check it may also remember a
+// decision, allow other hosts, wildcards, other or any ports and wider rules, and allow the
+// step-up kinds. Anything else needs the host. ports nil means the request's default ports.
+func deviceMayDecide(ctx context.Context, a ApprovalView, action, host string, ports []int, scope string, remember bool) error {
 	switch action {
 	case "deny", "deny_once", "dismiss":
 		return nil
@@ -306,8 +308,15 @@ func deviceMayDecide(ctx context.Context, a ApprovalView, action, host, scope st
 		case "allow_once", "allow_site", "allow_session":
 			return nil
 		}
-		if strings.Contains(host, "*") {
-			return stepUp()
+		var asked policy.NetworkRequest
+		if a.Network != nil {
+			asked = *a.Network
+		}
+		if host != "" && !strings.EqualFold(host, asked.Host) {
+			return stepUp() // another host, or a wildcard
+		}
+		if ports != nil && (len(ports) != 1 || ports[0] != asked.Port) {
+			return stepUp() // empty means any port
 		}
 		usual := "environment"
 		if a.Teammate != nil && a.Teammate.ApprovalScope != "" {

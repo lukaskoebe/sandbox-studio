@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 )
 
@@ -138,7 +140,7 @@ func TestRouteTiers(t *testing.T) {
 
 func TestDeviceMayDecide(t *testing.T) {
 	network := func(scope string) ApprovalView {
-		a := ApprovalView{}
+		a := ApprovalView{Network: &policy.NetworkRequest{Host: "api.example.com", Port: 443}}
 		a.Kind = "network.request"
 		if scope != "" {
 			a.Teammate = &ApprovalTeammate{ApprovalScope: scope}
@@ -156,30 +158,36 @@ func TestDeviceMayDecide(t *testing.T) {
 		a             ApprovalView
 		action        string
 		host          string
+		ports         []int
 		scope         string
 		remember      bool
 		steer, stepUp bool
 	}{
-		{"allow once", network("teammate"), "allow_once", "", "", false, true, true},
-		{"deny with a wildcard", network(""), "deny", "*.example.com", "environment", false, true, true},
-		{"allow the exact host in the usual scope", network("teammate"), "allow", "api.example.com", "teammate", false, true, true},
-		{"allow narrower than usual", network("environment"), "allow", "api.example.com", "sandbox", false, true, true},
-		{"allow without a teammate, environment", network(""), "allow", "api.example.com", "environment", false, true, true},
-		{"allow a wildcard", network("teammate"), "allow", "*.example.com", "teammate", false, false, true},
-		{"allow wider than usual", network("sandbox"), "allow", "api.example.com", "environment", false, false, true},
-		{"remember", network("teammate"), "allow_once", "", "", true, false, true},
-		{"allow the browser session", network("teammate"), "allow_session", "*.example.com", "", false, true, true},
-		{"a browser click", kind("browser.action"), "allow", "", "", false, true, true},
-		{"a browser click, remembered", kind("browser.action"), "allow", "", "", true, false, true},
-		{"a push", kind("git.push"), "allow", "", "", false, false, true},
-		{"a pull request", kind("git.pr"), "allow", "", "", false, false, true},
-		{"a credential", kind("browser.credential"), "allow", "", "", false, false, true},
-		{"an MCP call", kind("mcp.call"), "allow", "", "", false, false, true},
-		{"a soul", kind("teammate.soul"), "allow", "", "", false, false, true},
-		{"a signature with the host's key", kind("git.sign"), "allow", "", "", false, false, false},
-		{"a kind nobody knows yet", kind("future.thing"), "allow", "", "", false, false, false},
-		{"deny a push", kind("git.push"), "deny", "", "", false, true, true},
-		{"dismiss a credential", kind("browser.credential"), "dismiss", "", "", false, true, true},
+		{"allow once", network("teammate"), "allow_once", "", nil, "", false, true, true},
+		{"deny with a wildcard", network(""), "deny", "*.example.com", []int{}, "environment", false, true, true},
+		{"allow the exact host in the usual scope", network("teammate"), "allow", "api.example.com", nil, "teammate", false, true, true},
+		{"allow the request's host and port", network("teammate"), "allow", "", []int{443}, "teammate", false, true, true},
+		{"allow narrower than usual", network("environment"), "allow", "API.example.com", nil, "sandbox", false, true, true},
+		{"allow without a teammate, environment", network(""), "allow", "api.example.com", nil, "environment", false, true, true},
+		{"allow a wildcard", network("teammate"), "allow", "*.example.com", nil, "teammate", false, false, true},
+		{"allow another host", network("teammate"), "allow", "evil.example", nil, "teammate", false, false, true},
+		{"allow any port", network("teammate"), "allow", "", []int{}, "teammate", false, false, true},
+		{"allow another port", network("teammate"), "allow", "api.example.com", []int{22}, "teammate", false, false, true},
+		{"allow more ports", network("teammate"), "allow", "", []int{443, 80}, "teammate", false, false, true},
+		{"allow wider than usual", network("sandbox"), "allow", "api.example.com", nil, "environment", false, false, true},
+		{"remember", network("teammate"), "allow_once", "", nil, "", true, false, true},
+		{"allow the browser session", network("teammate"), "allow_session", "*.example.com", nil, "", false, true, true},
+		{"a browser click", kind("browser.action"), "allow", "", nil, "", false, true, true},
+		{"a browser click, remembered", kind("browser.action"), "allow", "", nil, "", true, false, true},
+		{"a push", kind("git.push"), "allow", "", nil, "", false, false, true},
+		{"a pull request", kind("git.pr"), "allow", "", nil, "", false, false, true},
+		{"a credential", kind("browser.credential"), "allow", "", nil, "", false, false, true},
+		{"an MCP call", kind("mcp.call"), "allow", "", nil, "", false, false, true},
+		{"a soul", kind("teammate.soul"), "allow", "", nil, "", false, false, true},
+		{"a signature with the host's key", kind("git.sign"), "allow", "", nil, "", false, false, false},
+		{"a kind nobody knows yet", kind("future.thing"), "allow", "", nil, "", false, false, false},
+		{"deny a push", kind("git.push"), "deny", "", nil, "", false, true, true},
+		{"dismiss a credential", kind("browser.credential"), "dismiss", "", nil, "", false, true, true},
 	}
 	until := time.Now().Add(time.Minute)
 	passkey := []remote.Passkey{{ID: "k"}}
@@ -196,7 +204,7 @@ func TestDeviceMayDecide(t *testing.T) {
 	for _, c := range cases {
 		for _, cx := range contexts {
 			want := c.steer || (cx.check && c.stepUp)
-			err := deviceMayDecide(cx.ctx, c.a, c.action, c.host, c.scope, c.remember)
+			err := deviceMayDecide(cx.ctx, c.a, c.action, c.host, c.ports, c.scope, c.remember)
 			if (err == nil) != want {
 				t.Errorf("%s, %s: err = %v, want ok %v", c.name, cx.name, err, want)
 				continue
@@ -206,6 +214,17 @@ func TestDeviceMayDecide(t *testing.T) {
 				t.Errorf("%s, %s: err = %#v, want a 403 of type %q", c.name, cx.name, err, cx.typ)
 			}
 		}
+	}
+}
+
+// TestRemoteErrorKeepsTheProblemType: removing a passkey can answer with a step-up problem
+// from internal/remote. It reaches the web UI with its type, which runs a check and retries.
+func TestRemoteErrorKeepsTheProblemType(t *testing.T) {
+	device := remote.WithDevice(context.Background(), remote.Device{Passkeys: []remote.Passkey{{ID: "k"}}})
+	err := remoteError(fmt.Errorf("remove: %w", remote.StepUpProblem(device)))
+	var em *huma.ErrorModel
+	if !errors.As(err, &em) || em.Type != remote.ProblemStepUp || em.Status != http.StatusForbidden {
+		t.Fatalf("remoteError: %#v, want a 403 of type %q", err, remote.ProblemStepUp)
 	}
 }
 
