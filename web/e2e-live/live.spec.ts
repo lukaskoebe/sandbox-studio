@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from "@playwright/test"
+import { test as base, expect, type Locator, type Page } from "@playwright/test"
 
 // One pass through Studio on a real VM: create a computer, run a container in it, approve a
 // host it asks for, call a local MCP server Studio runs in a broker VM, and open a preview of a
@@ -16,6 +16,21 @@ const test = base.extend({
  * The visible terminal, a real shell. xterm.js renders rows as DOM text (WebGL is off).
  * Each command clears the screen first, so its output is the only text on it.
  */
+/**
+ * Picks a port in the preview's port list. The list closes if the preview re-renders while it
+ * opens, as a user would see it close and open it again.
+ */
+async function pickPort(page: Page, port: Locator, value: number) {
+  await expect(async () => {
+    if ((await port.getAttribute("aria-expanded")) !== "true")
+      await port.click()
+    await page
+      .getByRole("option", { name: `Port ${value}`, exact: true })
+      .click({ timeout: 5_000 })
+    await expect(port).toContainText(`:${value}`, { timeout: 5_000 })
+  }).toPass({ timeout: 60_000 })
+}
+
 function terminal(page: Page) {
   const root = page.locator(".xterm").filter({ visible: true })
   const rows = root.locator(".xterm-rows")
@@ -184,8 +199,7 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
       .click()
     const port = screen.getByRole("combobox", { name: "Port" })
     await expect(port).toBeVisible({ timeout: 60_000 })
-    await port.click()
-    await page.getByRole("option", { name: "Port 5173", exact: true }).click()
+    await pickPort(page, port, 5173)
     const [preview] = await Promise.all([
       page.context().waitForEvent("page"),
       screen.getByRole("button", { name: "Open in new tab" }).click(),
@@ -197,8 +211,7 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
     // The app on 5174 redirects to localhost:5173: the preview follows it to port 5173's
     // preview, logged in there too.
     await page.bringToFront()
-    await port.click()
-    await page.getByRole("option", { name: "Port 5174", exact: true }).click()
+    await pickPort(page, port, 5174)
     const [redirected] = await Promise.all([
       page.context().waitForEvent("page"),
       screen.getByRole("button", { name: "Open in new tab" }).click(),
@@ -211,8 +224,7 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
 
     // Close preview stops the server, which runs as the agent user, and its port goes.
     await page.bringToFront()
-    await port.click()
-    await page.getByRole("option", { name: "Port 5173", exact: true }).click()
+    await pickPort(page, port, 5173)
     await screen.getByRole("button", { name: "Close preview" }).click()
     await expect(page.getByText("Closed the preview of port 5173")).toBeVisible(
       {
