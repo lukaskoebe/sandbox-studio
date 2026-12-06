@@ -75,7 +75,7 @@ export function RemoteSettings() {
       title="Remote access"
       intro={
         device
-          ? "Change these settings on the host."
+          ? "You are using Studio from a paired device."
           : v
             ? v.on
               ? `On at ${v.url} · ${v.devices === 1 ? "1 device" : `${v.devices} devices`}`
@@ -237,14 +237,21 @@ function ListenSection({ v }: { v: RemoteAccess }) {
               id="remote-name"
               autoComplete="off"
               spellCheck={false}
-              placeholder={v.routerName || `${v.hostname}.local`}
+              placeholder={
+                v.routerName ||
+                (!v.on && v.domains.length > 0
+                  ? `${v.hostname}.${v.domains[0]}`
+                  : `${v.hostname}.local`)
+              }
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
             <FieldDescription>
               {v.routerName
                 ? `Empty uses ${v.routerName}, your router's name for this computer, which works over its VPN too.`
-                : `Empty uses ${v.hostname}.local, which works on this network only.`}{" "}
+                : !v.on && v.domains.length > 0
+                  ? `Empty uses ${v.hostname}.${v.domains[0]}, your router's name for this computer, if it points at a ticked address; else ${v.hostname}.local.`
+                  : `Empty uses ${v.hostname}.local, which works on this network only.`}{" "}
               Use the same name on every device: a device that uses the address
               at home and the name away has to pair twice.
               {v.routerNameNote ? ` ${v.routerNameNote}` : ""}
