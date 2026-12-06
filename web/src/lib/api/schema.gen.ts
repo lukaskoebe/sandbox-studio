@@ -1252,6 +1252,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/mcp/{id}/login/{attempt}/window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Returns a sign-in's login window, open or ended, with why it ended. */
+        get: operations["getMCPLoginWindow"];
+        put?: never;
+        /** @description Opens Studio's login window for a sign-in a package server's program asked for: a browser VM of its own, started for this sign-in, opens the provider's page. It reaches only the sites the sign-in goes through, and its localhost reaches the program on the sign-in's port alone. It answers while the browser starts; watch it over .../window/live. A sign-in whose window is open gets it back, and one whose window ended gets none. Studio runs a few windows at once. */
+        post: operations["openMCPLoginWindow"];
+        /** @description Closes a sign-in's login window: its browser VM goes with everything the page kept. The sign-in stays, for the user's own browser. */
+        delete: operations["closeMCPLoginWindow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/mcp/{id}/test": {
         parameters: {
             query?: never;
@@ -4452,10 +4471,10 @@ export interface components {
             /** @description The page the program opened, to open in a browser */
             url: string;
             /**
-             * @description How the answer reached the program, once it did: the address the user pasted, replayed in the broker
+             * @description How the answer reached the program, once it did: the address the user pasted, replayed in the broker, or Studio's login window
              * @enum {string}
              */
-            via?: "paste";
+            via?: "paste" | "window";
         };
         BrokerLoginState: {
             /** @description Where the program keeps its sign-in, as its server.json says: Sign out removes them. Absent when Studio doesn't know */
@@ -4468,10 +4487,10 @@ export interface components {
              */
             signedInAt?: string;
             /**
-             * @description How the answer reached the program: the address the user pasted, replayed in the broker
+             * @description How the answer reached the program: the address the user pasted, replayed in the broker, or Studio's login window. Empty for the user's own browser, a device code and a sign-in Studio didn't see
              * @enum {string}
              */
-            via?: "paste";
+            via?: "paste" | "window";
             /** @description A sign-in the program asked for, waiting for the user */
             waiting?: components["schemas"]["BrokerLogin"];
         };
@@ -7117,6 +7136,32 @@ export interface components {
             state: "idle" | "starting" | "waiting" | "saving" | "done" | "failed";
             /** @description The page the user opens to finish the sign-in */
             url?: string;
+        };
+        LoginWindow: {
+            /** @description The sign-in it serves */
+            attempt: string;
+            /**
+             * @description Why it ended: the program took the answer, the user closed it, the sign-in ran out, nobody watched it, or its browser didn't start
+             * @enum {string}
+             */
+            ended?: "signed-in" | "closed" | "expired" | "idle" | "failed";
+            /**
+             * Format: date-time
+             * @description When it ends at the latest: when the sign-in runs out
+             */
+            expires: string;
+            /** @description The host of the page the sign-in started on: the provider */
+            host: string;
+            /** @description The address its page shows now, as its browser last told */
+            page?: string;
+            /** @description Why it failed, when it did */
+            problem?: string;
+            /** @description The sites it may reach: the provider's, and those the sign-in went through */
+            sites: string[] | null;
+            /** @enum {string} */
+            state: "starting" | "open" | "ended";
+            /** @description The server's name */
+            title: string;
         };
         MCPCall: {
             approvalId?: string;
@@ -13106,6 +13151,112 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ReplayOutBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getMCPLoginWindow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description The sign-in's ID, from the mcp.login card or the server's waiting sign-in */
+                attempt: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginWindow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    openMCPLoginWindow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description The sign-in's ID, from the mcp.login card or the server's waiting sign-in */
+                attempt: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginWindow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    closeMCPLoginWindow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description The sign-in's ID, from the mcp.login card or the server's waiting sign-in */
+                attempt: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

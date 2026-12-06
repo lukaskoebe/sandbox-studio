@@ -504,6 +504,8 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	gw.Turns = brw.Turns
 	// A teammate's browser logins go to the pages asking for Basic credentials.
 	gw.BrowserLogins, gw.SignIn = vault.BrowserLogins, brw.SignInSeen
+	// An MCP login window reaches only the sites of its sign-in (docs/mcp.md#the-login-window).
+	gw.Login = mcpServers.LoginSites
 	go func() {
 		if err := gw.Serve(gl); err != nil {
 			log.Error("network gateway stopped", "err", err)
@@ -583,6 +585,10 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	go gitRemote.RunForgeFiles(ctx, hub) // ~/forge in the sandboxes that run a session
 	hub.OnForward = brw.DialForward
 	brw.Runner, brw.VMs, brw.Conns = hub, mgr, conns
+	// An MCP login window runs a browser VM of its own, whose localhost reaches the program
+	// that waits for the sign-in's answer.
+	brw.LoginVMs, brw.LoginForward = mgr, mcpServers.DialWindowForward
+	mcpServers.Windows = brw
 	go brw.Run(ctx)
 	go brw.FollowOwners(ctx, bus, sandboxStopped(mgr))
 	go brw.RecordSessions(ctx, bus)

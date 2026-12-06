@@ -613,9 +613,10 @@
             "type": "string"
           },
           "via": {
-            "description": "How the answer reached the program, once it did: the address the user pasted, replayed in the broker",
+            "description": "How the answer reached the program, once it did: the address the user pasted, replayed in the broker, or Studio's login window",
             "enum": [
-              "paste"
+              "paste",
+              "window"
             ],
             "type": "string"
           }
@@ -652,9 +653,10 @@
             "type": "string"
           },
           "via": {
-            "description": "How the answer reached the program: the address the user pasted, replayed in the broker",
+            "description": "How the answer reached the program: the address the user pasted, replayed in the broker, or Studio's login window. Empty for the user's own browser, a device code and a sign-in Studio didn't see",
             "enum": [
-              "paste"
+              "paste",
+              "window"
             ],
             "type": "string"
           },
@@ -8179,6 +8181,74 @@
           "paste",
           "codeSent",
           "codeRejected"
+        ],
+        "type": "object"
+      },
+      "LoginWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "description": "The sign-in it serves",
+            "type": "string"
+          },
+          "ended": {
+            "description": "Why it ended: the program took the answer, the user closed it, the sign-in ran out, nobody watched it, or its browser didn't start",
+            "enum": [
+              "signed-in",
+              "closed",
+              "expired",
+              "idle",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "expires": {
+            "description": "When it ends at the latest: when the sign-in runs out",
+            "format": "date-time",
+            "type": "string"
+          },
+          "host": {
+            "description": "The host of the page the sign-in started on: the provider",
+            "type": "string"
+          },
+          "page": {
+            "description": "The address its page shows now, as its browser last told",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why it failed, when it did",
+            "type": "string"
+          },
+          "sites": {
+            "description": "The sites it may reach: the provider's, and those the sign-in went through",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "state": {
+            "enum": [
+              "starting",
+              "open",
+              "ended"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "The server's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "title",
+          "host",
+          "sites",
+          "state",
+          "expires"
         ],
         "type": "object"
       },
@@ -21297,6 +21367,184 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReplayOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/login/{attempt}/window": {
+      "delete": {
+        "description": "Closes a sign-in's login window: its browser VM goes with everything the page kept. The sign-in stays, for the user's own browser.",
+        "operationId": "closeMCPLoginWindow",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The sign-in's ID, from the mcp.login card or the server's waiting sign-in",
+            "in": "path",
+            "name": "attempt",
+            "required": true,
+            "schema": {
+              "description": "The sign-in's ID, from the mcp.login card or the server's waiting sign-in",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      },
+      "get": {
+        "description": "Returns a sign-in's login window, open or ended, with why it ended.",
+        "operationId": "getMCPLoginWindow",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The sign-in's ID, from the mcp.login card or the server's waiting sign-in",
+            "in": "path",
+            "name": "attempt",
+            "required": true,
+            "schema": {
+              "description": "The sign-in's ID, from the mcp.login card or the server's waiting sign-in",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginWindow"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ]
+      },
+      "post": {
+        "description": "Opens Studio's login window for a sign-in a package server's program asked for: a browser VM of its own, started for this sign-in, opens the provider's page. It reaches only the sites the sign-in goes through, and its localhost reaches the program on the sign-in's port alone. It answers while the browser starts; watch it over .../window/live. A sign-in whose window is open gets it back, and one whose window ended gets none. Studio runs a few windows at once.",
+        "operationId": "openMCPLoginWindow",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The sign-in's ID, from the mcp.login card or the server's waiting sign-in",
+            "in": "path",
+            "name": "attempt",
+            "required": true,
+            "schema": {
+              "description": "The sign-in's ID, from the mcp.login card or the server's waiting sign-in",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginWindow"
                 }
               }
             },
