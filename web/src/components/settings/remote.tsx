@@ -52,7 +52,7 @@ import {
   useRemote,
   type RemotePasskey,
 } from "@/lib/remote"
-import { ago, when } from "@/lib/time"
+import { ago, clock, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
 type RemoteAccess = components["schemas"]["Access"]
@@ -603,13 +603,6 @@ function devicePasskeys(d: RemoteDeviceRow) {
   else if (d.passkeyWindowUntil)
     parts.push(`may add a passkey until ${clock(d.passkeyWindowUntil)}`)
   return parts.join(" · ")
-}
-
-function clock(at: string) {
-  return new Date(at).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  })
 }
 
 /** What keeps a passkey, and whether it syncs, for its row. */
