@@ -114,6 +114,9 @@ type LoginRequest struct {
 	// Browser is the value of the LoginCookie the answer sets; Session the user's Studio
 	// session. The callback must carry the one, a paste come from the other.
 	Browser, Session string
+	// Paste: the browser can't reach the callback, so the user pastes the address it ended on,
+	// as from a paired phone, whose sign-in names Studio's loopback callback.
+	Paste bool
 }
 
 // LoginStart is where the browser goes to sign in.
@@ -199,6 +202,9 @@ func (s *Service) StartLogin(ctx context.Context, secrets SecretStore, m store.M
 		return LoginStart{}, err
 	}
 	redirect, mode := in.RedirectURI, "callback"
+	if in.Paste {
+		mode = "paste"
+	}
 	if l.RedirectURI != "" {
 		redirect, mode = l.RedirectURI, "paste"
 	}
@@ -255,7 +261,8 @@ func (s *Service) StartLogin(ctx context.Context, secrets SecretStore, m store.M
 	return LoginStart{Attempt: a.ID, URL: au.String(), Mode: mode, RedirectURI: redirect}, nil
 }
 
-// callbackURL tells whether u is Studio's callback on a loopback address.
+// callbackURL tells whether u is Studio's callback on a loopback address. Studio serves it
+// over plain HTTP only: a redirect built from a request over TLS isn't one.
 func callbackURL(u string) bool {
 	p, err := url.Parse(u)
 	if err != nil || p.Scheme != "http" || p.Path != CallbackPath || p.RawQuery != "" || p.User != nil {

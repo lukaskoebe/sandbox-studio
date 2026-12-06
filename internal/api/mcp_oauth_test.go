@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"net"
@@ -16,6 +17,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 )
 
 // oauthUpstream is an authorization server at https://auth.test and an MCP server it protects
@@ -180,6 +182,30 @@ func TestMCPLogin(t *testing.T) {
 	pasted, _ := json.Marshal(map[string]string{"url": authorize(start.URL)})
 	if rec := do(h, "POST", base+"/mcp/"+v.ID+"/login/"+start.Attempt+"/paste", string(pasted), "Cookie", "studio_session=s2"); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("paste from another session: %d %s", rec.Code, rec.Body)
+	}
+
+	// From a paired phone over TLS: paste mode with Studio's loopback callback, since the remote
+	// listener serves none, and the paste must come from the same device.
+	phone := func(id string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.TLS = &tls.ConnectionState{}
+			h.ServeHTTP(w, r.WithContext(remote.WithDevice(r.Context(), remote.Device{ID: id})))
+		})
+	}
+	rec = do(phone("d1"), "POST", base+"/mcp/"+v.ID+"/login", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &start); err != nil || rec.Code != 200 || start.Mode != "paste" ||
+		start.RedirectURI != "http://127.0.0.1:7878/oauth/mcp/callback" {
+		t.Fatalf("login from a phone: %d %s", rec.Code, rec.Body)
+	}
+	pasted, _ = json.Marshal(map[string]string{"url": authorize(start.URL)})
+	if rec := do(phone("d2"), "POST", base+"/mcp/"+v.ID+"/login/"+start.Attempt+"/paste", string(pasted)); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("paste from another device: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(phone("d1"), "POST", base+"/mcp/"+v.ID+"/login", "")
+	_ = json.Unmarshal(rec.Body.Bytes(), &start)
+	pasted, _ = json.Marshal(map[string]string{"url": authorize(start.URL)})
+	if rec := do(phone("d1"), "POST", base+"/mcp/"+v.ID+"/login/"+start.Attempt+"/paste", string(pasted)); rec.Code != 200 {
+		t.Fatalf("paste from the phone: %d %s", rec.Code, rec.Body)
 	}
 
 	rec = do(h, "DELETE", base+"/mcp/"+v.ID+"/login", "")

@@ -6,12 +6,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"html/template"
+	"net"
 	"net/http"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
 )
 
@@ -26,15 +28,36 @@ import (
 type mcpLoginIn struct {
 	Env     string `path:"env" doc:"Environment ID"`
 	ID      string `path:"id" doc:"MCP server ID"`
+	scheme  string
 	host    string
 	session string
 	browser string
 }
 
 func (in *mcpLoginIn) Resolve(ctx huma.Context) []error {
+	in.scheme = "http"
+	if ctx.TLS() != nil {
+		in.scheme = "https"
+	}
 	in.host = ctx.Host()
 	in.session, in.browser = requestCookies(ctx.Header("Cookie"))
 	return nil
+}
+
+// loginSession is what binds a paste to who started the sign-in: the Studio session on the
+// host, or the paired device on the remote listener, which has no Studio session.
+func loginSession(ctx context.Context, session string) string {
+	if d, ok := remote.DeviceFrom(ctx); ok {
+		return "device:" + d.ID
+	}
+	return session
+}
+
+// loopbackCallback is Studio's callback on its loopback address: what a device's sign-in
+// names, so that the provider sees the redirect of a sign-in on the host.
+func (s *Server) loopbackCallback() string {
+	_, port, _ := net.SplitHostPort(s.Addr)
+	return "http://" + net.JoinHostPort("127.0.0.1", port) + mcp.CallbackPath
 }
 
 func requestCookies(header string) (session, browser string) {
@@ -97,7 +120,13 @@ func (s *Server) registerMCPLogin(api huma.API, tags []string) {
 			_, _ = rand.Read(b)
 			browser = base64.RawURLEncoding.EncodeToString(b)
 		}
-		start, err := svc.StartLogin(ctx, s.Vault, m, mcp.LoginRequest{RedirectURI: "http://" + in.host + mcp.CallbackPath, Browser: browser, Session: in.session})
+		req := mcp.LoginRequest{RedirectURI: in.scheme + "://" + in.host + mcp.CallbackPath, Browser: browser, Session: loginSession(ctx, in.session)}
+		if _, ok := remote.DeviceFrom(ctx); ok {
+			// The remote listener serves no callback. The provider sends the phone to its own
+			// localhost, where nothing answers, and the owner pastes that address back.
+			req.RedirectURI, req.Paste = s.loopbackCallback(), true
+		}
+		start, err := svc.StartLogin(ctx, s.Vault, m, req)
 		if err != nil {
 			return nil, mcpLoginError(err)
 		}
@@ -117,7 +146,7 @@ func (s *Server) registerMCPLogin(api huma.API, tags []string) {
 		if err != nil {
 			return nil, mcpLoginError(err)
 		}
-		done, err := svc.FinishLogin(ctx, s.Vault, mcp.LoginReply{At: at, Query: q, Attempt: in.Attempt, Session: in.session})
+		done, err := svc.FinishLogin(ctx, s.Vault, mcp.LoginReply{At: at, Query: q, Attempt: in.Attempt, Session: loginSession(ctx, in.session)})
 		if err != nil {
 			return nil, mcpLoginError(err)
 		}
@@ -245,7 +274,11 @@ func (s *Server) mcpCallback(w http.ResponseWriter, r *http.Request) {
 		page.Heading, page.Text, status = "Studio couldn't sign in", "This Studio serves no MCP servers.", http.StatusNotFound
 	} else {
 		_, browser := requestCookies(r.Header.Get("Cookie"))
-		m, err := s.MCP.FinishLogin(r.Context(), s.Vault, mcp.LoginReply{At: "http://" + r.Host + r.URL.EscapedPath(), Query: r.URL.Query(), Browser: browser})
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+		m, err := s.MCP.FinishLogin(r.Context(), s.Vault, mcp.LoginReply{At: scheme + "://" + r.Host + r.URL.EscapedPath(), Query: r.URL.Query(), Browser: browser})
 		switch {
 		case err != nil:
 			page.Heading, page.Text, status = "Studio couldn't sign in", sentence(loginReason(err)), http.StatusBadRequest

@@ -216,6 +216,16 @@ func TestOAuthState(t *testing.T) {
 	if got, err := f.svc.FinishLogin(f.ctx, f.vault, LoginReply{At: at, Query: q, Attempt: start.Attempt, Session: "session-1"}); err != nil || got.Status != "ready" {
 		t.Fatalf("a paste: %v, %s", err, got.Status)
 	}
+
+	// A paired phone's sign-in: paste mode with the loopback callback, bound to the device.
+	start, err = f.svc.StartLogin(f.ctx, f.vault, m, LoginRequest{RedirectURI: testCallback, Browser: "browser-3", Session: "device:abc", Paste: true})
+	if err != nil || start.Mode != "paste" || start.RedirectURI != testCallback {
+		t.Fatalf("a device's sign-in: %+v, %v", start, err)
+	}
+	at, q, _ = ParsePasted(fa.authorize(t, start.URL))
+	if _, err := f.svc.FinishLogin(f.ctx, f.vault, LoginReply{At: at, Query: q, Attempt: start.Attempt, Session: "device:xyz"}); !errors.Is(err, ErrLogin) {
+		t.Fatalf("a paste from another device: %v", err)
+	}
 }
 
 // TestOAuthRedirect: the reply must come back to the redirect URI exactly.
