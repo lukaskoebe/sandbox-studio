@@ -3835,6 +3835,179 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/remote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Remote access as Settings shows it: whether the listener is on, its address and names, the interfaces it can bind, and the CA. */
+        get: operations["getRemoteAccess"];
+        /** @description Saves the interfaces, port and name, and applies them. Ticking a first interface turns remote access on, and makes the CA if there is none. No interface turns it off. Only on the host. */
+        put: operations["updateRemoteAccess"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/ca": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Makes a new CA, which replaces the old one: every device has to install it again. Paired devices stay paired. Only on the host. */
+        post: operations["createRemoteCA"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The paired devices, oldest first. */
+        get: operations["listRemoteDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/devices/revoke-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Revokes every device and turns remote access off. Turning it on again needs the host. */
+        post: operations["revokeAllRemoteDevices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Revokes a device: its next request is refused, and its event streams, terminals and live views close now. A device may revoke itself. */
+        delete: operations["revokeRemoteDevice"];
+        options?: never;
+        head?: never;
+        /** @description Names a device. Only on the host. */
+        patch: operations["renameRemoteDevice"];
+        trace?: never;
+    };
+    "/api/remote/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The remote access log, newest first: pairings, revokes, visits from a new address, and failed attempts grouped per address and hour. */
+        get: operations["listRemoteLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/pairings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Opens a pairing for a new device, closing any other: QR 2 and the code. Remote access must be on. Only on the host. */
+        post: operations["openRemotePairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/pairings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The pairing: open, claimed by a phone (with its name and match words), allowed or closed. Only on the host. */
+        get: operations["getRemotePairing"];
+        put?: never;
+        post?: never;
+        /** @description Closes the pairing. Only on the host. */
+        delete: operations["cancelRemotePairing"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/pairings/{id}/allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Makes the phone that claimed the pairing a paired device. Only on the host. */
+        post: operations["allowRemotePairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/pairings/{id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Refuses the phone that claimed the pairing, and closes it. Only on the host. */
+        post: operations["denyRemotePairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/secret-kinds": {
         parameters: {
             query?: never;
@@ -4239,6 +4412,45 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Access: {
+            /** @description The CA devices trust; absent before the first is made */
+            ca?: components["schemas"]["CAView"];
+            /** @description QR 1 as SVG: the address of the CA's page, for a phone's camera */
+            caQr?: string;
+            /** Format: int64 */
+            defaultPort: number;
+            /** Format: int64 */
+            devices: number;
+            /** @description The DNS domains this computer's network hands out */
+            domains: string[];
+            /** @description This computer's name as a DNS label */
+            hostname: string;
+            interfaces: components["schemas"]["Interface"][];
+            /**
+             * Format: date-time
+             * @description When the listener's certificate ends; Studio renews it 30 days before
+             */
+            leafExpires?: string;
+            /** @description The addresses listened on, with the port */
+            listening: string[];
+            /** @description The certificate's names: the one devices should use first, then <hostname>.local and each address */
+            names: string[];
+            /** @description Studio was started with -remote=off: the listener stays closed whatever the settings say */
+            offByFlag: boolean;
+            /** @description The listener is listening on at least one address */
+            on: boolean;
+            /** @description Why an address isn't listened on, such as a port in use */
+            problems: string[];
+            /** @description The router's name for this computer, when one resolves to an address the listener binds */
+            routerName?: string;
+            /** @description Why the router's name isn't used, when it isn't */
+            routerNameNote?: string;
+            settings: components["schemas"]["Settings"];
+            /** @description The DNS suffix to put in a new CA: the network's domain, such as fritz.box */
+            suggestedSuffix: string;
+            /** @description The address devices open, by the name they should use */
+            url?: string;
+        };
         ActionPayload: {
             /** @description The browser action, such as click or fill */
             action: string;
@@ -4675,6 +4887,24 @@ export interface components {
             ok: boolean;
             problems: components["schemas"]["BuildSourceProblem"][] | null;
         };
+        CAView: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** @description The SHA-256 of the certificate, in hex */
+            fingerprint: string;
+            /** @description The user's own suffix among them; empty without one */
+            suffix: string;
+            /** @description The DNS suffixes it may sign for */
+            suffixes: string[] | null;
+            /** @description The fingerprint as words, which the phone's page shows too */
+            words: string[] | null;
+        };
+        CaInBody: {
+            /** @description Your DNS suffix, such as fritz.box; empty allows .local and home.arpa only */
+            suffix: string;
+        };
         CallPayload: {
             /** @description The call's arguments, canonical JSON: what an Allow runs, exactly */
             arguments: unknown;
@@ -4785,6 +5015,15 @@ export interface components {
             everyHours: number;
             /** @description Why the last scheduled checkpoint was not taken, if it wasn't */
             note?: string;
+        };
+        Claim: {
+            /** Format: date-time */
+            at: string;
+            ip: string;
+            name: string;
+            userAgent: string;
+            /** @description The match words the phone shows */
+            words: string[] | null;
         };
         ClientInBody: {
             /** @description A client the user registered with the provider; empty has Studio register itself at the server's registration endpoint */
@@ -5354,6 +5593,16 @@ export interface components {
             model?: string;
             /** @description Defaults to the environment's first provider */
             providerId?: string;
+        };
+        Device: {
+            id: string;
+            lastIp: string;
+            /** Format: date-time */
+            lastSeen: string;
+            name: string;
+            /** Format: date-time */
+            pairedAt: string;
+            userAgent: string;
         };
         DeviceCode: {
             code: string;
@@ -6465,6 +6714,18 @@ export interface components {
         InstallUpdateRequest: {
             /** @description Restart into the release without waiting for running chats, template builds and sign-ins, which are cut off */
             restart?: boolean;
+        };
+        Interface: {
+            /** @description Its IPv4 addresses */
+            addrs: string[] | null;
+            /** @description Its addresses the listener may bind: private and CGNAT ones only */
+            bindable: string[] | null;
+            /** @description What it is, as far as its name tells: Wi-Fi, Ethernet, WireGuard, Tailscale, VPN, Docker, Bridge, Virtual */
+            label: string;
+            /** @description The system's name, such as wlp4s0 or en0 */
+            name: string;
+            /** @description A real network: Wi-Fi, Ethernet or a VPN. Docker and VM bridges are false, and listed under Show all */
+            real: boolean;
         };
         IssuePayload: {
             /** @description The secret's kind, such as aws */
@@ -7734,6 +7995,32 @@ export interface components {
             timeline?: string;
             title: string;
         };
+        PairingView: {
+            /** @description The phone that claimed it */
+            claim?: components["schemas"]["Claim"];
+            /** @description The code to type on the phone, in two groups of four */
+            code: string;
+            /** @description The device it paired, once allowed */
+            device?: string;
+            /**
+             * Format: date-time
+             * @description When the code stops working; once claimed, when the host's Allow does
+             */
+            expiresAt: string;
+            id: string;
+            /** @description The page to type the code on */
+            pairUrl: string;
+            /** @description QR 2 as SVG */
+            qr: string;
+            /** @description Why a closed pairing closed */
+            reason?: string;
+            /** @enum {string} */
+            state: "open" | "claimed" | "allowed" | "closed";
+            /** @description QR 2's address, with the secret after the # */
+            url: string;
+            /** Format: int64 */
+            wrongCodes: number;
+        };
         ParseForgeURLRequest: {
             /** @description Also ask a host Studio doesn't know which forge it runs (Forgejo or Gitea, GitLab, GitHub Enterprise), by endpoints they answer without a token; takes up to a few seconds */
             detect?: boolean;
@@ -8346,11 +8633,36 @@ export interface components {
             teammateId?: string;
             teammateName?: string;
         };
+        RemoteLogEntry: {
+            /**
+             * Format: date-time
+             * @description When it happened; for grouped failed attempts, the last one
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description How many failed attempts the entry groups: one per address and hour
+             */
+            count: number;
+            /** @description Who revoked a device, the browser that paired, the address a device came from before, or what failed */
+            detail?: string;
+            /** @description The device's name */
+            device?: string;
+            deviceId?: string;
+            /** Format: int64 */
+            id: number;
+            ip?: string;
+            /** @enum {string} */
+            kind: "paired" | "denied" | "revoked" | "expired" | "new-ip" | "failed";
+        };
         RenameCheckpointInBody: {
             /** @description Human-readable checkpoint name */
             name: string;
         };
         RenameEnvBody: {
+            name: string;
+        };
+        RenameInBody: {
             name: string;
         };
         RenameTerminalInBody: {
@@ -9126,6 +9438,17 @@ export interface components {
             /** @description Deny the listed domains to the environment's browsers unless a rule allows them */
             block: boolean;
         };
+        Settings: {
+            /** @description The interfaces to listen on, by name; none is off */
+            interfaces: string[] | null;
+            /** @description The name devices use; empty is the router's name for this computer when it has one, else <hostname>.local */
+            name?: string;
+            /**
+             * Format: int64
+             * @description The port; 0 is -addr's port + 3
+             */
+            port?: number;
+        };
         SettingsInBody: {
             /**
              * Format: int64
@@ -9799,6 +10122,19 @@ export interface components {
             cost?: unknown;
             /** @description The prompt response's usage, as the agent reports it */
             tokens?: unknown;
+        };
+        UpdateInBody: {
+            /** @description The interfaces to listen on, by name; none is off */
+            interfaces: string[] | null;
+            /** @description The name devices use; empty is the router's name for this computer when it has one, else <hostname>.local */
+            name?: string;
+            /**
+             * Format: int64
+             * @description The port; 0 is -addr's port + 3
+             */
+            port?: number;
+            /** @description The DNS suffix of the CA made when remote access is first turned on, such as fritz.box; a CA that exists keeps its own */
+            suffix?: string;
         };
         UpdateModeInBody: {
             /** @enum {string} */
@@ -19733,6 +20069,409 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProviderKind"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getRemoteAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateRemoteAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createRemoteCA: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listRemoteDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    revokeAllRemoteDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    revokeRemoteDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    renameRemoteDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameInBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listRemoteLog: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteLogEntry"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    openRemotePairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getRemotePairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Pairing ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    cancelRemotePairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Pairing ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    allowRemotePairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Pairing ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    denyRemotePairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Pairing ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingView"];
                 };
             };
             /** @description Error */

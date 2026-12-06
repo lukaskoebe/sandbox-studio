@@ -1,6 +1,112 @@
 {
   "components": {
     "schemas": {
+      "Access": {
+        "additionalProperties": false,
+        "properties": {
+          "ca": {
+            "$ref": "#/components/schemas/CAView",
+            "description": "The CA devices trust; absent before the first is made"
+          },
+          "caQr": {
+            "description": "QR 1 as SVG: the address of the CA's page, for a phone's camera",
+            "type": "string"
+          },
+          "defaultPort": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "devices": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "domains": {
+            "description": "The DNS domains this computer's network hands out",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "hostname": {
+            "description": "This computer's name as a DNS label",
+            "type": "string"
+          },
+          "interfaces": {
+            "items": {
+              "$ref": "#/components/schemas/Interface"
+            },
+            "type": "array"
+          },
+          "leafExpires": {
+            "description": "When the listener's certificate ends; Studio renews it 30 days before",
+            "format": "date-time",
+            "type": "string"
+          },
+          "listening": {
+            "description": "The addresses listened on, with the port",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "names": {
+            "description": "The certificate's names: the one devices should use first, then \u003chostname\u003e.local and each address",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "offByFlag": {
+            "description": "Studio was started with -remote=off: the listener stays closed whatever the settings say",
+            "type": "boolean"
+          },
+          "on": {
+            "description": "The listener is listening on at least one address",
+            "type": "boolean"
+          },
+          "problems": {
+            "description": "Why an address isn't listened on, such as a port in use",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "routerName": {
+            "description": "The router's name for this computer, when one resolves to an address the listener binds",
+            "type": "string"
+          },
+          "routerNameNote": {
+            "description": "Why the router's name isn't used, when it isn't",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/Settings"
+          },
+          "suggestedSuffix": {
+            "description": "The DNS suffix to put in a new CA: the network's domain, such as fritz.box",
+            "type": "string"
+          },
+          "url": {
+            "description": "The address devices open, by the name they should use",
+            "type": "string"
+          }
+        },
+        "required": [
+          "on",
+          "offByFlag",
+          "names",
+          "listening",
+          "problems",
+          "settings",
+          "defaultPort",
+          "interfaces",
+          "hostname",
+          "domains",
+          "suggestedSuffix",
+          "devices"
+        ],
+        "type": "object"
+      },
       "ActionPayload": {
         "additionalProperties": false,
         "properties": {
@@ -1220,6 +1326,70 @@
         ],
         "type": "object"
       },
+      "CAView": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fingerprint": {
+            "description": "The SHA-256 of the certificate, in hex",
+            "type": "string"
+          },
+          "suffix": {
+            "description": "The user's own suffix among them; empty without one",
+            "type": "string"
+          },
+          "suffixes": {
+            "description": "The DNS suffixes it may sign for",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "words": {
+            "description": "The fingerprint as words, which the phone's page shows too",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "words",
+          "fingerprint",
+          "suffixes",
+          "suffix",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "CaInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "suffix": {
+            "description": "Your DNS suffix, such as fritz.box; empty allows .local and home.arpa only",
+            "maxLength": 253,
+            "type": "string"
+          }
+        },
+        "required": [
+          "suffix"
+        ],
+        "type": "object"
+      },
       "CallPayload": {
         "additionalProperties": false,
         "properties": {
@@ -1522,6 +1692,42 @@
         "required": [
           "everyHours",
           "afterTasks"
+        ],
+        "type": "object"
+      },
+      "Claim": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "userAgent": {
+            "type": "string"
+          },
+          "words": {
+            "description": "The match words the phone shows",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "userAgent",
+          "ip",
+          "words",
+          "at"
         ],
         "type": "object"
       },
@@ -3125,6 +3331,40 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "Device": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "lastIp": {
+            "type": "string"
+          },
+          "lastSeen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pairedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "userAgent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "userAgent",
+          "pairedAt",
+          "lastSeen",
+          "lastIp"
+        ],
         "type": "object"
       },
       "DeviceCode": {
@@ -6202,6 +6442,51 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "Interface": {
+        "additionalProperties": false,
+        "properties": {
+          "addrs": {
+            "description": "Its IPv4 addresses",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "bindable": {
+            "description": "Its addresses the listener may bind: private and CGNAT ones only",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "What it is, as far as its name tells: Wi-Fi, Ethernet, WireGuard, Tailscale, VPN, Docker, Bridge, Virtual",
+            "type": "string"
+          },
+          "name": {
+            "description": "The system's name, such as wlp4s0 or en0",
+            "type": "string"
+          },
+          "real": {
+            "description": "A real network: Wi-Fi, Ethernet or a VPN. Docker and VM bridges are false, and listed under Show all",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "real",
+          "addrs",
+          "bindable"
+        ],
         "type": "object"
       },
       "IssuePayload": {
@@ -9997,6 +10282,71 @@
         ],
         "type": "object"
       },
+      "PairingView": {
+        "additionalProperties": false,
+        "properties": {
+          "claim": {
+            "$ref": "#/components/schemas/Claim",
+            "description": "The phone that claimed it"
+          },
+          "code": {
+            "description": "The code to type on the phone, in two groups of four",
+            "type": "string"
+          },
+          "device": {
+            "description": "The device it paired, once allowed",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the code stops working; once claimed, when the host's Allow does",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "pairUrl": {
+            "description": "The page to type the code on",
+            "type": "string"
+          },
+          "qr": {
+            "description": "QR 2 as SVG",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why a closed pairing closed",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "claimed",
+              "allowed",
+              "closed"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "QR 2's address, with the secret after the #",
+            "type": "string"
+          },
+          "wrongCodes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "url",
+          "pairUrl",
+          "qr",
+          "id",
+          "state",
+          "code",
+          "expiresAt",
+          "wrongCodes"
+        ],
+        "type": "object"
+      },
       "ParseForgeURLRequest": {
         "additionalProperties": false,
         "properties": {
@@ -11764,6 +12114,57 @@
         ],
         "type": "object"
       },
+      "RemoteLogEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When it happened; for grouped failed attempts, the last one",
+            "format": "date-time",
+            "type": "string"
+          },
+          "count": {
+            "description": "How many failed attempts the entry groups: one per address and hour",
+            "format": "int64",
+            "type": "integer"
+          },
+          "detail": {
+            "description": "Who revoked a device, the browser that paired, the address a device came from before, or what failed",
+            "type": "string"
+          },
+          "device": {
+            "description": "The device's name",
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "paired",
+              "denied",
+              "revoked",
+              "expired",
+              "new-ip",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "count"
+        ],
+        "type": "object"
+      },
       "RenameCheckpointInBody": {
         "additionalProperties": false,
         "properties": {
@@ -11780,6 +12181,20 @@
         "type": "object"
       },
       "RenameEnvBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "RenameInBody": {
         "additionalProperties": false,
         "properties": {
           "name": {
@@ -13918,6 +14333,34 @@
         ],
         "type": "object"
       },
+      "Settings": {
+        "additionalProperties": false,
+        "properties": {
+          "interfaces": {
+            "description": "The interfaces to listen on, by name; none is off",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name devices use; empty is the router's name for this computer when it has one, else \u003chostname\u003e.local",
+            "type": "string"
+          },
+          "port": {
+            "description": "The port; 0 is -addr's port + 3",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "interfaces"
+        ],
+        "type": "object"
+      },
       "SettingsInBody": {
         "additionalProperties": false,
         "properties": {
@@ -15876,6 +16319,38 @@
         },
         "type": "object"
       },
+      "UpdateInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "interfaces": {
+            "description": "The interfaces to listen on, by name; none is off",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name devices use; empty is the router's name for this computer when it has one, else \u003chostname\u003e.local",
+            "type": "string"
+          },
+          "port": {
+            "description": "The port; 0 is -addr's port + 3",
+            "format": "int64",
+            "type": "integer"
+          },
+          "suffix": {
+            "description": "The DNS suffix of the CA made when remote access is first turned on, such as fritz.box; a CA that exists keeps its own",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interfaces"
+        ],
+        "type": "object"
+      },
       "UpdateModeInBody": {
         "additionalProperties": false,
         "properties": {
@@ -16598,7 +17073,8 @@
         },
         "tags": [
           "approvals"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environment-imports": {
@@ -16640,7 +17116,8 @@
         "summary": "Create an environment from a .studio-environment file",
         "tags": [
           "environments"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments": {
@@ -16676,7 +17153,8 @@
         },
         "tags": [
           "environments"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "operationId": "createEnvironment",
@@ -16714,7 +17192,8 @@
         },
         "tags": [
           "environments"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}": {
@@ -16751,7 +17230,8 @@
         "summary": "Delete an environment",
         "tags": [
           "environments"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "patch": {
         "description": "Renames the environment. Its ID, and so its sandboxes and links, stay the same.",
@@ -16802,7 +17282,8 @@
         },
         "tags": [
           "environments"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/approvals": {
@@ -16868,7 +17349,8 @@
         },
         "tags": [
           "approvals"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/approvals/{id}": {
@@ -16921,7 +17403,8 @@
         },
         "tags": [
           "approvals"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/approvals/{id}/commits/{sha}": {
@@ -16986,7 +17469,8 @@
         "summary": "One commit of a push and its diff",
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/approvals/{id}/decide": {
@@ -17048,7 +17532,8 @@
         },
         "tags": [
           "approvals"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/approvals/{id}/feedback": {
@@ -17112,7 +17597,8 @@
         "summary": "Send review feedback to the agent",
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/approvals/{id}/pull-request": {
@@ -17166,7 +17652,8 @@
         "summary": "What became of a push's pull request",
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "Opens the pull request of a push approved without one, or whose pull request failed to open or was not approved. 409 when the push isn't pushed, went to the default branch, or its pull request is open or waiting for approval; 502 when the forge refuses it. If one turns out to be open from the branch already, the push records that it updates it.",
@@ -17227,7 +17714,8 @@
         "summary": "Open a pushed branch's pull request",
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/approvals/{id}/push-again": {
@@ -17281,7 +17769,8 @@
         "summary": "Push an approved push that failed again",
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/approvals/{id}/revert": {
@@ -17334,7 +17823,8 @@
         },
         "tags": [
           "approvals"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/approvals/{id}/review-head": {
@@ -17388,7 +17878,8 @@
         "summary": "Where a reviewed pull request is now",
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/builds": {
@@ -17450,7 +17941,8 @@
         },
         "tags": [
           "builds"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "operationId": "submitBuildJob",
@@ -17500,7 +17992,8 @@
         },
         "tags": [
           "builds"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/builds/validate": {
@@ -17552,7 +18045,8 @@
         },
         "tags": [
           "builds"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/builds/{id}": {
@@ -17604,7 +18098,8 @@
         },
         "tags": [
           "builds"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/builds/{id}/cancel": {
@@ -17656,7 +18151,8 @@
         },
         "tags": [
           "builds"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/builds/{id}/log": {
@@ -17708,7 +18204,8 @@
         },
         "tags": [
           "builds"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/chats": {
@@ -17757,7 +18254,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/chats/{chat}": {
@@ -17803,7 +18301,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       },
       "get": {
         "description": "The chat with its turns and items, or with last a page of them. Follow it with the chat's stream from chat.rev.",
@@ -17879,7 +18378,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/chats/{chat}/cancel": {
@@ -17925,7 +18425,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/chats/{chat}/items/{item}/answer": {
@@ -17991,7 +18492,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/chats/{chat}/model": {
@@ -18054,7 +18556,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/chats/{chat}/prompt": {
@@ -18117,7 +18620,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/chats/{chat}/queue": {
@@ -18190,7 +18694,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/chats/{chat}/queue/{id}": {
@@ -18246,7 +18751,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/chats/{chat}/return": {
@@ -18292,7 +18798,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/chats/{chat}/terminal": {
@@ -18345,7 +18852,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/chats/{chat}/title": {
@@ -18408,7 +18916,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/chats/{chat}/turns/{turn}/changes": {
@@ -18471,7 +18980,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/chats/{chat}/turns/{turn}/undo": {
@@ -18527,7 +19037,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/curated": {
@@ -18570,7 +19081,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "description": "Turns curated entries off or on for the environment. A turned-off entry is asked about like any other host.",
@@ -18621,7 +19133,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/export": {
@@ -18664,7 +19177,8 @@
         "summary": "Download an environment as a .studio-environment file",
         "tags": [
           "environments"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/forges": {
@@ -18712,7 +19226,8 @@
         },
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "operationId": "createForge",
@@ -18762,7 +19277,8 @@
         },
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/forges/parse-url": {
@@ -18815,7 +19331,8 @@
         },
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/forges/scan": {
@@ -18868,7 +19385,8 @@
         },
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/forges/{id}": {
@@ -18914,7 +19432,8 @@
         },
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/forges/{id}/api": {
@@ -18967,7 +19486,8 @@
         },
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "put": {
         "description": "Gives an ssh forge an API with a token, or replaces the one it has: Studio then lists its repositories and reads, reviews and opens its pull requests through the API, while git still goes over SSH.",
@@ -19028,7 +19548,8 @@
         },
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/forges/{id}/auth": {
@@ -19091,7 +19612,8 @@
         },
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/forges/{id}/dismiss-agent-hint": {
@@ -19137,7 +19659,8 @@
         },
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/forges/{id}/host-key": {
@@ -19200,7 +19723,8 @@
         },
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/forges/{id}/repositories": {
@@ -19260,7 +19784,8 @@
         "summary": "List a forge's repositories",
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/forges/{id}/test": {
@@ -19322,7 +19847,8 @@
         },
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/forges/{id}/token": {
@@ -19385,7 +19911,8 @@
         },
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/git-signing": {
@@ -19429,7 +19956,8 @@
         "summary": "Commit signing",
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "description": "Studio signs the commits that the user's own computers and the teammates that commit as the user make, with the chosen key of the host's SSH agent. Running computers get the change in their git config.",
@@ -19481,7 +20009,8 @@
         "summary": "Turn commit signing on or off",
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/environments/{env}/host-ports": {
@@ -19531,7 +20060,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "description": "Replaces the ports of this computer open to sandboxes. Only the owner changes them, in Network settings. Connections still need a rule or an approval, and Studio's own ports stay closed.",
@@ -19589,7 +20119,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/environments/{env}/lead": {
@@ -19632,7 +20163,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/lead/days/{day}": {
@@ -19686,7 +20218,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/lead/days/{day}/asks": {
@@ -19746,7 +20279,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "Asks Lead about a day. Lead answers in the background from the day's facts and notes, and only reads; a lead event says when the answer is there. 409 while it answers another question.",
@@ -19808,7 +20342,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/lead/orders": {
@@ -19857,7 +20392,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "Adds a standing order. It first comes due at its next time, not at once; 409 when the environment has 20 already.",
@@ -19908,7 +20444,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/lead/orders/{order}": {
@@ -19954,7 +20491,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "steer"
       },
       "put": {
         "description": "Changes a standing order. Moved to a time that passed today, or turned on after it, it waits for its next time.",
@@ -20015,7 +20553,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/lead/orders/{order}/run": {
@@ -20068,7 +20607,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/lead/plans": {
@@ -20117,7 +20657,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "Asks Lead for a plan. Lead drafts it in the background and asks for a lead.plan approval; nothing is sent to a teammate until the user approves it. A lead event says when the draft is there.",
@@ -20168,7 +20709,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/lead/plans/{plan}": {
@@ -20221,7 +20763,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/lead/plans/{plan}/cancel": {
@@ -20274,7 +20817,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/lead/plans/{plan}/messages": {
@@ -20337,7 +20881,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/lead/seen": {
@@ -20373,7 +20918,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/lead/settings": {
@@ -20426,7 +20972,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/lead/summarize": {
@@ -20462,7 +21009,8 @@
         },
         "tags": [
           "lead"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/lineage": {
@@ -20505,7 +21053,8 @@
         },
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/mcp": {
@@ -20554,7 +21103,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "Sets a server up. A remote one: Studio connects with the values given and lists its tools, and refuses with 422 if it can't. A package: Studio stores it as installing and installs it in a broker VM of its own; the server's status and statusNote follow the install, and a failed one keeps its output in getMCPServerLog. Read-only tools start allowed, every other at review. Assigned computers get it with their next config, in moments for a running one; harnesses that are running pick it up on a restart.",
@@ -20605,7 +21155,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/mcp/parse": {
@@ -20658,7 +21209,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/mcp/{id}": {
@@ -20704,7 +21256,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "get": {
         "operationId": "getMCPServer",
@@ -20754,7 +21307,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "patch": {
         "description": "New values or secrets of a remote server are tried first: Studio connects with them and lists the tools, and changes nothing if that fails (422). A package server's processes start again with them at the next call. Turning a server off or on while its install runs is 409.",
@@ -20815,7 +21369,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/mcp/{id}/assignments": {
@@ -20878,7 +21433,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/mcp/{id}/calls": {
@@ -20949,7 +21505,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/mcp/{id}/install": {
@@ -21002,7 +21559,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/mcp/{id}/log": {
@@ -21055,7 +21613,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/mcp/{id}/login": {
@@ -21118,7 +21677,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "post": {
         "description": "Starts an OAuth sign-in to a remote server: Studio finds its authorization server, registers itself at the server's own registration endpoint unless the user set a client ID, and answers with the provider's address to open in a new tab. The provider sends the browser back to Studio's callback, which finishes the sign-in, or for a redirect URI of the user's own the user pastes the address it ended on (pasteMCPLogin). Only the user starts a sign-in.",
@@ -21176,7 +21736,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/mcp/{id}/login/client": {
@@ -21239,7 +21800,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/mcp/{id}/login/{attempt}/paste": {
@@ -21312,7 +21874,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/mcp/{id}/login/{attempt}/replay": {
@@ -21385,7 +21948,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/mcp/{id}/login/{attempt}/window": {
@@ -21616,7 +22180,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/mcp/{id}/tools": {
@@ -21675,7 +22240,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/mcp/{id}/tools/{name}": {
@@ -21748,7 +22314,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/memory/conflicts": {
@@ -21807,7 +22374,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/memory/conflicts/{id}": {
@@ -21858,7 +22426,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/memory/conflicts/{id}/resolve": {
@@ -21921,7 +22490,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/memory/dream": {
@@ -21974,7 +22544,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/memory/dreams": {
@@ -22046,7 +22617,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/memory/export": {
@@ -22099,7 +22671,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/memory/facts": {
@@ -22167,7 +22740,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "operationId": "createMemoryFact",
@@ -22217,7 +22791,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/memory/facts/{id}": {
@@ -22260,7 +22835,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       },
       "get": {
         "operationId": "getMemoryFact",
@@ -22308,7 +22884,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "description": "The scope is fixed at creation and ignored here. An edit makes the fact tier user.",
@@ -22367,7 +22944,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/memory/facts/{id}/promote": {
@@ -22418,7 +22996,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/memory/facts/{id}/retract": {
@@ -22469,7 +23048,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/memory/import": {
@@ -22522,7 +23102,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/memory/index": {
@@ -22576,7 +23157,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/memory/lint": {
@@ -22636,7 +23218,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/memory/pages": {
@@ -22695,7 +23278,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "Always-load pages of one scope share a budget of 4000 characters; exceeding it is a 422.",
@@ -22746,7 +23330,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/memory/pages/{id}": {
@@ -22789,7 +23374,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       },
       "get": {
         "operationId": "getMemoryPage",
@@ -22837,7 +23423,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "description": "Rewrites the compiled truth; scope and slug are fixed at creation. The timeline is append-only.",
@@ -22896,7 +23483,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/memory/pages/{id}/timeline": {
@@ -22958,7 +23546,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/memory/quality": {
@@ -23001,7 +23590,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/memory/scopes": {
@@ -23050,7 +23640,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/memory/search": {
@@ -23143,7 +23734,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/memory/sessions": {
@@ -23215,7 +23807,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/memory/sessions/{id}/log": {
@@ -23272,7 +23865,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/memory/suggestions": {
@@ -23331,7 +23925,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/memory/suggestions/{id}/accept": {
@@ -23382,7 +23977,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/memory/suggestions/{id}/dismiss": {
@@ -23433,7 +24029,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/memory/usage": {
@@ -23476,7 +24073,8 @@
         },
         "tags": [
           "memory"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/merges/{merge}": {
@@ -23529,7 +24127,8 @@
         "summary": "A merge and its report",
         "tags": [
           "merges"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/merges/{merge}/abort": {
@@ -23576,7 +24175,8 @@
         "summary": "Abort a merge",
         "tags": [
           "merges"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/merges/{merge}/accept": {
@@ -23630,7 +24230,8 @@
         "summary": "Accept a merge",
         "tags": [
           "merges"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/merges/{merge}/check": {
@@ -23684,7 +24285,8 @@
         "summary": "Count the conflicts left",
         "tags": [
           "merges"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/private-hosts": {
@@ -23733,7 +24335,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "description": "Replaces the local network list. Only the owner changes it, in Network settings.",
@@ -23790,7 +24393,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/environments/{env}/providers": {
@@ -23838,7 +24442,8 @@
         },
         "tags": [
           "providers"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "API-key providers store their key as a vault secret bound to the vendor's API host, so guests only ever see a placeholder. It adds no teammate: createDefaultTeammate adds the guided setup's.",
@@ -23889,7 +24494,8 @@
         },
         "tags": [
           "providers"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/providers/import-opencode": {
@@ -23942,7 +24548,8 @@
         },
         "tags": [
           "providers"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/environments/{env}/providers/models": {
@@ -23996,7 +24603,8 @@
         "summary": "The models an OpenAI-compatible endpoint lists",
         "tags": [
           "providers"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/providers/{id}": {
@@ -24042,7 +24650,8 @@
         },
         "tags": [
           "providers"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "put": {
         "description": "The name and kind are fixed at creation. Omitted fields keep their values.",
@@ -24103,7 +24712,8 @@
         },
         "tags": [
           "providers"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/providers/{id}/login": {
@@ -24149,7 +24759,8 @@
         },
         "tags": [
           "providers"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "get": {
         "description": "The sign-in of a subscription provider as the dialog shows it: idle when none is running.",
@@ -24200,7 +24811,8 @@
         },
         "tags": [
           "providers"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "post": {
         "description": "Starts the sign-in of a subscription provider. Its CLI runs in a system VM, the user finishes in their browser, and Studio stores the result as the provider's login. Poll the status, or attach the terminal, which the dialog shows.",
@@ -24251,7 +24863,8 @@
         },
         "tags": [
           "providers"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/providers/{id}/login/code": {
@@ -24314,7 +24927,8 @@
         },
         "tags": [
           "providers"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/providers/{id}/login/token": {
@@ -24377,7 +24991,8 @@
         },
         "tags": [
           "providers"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/reviewer": {
@@ -24420,7 +25035,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/rules": {
@@ -24468,7 +25084,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "operationId": "createRule",
@@ -24518,7 +25135,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/rules/{id}": {
@@ -24563,7 +25181,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "put": {
         "operationId": "updateRule",
@@ -24623,7 +25242,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/sandbox-imports": {
@@ -24678,7 +25298,8 @@
         "summary": "Upload a .studio-sandbox file",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/sandbox-imports/{id}": {
@@ -24731,7 +25352,8 @@
         "summary": "Get the status of a sandbox import",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandbox-imports/{id}/cancel": {
@@ -24785,7 +25407,8 @@
         "summary": "Cancel a sandbox import",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes": {
@@ -24833,7 +25456,8 @@
         },
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "Returns at once with the sandbox in state creating. Its VM is created and booted in the background: the view's progress names the step, and a failed create stays as a failed sandbox until it is deleted. The sandboxes topic of /api/events announces each change.",
@@ -24884,7 +25508,8 @@
         },
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}": {
@@ -24929,7 +25554,8 @@
         },
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "get": {
         "operationId": "getSandbox",
@@ -24979,7 +25605,8 @@
         },
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/base": {
@@ -25033,7 +25660,8 @@
         "summary": "Stop a sandbox being a base",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       },
       "put": {
         "description": "A base is offered as a starting point for new sandboxes, and its forks copy what these defaults say unless the fork request says otherwise. Calling it again changes them.",
@@ -25095,7 +25723,8 @@
         "summary": "Make a sandbox a base",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/chats": {
@@ -25153,7 +25782,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "Starts a chat with the sandbox's owner teammate, sending the prompt if there is one. 409 for the same reasons as startSession.",
@@ -25213,7 +25843,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/checkpoint-schedule": {
@@ -25265,7 +25896,8 @@
         },
         "tags": [
           "checkpoints"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "description": "Studio takes a checkpoint every everyHours while the sandbox runs, or once after it stopped, or with afterTasks after every agent turn that changed files. It deletes the older ones it took: it keeps the newest three and the newest of each of the seven days before. Checkpoints taken by hand, or renamed, are never deleted. Turning the schedule off keeps the checkpoints it took.",
@@ -25327,7 +25959,8 @@
         "summary": "Take checkpoints on a schedule",
         "tags": [
           "checkpoints"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/checkpoints": {
@@ -25385,7 +26018,8 @@
         },
         "tags": [
           "checkpoints"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "Captures the disks of a running or stopped sandbox. A running sandbox is frozen while its filesystems are flushed; one created with systemd as its init must be stopped first.",
@@ -25447,7 +26081,8 @@
         "summary": "Create a disk checkpoint",
         "tags": [
           "checkpoints"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/checkpoints/{checkpoint}": {
@@ -25502,7 +26137,8 @@
         },
         "tags": [
           "checkpoints"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "put": {
         "operationId": "renameCheckpoint",
@@ -25572,7 +26208,8 @@
         },
         "tags": [
           "checkpoints"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/checkpoints/{checkpoint}/restore": {
@@ -25634,7 +26271,8 @@
         },
         "tags": [
           "checkpoints"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/clone": {
@@ -25698,7 +26336,8 @@
         "summary": "Clone a forge's repository into a sandbox",
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/connections": {
@@ -25757,7 +26396,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/disks": {
@@ -25811,7 +26451,8 @@
         "summary": "A sandbox's disks and how full each is",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "description": "Gives /workspace, Docker's disk and /home/agent new sizes; a size left out stays. A disk can't change its size in place, so this is a rebase onto the sandbox's own template, or onto the current base image for a sandbox without one, that keeps its CPUs and memory and copies Docker's images, containers and volumes as well as the workspace and the home. A disk may shrink as long as what it holds fits. Software installed outside the three disks, such as apt packages, is lost, and tmux sessions end. A running sandbox is stopped for the copy and started again; a stopped one stays stopped. It returns at once in state creating, with the steps in progress. If the resize fails, the sandbox stays as it was, and its progress names the step that failed until it is dismissed (DELETE …/progress).",
@@ -25883,7 +26524,8 @@
         "summary": "Resize a sandbox's disks",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/export": {
@@ -25937,7 +26579,8 @@
         "summary": "Download a sandbox as a .studio-sandbox file",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/files": {
@@ -26016,7 +26659,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "Writes the body as the file name in the folder path (relative to /workspace; empty is /workspace itself). A file can be as large as the free space on the folder's disk (GET …/files/space); a larger one answers 507 before any of it is sent. It is owned by the agent user, mode 0644. Its name must be one file name. conflict decides a name already taken: fail (the default) answers 409 and writes nothing, replace overwrites a regular file, and keep writes it as \"name (2).ext\", the next free name. A folder or a link under the name is never replaced. The upload is written under a hidden name and renamed into place, so readers never see half a file.",
@@ -26108,7 +26752,8 @@
         "summary": "Upload a file into a folder of the workspace",
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/files/content": {
@@ -26187,7 +26832,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/files/index": {
@@ -26240,7 +26886,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/files/raw": {
@@ -26324,7 +26971,8 @@
         "summary": "Download a file of a sandbox",
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/files/space": {
@@ -26388,7 +27036,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/fork": {
@@ -26452,7 +27101,8 @@
         "summary": "Copy a sandbox into a new one",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/git": {
@@ -26505,7 +27155,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/git/diff": {
@@ -26606,7 +27257,8 @@
         },
         "tags": [
           "chats"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/harnesses/{harness}/update": {
@@ -26683,7 +27335,8 @@
         "summary": "Install another version of a harness's CLI in a running computer",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/lineage": {
@@ -26736,7 +27389,8 @@
         },
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/mcp": {
@@ -26789,7 +27443,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/merge": {
@@ -26843,7 +27498,8 @@
         "summary": "Merge a fork back into its source",
         "tags": [
           "merges"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/merges": {
@@ -26903,7 +27559,8 @@
         "summary": "The merges a sandbox takes part in",
         "tags": [
           "merges"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/pastes": {
@@ -26976,7 +27633,8 @@
         "summary": "Upload a file pasted into a terminal",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/ports": {
@@ -27034,7 +27692,8 @@
         },
         "tags": [
           "previews"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/ports/{port}/stop": {
@@ -27099,7 +27758,8 @@
         "summary": "Stop what listens on a port, which closes its preview",
         "tags": [
           "previews"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/previews/{port}/basic-auth": {
@@ -27158,7 +27818,8 @@
         "summary": "Forget a preview's basic auth sign-in",
         "tags": [
           "previews"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "put": {
         "operationId": "signInPreview",
@@ -27225,7 +27886,8 @@
         "summary": "Sign in to a preview that asks for HTTP basic auth: Studio adds the sign-in to the preview's requests until it stops, or until the app refuses it",
         "tags": [
           "previews"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/previews/{port}/open": {
@@ -27341,7 +28003,8 @@
         },
         "tags": [
           "previews"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/progress": {
@@ -27388,7 +28051,8 @@
         "summary": "Dismiss a failed rebase or disk resize",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/rebase": {
@@ -27462,7 +28126,8 @@
         "summary": "Move a sandbox onto another template or the current base image",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/recording": {
@@ -27508,7 +28173,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "get": {
         "description": "Whether the sandbox's intercepted traffic is being recorded, and how much was kept.",
@@ -27559,7 +28225,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "description": "Starts or stops recording the HTTP requests the sandbox makes over the connections Studio intercepts (a browser VM's HTTPS, proxy and Caddy rules, hosts with secrets), with their responses. A recording stops by itself after 15 minutes; starting it again restarts the 15 minutes. What it kept is in memory only and goes an hour after it stopped, or when it is cleared.",
@@ -27620,7 +28287,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/recording/requests": {
@@ -27679,7 +28347,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/repair-vm": {
@@ -27733,7 +28402,8 @@
         "summary": "Give a sandbox whose VM microsandbox lost a new record around its disks, and start it",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/resources": {
@@ -27797,7 +28467,8 @@
         "summary": "Set a sandbox's CPUs and memory",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/resume": {
@@ -27849,7 +28520,8 @@
         },
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/sessions": {
@@ -27908,7 +28580,8 @@
         },
         "tags": [
           "sessions"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "Starts the owner teammate's harness in a new tmux session, after writing its config, instructions and git identity into the agent user's home. Attach like any terminal.",
@@ -27959,7 +28632,8 @@
         },
         "tags": [
           "sessions"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/sessions/{name}": {
@@ -28014,7 +28688,8 @@
         },
         "tags": [
           "sessions"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/start": {
@@ -28066,7 +28741,8 @@
         },
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/stop": {
@@ -28118,7 +28794,8 @@
         },
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/suspend": {
@@ -28170,7 +28847,8 @@
         },
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/teammate": {
@@ -28234,7 +28912,8 @@
         "summary": "Give a sandbox another teammate",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/terminals": {
@@ -28293,7 +28972,8 @@
         },
         "tags": [
           "terminals"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/terminals/{name}": {
@@ -28347,7 +29027,8 @@
         },
         "tags": [
           "terminals"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/terminals/{name}/title": {
@@ -28412,7 +29093,8 @@
         },
         "tags": [
           "terminals"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/tools": {
@@ -28466,7 +29148,8 @@
         "summary": "What a running computer has installed",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/usage": {
@@ -28520,7 +29203,8 @@
         "summary": "A running sandbox's CPU and memory use",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/secrets": {
@@ -28569,7 +29253,8 @@
         },
         "tags": [
           "secrets"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "The secret covers the environment, the sandboxes of teammateIds, or the sandbox sandboxId. updateSecret can change its name and scope later.",
@@ -28620,7 +29305,8 @@
         },
         "tags": [
           "secrets"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/secrets/{id}": {
@@ -28665,7 +29351,8 @@
         },
         "tags": [
           "secrets"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "put": {
         "description": "Omitting value keeps the stored value; omitting name and scope keeps them. A secret that moves or is renamed reaches its new sandboxes when they are next configured, in moments for a running one.",
@@ -28726,7 +29413,8 @@
         },
         "tags": [
           "secrets"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/secrets/{id}/value": {
@@ -28779,7 +29467,8 @@
         },
         "tags": [
           "secrets"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/environments/{env}/security-level": {
@@ -28832,7 +29521,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/sessions": {
@@ -28902,7 +29592,8 @@
         },
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates": {
@@ -28950,7 +29641,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "operationId": "createTeammate",
@@ -29000,7 +29692,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/default": {
@@ -29053,7 +29746,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/{id}": {
@@ -29099,7 +29793,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "get": {
         "operationId": "getTeammate",
@@ -29149,7 +29844,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "operationId": "updateTeammate",
@@ -29209,7 +29905,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/{id}/copy": {
@@ -29272,7 +29969,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/{id}/heartbeat": {
@@ -29318,7 +30016,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "steer"
       },
       "put": {
         "description": "Turns the teammate's check-ins on, or changes their schedule: every everyHours hours while the local hour is in [fromHour, toHour). A check-in gives the teammate a chat turn in its latest sandbox when it has open tasks.",
@@ -29379,7 +30078,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{id}/heartbeats": {
@@ -29438,7 +30138,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates/{id}/memory": {
@@ -29501,7 +30202,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/{id}/security-level": {
@@ -29564,7 +30266,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/{id}/task-runs": {
@@ -29623,7 +30326,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates/{id}/tasks": {
@@ -29682,7 +30386,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "Adds a task to the teammate's list, created by the user. A new task is open; its status is not read. A schedule runs it in a chat of its own at its times, in the sandbox sandboxId or the teammate's latest.",
@@ -29743,7 +30448,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{id}/tasks/{task}": {
@@ -29816,7 +30522,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{id}/tasks/{task}/run": {
@@ -29879,7 +30586,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{id}/tasks/{task}/runs": {
@@ -29948,7 +30656,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates/{id}/timeline": {
@@ -30007,7 +30716,8 @@
         },
         "tags": [
           "teammates"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser": {
@@ -30053,7 +30763,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       },
       "get": {
         "operationId": "getBrowser",
@@ -30103,7 +30814,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/actions": {
@@ -30184,7 +30896,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/cursor": {
@@ -30276,7 +30989,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/devtools": {
@@ -30340,7 +31054,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/downloads": {
@@ -30399,7 +31114,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/downloads/send": {
@@ -30462,7 +31178,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/element": {
@@ -30554,7 +31271,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/files": {
@@ -30635,7 +31353,8 @@
         "summary": "Upload a file for a page of the teammate's browser",
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/files/from-computer": {
@@ -30698,7 +31417,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/go": {
@@ -30761,7 +31481,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/navigate": {
@@ -30823,7 +31544,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/own-tab": {
@@ -30886,7 +31608,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/patterns": {
@@ -30944,7 +31667,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "operationId": "createBrowserPattern",
@@ -31004,7 +31728,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/patterns/{id}": {
@@ -31059,7 +31784,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/sessions/{session}": {
@@ -31116,7 +31842,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/share-pages": {
@@ -31179,7 +31906,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/stealth": {
@@ -31242,7 +31970,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/takeover": {
@@ -31304,7 +32033,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/viewport": {
@@ -31361,7 +32091,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "steer"
       },
       "put": {
         "description": "Sets the page size of a running session, so the page fits the user's view of it; the user needn't have taken over. A browser that restarts goes back to agent-browser's own size, 1280×720 at 1x.",
@@ -31422,7 +32153,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/{action}": {
@@ -31488,7 +32220,8 @@
         },
         "tags": [
           "browser"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/templates": {
@@ -31536,7 +32269,8 @@
         },
         "tags": [
           "templates"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/templates/{id}": {
@@ -31588,7 +32322,8 @@
         },
         "tags": [
           "templates"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/templates/{id}/rebuild": {
@@ -31643,7 +32378,8 @@
         "tags": [
           "templates",
           "builds"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/templates/{id}/sandboxes": {
@@ -31707,7 +32443,8 @@
         "tags": [
           "templates",
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/terminals": {
@@ -31757,7 +32494,8 @@
         "summary": "What runs in the terminals of an environment's running sandboxes",
         "tags": [
           "terminals"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/trackers": {
@@ -31800,7 +32538,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "operationId": "setTrackers",
@@ -31850,7 +32589,8 @@
         },
         "tags": [
           "network"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/harnesses/{harness}/release": {
@@ -31897,7 +32637,8 @@
         "summary": "A harness's newest stable release",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/health": {
@@ -31927,7 +32668,8 @@
         },
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/mcp/registry": {
@@ -31984,7 +32726,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/mcp/templates": {
@@ -32021,7 +32764,8 @@
         },
         "tags": [
           "mcp"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/onboarding": {
@@ -32066,7 +32810,8 @@
         "summary": "The onboarding's progress",
         "tags": [
           "setup"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "description": "Replaces the stored progress. An empty seen list with dismissed and tipsOff false and no notes shows the tips and notes again.",
@@ -32119,7 +32864,8 @@
         "summary": "Record which tips were seen, and whether the card or the tips are put away",
         "tags": [
           "setup"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/provider-kinds": {
@@ -32156,7 +32902,525 @@
         },
         "tags": [
           "providers"
-        ]
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/remote": {
+      "get": {
+        "description": "Remote access as Settings shows it: whether the listener is on, its address and names, the interfaces it can bind, and the CA.",
+        "operationId": "getRemoteAccess",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "description": "Saves the interfaces, port and name, and applies them. Ticking a first interface turns remote access on, and makes the CA if there is none. No interface turns it off. Only on the host.",
+        "operationId": "updateRemoteAccess",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/remote/ca": {
+      "post": {
+        "description": "Makes a new CA, which replaces the old one: every device has to install it again. Paired devices stay paired. Only on the host.",
+        "operationId": "createRemoteCA",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/remote/devices": {
+      "get": {
+        "description": "The paired devices, oldest first.",
+        "operationId": "listRemoteDevices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Device"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/remote/devices/revoke-all": {
+      "post": {
+        "description": "Revokes every device and turns remote access off. Turning it on again needs the host.",
+        "operationId": "revokeAllRemoteDevices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
+    "/api/remote/devices/{id}": {
+      "delete": {
+        "description": "Revokes a device: its next request is refused, and its event streams, terminals and live views close now. A device may revoke itself.",
+        "operationId": "revokeRemoteDevice",
+        "parameters": [
+          {
+            "description": "Device ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Device ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "steer"
+      },
+      "patch": {
+        "description": "Names a device. Only on the host.",
+        "operationId": "renameRemoteDevice",
+        "parameters": [
+          {
+            "description": "Device ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Device ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/remote/log": {
+      "get": {
+        "description": "The remote access log, newest first: pairings, revokes, visits from a new address, and failed attempts grouped per address and hour.",
+        "operationId": "listRemoteLog",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 200,
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RemoteLogEntry"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/remote/pairings": {
+      "post": {
+        "description": "Opens a pairing for a new device, closing any other: QR 2 and the code. Remote access must be on. Only on the host.",
+        "operationId": "openRemotePairing",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/remote/pairings/{id}": {
+      "delete": {
+        "description": "Closes the pairing. Only on the host.",
+        "operationId": "cancelRemotePairing",
+        "parameters": [
+          {
+            "description": "Pairing ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Pairing ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
+      },
+      "get": {
+        "description": "The pairing: open, claimed by a phone (with its name and match words), allowed or closed. Only on the host.",
+        "operationId": "getRemotePairing",
+        "parameters": [
+          {
+            "description": "Pairing ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Pairing ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/remote/pairings/{id}/allow": {
+      "post": {
+        "description": "Makes the phone that claimed the pairing a paired device. Only on the host.",
+        "operationId": "allowRemotePairing",
+        "parameters": [
+          {
+            "description": "Pairing ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Pairing ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/remote/pairings/{id}/deny": {
+      "post": {
+        "description": "Refuses the phone that claimed the pairing, and closes it. Only on the host.",
+        "operationId": "denyRemotePairing",
+        "parameters": [
+          {
+            "description": "Pairing ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Pairing ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/secret-kinds": {
@@ -32193,7 +33457,8 @@
         },
         "tags": [
           "secrets"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/setup": {
@@ -32238,7 +33503,8 @@
         "summary": "The guided setup's progress",
         "tags": [
           "setup"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "description": "Replaces the stored steps. The setup is completed, and stays so, once every step is done or skipped.",
@@ -32291,7 +33557,8 @@
         "summary": "Record the guided setup's steps and whether it is dismissed",
         "tags": [
           "setup"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/system/autostart": {
@@ -32321,7 +33588,8 @@
         },
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "operationId": "setAutostart",
@@ -32360,7 +33628,8 @@
         "summary": "Start Studio at login, or stop doing so",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/system/chat-steps": {
@@ -32390,7 +33659,8 @@
         },
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "operationId": "setChatStepsSetting",
@@ -32429,7 +33699,8 @@
         "summary": "Show every step of an agent's work in chats, or fold each run of steps into one row",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/system/doctor": {
@@ -32460,7 +33731,8 @@
         "summary": "Run the host checks",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/system/folders": {
@@ -32515,7 +33787,8 @@
         "summary": "The subfolders of a folder on this computer",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/system/git-identity": {
@@ -32547,7 +33820,8 @@
         "summary": "The git identity of the user Studio runs as",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/system/host-logins": {
@@ -32578,7 +33852,8 @@
         },
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/system/host-logins/codex": {
@@ -32609,7 +33884,8 @@
         },
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/system/host-logins/opencode": {
@@ -32646,7 +33922,8 @@
         },
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/system/move-disks": {
@@ -32678,7 +33955,8 @@
         "summary": "What moveSandboxDisks would move",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "post": {
         "description": "microsandbox 0.7.12 and later won't start or copy a sandbox whose disks are in the layout from before, and on macOS move them only when told that nothing from before the upgrade still writes to them. Studio holds every such sandbox, in every environment, and the VMs it drives itself, such as teammates' browsers, stops the ones that run, has microsandbox move each one's disks, keeping the originals, and starts again the sandboxes that ran; its own VMs start when it next needs them. It answers when all are done; a sandbox that fails is listed with its error and the others go on.",
@@ -32718,7 +33996,8 @@
         "summary": "Move the disks microsandbox keeps in its old layout, for every sandbox listDisksToMove lists",
         "tags": [
           "sandboxes"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/system/nested-virt": {
@@ -32750,7 +34029,8 @@
         "summary": "Say whether sandboxes can have nested virtualization on this host",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/system/previews": {
@@ -32780,7 +34060,8 @@
         },
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "operationId": "setPreviewSetting",
@@ -32819,7 +34100,8 @@
         "summary": "Offer previews of sandbox ports in the web and the TUI, or stop doing so",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/system/restart": {
@@ -32843,7 +34125,8 @@
         "summary": "Restart Studio, as `studio restart` does. Sandboxes keep running; chats in the middle of a turn stop.",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/system/shutdown": {
@@ -32867,7 +34150,8 @@
         "summary": "Shut Studio down, as `studio quit` does. Sandboxes keep running.",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/system/ssh": {
@@ -32897,7 +34181,8 @@
         },
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "operationId": "setSSHAccess",
@@ -32936,7 +34221,8 @@
         "summary": "Include Studio's SSH config in the user's ~/.ssh/config, or stop doing so",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/system/ssh-agent": {
@@ -32968,7 +34254,8 @@
         "summary": "Check the host's SSH agent",
         "tags": [
           "git"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/system/terminal": {
@@ -32998,7 +34285,8 @@
         },
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "operationId": "setTerminalSetting",
@@ -33037,7 +34325,8 @@
         "summary": "Choose the shell sandboxes' new terminals start",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/system/updates": {
@@ -33067,7 +34356,8 @@
         },
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "read"
       },
       "put": {
         "operationId": "setUpdates",
@@ -33106,7 +34396,8 @@
         "summary": "Set the update mode: off, tell (check daily; the default) or install (also install a newer release when Studio is idle). A mode that checks checks right away",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/system/updates/check": {
@@ -33137,7 +34428,8 @@
         "summary": "Check for updates: ask GitHub for the newest release now, whatever the update mode and however recent the last check. A failed check is the state's error; in the install mode a newer release starts installing",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/system/updates/install": {
@@ -33178,7 +34470,8 @@
         "summary": "Update now: check for a newer release and install it, whatever the update mode. Studio restarts into it once no chat, template build or sign-in is running, or right away with restart; with an install under way, restart ends its wait",
         "tags": [
           "system"
-        ]
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/template-spec/vocabulary": {
@@ -33209,7 +34502,8 @@
         },
         "tags": [
           "builds"
-        ]
+        ],
+        "x-studio-tier": "read"
       }
     }
   }
