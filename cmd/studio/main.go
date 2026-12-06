@@ -514,7 +514,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		Virtual: append(integs.Routes(), transfers.VirtualHost()), Dial: upstreamDial(), UpstreamRoots: upstreamRoots(),
 		PrivateHosts: st.PrivateHosts, HostPorts: st.HostPorts, Own: []string{addr, gatewayAddr, templateRegistryAddr},
 		Listening: remoteAccess.Ports, // remote access's port, which Settings can change
-		Rejected: secretCheck.Rejected,
+		Rejected:  secretCheck.Rejected,
 		// An MCP broker VM's cards name its server, and it reaches the registry during its install.
 		Broker: mcpServers.BrokerInfo,
 	}
