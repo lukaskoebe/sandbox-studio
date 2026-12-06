@@ -31,10 +31,16 @@ export async function turnOn(page: Page, env: string, port: number) {
   // Docker's bridges wait under Show all.
   await expect(page.getByText("br-5f3a9c")).toHaveCount(0)
   await page.getByRole("checkbox", { name: "Wi-Fi (wlan0)" }).click()
-  await expect(page.getByLabel("Your network's DNS suffix")).toHaveValue(
-    "fritz.box"
-  )
-  await page.getByRole("button", { name: "Make the CA and turn on" }).click()
+  // The worker's Studio keeps the CA an earlier test made, and then there's no suffix to set.
+  const makeCA = page.getByRole("button", { name: "Make the CA and turn on" })
+  if (await makeCA.isVisible()) {
+    await expect(page.getByLabel("Your network's DNS suffix")).toHaveValue(
+      "fritz.box"
+    )
+    await makeCA.click()
+  } else {
+    await page.getByRole("button", { name: "Save" }).click()
+  }
   await expect(page.getByText(`On at ${origin} · 0 devices`)).toBeVisible()
   return origin
 }
