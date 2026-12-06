@@ -138,6 +138,11 @@ func newInterceptHarness(t *testing.T) *interceptHarness {
 			return
 		}
 		w.Header().Set("X-Echo-Auth", r.Header.Get("Authorization"))
+		if r.URL.Path == "/redirect" {
+			w.Header().Set("Location", r.URL.Query().Get("to"))
+			w.WriteHeader(http.StatusFound)
+			return
+		}
 		if r.URL.Path == "/unauthorized" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return

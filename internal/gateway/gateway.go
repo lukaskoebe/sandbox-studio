@@ -96,6 +96,9 @@ type Gateway struct {
 	// Broker, if set, describes the MCP broker VM sb (internal/mcp): the name its cards show,
 	// and the registry hosts it reaches without asking while its install runs, else none.
 	Broker func(ctx context.Context, sb store.Sandbox) (name string, install []string)
+	// Login, if set, returns the sites of the MCP login window whose browser VM sb is, or nil
+	// when sb serves no window that is open (internal/mcp, login.go here).
+	Login func(sb store.Sandbox) *LoginSites
 	// UpstreamRoots, if set, replaces the system roots that intercepted connections check their
 	// upstream's certificate against: for tests, and the e2e build's fake internet.
 	UpstreamRoots *x509.CertPool
@@ -289,6 +292,12 @@ func (g *Gateway) handle(c net.Conn) {
 	var sent, received int64
 	defer func() { g.Conns.finish(entry, verdict, ruleID, problem, sent, received) }()
 
+	// A login window's browser takes a branch of its own, before Studio's services: it reaches
+	// none of them (login.go).
+	if sb.Kind == store.SandboxKindMCPLogin {
+		verdict, ruleID, problem, sent, received = g.serveLogin(c, br, entry, sb, host, port, proto)
+		return
+	}
 	if isVirtual(host) && !isHost(host) {
 		verdict, sent, received, problem = g.serveVirtual(c, br, entry, sb, host, proto)
 		return
@@ -408,7 +417,7 @@ func (g *Gateway) handle(c net.Conn) {
 		if browserTLS && g.Turns != nil {
 			stale = func() bool { return g.Turns(sb) != turn }
 		}
-		sent, received, problem = g.intercept(c, br, sb.EnvironmentID, host, port, proto == "tls", rule, all, caddy, gate, stale, rejected, auth, recordTo{g.Records, sb.ID, entry.ID})
+		sent, received, problem = g.intercept(c, br, sb.EnvironmentID, host, port, proto == "tls", rule, all, caddy, gate, stale, rejected, auth, recordTo{g.Records, sb.ID, entry.ID}, nil)
 		return
 	}
 

@@ -62,6 +62,7 @@ type interception struct {
 	held       string                // a login of the host's the agent driving may not use
 	signIn     func(*BasicAsk)       // told of the pages asking for Basic credentials, and nil after one that didn't
 	record     recordTo              // where requests are recorded while the user records the sandbox's traffic
+	sites      *LoginSites           // a login window's sites, which its redirects add to (login.go)
 
 	mu      sync.Mutex
 	problem string // the last refused request, for the connection log
@@ -149,11 +150,11 @@ func caddySecrets(host string, c *caddyrule.Compiled, all []secrets.Binding) (ma
 
 // intercept serves the sandbox's requests on c until it hangs up, through caddy if it isn't
 // nil. It returns the bytes sent and received on c and the last refused request, if any.
-func (g *Gateway) intercept(c net.Conn, br *bufio.Reader, envID, host string, port int, isTLS bool, rule store.Rule, all []secrets.Binding, caddy *caddyrule.Compiled, gate func(*http.Request) string, stale func() bool, rejected func(names []string), auth *browserAuth, record recordTo) (sent, received int64, problem string) {
+func (g *Gateway) intercept(c net.Conn, br *bufio.Reader, envID, host string, port int, isTLS bool, rule store.Rule, all []secrets.Binding, caddy *caddyrule.Compiled, gate func(*http.Request) string, stale func() bool, rejected func(names []string), auth *browserAuth, record recordTo, sites *LoginSites) (sent, received int64, problem string) {
 	// Requests go to the rule's upstream, which is the host unless the rule names another. The
 	// secrets are bound to the upstream, since that is what receives them.
 	upstream, upPort := upstreamOf(rule.Config.Upstream, host, port)
-	ic := &interception{host: host, upstream: upstream, tls: isTLS, headers: rule.Config.Headers, hostHeader: rule.Config.HostHeader, log: g.Log, gate: gate, stale: stale, rejected: rejected, record: record}
+	ic := &interception{host: host, upstream: upstream, tls: isTLS, headers: rule.Config.Headers, hostHeader: rule.Config.HostHeader, log: g.Log, gate: gate, stale: stale, rejected: rejected, record: record, sites: sites}
 	var transport http.RoundTripper
 	if caddy == nil {
 		ic.bound, ic.unbound = boundTo(all, upstream)
@@ -174,6 +175,10 @@ func (g *Gateway) intercept(c net.Conn, br *bufio.Reader, envID, host string, po
 			sni = rule.Config.SNI
 		}
 		dial := g.upstreamDialer(envID)
+		if sites != nil {
+			// A login window's browser reaches public addresses alone (login.go).
+			dial = g.publicDialer()
+		}
 		t := &http.Transport{
 			// Every request goes to the upstream, whatever address the sandbox connected to.
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -212,6 +217,9 @@ func (g *Gateway) intercept(c net.Conn, br *bufio.Reader, envID, host string, po
 		ModifyResponse: func(resp *http.Response) error {
 			ic.noteRejection(resp)
 			ic.noteSignIn(resp)
+			if ic.sites != nil {
+				ic.sites.redirected(ic.host, resp)
+			}
 			return ic.maskResponse(resp)
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
