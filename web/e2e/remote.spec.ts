@@ -1,6 +1,13 @@
 import { devices, request } from "@playwright/test"
 import { addTeammate, approvals, expect, sandboxName, test } from "./fixtures"
-import { fetchIn, launchPhone, turnOn } from "./remote-phone"
+import {
+  fetchIn,
+  homeWifi,
+  launchPhone,
+  pair,
+  pairingCode,
+  turnOn,
+} from "./remote-phone"
 
 // The phone is in an iPhone's viewport here.
 
@@ -204,5 +211,106 @@ test("a phone pairs with the code, follows and approves, and a revoke ends it", 
     // Revoke all turns remote access off again, for the worker's other tests.
     await api.json("POST", "/api/remote/devices/revoke-all")
     await api.dismissApprovals()
+  }
+})
+
+test("a phone pairs though the host takes 30 seconds to allow it, and the passkey offer waits for an answer", async ({
+  page,
+  api,
+  env,
+  studio,
+}) => {
+  test.setTimeout(120_000)
+  const origin = await turnOn(page, env, Number(new URL(studio.url).port) + 3)
+  const code = await pairingCode(page)
+  const phoneBrowser = await launchPhone()
+  try {
+    const phone = await (
+      await phoneBrowser.newContext({
+        ...devices["iPhone 13"],
+        ignoreHTTPSErrors: true,
+      })
+    ).newPage()
+    await phone.goto(`${origin}/pair`)
+    await phone.getByLabel("Code").fill(code)
+    await phone.getByLabel("This device's name").fill("Slow iPhone")
+    await phone.getByRole("button", { name: "Pair" }).click()
+    const dialog = page.getByRole("dialog")
+    await expect(dialog.getByRole("heading")).toHaveText("Allow this device?")
+    // The phone asks all the while; none of it counts against it.
+    await page.waitForTimeout(30_000)
+    await expect(phone.getByRole("alert")).toHaveCount(0)
+    await dialog.getByRole("button", { name: "Allow" }).click()
+    await expect(dialog).toBeHidden()
+    const offer = phone.getByRole("heading", { name: "Paired. Add a passkey?" })
+    await expect(offer).toBeVisible()
+    // Paired, the phone stays on the offer until it's answered.
+    await phone.waitForTimeout(7_000)
+    await expect(offer).toBeVisible()
+    await phone.getByRole("button", { name: "Not now" }).click()
+    await expect(phone).toHaveURL(new RegExp(`^${origin}/e/${env}`))
+    expect((await fetchIn(phone, "/api/environments")).status).toBe(200)
+  } finally {
+    await phoneBrowser.close()
+    await api.json("POST", "/api/remote/devices/revoke-all")
+  }
+})
+
+test("on a new network Studio stops listening until that network is ticked", async ({
+  page,
+  api,
+  env,
+  studio,
+}) => {
+  test.setTimeout(120_000)
+  const port = Number(new URL(studio.url).port) + 3
+  const origin = await turnOn(page, env, port)
+  const code = await pairingCode(page)
+  const phoneBrowser = await launchPhone()
+  try {
+    const phone = await (
+      await phoneBrowser.newContext({
+        ...devices["iPhone 13"],
+        ignoreHTTPSErrors: true,
+      })
+    ).newPage()
+    await pair(page, phone, origin, code, "Café iPhone")
+    await phone.getByRole("button", { name: "Not now" }).click()
+    await expect(phone.getByRole("main")).toBeVisible()
+
+    // The laptop joins a café's Wi-Fi on the same interface: the phone loses Studio there.
+    await api.json("PUT", "/api/e2e/remote/wifi", { away: true })
+    await expect(fetchIn(phone, "/api/environments")).rejects.toThrow()
+    await page.reload()
+    await expect(
+      page.getByText("Off. Studio answers only on this computer.")
+    ).toBeVisible()
+    const cafe = page.getByRole("checkbox", {
+      name: "Wi-Fi (wlan0) on 127.0.1.0/24",
+    })
+    await expect(cafe).not.toBeChecked()
+    await expect(page.getByText(/^New network 127\.0\.1\.0\/24/)).toContainText(
+      "Studio isn't listening here."
+    )
+    // Home stays ticked, though the laptop isn't on it now.
+    await expect(page.getByRole("checkbox", { name: homeWifi })).toBeChecked()
+    await expect(page.getByText(/^Network 127\.0\.0\.0\/24/)).toContainText(
+      "not connected now"
+    )
+
+    // A tick listens on the new network too.
+    await cafe.click()
+    await page.getByRole("button", { name: "Save" }).click()
+    await expect(page.getByText(`Listening on 127.0.1.2:${port}`)).toBeVisible()
+
+    // Back home, it listens there again, and the phone is back.
+    await api.json("PUT", "/api/e2e/remote/wifi", { away: false })
+    await page.reload()
+    await expect(page.getByText(`Listening on 127.0.0.2:${port}`)).toBeVisible()
+    expect((await fetchIn(phone, "/api/environments")).status).toBe(200)
+  } finally {
+    await phoneBrowser.close()
+    await api.json("PUT", "/api/e2e/remote/wifi", { away: false })
+    await api.json("POST", "/api/remote/devices/revoke-all")
   }
 })

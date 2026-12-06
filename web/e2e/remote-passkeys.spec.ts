@@ -48,11 +48,12 @@ test("a phone adds a passkey, checks it for a change, signs in with it again, an
       }
     )
 
-    // Paired, the phone is offered a passkey and adds one for Studio's name.
+    // Paired, the phone is offered a passkey, and the offer waits for it.
     await pair(page, phone, origin, code, "Test Pixel")
-    await expect(
-      phone.getByRole("heading", { name: "Paired. Add a passkey?" })
-    ).toBeVisible()
+    const offer = phone.getByRole("heading", { name: "Paired. Add a passkey?" })
+    await expect(offer).toBeVisible()
+    await phone.waitForTimeout(4_000)
+    await expect(offer).toBeVisible()
     await phone.getByRole("button", { name: "Add a passkey" }).click()
     await expect(phone).toHaveURL(new RegExp(`^${origin}/e/${env}`))
     const { credentials } = await cdp.send("WebAuthn.getCredentials", {
@@ -118,6 +119,25 @@ test("a phone adds a passkey, checks it for a change, signs in with it again, an
     )!.value
     expect(after).not.toBe(before)
     expect((await fetchIn(phone, "/api/environments")).status).toBe(200)
+
+    // Another passkey takes two taps: a check with the one it has, then the new one. Here the
+    // new one goes to another keychain, as the old one would refuse to make a second.
+    await phone.goto(`${origin}/e/${env}/settings/remote`)
+    const add = phone.getByRole("button", { name: "Add a passkey" })
+    await add.click()
+    await expect(
+      phone.getByText(
+        "Check passed. Tap Add a passkey again to make the new one."
+      )
+    ).toBeVisible()
+    await cdp.send("WebAuthn.clearCredentials", { authenticatorId })
+    await add.click()
+    await expect(phone.getByRole("list", { name: "Passkeys" })).toContainText(
+      remoteName
+    )
+    await expect(
+      phone.getByRole("list", { name: "Passkeys" }).getByRole("listitem")
+    ).toHaveCount(2)
 
     // The host's log has the passkey's story.
     await page.reload()
