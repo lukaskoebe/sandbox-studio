@@ -224,7 +224,7 @@ func (s *Service) loginClientOf(ctx context.Context, m store.MCPServer, l store.
 
 // accessToken returns a server's access token, refreshed first when it runs out within lead,
 // or when the server refused stale, the token a request carried, and no other replaced it.
-func (s *Service) accessToken(ctx context.Context, m store.MCPServer, stale string, lead time.Duration) (string, error) {
+func (s *Service) accessToken(ctx context.Context, m store.MCPServer, target *url.URL, stale string, lead time.Duration) (string, error) {
 	mu := s.oauth.lock(m.ID)
 	mu.Lock()
 	defer mu.Unlock()
@@ -234,6 +234,11 @@ func (s *Service) accessToken(ctx context.Context, m store.MCPServer, stale stri
 	}
 	if err != nil {
 		return "", err
+	}
+	// A token goes only to the resource it was issued for (RFC 8707): not to another
+	// workspace after a field changed, nor to another host an old SSE server names.
+	if target != nil && l.Resource != "" && !resourceCovers(l.Resource, target) {
+		return "", &errSignIn{"the sign-in is for " + l.Resource + ", not " + target.Scheme + "://" + target.Host + target.EscapedPath() + ": sign in again"}
 	}
 	t, err := s.readTokens(ctx, m.EnvironmentID, l.TokenSecretID)
 	if err != nil {
@@ -343,7 +348,7 @@ type loginSource struct {
 // as the server would.
 func (t *headerTransport) roundTripLogin(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
-	tok, err := t.login.s.accessToken(ctx, t.login.m, "", tokenSkew)
+	tok, err := t.login.s.accessToken(ctx, t.login.m, req.URL, "", tokenSkew)
 	if err != nil {
 		return t.noLogin(req, err)
 	}
@@ -353,7 +358,7 @@ func (t *headerTransport) roundTripLogin(req *http.Request) (*http.Response, err
 		return nil, err
 	}
 	if resp.StatusCode == http.StatusUnauthorized && (req.Body == nil || req.GetBody != nil) {
-		next, err := t.login.s.accessToken(ctx, t.login.m, tok, tokenSkew)
+		next, err := t.login.s.accessToken(ctx, t.login.m, req.URL, tok, tokenSkew)
 		if err == nil && next != tok {
 			retry := req.Clone(ctx)
 			if req.GetBody != nil {
@@ -575,7 +580,7 @@ func (s *Service) refreshLogins(ctx context.Context) error {
 			if err != nil || l.TokenSecretID == "" || l.ExpiresAt.IsZero() || time.Until(l.ExpiresAt) > refreshLead {
 				continue
 			}
-			if _, err := s.accessToken(ctx, m, "", refreshLead); errors.Is(err, ErrUnauthorized) {
+			if _, err := s.accessToken(ctx, m, nil, "", refreshLead); errors.Is(err, ErrUnauthorized) {
 				s.failed(ctx, m, err)
 			} else if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", m.Slug, err))
