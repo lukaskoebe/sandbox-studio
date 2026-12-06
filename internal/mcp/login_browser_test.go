@@ -219,9 +219,8 @@ func TestLoginWindowSignsIn(t *testing.T) {
 	if p, _ := ReadLogin(list[0]); p.State != "signed-in" || p.Broker.Via != "window" {
 		t.Fatalf("closed card %+v", p)
 	}
-	if got := fw.endedVMs(); !slices.Equal(got, []string{vm.ID}) {
-		t.Fatalf("ended VMs %v", got)
-	}
+	// The window ends first, then its VM goes.
+	waitFor(t, func() bool { return slices.Equal(fw.endedVMs(), []string{vm.ID}) })
 	if f.svc.LoginSites(vm) != nil {
 		t.Fatal("an ended window still has sites")
 	}
@@ -272,9 +271,7 @@ func TestLoginWindowEnds(t *testing.T) {
 			if w.Ended != want {
 				t.Fatalf("ended %+v, want %s", w, want)
 			}
-			if got := fw.endedVMs(); !slices.Equal(got, []string{vm.ID}) {
-				t.Fatalf("ended VMs %v", got)
-			}
+			waitFor(t, func() bool { return slices.Equal(fw.endedVMs(), []string{vm.ID}) })
 			if f.svc.LoginSites(vm) != nil {
 				t.Fatal("an ended window still has sites")
 			}
