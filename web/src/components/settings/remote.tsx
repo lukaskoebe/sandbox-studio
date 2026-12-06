@@ -134,6 +134,11 @@ export function RemoteSettings() {
   )
 }
 
+/** A list Studio sends empty, never null; a null one still mustn't break the page. */
+function orEmpty<T>(list: T[] | null | undefined): T[] {
+  return list ?? []
+}
+
 /** The interfaces, port and name, and the CA's suffix before the first CA is made. */
 function ListenSection({ v }: { v: RemoteAccess }) {
   const refresh = useRefresh()
@@ -162,11 +167,14 @@ function ListenSection({ v }: { v: RemoteAccess }) {
     onError: (err) => setError(errorMessage(err)),
   })
 
-  const real = v.interfaces.filter((i) => i.real)
-  const virtual = v.interfaces.filter((i) => !i.real)
+  const interfaces = orEmpty(v.interfaces)
+  const real = interfaces.filter((i) => i.real)
+  const virtual = interfaces.filter((i) => !i.real)
+  // A network that hands out no DNS domain, as always on Windows, has none.
+  const domain = orEmpty(v.domains).at(0)
   // A ticked virtual interface stays in view.
   const shown = showAll
-    ? v.interfaces
+    ? interfaces
     : [...real, ...virtual.filter((i) => ticked.includes(i.name))]
   const portNumber = port.trim() === "" ? 0 : Number(port)
   const portOK =
@@ -255,8 +263,8 @@ function ListenSection({ v }: { v: RemoteAccess }) {
               spellCheck={false}
               placeholder={
                 v.routerName ||
-                (!v.on && v.domains.length > 0
-                  ? `${v.hostname}.${v.domains[0]}`
+                (!v.on && domain
+                  ? `${v.hostname}.${domain}`
                   : `${v.hostname}.local`)
               }
               value={name}
@@ -265,8 +273,8 @@ function ListenSection({ v }: { v: RemoteAccess }) {
             <FieldDescription>
               {v.routerName
                 ? `Empty uses ${v.routerName}, your router's name for this computer, which works over its VPN too.`
-                : !v.on && v.domains.length > 0
-                  ? `Empty uses ${v.hostname}.${v.domains[0]}, your router's name for this computer, if it points at a ticked address; else ${v.hostname}.local.`
+                : !v.on && domain
+                  ? `Empty uses ${v.hostname}.${domain}, your router's name for this computer, if it points at a ticked address; else ${v.hostname}.local.`
                   : `Empty uses ${v.hostname}.local, which works on this network only.`}{" "}
               Use the same name on every device: a device that uses the address
               at home and the name away has to pair twice.

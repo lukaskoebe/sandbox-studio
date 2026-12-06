@@ -70,8 +70,16 @@ func (s *Server) View(ctx context.Context) (Access, error) {
 		Settings: s.settings, DefaultPort: s.DefaultPort, Interfaces: ifs, Hostname: d.host, RouterName: s.routerName,
 		Domains: d.domains, Devices: len(devices),
 	}
+	// Settings reads these lists' lengths: never null, even on a network without a DNS domain
+	// (always on Windows) or a host with no network.
 	if v.Names == nil {
 		v.Names = []string{}
+	}
+	if v.Domains == nil {
+		v.Domains = []string{}
+	}
+	if v.Interfaces == nil {
+		v.Interfaces = []Interface{}
 	}
 	if v.Settings.Interfaces == nil {
 		v.Settings.Interfaces = []string{}

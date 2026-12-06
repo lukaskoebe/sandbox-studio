@@ -61,8 +61,10 @@ func DNSDomains(ctx context.Context) []string {
 	return cleanDomains(found)
 }
 
+// cleanDomains drops what can't be a home network's suffix. It answers an empty list, never
+// nil, so that the API says [] when the network hands out none.
 func cleanDomains(found []string) []string {
-	var out []string
+	out := []string{}
 	seen := map[string]bool{}
 	for _, d := range found {
 		d = strings.ToLower(strings.Trim(strings.TrimSpace(d), "."))

@@ -513,3 +513,25 @@ func TestServerSettings(t *testing.T) {
 		t.Fatalf("revoke all: %v, %+v", err, v)
 	}
 }
+
+// TestViewWithoutDomains: on a network that hands out no DNS domain, as always on Windows, and
+// on a host with no network, Settings gets empty lists, not null.
+func TestViewWithoutDomains(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ts.Discover = func(context.Context) (string, []string) { return "TestHost", nil }
+	ts.Interfaces = func(func(netip.Addr) bool) ([]Interface, error) { return nil, nil }
+	v, err := ts.View(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(v)
+	for _, want := range []string{`"domains":[]`, `"interfaces":[]`, `"names":[]`, `"suggestedSuffix":""`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("view %s: no %s", b, want)
+		}
+	}
+	if got := cleanDomains([]string{"~.", "local", ""}); got == nil || len(got) != 0 {
+		t.Errorf("cleanDomains: %#v, want an empty list", got)
+	}
+}
