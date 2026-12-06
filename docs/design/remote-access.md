@@ -107,7 +107,11 @@ Notes per option:
 
 - **(a)** needs a name for passkeys and a stable bookmark. `<hostname>.local` is published by
   macOS, Windows, and Linux with avahi. iOS resolves it, and Android 12+ probably does
-  (**unverified**). Public DNS names that point to a private IP, such as sslip.io or one's own
+  (**unverified**). But `.local` is multicast DNS: it stays on the local network, so a phone on
+  a VPN can't resolve it. The router's own name for the host works in both places. A FRITZ!Box
+  names every device `<name>.fritz.box`, and its WireGuard setups give the phone the box as DNS
+  server. On the development host, `lukas-UM340.fritz.box` resolves to 192.168.178.63. A bare
+  IP works as well, with an IP SAN, but it can't carry a passkey. Public DNS names that point to a private IP, such as sslip.io or one's own
   domain, are dropped by routers with rebind protection (a FRITZ!Box by default). A Studio CA
   must not be the environments' interception CAs (`internal/store/ca.go`). Those sign for any
   host.
@@ -168,10 +172,15 @@ keeps refusing their Host names.
 
 - **The remote CA:** ECDSA P-256, valid for 5 years. Its key is sealed by the vault like the
   environment CAs. It carries X.509 name constraints: DNS `.local`, `home.arpa` and the user's
-  own name; IP 10/8, 172.16/12, 192.168/16 and 100.64/10. A stolen key can then only spoof home
+  own suffix, such as `fritz.box`; IP 10/8, 172.16/12, 192.168/16 and 100.64/10. The constraints
+  are fixed when the CA is made: a suffix added later means installing a new CA on every device,
+  so setup asks for it first and suggests the DNS domain the host's network hands out. A stolen key can then only spoof home
   names, not the phone's bank. Whether iOS and Android Chrome enforce name constraints on
   user-installed roots is **unverified**: check it in stage 1's first step.
-- **The leaf:** 90 days, renewed at 30 days left. It has EKU `serverAuth` and SANs only, as
+- **The leaf:** 90 days, renewed at 30 days left. Its SANs are the chosen name, `.local`, and
+  each bound address as an IP SAN. When DHCP hands the host a new address, the leaf is re-issued
+  and devices keep trusting it, but bookmarks to the old address break: setup suggests a fixed
+  address in the router. It has EKU `serverAuth` and SANs only, as
   Apple requires (at most 825 days).
 - `/ca.crt` and `/ca.mobileconfig` are served on the remote listener without a session. Settings
   shows the fingerprint as words (`maple orbit violet …`), and the phone's download page and the
@@ -398,6 +407,6 @@ turns into the Allow/Deny prompt with the match words when a phone claims it.
 | Q6 | May a paired device pair others or change remote settings? | No. It may revoke devices, itself included. |
 | Q7 | Previews on the phone? | Not in stages 1–2. Spike per-preview `.local` names in stage 3 if you want them. |
 | Q8 | Studio's own CA, or a real certificate? | Studio's CA by default; your own certificate files (such as a tailnet cert) as an option in stage 3. |
-| Q9 | Port and name? | `-addr`'s port + 3 (7881) and `<hostname>.local`, both changeable. |
+| Q9 | Port and name? | `-addr`'s port + 3 (7881). The name is the router's name for the host when there is one (`lukas-um340.fritz.box`), since it also resolves over the VPN; `<hostname>.local` otherwise. One name everywhere: cookies and passkeys belong to it, so a device that uses the IP at home and the name away pairs twice. |
 | Q10 | New dependencies: a QR encoder and, in stage 2, a WebAuthn verifier? | A small QR encoder in Go that renders SVG; go-webauthn after the issue discussion. |
 | Q11 | `dev:lan` meanwhile? | Keep it for development, documented as trusted-LAN-only. Don't use it as the phone's daily path. |
