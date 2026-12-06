@@ -12,9 +12,11 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
@@ -170,9 +172,14 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.finish(resp), nil
 }
 
-// finish records an answer's status and bounds its body.
+// finish records an answer's status and bounds its body. The old HTTP+SSE transport's GET
+// stream carries the whole session, so it isn't bounded as one answer: its transport bounds
+// each event to maxBody instead (dial).
 func (t *headerTransport) finish(resp *http.Response) *http.Response {
 	t.status.record(resp)
+	if resp.Request != nil && resp.Request.Method == http.MethodGet && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		return resp
+	}
 	resp.Body = &limitedBody{r: io.LimitReader(resp.Body, maxBody+1), c: resp.Body}
 	return resp
 }
@@ -244,7 +251,7 @@ func (s *Service) dial(ctx context.Context, e endpoint, computer string, onTools
 	connect := func(kind string) (*sdk.ClientSession, error) {
 		var t sdk.Transport = &sdk.StreamableClientTransport{Endpoint: e.URL, HTTPClient: hc, DisableStandaloneSSE: true, MaxRetries: -1}
 		if kind == "sse" {
-			t = &sdk.SSEClientTransport{Endpoint: e.URL, HTTPClient: hc}
+			t = &sdk.SSEClientTransport{Endpoint: e.URL, HTTPClient: hc, MaxEventSize: maxBody}
 		}
 		return client.Connect(ctx, t, nil)
 	}
@@ -267,27 +274,67 @@ func (s *Service) dial(ctx context.Context, e endpoint, computer string, onTools
 
 // session returns the computer's session with a server, connecting if it has none, or none
 // made with the server's current URL and headers. A new session lists the tools, and a
-// difference raises an mcp.tools card (pin.go).
+// difference raises an mcp.tools card (pin.go). Parallel calls share one connect: a second
+// session would close the first under the call that holds it.
 func (s *Service) session(ctx context.Context, m store.MCPServer, sandboxID string) (*upstream, endpoint, error) {
 	e, err := s.endpoint(ctx, m)
 	if err != nil {
 		return nil, e, err
 	}
 	key := sessionKey{m.ID, sandboxID}
-	s.mu.Lock()
-	u := s.sessions[key]
-	s.mu.Unlock()
-	if u != nil && u.config == e.hash() {
-		u.used.Store(time.Now().Unix())
-		return u, e, nil
+	for {
+		s.mu.Lock()
+		u := s.sessions[key]
+		if u != nil && u.config == e.hash() {
+			s.mu.Unlock()
+			u.used.Store(time.Now().Unix())
+			return u, e, nil
+		}
+		if d := s.dialing[key]; d != nil {
+			s.mu.Unlock()
+			select {
+			case <-d.done:
+			case <-ctx.Done():
+				return nil, e, ctx.Err()
+			}
+			// Another call's connect ended: use its session, or connect again if its
+			// caller gave up on it.
+			if d.err != nil && !errors.Is(d.err, context.Canceled) {
+				return nil, e, d.err
+			}
+			continue
+		}
+		d := &dialing{done: make(chan struct{})}
+		if s.dialing == nil {
+			s.dialing = map[sessionKey]*dialing{}
+		}
+		s.dialing[key] = d
+		s.mu.Unlock()
+		u, err := s.connect(ctx, m, e, key, u)
+		s.mu.Lock()
+		delete(s.dialing, key)
+		s.mu.Unlock()
+		d.err = err
+		close(d.done)
+		return u, e, err
 	}
-	if u != nil {
-		s.drop(key, u)
+}
+
+// dialing is a connect under way, which parallel calls wait for.
+type dialing struct {
+	done chan struct{}
+	err  error
+}
+
+// connect dials a session for key in place of old, keeps it, and reads the tool list.
+func (s *Service) connect(ctx context.Context, m store.MCPServer, e endpoint, key sessionKey, old *upstream) (*upstream, error) {
+	if old != nil {
+		s.drop(key, old)
 	}
-	u, err = s.dial(ctx, e, sandboxID, func() { s.refreshSoon(m.EnvironmentID, m.ID) })
+	u, err := s.dial(ctx, e, key.sandboxID, func() { s.refreshSoon(m.EnvironmentID, m.ID) })
 	if err != nil {
 		s.failed(ctx, m, err)
-		return nil, e, err
+		return nil, err
 	}
 	s.mu.Lock()
 	if s.sessions == nil {
@@ -298,7 +345,7 @@ func (s *Service) session(ctx context.Context, m store.MCPServer, sandboxID stri
 	}
 	s.sessions[key] = u
 	s.mu.Unlock()
-	if sandboxID != "" {
+	if key.sandboxID != "" {
 		// On connect, the list is read again: a changed tool drops back to review.
 		if tools, err := listTools(ctx, u.cs); err == nil {
 			if _, err := s.Sync(ctx, m, tools); err != nil {
@@ -306,7 +353,7 @@ func (s *Service) session(ctx context.Context, m store.MCPServer, sandboxID stri
 			}
 		}
 	}
-	return u, e, nil
+	return u, nil
 }
 
 // drop closes a session and forgets it, unless another took its place.
@@ -430,9 +477,12 @@ func (s *Service) callUpstream(ctx context.Context, m store.MCPServer, sandboxID
 			s.failed(ctx, m, err)
 		}
 		// A session that broke is dialed again next time; a call that may have run isn't
-		// sent again.
-		key := sessionKey{m.ID, sandboxID}
-		s.drop(key, u)
+		// sent again. An error the server answered with, such as invalid arguments, leaves
+		// the session as it is: dropping it would end a package server's process.
+		var rpc *jsonrpc.Error
+		if !errors.As(err, &rpc) {
+			s.drop(sessionKey{m.ID, sandboxID}, u)
+		}
 		return nil, maskErr(err, e.Secrets)
 	}
 	s.ready(ctx, m)

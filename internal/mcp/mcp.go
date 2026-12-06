@@ -91,7 +91,9 @@ type Service struct {
 	mu       sync.Mutex
 	brokers  brokerState
 	sessions map[sessionKey]*upstream
-	waiters  map[string][]chan struct{} // approval ID → held calls
+	// dialing holds the connects under way, so parallel first calls share one session.
+	dialing map[sessionKey]*dialing
+	waiters map[string][]chan struct{} // approval ID → held calls
 	// started holds the hash of the MCP set each harness session or chat agent started with,
 	// for Restart to apply.
 	started map[string]startedSet
