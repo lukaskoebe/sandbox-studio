@@ -439,6 +439,28 @@ Built on 2026-12-06, with these choices and differences:
   the page forward on a tap. No web push: it needs the browser maker's push service, an outside
   party, so a phone hears from Studio only while a Studio page is open. iOS shows notifications
   only for web apps on the Home Screen.
+- **Review fixes (before release):**
+  - **Cookie rotation:** every passkey check (sign-in, step-up, register-check) and every added
+    passkey gives the device a new secret and cookie, saved before it is sent. The old cookie
+    steers for one more minute, for requests already sent, but gets no step-up and starts no
+    ceremony; a signed-out device's old cookie gets no grace. So a copied cookie can't use or
+    keep a check's window, or add a passkey of its own.
+  - **Another passkey** on a device that has one takes a `register-check` in the same browser,
+    which opens a 2-minute add window: two taps in the UI. Removing another device's passkey,
+    or one of several of its own, takes a check; its own last one stays steer.
+  - **Pairing:** `/api/pair/status` isn't rate limited (its 256-bit claim token guards it), and
+    refused requests don't count toward the limit; the page polls every 3 s and backs off on a
+    429. A wrong or expired cookie counts as a failed check on `/api/*` only, and is cleared.
+    While the pairing page offers a passkey, AuthGate's poll doesn't swap it for Studio.
+  - **Networks, not interfaces:** a tick is an interface and the IPv4 subnet it was on, and
+    Studio binds only addresses whose subnet equals a ticked one. A new network shows as
+    unticked; a ticked one the computer isn't on stays saved, "not connected now". Closing a
+    socket (untick, leaving the network, a new port, off) ends every connection it accepted,
+    WebSockets and event streams too. The old `interfaces` setting is ignored, so remote access
+    starts off. A café on the same subnet as home still looks like home: telling them apart
+    would need the gateway's MAC or the Wi-Fi's name.
+  - A device's allow without a check keeps to the request's own host and port, and making a CA
+    and changing the settings share a lock.
 - **Tests:** a software authenticator in `internal/remote/passkeys_test.go`; the e2e run uses
   Chromium's virtual authenticator over CDP, and `POST /api/e2e/remote/devices/{id}/age` ages a
   pairing in memory. Chromium allowed WebAuthn with Playwright's `ignoreHTTPSErrors`.

@@ -34,6 +34,8 @@ Remote access is off until you turn it on, and only the computer running Studio 
 
 1. On the computer running Studio, open **Settings → Remote access**.
 2. Under **Listen on**, tick your Wi-Fi, and the VPN you use from outside if it has an interface on this computer (`wg0`, `tailscale0`). Docker's and VMs' bridges wait under **Show all**. Studio listens only on private addresses, never on all of them.
+
+   A tick is for that network, such as `192.168.178.0/24`, not for the Wi-Fi card: when a laptop joins another network, Studio doesn't listen there, and **Listen on** shows it as a new network you can tick. A ticked network the computer isn't on stays ticked and says "not connected now". Leaving a network, or unticking it, closes the pages that came in over it.
 3. Check **Your network's DNS suffix**. Studio suggests the one your router hands out, such as `fritz.box`. Leave it empty if there is none.
 4. Choose **Make the CA and turn on**.
 
@@ -66,7 +68,9 @@ A passkey lets a paired phone do more, and keeps it paired:
 - **Bigger changes:** pushes and pull requests, rules and security levels, providers, teammates and MCP servers, writing secrets, and deletes. The first time, the phone asks for its passkey: Face ID, Touch ID, a fingerprint or the screen lock. One check lasts 10 minutes.
 - **Signing in again:** a phone unused for 14 days, or 90 days after it last checked its passkey, is signed out. Its passkey signs it in again with one tap. Without a passkey, it pairs again.
 
-Add one right after pairing, or later in **Settings → Remote access → Add a passkey** on the phone. Later on, a phone without a passkey needs an OK first: on the computer, choose **Allow a passkey** next to it, then add it on the phone within 10 minutes. A phone that has a passkey adds another after a check.
+Add one right after pairing, or later in **Settings → Remote access → Add a passkey** on the phone. Later on, a phone without a passkey needs an OK first: on the computer, choose **Allow a passkey** next to it, then add it on the phone within 10 minutes. A phone that has a passkey adds another in two taps: the first checks a passkey it has, the second makes the new one.
+
+Each passkey check gives the phone a new cookie, so a copy of its old cookie gets none of what the check allows. Removing another device's passkey, or one of several on the same phone, also takes a check.
 
 A passkey belongs to the name the phone opens Studio by, such as `my-pc.fritz.box`. A phone that opened Studio by its address, such as `192.168.178.20`, can't have one; open Studio by its name and pair there.
 
