@@ -26,7 +26,7 @@ import {
   type AuthBootstrapResult,
   type KeychainWait,
 } from "@/lib/auth"
-import { useRemote } from "@/lib/remote"
+import { authGateHeld, useRemote } from "@/lib/remote"
 
 export function AuthGate({
   bootstrap,
@@ -99,15 +99,16 @@ export function AuthGate({
   }, [queryClient])
 
   // While the gate shows, Studio may be restarting: a page opened while it was down connects
-  // by itself once it answers, with the session it already has.
+  // by itself once it answers, with the session it already has. Not while the pairing page
+  // holds the gate: it offers a passkey to the device it just paired, then goes on itself.
   useEffect(() => {
     if (authenticated || loading) return
     const id = window.setInterval(() => {
-      if (document.hidden) return
+      if (document.hidden || authGateHeld()) return
       readAuthStatus().then(
         (ok) => {
           setKeychain(null)
-          if (ok) setAuthenticated(true)
+          if (ok && !authGateHeld()) setAuthenticated(true)
           else if (unreachable.current) setError(null)
           unreachable.current = false
         },

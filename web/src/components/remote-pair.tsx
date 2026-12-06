@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { readAuthStatus } from "@/lib/auth"
 import { passkeysAvailable, runPasskey } from "@/lib/passkey"
-import { useRemote } from "@/lib/remote"
+import { holdAuthGate, useRemote } from "@/lib/remote"
 
 /** What /api/pair/info says before a device is paired. */
 type PairInfo = {
@@ -412,6 +412,14 @@ export function PairPage({ expired }: { expired?: boolean }) {
   const [claimed, setClaimed] = useState<Claimed>()
   const [closed, setClosed] = useState(false)
   const [paired, setPaired] = useState(false)
+
+  // From the claim on, this page is in charge, so the passkey offer stays until the user
+  // answers it (AuthGate would swap it for Studio once the cookie is set).
+  useEffect(() => {
+    if (!claimed) return
+    holdAuthGate(true)
+    return () => holdAuthGate(false)
+  }, [claimed])
 
   // Once claimed, ask until the host answers: Allow sets the device cookie, then the offer of
   // a passkey, or Home where the browser has none. The host may take a while to compare the

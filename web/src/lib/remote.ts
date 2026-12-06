@@ -110,6 +110,21 @@ export function remoteStateOf(result: unknown): RemoteState {
   }
 }
 
+// While a claimed phone waits for the host and then offers a passkey, the pairing page is in
+// charge: the device cookie arrives in that time, and the gate mustn't swap the offer for
+// Studio. The page goes on to Studio itself once the user adds a passkey or skips it.
+let gateHeld = false
+
+/** Keeps the auth gate on the pairing page, or lets it go. */
+export function holdAuthGate(hold: boolean) {
+  gateHeld = hold
+}
+
+/** Whether the pairing page holds the auth gate. */
+export function authGateHeld(): boolean {
+  return gateHeld
+}
+
 function subscribe(l: () => void) {
   listeners.add(l)
   return () => listeners.delete(l)
