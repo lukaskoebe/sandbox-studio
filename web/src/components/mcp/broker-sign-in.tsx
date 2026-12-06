@@ -6,6 +6,7 @@ import {
   CheckCircleIcon,
   CopyIcon,
   KeyIcon,
+  ShieldCheckIcon,
   SignOutIcon,
   TrashIcon,
   WarningCircleIcon,
@@ -29,6 +30,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { $api, errorMessage } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
+import { openLoginWindow } from "@/lib/login-window"
 import type { McpServer } from "@/lib/mcp"
 import { ago } from "@/lib/time"
 
@@ -36,6 +38,7 @@ type BrokerLogin = components["schemas"]["BrokerLogin"]
 
 const via: Record<string, string> = {
   paste: "with the address you pasted",
+  window: "in Studio's login window",
 }
 
 /** Opens a page in a tab of the user's own browser, which Studio never sees into. */
@@ -76,6 +79,8 @@ export function BrokerSignIn({
   const valid = /^http:\/\/\S+$/i.test(address.trim())
   const result = replay.data
   const device = b.device
+  // Studio's login window hands the answer over on the program's port, for an https page.
+  const here = !!b.port && b.url.startsWith("https://")
   return (
     <div className="grid gap-3">
       {device && (
@@ -110,6 +115,29 @@ export function BrokerSignIn({
           </div>
         </div>
       )}
+      {here && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            onClick={() =>
+              openLoginWindow({
+                env,
+                server: { id: server.id, title: server.title },
+                attempt: b.attempt,
+                url: b.url,
+                host: b.host,
+              })
+            }
+          >
+            <ShieldCheckIcon />
+            Sign in here
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            In a browser Studio starts for this sign-in alone. It hands the
+            answer to the program for you.
+          </span>
+        </div>
+      )}
       {(!device || device.url !== b.url) && (
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => openOwn(b.url)}>
@@ -117,7 +145,10 @@ export function BrokerSignIn({
             Open in my own browser
           </Button>
           <span className="text-xs text-muted-foreground">
-            Opens <Ident>{b.host}</Ident> in a new tab.
+            Opens <Ident>{b.host}</Ident> in a new tab
+            {here
+              ? ", for a passkey or a device your provider trusts. Paste the address it ends on below."
+              : "."}
           </span>
         </div>
       )}

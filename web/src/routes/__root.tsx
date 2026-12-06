@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-router"
 import type { QueryClient } from "@tanstack/react-query"
 import { ApprovalNotices } from "@/components/approval-stack"
+import { LoginWindowHost } from "@/components/mcp/login-window"
 import { WindowBar, WindowEdges } from "@/components/window-bar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { Toaster } from "@/components/ui/sonner"
@@ -43,6 +44,7 @@ function RootLayout() {
       <Outlet />
       <WindowEdges />
       <ApprovalNotices />
+      <LoginWindowHost />
       <Toaster position="top-center" closeButton />
     </TooltipProvider>
   )
