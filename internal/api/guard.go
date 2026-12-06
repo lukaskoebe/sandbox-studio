@@ -50,3 +50,15 @@ func sameOrigin(origin string, r *http.Request) bool {
 	}
 	return err == nil && u.Scheme == scheme && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" && strings.EqualFold(u.Host, r.Host)
 }
+
+// socketOrigin refuses a WebSocket upgrade whose Origin isn't this very origin, scheme
+// included. coder/websocket's own check compares only the Origin's host with Host, so an
+// https page would pass for http and the other way round. A request without Origin isn't from
+// a browser page, and loopback lets it through; the remote listener's guard needs one.
+func socketOrigin(w http.ResponseWriter, r *http.Request) bool {
+	if o := r.Header.Get("Origin"); o != "" && !sameOrigin(o, r) {
+		http.Error(w, "cross-origin request refused", http.StatusForbidden)
+		return false
+	}
+	return true
+}

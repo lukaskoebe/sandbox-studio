@@ -524,7 +524,10 @@ func (s *Server) browserLive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "teammate not found", http.StatusNotFound)
 		return
 	}
-	// Accept verifies that Origin matches Host, so other sites can't watch or drive.
+	// socketOrigin checks the Origin, scheme included, so other sites can't watch or drive.
+	if !socketOrigin(w, r) {
+		return
+	}
 	c, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return

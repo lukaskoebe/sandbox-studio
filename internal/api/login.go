@@ -133,6 +133,9 @@ func loginError(err error) error {
 // attachLoginTerminal bridges a websocket to the terminal of a sign-in in progress: the CLI's
 // tmux session in the login VM. It takes the same messages as attachTerminal.
 func (s *Server) attachLoginTerminal(w http.ResponseWriter, r *http.Request) {
+	if !socketOrigin(w, r) {
+		return
+	}
 	if err := s.checkLogins(r.Context(), r.PathValue("env")); err != nil {
 		status := http.StatusInternalServerError
 		var se huma.StatusError

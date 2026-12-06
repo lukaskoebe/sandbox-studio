@@ -20,6 +20,9 @@ import (
 // for control: {"type":"resize","cols":N,"rows":N}. When the shell exits the server closes
 // with status 1000 and reason "exited".
 func (s *Server) attachTerminal(w http.ResponseWriter, r *http.Request) {
+	if !socketOrigin(w, r) {
+		return
+	}
 	cols, _ := strconv.ParseUint(r.URL.Query().Get("cols"), 10, 16)
 	rows, _ := strconv.ParseUint(r.URL.Query().Get("rows"), 10, 16)
 	pty, err := s.Sandboxes.OpenTerminal(r.Context(), r.PathValue("env"), r.PathValue("id"), r.PathValue("name"), uint16(cols), uint16(rows))
@@ -41,7 +44,11 @@ func (s *Server) attachTerminal(w http.ResponseWriter, r *http.Request) {
 func bridgeTerminal(w http.ResponseWriter, r *http.Request, pty *agentchan.PTY) {
 	defer pty.Close()
 
-	// Accept verifies that Origin matches Host, so other sites can't attach.
+	// socketOrigin checks the Origin, scheme included, so other sites can't attach; Accept checks
+	// its host again.
+	if !socketOrigin(w, r) {
+		return
+	}
 	c, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
