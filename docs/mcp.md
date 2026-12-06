@@ -49,8 +49,10 @@ with `auth` `oauth` and status `needs-login`, and the user signs in on its page
 ([Signing in](#signing-in)). `POST /mcp/{id}/test` says so with `login`.
 A package is stored at once and installed afterwards.
 Each secret field's value goes into the vault as a studio-only secret, `MCP_<SLUG>_<FIELD>`,
-which no computer is sent ([secrets vault](network.md#secrets-vault)). An existing secret can be
-given instead (`secretIds`). A secret a server uses can't be deleted (409); a new value
+which no computer is sent ([secrets vault](network.md#secrets-vault)). An existing secret of the
+environment can be given instead (`secretIds`), but not a computer's, a browser login or one
+with a kind (422). A secret a server uses can't be deleted (409), not even with the provider
+or forge whose key it is, and can't move to a computer; a new value
 (`PATCH /mcp/{id}`) is tried first, like a setup. Deleting the server deletes the secrets it
 made.
 
