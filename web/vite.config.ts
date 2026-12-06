@@ -33,6 +33,10 @@ export default defineConfig({
   server: {
     port: 3000,
     // `pnpm dev:lan` listens on all interfaces; IP addresses and this machine's name work.
+    // Use it only on a LAN you trust: it's plain HTTP, so the login ticket and the session
+    // cookie cross the network in clear text, and since the proxy presents Studio's own Host
+    // and Origin, that cookie works against the real Studio too. A phone's daily path is
+    // remote access (docs/design/remote-access.md).
     allowedHosts: [hostname(), `${hostname()}.local`],
     proxy: {
       "/api": {

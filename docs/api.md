@@ -25,11 +25,16 @@
 
 ## Auth
 
-Studio listens on loopback only. `internal/webauth` and `internal/api/guard.go` protect it
-from other local users and from web pages:
+Studio's main listener is on loopback only. `internal/webauth` and `internal/api/guard.go`
+protect it from other local users and from web pages. Remote access, when the user turns it on,
+adds a second listener with a chain of its own ([below](#remote-access)).
 
 - `Guard` rejects a Host that isn't a loopback name (DNS rebinding) and unsafe methods whose
-  Origin is another site (e.g. a form on a preview page).
+  Origin is another site (e.g. a form on a preview page). A WebSocket upgrade's Origin has to
+  match Studio's in scheme as well as host and port.
+- The loopback chain refuses a request that carries a device cookie (`__Host-studio_device`),
+  even beside a valid session: 403, and `/api/auth/status` says `tier: "local"`. A device's
+  cookie means something only on the remote listener.
 - At start Studio logs a one-time login link, and on a color terminal also prints it in a
   framed box (not when `NO_COLOR` is set or stderr is not a terminal). The ticket is in the
   URL fragment, removed before the app loads data, and exchanged once within ten minutes for
@@ -150,7 +155,57 @@ from other local users and from web pages:
   `_top` or `_parent`, which the sandbox would block, the bridge opens in the frame. Its origin
   stays its own, so the login cookies and the keyed host work as before.
 - The Vite dev server (`pnpm dev`, `pnpm dev:lan`) proxies `/api` with Studio's origin and
-  goes through the same login exchange; it gets no key or bypass.
+  goes through the same login exchange; it gets no key or bypass. `dev:lan` is plain HTTP on all
+  interfaces, so it is for a LAN you trust only ([frontend](frontend.md#development)).
+
+### Remote access
+
+Off by default. The host's own browser or app turns it on in Settings → Remote access, and
+`-remote=off` keeps it off for one run. The design and its threat model are in
+[design/remote-access.md](design/remote-access.md); the code is `internal/remote`.
+
+- **The listener:** TLS only, HTTP/1.1, on the private or CGNAT addresses of the interfaces
+  the user ticks, never `0.0.0.0` or a public address. The port is `-addr`'s plus 3 (7881) unless
+  changed, and the gateway counts it among Studio's own ports. Studio follows address changes:
+  it binds a new address, closes the old one, and re-issues the certificate.
+- **The certificate:** Studio's own CA, apart from the environments' CAs: ECDSA P-256, five
+  years, its key sealed by the vault. Critical name constraints let it sign only names under
+  `.local`, `home.arpa` and the suffix the user gave when it was made (such as `fritz.box`), and
+  only `10/8`, `172.16/12`, `192.168/16` and `100.64/10`. The leaf lives in memory: 90 days,
+  renewed with 30 left. Its names are the name devices use (the router's DNS name for the host
+  when it resolves to a bound address, else `<hostname>.local`, or the user's own), then each
+  bound address. `/ca`, `/ca.crt` and `/ca.mobileconfig` serve the CA to an unpaired phone; its
+  SHA-256 shows as six words on both screens.
+- **Its chain:** `remote.Guard` → device check → `remote.Tiers` → the API. It serves the API,
+  the web app and the pairing endpoints, and nothing else: no previews, DevTools, launch, quit,
+  login exchange or MCP callback. It never reads `studio_session` or the control token.
+- **Guard:** the Host must be one of the certificate's names with the listener's port (else
+  421; `localhost` is refused too). Unsafe methods and WebSocket upgrades need an Origin of
+  exactly `https://<Host>`. API requests a browser marks as from elsewhere (`Sec-Fetch-Site`
+  other than `same-origin` or `none`) are refused. Responses carry `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options:
+  nosniff` and `Referrer-Policy: no-referrer`. No HSTS: it would also cover `dev:lan`'s port.
+- **Pairing:** `POST /api/remote/pairings` (host only) opens one pairing at a time, for five
+  minutes. QR 2 carries a 128-bit secret in the URL fragment; the 8-character Crockford code
+  (`XXXX-XXXX`) works too. Five wrong codes close the pairing. `POST /api/pair/claim` from the
+  phone shows its name, user agent, address and two match words on the host, which answers
+  Allow or Deny within two minutes. Only then does `POST /api/pair/status` hand the phone its
+  cookie, once.
+- **Devices:** `remote_devices` keeps a SHA-256 of each device's secret. The cookie is
+  `__Host-studio_device=<id>.<secret>`: Secure, HttpOnly, SameSite=Strict. A device unseen for
+  14 days or paired 90 days ago pairs again. Revoking one (`DELETE /api/remote/devices/{id}`)
+  deletes it and closes its open connections at once, event streams and terminals included;
+  **Revoke all** also turns remote access off.
+- **Tiers:** every operation has one, in `internal/api/tiers.go`, published as `x-studio-tier`
+  in the OpenAPI document. A device may call `read` and `steer` operations; `step-up` ones wait
+  for passkeys (stage 2) and are the host's for now; `local` ones are the host's always. An
+  operation or plain route without a tier is `local`, and a test fails until it gets one. A
+  refusal is 403 with "Do this on the computer running Studio." `/api/auth/status` tells the web
+  app its tier, so it greys out what a device can't do. On a device the network card allows the
+  exact host, never a wildcard.
+- **Limits and the log:** ten failed device checks a minute from one address block it for ten
+  minutes (429); pairing endpoints take ten requests a minute per address. `remote_log` keeps
+  pairings, denials, revokes, new addresses and failed attempts (counted, not one row each),
+  shown in Settings.
 
 ## Storage
 

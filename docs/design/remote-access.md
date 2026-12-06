@@ -1,6 +1,7 @@
 # Remote access to Studio (design)
 
-Status: proposal, 2026-12-06. Nothing is built. It comes from the user's request of 2026-12-05:
+Status: stages 0 and 1 built, 2026-12-06; where the build differs from this proposal,
+[As built](#as-built-stages-0-and-1) says so. Stages 2 and 3 are proposals. It comes from the user's request of 2026-12-05:
 "create a plan for securely remote controlling sandbox-studio via the network. (should also work on
 my local home network)". Line numbers are from `main` at 2a859f4a. **Unverified** marks what nobody
 has run, or read in a primary source, yet.
@@ -339,9 +340,46 @@ approves.
 - `docs/api.md` Auth, `docs/architecture.md` security model, a `docs/decisions.md` row, and the
   user page.
 
+#### As built (stages 0 and 1)
+
+Built on 2026-12-06 as above, with these differences:
+
+- **Where the code lives:** devices, pairing and the device check are in `internal/remote`
+  (`devices.go`, `pairing.go`, `http.go`), not `internal/webauth`. The chain is
+  `remote.Guard(s.deviceCheck(remote.Tiers(tier, app)))`. `webauth.Middleware` only refuses a
+  device cookie on loopback, and `/api/auth/status` reports `remote` and `tier`.
+- **Pairings are in memory,** not in a `remote_pairings` table: one at a time, gone on a
+  restart. The migration adds `remote_devices`, `remote_ca` and `remote_log`. The leaf lives in
+  memory too, issued at start and on a change.
+- **The cookie's hand-over:** after Allow, the phone's `POST /api/pair/status` with its claim
+  token gets the cookie, once. `/api/pair/info` gives the words to the unpaired pages.
+- **Tiers** are one table in `internal/api/tiers.go`, not huma `Metadata`; the OpenAPI document
+  carries each as `x-studio-tier`. Plain mux routes get theirs by pattern from the same file,
+  and a test scans the source for routes without one. An `/api` path that matches no route is
+  local only.
+- **The log** is its own table and shows in Settings → Remote access, not in Activity under a
+  Remote filter. Failed attempts are counted per address and hour in one row.
+- **Names and addresses:** IPv4 only for now (`tcp4`); the name constraints are IPv4 too. A
+  one-label suffix must be one routers use at home (`lan`, `home`, `internal`, `localdomain`,
+  `intranet`, `private`, `router`), since one like `com` would let the CA sign anyone's site.
+- **The pages:** `/pair` and `/ca` render from the web app's auth gate whenever the page is on
+  the remote listener and unpaired; `routes/pair.tsx` only sends a paired browser to Home.
+- **Extra headers** on the remote chain: `X-Frame-Options: SAMEORIGIN`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
+- **On a device,** the network card's default is the exact host, never a wildcard pattern.
+- **Finding 4** (the WebSocket Origin's scheme) is fixed on both chains: Guard checks upgrades on
+  the remote one, and the terminal and live-view sockets compare the full origin on loopback.
+  Finding 5 waits for stage 2 as planned.
+- **Tests:** the e2e build lets the remote listener bind 127.0.0.2 only, on a fake `wlan0`, and
+  names the computer `studio-e2e.fritz.box`; the phone is a second Chromium with
+  `--host-resolver-rules` and `ignoreHTTPSErrors`, so the e2e run doesn't install the CA.
+- **Still unverified:** name constraints on a user-installed root on iOS and Android, the
+  `.mobileconfig` install, and Safari's and Chrome's handling of the `__Host-` cookie, Origin and
+  WebSockets over this TLS. They need a real phone.
+
 **Stage 2: passkeys and step-up.** WebAuthn registration at pairing, sign-in, and step-up. The
 step-up tier opens remotely. A service worker and notifications on the remote origin. MCP sign-ins
-in paste mode. Fix finding 5. New dependency to discuss: a WebAuthn verifier (go-webauthn, or ES256
+in paste mode. Fix finding 5 (the MCP redirect's scheme). New dependency to discuss: a WebAuthn verifier (go-webauthn, or ES256
 with "none" attestation by hand).
 
 **Stage 3: other clients and names.** `studio tui -remote https://<name>:7881`: paired with a code,

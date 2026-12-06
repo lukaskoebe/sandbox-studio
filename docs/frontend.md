@@ -449,6 +449,12 @@ marks them read too; `e2e/browser-passwords.spec.ts` brings the note back.
 
 - `pnpm dev` serves on port 3000 and proxies `/api` (with WebSockets) to Studio on 7878,
   presenting Studio's origin; `pnpm dev:lan` listens on all interfaces.
+- `pnpm dev:lan` is for a LAN you trust, never a café's or an office's. It serves plain HTTP,
+  so the login ticket and the 30-day `studio_session` cookie cross the network in clear text.
+  The proxy presents Studio's own Host and Origin, so Studio's guard sees loopback and the
+  cookie works against the real Studio too, and Studio can't revoke it. For a phone, use
+  remote access instead (Settings → Remote access): TLS, pairing and revocable device cookies
+  ([design](design/remote-access.md)).
 - Checks: `pnpm typecheck`, `pnpm lint` (ESLint), `pnpm check` (Prettier on
   `ts`/`tsx`/`js`/`jsx`), `pnpm build`, `pnpm e2e` (see below).
 - After API changes run `make api` from the repository root.

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Remote access**, in **Settings**, lets you use Studio from your phone on your home Wi-Fi,
+  or over your router's VPN, in the phone's own browser. It is off until you turn it on from
+  the computer running Studio. Tick your Wi-Fi, and Studio listens there over HTTPS, with a
+  certificate authority of its own that can only vouch for home names and private addresses.
+  **Add a device** shows two QR codes: one to trust the certificate, one to pair, or a code to
+  type; you allow the phone on the computer when both show the same words. A paired phone
+  follows, chats and approves; pushes, settings and secrets stay on the computer, greyed out
+  on the phone. **Revoke** signs a device out at once. `-remote=off` keeps it off for a run.
+  The docs also cover using Studio from a laptop through an SSH tunnel.
+- WebSocket connections now check the scheme of their Origin, not only its host and port.
+
 - **MCP servers**, in **Settings**, give agents the tools of a remote MCP server, such as an
   issue tracker, while Studio keeps its key: computers reach it through Studio and never see
   the key. Paste the server's JSON, fill in its key, and pick the computers. Each tool runs
