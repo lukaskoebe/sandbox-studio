@@ -98,6 +98,21 @@ func (k keychain) Set(key []byte) error {
 	return keyring.Set(keychainService, k.account, base64.StdEncoding.EncodeToString(key))
 }
 
+// KeychainItem is one of Studio's items in the OS keychain, by account. The vault's key is one;
+// a remote Studio's device cookie, which `studio pair` keeps, is another (internal/remoteclient).
+// Its Get answers ErrNoKey when there is none.
+func KeychainItem(account string) KeyStore { return keychain{account: account} }
+
+// DeleteKeychainItem removes one of Studio's items from the OS keychain. One that isn't there
+// is no error.
+func DeleteKeychainItem(account string) error {
+	err := keyring.Delete(keychainService, account)
+	if errors.Is(err, keyring.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
 // keyFile keeps the base64-encoded key in a file that only its owner can read.
 type keyFile struct{ path string }
 

@@ -63,9 +63,18 @@ func complete(ctx context.Context, opts Options, words []string) int {
 	if len(words) == 0 {
 		words = []string{""}
 	}
-	// A leading -addr is the server's flag and says which Studio to ask.
-	if len(words) > 2 && strings.TrimLeft(words[0], "-") == "addr" {
-		opts.Addr, words = words[1], words[2:]
+	// Leading -addr and -connect are the server's flags and say which Studio to ask.
+leading:
+	for len(words) > 2 {
+		switch strings.TrimLeft(words[0], "-") {
+		case "addr":
+			opts.Addr = words[1]
+		case "connect":
+			opts.Remote = words[1]
+		default:
+			break leading
+		}
+		words = words[2:]
 	}
 	partial := words[len(words)-1]
 	var out []string
@@ -163,7 +172,7 @@ func candidates(ctx context.Context, opts Options, name string, before []string,
 func names(ctx context.Context, opts Options, env string, get func(c *call) ([]string, error)) []string {
 	ctx, cancel := context.WithTimeout(ctx, completeTimeout)
 	defer cancel()
-	client, err := opts.Connect(ctx, opts.Addr)
+	client, err := opts.Connect(ctx, opts.Addr, opts.Remote)
 	if err != nil {
 		return nil
 	}

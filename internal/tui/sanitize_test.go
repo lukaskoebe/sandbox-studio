@@ -82,7 +82,7 @@ func TestClientCleansAComputersText(t *testing.T) {
 		_, _ = w.Write([]byte(`{"detail":"no \u001b[31mway"}`))
 	}))
 	defer srv.Close()
-	c := &Client{addr: strings.TrimPrefix(srv.URL, "http://"), http: srv.Client()}
+	c := &Client{base: srv.URL, http: srv.Client()}
 	st, err := c.GitStatus(context.Background(), "e1", "sb1")
 	if err != nil {
 		t.Fatal(err)

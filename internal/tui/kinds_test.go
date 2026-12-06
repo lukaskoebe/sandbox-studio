@@ -48,7 +48,7 @@ func recordingClient(t *testing.T) (*Client, *recorder) {
 		_, _ = io.WriteString(w, answer)
 	}))
 	t.Cleanup(srv.Close)
-	return &Client{addr: strings.TrimPrefix(srv.URL, "http://"), http: srv.Client()}, rec
+	return &Client{base: srv.URL, http: srv.Client()}, rec
 }
 
 // last is the last call the recorder got.

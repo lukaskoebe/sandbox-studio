@@ -84,7 +84,11 @@ import (
 // serverCommands are the commands main runs itself, for the help.
 var serverCommands = []cli.ServerCommand{
 	{Name: "tui", Summary: "Open the terminal UI of the running Studio.",
-		Detail: "It signs in as the local owner, like the web UI's login link. q quits."},
+		Detail: "It signs in as the local owner, like the web UI's login link. q quits. With -connect before\nthe command, it opens another computer's Studio this one paired with: studio -connect studio-host tui."},
+	{Name: "pair", Args: "[-name <name>] [<address>]", Summary: "Pair this computer with another computer's Studio, for -connect.",
+		Detail: "Give the address Settings → Remote access shows on that computer, such as\nhttps://studio-host.fritz.box:7881. It shows the six words of that Studio's certificate to compare\nwith the ones Settings shows, asks for the code Add a device shows there, and waits for Allow.\nThe pairing is kept in the OS keychain. Then `studio -connect studio-host tui` and the sandbox\ncommands reach that Studio. A paired terminal follows, chats, approves and starts and stops\ncomputers; what needs a passkey or the host stays on that computer. Without an address it\nlists the pairings."},
+	{Name: "unpair", Args: "<address or name>", Summary: "End this computer's pairing with another computer's Studio.",
+		Detail: "It signs out at that Studio, which removes this computer from its devices, and forgets the\npairing here. When that Studio doesn't answer, remove the device under Settings → Remote access there."},
 	{Name: "quit", Summary: "Stop the running Studio, as Ctrl-C in its window does.",
 		Detail: "It waits until Studio has shut down. Sandboxes keep running, and their agents reconnect\nwhen Studio starts again."},
 	{Name: "restart", Summary: "Stop the running Studio and start this binary in its place.",
@@ -113,12 +117,20 @@ func main() {
 	image := flag.String("image", defaultImage(), "base image for new sandboxes")
 	noBrowser := flag.Bool("no-browser", false, "don't open the login link in the browser on start")
 	remoteMode := flag.String("remote", "on", "remote access: on follows Settings → Remote access; off keeps it closed for this run")
+	connectTo := flag.String("connect", "", "for tui and the sandbox commands: another computer's Studio this one paired with (studio pair), by address or name (default $STUDIO_CONNECT)")
 	flag.Usage = func() { cli.Help(flag.CommandLine.Output(), "", serverCommands, flag.CommandLine) }
 	if len(os.Args) > 1 && cli.IsHelp(os.Args[1]) {
 		cli.Help(os.Stdout, "", serverCommands, flag.CommandLine)
 		return
 	}
 	flag.Parse()
+	connectSet := false
+	flag.Visit(func(f *flag.Flag) { connectSet = connectSet || f.Name == "connect" })
+	remoteTarget, err := connectTarget(*connectTo, connectSet, flag.Arg(0), os.Getenv)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "studio: %v\n", err)
+		os.Exit(cli.ExitUsage)
+	}
 
 	// "studio help …" and "studio <command> -h" print the help instead of running anything.
 	if name := flag.Arg(0); name == "help" || (name != "" && slices.ContainsFunc(flag.Args()[1:], cli.IsHelp)) {
@@ -169,6 +181,13 @@ func main() {
 		os.Exit(runMSBSandboxID(flag.Args()[1:]))
 	case "msb-backup": // for the backups of msb's database, which Studio's process can't read either
 		os.Exit(runMSBBackup(flag.Args()[1:]))
+	case "pair":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		status := runPair(ctx, os.Stdin, os.Stdout, os.Stderr, flag.Args()[1:])
+		stop()
+		os.Exit(status)
+	case "unpair":
+		os.Exit(runUnpair(context.Background(), os.Stdout, os.Stderr, remoteTarget, flag.Args()[1:]))
 	}
 	if flag.Arg(0) == "login-url" {
 		link, err := requestLoginURL(context.Background(), *addr)
@@ -181,14 +200,18 @@ func main() {
 	}
 	if cli.Commands(flag.Arg(0)) {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-		opts := cli.DefaultOptions(*addr, connectCLI)
+		opts := cli.DefaultOptions(*addr, remoteTarget, connectCLI)
 		opts.Server, opts.Flags = serverCommands, flag.CommandLine
 		status := cli.Run(ctx, opts, flag.Args())
 		stop()
 		os.Exit(status)
 	}
 	if flag.Arg(0) == "tui" {
-		if err := runTUI(context.Background(), *addr); err != nil {
+		if extra := flag.Args()[1:]; len(extra) > 0 {
+			fmt.Fprintf(os.Stderr, "studio tui takes no arguments, and studio's flags go before the command, as in `studio -connect studio-host tui` (got %q)\n", strings.Join(extra, " "))
+			os.Exit(cli.ExitUsage)
+		}
+		if err := runTUI(context.Background(), *addr, remoteTarget); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -208,7 +231,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "studio: -remote must be on or off, not %q\n", *remoteMode)
 		os.Exit(cli.ExitUsage)
 	}
-	err := run(*addr, *image, open, *remoteMode == "off", logPath, log)
+	err = run(*addr, *image, open, *remoteMode == "off", logPath, log)
 	var restart *updateRestart
 	if errors.As(err, &restart) {
 		os.Exit(restartForUpdate(restart.resume, log))

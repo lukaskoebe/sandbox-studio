@@ -261,7 +261,7 @@ func fakeGuest(t *testing.T, answers map[string]string) (*Client, *guestRecorder
 		_, _ = io.WriteString(w, answer)
 	}))
 	t.Cleanup(srv.Close)
-	return &Client{addr: strings.TrimPrefix(srv.URL, "http://"), http: srv.Client()}, g
+	return &Client{base: srv.URL, http: srv.Client()}, g
 }
 
 func TestChangesReadThroughStudio(t *testing.T) {

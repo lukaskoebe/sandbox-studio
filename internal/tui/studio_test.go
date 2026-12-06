@@ -129,10 +129,23 @@ type testStudio struct {
 	VMs     *fakeVMs
 	Bus     *events.Bus
 	Env     store.Environment // the one environment of the catalog
+	Log     *slog.Logger
 }
 
 // startStudio runs a test Studio with one environment named Default.
 func startStudio(t *testing.T) *testStudio {
+	t.Helper()
+	ts, s, auth := newTestStudio(t)
+	mux := http.NewServeMux()
+	s.Register(mux)
+	srv := httptest.NewServer(api.Guard(auth.Middleware(mux)))
+	t.Cleanup(srv.Close)
+	ts.Addr = strings.TrimPrefix(srv.URL, "http://")
+	return ts
+}
+
+// newTestStudio builds a test Studio's catalog, VMs and API, for the caller to serve.
+func newTestStudio(t *testing.T) (*testStudio, *api.Server, *webauth.Auth) {
 	t.Helper()
 	ctx := context.Background()
 	st, err := store.Open(ctx, ":memory:")
@@ -171,14 +184,7 @@ func startStudio(t *testing.T) *testStudio {
 		Store: st, Sandboxes: mgr, Bus: bus, Log: log, Policy: &policy.Engine{Store: st, Bus: bus, Hold: time.Second},
 		Chats: &chat.Service{Store: st, Bus: bus}, Conns: &gateway.ConnLog{},
 	}
-	mux := http.NewServeMux()
-	s.Register(mux)
-	srv := httptest.NewServer(api.Guard(auth.Middleware(mux)))
-	t.Cleanup(srv.Close)
-	return &testStudio{
-		Addr: strings.TrimPrefix(srv.URL, "http://"), Control: webauth.ControlToken(key),
-		Store: st, VMs: vms, Bus: bus, Env: env,
-	}
+	return &testStudio{Control: webauth.ControlToken(key), Store: st, VMs: vms, Bus: bus, Env: env, Log: log}, s, auth
 }
 
 // addSandbox records a sandbox of the test environment whose VM has the given status.

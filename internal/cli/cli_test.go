@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -192,8 +194,10 @@ func (f *fakeStudio) run(t *testing.T, stdin string, interactive bool, args ...s
 	t.Cleanup(srv.Close)
 	var stdout, stderr bytes.Buffer
 	opts := Options{
-		Addr:        strings.TrimPrefix(srv.URL, "http://"),
-		Connect:     func(ctx context.Context, addr string) (*tui.Client, error) { return tui.Connect(ctx, addr, "control") },
+		Addr: strings.TrimPrefix(srv.URL, "http://"),
+		Connect: func(ctx context.Context, addr, _ string) (*tui.Client, error) {
+			return tui.Connect(ctx, addr, "control")
+		},
 		Stdin:       strings.NewReader(stdin),
 		Stdout:      &stdout,
 		Stderr:      &stderr,
@@ -222,6 +226,23 @@ func TestListShowsTheSandboxesWithTheirTeammates(t *testing.T) {
 	}
 	if status, _, errOut = f.run(t, "", false, "ls", "--env", "nope"); status != ExitFailed || !strings.Contains(errOut, `no environment "nope"`) {
 		t.Fatalf("ls --env nope: %d %s", status, errOut)
+	}
+}
+
+// main's flags after the command, which Go's flag package never reads there, are explained.
+func TestMainFlagAfterTheCommand(t *testing.T) {
+	main := flag.NewFlagSet("studio", flag.ContinueOnError)
+	main.String("connect", "", "")
+	var stderr bytes.Buffer
+	opts := Options{Stdout: io.Discard, Stderr: &stderr, Flags: main,
+		Connect: func(context.Context, string, string) (*tui.Client, error) { return nil, errors.New("not reached") }}
+	if status := Run(context.Background(), opts, []string{"ls", "-connect", "studio-host"}); status != ExitUsage ||
+		!strings.Contains(stderr.String(), "put it before the command, as in `studio -connect <value> ls …`") {
+		t.Fatalf("ls -connect: %d %q", status, stderr.String())
+	}
+	stderr.Reset()
+	if status := Run(context.Background(), opts, []string{"ls", "-nope"}); status != ExitUsage || strings.Contains(stderr.String(), "before the command") {
+		t.Fatalf("ls -nope: %d %q", status, stderr.String())
 	}
 }
 

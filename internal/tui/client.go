@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
@@ -22,6 +24,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
@@ -29,6 +32,10 @@ import (
 
 // ErrNotRunning means no Studio answers at the address the TUI was started for.
 var ErrNotRunning = errors.New("Studio is not running")
+
+// ErrUnpaired means a remote Studio no longer takes this computer's device cookie: its pairing
+// was revoked, signed out or expired, and only pairing again helps.
+var ErrUnpaired = errors.New("this computer's pairing with Studio ended: it was revoked, signed out or expired")
 
 // maxAnswer bounds what the client reads from one answer. A page of a chat's log may be larger:
 // its items are bounded each, and a page's count of them.
@@ -38,20 +45,33 @@ const (
 )
 
 // APIError is an answer that is not a success. Detail is the API's problem detail when it
-// has one, else the status text.
+// has one, else the status text; Type is the problem's type, when it has one.
 type APIError struct {
 	Status int
+	Type   string
+	Title  string
 	Detail string
+	cause  error
 }
 
 func (e *APIError) Error() string { return e.Detail }
 
-// Client is a session with one running Studio. Connect opens it and Close ends it. The
-// session is a Studio session cookie that only this client holds: it is not a browser's.
+// Client is a session with one running Studio. Connect opens it on this computer's Studio, as
+// the local owner; ConnectRemote on another computer's, as a paired device. Close ends it. The
+// session is a cookie that only this client holds: it is not a browser's.
 type Client struct {
-	addr    string
-	session string // the value of the session cookie
-	http    *http.Client
+	base   string // the Studio's origin: http://127.0.0.1:7878, or https://name:7881 for a remote one
+	cookie string // the session cookie's name
+	http   *http.Client
+
+	// A remote Studio's: the User-Agent the host lists the device by, and what keeps a cookie
+	// Studio replaced or cleared.
+	remote    bool
+	userAgent string
+	rotated   func(cookie string)
+
+	mu      sync.Mutex
+	session string // the value of the session cookie; a remote Studio may replace it
 }
 
 // Connect signs in to the Studio at addr as the local owner. control is the control credential
@@ -64,10 +84,11 @@ func Connect(ctx context.Context, addr, control string) (*Client, error) {
 		return nil, err
 	}
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-		return nil, errors.New("Studio's clients connect to a loopback address only")
+		return nil, errors.New("Studio's clients connect to a loopback address only; for another computer's Studio, pair with it (studio pair) and use -connect")
 	}
 	c := &Client{
-		addr: addr,
+		base:   "http://" + addr,
+		cookie: webauth.SessionCookie,
 		http: &http.Client{
 			Transport:     &http.Transport{Proxy: nil},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -99,6 +120,79 @@ func Connect(ctx context.Context, addr, control string) (*Client, error) {
 	return c, nil
 }
 
+// Remote is a paired device's way to another computer's Studio, over its remote listener
+// (docs/design/remote-access.md, stage 3; internal/remoteclient pairs and keeps it).
+type Remote struct {
+	URL    string // the listener's origin, such as https://studio-host.fritz.box:7881
+	Cookie string // the device cookie's value
+	// Transport trusts the Studio's pinned CA alone.
+	Transport http.RoundTripper
+	UserAgent string
+	// Rotated keeps the cookie Studio replaced the device's with, or drops it ("") when Studio
+	// cleared it: the pairing ended. It may be nil.
+	Rotated func(cookie string)
+}
+
+// ConnectRemote opens a session with another computer's Studio as the paired device r names. A
+// device has the steer tier: it reads, chats, approves and starts and stops computers; what
+// needs a passkey check or the host fails with a message that says where to do it. It fails
+// with ErrUnpaired when Studio no longer takes the cookie, and with ErrNotRunning when nothing
+// answers at r.URL.
+func ConnectRemote(ctx context.Context, r Remote) (*Client, error) {
+	if r.Cookie == "" {
+		return nil, ErrUnpaired
+	}
+	c := &Client{
+		base:   strings.TrimSuffix(r.URL, "/"),
+		cookie: remote.DeviceCookie,
+		http: &http.Client{
+			Transport:     r.Transport,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		remote: true, userAgent: r.UserAgent, rotated: r.Rotated, session: r.Cookie,
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var status struct {
+		Authenticated bool `json:"authenticated"`
+		Remote        bool `json:"remote"`
+	}
+	if _, err := c.send(ctx, http.MethodGet, "/api/auth/status", nil, nil, &status); err != nil {
+		var apiErr *APIError
+		var badCert *tls.CertificateVerificationError
+		switch {
+		case errors.As(err, &apiErr):
+			return nil, err
+		case errors.As(err, &badCert):
+			return nil, fmt.Errorf("%s shows a certificate the CA pinned at pairing didn't sign. Its Studio made a new CA, or it isn't your Studio. Check Settings → Remote access there, then pair again: studio pair %s",
+				c.base, c.base)
+		}
+		return nil, fmt.Errorf("%w at %s: check that remote access is on in Settings → Remote access there, and that this computer is on a network it listens on (%w)", ErrNotRunning, c.base, err)
+	}
+	if !status.Remote {
+		return nil, fmt.Errorf("%s isn't a Studio's remote listener", c.base)
+	}
+	if !status.Authenticated {
+		return nil, ErrUnpaired
+	}
+	return c, nil
+}
+
+// URL is the Studio's origin: where its web UI is, for the hints that send the user there.
+func (c *Client) URL() string { return c.base }
+
+// Remote reports whether the client is a paired device of another computer's Studio.
+func (c *Client) Remote() bool { return c.remote }
+
+// SignOut ends a paired device's pairing at its Studio, as signing out in its browser does.
+func (c *Client) SignOut(ctx context.Context) error {
+	if !c.remote {
+		return errors.New("only a paired device signs out")
+	}
+	_, err := c.send(ctx, http.MethodPost, "/api/auth/logout", nil, nil, nil)
+	return err
+}
+
 // running reports whether a Studio answers at the client's address.
 func (c *Client) running(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -110,10 +204,17 @@ func (c *Client) running(ctx context.Context) bool {
 	return err == nil && status.Authenticated != nil
 }
 
-// Close ends the session. Studio clears the cookie; the client keeps nothing else.
+// Close ends the session. Studio clears the cookie; the client keeps nothing else. A paired
+// device's session stays: signing out would end its pairing.
 func (c *Client) Close(ctx context.Context) error {
+	if c.remote {
+		c.http.CloseIdleConnections()
+		return nil
+	}
 	_, err := c.send(ctx, http.MethodPost, "/api/auth/logout", nil, nil, nil)
+	c.mu.Lock()
 	c.session = ""
+	c.mu.Unlock()
 	return err
 }
 
@@ -460,7 +561,7 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 // Subscribe opens the change notifications (/api/events). The channel closes when the stream
 // ends for any reason, and the caller then reconnects and refetches what it shows.
 func (c *Client) Subscribe(ctx context.Context) (<-chan events.Event, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+c.addr+"/api/events", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/api/events", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -469,9 +570,11 @@ func (c *Client) Subscribe(ctx context.Context) (<-chan events.Event, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.noteCookies(resp)
 	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, &APIError{Status: resp.StatusCode, Detail: http.StatusText(resp.StatusCode)}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, c.explain(apiError(resp.StatusCode, data))
 	}
 	ch := make(chan events.Event)
 	go func() {
@@ -514,7 +617,7 @@ const maxChatEvent = 4 << 20
 // ends for any reason; the caller reopens it from the last rev it saw, so nothing is missed. A
 // deleted chat fails with a 404 APIError.
 func (c *Client) ChatStream(ctx context.Context, env, id string, after int64) (<-chan ChatEvent, error) {
-	url := fmt.Sprintf("http://%s/api/environments/%s/chats/%s/stream?after=%d", c.addr, env, id, after)
+	url := fmt.Sprintf("%s/api/environments/%s/chats/%s/stream?after=%d", c.base, env, id, after)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -524,10 +627,11 @@ func (c *Client) ChatStream(ctx context.Context, env, id string, after int64) (<
 	if err != nil {
 		return nil, err
 	}
+	c.noteCookies(resp)
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, apiError(resp.StatusCode, data)
+		return nil, c.explain(apiError(resp.StatusCode, data))
 	}
 	ch := make(chan ChatEvent)
 	go func() {
@@ -601,7 +705,7 @@ func (c *Client) sendUpTo(ctx context.Context, limit int64, method, path string,
 		}
 		body = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://"+c.addr+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -617,6 +721,7 @@ func (c *Client) sendUpTo(ctx context.Context, limit int64, method, path string,
 		return nil, err
 	}
 	defer resp.Body.Close()
+	c.noteCookies(resp)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return resp, err
@@ -625,7 +730,7 @@ func (c *Client) sendUpTo(ctx context.Context, limit int64, method, path string,
 		return resp, fmt.Errorf("Studio's answer is larger than the %d MB the TUI reads", limit>>20)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return resp, apiError(resp.StatusCode, data)
+		return resp, c.explain(apiError(resp.StatusCode, data))
 	}
 	if raw, ok := out.(*[]byte); ok {
 		*raw = data
@@ -640,22 +745,97 @@ func (c *Client) sendUpTo(ctx context.Context, limit int64, method, path string,
 	return resp, nil
 }
 
-// authorize adds the session cookie to a request.
+// authorize adds the session cookie to a request, and for a remote Studio the origin and the
+// User-Agent: its listener takes a write or a WebSocket only with its own origin, as a browser
+// on its page sends.
 func (c *Client) authorize(req *http.Request) {
-	if c.session != "" {
-		req.AddCookie(&http.Cookie{Name: webauth.SessionCookie, Value: c.session})
+	if s := c.sessionValue(); s != "" {
+		req.AddCookie(&http.Cookie{Name: c.cookieName(), Value: s})
+	}
+	if c.remote {
+		req.Header.Set("Origin", c.base)
+		req.Header.Set("User-Agent", c.userAgent)
 	}
 }
+
+func (c *Client) sessionValue() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.session
+}
+
+// cookieName is the session cookie's name: Studio's own session's, or a paired device's.
+func (c *Client) cookieName() string {
+	if c.cookie == "" {
+		return webauth.SessionCookie
+	}
+	return c.cookie
+}
+
+// noteCookies follows a remote Studio's changes to the device cookie: a new value replaces it
+// (Studio rotates it after a passkey check, which a terminal can't make, but it may), and a
+// cleared one means Studio ended the pairing. Rotated keeps either.
+func (c *Client) noteCookies(resp *http.Response) {
+	if !c.remote {
+		return
+	}
+	for _, ck := range resp.Cookies() {
+		if ck.Name != c.cookieName() {
+			continue
+		}
+		value := ck.Value
+		if ck.MaxAge < 0 {
+			value = ""
+		}
+		c.mu.Lock()
+		changed := value != c.session
+		c.session = value
+		c.mu.Unlock()
+		if changed && c.rotated != nil {
+			c.rotated(value)
+		}
+	}
+}
+
+// What a paired terminal is told where the API's words are for a browser.
+const (
+	terminalHostOnly = "Do this on the computer running Studio: a paired terminal can follow, chat, approve and start and stop computers, but not this."
+	terminalStepUp   = "This needs a passkey check, which a terminal can't make. Do it on the computer running Studio, or in a browser paired with a passkey."
+)
+
+// explain words a remote Studio's refusals for a terminal: a pairing that ended, a passkey check
+// it can't make, and what only the host may do.
+func (c *Client) explain(e *APIError) *APIError {
+	if !c.remote {
+		return e
+	}
+	switch {
+	case e.Status == http.StatusUnauthorized:
+		e.Detail = ErrUnpaired.Error() + ". Pair this computer again: studio pair " + c.base
+		e.cause = ErrUnpaired
+	case e.Type == remote.ProblemStepUp || e.Type == remote.ProblemNoPasskey:
+		e.Detail = terminalStepUp
+	case e.Status == http.StatusForbidden && strings.Contains(e.Detail, cleanText(remote.HostOnly)):
+		e.Detail = strings.Replace(e.Detail, cleanText(remote.HostOnly), terminalHostOnly, 1)
+	}
+	return e
+}
+
+// Unwrap is ErrUnpaired for a remote Studio that no longer takes the device's cookie.
+func (e *APIError) Unwrap() error { return e.cause }
 
 // apiError reads a failed answer: the problem detail the API sends, or the plain text of
 // the answers the auth endpoints give.
 func apiError(status int, body []byte) *APIError {
 	e := &APIError{Status: status, Detail: http.StatusText(status)}
 	var problem struct {
+		Type   string `json:"type"`
+		Title  string `json:"title"`
 		Detail string `json:"detail"`
 	}
 	if json.Unmarshal(body, &problem) == nil && problem.Detail != "" {
 		e.Detail = cleanText(problem.Detail)
+		e.Type, e.Title = problem.Type, cleanText(problem.Title)
 	} else if text := strings.TrimSpace(string(body)); text != "" && !strings.HasPrefix(text, "{") {
 		e.Detail = cleanText(text)
 	}

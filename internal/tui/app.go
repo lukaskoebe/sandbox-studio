@@ -481,6 +481,9 @@ func (m *app) size() (int, int) {
 
 // browserURL is the address of a page of the web UI, for hints that send the user there.
 func (m *app) browserURL(path string) string {
+	if m.client != nil && m.client.URL() != "" {
+		return m.client.URL() + path // Studio's origin: a remote Studio's listener, for a paired terminal
+	}
 	return "http://" + m.addr + path
 }
 

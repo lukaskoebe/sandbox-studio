@@ -9,13 +9,12 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 	"golang.org/x/term"
-
-	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
 )
 
 // terminalName is the sandbox's tmux session a Terminal tab opens first: the one the web
@@ -288,17 +287,23 @@ func terminalFD(r io.Reader) (int, bool) {
 // Attach opens a sandbox's terminal over the attach websocket, at the size given. The session is
 // created when it doesn't exist.
 func (c *Client) Attach(ctx context.Context, env, id, name string, cols, rows uint16) (*websocket.Conn, error) {
-	url := fmt.Sprintf("ws://%s/api/environments/%s/sandboxes/%s/terminals/%s/attach?cols=%d&rows=%d", c.addr, env, id, name, cols, rows)
+	// ws:// for this computer's Studio, wss:// for a remote one's listener.
+	url := fmt.Sprintf("ws%s/api/environments/%s/sandboxes/%s/terminals/%s/attach?cols=%d&rows=%d",
+		strings.TrimPrefix(c.base, "http"), env, id, name, cols, rows)
 	header := http.Header{}
-	if c.session != "" {
-		header.Set("Cookie", (&http.Cookie{Name: webauth.SessionCookie, Value: c.session}).String())
+	if s := c.sessionValue(); s != "" {
+		header.Set("Cookie", (&http.Cookie{Name: c.cookieName(), Value: s}).String())
 	}
-	conn, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: header})
+	if c.remote {
+		header.Set("Origin", c.base)
+		header.Set("User-Agent", c.userAgent)
+	}
+	conn, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: header, HTTPClient: c.http})
 	if err != nil {
 		if resp != nil {
 			defer resp.Body.Close()
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-			return nil, apiError(resp.StatusCode, body)
+			return nil, c.explain(apiError(resp.StatusCode, body))
 		}
 		return nil, err
 	}

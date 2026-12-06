@@ -170,7 +170,7 @@ func TestFilesOlderGuest(t *testing.T) {
 	}))
 	defer srv.Close()
 	m := openComputer(sampleApp(), "sb2", tabFiles)
-	m.client = &Client{addr: strings.TrimPrefix(srv.URL, "http://"), http: srv.Client()}
+	m.client = &Client{base: srv.URL, http: srv.Client()}
 	m.files = filesState{sandbox: "sb2", gen: 1, root: agentproto.FilesRootTmp, busy: true}
 	m = run(m, m.loadFiles(agentproto.FilesRootTmp, ""))
 	if want := "Restart the computer to browse outside /workspace"; !strings.HasPrefix(m.files.err, want) {

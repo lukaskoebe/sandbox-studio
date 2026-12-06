@@ -68,7 +68,7 @@ func newFakeShellStudio(t *testing.T) (*fakeShellStudio, *Client) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return f, &Client{addr: strings.TrimPrefix(srv.URL, "http://"), session: "test", http: srv.Client()}
+	return f, &Client{base: srv.URL, session: "test", http: srv.Client()}
 }
 
 // request has the sandbox's agent ask for a host.

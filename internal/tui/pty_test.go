@@ -200,7 +200,7 @@ func TestAttachInATerminal(t *testing.T) {
 	})
 
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAttachChild$")
-	cmd.Env = append(os.Environ(), "STUDIO_TUI_ATTACH=1", "STUDIO_TUI_ATTACH_ADDR="+client.addr, "TERM=xterm-256color")
+	cmd.Env = append(os.Environ(), "STUDIO_TUI_ATTACH=1", "STUDIO_TUI_ATTACH_ADDR="+strings.TrimPrefix(client.base, "http://"), "TERM=xterm-256color")
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: defaultHeight, Cols: defaultWidth})
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +267,7 @@ func TestAttachChild(t *testing.T) {
 		t.Skip("runs as the attachment process of TestAttachInATerminal")
 	}
 	a := &attachment{
-		ctx: context.Background(), client: &Client{addr: os.Getenv("STUDIO_TUI_ATTACH_ADDR"), session: "test"},
+		ctx: context.Background(), client: &Client{base: "http://" + os.Getenv("STUDIO_TUI_ATTACH_ADDR"), session: "test"},
 		env: "env1", sandbox: "sb1", in: os.Stdin, out: os.Stdout,
 	}
 	if err := a.Run(); err != nil {

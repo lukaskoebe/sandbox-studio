@@ -24,7 +24,7 @@ import (
 // its computer.
 func paneApp() *app {
 	m := withSessions(visualApp(140, 40))
-	m.client = &Client{addr: "127.0.0.1:1"} // the tests run no command that would reach it
+	m.client = &Client{base: "http://127.0.0.1:1"} // the tests run no command that would reach it
 	return m
 }
 

@@ -115,7 +115,7 @@ func TestBrowserFrameIsTheJPEG(t *testing.T) {
 		_, _ = w.Write(jpg.Bytes())
 	}))
 	defer srv.Close()
-	c := &Client{addr: strings.TrimPrefix(srv.URL, "http://"), http: srv.Client()}
+	c := &Client{base: srv.URL, http: srv.Client()}
 	got, err := c.BrowserFrame(context.Background(), "e1", "t2")
 	if err != nil || !bytes.Equal(got, jpg.Bytes()) {
 		t.Fatalf("%d bytes, %v", len(got), err)

@@ -109,7 +109,7 @@ func sshProxy(ctx context.Context, addr, host string) error {
 	if err != nil {
 		return err
 	}
-	c, err := connectCLI(ctx, addr)
+	c, err := connectCLI(ctx, addr, "")
 	if err != nil {
 		return err
 	}

@@ -58,7 +58,7 @@ func fakeTerminal(t *testing.T, serve func(context.Context, *websocket.Conn, *ht
 		serve(r.Context(), c, r)
 	}))
 	t.Cleanup(srv.Close)
-	return &Client{addr: strings.TrimPrefix(srv.URL, "http://"), session: "test"}
+	return &Client{base: srv.URL, session: "test"}
 }
 
 // attach starts a terminal attachment whose input is a pipe, and returns the pipe's writer, the
@@ -190,7 +190,7 @@ func TestAttachRefusesASandboxThatIsNotRunning(t *testing.T) {
 		http.Error(w, "the sandbox is not running or still booting", http.StatusConflict)
 	}))
 	t.Cleanup(srv.Close)
-	client := &Client{addr: strings.TrimPrefix(srv.URL, "http://"), session: "test"}
+	client := &Client{base: srv.URL, session: "test"}
 	a := &attachment{ctx: context.Background(), client: client, env: "env1", sandbox: "sb1", in: strings.NewReader(""), out: &syncBuffer{}, size: fixedSize(80, 24)}
 	err := a.Run()
 	if err == nil || !strings.Contains(err.Error(), "not running or still booting") {

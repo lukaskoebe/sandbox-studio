@@ -34,8 +34,12 @@ const (
 // Options are what a command needs from its process.
 type Options struct {
 	Addr string
-	// Connect signs in to the Studio at Addr as the local owner.
-	Connect func(ctx context.Context, addr string) (*tui.Client, error)
+	// Remote is main's -connect: another computer's Studio this one paired with, by its address
+	// or name. Empty is this computer's Studio, at Addr.
+	Remote string
+	// Connect signs in to the Studio at addr as the local owner, or to the remote Studio as a
+	// paired device when remote isn't empty.
+	Connect func(ctx context.Context, addr, remote string) (*tui.Client, error)
 	Stdin   io.Reader
 	Stdout  io.Writer
 	Stderr  io.Writer
@@ -49,9 +53,9 @@ type Options struct {
 }
 
 // DefaultOptions are the options of the studio process.
-func DefaultOptions(addr string, connect func(context.Context, string) (*tui.Client, error)) Options {
+func DefaultOptions(addr, remote string, connect func(context.Context, string, string) (*tui.Client, error)) Options {
 	return Options{
-		Addr: addr, Connect: connect,
+		Addr: addr, Remote: remote, Connect: connect,
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv,
 		Interactive: term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())),
 	}
@@ -139,6 +143,10 @@ func Run(ctx context.Context, opts Options, args []string) int {
 	}
 	if err != nil {
 		fmt.Fprintf(opts.Stderr, "studio %s: %v\n", cmd.name, err)
+		if hint := mainFlagHint(err, cmd.name, opts.Flags); hint != "" {
+			fmt.Fprintln(opts.Stderr, hint)
+			return ExitUsage
+		}
 		printUsage(opts.Stderr, cmd)
 		return ExitUsage
 	}
@@ -146,7 +154,7 @@ func Run(ctx context.Context, opts Options, args []string) int {
 		c.env = opts.Getenv("STUDIO_ENV")
 	}
 	if !cmd.offline {
-		client, err := opts.Connect(ctx, opts.Addr)
+		client, err := opts.Connect(ctx, opts.Addr, opts.Remote)
 		if err != nil {
 			fmt.Fprintf(opts.Stderr, "studio: %s\n", clean(err.Error()))
 			return ExitFailed
@@ -155,6 +163,20 @@ func Run(ctx context.Context, opts Options, args []string) int {
 		defer client.Close(context.WithoutCancel(ctx))
 	}
 	return c.status(cmd.run(c, rest))
+}
+
+// mainFlagHint explains a flag of main's, such as -connect or -addr, given after the command:
+// main reads its flags only before the command.
+func mainFlagHint(err error, command string, main *flag.FlagSet) string {
+	name, ok := strings.CutPrefix(err.Error(), "flag provided but not defined: -")
+	if !ok || main == nil {
+		return ""
+	}
+	name = strings.TrimLeft(name, "-")
+	if main.Lookup(name) == nil {
+		return ""
+	}
+	return fmt.Sprintf("-%s is studio's own flag: put it before the command, as in `studio -%s <value> %s …`.", name, name, command)
 }
 
 // status prints err and returns the exit status it stands for.
@@ -284,7 +306,9 @@ Usage:
 	}
 	fmt.Fprint(w, `
 The sandbox commands take --env (or $STUDIO_ENV) and --json, and name sandboxes by name or
-ID. Run "studio help <command>" or "studio <command> -h" for a command's arguments and flags.
+ID. studio's own flags go before the command: "studio -connect studio-host ls" asks another
+computer's Studio this one paired with (studio pair). Run "studio help <command>" or
+"studio <command> -h" for a command's arguments and flags.
 Documentation: https://lukaskoebe.github.io/sandbox-studio/
 `)
 	return true
