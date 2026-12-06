@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	goruntime "runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -851,7 +852,11 @@ func (m *Manager) Ports(ctx context.Context, envID, id string) ([]agentproto.Por
 	if _, err := m.PublicSandbox(ctx, envID, id); err != nil {
 		return nil, err
 	}
-	return m.Hub.Ports(ctx, id)
+	ports, err := m.Hub.Ports(ctx, id)
+	// In order: the guest lists them as the kernel's socket table has them, which shifts as
+	// other ports open and close, and a preview with no port picked shows the first.
+	slices.SortFunc(ports, func(a, b agentproto.Port) int { return a.Port - b.Port })
+	return ports, err
 }
 
 // StopPort stops the programs listening on a port of a sandbox, which closes its preview,

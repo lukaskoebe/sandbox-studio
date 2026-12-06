@@ -437,10 +437,17 @@ test("previews: Close stops the app on the port and the next one shows", async (
   try {
     const id = await api.createSandbox(sandboxName("close-preview"))
     await api.guestReady(id)
+    // The guest lists ports as the kernel has them; Studio sorts them, so the preview with
+    // no port picked shows the lowest and stays on it.
     await api.json("PUT", `/api/e2e/sandboxes/${id}/ports`, {
-      ports: [3000, 5173],
+      ports: [5173, 3000],
     })
-    await page.goto(`/e/${env}/sandboxes/${id}?tab=preview&port=3000`)
+    const listed = await api.json<{ port: number }[]>(
+      "GET",
+      `/api/environments/${env}/sandboxes/${id}/ports`
+    )
+    expect(listed?.map((p) => p.port)).toEqual([3000, 5173])
+    await page.goto(`/e/${env}/sandboxes/${id}?tab=preview`)
     const port = page.getByRole("combobox", { name: "Port" })
     await expect(port).toContainText("localhost:3000")
 
