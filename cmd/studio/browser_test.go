@@ -152,4 +152,17 @@ func TestRouteCallsFromABroker(t *testing.T) {
 	if len(next) != 1 || next[0] != plain.ID+" "+agentproto.MCPOpenURLMethod {
 		t.Fatalf("next got %q", next)
 	}
+	// A login window's VM makes no call at all.
+	login, err := st.CreateLoginSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{agentproto.MCPOpenURLMethod, "remember", agentproto.BrowserMethodPrefix + "open"} {
+		if _, err := route(call, login.ID, method, json.RawMessage(`{}`)); err == nil {
+			t.Errorf("a login window's %s call went through", method)
+		}
+	}
+	if len(opened) != 1 || len(next) != 1 {
+		t.Fatalf("a login window's call got somewhere: %q %q", opened, next)
+	}
 }

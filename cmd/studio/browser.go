@@ -91,6 +91,10 @@ func routeCalls(st *store.Store, integs integrations.Set, brw *browser.Service, 
 			}
 			return nil, errors.New("an MCP broker VM makes no calls to Studio but open-url")
 		}
+		// An MCP login window's VM shows a provider's pages to the user, and nothing more.
+		if sb, err := st.LookupSandbox(ctx, id); err == nil && sb.Kind == store.SandboxKindMCPLogin {
+			return nil, errors.New("a login window's VM makes no calls to Studio")
+		}
 		if t, ok := integs.Tool(method); ok {
 			sb, err := st.LookupSandbox(ctx, id)
 			if err != nil {
