@@ -14,7 +14,7 @@ import (
 var e2eRemoteAddr = netip.MustParseAddr("127.0.0.2")
 
 // remoteHooks gives remote access a fake network: a Wi-Fi interface at 127.0.0.2, and a
-// Docker bridge with nothing it may bind, for Show all. The router's domain is fritz.box, and
+// Docker bridge with no private address, for Show all. The router's domain is fritz.box, and
 // studio-e2e.fritz.box resolves to 127.0.0.2, as Chromium is told with --host-resolver-rules.
 func remoteHooks(s *remote.Server) {
 	s.CanBind = func(a netip.Addr) bool { return a == e2eRemoteAddr }
@@ -23,7 +23,7 @@ func remoteHooks(s *remote.Server) {
 		if bindable(e2eRemoteAddr) {
 			lan.Bindable = []string{e2eRemoteAddr.String()}
 		}
-		bridge := remote.Interface{Name: "br-5f3a9c", Label: "Docker", Addrs: []string{"172.18.0.1"}, Bindable: []string{}}
+		bridge := remote.Interface{Name: "br-5f3a9c", Label: "Docker", Addrs: []string{"198.18.0.1"}, Bindable: []string{}}
 		return []remote.Interface{bridge, lan}, nil
 	}
 	s.Discover = func(context.Context) (string, []string) { return "studio-e2e", []string{"fritz.box"} }

@@ -5,7 +5,7 @@ import (
 	"net/http"
 )
 
-// Tier says who may call an API operation (docs/remote-access.md, "What a paired device may
+// Tier says who may call an API operation (docs/design/remote-access.md, "What a paired device may
 // do"). Every operation has one; one without is Local, so a new route fails closed.
 type Tier string
 
