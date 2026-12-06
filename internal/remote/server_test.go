@@ -1,0 +1,515 @@
+package remote
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// plainSealer seals by prefixing the AAD, enough to check the key goes through it.
+type plainSealer struct{}
+
+func (plainSealer) Seal(p, aad []byte) []byte { return append(append([]byte{}, aad...), p...) }
+func (plainSealer) Unseal(s, aad []byte) ([]byte, error) {
+	if !bytes.HasPrefix(s, aad) {
+		return nil, errors.New("wrong AAD")
+	}
+	return s[len(aad):], nil
+}
+
+// fakeNet is the host's network as a test sets it: interfaces with addresses, and the sockets
+// remote access asked for, each really a loopback socket.
+type fakeNet struct {
+	mu      sync.Mutex
+	ifaces  map[string][]string
+	asked   []string
+	sockets map[string]net.Listener // by the address asked for
+}
+
+func (f *fakeNet) set(name string, addrs ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ifaces[name] = addrs
+}
+
+func (f *fakeNet) interfaces(bindable func(netip.Addr) bool) ([]Interface, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []Interface
+	for name, addrs := range f.ifaces {
+		var list []netip.Addr
+		for _, a := range addrs {
+			list = append(list, netip.MustParseAddr(a))
+		}
+		if i, ok := describe(name, list, bindable); ok {
+			out = append(out, i)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeNet) listen(addr string) (net.Listener, error) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, addr)
+	f.sockets[addr] = l
+	return l, nil
+}
+
+func (f *fakeNet) socket(addr string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if l, ok := f.sockets[addr]; ok {
+		return l.Addr().String()
+	}
+	return ""
+}
+
+type testServer struct {
+	*Server
+	net  *fakeNet
+	st   *store.Store
+	port int
+}
+
+// newTestServer runs remote access on a fake network: wlan0 at 10.1.2.3, a Docker bridge, and
+// a public address on eth9. Its name is testhost.fritz.box.
+func newTestServer(t *testing.T, app http.Handler, tier func(*http.Request) Tier) *testServer {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := &fakeNet{ifaces: map[string][]string{"wlan0": {"10.1.2.3"}, "docker0": {"172.17.0.1"}, "eth9": {"203.0.113.5"}}, sockets: map[string]net.Listener{}}
+	s := New(st, plainSealer{}, nil, slog.New(slog.DiscardHandler))
+	s.DefaultPort = 17881
+	s.Reserved = []int{17878, 17879, 17880}
+	s.Interfaces = fn.interfaces
+	s.listenHook = fn.listen
+	s.Discover = func(context.Context) (string, []string) { return "TestHost", []string{"fritz.box"} }
+	s.Lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
+		if host == "testhost.fritz.box" {
+			fn.mu.Lock()
+			defer fn.mu.Unlock()
+			var out []netip.Addr
+			for _, a := range fn.ifaces["wlan0"] {
+				out = append(out, netip.MustParseAddr(a))
+			}
+			return out, nil
+		}
+		return nil, nil
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := s.Run(ctx, app, tier); err != nil {
+			t.Error(err)
+		}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		st.Close()
+	})
+	for range 200 {
+		s.mu.Lock()
+		started := s.srv != nil
+		s.mu.Unlock()
+		if started {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return &testServer{Server: s, net: fn, st: st, port: 17881}
+}
+
+func (ts *testServer) turnOn(t *testing.T) View {
+	t.Helper()
+	suffix := "fritz.box"
+	v, err := ts.Update(context.Background(), Update{Settings: Settings{Interfaces: []string{"wlan0"}}, Suffix: &suffix})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.On || v.URL != "https://testhost.fritz.box:17881" {
+		t.Fatalf("turned on: on %v, url %q, problems %v", v.On, v.URL, v.Problems)
+	}
+	return v
+}
+
+// client trusts the CA alone, and dials the fake network's sockets.
+func (ts *testServer) client(t *testing.T) *http.Client {
+	t.Helper()
+	ts.mu.Lock()
+	roots := x509.NewCertPool()
+	roots.AddCert(ts.ca.Cert)
+	ts.mu.Unlock()
+	return &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{RootCAs: roots},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				addr := ts.net.socket(fmt.Sprintf("10.1.2.3:%d", ts.port))
+				if addr == "" {
+					return nil, errors.New("no socket")
+				}
+				return (&net.Dialer{}).DialContext(ctx, network, addr)
+			},
+		},
+	}
+}
+
+const testOrigin = "https://testhost.fritz.box:17881"
+
+func request(t *testing.T, c *http.Client, method, path, cookie, body string) *http.Response {
+	t.Helper()
+	var r io.Reader
+	if body != "" {
+		r = strings.NewReader(body)
+	}
+	req, err := http.NewRequest(method, testOrigin+path, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodGet {
+		req.Header.Set("Origin", testOrigin)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func status(t *testing.T, c *http.Client, method, path, cookie string) int {
+	t.Helper()
+	resp := request(t, c, method, path, cookie, "")
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func testApp() (http.Handler, func(*http.Request) Tier) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/whoami", func(w http.ResponseWriter, r *http.Request) {
+		d, _ := DeviceFrom(r.Context())
+		fmt.Fprint(w, d.Name)
+	})
+	mux.HandleFunc("GET /api/secret", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "hunter2") })
+	mux.HandleFunc("GET /api/stream", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: hello\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<html>") })
+	tiers := map[string]Tier{"GET /api/whoami": Read, "GET /api/stream": Read, "/": Read}
+	return mux, func(r *http.Request) Tier {
+		_, pattern := mux.Handler(r)
+		if t, ok := tiers[pattern]; ok {
+			return t
+		}
+		return Local
+	}
+}
+
+// pair pairs a phone through the HTTP endpoints, the host allowing it, and returns its cookie.
+func pair(t *testing.T, ts *testServer, c *http.Client) string {
+	t.Helper()
+	p, err := ts.OpenPairing()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(p.URL, testOrigin+"/pair#") || !strings.Contains(p.QR, "<svg") {
+		t.Fatalf("pairing: url %q, qr %d bytes", p.URL, len(p.QR))
+	}
+	resp := request(t, c, "POST", "/api/pair/claim", "", fmt.Sprintf(`{"code":%q,"name":"Test phone"}`, p.Code))
+	var claim struct {
+		Claim string   `json:"claim"`
+		Words []string `json:"words"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&claim); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("claim: %d %v", resp.StatusCode, err)
+	}
+	resp.Body.Close()
+	look := func() (string, []*http.Cookie) {
+		resp := request(t, c, "POST", "/api/pair/status", "", fmt.Sprintf(`{"claim":%q}`, claim.Claim))
+		defer resp.Body.Close()
+		var s struct{ State string }
+		_ = json.NewDecoder(resp.Body).Decode(&s)
+		return s.State, resp.Cookies()
+	}
+	if state, cookies := look(); state != PairingClaimed || len(cookies) != 0 {
+		t.Fatalf("before Allow: %s, cookies %v", state, cookies)
+	}
+	host, err := ts.Pairing(p.ID)
+	if err != nil || host.Claim == nil || !slices.Equal(host.Claim.Words, claim.Words) || host.Claim.Name != "Test phone" {
+		t.Fatalf("the host's view: %+v %v", host, err)
+	}
+	if _, err := ts.AllowPairing(context.Background(), p.ID); err != nil {
+		t.Fatal(err)
+	}
+	state, cookies := look()
+	if state != PairingAllowed || len(cookies) != 1 {
+		t.Fatalf("after Allow: %s, cookies %v", state, cookies)
+	}
+	ck := cookies[0]
+	if ck.Name != DeviceCookie || !ck.Secure || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode || ck.Path != "/" || ck.Domain != "" {
+		t.Fatalf("cookie %+v", ck)
+	}
+	return ck.Name + "=" + ck.Value
+}
+
+func TestServerPairAndRevoke(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ts.turnOn(t)
+	c := ts.client(t)
+
+	// Unpaired: the page loads, the API doesn't, and loopback's credentials count for nothing.
+	if got := status(t, c, "GET", "/", ""); got != 200 {
+		t.Fatalf("the page: %d", got)
+	}
+	for _, cookie := range []string{"", "studio_session=anything", DeviceCookie + "=nope.nope"} {
+		if got := status(t, c, "GET", "/api/whoami", cookie); got != 401 {
+			t.Fatalf("whoami with %q: %d, want 401", cookie, got)
+		}
+	}
+	for _, path := range []string{"/api/auth/launch", "/api/auth/exchange", "/api/auth/quit"} {
+		if got := status(t, c, "POST", path, ""); got != 404 {
+			t.Fatalf("%s: %d, want 404", path, got)
+		}
+	}
+	if got := status(t, c, "GET", "/ca.crt", ""); got != 200 {
+		t.Fatalf("/ca.crt: %d", got)
+	}
+
+	cookie := pair(t, ts, c)
+	resp := request(t, c, "GET", "/api/whoami", cookie, "")
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(body) != "Test phone" {
+		t.Fatalf("whoami: %d %q", resp.StatusCode, body)
+	}
+	if got := status(t, c, "GET", "/api/secret", cookie); got != 403 {
+		t.Fatalf("a local-only route: %d, want 403", got)
+	}
+	resp = request(t, c, "GET", "/api/auth/status", cookie, "")
+	var st statusView
+	_ = json.NewDecoder(resp.Body).Decode(&st)
+	resp.Body.Close()
+	if !st.Authenticated || !st.Remote || st.Tier != Steer || st.Device == nil {
+		t.Fatalf("status: %+v", st)
+	}
+
+	// A stream, then a revoke from the host: the stream ends now, and so does the device.
+	resp = request(t, c, "GET", "/api/stream", cookie, "")
+	if resp.StatusCode != 200 {
+		t.Fatalf("stream: %d", resp.StatusCode)
+	}
+	line, err := bufio.NewReader(resp.Body).ReadString('\n')
+	if err != nil || line != "data: hello\n" {
+		t.Fatalf("stream: %q %v", line, err)
+	}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, resp.Body)
+		ended <- err
+	}()
+	devices, _ := ts.Devices.List(context.Background())
+	if len(devices) != 1 {
+		t.Fatalf("devices: %v", devices)
+	}
+	if n, err := ts.Devices.Revoke(context.Background(), "on the host", devices[0].ID); err != nil || n != 1 {
+		t.Fatalf("revoke: %d %v", n, err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the stream is still open after the revoke")
+	}
+	resp.Body.Close()
+	if got := status(t, c, "GET", "/api/whoami", cookie); got != 401 {
+		t.Fatalf("after the revoke: %d, want 401", got)
+	}
+	log, _ := ts.st.RemoteLog(context.Background(), 10)
+	var kinds []string
+	for _, e := range log {
+		kinds = append(kinds, e.Kind)
+	}
+	if !slices.Contains(kinds, LogPaired) || !slices.Contains(kinds, LogRevoked) || !slices.Contains(kinds, LogFailed) {
+		t.Fatalf("log kinds: %v", kinds)
+	}
+}
+
+func TestServerFailedChecksBlock(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ts.turnOn(t)
+	c := ts.client(t)
+	for i := range failedChecks + 1 {
+		if got := status(t, c, "GET", "/api/whoami", DeviceCookie+"=x.y"); got != 401 && got != 429 {
+			t.Fatalf("attempt %d: %d", i, got)
+		}
+	}
+	if got := status(t, c, "GET", "/api/whoami", ""); got != 429 {
+		t.Fatalf("after %d failed checks: %d, want 429", failedChecks+1, got)
+	}
+	if got := status(t, c, "GET", "/ca.crt", ""); got != 429 {
+		t.Fatalf("blocked, /ca.crt: %d, want 429", got)
+	}
+}
+
+func TestServerPairLimit(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ts.turnOn(t)
+	c := ts.client(t)
+	last := 0
+	for range pairRequests + 1 {
+		last = status(t, c, "GET", "/api/pair/info", "")
+	}
+	if last != 429 {
+		t.Fatalf("request %d to /api/pair: %d, want 429", pairRequests+1, last)
+	}
+}
+
+// TestServerAddressChange: a new address rebinds the listener and issues a new certificate
+// for it; a public address is never bound, nor 0.0.0.0.
+func TestServerAddressChange(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ts.turnOn(t)
+	ts.mu.Lock()
+	first := ts.leaf
+	ts.mu.Unlock()
+	if !slices.ContainsFunc(first.Leaf.IPAddresses, func(ip net.IP) bool { return ip.Equal(net.ParseIP("10.1.2.3")) }) {
+		t.Fatalf("leaf IPs %v, want 10.1.2.3", first.Leaf.IPAddresses)
+	}
+	if want := []string{"testhost.fritz.box", "testhost.local"}; !slices.Equal(first.Leaf.DNSNames, want) {
+		t.Fatalf("leaf names %v, want %v", first.Leaf.DNSNames, want)
+	}
+
+	// DHCP hands out another address, and a public one besides.
+	ts.net.set("wlan0", "10.1.2.4", "198.51.100.7")
+	ts.apply(context.Background())
+	ts.mu.Lock()
+	second, hosts := ts.leaf, slices.Clone(ts.names)
+	ts.mu.Unlock()
+	if second == first || !slices.ContainsFunc(second.Leaf.IPAddresses, func(ip net.IP) bool { return ip.Equal(net.ParseIP("10.1.2.4")) }) ||
+		len(second.Leaf.IPAddresses) != 1 {
+		t.Fatalf("after the address change: leaf IPs %v", second.Leaf.IPAddresses)
+	}
+	if slices.Contains(hosts, "10.1.2.3") || !slices.Contains(hosts, "10.1.2.4") {
+		t.Fatalf("names %v", hosts)
+	}
+	ts.net.mu.Lock()
+	asked := slices.Clone(ts.net.asked)
+	ts.net.mu.Unlock()
+	if !slices.Equal(asked, []string{"10.1.2.3:17881", "10.1.2.4:17881"}) {
+		t.Fatalf("sockets asked for: %v", asked)
+	}
+	ts.mu.Lock()
+	_, old := ts.listeners["10.1.2.3:17881"]
+	ts.mu.Unlock()
+	if old {
+		t.Fatal("still listening on the old address")
+	}
+
+	// Nothing to bind: no listener, no fallback.
+	ts.net.set("wlan0", "198.51.100.7")
+	ts.apply(context.Background())
+	if v, _ := ts.View(context.Background()); v.On || len(v.Listening) != 0 {
+		t.Fatalf("with a public address only: on %v, listening %v", v.On, v.Listening)
+	}
+
+	// listen itself refuses what isn't private, before any socket.
+	for _, addr := range []string{"0.0.0.0:17881", "198.51.100.7:17881", "127.0.0.1:17881", "10.1.2.3:17878"} {
+		if _, err := ts.listen(addr); err == nil {
+			t.Errorf("listen(%s) succeeded", addr)
+		}
+	}
+	ts.net.mu.Lock()
+	defer ts.net.mu.Unlock()
+	if len(ts.net.asked) != 2 {
+		t.Fatalf("sockets asked for: %v", ts.net.asked)
+	}
+}
+
+func TestServerSettings(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ctx := context.Background()
+	v, err := ts.View(ctx)
+	if err != nil || v.On || v.CA != nil || v.SuggestedSuffix != "fritz.box" || v.Hostname != "testhost" {
+		t.Fatalf("off: %+v %v", v, err)
+	}
+	if v.Interfaces[0].Name != "wlan0" && v.Interfaces[0].Name != "eth9" {
+		t.Fatalf("real networks first: %v", v.Interfaces)
+	}
+	bad := []Settings{
+		{Interfaces: []string{"eth9"}},               // public address only
+		{Interfaces: []string{"nope"}},               // no such interface
+		{Interfaces: []string{"wlan0"}, Port: 17878}, // Studio's own port
+		{Interfaces: []string{"wlan0"}, Port: 70000},
+	}
+	for _, set := range bad {
+		if _, err := ts.Update(ctx, Update{Settings: set}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("Update(%+v): %v, want ErrInvalid", set, err)
+		}
+	}
+	if _, err := ts.OpenPairing(); !errors.Is(err, ErrOff) {
+		t.Fatalf("pairing while off: %v, want ErrOff", err)
+	}
+	v = ts.turnOn(t)
+	if v.CA == nil || !slices.Contains(v.CA.Suffixes, "fritz.box") || len(v.CA.Words) != 6 || v.CAQR == "" {
+		t.Fatalf("CA: %+v", v.CA)
+	}
+	// A name outside the CA's suffixes is refused; one inside goes first.
+	if _, err := ts.Update(ctx, Update{Settings: Settings{Interfaces: []string{"wlan0"}, Name: "studio.example.com"}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a name the CA can't sign: %v", err)
+	}
+	v, err = ts.Update(ctx, Update{Settings: Settings{Interfaces: []string{"wlan0"}, Name: "studio.home.arpa"}})
+	if err != nil || v.URL != "https://studio.home.arpa:17881" || v.Names[1] != "testhost.fritz.box" {
+		t.Fatalf("with a name: %v, %+v", err, v)
+	}
+	// The settings survive a restart: a new server on the same store reads them and the CA.
+	again := New(ts.st, plainSealer{}, nil, slog.New(slog.DiscardHandler))
+	if err := again.load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if again.settings.Name != "studio.home.arpa" || again.ca == nil || again.ca.Fingerprint() != v.CA.Fingerprint {
+		t.Fatalf("after a restart: %+v", again.settings)
+	}
+	// Revoke all turns it off.
+	v, err = ts.RevokeAll(ctx, "on the host")
+	if err != nil || v.On || len(v.Settings.Interfaces) != 0 {
+		t.Fatalf("revoke all: %v, %+v", err, v)
+	}
+}

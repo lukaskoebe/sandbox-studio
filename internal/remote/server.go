@@ -1,0 +1,554 @@
+// Package remote is Studio's remote access (docs/remote-access.md): a second listener, TLS
+// only, on the private addresses the owner ticks, for phones and other computers paired from
+// the host. It has its own handler chain: Guard checks the Host and Origin, the device check
+// takes only a paired device's cookie, and Tiers refuses a device what only the host may do.
+// The loopback listener stays as it is.
+package remote
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+const (
+	// settingsKey stores Settings as JSON.
+	settingsKey = "remote-access"
+	// watchEvery is how often the listener reads the interfaces' addresses again: a new
+	// DHCP lease rebinds it and issues a new leaf.
+	watchEvery = 30 * time.Second
+	// resolveEvery is how often the router's name is looked up again while nothing changes.
+	resolveEvery = 10 * time.Minute
+	// caAAD binds the sealed CA key to its use.
+	caAAD = "remote-ca/v1"
+)
+
+// Settings are what the owner chose. With no interface ticked, remote access is off.
+type Settings struct {
+	Interfaces []string `json:"interfaces" doc:"The interfaces to listen on, by name; none is off"`
+	Port       int      `json:"port,omitempty" doc:"The port; 0 is -addr's port + 3"`
+	Name       string   `json:"name,omitempty" doc:"The name devices use; empty is the router's name for this computer when it has one, else <hostname>.local"`
+}
+
+// Sealer encrypts the CA's key at rest: the secrets vault.
+type Sealer interface {
+	Seal(plaintext, aad []byte) []byte
+	Unseal(sealed, aad []byte) ([]byte, error)
+}
+
+// Server is the remote listener with its devices and pairings.
+type Server struct {
+	Store  *store.Store
+	Sealer Sealer
+	Bus    *events.Bus
+	Log    *slog.Logger
+	// DefaultPort is the port when none is set: -addr's port + 3.
+	DefaultPort int
+	// Reserved are ports the listener must not take: Studio's own.
+	Reserved []int
+	// Off keeps the listener closed for this run, whatever the settings say (-remote=off).
+	Off bool
+	// Interfaces lists the interfaces; nil lists the host's (HostInterfaces).
+	Interfaces func(bindable func(netip.Addr) bool) ([]Interface, error)
+	// CanBind says which addresses the listener may bind; nil is Bindable. The e2e build adds
+	// a loopback address.
+	CanBind func(netip.Addr) bool
+	// Lookup resolves a name; nil uses the system's resolver.
+	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
+	// Discover finds the hostname and the network's DNS domains; nil uses Hostname and
+	// DNSDomains.
+	Discover func(ctx context.Context) (host string, domains []string)
+
+	// Devices are the paired devices; New gives them the store, bus and log.
+	Devices  Devices
+	Pairings Pairings
+
+	applyMu sync.Mutex // one apply at a time
+
+	mu         sync.Mutex
+	handler    http.Handler
+	settings   Settings
+	ca         *CA
+	leaf       *tls.Certificate
+	names      []string // the certificate's names, the one devices should use first
+	port       int
+	routerName string // the router's name for the host when one resolves, used or not
+	hostname   string
+	domains    []string
+	resolvedAt time.Time
+	resolvedOn string                  // the addresses and settings the names were found for
+	listeners  map[string]net.Listener // by address:port
+	problems   map[string]string       // by address:port: why it doesn't listen
+	srv        *http.Server
+	pairs      *limiter
+	// listenHook opens a socket in tests, after listen's own checks.
+	listenHook func(addrPort string) (net.Listener, error)
+}
+
+// New returns remote access on st, its CA's key sealed by sealer. It is off until Run starts it
+// and the settings tick an interface.
+func New(st *store.Store, sealer Sealer, bus *events.Bus, log *slog.Logger) *Server {
+	return &Server{Store: st, Sealer: sealer, Bus: bus, Log: log, Devices: Devices{Store: st, Bus: bus, Log: log}}
+}
+
+func (s *Server) logger() *slog.Logger {
+	if s.Log != nil {
+		return s.Log
+	}
+	return slog.Default()
+}
+
+func (s *Server) canBind(a netip.Addr) bool {
+	if s.CanBind != nil {
+		return s.CanBind(a)
+	}
+	return Bindable(a)
+}
+
+// Run loads the settings and the CA, starts listening if remote access is on, and watches
+// the interfaces until ctx ends; then it closes the listener. app is the mux both listeners
+// share; tier names the tier of a request's route.
+func (s *Server) Run(ctx context.Context, app http.Handler, tier func(*http.Request) Tier) error {
+	s.mu.Lock()
+	s.handler = Guard(s.Hosts, s.deviceCheck(Tiers(tier, app)))
+	s.srv = &http.Server{
+		Handler:           s.handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    32 << 10,
+		ErrorLog:          slog.NewLogLogger(s.logger().Handler(), slog.LevelDebug),
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			return context.WithValue(ctx, connKey{}, c)
+		},
+		// HTTP/1.1 only, as on loopback: WebSockets upgrade the way coder/websocket expects.
+		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){},
+	}
+	s.mu.Unlock()
+	if err := s.load(ctx); err != nil {
+		return err
+	}
+	s.apply(ctx)
+	t := time.NewTicker(watchEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			s.closeAll()
+			shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if err := s.srv.Shutdown(shutdown); err != nil {
+				s.logger().Warn("remote access: requests still running when Studio stopped", "err", err)
+			}
+			return nil
+		case <-t.C:
+			s.apply(ctx)
+		}
+	}
+}
+
+type connKey struct{}
+
+func connFrom(ctx context.Context) net.Conn {
+	c, _ := ctx.Value(connKey{}).(net.Conn)
+	return c
+}
+
+// load reads the settings and the CA.
+func (s *Server) load(ctx context.Context) error {
+	var set Settings
+	if raw, err := s.Store.Setting(ctx, settingsKey); err == nil {
+		if err := json.Unmarshal(raw, &set); err != nil {
+			s.logger().Warn("remote access: unreadable settings; it stays off", "err", err)
+			set = Settings{}
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	ca, err := s.loadCA(ctx)
+	if err != nil {
+		s.logger().Warn("remote access: can't read its CA; it stays off until a new one is made in Settings", "err", err)
+	}
+	s.mu.Lock()
+	s.settings, s.ca = set, ca
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Server) loadCA(ctx context.Context) (*CA, error) {
+	row, err := s.Store.RemoteCA(ctx)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	key, err := s.Sealer.Unseal(row.SealedKey, []byte(caAAD))
+	if err != nil {
+		return nil, err
+	}
+	return ParseCA(row.Cert, key, row.Suffix)
+}
+
+// makeCA makes and stores a new CA, which replaces the one before.
+func (s *Server) makeCA(ctx context.Context, suffix string) (*CA, error) {
+	host := s.discover(ctx).host
+	ca, err := NewCA(host, suffix, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	key, err := MarshalKey(ca.Key)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Store.SetRemoteCA(ctx, store.RemoteCA{Cert: ca.Cert.Raw, SealedKey: s.Sealer.Seal(key, []byte(caAAD)), Suffix: ca.Suffix, CreatedAt: time.Now()}); err != nil {
+		return nil, err
+	}
+	return ca, nil
+}
+
+type discovery struct {
+	host    string
+	domains []string
+}
+
+func (s *Server) discover(ctx context.Context) discovery {
+	if s.Discover != nil {
+		h, d := s.Discover(ctx)
+		return discovery{dnsLabel(h), cleanDomains(d)}
+	}
+	return discovery{Hostname(), DNSDomains(ctx)}
+}
+
+func (s *Server) lookup(ctx context.Context, host string) []netip.Addr {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if s.Lookup != nil {
+		list, _ := s.Lookup(ctx, host)
+		return list
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
+	if err != nil {
+		return nil
+	}
+	for i := range ips {
+		ips[i] = ips[i].Unmap()
+	}
+	return ips
+}
+
+// interfaces lists the interfaces, real networks first.
+func (s *Server) interfaces() ([]Interface, error) {
+	if s.Interfaces != nil {
+		list, err := s.Interfaces(s.canBind)
+		SortInterfaces(list)
+		return list, err
+	}
+	return HostInterfaces(s.canBind)
+}
+
+// wanted returns the addresses to bind: the bindable addresses of the ticked interfaces.
+func (s *Server) wanted(set Settings) ([]netip.Addr, error) {
+	if len(set.Interfaces) == 0 {
+		return nil, nil
+	}
+	list, err := s.interfaces()
+	if err != nil {
+		return nil, err
+	}
+	var out []netip.Addr
+	for _, i := range list {
+		if !slices.Contains(set.Interfaces, i.Name) {
+			continue
+		}
+		for _, a := range i.Bindable {
+			if ip, err := netip.ParseAddr(a); err == nil && s.canBind(ip) && !slices.Contains(out, ip) {
+				out = append(out, ip)
+			}
+		}
+	}
+	return out, nil
+}
+
+// apply brings the listener in line with the settings and the interfaces: it opens and
+// closes sockets per address, and issues a new leaf when the names change or the leaf nears
+// its end.
+func (s *Server) apply(ctx context.Context) {
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+	s.mu.Lock()
+	set, ca, off, started := s.settings, s.ca, s.Off, s.srv != nil
+	s.mu.Unlock()
+	if !started {
+		return // Run applies the settings once it starts
+	}
+	if off || ca == nil || len(set.Interfaces) == 0 {
+		s.closeAll()
+		return
+	}
+	addrs, err := s.wanted(set)
+	if err != nil {
+		s.logger().Warn("remote access: list the network interfaces", "err", err)
+		return
+	}
+	names, router := s.namesFor(ctx, set, ca, addrs)
+	port := set.Port
+	if port == 0 {
+		port = s.DefaultPort
+	}
+	now := time.Now()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	if len(addrs) == 0 {
+		names = nil
+	} else if needsLeaf(s.leaf, names, now) {
+		leaf, err := ca.Leaf(names, now)
+		if err != nil {
+			s.logger().Warn("remote access: issue the listener's certificate", "names", names, "err", err)
+			s.closeAllLocked()
+			s.problems = map[string]string{"": err.Error()}
+			return
+		}
+		s.leaf, changed = leaf, true
+		s.logger().Info("remote access: new certificate", "names", names, "until", leaf.Leaf.NotAfter.Format(time.DateOnly))
+	}
+	if !slices.Equal(s.names, names) || s.port != port || s.routerName != router {
+		changed = true
+	}
+	s.names, s.port, s.routerName = names, port, router
+	want := map[string]bool{}
+	for _, a := range addrs {
+		want[netip.AddrPortFrom(a, uint16(port)).String()] = true
+	}
+	for key, l := range s.listeners {
+		if !want[key] {
+			_ = l.Close()
+			delete(s.listeners, key)
+			changed = true
+			s.logger().Info("remote access: stopped listening", "addr", key)
+		}
+	}
+	if s.listeners == nil {
+		s.listeners = map[string]net.Listener{}
+	}
+	problems := map[string]string{}
+	for key := range want {
+		if _, ok := s.listeners[key]; ok {
+			continue
+		}
+		l, err := s.listen(key)
+		if err != nil {
+			problems[key] = err.Error()
+			continue
+		}
+		s.listeners[key] = l
+		changed = true
+		s.logger().Info("remote access: listening", "url", "https://"+key)
+		go func() {
+			if err := s.srv.Serve(tls.NewListener(l, s.tlsConfig())); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+				s.logger().Warn("remote access: listener stopped", "addr", key, "err", err)
+			}
+		}()
+	}
+	if !maps(problems, s.problems) {
+		changed = true
+	}
+	s.problems = problems
+	if changed {
+		s.publish()
+	}
+}
+
+func maps(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// listen opens one socket. It refuses any address CanBind doesn't allow, the unspecified
+// address above all: the listener never takes all interfaces, where a new one, such as a
+// café's Wi-Fi or a Docker bridge, would pick it up unseen.
+func (s *Server) listen(addrPort string) (net.Listener, error) {
+	ap, err := netip.ParseAddrPort(addrPort)
+	if err != nil {
+		return nil, err
+	}
+	if ap.Addr().IsUnspecified() || !s.canBind(ap.Addr()) {
+		return nil, fmt.Errorf("refusing to listen on %s: only private addresses", ap.Addr())
+	}
+	if slices.Contains(s.Reserved, int(ap.Port())) {
+		return nil, fmt.Errorf("port %d is one of Studio's own", ap.Port())
+	}
+	if s.listenHook != nil {
+		return s.listenHook(addrPort)
+	}
+	return net.Listen("tcp4", addrPort)
+}
+
+func (s *Server) tlsConfig() *tls.Config {
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		NextProtos: []string{"http/1.1"},
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.leaf == nil {
+				return nil, errors.New("remote access is off")
+			}
+			return s.leaf, nil
+		},
+	}
+}
+
+// closeAll stops listening, and ends what devices have under way: turning remote access off
+// closes their event streams and terminals too.
+func (s *Server) closeAll() {
+	s.mu.Lock()
+	was := len(s.listeners) > 0
+	if was || len(s.names) > 0 {
+		s.publish()
+	}
+	s.closeAllLocked()
+	s.mu.Unlock()
+	if was {
+		s.Devices.endAll()
+	}
+}
+
+func (s *Server) closeAllLocked() {
+	for key, l := range s.listeners {
+		_ = l.Close()
+		delete(s.listeners, key)
+		s.logger().Info("remote access: stopped listening", "addr", key)
+	}
+	s.names, s.problems = nil, nil
+}
+
+// namesFor finds the certificate's names for addrs: the name devices use first, then
+// <hostname>.local, then each address. It also returns the router's name for the host when
+// one resolves to addrs, whether the CA permits it or not.
+func (s *Server) namesFor(ctx context.Context, set Settings, ca *CA, addrs []netip.Addr) ([]string, string) {
+	key := fmt.Sprint(addrs, set.Name)
+	s.mu.Lock()
+	fresh := s.resolvedOn == key && time.Since(s.resolvedAt) < resolveEvery && s.hostname != ""
+	host, router := s.hostname, s.routerName
+	s.mu.Unlock()
+	if !fresh {
+		d := s.discover(ctx)
+		host, router = d.host, ""
+		for _, dom := range d.domains {
+			name := host + "." + dom
+			if host != "" && resolvesTo(s.lookup(ctx, name), addrs) {
+				router = name
+				break
+			}
+		}
+		s.mu.Lock()
+		s.hostname, s.domains, s.routerName, s.resolvedOn, s.resolvedAt = host, d.domains, router, key, time.Now()
+		s.mu.Unlock()
+	}
+	var names []string
+	add := func(n string) {
+		n = strings.ToLower(n)
+		if n != "" && ca.Permits(n) && !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	add(set.Name)
+	if router != "" {
+		add(router)
+	}
+	if host != "" {
+		add(host + ".local")
+	}
+	for _, a := range addrs {
+		add(a.String())
+	}
+	return names, router
+}
+
+func resolvesTo(got, addrs []netip.Addr) bool {
+	for _, a := range got {
+		if slices.Contains(addrs, a.Unmap()) {
+			return true
+		}
+	}
+	return false
+}
+
+// Ports returns the port remote access listens on, or would, as ":port": the gateway reserves
+// it, so no computer reaches the listener through a local network entry.
+func (s *Server) Ports() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	port := s.settings.Port
+	if port == 0 {
+		port = s.DefaultPort
+	}
+	if port == 0 {
+		return nil
+	}
+	return []string{":" + strconv.Itoa(port)}
+}
+
+// Hosts are the Host values the listener answers: each of the certificate's names with the
+// port, and alone too on port 443.
+func (s *Server) Hosts() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.listeners) == 0 {
+		return nil
+	}
+	var out []string
+	for _, n := range s.names {
+		out = append(out, net.JoinHostPort(n, strconv.Itoa(s.port)))
+		if s.port == 443 {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// URL is the address devices open, by the name they should use; empty while off.
+func (s *Server) URL() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.urlLocked()
+}
+
+func (s *Server) urlLocked() string {
+	if len(s.listeners) == 0 || len(s.names) == 0 {
+		return ""
+	}
+	if s.port == 443 {
+		return "https://" + s.names[0]
+	}
+	return "https://" + net.JoinHostPort(s.names[0], strconv.Itoa(s.port))
+}
+
+func (s *Server) publish() {
+	if s.Bus != nil {
+		s.Bus.Publish(events.Event{Topic: events.TopicRemote})
+	}
+}

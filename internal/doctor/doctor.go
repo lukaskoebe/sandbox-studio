@@ -715,3 +715,14 @@ func lastLines(out string, err error, n int) string {
 	}
 	return strings.Join(lines, " / ")
 }
+
+// With returns the report with more checks, such as remote access's, and its status updated.
+func (r Report) With(checks ...Check) Report {
+	r.Checks = append(slices.Clone(r.Checks), checks...)
+	for _, c := range checks {
+		if c.Status.rank() > r.Status.rank() {
+			r.Status = c.Status
+		}
+	}
+	return r
+}
