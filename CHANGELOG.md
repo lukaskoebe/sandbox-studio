@@ -52,6 +52,8 @@
 - New computers, and computers you rebase, run OpenCode 2.4.5. Its chats keep their sessions
   from before and show a marker when OpenCode compacts the conversation; a computer you don't
   rebase keeps OpenCode 1.18.35.
+- A computer's ports are listed in order, so a preview without a port picked shows the lowest
+  one, and the port list no longer reorders while you pick from it.
 
 ## v0.34.0 — 2026-12-05
 
