@@ -98,6 +98,9 @@ type browserVM struct {
 	fetch func(u *url.URL) (string, bool)
 	// visit connects to a page's host through the VM's gateway, as Chromium would.
 	visit func(u *url.URL)
+	// authorize is the fake authorization server's page: it answers the address a sign-in on
+	// it sends the browser to.
+	authorize func(raw string) (string, error)
 }
 
 // tab is one agent-browser session: its history, the values typed into the page, and the
@@ -109,9 +112,10 @@ type tab struct {
 	focus    string            // the ref the live view's user clicked into
 	watchers map[chan struct{}]struct{}
 	// served are the localhost pages that loaded, by URL; fetch loads one.
-	served map[string]string
-	fetch  func(u *url.URL) (string, bool)
-	visit  func(u *url.URL)
+	served    map[string]string
+	fetch     func(u *url.URL) (string, bool)
+	visit     func(u *url.URL)
+	authorize func(raw string) (string, error)
 	// w and h are the viewport; set viewport makes them its size and frames report it whole,
 	// where the launch size reports the window's height (windowH).
 	w, h    int
@@ -295,6 +299,14 @@ func (t *tab) activate(e element) {
 	}
 	switch e.role {
 	case "button":
+		// Signing in on the fake authorization server's page sends the browser where the
+		// sign-in's redirect URI says, as the provider would: for a program, its localhost.
+		if u.Host == OAuthHost && u.Path == "/authorize" && t.authorize != nil {
+			if back, err := t.authorize(u.String()); err == nil {
+				t.open(back)
+				return
+			}
+		}
 		u.Path = "/welcome"
 	case "link":
 		u.Path = "/login"
@@ -628,7 +640,7 @@ func (b *browserVM) command(req agentproto.BrowserCommand) (agentproto.BrowserRe
 			t.end()
 		}
 		t = newTab()
-		t.fetch, t.visit = b.fetch, b.visit
+		t.fetch, t.visit, t.authorize = b.fetch, b.visit, b.authorize
 		b.tabs[req.Ephemeral] = t
 		// A tab of an agent's own: the fake has no cookies to copy, so it only says it did.
 		res.Logins = req.Logins
@@ -637,7 +649,7 @@ func (b *browserVM) command(req agentproto.BrowserCommand) (agentproto.BrowserRe
 	case t == nil:
 		// The first command starts the profile's daemon, and with it the live view.
 		t = newTab()
-		t.fetch, t.visit = b.fetch, b.visit
+		t.fetch, t.visit, t.authorize = b.fetch, b.visit, b.authorize
 		b.tabs[0] = t
 	}
 	changed := false
@@ -712,6 +724,9 @@ func (g *Guest) browserVM() *browserVM {
 	defer g.mu.Unlock()
 	if g.browser == nil {
 		g.browser = &browserVM{fetch: g.fetchForwarded, visit: g.visit}
+		if g.upstream != nil {
+			g.browser.authorize = g.upstream.Authorize
+		}
 	}
 	return g.browser
 }
