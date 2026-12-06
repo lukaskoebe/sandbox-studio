@@ -1,40 +1,8 @@
-import { chromium, devices, request, type Page } from "@playwright/test"
+import { devices, request } from "@playwright/test"
 import { addTeammate, approvals, expect, sandboxName, test } from "./fixtures"
+import { fetchIn, launchPhone, turnOn } from "./remote-phone"
 
-// The e2e build gives remote access a fake Wi-Fi, wlan0 at 127.0.0.2, and names the computer
-// studio-e2e.fritz.box (cmd/studio/remote_e2e.go). The "phone" is a Chromium of its own that
-// resolves that name to 127.0.0.2, in an iPhone's viewport.
-const name = "studio-e2e.fritz.box"
-
-/** A request from the phone's page itself, with its cookies and its browser's headers. */
-function fetchIn(page: Page, path: string) {
-  return page.evaluate(async (p) => {
-    const r = await fetch(p, { credentials: "same-origin" })
-    return {
-      status: r.status,
-      type: r.headers.get("content-type") ?? "",
-      text: await r.text(),
-    }
-  }, path)
-}
-
-/** Turns remote access on from Settings, making the CA, and returns the origin devices use. */
-async function turnOn(page: Page, env: string, port: number) {
-  const origin = `https://${name}:${port}`
-  await page.goto(`/e/${env}/settings/remote`)
-  await expect(
-    page.getByText("Off. Studio answers only on this computer.")
-  ).toBeVisible()
-  // Docker's bridges wait under Show all.
-  await expect(page.getByText("br-5f3a9c")).toHaveCount(0)
-  await page.getByRole("checkbox", { name: "Wi-Fi (wlan0)" }).click()
-  await expect(page.getByLabel("Your network's DNS suffix")).toHaveValue(
-    "fritz.box"
-  )
-  await page.getByRole("button", { name: "Make the CA and turn on" }).click()
-  await expect(page.getByText(`On at ${origin} · 0 devices`)).toBeVisible()
-  return origin
-}
+// The phone is in an iPhone's viewport here.
 
 test("a phone pairs with the code, follows and approves, and a revoke ends it", async ({
   page,
@@ -61,10 +29,7 @@ test("a phone pairs with the code, follows and approves, and a revoke ends it", 
   const code = (await dialog.getByLabel("Pairing code").textContent())!
   expect(code).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/)
 
-  const phoneBrowser = await chromium.launch({
-    executablePath: process.env.PW_CHROMIUM || undefined,
-    args: [`--host-resolver-rules=MAP ${name} 127.0.0.2`],
-  })
+  const phoneBrowser = await launchPhone()
   const hostDevices = page.getByRole("list", { name: "Devices" })
   try {
     const phoneContext = await phoneBrowser.newContext({
@@ -103,7 +68,11 @@ test("a phone pairs with the code, follows and approves, and a revoke ends it", 
     await expect(dialog).toBeHidden()
     await expect(hostDevices).toContainText("Test iPhone")
 
-    // The phone lands on Home.
+    // The phone is offered a passkey, and lands on Home without one.
+    await expect(
+      phone.getByRole("heading", { name: "Paired. Add a passkey?" })
+    ).toBeVisible()
+    await phone.getByRole("button", { name: "Not now" }).click()
     await expect(phone).toHaveURL(new RegExp(`^${origin}/e/${env}`))
     await expect(phone.getByRole("main")).toBeVisible()
 
@@ -147,13 +116,14 @@ test("a phone pairs with the code, follows and approves, and a revoke ends it", 
       )
       .toMatchObject({ done: true, status: 200 })
 
-    // What only the host may do is off on the phone, with the reason, and refused if asked.
+    // What needs a passkey or the host is off on the phone, with the reason, and refused if
+    // asked.
     await phone.goto(`${origin}/e/${env}/secrets`)
     await expect(
       phone.getByRole("button", { name: "Add secret" }).first()
     ).toBeDisabled()
     await expect(phone.getByRole("note")).toContainText(
-      "Add and change secrets on the computer running Studio."
+      "Add and change secrets on the computer running Studio, or add a passkey to this device."
     )
     const refused = await fetchIn(
       phone,
