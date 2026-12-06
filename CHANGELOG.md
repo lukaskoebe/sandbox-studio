@@ -11,6 +11,12 @@
   follows, chats and approves; pushes, settings and secrets stay on the computer, greyed out
   on the phone. **Revoke** signs a device out at once. `-remote=off` keeps it off for a run.
   The docs also cover using Studio from a laptop through an SSH tunnel.
+- **Passkeys on paired phones:** add one right after pairing, or later in Settings → Remote
+  access. With it, the phone can also push, change rules and settings, write secrets and
+  delete, after a passkey check that lasts 10 minutes, and it signs in again with one tap when
+  its pairing runs out. MCP sign-ins work from the phone, by pasting the address back. While a
+  Studio page is open, the phone shows notifications through a service worker; there are no
+  push notifications to a closed page.
 - WebSocket connections now check the scheme of their Origin, not only its host and port.
 
 - **MCP servers**, in **Settings**, give agents the tools of a remote MCP server, such as an

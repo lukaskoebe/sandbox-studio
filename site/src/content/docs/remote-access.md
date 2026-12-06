@@ -28,7 +28,7 @@ For the terminal UI, you don't need a tunnel: `ssh -t you@studio-computer studio
 
 ## From a phone
 
-Remote access is off until you turn it on, and only the computer running Studio can turn it on, add devices or change its settings. A paired phone can read everything Studio shows except secret values, chat, answer questions, approve network requests for an exact host, and start and stop computers. Pushes, rules, settings, secrets and deletes stay on the computer running Studio; the phone shows them greyed out, with the reason.
+Remote access is off until you turn it on, and only the computer running Studio can turn it on, add devices or change its settings. A paired phone can read everything Studio shows except secret values, chat, answer questions, approve network requests for an exact host, and start and stop computers. With a [passkey](#passkeys), it can also push, change rules and settings, write secrets and delete, after a quick check. Without one, those stay on the computer running Studio; the phone shows them greyed out, with the reason. Secret values, the remote access settings, Ports and LAN, and quitting Studio always stay on the computer.
 
 ### Turn it on
 
@@ -55,15 +55,34 @@ Choose **Add a device**. It takes two steps.
 
 A phone that already trusts the certificate skips this step.
 
-**2. Pair.** Choose **Next** on the computer. Scan the second QR code, or open the address it shows on the phone and type the eight-character code. Name the phone and tap **Pair**. Both screens now show the same two words: choose **Allow** on the computer if they match. The phone opens Home.
+**2. Pair.** Choose **Next** on the computer. Scan the second QR code, or open the address it shows on the phone and type the eight-character code. Name the phone and tap **Pair**. Both screens now show the same two words: choose **Allow** on the computer if they match. The phone offers to add a passkey; tap **Add a passkey**, or **Not now** to open Home.
 
 The code works for five minutes, and five wrong tries close it. One pairing is open at a time.
 
+### Passkeys
+
+A passkey lets a paired phone do more, and keeps it paired:
+
+- **Bigger changes:** pushes and pull requests, rules and security levels, providers, teammates and MCP servers, writing secrets, and deletes. The first time, the phone asks for its passkey: Face ID, Touch ID, a fingerprint or the screen lock. One check lasts 10 minutes.
+- **Signing in again:** a phone unused for 14 days, or 90 days after it last checked its passkey, is signed out. Its passkey signs it in again with one tap. Without a passkey, it pairs again.
+
+Add one right after pairing, or later in **Settings → Remote access → Add a passkey** on the phone. Later on, a phone without a passkey needs an OK first: on the computer, choose **Allow a passkey** next to it, then add it on the phone within 10 minutes. A phone that has a passkey adds another after a check.
+
+A passkey belongs to the name the phone opens Studio by, such as `my-pc.fritz.box`. A phone that opened Studio by its address, such as `192.168.178.20`, can't have one; open Studio by its name and pair there.
+
+**Where it lives:** the phone keeps it in its password manager. On an iPhone, iCloud Keychain syncs it to your other Apple devices; on Android, Google Password Manager syncs it to your other devices signed in to the same Google account; 1Password and Bitwarden sync theirs too. That's fine: a synced passkey only works together with this phone's pairing, so it does nothing on another device until that device is paired too, and then it gets a passkey of its own. **Settings → Remote access** shows what keeps each passkey, when the phone says, and whether it may sync.
+
+**Remove** forgets a passkey in Studio; delete it in the phone's password manager too. Revoking a device removes its passkeys.
+
+### Notifications
+
+While a Studio page is open on the phone, it notifies you of new approvals, as on the computer: allow notifications when Studio asks, or in **Settings → Notifications**. On an iPhone, add Studio to the Home Screen first: Safari notifies only for Home Screen apps. Studio doesn't send push notifications to a closed page, since those go through Apple's or Google's push service.
+
 ### Devices and the log
 
-**Settings → Remote access** lists the paired devices, with when each was last seen and from where. **Revoke** signs one out at once: its open pages stop, and its next request fails. **Revoke all** signs every device out and turns remote access off. A device unseen for 14 days, or paired 90 days ago, pairs again.
+**Settings → Remote access** lists the paired devices, with when each was last seen and from where, and their passkeys. **Revoke** signs one out at once: its open pages stop, its next request fails, and its passkeys are removed. **Revoke all** signs every device out and turns remote access off.
 
-The log below shows pairings, denials, revokes, devices coming from a new address, and failed attempts.
+The log below shows pairings, denials, revokes, devices coming from a new address, passkeys added, removed and checked, sign-ins, and failed attempts.
 
 To keep remote access off for one run, start Studio with `-remote=off`.
 

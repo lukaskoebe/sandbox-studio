@@ -192,20 +192,38 @@ Off by default. The host's own browser or app turns it on in Settings → Remote
   cookie, once.
 - **Devices:** `remote_devices` keeps a SHA-256 of each device's secret. The cookie is
   `__Host-studio_device=<id>.<secret>`: Secure, HttpOnly, SameSite=Strict. A device unseen for
-  14 days or paired 90 days ago pairs again. Revoking one (`DELETE /api/remote/devices/{id}`)
-  deletes it and closes its open connections at once, event streams and terminals included;
-  **Revoke all** also turns remote access off.
+  14 days or signed in 90 days ago pairs again, or, with a passkey, signs in again with it.
+  Revoking one (`DELETE /api/remote/devices/{id}`) deletes it and its passkeys, and closes its
+  open connections at once, event streams and terminals included; **Revoke all** also turns
+  remote access off.
+- **Passkeys** (WebAuthn, through `go-webauthn`): the RP ID is the name the device opened Studio
+  by, never an address (409 `urn:sandbox-studio:address`). User verification is required,
+  attestation "none". The ceremonies are `POST /api/auth/passkey/options` with
+  `{"use": "register" | "step-up" | "sign-in"}`, then `POST /api/auth/passkey` with the same
+  `use` and the browser's `credential`; both answer with the device. A challenge lasts two
+  minutes and works once. A device adds its first passkey within ten minutes of pairing or of
+  the host's `POST /api/remote/devices/{id}/passkey-window` (host only), and any later one after
+  a check. `remote_passkeys` keeps each one's public key, sign count, transports and backup
+  flags; `DELETE /api/remote/devices/{id}/passkeys/{passkey}` removes one. A device whose pairing
+  ran out but has a passkey is signed out, not revoked: the API answers 401 with type
+  `urn:sandbox-studio:sign-in`, and `"use": "sign-in"` gives it a new cookie secret. A passkey
+  never signs in a browser without its device's cookie.
 - **Tiers:** every operation has one, in `internal/api/tiers.go`, published as `x-studio-tier`
-  in the OpenAPI document. A device may call `read` and `steer` operations; `step-up` ones wait
-  for passkeys (stage 2) and are the host's for now; `local` ones are the host's always. An
-  operation or plain route without a tier is `local`, and a test fails until it gets one. A
-  refusal is 403 with "Do this on the computer running Studio." `/api/auth/status` tells the web
-  app its tier, so it greys out what a device can't do. On a device the network card allows the
-  exact host, never a wildcard.
-- **Limits and the log:** ten failed device checks a minute from one address block it for ten
-  minutes (429); pairing endpoints take ten requests a minute per address. `remote_log` keeps
-  pairings, denials, revokes, new addresses and failed attempts (counted, not one row each),
-  shown in Settings.
+  in the OpenAPI document. A device may call `read` and `steer` operations, and `step-up` ones
+  within ten minutes of a passkey check (`"use": "step-up"`); `local` ones are the host's
+  always. Without a check, a step-up operation answers 403 with type
+  `urn:sandbox-studio:step-up`, or `urn:sandbox-studio:no-passkey` from a device without one;
+  the web app asks for the passkey and sends the request again. An operation or plain route
+  without a tier is `local`, and a test fails until it gets one. A local-only refusal is 403
+  with "Do this on the computer running Studio." `/api/auth/status` tells the web app its tier
+  (`steer`, or `step-up` with a passkey for this name), `signIn`, and `passkeyName`. Approvals
+  follow the same split: a device allows network requests for the exact host and browser
+  clicks, and after a check also wildcards, remembered decisions, pushes, credentials and MCP.
+  A device's MCP sign-in uses paste mode with the loopback redirect.
+- **Limits and the log:** ten failed device or passkey checks a minute from one address block
+  it for ten minutes (429); pairing endpoints take ten requests a minute per address.
+  `remote_log` keeps pairings, denials, revokes, new addresses, passkeys added and removed,
+  sign-ins, passkey checks and failed attempts (counted, not one row each), shown in Settings.
 
 ## Storage
 

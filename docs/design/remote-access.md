@@ -1,7 +1,8 @@
 # Remote access to Studio (design)
 
-Status: stages 0 and 1 built, 2026-12-06; where the build differs from this proposal,
-[As built](#as-built-stages-0-and-1) says so. Stages 2 and 3 are proposals. It comes from the user's request of 2026-12-05:
+Status: stages 0, 1 and 2 built, 2026-12-06; where the build differs from this proposal,
+[As built](#as-built-stages-0-and-1) and [As built (stage 2)](#as-built-stage-2) say so. Stage 3
+is a proposal. It comes from the user's request of 2026-12-05:
 "create a plan for securely remote controlling sandbox-studio via the network. (should also work on
 my local home network)". Line numbers are from `main` at 2a859f4a. **Unverified** marks what nobody
 has run, or read in a primary source, yet.
@@ -381,6 +382,69 @@ Built on 2026-12-06 as above, with these differences:
 step-up tier opens remotely. A service worker and notifications on the remote origin. MCP sign-ins
 in paste mode. Fix finding 5 (the MCP redirect's scheme). New dependency to discuss: a WebAuthn verifier (go-webauthn, or ES256
 with "none" attestation by hand).
+
+#### As built (stage 2)
+
+Built on 2026-12-06, with these choices and differences:
+
+- **Library:** `github.com/go-webauthn/webauthn`, the user's choice of 2026-12-06
+  ([decisions](../decisions.md)). The RP ID is the name in the Host the device opened, without
+  the port. A page opened by an address gets 409 `urn:sandbox-studio:address`, and the UI says
+  why. User verification required, "none" attestation, resident keys preferred. A ceremony lasts
+  2 minutes, is one per device and is used once; Studio checks its expiry with its own clock.
+- **Store:** `remote_passkeys` (migration 095): ID, device, RP ID, public key, sign count,
+  transports, AAGUID, backup flags, added and last used. `remote_devices` gains `signed_in_at`
+  and drops the unused `passkey` column. A revoke deletes the device's passkeys in the same
+  transaction.
+- **Endpoints:** the ceremonies are plain handlers on the remote chain, outside OpenAPI:
+  `POST /api/auth/passkey/options {use}` and `POST /api/auth/passkey {use, credential}`, where
+  `use` is `register`, `step-up` or `sign-in`. New operations: Allow a passkey
+  (`POST /api/remote/devices/{id}/passkey-window`, local only) and Remove
+  (`DELETE /api/remote/devices/{id}/passkeys/{passkey}`, steer). `/api/auth/status` adds
+  `signIn`, `passkeyName` and `url`, and its tier is `step-up` for a device with a passkey for
+  this name.
+- **Adding a passkey** needs an OK, as pairing did: within 10 minutes of pairing, within 10
+  minutes of the host's **Allow a passkey**, or after a check with a passkey the device has. So a
+  stolen cookie can't add a passkey of its own. At most 8 per device.
+- **A passkey belongs to one device.** It never pairs a browser by itself: signing in again
+  needs the device's cookie and that device's passkey. A passkey that iCloud or Google synced to
+  another phone does nothing there.
+- **Lifetime:** a device without a passkey is revoked after 14 idle days or 90 days, as before.
+  One with a passkey is signed out instead: the API answers 401 `urn:sandbox-studio:sign-in`, the
+  page shows **Sign in again**, and the passkey signs it in with a new cookie secret. Every check
+  renews the 90 days. A signed-out device unseen for 90 days is revoked. Its cookie's Max-Age is
+  400 days, Chrome's cap, so Studio's lifetime decides, not the browser's.
+- **Step-up:** a check opens a 10-minute window, per device and in memory. Without one, a step-up
+  route answers 403 `urn:sandbox-studio:step-up`, or `urn:sandbox-studio:no-passkey` on a device
+  without a passkey. The web client asks in a dialog, since Safari runs WebAuthn only from a
+  tap, then sends the request again. Reads that need step-up don't ask. A revoke, a sign-out,
+  removing the last passkey and a restart close the window. Checks, sign-ins, and added and
+  removed passkeys go to the remote log. A device without a passkey sees step-up controls off,
+  with "Add a passkey in Settings → Remote access".
+- **Failed checks** count toward the limit of 10 a minute and go to the log: a wrong RP ID or
+  origin, no user verification, a sign count that went back, another device's passkey, and a
+  reused, expired or unknown challenge. go-webauthn only flags a sign count that went back;
+  Studio refuses it.
+- **Approvals on a device:** after a check, also wildcard rules, rules wider than the teammate's
+  usual scope, remembered decisions, pushes and pull requests, forge comments and reviews,
+  credentials, souls, plans, memory, agents' permissions and MCP. Signatures with the host's
+  key, Studio's own reports and kinds Studio doesn't know stay the host's.
+- **MCP sign-ins** from a device use paste mode with the loopback redirect, bound to
+  `device:<id>` instead of a Studio session. The phone opens the provider from a link in the
+  paste dialog: a tab opened first would hide the passkey check. Finding 5: the redirect's and
+  the callback's scheme come from the request. Studio's callback is plain HTTP on loopback, so
+  a sign-in that came in over TLS and wasn't a device's is refused, not built wrong.
+- **Notifications:** a service worker (`web/public/sw.js`), registered on the remote origin
+  only, shows the page's notifications, as Chrome on Android shows none without one, and brings
+  the page forward on a tap. No web push: it needs the browser maker's push service, an outside
+  party, so a phone hears from Studio only while a Studio page is open. iOS shows notifications
+  only for web apps on the Home Screen.
+- **Tests:** a software authenticator in `internal/remote/passkeys_test.go`; the e2e run uses
+  Chromium's virtual authenticator over CDP, and `POST /api/e2e/remote/devices/{id}/age` ages a
+  pairing in memory. Chromium allowed WebAuthn with Playwright's `ignoreHTTPSErrors`.
+- **Still unverified:** the passkey prompts of Safari on iOS and Chrome on Android against
+  Studio's CA, sync through iCloud Keychain and Google Password Manager, and a router's name such
+  as `studio.fritz.box` as the RP ID on a real phone. They need a real phone.
 
 **Stage 3: other clients and names.** `studio tui -remote https://<name>:7881`: paired with a code,
 the credential kept in the OS keychain, the CA pinned. The desktop app's "Connect to another
