@@ -220,12 +220,14 @@ function AddServerForm({
     setSecretIds({})
   }
 
-  // A card's Set up starts at the template's or entry's form, once.
+  // A card's Set up starts at the template's or entry's form, once. Until that read ends the
+  // dialog shows a spinner; Back later goes to the list of sources.
   const started = useRef(false)
+  const [starting, setStarting] = useState(Boolean(start?.source))
   useEffect(() => {
     if (started.current || !start?.source) return
     started.current = true
-    void read(start.source)
+    void read(start.source).finally(() => setStarting(false))
   }, [])
 
   const create = async () => {
@@ -324,7 +326,7 @@ function AddServerForm({
     open()
   }
 
-  if (!parsed && start?.source && (busy || !error))
+  if (!parsed && starting)
     return (
       <div className="grid min-w-0 gap-4">
         <DialogHeader>

@@ -157,7 +157,7 @@ export function McpServerSettings({ env, id }: { env: string; id: string }) {
       <SignInSection env={env} server={m} />
       <BrokerSignInSection env={env} server={m} />
       {m.install && <Install env={env} server={m} />}
-      <Setup key={m.updatedAt} env={env} server={m} />
+      <Setup key={setupKey(m)} env={env} server={m} />
       <Computers env={env} server={m} />
       <Tools env={env} server={m} />
       <Calls env={env} server={m} />
@@ -349,6 +349,19 @@ function ServerActions({ env, server }: { env: string; server: McpServer }) {
  * The title and the fields the server takes. Saving new values or another secret has Studio
  * connect with them first, and it changes nothing if that fails.
  */
+/**
+ * What the Setup form starts from. It starts over when that changes, as after a save, and not
+ * on every other update of the server, such as its tools or its install, which would drop what
+ * was typed.
+ */
+function setupKey(m: McpServer) {
+  return JSON.stringify([
+    m.title,
+    (m.fields ?? []).map((f) => [f.name, f.value, f.secretId]),
+    m.placeholderHosts,
+  ])
+}
+
 function Setup({ env, server: m }: { env: string; server: McpServer }) {
   const queryClient = useQueryClient()
   const secrets = useFieldSecrets(env)

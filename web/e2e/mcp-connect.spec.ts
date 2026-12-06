@@ -170,6 +170,11 @@ test("Set up on an agent's request adds a server from a template, and the comput
     `asks for “bugs”: To file the bug I found.`
   )
   await expect(dialog).toContainText("The fake upstream's key is e2e-mcp-key.")
+  // Back goes to the sources, not to a spinner, and the template opens again from there.
+  await dialog.getByRole("button", { name: "Back" }).click()
+  await expect(dialog.getByRole("tab", { name: "Templates" })).toBeVisible()
+  await dialog.getByRole("button", { name: "E2E Tracker", exact: true }).click()
+  await expect(dialog).toContainText("The fake upstream's key is e2e-mcp-key.")
   await expect(
     dialog.getByRole("checkbox", { name: new RegExp(name) })
   ).toBeChecked()
