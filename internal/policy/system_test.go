@@ -216,6 +216,14 @@ func TestBrokerIgnoresWiderAllows(t *testing.T) {
 		t.Fatalf("a computer: rule %+v, err %v", rule, err)
 	}
 	req := Request{EnvironmentID: env.ID, SandboxID: broker.ID, SandboxName: "the Jira MCP server", Host: "gist.example.com", Port: 443, NoLevel: true}
+	// Its lookups go by the same rules: a name under an environment allow stays withheld, so
+	// a secret can't leave as a lookup either.
+	if ok, err := e.Resolvable(ctx, computer); err != nil || !ok {
+		t.Fatalf("a computer's lookup: %v, %v", ok, err)
+	}
+	if ok, err := e.Resolvable(ctx, req); err != nil || ok {
+		t.Fatalf("the broker's lookup under an environment allow: %v, %v", ok, err)
+	}
 	if _, err := e.Decide(ctx, req); !errors.Is(err, ErrUndecided) {
 		t.Fatalf("the broker under an environment allow: err %v, want ErrUndecided", err)
 	}

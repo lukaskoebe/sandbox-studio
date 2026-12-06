@@ -415,7 +415,7 @@ func (e *Engine) Terminates(ctx context.Context, req Request) bool {
 		return false
 	}
 	host := Normalize(req.Host)
-	for _, r := range e.active(rules, req.Browser) {
+	for _, r := range e.live(rules, req) {
 		if r.Method == "" && r.PathPrefix == "" {
 			continue
 		}
@@ -898,7 +898,7 @@ func (e *Engine) Refused(ctx context.Context, req Request) (store.Rule, bool, er
 		return store.Rule{}, false, err
 	}
 	host := Normalize(req.Host)
-	live := e.active(rules, req.Browser)
+	live := e.live(rules, req)
 	for _, r := range live {
 		narrower := len(r.Ports) > 0 || r.Method != "" || r.PathPrefix != ""
 		if narrower && appliesTo(r, sandboxID, teammate) && hostSpecificity(r.Host, host) >= 0 {
@@ -927,7 +927,7 @@ func (e *Engine) Resolvable(ctx context.Context, req Request) (bool, error) {
 		return false, err
 	}
 	host := Normalize(req.Host)
-	for _, r := range e.active(rules, req.Browser) {
+	for _, r := range e.live(rules, req) {
 		if r.Action != store.ActionDeny && appliesTo(r, req.SandboxID, teammate) && hostSpecificity(r.Host, host) >= 0 {
 			return true, nil
 		}
