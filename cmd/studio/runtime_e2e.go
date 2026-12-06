@@ -173,6 +173,10 @@ func hostLogins(data string) *hostlogins.Finder {
 // requests are decided by the policy, as a sandbox's connections are.
 func registerControl(mux *http.ServeMux, st *store.Store, engine *policy.Engine, gw *gateway.Gateway, ra *remote.Server) {
 	e2e.AgeRemoteDevice = ra.Devices.Age
+	e2e.MoveRemoteWifi = func(ctx context.Context, away bool) {
+		moveE2EWifi(away)
+		ra.Refresh(ctx)
+	}
 	e2e.Rejected = func(ctx context.Context, sandboxID, host string, names []string) error {
 		sb, err := st.LookupSandbox(ctx, sandboxID)
 		if err != nil {

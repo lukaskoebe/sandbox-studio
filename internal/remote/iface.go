@@ -17,6 +17,16 @@ type Interface struct {
 	Addrs []string `json:"addrs" doc:"Its IPv4 addresses"`
 	// Bindable are the addresses the listener may bind: private and CGNAT ones.
 	Bindable []string `json:"bindable" doc:"Its addresses the listener may bind: private and CGNAT ones only"`
+	// Networks are its IPv4 networks. The listener binds only those the owner ticked, so a
+	// laptop's Wi-Fi ticked at home doesn't listen on a café's.
+	Networks []InterfaceNetwork `json:"networks" nullable:"false" doc:"Its IPv4 networks, each with its addresses in it"`
+}
+
+// InterfaceNetwork is one of an interface's networks.
+type InterfaceNetwork struct {
+	Subnet   string   `json:"subnet" doc:"The network as address/prefix, such as 192.168.178.0/24"`
+	Addrs    []string `json:"addrs" nullable:"false" doc:"The interface's addresses in it"`
+	Bindable bool     `json:"bindable" doc:"One of the addresses is private, so the listener may bind it"`
 }
 
 // virtualPrefixes name interfaces that aren't a network a device is on: container and VM
@@ -70,11 +80,11 @@ func HostInterfaces(bindable func(netip.Addr) bool) ([]Interface, error) {
 		if err != nil {
 			continue
 		}
-		var list []netip.Addr
+		var list []netip.Prefix
 		for _, a := range addrs {
 			if n, ok := a.(*net.IPNet); ok {
-				if ip, ok := netip.AddrFromSlice(n.IP); ok {
-					list = append(list, ip.Unmap())
+				if p, ok := prefixOf(n); ok {
+					list = append(list, p)
 				}
 			}
 		}
@@ -86,18 +96,45 @@ func HostInterfaces(bindable func(netip.Addr) bool) ([]Interface, error) {
 	return out, nil
 }
 
-// describe makes the Interface of name with addrs, unless it has no IPv4 address that isn't
-// link-local or loopback.
-func describe(name string, addrs []netip.Addr, bindable func(netip.Addr) bool) (Interface, bool) {
+// prefixOf is an interface address with its prefix length, such as 192.168.178.20/24.
+func prefixOf(n *net.IPNet) (netip.Prefix, bool) {
+	ip, ok := netip.AddrFromSlice(n.IP)
+	if !ok {
+		return netip.Prefix{}, false
+	}
+	ones, bits := n.Mask.Size()
+	if bits == 128 && ip.Is4In6() {
+		ones -= 96
+	}
+	ip = ip.Unmap()
+	if bits == 0 {
+		ones = ip.BitLen() // a mask that isn't a prefix: the address alone
+	}
+	p := netip.PrefixFrom(ip, ones)
+	return p, p.IsValid()
+}
+
+// describe makes the Interface of name with addrs, each an address with its prefix length,
+// unless it has no IPv4 address that isn't link-local or loopback.
+func describe(name string, addrs []netip.Prefix, bindable func(netip.Addr) bool) (Interface, bool) {
 	lbl, real := label(name)
-	i := Interface{Name: name, Label: lbl, Real: real, Addrs: []string{}, Bindable: []string{}}
-	for _, a := range addrs {
+	i := Interface{Name: name, Label: lbl, Real: real, Addrs: []string{}, Bindable: []string{}, Networks: []InterfaceNetwork{}}
+	for _, p := range addrs {
+		a := p.Addr()
 		if !a.Is4() || a.IsLinkLocalUnicast() || a.IsUnspecified() || a.IsMulticast() || (a.IsLoopback() && !bindable(a)) {
 			continue
 		}
 		i.Addrs = append(i.Addrs, a.String())
+		subnet := p.Masked().String()
+		at := slices.IndexFunc(i.Networks, func(n InterfaceNetwork) bool { return n.Subnet == subnet })
+		if at < 0 {
+			i.Networks = append(i.Networks, InterfaceNetwork{Subnet: subnet, Addrs: []string{}})
+			at = len(i.Networks) - 1
+		}
+		i.Networks[at].Addrs = append(i.Networks[at].Addrs, a.String())
 		if bindable(a) {
 			i.Bindable = append(i.Bindable, a.String())
+			i.Networks[at].Bindable = true
 		}
 	}
 	return i, len(i.Addrs) > 0

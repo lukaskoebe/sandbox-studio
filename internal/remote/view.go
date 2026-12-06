@@ -81,8 +81,8 @@ func (s *Server) View(ctx context.Context) (Access, error) {
 	if v.Interfaces == nil {
 		v.Interfaces = []Interface{}
 	}
-	if v.Settings.Interfaces == nil {
-		v.Settings.Interfaces = []string{}
+	if v.Settings.Networks == nil {
+		v.Settings.Networks = []Network{}
 	}
 	for k := range s.listeners {
 		v.Listening = append(v.Listening, k)
@@ -128,8 +128,11 @@ type Update struct {
 }
 
 // Update saves the settings and applies them. Turning remote access on for the first time
-// makes the CA.
+// makes the CA. A network ticked now must be one an interface is on, with a private address.
+// One ticked before may be absent: a laptop away from home keeps its home network ticked.
 func (s *Server) Update(ctx context.Context, u Update) (Access, error) {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
 	set := u.Settings
 	set.Name = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(set.Name), "."))
 	if set.Port != 0 && (set.Port < 1 || set.Port > 65535) {
@@ -142,28 +145,36 @@ func (s *Server) Update(ctx context.Context, u Update) (Access, error) {
 	if err != nil {
 		return Access{}, err
 	}
-	known := map[string]Interface{}
-	for _, i := range ifs {
-		known[i.Name] = i
-	}
-	var names []string
-	for _, n := range set.Interfaces {
-		i, ok := known[n]
-		switch {
-		case !ok:
-			return Access{}, fmt.Errorf("%w: there's no interface %s with an address", ErrInvalid, n)
-		case len(i.Bindable) == 0:
-			return Access{}, fmt.Errorf("%w: %s has no private address; remote access only listens on private ones", ErrInvalid, n)
-		}
-		if !slices.Contains(names, n) {
-			names = append(names, n)
-		}
-	}
-	set.Interfaces = names
 	s.mu.Lock()
-	ca := s.ca
+	ca, before := s.ca, s.settings
 	s.mu.Unlock()
-	if len(set.Interfaces) > 0 && ca == nil {
+	networks := []Network{}
+	for _, n := range set.Networks {
+		p, ok := n.prefix()
+		if !ok {
+			return Access{}, fmt.Errorf("%w: a network needs an interface and an IPv4 subnet, such as 192.168.178.0/24", ErrInvalid)
+		}
+		n = Network{Interface: n.Interface, Subnet: p.String()}
+		if slices.Contains(networks, n) {
+			continue
+		}
+		if !before.ticked(n.Interface, n.Subnet) {
+			at := slices.IndexFunc(ifs, func(i Interface) bool { return i.Name == n.Interface })
+			if at < 0 {
+				return Access{}, fmt.Errorf("%w: there's no interface %s with an address", ErrInvalid, n.Interface)
+			}
+			net := slices.IndexFunc(ifs[at].Networks, func(in InterfaceNetwork) bool { return in.Subnet == n.Subnet })
+			switch {
+			case net < 0:
+				return Access{}, fmt.Errorf("%w: %s isn't on %s now", ErrInvalid, n.Interface, n.Subnet)
+			case !ifs[at].Networks[net].Bindable:
+				return Access{}, fmt.Errorf("%w: %s has no private address on %s; remote access only listens on private ones", ErrInvalid, n.Interface, n.Subnet)
+			}
+		}
+		networks = append(networks, n)
+	}
+	set.Networks = networks
+	if set.on() && ca == nil {
 		suffix := ""
 		if u.Suffix != nil {
 			suffix = *u.Suffix
@@ -199,6 +210,8 @@ func (s *Server) Update(ctx context.Context, u Update) (Access, error) {
 // NewCA makes a new CA with suffix, which replaces the old one: every device installs it
 // again. Paired devices stay paired.
 func (s *Server) NewCA(ctx context.Context, suffix string) (Access, error) {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
 	ca, err := s.makeCA(ctx, suffix)
 	if err != nil {
 		return Access{}, fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -296,7 +309,7 @@ func (s *Server) RevokeAll(ctx context.Context, by string) (Access, error) {
 	s.mu.Lock()
 	set := s.settings
 	s.mu.Unlock()
-	set.Interfaces = nil
+	set.Networks = nil
 	return s.Update(ctx, Update{Settings: set})
 }
 

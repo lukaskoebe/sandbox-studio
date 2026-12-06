@@ -1,10 +1,11 @@
 import { chromium, type Page } from "@playwright/test"
 import { expect } from "./fixtures"
 
-// The e2e build gives remote access a fake Wi-Fi, wlan0 at 127.0.0.2, and names the computer
-// studio-e2e.fritz.box (cmd/studio/remote_e2e.go). The "phone" is a Chromium of its own that
-// resolves that name to 127.0.0.2.
+// The e2e build gives remote access a fake Wi-Fi, wlan0 at 127.0.0.2 on 127.0.0.0/24, and
+// names the computer studio-e2e.fritz.box (cmd/studio/remote_e2e.go). The "phone" is a
+// Chromium of its own that resolves that name to 127.0.0.2.
 export const remoteName = "studio-e2e.fritz.box"
+export const homeWifi = "Wi-Fi (wlan0) on 127.0.0.0/24"
 
 /** A request from the phone's page itself, with its cookies and its browser's headers. */
 export function fetchIn(page: Page, path: string, method = "GET") {
@@ -30,7 +31,7 @@ export async function turnOn(page: Page, env: string, port: number) {
   ).toBeVisible()
   // Docker's bridges wait under Show all.
   await expect(page.getByText("br-5f3a9c")).toHaveCount(0)
-  await page.getByRole("checkbox", { name: "Wi-Fi (wlan0)" }).click()
+  await page.getByRole("checkbox", { name: homeWifi }).click()
   // The worker's Studio keeps the CA an earlier test made, and then there's no suffix to set.
   const makeCA = page.getByRole("button", { name: "Make the CA and turn on" })
   if (await makeCA.isVisible()) {

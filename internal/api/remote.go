@@ -78,13 +78,13 @@ func (s *Server) registerRemote(api huma.API) {
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "updateRemoteAccess", Method: http.MethodPut, Path: "/api/remote", Tags: []string{"remote"},
-		Description: "Saves the interfaces, port and name, and applies them. Ticking a first interface turns remote access on, and makes the CA if there is none. No interface turns it off. Only on the host.",
+		Description: "Saves the networks, port and name, and applies them. Ticking a first network turns remote access on, and makes the CA if there is none. No network turns it off. A network is an interface with its subnet: Studio listens on the interface's addresses in that subnet only. Only on the host.",
 	}, func(ctx context.Context, in *updateIn) (*struct{ Body remote.Access }, error) {
 		if err := s.remoteOn(); err != nil {
 			return nil, err
 		}
-		if in.Body.Interfaces == nil {
-			in.Body.Interfaces = []string{}
+		if in.Body.Networks == nil {
+			in.Body.Networks = []remote.Network{}
 		}
 		v, err := s.Remote.Update(ctx, remote.Update{Settings: in.Body.Settings, Suffix: in.Body.Suffix})
 		return &struct{ Body remote.Access }{v}, remoteError(err)

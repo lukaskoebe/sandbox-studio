@@ -37,11 +37,53 @@ const (
 	caAAD = "remote-ca/v1"
 )
 
-// Settings are what the owner chose. With no interface ticked, remote access is off.
+// Settings are what the owner chose. With no network ticked, remote access is off.
 type Settings struct {
-	Interfaces []string `json:"interfaces" doc:"The interfaces to listen on, by name; none is off"`
-	Port       int      `json:"port,omitempty" doc:"The port; 0 is -addr's port + 3"`
-	Name       string   `json:"name,omitempty" doc:"The name devices use; empty is the router's name for this computer when it has one, else <hostname>.local"`
+	Networks []Network `json:"networks" doc:"The networks to listen on, each an interface with its subnet when it was ticked; none is off"`
+	Port     int       `json:"port,omitempty" doc:"The port; 0 is -addr's port + 3"`
+	Name     string    `json:"name,omitempty" doc:"The name devices use; empty is the router's name for this computer when it has one, else <hostname>.local"`
+}
+
+// Network is a ticked network: an interface, and its subnet when it was ticked. The listener
+// binds the interface's addresses in that subnet only. When the interface joins another
+// network, such as a café's Wi-Fi, Studio doesn't listen there until that one is ticked too.
+type Network struct {
+	Interface string `json:"interface" doc:"The interface's name, such as wlp4s0 or en0"`
+	Subnet    string `json:"subnet" doc:"Its network when ticked, as address/prefix, such as 192.168.178.0/24"`
+}
+
+// prefix is n's subnet. An entry without a valid IPv4 subnet, which no build writes, counts
+// as unticked.
+func (n Network) prefix() (netip.Prefix, bool) {
+	p, err := netip.ParsePrefix(n.Subnet)
+	if err != nil || !p.Addr().Is4() || n.Interface == "" {
+		return netip.Prefix{}, false
+	}
+	return p.Masked(), true
+}
+
+// ticked reports whether the network subnet on the interface named iface is ticked.
+func (set Settings) ticked(iface, subnet string) bool {
+	return slices.ContainsFunc(set.Networks, func(n Network) bool {
+		p, ok := n.prefix()
+		return ok && n.Interface == iface && p.String() == subnet
+	})
+}
+
+// on reports whether a network is ticked.
+func (set Settings) on() bool {
+	return slices.ContainsFunc(set.Networks, func(n Network) bool { _, ok := n.prefix(); return ok })
+}
+
+// describeNetworks names the ticked networks, for the doctor.
+func (set Settings) describeNetworks() string {
+	var out []string
+	for _, n := range set.Networks {
+		if p, ok := n.prefix(); ok {
+			out = append(out, n.Interface+" "+p.String())
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // Sealer encrypts the CA's key at rest: the secrets vault.
@@ -77,7 +119,8 @@ type Server struct {
 	Devices  Devices
 	Pairings Pairings
 
-	applyMu sync.Mutex // one apply at a time
+	applyMu  sync.Mutex // one apply at a time
+	updateMu sync.Mutex // one change of the settings or the CA at a time: two would each make a CA
 
 	mu         sync.Mutex
 	handler    http.Handler
@@ -90,9 +133,9 @@ type Server struct {
 	hostname   string
 	domains    []string
 	resolvedAt time.Time
-	resolvedOn string                  // the addresses and settings the names were found for
-	listeners  map[string]net.Listener // by address:port
-	problems   map[string]string       // by address:port: why it doesn't listen
+	resolvedOn string                      // the addresses and settings the names were found for
+	listeners  map[string]*trackedListener // by address:port
+	problems   map[string]string           // by address:port: why it doesn't listen
 	srv        *http.Server
 	pairs      *limiter
 	// listenHook opens a socket in tests, after listen's own checks.
@@ -160,6 +203,9 @@ func (s *Server) Run(ctx context.Context, app http.Handler, tier func(*http.Requ
 	}
 }
 
+// Refresh reads the interfaces again now, rather than at the next check.
+func (s *Server) Refresh(ctx context.Context) { s.apply(ctx) }
+
 type connKey struct{}
 
 func connFrom(ctx context.Context) net.Conn {
@@ -178,6 +224,9 @@ func (s *Server) load(ctx context.Context) error {
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
+	// A tick without a subnet, which no build writes, is no tick: Studio can't tell which
+	// network it meant.
+	set.Networks = slices.DeleteFunc(set.Networks, func(n Network) bool { _, ok := n.prefix(); return !ok })
 	ca, err := s.loadCA(ctx)
 	if err != nil {
 		s.logger().Warn("remote access: can't read its CA; it stays off until a new one is made in Settings", "err", err)
@@ -260,9 +309,10 @@ func (s *Server) interfaces() ([]Interface, error) {
 	return HostInterfaces(s.canBind)
 }
 
-// wanted returns the addresses to bind: the bindable addresses of the ticked interfaces.
+// wanted returns the addresses to bind: the bindable addresses in the ticked networks. An
+// interface that moved to another network has none: its new network isn't ticked.
 func (s *Server) wanted(set Settings) ([]netip.Addr, error) {
-	if len(set.Interfaces) == 0 {
+	if !set.on() {
 		return nil, nil
 	}
 	list, err := s.interfaces()
@@ -271,12 +321,14 @@ func (s *Server) wanted(set Settings) ([]netip.Addr, error) {
 	}
 	var out []netip.Addr
 	for _, i := range list {
-		if !slices.Contains(set.Interfaces, i.Name) {
-			continue
-		}
-		for _, a := range i.Bindable {
-			if ip, err := netip.ParseAddr(a); err == nil && s.canBind(ip) && !slices.Contains(out, ip) {
-				out = append(out, ip)
+		for _, n := range i.Networks {
+			if !set.ticked(i.Name, n.Subnet) {
+				continue
+			}
+			for _, a := range n.Addrs {
+				if ip, err := netip.ParseAddr(a); err == nil && s.canBind(ip) && !slices.Contains(out, ip) {
+					out = append(out, ip)
+				}
 			}
 		}
 	}
@@ -295,7 +347,7 @@ func (s *Server) apply(ctx context.Context) {
 	if !started {
 		return // Run applies the settings once it starts
 	}
-	if off || ca == nil || len(set.Interfaces) == 0 {
+	if off || ca == nil || !set.on() {
 		s.closeAll()
 		return
 	}
@@ -337,25 +389,27 @@ func (s *Server) apply(ctx context.Context) {
 	}
 	for key, l := range s.listeners {
 		if !want[key] {
-			_ = l.Close()
+			// What came in on it ends too: its pages, event streams and terminals.
+			l.closeAll()
 			delete(s.listeners, key)
 			changed = true
 			s.logger().Info("remote access: stopped listening", "addr", key)
 		}
 	}
 	if s.listeners == nil {
-		s.listeners = map[string]net.Listener{}
+		s.listeners = map[string]*trackedListener{}
 	}
 	problems := map[string]string{}
 	for key := range want {
 		if _, ok := s.listeners[key]; ok {
 			continue
 		}
-		l, err := s.listen(key)
+		raw, err := s.listen(key)
 		if err != nil {
 			problems[key] = err.Error()
 			continue
 		}
+		l := &trackedListener{Listener: raw, conns: map[*trackedConn]struct{}{}}
 		s.listeners[key] = l
 		changed = true
 		s.logger().Info("remote access: listening", "url", "https://"+key)
@@ -438,11 +492,74 @@ func (s *Server) closeAll() {
 
 func (s *Server) closeAllLocked() {
 	for key, l := range s.listeners {
-		_ = l.Close()
+		l.closeAll()
 		delete(s.listeners, key)
 		s.logger().Info("remote access: stopped listening", "addr", key)
 	}
 	s.names, s.problems = nil, nil
+}
+
+// trackedListener is a socket of the listener with the connections it accepted, so that they
+// close with it: a network that stops being ticked, or that the computer left, keeps nothing
+// open, keep-alive connections and taken-over WebSockets included.
+type trackedListener struct {
+	net.Listener
+	mu     sync.Mutex
+	conns  map[*trackedConn]struct{}
+	closed bool
+}
+
+func (l *trackedListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		_ = c.Close()
+		return nil, net.ErrClosed
+	}
+	tc := &trackedConn{Conn: c, l: l}
+	l.conns[tc] = struct{}{}
+	return tc, nil
+}
+
+// closeAll closes the socket and every connection it accepted.
+func (l *trackedListener) closeAll() {
+	l.mu.Lock()
+	l.closed = true
+	conns := make([]*trackedConn, 0, len(l.conns))
+	for c := range l.conns {
+		conns = append(conns, c)
+	}
+	l.mu.Unlock()
+	_ = l.Listener.Close()
+	for _, c := range conns {
+		_ = c.Close()
+	}
+}
+
+// open is how many connections the socket has open.
+func (l *trackedListener) open() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.conns)
+}
+
+type trackedConn struct {
+	net.Conn
+	l    *trackedListener
+	once sync.Once
+}
+
+func (c *trackedConn) Close() error {
+	c.once.Do(func() {
+		c.l.mu.Lock()
+		delete(c.l.conns, c)
+		c.l.mu.Unlock()
+	})
+	return c.Conn.Close()
 }
 
 // namesFor finds the certificate's names for addrs: the name devices use first, then

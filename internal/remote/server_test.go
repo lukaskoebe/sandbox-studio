@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -34,8 +35,8 @@ func (plainSealer) Unseal(s, aad []byte) ([]byte, error) {
 	return s[len(aad):], nil
 }
 
-// fakeNet is the host's network as a test sets it: interfaces with addresses, and the sockets
-// remote access asked for, each really a loopback socket.
+// fakeNet is the host's network as a test sets it: interfaces with addresses, each with its
+// prefix length, and the sockets remote access asked for, each really a loopback socket.
 type fakeNet struct {
 	mu      sync.Mutex
 	ifaces  map[string][]string
@@ -54,9 +55,9 @@ func (f *fakeNet) interfaces(bindable func(netip.Addr) bool) ([]Interface, error
 	defer f.mu.Unlock()
 	var out []Interface
 	for name, addrs := range f.ifaces {
-		var list []netip.Addr
+		var list []netip.Prefix
 		for _, a := range addrs {
-			list = append(list, netip.MustParseAddr(a))
+			list = append(list, netip.MustParsePrefix(a))
 		}
 		if i, ok := describe(name, list, bindable); ok {
 			out = append(out, i)
@@ -93,8 +94,8 @@ type testServer struct {
 	port int
 }
 
-// newTestServer runs remote access on a fake network: wlan0 at 10.1.2.3, a Docker bridge, and
-// a public address on eth9. Its name is testhost.fritz.box.
+// newTestServer runs remote access on a fake network: wlan0 at 10.1.2.3 on 10.1.2.0/24, a
+// Docker bridge, and a public address on eth9. Its name is testhost.fritz.box.
 func newTestServer(t *testing.T, app http.Handler, tier func(*http.Request) Tier) *testServer {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -102,7 +103,7 @@ func newTestServer(t *testing.T, app http.Handler, tier func(*http.Request) Tier
 	if err != nil {
 		t.Fatal(err)
 	}
-	fn := &fakeNet{ifaces: map[string][]string{"wlan0": {"10.1.2.3"}, "docker0": {"172.17.0.1"}, "eth9": {"203.0.113.5"}}, sockets: map[string]net.Listener{}}
+	fn := &fakeNet{ifaces: map[string][]string{"wlan0": {"10.1.2.3/24"}, "docker0": {"172.17.0.1/16"}, "eth9": {"203.0.113.5/24"}}, sockets: map[string]net.Listener{}}
 	s := New(st, plainSealer{}, nil, slog.New(slog.DiscardHandler))
 	s.DefaultPort = 17881
 	s.Reserved = []int{17878, 17879, 17880}
@@ -115,7 +116,7 @@ func newTestServer(t *testing.T, app http.Handler, tier func(*http.Request) Tier
 			defer fn.mu.Unlock()
 			var out []netip.Addr
 			for _, a := range fn.ifaces["wlan0"] {
-				out = append(out, netip.MustParseAddr(a))
+				out = append(out, netip.MustParsePrefix(a).Addr())
 			}
 			return out, nil
 		}
@@ -148,7 +149,7 @@ func newTestServer(t *testing.T, app http.Handler, tier func(*http.Request) Tier
 func (ts *testServer) turnOn(t *testing.T) Access {
 	t.Helper()
 	suffix := "fritz.box"
-	v, err := ts.Update(context.Background(), Update{Settings: Settings{Interfaces: []string{"wlan0"}}, Suffix: &suffix})
+	v, err := ts.Update(context.Background(), Update{Settings: Settings{Networks: home}, Suffix: &suffix})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,8 +159,17 @@ func (ts *testServer) turnOn(t *testing.T) Access {
 	return v
 }
 
-// client trusts the CA alone, and dials the fake network's sockets.
+// home is wlan0's network in newTestServer.
+var home = []Network{{Interface: "wlan0", Subnet: "10.1.2.0/24"}}
+
+// client trusts the CA alone, and dials the fake network's socket on 10.1.2.3.
 func (ts *testServer) client(t *testing.T) *http.Client {
+	t.Helper()
+	return ts.clientAt(t, "10.1.2.3")
+}
+
+// clientAt trusts the CA alone, and dials the fake network's socket on addr.
+func (ts *testServer) clientAt(t *testing.T, addr string) *http.Client {
 	t.Helper()
 	ts.mu.Lock()
 	roots := x509.NewCertPool()
@@ -170,11 +180,11 @@ func (ts *testServer) client(t *testing.T) *http.Client {
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{RootCAs: roots},
 			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				addr := ts.net.socket(fmt.Sprintf("10.1.2.3:%d", ts.port))
-				if addr == "" {
+				socket := ts.net.socket(fmt.Sprintf("%s:%d", addr, ts.port))
+				if socket == "" {
 					return nil, errors.New("no socket")
 				}
-				return (&net.Dialer{}).DialContext(ctx, network, addr)
+				return (&net.Dialer{}).DialContext(ctx, network, socket)
 			},
 		},
 	}
@@ -565,8 +575,8 @@ func TestServerAddressChange(t *testing.T) {
 		t.Fatalf("leaf names %v, want %v", first.Leaf.DNSNames, want)
 	}
 
-	// DHCP hands out another address, and a public one besides.
-	ts.net.set("wlan0", "10.1.2.4", "198.51.100.7")
+	// DHCP hands out another address on the same network, and a public one besides.
+	ts.net.set("wlan0", "10.1.2.4/24", "198.51.100.7/24")
 	ts.apply(context.Background())
 	ts.mu.Lock()
 	second, hosts := ts.leaf, slices.Clone(ts.names)
@@ -592,7 +602,7 @@ func TestServerAddressChange(t *testing.T) {
 	}
 
 	// Nothing to bind: no listener, no fallback.
-	ts.net.set("wlan0", "198.51.100.7")
+	ts.net.set("wlan0", "198.51.100.7/24")
 	ts.apply(context.Background())
 	if v, _ := ts.View(context.Background()); v.On || len(v.Listening) != 0 {
 		t.Fatalf("with a public address only: on %v, listening %v", v.On, v.Listening)
@@ -623,10 +633,14 @@ func TestServerSettings(t *testing.T) {
 		t.Fatalf("real networks first: %v", v.Interfaces)
 	}
 	bad := []Settings{
-		{Interfaces: []string{"eth9"}},               // public address only
-		{Interfaces: []string{"nope"}},               // no such interface
-		{Interfaces: []string{"wlan0"}, Port: 17878}, // Studio's own port
-		{Interfaces: []string{"wlan0"}, Port: 70000},
+		{Networks: []Network{{Interface: "eth9", Subnet: "203.0.113.0/24"}}},            // public address only
+		{Networks: []Network{{Interface: "nope", Subnet: "10.1.2.0/24"}}},               // no such interface
+		{Networks: []Network{{Interface: "wlan0", Subnet: "10.5.0.0/24"}}},              // not on that network
+		{Networks: []Network{{Interface: "docker0", Subnet: "10.1.2.0/24"}}},            // another interface's network
+		{Networks: []Network{{Interface: "wlan0"}}},                                     // no subnet
+		{Networks: []Network{{Interface: "wlan0", Subnet: "fd00::/64"}}},                // not IPv4
+		{Networks: []Network{{Interface: "wlan0", Subnet: "10.1.2.0/24"}}, Port: 17878}, // Studio's own port
+		{Networks: []Network{{Interface: "wlan0", Subnet: "10.1.2.0/24"}}, Port: 70000},
 	}
 	for _, set := range bad {
 		if _, err := ts.Update(ctx, Update{Settings: set}); !errors.Is(err, ErrInvalid) {
@@ -641,10 +655,10 @@ func TestServerSettings(t *testing.T) {
 		t.Fatalf("CA: %+v", v.CA)
 	}
 	// A name outside the CA's suffixes is refused; one inside goes first.
-	if _, err := ts.Update(ctx, Update{Settings: Settings{Interfaces: []string{"wlan0"}, Name: "studio.example.com"}}); !errors.Is(err, ErrInvalid) {
+	if _, err := ts.Update(ctx, Update{Settings: Settings{Networks: home, Name: "studio.example.com"}}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a name the CA can't sign: %v", err)
 	}
-	v, err = ts.Update(ctx, Update{Settings: Settings{Interfaces: []string{"wlan0"}, Name: "studio.home.arpa"}})
+	v, err = ts.Update(ctx, Update{Settings: Settings{Networks: home, Name: "studio.home.arpa"}})
 	if err != nil || v.URL != "https://studio.home.arpa:17881" || v.Names[1] != "testhost.fritz.box" {
 		t.Fatalf("with a name: %v, %+v", err, v)
 	}
@@ -658,8 +672,119 @@ func TestServerSettings(t *testing.T) {
 	}
 	// Revoke all turns it off.
 	v, err = ts.RevokeAll(ctx, "on the host")
-	if err != nil || v.On || len(v.Settings.Interfaces) != 0 {
+	if err != nil || v.On || len(v.Settings.Networks) != 0 {
 		t.Fatalf("revoke all: %v, %+v", err, v)
+	}
+}
+
+// openStream opens an event stream through c and returns a channel that gets a value when it
+// ends.
+func openStream(t *testing.T, c *http.Client, cookie string) <-chan struct{} {
+	t.Helper()
+	resp := request(t, c, "GET", "/api/stream", cookie, "")
+	if resp.StatusCode != 200 {
+		t.Fatalf("stream: %d", resp.StatusCode)
+	}
+	if line, err := bufio.NewReader(resp.Body).ReadString('\n'); err != nil || line != "data: hello\n" {
+		t.Fatalf("stream: %q %v", line, err)
+	}
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+	}()
+	return ended
+}
+
+func waitEnded(t *testing.T, ended <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("the stream is still open %s", what)
+	}
+}
+
+// TestListenerStaysOffOnANewNetwork: Wi-Fi ticked at home doesn't make Studio listen on a
+// café's. The interface's new network shows unticked, what came in at home ends, and a tick of
+// the new network is what makes Studio listen there.
+func TestListenerStaysOffOnANewNetwork(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ctx := context.Background()
+	ts.turnOn(t)
+	c := ts.client(t)
+	cookie := pair(t, ts, c)
+	ended := openStream(t, c, cookie)
+
+	// The laptop joins the café's Wi-Fi on the same interface.
+	ts.net.set("wlan0", "10.9.0.5/24")
+	ts.apply(ctx)
+	waitEnded(t, ended, "after the computer left the ticked network")
+	v, err := ts.View(ctx)
+	if err != nil || v.On || len(v.Listening) != 0 {
+		t.Fatalf("on a new network: on %v, listening %v, %v", v.On, v.Listening, err)
+	}
+	if !slices.Equal(v.Settings.Networks, home) {
+		t.Fatalf("the home network stays ticked: %v", v.Settings.Networks)
+	}
+	at := slices.IndexFunc(v.Interfaces, func(i Interface) bool { return i.Name == "wlan0" })
+	if at < 0 || !reflect.DeepEqual(v.Interfaces[at].Networks, []InterfaceNetwork{{Subnet: "10.9.0.0/24", Addrs: []string{"10.9.0.5"}, Bindable: true}}) {
+		t.Fatalf("wlan0 on the new network: %+v", v.Interfaces)
+	}
+	ts.net.mu.Lock()
+	asked := slices.Clone(ts.net.asked)
+	ts.net.mu.Unlock()
+	if slices.Contains(asked, "10.9.0.5:17881") {
+		t.Fatalf("asked for a socket on the new network: %v", asked)
+	}
+
+	// Ticking the new network listens there, and keeps home ticked though it's absent.
+	both := append(slices.Clone(home), Network{Interface: "wlan0", Subnet: "10.9.0.0/24"})
+	if v, err = ts.Update(ctx, Update{Settings: Settings{Networks: both}}); err != nil || !slices.Equal(v.Listening, []string{"10.9.0.5:17881"}) {
+		t.Fatalf("ticked the new network: %v, listening %v", err, v.Listening)
+	}
+	// An absent network that wasn't ticked before can't be ticked.
+	if _, err := ts.Update(ctx, Update{Settings: Settings{Networks: append(slices.Clone(both), Network{Interface: "wlan0", Subnet: "10.5.0.0/24"})}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("ticked a network it isn't on: %v", err)
+	}
+
+	// Unticking it ends what came in there too.
+	away := ts.clientAt(t, "10.9.0.5")
+	ended = openStream(t, away, cookie)
+	if _, err := ts.Update(ctx, Update{Settings: Settings{Networks: home}}); err != nil {
+		t.Fatal(err)
+	}
+	waitEnded(t, ended, "after its network was unticked")
+
+	// Back home, it listens again.
+	ts.net.set("wlan0", "10.1.2.3/24")
+	ts.apply(ctx)
+	if v, _ := ts.View(ctx); !slices.Equal(v.Listening, []string{"10.1.2.3:17881"}) {
+		t.Fatalf("back home: listening %v", v.Listening)
+	}
+}
+
+// TestTickWithoutSubnetIsUnticked: settings that tick an interface without its network, which
+// no build writes, leave remote access off rather than listening on whatever network it's on.
+func TestTickWithoutSubnetIsUnticked(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ctx := context.Background()
+	ts.turnOn(t)
+	for _, raw := range []string{`{"interfaces":["wlan0"]}`, `{"networks":[{"interface":"wlan0"}]}`, `{"networks":[{"interface":"wlan0","subnet":"wlan"}]}`} {
+		if err := ts.st.SetSetting(ctx, settingsKey, []byte(raw)); err != nil {
+			t.Fatal(err)
+		}
+		if err := ts.load(ctx); err != nil {
+			t.Fatal(err)
+		}
+		ts.apply(ctx)
+		v, err := ts.View(ctx)
+		if err != nil || v.On || len(v.Listening) != 0 || len(v.Settings.Networks) != 0 {
+			t.Fatalf("%s: on %v, listening %v, networks %v, %v", raw, v.On, v.Listening, v.Settings.Networks, err)
+		}
 	}
 }
 

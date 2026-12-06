@@ -3844,7 +3844,7 @@ export interface paths {
         };
         /** @description Remote access as Settings shows it: whether the listener is on, its address and names, the interfaces it can bind, and the CA. */
         get: operations["getRemoteAccess"];
-        /** @description Saves the interfaces, port and name, and applies them. Ticking a first interface turns remote access on, and makes the CA if there is none. No interface turns it off. Only on the host. */
+        /** @description Saves the networks, port and name, and applies them. Ticking a first network turns remote access on, and makes the CA if there is none. No network turns it off. A network is an interface with its subnet: Studio listens on the interface's addresses in that subnet only. Only on the host. */
         put: operations["updateRemoteAccess"];
         post?: never;
         delete?: never;
@@ -3949,7 +3949,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Removes a device's passkey: it no longer signs the device in or opens its step-up window. The passkey stays in the phone's keychain until removed there. A device may remove its own and others'. */
+        /** @description Removes a device's passkey: it no longer signs the device in or opens its step-up window. The passkey stays in the phone's keychain until removed there. A device may remove its own last passkey; any other needs a passkey check on it. */
         delete: operations["deleteRemotePasskey"];
         options?: never;
         head?: never;
@@ -6771,8 +6771,18 @@ export interface components {
             label: string;
             /** @description The system's name, such as wlp4s0 or en0 */
             name: string;
+            /** @description Its IPv4 networks, each with its addresses in it */
+            networks: components["schemas"]["InterfaceNetwork"][];
             /** @description A real network: Wi-Fi, Ethernet or a VPN. Docker and VM bridges are false, and listed under Show all */
             real: boolean;
+        };
+        InterfaceNetwork: {
+            /** @description The interface's addresses in it */
+            addrs: string[];
+            /** @description One of the addresses is private, so the listener may bind it */
+            bindable: boolean;
+            /** @description The network as address/prefix, such as 192.168.178.0/24 */
+            subnet: string;
         };
         IssuePayload: {
             /** @description The secret's kind, such as aws */
@@ -7790,6 +7800,12 @@ export interface components {
             reason?: string;
             /** @description Whether a sandbox can have nested virtualization here, so it can run VMs of its own */
             supported: boolean;
+        };
+        Network: {
+            /** @description The interface's name, such as wlp4s0 or en0 */
+            interface: string;
+            /** @description Its network when ticked, as address/prefix, such as 192.168.178.0/24 */
+            subnet: string;
         };
         NetworkRequest: {
             /**
@@ -9500,10 +9516,10 @@ export interface components {
             block: boolean;
         };
         Settings: {
-            /** @description The interfaces to listen on, by name; none is off */
-            interfaces: string[] | null;
             /** @description The name devices use; empty is the router's name for this computer when it has one, else <hostname>.local */
             name?: string;
+            /** @description The networks to listen on, each an interface with its subnet when it was ticked; none is off */
+            networks: components["schemas"]["Network"][] | null;
             /**
              * Format: int64
              * @description The port; 0 is -addr's port + 3
@@ -10185,10 +10201,10 @@ export interface components {
             tokens?: unknown;
         };
         UpdateInBody: {
-            /** @description The interfaces to listen on, by name; none is off */
-            interfaces: string[] | null;
             /** @description The name devices use; empty is the router's name for this computer when it has one, else <hostname>.local */
             name?: string;
+            /** @description The networks to listen on, each an interface with its subnet when it was ticked; none is off */
+            networks: components["schemas"]["Network"][] | null;
             /**
              * Format: int64
              * @description The port; 0 is -addr's port + 3

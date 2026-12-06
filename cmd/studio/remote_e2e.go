@@ -5,31 +5,49 @@ package main
 import (
 	"context"
 	"net/netip"
+	"sync/atomic"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 )
 
-// e2eRemoteAddr is the e2e build's "LAN" address: a loopback address, which no other build
-// may bind. The real interfaces are never listed, so a test binds nothing on a network.
-var e2eRemoteAddr = netip.MustParseAddr("127.0.0.2")
+// The e2e build's "LAN": loopback addresses, which no other build may bind. The real
+// interfaces are never listed, so a test binds nothing on a network. At home the fake Wi-Fi
+// is 127.0.0.2 on 127.0.0.0/24; away, as on a café's Wi-Fi, it's 127.0.1.2 on 127.0.1.0/24.
+var (
+	e2eHome = netip.MustParsePrefix("127.0.0.2/24")
+	e2eAway = netip.MustParsePrefix("127.0.1.2/24")
+	e2eOut  atomic.Bool
+)
+
+// moveE2EWifi puts the fake Wi-Fi on another network, or back home.
+func moveE2EWifi(away bool) { e2eOut.Store(away) }
 
 // remoteHooks gives remote access a fake network: a Wi-Fi interface at 127.0.0.2, and a
 // Docker bridge with no private address, for Show all. The router's domain is fritz.box, and
 // studio-e2e.fritz.box resolves to 127.0.0.2, as Chromium is told with --host-resolver-rules.
 func remoteHooks(s *remote.Server) {
-	s.CanBind = func(a netip.Addr) bool { return a == e2eRemoteAddr }
+	s.CanBind = func(a netip.Addr) bool { return a == e2eHome.Addr() || a == e2eAway.Addr() }
 	s.Interfaces = func(bindable func(netip.Addr) bool) ([]remote.Interface, error) {
-		lan := remote.Interface{Name: "wlan0", Label: "Wi-Fi", Real: true, Addrs: []string{e2eRemoteAddr.String()}, Bindable: []string{}}
-		if bindable(e2eRemoteAddr) {
-			lan.Bindable = []string{e2eRemoteAddr.String()}
+		wifi := e2eHome
+		if e2eOut.Load() {
+			wifi = e2eAway
 		}
-		bridge := remote.Interface{Name: "br-5f3a9c", Label: "Docker", Addrs: []string{"198.18.0.1"}, Bindable: []string{}}
+		a := wifi.Addr().String()
+		lan := remote.Interface{Name: "wlan0", Label: "Wi-Fi", Real: true, Addrs: []string{a}, Bindable: []string{},
+			Networks: []remote.InterfaceNetwork{{Subnet: wifi.Masked().String(), Addrs: []string{a}}}}
+		if bindable(wifi.Addr()) {
+			lan.Bindable = []string{a}
+			lan.Networks[0].Bindable = true
+		}
+		bridge := remote.Interface{Name: "br-5f3a9c", Label: "Docker", Addrs: []string{"198.18.0.1"}, Bindable: []string{},
+			Networks: []remote.InterfaceNetwork{{Subnet: "198.18.0.0/16", Addrs: []string{"198.18.0.1"}}}}
 		return []remote.Interface{bridge, lan}, nil
 	}
 	s.Discover = func(context.Context) (string, []string) { return "studio-e2e", []string{"fritz.box"} }
+	// The router answers at home only.
 	s.Lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
-		if host == "studio-e2e.fritz.box" {
-			return []netip.Addr{e2eRemoteAddr}, nil
+		if host == "studio-e2e.fritz.box" && !e2eOut.Load() {
+			return []netip.Addr{e2eHome.Addr()}, nil
 		}
 		return nil, nil
 	}

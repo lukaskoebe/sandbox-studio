@@ -6499,6 +6499,13 @@
             "description": "The system's name, such as wlp4s0 or en0",
             "type": "string"
           },
+          "networks": {
+            "description": "Its IPv4 networks, each with its addresses in it",
+            "items": {
+              "$ref": "#/components/schemas/InterfaceNetwork"
+            },
+            "type": "array"
+          },
           "real": {
             "description": "A real network: Wi-Fi, Ethernet or a VPN. Docker and VM bridges are false, and listed under Show all",
             "type": "boolean"
@@ -6508,6 +6515,33 @@
           "name",
           "label",
           "real",
+          "addrs",
+          "bindable",
+          "networks"
+        ],
+        "type": "object"
+      },
+      "InterfaceNetwork": {
+        "additionalProperties": false,
+        "properties": {
+          "addrs": {
+            "description": "The interface's addresses in it",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "bindable": {
+            "description": "One of the addresses is private, so the listener may bind it",
+            "type": "boolean"
+          },
+          "subnet": {
+            "description": "The network as address/prefix, such as 192.168.178.0/24",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subnet",
           "addrs",
           "bindable"
         ],
@@ -9561,6 +9595,24 @@
         },
         "required": [
           "supported"
+        ],
+        "type": "object"
+      },
+      "Network": {
+        "additionalProperties": false,
+        "properties": {
+          "interface": {
+            "description": "The interface's name, such as wlp4s0 or en0",
+            "type": "string"
+          },
+          "subnet": {
+            "description": "Its network when ticked, as address/prefix, such as 192.168.178.0/24",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interface",
+          "subnet"
         ],
         "type": "object"
       },
@@ -14400,19 +14452,19 @@
       "Settings": {
         "additionalProperties": false,
         "properties": {
-          "interfaces": {
-            "description": "The interfaces to listen on, by name; none is off",
+          "name": {
+            "description": "The name devices use; empty is the router's name for this computer when it has one, else \u003chostname\u003e.local",
+            "type": "string"
+          },
+          "networks": {
+            "description": "The networks to listen on, each an interface with its subnet when it was ticked; none is off",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/Network"
             },
             "type": [
               "array",
               "null"
             ]
-          },
-          "name": {
-            "description": "The name devices use; empty is the router's name for this computer when it has one, else \u003chostname\u003e.local",
-            "type": "string"
           },
           "port": {
             "description": "The port; 0 is -addr's port + 3",
@@ -14421,7 +14473,7 @@
           }
         },
         "required": [
-          "interfaces"
+          "networks"
         ],
         "type": "object"
       },
@@ -16386,19 +16438,19 @@
       "UpdateInBody": {
         "additionalProperties": false,
         "properties": {
-          "interfaces": {
-            "description": "The interfaces to listen on, by name; none is off",
+          "name": {
+            "description": "The name devices use; empty is the router's name for this computer when it has one, else \u003chostname\u003e.local",
+            "type": "string"
+          },
+          "networks": {
+            "description": "The networks to listen on, each an interface with its subnet when it was ticked; none is off",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/Network"
             },
             "type": [
               "array",
               "null"
             ]
-          },
-          "name": {
-            "description": "The name devices use; empty is the router's name for this computer when it has one, else \u003chostname\u003e.local",
-            "type": "string"
           },
           "port": {
             "description": "The port; 0 is -addr's port + 3",
@@ -16411,7 +16463,7 @@
           }
         },
         "required": [
-          "interfaces"
+          "networks"
         ],
         "type": "object"
       },
@@ -33005,7 +33057,7 @@
         "x-studio-tier": "read"
       },
       "put": {
-        "description": "Saves the interfaces, port and name, and applies them. Ticking a first interface turns remote access on, and makes the CA if there is none. No interface turns it off. Only on the host.",
+        "description": "Saves the networks, port and name, and applies them. Ticking a first network turns remote access on, and makes the CA if there is none. No network turns it off. A network is an interface with its subnet: Studio listens on the interface's addresses in that subnet only. Only on the host.",
         "operationId": "updateRemoteAccess",
         "requestBody": {
           "content": {
@@ -33285,7 +33337,7 @@
     },
     "/api/remote/devices/{id}/passkeys/{passkey}": {
       "delete": {
-        "description": "Removes a device's passkey: it no longer signs the device in or opens its step-up window. The passkey stays in the phone's keychain until removed there. A device may remove its own and others'.",
+        "description": "Removes a device's passkey: it no longer signs the device in or opens its step-up window. The passkey stays in the phone's keychain until removed there. A device may remove its own last passkey; any other needs a passkey check on it.",
         "operationId": "deleteRemotePasskey",
         "parameters": [
           {

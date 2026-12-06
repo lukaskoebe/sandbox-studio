@@ -58,6 +58,7 @@ import { cn } from "@/lib/utils"
 type RemoteAccess = components["schemas"]["Access"]
 type RemoteDeviceRow = components["schemas"]["Device"]
 type RemoteInterface = components["schemas"]["Interface"]
+type RemoteNetwork = components["schemas"]["Network"]
 type RemoteLogEntry = components["schemas"]["RemoteLogEntry"]
 
 const remoteKeys = [
@@ -138,10 +139,94 @@ function orEmpty<T>(list: T[] | null | undefined): T[] {
   return list ?? []
 }
 
-/** The interfaces, port and name, and the CA's suffix before the first CA is made. */
+/** A network as Settings lists it: one an interface is on now, or a ticked one it isn't. */
+type NetworkRow = {
+  key: string
+  iface: string
+  /** What the interface is, such as Wi-Fi; empty for an interface that's gone. */
+  label: string
+  real: boolean
+  subnet: string
+  addrs: string[]
+  bindable: boolean
+  /** The computer is on it now. */
+  present: boolean
+  /** Ticked in the saved settings. */
+  saved: boolean
+  /** Unticked, on an interface with a ticked network: it joined a new one, such as a café's Wi-Fi. */
+  fresh: boolean
+}
+
+/** A network's key: its subnet, a space, then its interface, whose name may have spaces. */
+function networkKey(n: RemoteNetwork) {
+  return `${n.subnet} ${n.interface}`
+}
+
+function networkFromKey(key: string): RemoteNetwork {
+  const at = key.indexOf(" ")
+  return { subnet: key.slice(0, at), interface: key.slice(at + 1) }
+}
+
+/**
+ * The rows of Listen on: each interface's networks, then its ticked networks the computer
+ * isn't on now, so a laptop away from home keeps its home network ticked.
+ */
+function networkRows(
+  interfaces: RemoteInterface[],
+  saved: RemoteNetwork[]
+): NetworkRow[] {
+  const savedKeys = new Set(saved.map(networkKey))
+  const rows: NetworkRow[] = []
+  const seen = new Set<string>()
+  const absent = (n: RemoteNetwork, label: string) => {
+    seen.add(networkKey(n))
+    rows.push({
+      key: networkKey(n),
+      iface: n.interface,
+      label,
+      real: true,
+      subnet: n.subnet,
+      addrs: [],
+      bindable: false,
+      present: false,
+      saved: true,
+      fresh: false,
+    })
+  }
+  for (const i of interfaces) {
+    const tickedHere = saved.filter((n) => n.interface === i.name)
+    for (const n of orEmpty(i.networks)) {
+      const key = networkKey({ interface: i.name, subnet: n.subnet })
+      seen.add(key)
+      rows.push({
+        key,
+        iface: i.name,
+        label: i.label,
+        real: i.real,
+        subnet: n.subnet,
+        addrs: orEmpty(n.addrs),
+        bindable: n.bindable,
+        present: true,
+        saved: savedKeys.has(key),
+        fresh: tickedHere.length > 0 && !savedKeys.has(key) && n.bindable,
+      })
+    }
+    for (const n of tickedHere) {
+      if (!seen.has(networkKey(n))) absent(n, i.label)
+    }
+  }
+  // Ticked networks of an interface that's gone, such as a VPN that's down.
+  for (const n of saved) {
+    if (!seen.has(networkKey(n))) absent(n, "")
+  }
+  return rows
+}
+
+/** The networks, port and name, and the CA's suffix before the first CA is made. */
 function ListenSection({ v }: { v: RemoteAccess }) {
   const refresh = useRefresh()
-  const [ticked, setTicked] = useState<string[]>(v.settings.interfaces ?? [])
+  const savedNetworks = orEmpty(v.settings.networks)
+  const [ticked, setTicked] = useState<string[]>(savedNetworks.map(networkKey))
   const [port, setPort] = useState(
     v.settings.port ? String(v.settings.port) : ""
   )
@@ -153,7 +238,7 @@ function ListenSection({ v }: { v: RemoteAccess }) {
   const saved = JSON.stringify(v.settings)
   useEffect(() => {
     const s = JSON.parse(saved) as RemoteAccess["settings"]
-    setTicked(s.interfaces ?? [])
+    setTicked(orEmpty(s.networks).map(networkKey))
     setPort(s.port ? String(s.port) : "")
     setName(s.name ?? "")
   }, [saved])
@@ -166,22 +251,19 @@ function ListenSection({ v }: { v: RemoteAccess }) {
     onError: (err) => setError(errorMessage(err)),
   })
 
-  const interfaces = orEmpty(v.interfaces)
-  const real = interfaces.filter((i) => i.real)
-  const virtual = interfaces.filter((i) => !i.real)
+  const rows = networkRows(orEmpty(v.interfaces), savedNetworks)
+  const virtual = rows.filter((r) => !r.real)
   // A network that hands out no DNS domain, as always on Windows, has none.
   const domain = orEmpty(v.domains).at(0)
-  // A ticked virtual interface stays in view.
-  const shown = showAll
-    ? interfaces
-    : [...real, ...virtual.filter((i) => ticked.includes(i.name))]
+  // A ticked network of a virtual interface stays in view.
+  const shown = rows.filter((r) => showAll || r.real || ticked.includes(r.key))
   const portNumber = port.trim() === "" ? 0 : Number(port)
   const portOK =
     Number.isInteger(portNumber) && portNumber >= 0 && portNumber <= 65535
   const needsCA = !v.ca && ticked.length > 0
   const changed =
     JSON.stringify([...ticked].sort()) !==
-      JSON.stringify([...(v.settings.interfaces ?? [])].sort()) ||
+      JSON.stringify(savedNetworks.map(networkKey).sort()) ||
     portNumber !== (v.settings.port ?? 0) ||
     name.trim() !== (v.settings.name ?? "")
 
@@ -191,8 +273,10 @@ function ListenSection({ v }: { v: RemoteAccess }) {
       <p className="max-w-3xl text-xs/relaxed text-muted-foreground">
         Tick the networks your phone reaches this computer on: your Wi-Fi, and
         the VPN you use from outside, such as your router&apos;s WireGuard.
-        Studio listens only on private addresses, never on all of them, and with
-        nothing ticked it stays off.
+        Studio listens only on private addresses in the ticked networks, never
+        on all of them, and with nothing ticked it stays off. A laptop that
+        joins another Wi-Fi, such as a café&apos;s, doesn&apos;t listen there
+        until you tick it.
       </p>
       <form
         className="grid gap-3 rounded-(--radius) border bg-card p-3 text-xs"
@@ -201,7 +285,7 @@ function ListenSection({ v }: { v: RemoteAccess }) {
           if (!portOK) return
           save.mutate({
             body: {
-              interfaces: ticked,
+              networks: ticked.map(networkFromKey),
               port: portNumber,
               name: name.trim(),
               ...(needsCA ? { suffix: suffix.trim() } : {}),
@@ -216,14 +300,14 @@ function ListenSection({ v }: { v: RemoteAccess }) {
               No network with an address. Connect to your Wi-Fi first.
             </p>
           )}
-          {shown.map((i) => (
-            <InterfaceRow
-              key={i.name}
-              iface={i}
-              checked={ticked.includes(i.name)}
+          {shown.map((r) => (
+            <NetworkRowItem
+              key={r.key}
+              row={r}
+              checked={ticked.includes(r.key)}
               onChange={(on) =>
                 setTicked((prev) =>
-                  on ? [...prev, i.name] : prev.filter((n) => n !== i.name)
+                  on ? [...prev, r.key] : prev.filter((k) => k !== r.key)
                 )
               }
             />
@@ -347,17 +431,18 @@ function ListenSection({ v }: { v: RemoteAccess }) {
   )
 }
 
-function InterfaceRow({
-  iface,
+function NetworkRowItem({
+  row,
   checked,
   onChange,
 }: {
-  iface: RemoteInterface
+  row: NetworkRow
   checked: boolean
   onChange: (on: boolean) => void
 }) {
-  const bindable = iface.bindable ?? []
-  const off = bindable.length === 0
+  const off = !row.bindable && !row.saved && !checked
+  const dim = !row.present || !row.bindable
+  const name = row.label ? `${row.label} (${row.iface})` : row.iface
   return (
     <label
       className={cn(
@@ -367,23 +452,42 @@ function InterfaceRow({
     >
       <Checkbox
         checked={checked}
-        disabled={off && !checked}
+        disabled={off}
         onCheckedChange={(on) => onChange(on === true)}
         className="mt-0.5"
-        aria-label={`${iface.label} (${iface.name})`}
+        aria-label={`${name} on ${row.subnet}`}
       />
       <span className="grid gap-0.5">
-        <span className={cn(off && "text-muted-foreground")}>
-          {iface.label} <span className="font-mono">({iface.name})</span>{" "}
+        <span className={cn(dim && "text-muted-foreground")}>
+          {row.label ? (
+            <>
+              {row.label} <span className="font-mono">({row.iface})</span>
+            </>
+          ) : (
+            <span className="font-mono">{row.iface}</span>
+          )}{" "}
           <span className="font-mono text-muted-foreground">
-            {(iface.addrs ?? []).join(", ")}
+            {row.addrs.join(", ")}
           </span>
         </span>
-        {off && (
-          <span className="text-caption text-muted-foreground">
-            No private address, so Studio won&apos;t listen here.
-          </span>
-        )}
+        <span
+          className={cn(
+            "text-caption",
+            row.fresh
+              ? "text-amber-700 dark:text-amber-400"
+              : "text-muted-foreground"
+          )}
+        >
+          {row.fresh ? "New network " : "Network "}
+          <span className="font-mono">{row.subnet}</span>
+          {!row.present
+            ? ": not connected now. Studio listens here again when this computer is back on it."
+            : row.fresh
+              ? ": Studio isn't listening here. Tick it if you trust this network."
+              : !row.bindable
+                ? ": no private address, so Studio won't listen here."
+                : ""}
+        </span>
       </span>
     </label>
   )

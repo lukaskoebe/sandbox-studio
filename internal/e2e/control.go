@@ -49,6 +49,10 @@ var SetBase func(ctx context.Context, sandboxID, image, version string) error
 // /api/e2e/remote/devices/{id}/age). Studio sets it.
 var AgeRemoteDevice func(ctx context.Context, id string, d time.Duration) error
 
+// MoveRemoteWifi puts remote access's fake Wi-Fi on another network, as a laptop joins a café's
+// Wi-Fi, or back home (PUT /api/e2e/remote/wifi). Studio sets it.
+var MoveRemoteWifi func(ctx context.Context, away bool)
+
 // Control returns the control API, which Studio mounts under ControlPrefix on its API mux:
 // it gets the same login and Host and Origin checks as the rest of the API. It exists only
 // in the e2e build.
@@ -111,6 +115,8 @@ var AgeRemoteDevice func(ctx context.Context, id string, d time.Duration) error
 //	                                    before 0.7.12, as macOS has them until Move disks
 //	POST /api/e2e/remote/devices/{id}/age {"days": 15}: the paired device's pairing, last visit
 //	                                    and last sign-in that much earlier, in memory
+//	PUT  /api/e2e/remote/wifi             {"away": true}: the fake Wi-Fi on another network,
+//	                                    127.0.1.2/24; false brings it home to 127.0.0.2/24
 func (r *Runtime) Control() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/e2e/remote/devices/{id}/age", func(w http.ResponseWriter, req *http.Request) {
@@ -129,6 +135,21 @@ func (r *Runtime) Control() http.Handler {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("PUT /api/e2e/remote/wifi", func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Away bool `json:"away"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "want {away}", http.StatusBadRequest)
+			return
+		}
+		if MoveRemoteWifi == nil {
+			http.Error(w, "no remote access", http.StatusNotFound)
+			return
+		}
+		MoveRemoteWifi(req.Context(), body.Away)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/layout", func(w http.ResponseWriter, req *http.Request) {

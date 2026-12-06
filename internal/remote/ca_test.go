@@ -6,10 +6,12 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"errors"
 	"math/big"
 	"net"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -229,10 +231,24 @@ func TestBindable(t *testing.T) {
 			t.Errorf("Bindable(%s) = true", a)
 		}
 	}
-	i, ok := describe("wlp4s0", []netip.Addr{netip.MustParseAddr("192.168.178.63"), netip.MustParseAddr("203.0.113.9"), netip.MustParseAddr("fe80::1"),
-		netip.MustParseAddr("169.254.3.3")}, Bindable)
-	if !ok || i.Label != "Wi-Fi" || !i.Real || !slices.Equal(i.Addrs, []string{"192.168.178.63", "203.0.113.9"}) || !slices.Equal(i.Bindable, []string{"192.168.178.63"}) {
+	i, ok := describe("wlp4s0", []netip.Prefix{netip.MustParsePrefix("192.168.178.63/24"), netip.MustParsePrefix("192.168.178.64/24"),
+		netip.MustParsePrefix("203.0.113.9/28"), netip.MustParsePrefix("fe80::1/64"), netip.MustParsePrefix("169.254.3.3/16")}, Bindable)
+	if !ok || i.Label != "Wi-Fi" || !i.Real || !slices.Equal(i.Addrs, []string{"192.168.178.63", "192.168.178.64", "203.0.113.9"}) ||
+		!slices.Equal(i.Bindable, []string{"192.168.178.63", "192.168.178.64"}) {
 		t.Fatalf("describe(wlp4s0) = %+v", i)
+	}
+	// Its networks: the addresses in each, and whether one is private.
+	if want := []InterfaceNetwork{
+		{Subnet: "192.168.178.0/24", Addrs: []string{"192.168.178.63", "192.168.178.64"}, Bindable: true},
+		{Subnet: "203.0.113.0/28", Addrs: []string{"203.0.113.9"}},
+	}; !reflect.DeepEqual(i.Networks, want) {
+		t.Fatalf("networks %+v, want %+v", i.Networks, want)
+	}
+	for mask, want := range map[string]string{"ffffff00": "192.168.178.0/24", "ffff0000": "192.168.0.0/16", "ff00ff00": "192.168.178.63/32"} {
+		m, _ := hex.DecodeString(mask)
+		if p, ok := prefixOf(&net.IPNet{IP: net.ParseIP("192.168.178.63"), Mask: m}); !ok || p.Masked().String() != want {
+			t.Errorf("prefixOf(mask %s) = %v, %v; want %s", mask, p.Masked(), ok, want)
+		}
 	}
 	for name, want := range map[string]struct {
 		label string

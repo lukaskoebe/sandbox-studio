@@ -35,7 +35,7 @@ func (s *Server) Checks(ctx context.Context) []doctor.Check {
 	switch {
 	case off:
 		return []doctor.Check{{ID: "remote", Name: name, Status: doctor.OK, Message: "Off for this run: Studio was started with -remote=off."}}
-	case len(set.Interfaces) == 0 || ca == nil:
+	case !set.on() || ca == nil:
 		return []doctor.Check{{ID: "remote", Name: name, Status: doctor.OK, Message: "Off. Studio answers only on this computer."}}
 	}
 	var out []doctor.Check
@@ -47,10 +47,10 @@ func (s *Server) Checks(ctx context.Context) []doctor.Check {
 		addrs.Fix = "Free the port, or choose another one in Settings → Remote access."
 	case listening == 0:
 		addrs.Status = doctor.Warn
-		addrs.Message = fmt.Sprintf("None of %s has a private address now, so remote access listens nowhere.", strings.Join(set.Interfaces, ", "))
-		addrs.Fix = "Connect to the network, or tick another interface in Settings → Remote access."
+		addrs.Message = fmt.Sprintf("This computer isn't on a ticked network now (%s), so remote access listens nowhere.", set.describeNetworks())
+		addrs.Fix = "Connect to the network, or tick the one this computer is on in Settings → Remote access."
 	default:
-		addrs.Message = fmt.Sprintf("Listening on %d address(es) of %s.", listening, strings.Join(set.Interfaces, ", "))
+		addrs.Message = fmt.Sprintf("Listening on %d address(es) in %s.", listening, set.describeNetworks())
 	}
 	out = append(out, addrs)
 
