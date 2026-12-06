@@ -224,7 +224,12 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 		return nil
 	}
 	if d.Remember {
-		if err := s.Store.SetMCPToolPolicy(ctx, p.MCPID, p.Tool, store.MCPAllow); err != nil && !errors.Is(err, store.ErrNotFound) {
+		// Only the definition the card showed: a tool that changed since stays at review, and
+		// its own card decides it. syncMu keeps a comparison from changing it meanwhile.
+		s.syncMu.Lock()
+		err := s.Store.AllowMCPToolAsSeen(ctx, p.MCPID, p.Tool, p.ToolHash)
+		s.syncMu.Unlock()
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			s.log().Warn("allowing an MCP tool from now on", "mcp", p.Slug, "tool", p.Tool, "err", err)
 		}
 		s.publish(a.EnvironmentID, p.MCPID)

@@ -558,6 +558,23 @@ func (s *Store) SetMCPToolPolicy(ctx context.Context, mcpID, name, policy string
 	return nil
 }
 
+// AllowMCPToolAsSeen allows a tool from now on, as "Always allow" on a call's card does, but
+// only while its definition is still the one the card was made against (hash): a tool that
+// changed since keeps its policy and its own card. ErrNotFound if the tool is gone or changed.
+func (s *Store) AllowMCPToolAsSeen(ctx context.Context, mcpID, name, hash string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE mcp_tools SET policy = ?,
+		prev_def = CASE WHEN state = 'changed' THEN '' ELSE prev_def END,
+		state = CASE WHEN state = 'changed' THEN 'seen' ELSE state END
+		WHERE mcp_id = ? AND name = ? AND def_hash = ?`, MCPAllow, mcpID, name, hash)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // AddMCPCall records a call.
 func (s *Store) AddMCPCall(ctx context.Context, c MCPCall) error {
 	if c.ID == "" {
