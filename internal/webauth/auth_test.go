@@ -70,6 +70,11 @@ func TestNewRequiresAndCopiesPersistentInstallKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.now = func() time.Time { return time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC) }
+	// The sessions outlive a restart in the store.
+	sessions := &memSessions{}
+	if err := a.UseSessions(t.Context(), sessions); err != nil {
+		t.Fatal(err)
+	}
 	key[0] ^= 0xff
 	token := a.IssueLogin()
 	rec := exchange(t, a, "localhost:7878", token)
@@ -86,6 +91,9 @@ func TestNewRequiresAndCopiesPersistentInstallKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	restart.now = a.now
+	if err := restart.UseSessions(t.Context(), sessions); err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest(http.MethodGet, "http://localhost:7878/api/auth/status", nil)
 	req.AddCookie(cookie)
 	status := httptest.NewRecorder()
@@ -101,6 +109,9 @@ func TestNewRequiresAndCopiesPersistentInstallKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	expired.now = func() time.Time { return a.now().Add(sessionLifetime) }
+	if err := expired.UseSessions(t.Context(), sessions); err != nil {
+		t.Fatal(err)
+	}
 	expiredReq := httptest.NewRequest(http.MethodGet, "http://localhost:7878/api/auth/status", nil)
 	expiredReq.AddCookie(cookie)
 	expiredStatus := httptest.NewRecorder()

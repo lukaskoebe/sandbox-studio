@@ -1,0 +1,267 @@
+package webauth
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// Sessions (docs/design/remote-access.md, finding 2): what a login link gives the host's
+// browser, the desktop app, the terminal UI and the studio command is a row in a table, with
+// its ID and a secret in the cookie. Logging out deletes the row, and Sign out everywhere every
+// row, so a copied cookie stops working then, not when it expires. Every request is checked
+// against the copy in memory; the store keeps them across restarts. A cookie signed by a
+// Studio from before the table is refused: its holder signs in again with a new login link.
+
+const (
+	// maxSessions bounds the sessions kept: past it the oldest goes. Each run of the studio
+	// command makes one, and ends it as it exits.
+	maxSessions     = 512
+	maxSessionValue = 256
+	maxUserAgent    = 200
+)
+
+// SessionStore keeps the sessions across restarts: Studio's database.
+type SessionStore interface {
+	WebSessions(ctx context.Context, now time.Time) ([]store.WebSession, error)
+	AddWebSession(ctx context.Context, w store.WebSession) error
+	DeleteWebSessions(ctx context.Context, ids ...string) error
+	DeleteExpiredWebSessions(ctx context.Context, now time.Time) error
+}
+
+type session struct {
+	store.WebSession
+	// live are the requests under way with it, event streams and terminals among them: ending
+	// the session ends them.
+	live map[*context.CancelFunc]struct{}
+}
+
+// WebSession is a session as Settings lists it.
+type WebSession struct {
+	ID        string    `json:"id"`
+	UserAgent string    `json:"userAgent" doc:"The browser or program that signed in, as it named itself"`
+	CreatedAt time.Time `json:"createdAt"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	Current   bool      `json:"current" doc:"The session of the request that asked"`
+}
+
+type sessionKey struct{}
+
+// SessionFrom returns the ID of the session a request on loopback came with.
+func SessionFrom(ctx context.Context) (string, bool) {
+	id, ok := ctx.Value(sessionKey{}).(string)
+	return id, ok
+}
+
+// UseSessions keeps the sessions in st from now on, and loads the ones it has. Without a
+// store, as in tests, they live in memory only and end with the process.
+func (a *Auth) UseSessions(ctx context.Context, st SessionStore) error {
+	now := a.now()
+	if err := st.DeleteExpiredWebSessions(ctx, now); err != nil {
+		return err
+	}
+	rows, err := st.WebSessions(ctx, now)
+	if err != nil {
+		return err
+	}
+	a.smu.Lock()
+	defer a.smu.Unlock()
+	a.sessionStore = st
+	a.sessions = map[string]*session{}
+	for _, w := range rows {
+		a.sessions[w.ID] = &session{WebSession: w, live: map[*context.CancelFunc]struct{}{}}
+	}
+	return nil
+}
+
+// newSession starts a session for host and returns its cookie's value and when it expires.
+func (a *Auth) newSession(ctx context.Context, host, userAgent string) (string, time.Time, error) {
+	id, err := randomString(12)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	secret, err := randomString(32)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if r := []rune(userAgent); len(r) > maxUserAgent {
+		userAgent = string(r[:maxUserAgent])
+	}
+	sum := sha256.Sum256([]byte(secret))
+	now := a.now()
+	w := store.WebSession{ID: id, SecretHash: sum[:], Host: host, UserAgent: userAgent, CreatedAt: now, ExpiresAt: now.Add(sessionLifetime)}
+	a.smu.Lock()
+	defer a.smu.Unlock()
+	if a.sessions == nil {
+		a.sessions = map[string]*session{}
+	}
+	// Expired sessions go, and past maxSessions the oldest.
+	var drop []string
+	var rest []*session
+	for _, s := range a.sessions {
+		if now.Before(s.ExpiresAt) {
+			rest = append(rest, s)
+		} else {
+			drop = append(drop, s.ID)
+		}
+	}
+	if over := len(rest) + 1 - maxSessions; over > 0 {
+		slices.SortFunc(rest, func(x, y *session) int { return cmp.Or(x.CreatedAt.Compare(y.CreatedAt), strings.Compare(x.ID, y.ID)) })
+		for _, s := range rest[:over] {
+			drop = append(drop, s.ID)
+		}
+	}
+	if len(drop) > 0 {
+		if err := a.endLocked(ctx, drop...); err != nil {
+			return "", time.Time{}, err
+		}
+	}
+	if a.sessionStore != nil {
+		if err := a.sessionStore.AddWebSession(ctx, w); err != nil {
+			return "", time.Time{}, err
+		}
+	}
+	a.sessions[id] = &session{WebSession: w, live: map[*context.CancelFunc]struct{}{}}
+	return id + "." + secret, w.ExpiresAt, nil
+}
+
+// sessionLocked returns the session r's cookie names, if its secret matches and it is good for
+// host now. A cookie of an older Studio, signed and kept nowhere, names no session.
+func (a *Auth) sessionLocked(r *http.Request, host string) *session {
+	value, ok := singleCookie(r, SessionCookie)
+	if !ok || len(value) > maxSessionValue {
+		return nil
+	}
+	id, secret, ok := strings.Cut(value, ".")
+	if !ok || id == "" || secret == "" {
+		return nil
+	}
+	s, ok := a.sessions[id]
+	if !ok {
+		return nil
+	}
+	sum := sha256.Sum256([]byte(secret))
+	if subtle.ConstantTimeCompare(sum[:], s.SecretHash) != 1 || s.Host != host || !a.now().Before(s.ExpiresAt) {
+		return nil
+	}
+	return s
+}
+
+// validSession reports whether r carries a session good for host.
+func (a *Auth) validSession(r *http.Request, host string) bool {
+	a.smu.Lock()
+	defer a.smu.Unlock()
+	return a.sessionLocked(r, host) != nil
+}
+
+// track finds r's session for host and registers r as under way with it, so that ending the
+// session ends r. It returns the request to serve, with the session in its context, and the
+// function that ends the tracking; ok is false without a session.
+func (a *Auth) track(r *http.Request, host string) (*http.Request, func(), bool) {
+	a.smu.Lock()
+	defer a.smu.Unlock()
+	s := a.sessionLocked(r, host)
+	if s == nil {
+		return r, nil, false
+	}
+	ctx, cancel := context.WithCancel(context.WithValue(r.Context(), sessionKey{}, s.ID))
+	key := &cancel
+	s.live[key] = struct{}{}
+	return r.WithContext(ctx), func() {
+		a.smu.Lock()
+		delete(s.live, key)
+		a.smu.Unlock()
+		cancel()
+	}, true
+}
+
+// logout ends r's session for host, if it has one.
+func (a *Auth) logout(r *http.Request, host string) (bool, error) {
+	a.smu.Lock()
+	defer a.smu.Unlock()
+	s := a.sessionLocked(r, host)
+	if s == nil {
+		return false, nil
+	}
+	return true, a.endLocked(r.Context(), s.ID)
+}
+
+// SignOutEverywhere ends every session: the host's browsers, the desktop app, the terminal UI
+// and running studio commands, the one asking included. Each needs a new login link then.
+// Requests under way with them, event streams and terminals among them, end now. It returns
+// how many sessions there were.
+func (a *Auth) SignOutEverywhere(ctx context.Context) (int, error) {
+	a.smu.Lock()
+	defer a.smu.Unlock()
+	n := 0
+	now := a.now()
+	for _, s := range a.sessions {
+		if now.Before(s.ExpiresAt) {
+			n++
+		}
+	}
+	return n, a.endLocked(ctx)
+}
+
+// Sessions lists the sessions that haven't expired, oldest first. current is the session of
+// the request that asks, which SessionFrom gives.
+func (a *Auth) Sessions(current string) []WebSession {
+	a.smu.Lock()
+	defer a.smu.Unlock()
+	now := a.now()
+	out := []WebSession{}
+	for _, s := range a.sessions {
+		if now.Before(s.ExpiresAt) {
+			out = append(out, WebSession{ID: s.ID, UserAgent: s.UserAgent, CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt, Current: s.ID == current})
+		}
+	}
+	slices.SortFunc(out, func(x, y WebSession) int {
+		return cmp.Or(x.CreatedAt.Compare(y.CreatedAt), strings.Compare(x.ID, y.ID))
+	})
+	return out
+}
+
+// endLocked ends the sessions with ids, or every session without any: their rows go first, so
+// that a store that fails leaves them as they were, then the requests they have under way end.
+func (a *Auth) endLocked(ctx context.Context, ids ...string) error {
+	if a.sessionStore != nil {
+		if err := a.sessionStore.DeleteWebSessions(context.WithoutCancel(ctx), ids...); err != nil {
+			return err
+		}
+	}
+	end := func(s *session) {
+		delete(a.sessions, s.ID)
+		for cancel := range s.live {
+			(*cancel)()
+		}
+	}
+	if len(ids) == 0 {
+		for _, s := range a.sessions {
+			end(s)
+		}
+		return nil
+	}
+	for _, id := range ids {
+		if s, ok := a.sessions[id]; ok {
+			end(s)
+		}
+	}
+	return nil
+}
+
+func randomString(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}

@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	// SessionCookie stores the host-bound Studio session.
+	// SessionCookie holds a session's ID and secret, for one loopback host (sessions.go).
 	SessionCookie = "studio_session"
 	// PreviewCookie stores the host-bound preview authorization.
 	PreviewCookie = "studio_preview"
@@ -87,6 +87,11 @@ type Auth struct {
 	mu      sync.Mutex
 	tickets map[string]*list.Element
 	order   list.List
+
+	// The sessions (sessions.go), apart from the tickets: their store is written under smu.
+	smu          sync.Mutex
+	sessions     map[string]*session
+	sessionStore SessionStore
 }
 
 type ticketEntry struct {
@@ -270,9 +275,15 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 			if a.serveAuthEndpoint(w, r, host) {
 				return
 			}
-			if apiPath && !a.validCookie(r, SessionCookie, "session", host) {
-				writeAuthRequired(w)
-				return
+			if apiPath {
+				// Ending the session ends the request, an event stream or a terminal too.
+				tracked, done, ok := a.track(r, host)
+				if !ok {
+					writeAuthRequired(w)
+					return
+				}
+				defer done()
+				r = tracked
 			}
 			next.ServeHTTP(w, r)
 			return
@@ -345,7 +356,7 @@ func (a *Auth) serveAuthEndpoint(w http.ResponseWriter, r *http.Request, host st
 			Authenticated bool   `json:"authenticated"`
 			Remote        bool   `json:"remote"`
 			Tier          string `json:"tier"`
-		}{Authenticated: a.validCookie(r, SessionCookie, "session", host), Tier: "local"})
+		}{Authenticated: a.validSession(r, host), Tier: "local"})
 		return true
 	case "/api/auth/exchange":
 		if r.Method != http.MethodPost {
@@ -373,7 +384,13 @@ func (a *Auth) serveAuthEndpoint(w http.ResponseWriter, r *http.Request, host st
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return true
 		}
-		if !a.validCookie(r, SessionCookie, "session", host) {
+		// The session's row goes, so a copy of the cookie stops working too.
+		ended, err := a.logout(r, host)
+		if err != nil {
+			http.Error(w, "could not end the session", http.StatusInternalServerError)
+			return true
+		}
+		if !ended {
 			writeAuthRequired(w)
 			return true
 		}
@@ -419,7 +436,15 @@ func (a *Auth) exchange(w http.ResponseWriter, r *http.Request, host string) {
 		writeAuthRequired(w)
 		return
 	}
-	a.setSignedCookie(w, r, SessionCookie, "session", host, a.now().Add(sessionLifetime), http.SameSiteStrictMode)
+	value, expires, err := a.newSession(r.Context(), host, r.UserAgent())
+	if err != nil {
+		http.Error(w, "could not start a session", http.StatusInternalServerError)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: value, Path: "/", Expires: expires, MaxAge: int(expires.Sub(a.now()).Seconds()),
+		HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode,
+	})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -523,10 +548,7 @@ func previewNext(next string) string {
 	return next
 }
 
-func (a *Auth) setSignedCookie(w http.ResponseWriter, r *http.Request, name, kind, host string, expires time.Time, sameSite http.SameSite) {
-	http.SetCookie(w, a.signedCookie(r, name, kind, host, expires, sameSite))
-}
-
+// signedCookie makes a preview cookie: signed with the install key, and kept nowhere.
 func (a *Auth) signedCookie(r *http.Request, name, kind, host string, expires time.Time, sameSite http.SameSite) *http.Cookie {
 	payload := cookiePayload(kind, host, expires.Unix())
 	signature := mac(a.key, "cookie/"+kind+"/v1", payload)

@@ -1,0 +1,263 @@
+package webauth
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// memSessions is a SessionStore in memory; fail makes its writes fail.
+type memSessions struct {
+	mu   sync.Mutex
+	rows []store.WebSession
+	fail bool
+}
+
+func (m *memSessions) WebSessions(_ context.Context, now time.Time) ([]store.WebSession, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []store.WebSession
+	for _, w := range m.rows {
+		if w.ExpiresAt.After(now) {
+			out = append(out, w)
+		}
+	}
+	return out, nil
+}
+
+func (m *memSessions) AddWebSession(_ context.Context, w store.WebSession) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail {
+		return errors.New("disk full")
+	}
+	m.rows = append(m.rows, w)
+	return nil
+}
+
+func (m *memSessions) DeleteWebSessions(_ context.Context, ids ...string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail {
+		return errors.New("disk full")
+	}
+	m.rows = slices.DeleteFunc(m.rows, func(w store.WebSession) bool { return len(ids) == 0 || slices.Contains(ids, w.ID) })
+	return nil
+}
+
+func (m *memSessions) DeleteExpiredWebSessions(_ context.Context, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.rows = slices.DeleteFunc(m.rows, func(w store.WebSession) bool { return !w.ExpiresAt.After(now) })
+	return nil
+}
+
+func (m *memSessions) count() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.rows)
+}
+
+func statusOf(t *testing.T, a *Auth, cookie *http.Cookie) int {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "http://localhost:7878/api/health", nil)
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	a.Middleware(downstream()).ServeHTTP(rec, req)
+	return rec.Code
+}
+
+func login(t *testing.T, a *Auth) *http.Cookie {
+	t.Helper()
+	rec := exchange(t, a, "localhost:7878", a.IssueLogin())
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("exchange = %d", rec.Code)
+	}
+	return rec.Result().Cookies()[0]
+}
+
+// Logging out deletes the session's row: a copy of the cookie, kept elsewhere, stops working
+// too, and the store forgets it.
+func TestLogoutEndsCopiesOfTheCookie(t *testing.T) {
+	a := testAuth(t)
+	st := &memSessions{}
+	if err := a.UseSessions(t.Context(), st); err != nil {
+		t.Fatal(err)
+	}
+	cookie := login(t, a)
+	other := login(t, a)
+	if st.count() != 2 {
+		t.Fatalf("store has %d sessions, want 2", st.count())
+	}
+	copied := &http.Cookie{Name: SessionCookie, Value: cookie.Value}
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:7878/api/auth/logout", nil)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	a.Middleware(downstream()).ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("logout = %d", rec.Code)
+	}
+	if got := statusOf(t, a, copied); got != http.StatusUnauthorized {
+		t.Fatalf("a copy of the logged-out cookie = %d, want 401", got)
+	}
+	if got := statusOf(t, a, other); got != http.StatusNoContent {
+		t.Fatalf("another session after a logout = %d, want 204", got)
+	}
+	if st.count() != 1 {
+		t.Fatalf("store has %d sessions after a logout, want 1", st.count())
+	}
+	// A restart doesn't bring it back.
+	restart := testAuth(t)
+	if err := restart.UseSessions(t.Context(), st); err != nil {
+		t.Fatal(err)
+	}
+	if got := statusOf(t, restart, copied); got != http.StatusUnauthorized {
+		t.Fatalf("the logged-out cookie after a restart = %d", got)
+	}
+	if got := statusOf(t, restart, other); got != http.StatusNoContent {
+		t.Fatalf("a live session after a restart = %d", got)
+	}
+}
+
+// Sign out everywhere ends every session, the asking one too, and the requests under way with
+// them, such as event streams.
+func TestSignOutEverywhereEndsEverySessionAndItsStreams(t *testing.T) {
+	a := testAuth(t)
+	st := &memSessions{}
+	if err := a.UseSessions(t.Context(), st); err != nil {
+		t.Fatal(err)
+	}
+	first, second := login(t, a), login(t, a)
+	streaming := make(chan struct{})
+	ended := make(chan error, 1)
+	stream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := SessionFrom(r.Context()); !ok || id == "" {
+			ended <- errors.New("no session in the request's context")
+			return
+		}
+		close(streaming)
+		<-r.Context().Done()
+		ended <- nil
+	})
+	go func() {
+		req := httptest.NewRequest(http.MethodGet, "http://localhost:7878/api/events", nil)
+		req.AddCookie(first)
+		a.Middleware(stream).ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	<-streaming
+	if got := a.Sessions(""); len(got) != 2 {
+		t.Fatalf("Sessions = %d, want 2", len(got))
+	}
+	n, err := a.SignOutEverywhere(t.Context())
+	if err != nil || n != 2 {
+		t.Fatalf("SignOutEverywhere = %d, %v", n, err)
+	}
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the event stream went on after Sign out everywhere")
+	}
+	for _, c := range []*http.Cookie{first, second} {
+		if got := statusOf(t, a, c); got != http.StatusUnauthorized {
+			t.Fatalf("a session after Sign out everywhere = %d", got)
+		}
+	}
+	if st.count() != 0 || len(a.Sessions("")) != 0 {
+		t.Fatalf("sessions left: store %d, memory %d", st.count(), len(a.Sessions("")))
+	}
+	// A new login link works as before.
+	if got := statusOf(t, a, login(t, a)); got != http.StatusNoContent {
+		t.Fatalf("a new session = %d", got)
+	}
+}
+
+// A store that fails leaves the sessions as they were: no session it doesn't have, and none
+// ended in memory that it would bring back after a restart.
+func TestSessionsFollowTheStore(t *testing.T) {
+	a := testAuth(t)
+	st := &memSessions{}
+	if err := a.UseSessions(t.Context(), st); err != nil {
+		t.Fatal(err)
+	}
+	cookie := login(t, a)
+	st.fail = true
+	if rec := exchange(t, a, "localhost:7878", a.IssueLogin()); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("exchange with a failing store = %d", rec.Code)
+	}
+	if _, err := a.SignOutEverywhere(t.Context()); err == nil {
+		t.Fatal("SignOutEverywhere with a failing store succeeded")
+	}
+	if got := statusOf(t, a, cookie); got != http.StatusNoContent {
+		t.Fatalf("the session after a failed sign-out = %d", got)
+	}
+}
+
+// A cookie signed by a Studio from before the sessions table, valid then for 30 days, is
+// refused: its holder signs in again with a new login link.
+func TestSignedCookiesOfOlderStudiosAreRefused(t *testing.T) {
+	a := testAuth(t)
+	host := "localhost:7878"
+	payload := cookiePayload("session", host, a.now().Add(sessionLifetime).Unix())
+	old := base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString(mac(testKey, "cookie/session/v1", payload))
+	if got := statusOf(t, a, &http.Cookie{Name: SessionCookie, Value: old}); got != http.StatusUnauthorized {
+		t.Fatalf("an older Studio's session cookie = %d, want 401", got)
+	}
+}
+
+// A session is bound to its host, needs its own secret, and expires after its lifetime.
+func TestSessionChecks(t *testing.T) {
+	a := testAuth(t)
+	cookie := login(t, a)
+	id, _, _ := strings.Cut(cookie.Value, ".")
+	for name, value := range map[string]string{
+		"wrong secret": id + ".AAAA",
+		"no secret":    id,
+		"too long":     id + "." + strings.Repeat("a", maxSessionValue),
+	} {
+		if got := statusOf(t, a, &http.Cookie{Name: SessionCookie, Value: value}); got != http.StatusUnauthorized {
+			t.Errorf("%s = %d", name, got)
+		}
+	}
+	later := a.now().Add(sessionLifetime)
+	a.now = func() time.Time { return later }
+	if got := statusOf(t, a, cookie); got != http.StatusUnauthorized {
+		t.Fatalf("an expired session = %d", got)
+	}
+}
+
+// Past maxSessions the oldest session goes.
+func TestOldestSessionGoesPastTheLimit(t *testing.T) {
+	a := testAuth(t)
+	st := &memSessions{}
+	if err := a.UseSessions(t.Context(), st); err != nil {
+		t.Fatal(err)
+	}
+	base := a.now()
+	tick := 0
+	a.now = func() time.Time { return base.Add(time.Duration(tick) * time.Second) }
+	first := login(t, a)
+	for range maxSessions {
+		tick++
+		login(t, a)
+	}
+	if got := statusOf(t, a, first); got != http.StatusUnauthorized {
+		t.Fatalf("the oldest session past the limit = %d", got)
+	}
+	if st.count() != maxSessions || len(a.Sessions("")) != maxSessions {
+		t.Fatalf("sessions kept: store %d, memory %d, want %d", st.count(), len(a.Sessions("")), maxSessions)
+	}
+}

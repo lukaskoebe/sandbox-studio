@@ -429,6 +429,10 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	if err != nil {
 		return err
 	}
+	// Browser sessions are rows, so that logging out and Sign out everywhere end them.
+	if err := auth.UseSessions(ctx, st); err != nil {
+		return fmt.Errorf("browser sessions: %w", err)
+	}
 	// A quit, unlike a restart or a signal, tells the pages so, and the Studio app closes.
 	var quitting atomic.Bool
 	quit := func() { quitting.Store(true); stop() }

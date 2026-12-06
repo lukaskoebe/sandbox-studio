@@ -155,6 +155,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerForges(api)
 	s.registerForgeRepositories(api)
 	s.registerSystem(api)
+	s.registerWebSessions(api)
 	s.registerHostLogins(api)
 	s.registerFolders(api)
 	s.registerGitIdentity(api)

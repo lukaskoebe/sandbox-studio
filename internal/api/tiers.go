@@ -119,8 +119,8 @@ var tierLists = map[remote.Tier][]string{
 		"getSecretValue", "listHostFolders", "getHostLogins", "getHostCodexAccount", "listHostOpencodeKeys", "importOpencodeKey",
 		// what opens the host and the LAN to computers, and commit signing
 		"setHostPorts", "setPrivateHosts", "setGitSigning", "setSSHAccess",
-		// the Studio process
-		"setAutostart", "restart", "shutdown",
+		// the Studio process, and its own browser sessions
+		"setAutostart", "restart", "shutdown", "listWebSessions", "signOutEverywhere",
 		// DevTools and keyed preview hosts
 		"openBrowserDevTools", "openPreview",
 		// remote access itself
