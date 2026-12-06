@@ -24,7 +24,7 @@ import {
 } from "@/lib/api/client"
 import type { paths } from "@/lib/api/schema.gen"
 import { cn } from "@/lib/utils"
-import { onDevice } from "@/lib/remote"
+import { stepUpBlocked } from "@/lib/remote"
 
 type DecideBody =
   paths["/api/environments/{env}/approvals/{id}/decide"]["post"]["requestBody"]["content"]["application/json"]
@@ -557,8 +557,9 @@ export function initialDecision(approval: Approval) {
   const owner = approval.teammate
   // Without patterns from the server, the requested host itself is the one choice.
   const patterns = net?.patterns?.length ? net.patterns : net ? [net.host] : []
-  // A paired device may allow the exact host but not a wildcard (docs/design/remote-access.md).
-  const usable = onDevice()
+  // A paired device may allow the exact host, and a wildcard only after a passkey check
+  // (docs/design/remote-access.md).
+  const usable = stepUpBlocked()
     ? patterns.filter((p) => !p.includes("*"))
     : patterns
   return {

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react"
+import { FingerprintIcon } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -8,6 +9,9 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { readAuthStatus } from "@/lib/auth"
+import { passkeysAvailable, runPasskey } from "@/lib/passkey"
+import { useRemote } from "@/lib/remote"
 
 /** What /api/pair/info says before a device is paired. */
 type PairInfo = {
@@ -109,11 +113,158 @@ function usePairInfo() {
 
 /**
  * What a phone that isn't paired sees on the remote listener: the certificate page at /ca,
- * else the pairing page. `expired` says the device was signed out or revoked.
+ * the sign-in page when its pairing expired and it has a passkey, else the pairing page.
+ * `expired` says the device was signed out or revoked while the page was open.
  */
 export function RemoteGate({ expired }: { expired?: boolean }) {
+  const { signIn } = useRemote()
+  const [asked, setAsked] = useState(!expired)
+  // A page that was open when the pairing ran out asks again: it may sign in with a passkey.
+  useEffect(() => {
+    if (asked) return
+    readAuthStatus()
+      .catch(() => {})
+      .finally(() => setAsked(true))
+  }, [asked])
   if (window.location.pathname === "/ca") return <CertificatePage />
+  if (!asked)
+    return (
+      <Screen title="Checking this device">
+        <Spinner />
+      </Screen>
+    )
+  if (signIn) return <SignInPage />
   return <PairPage expired={expired} />
+}
+
+/** Signs a device in again with its passkey, after its pairing expired. */
+export function SignInPage() {
+  const { device } = useRemote()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  async function signIn() {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await runPasskey("sign-in")
+      window.location.reload()
+    } catch (e) {
+      setBusy(false)
+      setError((e as Error).message)
+    }
+  }
+  async function pairAgain() {
+    setBusy(true)
+    // Ends the old pairing, so the page shows pairing afresh.
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+    }).catch(() => {})
+    window.location.replace("/pair")
+  }
+  return (
+    <Screen title="Sign in again">
+      <p className="text-sm text-muted-foreground">
+        {device?.name ? `${device.name} wasn't` : "This device wasn't"} used for
+        a while, so Studio signed it out. Its passkey signs it in again.
+      </p>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <Button className="w-full" disabled={busy} onClick={() => void signIn()}>
+        {busy ? <Spinner /> : <FingerprintIcon />}
+        Sign in with passkey
+      </Button>
+      <p className="text-xs text-muted-foreground">
+        No passkey on this phone any more?{" "}
+        <button
+          type="button"
+          className="underline underline-offset-4"
+          disabled={busy}
+          onClick={() => void pairAgain()}
+        >
+          Pair it again
+        </button>{" "}
+        from the computer running Studio instead.
+      </p>
+    </Screen>
+  )
+}
+
+/**
+ * After the host allowed the pairing: the offer of a passkey, which lets the phone make
+ * step-up changes and sign in again, or why it can't have one when it opened Studio by its
+ * address.
+ */
+function PairedPage() {
+  const { passkeyName, url } = useRemote()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const home = () => window.location.replace("/")
+  async function add() {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await runPasskey("register")
+      home()
+    } catch (e) {
+      setBusy(false)
+      setError((e as Error).message)
+    }
+  }
+  if (!passkeyName)
+    return (
+      <Screen title="Paired">
+        <p className="text-sm text-muted-foreground">
+          This phone opened Studio by its address, and a passkey belongs to a
+          name, so it can follow, chat and approve but not push or change
+          settings.
+          {url
+            ? ` To add a passkey, open ${url} and pair there.`
+            : " To add a passkey, open Studio by its name and pair there."}
+        </p>
+        <Button className="w-full" onClick={home}>
+          Open Studio
+        </Button>
+      </Screen>
+    )
+  return (
+    <Screen title="Paired. Add a passkey?">
+      <p className="text-sm text-muted-foreground">
+        With a passkey, this phone can also push, change settings and allow
+        bigger requests after a quick check, and sign in again when its pairing
+        runs out. It is saved for {passkeyName} only.
+      </p>
+      <p className="text-xs/relaxed text-muted-foreground">
+        Your phone keeps it in its password manager. iCloud Keychain and Google
+        Password Manager sync it to your other devices; a passkey that syncs
+        still works only with this phone&apos;s pairing.
+      </p>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="grid gap-2">
+        <Button
+          disabled={busy || !passkeysAvailable()}
+          onClick={() => void add()}
+        >
+          {busy ? <Spinner /> : <FingerprintIcon />}
+          Add a passkey
+        </Button>
+        <Button variant="outline" disabled={busy} onClick={home}>
+          Not now
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        You can add one later in Settings → Remote access, within 10 minutes, or
+        after the host allows it.
+      </p>
+    </Screen>
+  )
 }
 
 /** /ca: the CA's words, its downloads and how each platform trusts it. */
@@ -240,8 +391,10 @@ export function PairPage({ expired }: { expired?: boolean }) {
   const [error, setError] = useState<string>()
   const [claimed, setClaimed] = useState<Claimed>()
   const [closed, setClosed] = useState(false)
+  const [paired, setPaired] = useState(false)
 
-  // Once claimed, ask until the host answers: Allow sets the device cookie, then Home.
+  // Once claimed, ask until the host answers: Allow sets the device cookie, then the offer of
+  // a passkey, or Home where the browser has none.
   useEffect(() => {
     if (!claimed) return
     let stop = false
@@ -252,7 +405,8 @@ export function PairPage({ expired }: { expired?: boolean }) {
         })
         if (stop) return
         if (s.state === "allowed") {
-          window.location.replace("/")
+          if (passkeysAvailable()) setPaired(true)
+          else window.location.replace("/")
           return
         }
         if (s.state === "closed") {
@@ -288,6 +442,8 @@ export function PairPage({ expired }: { expired?: boolean }) {
       setBusy(false)
     }
   }
+
+  if (paired) return <PairedPage />
 
   if (closed)
     return (

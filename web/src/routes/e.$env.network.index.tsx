@@ -73,7 +73,7 @@ import {
   type RuleOrigin,
 } from "@/lib/network-rules"
 import { cn, formatAge } from "@/lib/utils"
-import { hostOnlyShort, useOnDevice } from "@/lib/remote"
+import { useStepUpBlock } from "@/lib/remote"
 
 export const Route = createFileRoute("/e/$env/network/")({
   component: NetworkSettings,
@@ -154,8 +154,8 @@ function RulesTab() {
   const shown = filterRules(rules.data ?? [], filter, now)
   const groups = groupRules(shown)
   const unused = shown.filter((r) => isUnused(r, now))
-  // A paired device approves one request at a time; rules are made on the host.
-  const device = useOnDevice()
+  // A paired device approves one request at a time; rules need a passkey check on it.
+  const blocked = useStepUpBlock()
 
   // Filters live in the URL, so a filtered view can be bookmarked or shared.
   const setFilter = (patch: RuleFilter) =>
@@ -187,8 +187,8 @@ function RulesTab() {
           actions={
             <Button
               size="sm"
-              disabled={device}
-              title={device ? hostOnlyShort : undefined}
+              disabled={!!blocked}
+              title={blocked}
               onClick={() => setDialog({})}
             >
               <PlusIcon />

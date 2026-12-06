@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import {
   CertificateIcon,
   DeviceMobileIcon,
+  FingerprintIcon,
   ListBulletsIcon,
   PencilSimpleIcon,
   PlusIcon,
@@ -37,7 +38,21 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { $api, errorMessage } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
-import { describeAgent, useOnDevice, useRemote } from "@/lib/remote"
+import { readAuthStatus } from "@/lib/auth"
+import {
+  PasskeyError,
+  passkeysAvailable,
+  problemTypes,
+  runPasskey,
+} from "@/lib/passkey"
+import {
+  describeAgent,
+  setRemoteDevice,
+  useOnDevice,
+  useRemote,
+  type RemotePasskey,
+} from "@/lib/remote"
+import { askStepUp } from "@/lib/step-up"
 import { ago, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -86,6 +101,7 @@ export function RemoteSettings() {
       {device ? (
         <>
           <HostOnlyNote />
+          <PasskeysSection />
           <DevicesSection />
         </>
       ) : access.isPending ? (
@@ -455,6 +471,184 @@ function CertificateSection({ v }: { v: RemoteAccess }) {
   )
 }
 
+/** A device's passkeys and windows, for its row in Devices. */
+function devicePasskeys(d: RemoteDeviceRow) {
+  const n = d.passkeys?.length ?? 0
+  const parts = [
+    n === 0 ? "No passkey" : n === 1 ? "1 passkey" : `${n} passkeys`,
+  ]
+  if (d.signedOut) parts.push("signed out until its passkey signs it in")
+  else if (d.stepUpUntil)
+    parts.push(`may make changes until ${clock(d.stepUpUntil)}`)
+  else if (d.passkeyWindowUntil)
+    parts.push(`may add a passkey until ${clock(d.passkeyWindowUntil)}`)
+  return parts.join(" · ")
+}
+
+function clock(at: string) {
+  return new Date(at).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+}
+
+/** What keeps a passkey, and whether it syncs, for its row. */
+function passkeyText(p: RemotePasskey) {
+  const keeper = p.provider ?? (p.synced ? "A passkey that syncs" : "A passkey")
+  const used = p.lastUsed ? `used ${ago(p.lastUsed)}` : "not used yet"
+  return `${keeper} · added ${when(p.createdAt)} · ${used}`
+}
+
+/**
+ * This device's passkeys, on the device: Add a passkey, and Remove. A passkey lets the device
+ * make step-up changes after a check and sign in again when its pairing runs out.
+ */
+function PasskeysSection() {
+  const refresh = useRefresh()
+  const { device: me, passkeyName, url } = useRemote()
+  const list = $api.useQuery("get", "/api/remote/devices")
+  const mine = list.data?.find((d) => d.id === me?.id) ?? me
+  const passkeys = mine?.passkeys ?? []
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const [removing, setRemoving] = useState<RemotePasskey>()
+  const remove = $api.useMutation(
+    "delete",
+    "/api/remote/devices/{id}/passkeys/{passkey}",
+    {
+      onSuccess: () => {
+        setRemoving(undefined)
+        refresh()
+        void readAuthStatus().catch(() => {})
+      },
+      onError: (err) =>
+        toast.error("Could not remove the passkey", {
+          description: errorMessage(err),
+        }),
+    }
+  )
+
+  async function add() {
+    setBusy(true)
+    setError(undefined)
+    try {
+      try {
+        setRemoteDevice(await runPasskey("register"))
+      } catch (e) {
+        // Another passkey needs a check with one the device has first.
+        if (!(e instanceof PasskeyError) || e.type !== problemTypes.stepUp)
+          throw e
+        if (!(await askStepUp({ type: e.type, detail: e.message }))) return
+        setRemoteDevice(await runPasskey("register"))
+      }
+      toast.success("Passkey added", {
+        description: "This device can make changes after a passkey check now.",
+      })
+      refresh()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="grid gap-2">
+      <SectionHeader
+        title="This device's passkeys"
+        icon={FingerprintIcon}
+        count={passkeys.length || undefined}
+        actions={
+          passkeyName && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy || !passkeysAvailable()}
+              onClick={() => void add()}
+            >
+              {busy ? <Spinner /> : <PlusIcon />}
+              Add a passkey
+            </Button>
+          )
+        }
+      />
+      <p className="text-xs/relaxed text-muted-foreground">
+        {passkeyName
+          ? `With a passkey for ${passkeyName}, this device can push, change settings and allow bigger requests after a quick check, which lasts 10 minutes, and it signs in again when its pairing runs out. iCloud Keychain and Google Password Manager may sync it to your other devices; it still works only with this device's pairing.`
+          : `This device opened Studio by its address, and a passkey belongs to a name. Open ${url ?? "Studio by its name"} and pair there to add one.`}
+      </p>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      {passkeys.length > 0 && (
+        <ul
+          className="divide-y overflow-hidden rounded-(--radius) border bg-card text-xs"
+          aria-label="Passkeys"
+        >
+          {passkeys.map((p) => (
+            <li
+              key={p.id}
+              className="flex min-h-(--wb-row) items-center gap-3 px-3 py-1.5"
+            >
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="truncate font-medium">{p.name}</span>
+                <span className="text-caption text-muted-foreground">
+                  {passkeyText(p)}
+                </span>
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                title="Remove"
+                aria-label={`Remove the passkey for ${p.name}`}
+                onClick={() => setRemoving(p)}
+              >
+                <TrashIcon />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <AlertDialog
+        open={!!removing}
+        onOpenChange={(open) => !open && setRemoving(undefined)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this passkey?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Studio forgets it: it no longer signs this device in or allows
+              changes. It stays in your password manager until you delete it
+              there.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={remove.isPending}
+              onClick={(e) => {
+                e.preventDefault()
+                if (removing && me)
+                  remove.mutate({
+                    params: { path: { id: me.id, passkey: removing.id } },
+                  })
+              }}
+            >
+              {remove.isPending && <Spinner />}
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  )
+}
+
 /** The paired devices, with Rename and Revoke; on the host also Add a device and Revoke all. */
 function DevicesSection({ v }: { v?: RemoteAccess }) {
   const refresh = useRefresh()
@@ -495,6 +689,23 @@ function DevicesSection({ v }: { v?: RemoteAccess }) {
         description: errorMessage(err),
       }),
   })
+  const allow = $api.useMutation(
+    "post",
+    "/api/remote/devices/{id}/passkey-window",
+    {
+      onSuccess: (d) => {
+        toast.success(`${d.name} may add a passkey now`, {
+          description:
+            "On the device, open Settings → Remote access → Add a passkey within 10 minutes.",
+        })
+        refresh()
+      },
+      onError: (err) =>
+        toast.error("Could not allow a passkey", {
+          description: errorMessage(err),
+        }),
+    }
+  )
   const host = !!v
   return (
     <section className="grid gap-2">
@@ -597,10 +808,28 @@ function DevicesSection({ v }: { v?: RemoteAccess }) {
                       seen {ago(d.lastSeen)} from{" "}
                       <span className="font-mono">{d.lastIp}</span>
                     </span>
+                    <span className="text-caption text-muted-foreground">
+                      {devicePasskeys(d)}
+                    </span>
                   </span>
                 )}
                 {renaming !== d.id && (
                   <span className="flex shrink-0 items-center">
+                    {host && (d.passkeys ?? []).length === 0 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        disabled={allow.isPending}
+                        title="Let it add a passkey in the next 10 minutes"
+                        onClick={() =>
+                          allow.mutate({ params: { path: { id: d.id } } })
+                        }
+                      >
+                        <FingerprintIcon />
+                        Allow a passkey
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="ghost"
@@ -656,7 +885,7 @@ function DevicesSection({ v }: { v?: RemoteAccess }) {
                 ? "Every paired device is signed out now, and remote access turns off. Pair them again to use them."
                 : me?.id === revoking?.id
                   ? "This device is signed out now. Pair it again from the host to use it."
-                  : "It is signed out now, and its open pages stop. Pair it again to use it."}
+                  : "It is signed out now, its open pages stop, and Studio forgets its passkeys. Pair it again to use it."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -688,6 +917,10 @@ const logText: Record<RemoteLogEntry["kind"], string> = {
   expired: "Signed out after its time ran out",
   "new-ip": "Came from a new address",
   failed: "Failed attempt",
+  "passkey-added": "Passkey added",
+  "passkey-removed": "Passkey removed",
+  "signed-in": "Signed in with its passkey",
+  "step-up": "Passkey check",
 }
 
 /** The latest pairings, revokes and failed attempts. */

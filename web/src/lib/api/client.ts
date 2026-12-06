@@ -1,6 +1,8 @@
 import createFetchClient from "openapi-fetch"
 import createClient from "openapi-react-query"
 import type { components, paths } from "./schema.gen"
+import { onDevice } from "@/lib/remote"
+import { askStepUp, isStepUpProblem } from "@/lib/step-up"
 
 export const fetchClient = createFetchClient<paths>({
   baseUrl: window.location.origin,
@@ -15,6 +17,29 @@ fetchClient.use({
     if (response.headers.get("X-Studio-Waiting") === "keychain")
       window.dispatchEvent(new Event("studio-keychain-locked"))
     return response
+  },
+})
+
+// On a paired device, a change Studio refuses for want of a passkey check asks for one, then
+// runs again (docs/design/remote-access.md). Reads that need one stay refused: a page that
+// loads shouldn't ask for a passkey by itself.
+const again = new WeakMap<Request, Request>()
+fetchClient.use({
+  onRequest({ request }) {
+    if (onDevice() && request.method !== "GET" && request.method !== "HEAD")
+      again.set(request, request.clone())
+  },
+  async onResponse({ request, response }) {
+    const retry = again.get(request)
+    again.delete(request)
+    if (response.status !== 403 || !retry) return response
+    const problem: unknown = await response
+      .clone()
+      .json()
+      .catch(() => null)
+    if (!isStepUpProblem(problem)) return response
+    if (!(await askStepUp(problem))) return response
+    return fetch(retry)
   },
 })
 

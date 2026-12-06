@@ -1,3 +1,4 @@
+import { useEffect } from "react"
 import {
   Link,
   Outlet,
@@ -6,6 +7,9 @@ import {
 import type { QueryClient } from "@tanstack/react-query"
 import { ApprovalNotices } from "@/components/approval-stack"
 import { LoginWindowHost } from "@/components/mcp/login-window"
+import { StepUpDialog } from "@/components/step-up-dialog"
+import { registerWorker } from "@/lib/notifications"
+import { onDevice } from "@/lib/remote"
 import { WindowBar, WindowEdges } from "@/components/window-bar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { Toaster } from "@/components/ui/sonner"
@@ -39,12 +43,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 function RootLayout() {
   useEvents()
   useHistoryKeys()
+  // A paired device's notifications go through a service worker (lib/notifications.ts).
+  useEffect(() => {
+    if (onDevice()) registerWorker()
+  }, [])
   return (
     <TooltipProvider>
       <Outlet />
       <WindowEdges />
       <ApprovalNotices />
       <LoginWindowHost />
+      <StepUpDialog />
       <Toaster position="top-center" closeButton />
     </TooltipProvider>
   )

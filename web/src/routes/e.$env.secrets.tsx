@@ -41,7 +41,7 @@ import { $api, type Secret } from "@/lib/api/client"
 import { groupByScope, scopeValue, type SecretGroup } from "@/lib/secrets"
 import { cn, formatAge } from "@/lib/utils"
 import { HostOnlyNote } from "@/components/host-only"
-import { hostOnlyShort, useOnDevice } from "@/lib/remote"
+import { useOnDevice, useStepUpBlock } from "@/lib/remote"
 
 export const Route = createFileRoute("/e/$env/secrets")({
   // edit opens the dialog of the secret with that ID, as a secret.rejected card does.
@@ -90,8 +90,10 @@ function SecretsPage() {
   const groups = groupByScope(secrets.data ?? [], teammateNames, sandboxNames)
   const empty = !secrets.isPending && groups.length === 0
   const managed = useManagedSecrets(env)
-  // A paired device never reads or writes a secret (docs/design/remote-access.md).
+  // A paired device never reads a secret, and writes one only after a passkey check
+  // (docs/design/remote-access.md).
   const device = useOnDevice()
+  const blocked = useStepUpBlock()
 
   return (
     <>
@@ -103,8 +105,8 @@ function SecretsPage() {
               <Button
                 ref={add}
                 size="sm"
-                disabled={device}
-                title={device ? hostOnlyShort : undefined}
+                disabled={!!blocked}
+                title={blocked}
                 onClick={() => setDialog({})}
               >
                 <PlusIcon />
@@ -143,8 +145,9 @@ function SecretsPage() {
       >
         {device && (
           <HostOnlyNote>
-            Add and change secrets on the computer running Studio. A paired
-            device never sees their values.
+            {blocked
+              ? "Add and change secrets on the computer running Studio, or add a passkey to this device. A paired device never sees their values."
+              : "This device adds and changes secrets after a passkey check, but never sees their values."}
           </HostOnlyNote>
         )}
         {secrets.isPending ? (
@@ -168,8 +171,8 @@ function SecretsPage() {
               <Button
                 ref={add}
                 size="sm"
-                disabled={device}
-                title={device ? hostOnlyShort : undefined}
+                disabled={!!blocked}
+                title={blocked}
                 onClick={() => setDialog({})}
               >
                 <PlusIcon />
