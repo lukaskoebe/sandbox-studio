@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
@@ -43,6 +44,10 @@ var SeedChat func(ctx context.Context, chatID string, count int) error
 // SetBase records the base image a sandbox runs and the release it came with, as an older
 // Studio would have (PUT /api/e2e/sandboxes/{id}/base). Studio sets it.
 var SetBase func(ctx context.Context, sandboxID, image, version string) error
+
+// AgeRemoteDevice moves a paired device's times back by d, so that its pairing expires (POST
+// /api/e2e/remote/devices/{id}/age). Studio sets it.
+var AgeRemoteDevice func(ctx context.Context, id string, d time.Duration) error
 
 // Control returns the control API, which Studio mounts under ControlPrefix on its API mux:
 // it gets the same login and Host and Origin checks as the rest of the API. It exists only
@@ -104,8 +109,28 @@ var SetBase func(ctx context.Context, sandboxID, image, version string) error
 //	                                    image the sandbox's VM was made from, straight into the store
 //	PUT  /api/e2e/sandboxes/{id}/layout   {"old": true}: its disks in microsandbox's layout from
 //	                                    before 0.7.12, as macOS has them until Move disks
+//	POST /api/e2e/remote/devices/{id}/age {"days": 15}: the paired device's pairing, last visit
+//	                                    and last sign-in that much earlier, in memory
 func (r *Runtime) Control() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/e2e/remote/devices/{id}/age", func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Days int `json:"days"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil || body.Days < 1 || body.Days > 1000 {
+			http.Error(w, "want {days}, 1 to 1000", http.StatusBadRequest)
+			return
+		}
+		if AgeRemoteDevice == nil {
+			http.Error(w, "no remote access", http.StatusNotFound)
+			return
+		}
+		if err := AgeRemoteDevice(req.Context(), req.PathValue("id"), time.Duration(body.Days)*24*time.Hour); err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/layout", func(w http.ResponseWriter, req *http.Request) {
 		var body struct {
 			Old bool `json:"old"`

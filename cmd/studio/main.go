@@ -744,7 +744,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	mgr.SetSystemConfig(mcpServers.SystemFiles)
 	apiDoc := apiServer.Register(mux).OpenAPI()
 	mux.Handle("/", webui.Handler())
-	registerControl(mux, st, engine, gw)
+	registerControl(mux, st, engine, gw, remoteAccess)
 	// DevTools hosts carry their grant and pass auth to the broker's route (internal/browser/devtools.go).
 	// An app's redirects to localhost or the computer's own name land on its previews (internal/preview/redirect.go).
 	redirects := &preview.Redirects{Auth: auth, Hostname: func(id string) string {

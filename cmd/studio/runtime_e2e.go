@@ -24,6 +24,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/npmrelease"
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/secrets"
@@ -170,7 +171,8 @@ func hostLogins(data string) *hostlogins.Finder {
 
 // registerControl serves the control API behind the API's login, like the rest of the API. Its
 // requests are decided by the policy, as a sandbox's connections are.
-func registerControl(mux *http.ServeMux, st *store.Store, engine *policy.Engine, gw *gateway.Gateway) {
+func registerControl(mux *http.ServeMux, st *store.Store, engine *policy.Engine, gw *gateway.Gateway, ra *remote.Server) {
+	e2e.AgeRemoteDevice = ra.Devices.Age
 	e2e.Rejected = func(ctx context.Context, sandboxID, host string, names []string) error {
 		sb, err := st.LookupSandbox(ctx, sandboxID)
 		if err != nil {

@@ -29,6 +29,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/npmrelease"
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/sshconfig"
@@ -405,7 +406,7 @@ func hostLogins(string) *hostlogins.Finder {
 }
 
 // registerControl adds the e2e control API to the API mux; production has none.
-func registerControl(*http.ServeMux, *store.Store, *policy.Engine, *gateway.Gateway) {}
+func registerControl(*http.ServeMux, *store.Store, *policy.Engine, *gateway.Gateway, *remote.Server) {}
 
 // msbBackupEvery is how often Studio looks whether msb's catalog changed since its last copy,
 // and msbBackupsKept how many copies it keeps.
