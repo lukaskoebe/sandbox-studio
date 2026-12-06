@@ -596,6 +596,62 @@ At the end, OpenCode 2.4.5 (the release binary, its sum checked) ran the same wa
   - The TUI with an API key asked "Make auto mode your default permission mode?" on its first
     start, and that dialog swallowed the first prompt.
 
+## S15 — The desktop app and a pinned CA (2026-12-07)
+
+The question: can the app's webview open another computer's Studio and trust that Studio's remote
+CA for that one origin, without the system trusting it? That is what "Connect to another Studio"
+needs (remote access, stage 3). The terminal does it in Go (`studio pair`). A webview does its own
+TLS.
+
+**Linux (WebKitGTK 4.1, 2.52.6): works.** A C prototype loaded a page from a loopback server with a
+private CA and a leaf that the CA signs. The server sent the leaf alone, as Studio does. The view's
+`load-failed-with-tls-errors` signal hands over the certificate the server showed.
+`g_tls_certificate_verify(cert, identity, pinned_ca)` checks it against the pinned CA and the host
+name. `webkit_web_context_allow_tls_certificate_for_host(context, cert, host)` then allows that
+certificate for that host, and the page loads again. After that, the page's `fetch()` and its
+`wss://` WebSocket both worked. Without the allowance, the load failed with "Unacceptable TLS
+certificate". Nothing changes outside the web context.
+
+- The allowance is for one certificate, not for the CA. Studio's leaf changes when it renews, when
+  the names change and with a new CA. The signal fires only for page loads, so a leaf that changes
+  under an open page breaks its fetches and its WebSocket until a reload. The app can check the
+  leaf from Go ahead of time, or reload on a failed load.
+- Wails v3 makes its views with the default web context, and `NativeWindow()` gives the
+  `GtkWindow`. The app would find the `WebKitWebView` in the window's widgets for the signal. GTK4
+  builds (WebKitGTK 6.0) have the same call on the network session:
+  `webkit_network_session_allow_tls_certificate_for_host`.
+- The offscreen window needed `WEBKIT_DISABLE_COMPOSITING_MODE=1` here (no GL). A real window
+  doesn't.
+
+**macOS (WKWebView): a likely path, not tried.** No Mac was at hand. WKWebView asks its navigation
+delegate about server trust, through `webView:didReceiveAuthenticationChallenge:completionHandler:`.
+The app would set the pinned CA as the only anchor (`SecTrustSetAnchorCertificates` and
+`SecTrustSetAnchorCertificatesOnly`), evaluate, and answer with a credential for that trust. Wails
+v3's `WebviewWindowDelegate` is the navigation delegate but doesn't have that method. The app
+would need a Wails change, or to add the method to Wails' class at run time with the Objective-C
+runtime. Whether the delegate is also asked for subresources and WebSockets is unverified.
+
+**Windows (WebView2): no path without Wails.** WebView2 has `ServerCertificateErrorDetected`
+(`ICoreWebView2_14`). It gives the server's certificate, which Go could check against the pinned
+CA, and `AlwaysAllow` allows it for the session. go-webview2 has the bindings, but Wails v3 keeps
+its `edge.Chromium` unexported and offers no hook. The app-wide alternative,
+`--ignore-certificate-errors-spki-list` in `AdditionalBrowserArgs`, pins a leaf key. Studio makes a
+new key with each leaf, and the flag holds for the whole browser process.
+
+**Beyond TLS.** The app's bridge (`cmd/studio-app/bridge.go`) takes messages from Studio's own
+origin. A remote origin must get no bridge, or only the window buttons. In the prototype's page,
+`PublicKeyCredential` and `navigator.credentials` were undefined: WebKitGTK offers no passkeys, so
+a Linux app would stay at the steer tier, like a terminal. The app would also need its own
+pairing screens and its own list of remote Studios.
+
+**Recommendation:** don't build it yet. Linux is easy, but macOS needs a Wails change or run-time
+patching, and Windows needs a Wails change. The terminal (`studio pair`, `-connect`) and a paired
+browser already cover another computer's Studio. Next step: ask Wails upstream for a server-trust
+hook on every platform: a callback with the certificate and the host that answers allow or deny.
+Then build all three on it, with the bridge closed to remote origins. The Linux prototype is
+`webkit_web_context_allow_tls_certificate_for_host` behind `load-failed-with-tls-errors`, as
+above.
+
 ## Still open
 
 - S1–S3 on the Mac: GitHub's macOS runners have no Hypervisor.framework, so this needs a
@@ -610,6 +666,8 @@ At the end, OpenCode 2.4.5 (the release binary, its sum checked) ran the same wa
   studio-agent, arm64.
 - S14: the MCP locks in a VM on port 443, with ACP `session/new` servers and a real model
   turn; Codex hot reload.
+- S15: the desktop app's "Connect to another Studio". It waits on a server-trust hook in Wails
+  for macOS and Windows. The macOS delegate path is untried.
 - S8: subscription logins are built, and the Claude sign-in worked on the owner's machine
   (2026-10-17). A Claude session and chat on it and the ChatGPT login are still to be run, with
   the steps in [harnesses](harnesses.md#subscription-logins-built-pending-live-verification).

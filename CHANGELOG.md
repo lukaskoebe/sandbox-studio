@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **The terminal reaches another computer's Studio.** Turn on remote access there, then run
+  `studio pair https://my-pc.fritz.box:7881` once. Compare the certificate's six words with
+  Settings → Remote access, type the code that Add a device shows, and choose Allow there. After
+  that, `studio -connect my-pc tui` and `studio -connect my-pc ls` (or `STUDIO_CONNECT=my-pc`)
+  work against that Studio. Only that Studio's certificate is trusted, and the pairing is kept in
+  the system's keychain. A paired terminal reads, chats, approves and starts and stops computers;
+  deleting, restoring and settings stay on that computer, and say so. `studio unpair` removes it.
+- Studio's own flags, such as `-addr`, given after a command now say they go before it.
+
 ## v0.35.0 — 2026-12-06
 
 - **Remote access**, in **Settings**, lets you use Studio from your phone on your home Wi-Fi,

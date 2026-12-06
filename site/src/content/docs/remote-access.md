@@ -7,6 +7,7 @@ Studio answers only on the computer it runs on. There are two ways to use it fro
 
 - **From a laptop:** an SSH tunnel gives you all of Studio, previews and DevTools included. Nothing to turn on.
 - **From a phone or tablet:** turn on remote access, and pair the device. It follows your teammates, chats and approves, in its own browser, on your home Wi-Fi or over your router's VPN.
+- **From another computer's terminal:** with remote access on, [pair the terminal](#from-another-computers-terminal) once, then run `studio tui` and the sandbox commands against that Studio.
 
 ## From a laptop, through SSH
 
@@ -89,6 +90,34 @@ While a Studio page is open on the phone, it notifies you of new approvals, as o
 The log below shows pairings, denials, revokes, devices coming from a new address, passkeys added, removed and checked, sign-ins, and failed attempts.
 
 To keep remote access off for one run, start Studio with `-remote=off`.
+
+## From another computer's terminal
+
+A computer with Studio installed can pair its terminal with another computer's Studio, over remote access. Turn remote access on there first, as for a phone.
+
+```sh
+studio pair https://my-pc.fritz.box:7881
+```
+
+Use the address **Settings → Remote access** shows. Then:
+
+1. The terminal prints six words. Check that **Settings → Remote access** on the other computer shows the same ones under the certificate, and type `y`. From then on, the terminal trusts only that certificate for that Studio.
+2. Choose **Add a device** there, then **Next**, and type the eight-character code into the terminal.
+3. Both now show two words. Choose **Allow** there if they match.
+
+The pairing is kept in the system's keychain. Now put `-connect` before the command:
+
+```sh
+studio -connect my-pc tui
+studio -connect my-pc ls
+studio -connect my-pc approve <id>
+```
+
+`my-pc` is the first part of the address; the whole address works too. Set `STUDIO_CONNECT=my-pc` to make it the default. `studio pair` alone lists the pairings.
+
+A terminal can't check a passkey, so it does what a phone without one does: read, chat, approve exact hosts, and start, stop and open computers. `studio rm`, `studio restore` and settings stay on the other computer, or a phone with a passkey, and say so.
+
+Quitting doesn't sign the terminal out. `studio unpair my-pc` removes it from the other computer's devices and forgets it here. When the other computer revokes it, the next command says to pair again.
 
 ## Away from home, over WireGuard
 

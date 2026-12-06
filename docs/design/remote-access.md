@@ -1,8 +1,9 @@
 # Remote access to Studio (design)
 
 Status: stages 0, 1 and 2 built, 2026-12-06; where the build differs from this proposal,
-[As built](#as-built-stages-0-and-1) and [As built (stage 2)](#as-built-stage-2) say so. Stage 3
-is a proposal. It comes from the user's request of 2026-12-05:
+[As built](#as-built-stages-0-and-1) and [As built (stage 2)](#as-built-stage-2) say so. Stage 3's
+terminal client is built too ([As built (stage 3, clients)](#as-built-stage-3-clients)); the rest
+of stage 3 is a proposal. It comes from the user's request of 2026-12-05:
 "create a plan for securely remote controlling sandbox-studio via the network. (should also work on
 my local home network)". Line numbers are from `main` at 2a859f4a. **Unverified** marks what nobody
 has run, or read in a primary source, yet.
@@ -84,8 +85,8 @@ None of these is a hole on loopback today. Finding 1 is a risk now, whenever `de
 |---|---|---|---|
 | Browser on a phone or tablet | chats, approvals, questions, start/stop, Home, notifications | only through `dev:lan` (finding 1) | the main target: stages 1–2 |
 | Browser on a laptop | the full UI, previews and DevTools included | yes, through an SSH tunnel on the same port | stage 0 documents it; stage 1 also serves it, without previews |
-| `studio tui` and `studio <command>` | from another computer's terminal | yes: `ssh -t host studio tui`, `ssh host studio approve …` (`docs/tui.md:746`) | stays SSH; a direct remote mode waits for stage 3 |
-| Desktop app on another computer | a window onto a remote Studio | no: it asks the local `studio login-url` | stage 3: pair it like a device and pin the CA |
+| `studio tui` and `studio <command>` | from another computer's terminal | yes: `ssh -t host studio tui`, `ssh host studio approve …` (`docs/tui.md:746`) | stage 3, built: `studio pair <url>`, then `studio -connect <name> tui` ([as built](#as-built-stage-3-clients)) |
+| Desktop app on another computer | a window onto a remote Studio | no: it asks the local `studio login-url` | stage 3: pair it like a device and pin the CA; waits on Wails (spike S15) |
 | Agent command (`studio` in a computer) | the user over SSH into a computer | yes, through the host's `studio ssh-proxy` | unchanged; `ssh -J host` works |
 
 **What the user likely wants first:** the web UI on a phone on the home network, to follow
@@ -476,6 +477,74 @@ the credential kept in the OS keychain, the CA pinned. The desktop app's "Connec
 Studio", with the CA fingerprint from the QR (pinning in Wails' webviews is **unverified**).
 Bring-your-own certificate (tailnet). The previews spike. Optionally, move loopback sessions to
 a table too, so logout revokes (finding 2).
+
+#### As built (stage 3, clients)
+
+Built 2026-12-07: the terminal pairs and reaches a remote Studio. The desktop app doesn't yet
+(spike S15).
+
+- **Command shape.** `studio pair [-name <name>] <address>` pairs once. The address is the one
+  Settings → Remote access shows, such as `https://studio-host.fritz.box:7881`. The port defaults
+  to 7881, and `/pair` on the end is ignored. Then `studio -connect <name> tui` and
+  `studio -connect <name> <command>` reach that Studio. `<name>` is the address or its first label
+  (`studio-host`). `$STUDIO_CONNECT` does the same, and the flag wins. `studio pair` alone lists the
+  pairings. `studio unpair <name>` signs out there and forgets the pairing here. It was `-remote`
+  in the proposal; that flag was taken (`-remote=off` keeps the listener closed).
+- **Flags before the command.** Go's flag package stops at the first word that isn't a flag, so
+  `-connect` goes before the command. After it, the sandbox commands say so, and `studio tui`
+  refuses extra words. An explicit `-connect` on a command that only works on this computer's
+  Studio (`quit`, `restart`, `login-url`, `ssh`, a bare `studio`, …) is an error.
+  `$STUDIO_CONNECT` never reaches those commands, so it can't stop the local Studio by mistake.
+- **Pairing from a terminal** (`internal/remoteclient`):
+  1. It fetches `/ca.crt` over TLS that trusts nothing yet. It checks that the certificate is a CA
+     with name constraints, and that the leaf the listener showed on that connection chains to
+     it for the host name.
+  2. It prints the CA's six words and its SHA-256. The owner compares them with Settings → Remote
+     access and types y. Anything else stops.
+  3. Then it pins the CA: from here on, TLS to that Studio trusts that CA alone, never the system
+     roots. Studio's CA may only sign for private names, so this trusts nothing else.
+  4. It asks for the code that Add a device shows. A wrong code is asked again. It claims with
+     `POST /api/pair/claim`, sending the listener's origin as `Origin`, as the pairing page does.
+  5. It prints the two match words and asks `/api/pair/status` every 3 s until Allow. The answer
+     that says allowed sets the device cookie.
+  The device's name on the host is `-name`, or "Terminal on <this computer's name>". The host
+  lists it by its User-Agent, `SandboxStudio-Terminal/<version> (<system>)`.
+- **What is kept where.** The cookie and the pinned CA (DER) are one item in the OS keychain:
+  service "Sandbox Studio", account `remote-device <origin>`. This uses the vault's keychain
+  code (`secrets.KeychainItem`). So a changed index can't point the cookie at another CA. An index
+  of the pairings, with nothing secret in it, is `remotes.json` in `$SANDBOX_STUDIO_HOME`, else in
+  `sandbox-studio` in the user's config directory. There is no file fallback for the cookie. A
+  computer without a keychain can't pair yet.
+- **The client** (`internal/tui`). `tui.ConnectRemote` checks `/api/auth/status` first. The client
+  then sends the device cookie, `Origin` and the User-Agent with every request. Event streams,
+  chat streams and terminals go over `wss://` through the same pinned transport.
+  - A cookie the server sets replaces the kept one. One cleared with `Max-Age=-1` drops it, so it
+    isn't sent again.
+  - `Close` doesn't sign out: on the listener, `/api/auth/logout` revokes the device. Only
+    `studio unpair` calls it.
+  - The terminal gets its own wording for refusals:
+    - A 401 says the pairing ended (revoked, signed out or expired) and gives `studio pair <url>`.
+    - A step-up or no-passkey problem says a terminal can't make a passkey check. It says to do
+      the action on the host or in a browser paired with a passkey.
+    - `HostOnly` is replaced by a sentence for a terminal.
+  - A leaf that the pinned CA didn't sign (a new CA, or someone in between) gets its own message,
+    and the cookie isn't sent.
+- **Tier.** A terminal can't make a passkey check, so it stays at the steer tier. `ls`, `show`,
+  `start`, `stop`, `suspend`, `resume`, `create`, `fork`, `ask`, chats, approvals of the exact
+  host, checkpoints and terminals work. `rm` and `restore` (step-up) fail with the passkey
+  message. Host-only routes fail with the host-only one.
+- **Tests.** `internal/tui/remote_test.go` runs a test Studio's real remote listener on
+  127.0.0.1, standing in for wlan0, as `studio-host.fritz.box`. Over it, the tests cover:
+  pairing as `studio pair` does it (CA words, a wrong code, a lower-case code, match words, the
+  host's Allow), reads, the event stream, stop, a terminal's WebSocket past the guards, the
+  step-up and host-only messages, revoke (401, cookie dropped), sign-out, and a new CA. The
+  store and the command-line rules have unit tests with a fake keychain. Nothing touches the OS
+  keychain.
+- **Not done or unverified.** The desktop app (S15: Linux works in a prototype, macOS and Windows
+  need a server-trust hook in Wails). A certificate of the owner's own (the other half of stage 3)
+  can't pair a terminal yet: pairing wants the leaf to chain to `/ca.crt`. Sign-out revokes the
+  device today. If browser sessions become revocable apart from devices, `studio unpair` should
+  follow. No run against a real second computer yet.
 
 ## UI sketch
 

@@ -55,6 +55,8 @@ Unlike the commands above, these work without a running Studio, except `login-ur
 | `studio doctor` | Checks that this machine can run Studio and says how to fix what can't: virtualization (KVM, Hypervisor.framework or Windows Hypervisor Platform), the microsandbox runtime, the base image, the data directory, free disk space, the port, the SSH agent, the memory model, microsandbox's database, the sandbox VMs, leftover VMs and the sandboxes' storage. Exits 1 if a check fails. **Settings → Runtime** shows the same checks. |
 | `studio login-url` | Prints a fresh one-time login link for the running Studio. |
 | `studio tui` | Opens the [terminal UI](../tui/). |
+| `studio pair [-name <name>] [<address>]` | Pairs this computer with another computer's Studio, so `studio -connect <name> tui` and the commands above reach it. Without an address it lists the pairings. See [Remote access](../remote-access/#from-another-computers-terminal). |
+| `studio unpair <name>` | Ends a pairing: it removes this computer from that Studio's devices and forgets it here. |
 | `studio app` | Opens Studio in [a window of its own](../getting-started/#studio-in-a-window-of-its-own), starting Studio if it isn't running. Without the app or a display it opens the browser. |
 | `studio quit` | Stops the running Studio, as Ctrl-C in its window does, and waits until it has. The Studio app closes with it, and open pages say Studio quit. Computers keep running. **Quit Studio…** in the Studio menu, which the version line at the foot of the sidebar opens, or in the command palette (Ctrl+K), does the same from the browser. |
 | `studio restart` | Stops the running Studio and starts this binary in its place. The installer runs it. Computers keep running. |
@@ -145,3 +147,15 @@ from the running Studio; without one, you get commands and flags.
 Like `studio tui`, the commands connect to `127.0.0.1:7878`. For a Studio on another port, put
 the flag before the command: `studio -addr 127.0.0.1:9000 ls`. They connect to this machine
 only and sign in as you, so run them as the user Studio runs as.
+
+For another computer's Studio, pair this computer with it once, then put `-connect` before the
+command:
+
+```sh
+studio pair https://my-pc.fritz.box:7881
+studio -connect my-pc ls
+```
+
+`STUDIO_CONNECT=my-pc` does the same for every command. A paired terminal can't check a
+passkey, so `rm` and `restore` stay on that computer. See
+[Remote access](../remote-access/#from-another-computers-terminal).

@@ -26,6 +26,13 @@ Every command that talks to Studio takes `--env` (name or ID; default `$STUDIO_E
 first environment, as the web UI and TUI open) and `--json`. Sandboxes are named by name or ID.
 Flags go before or after the arguments; `--` ends them.
 
+Main's own flags, `-addr` and `-connect`, go before the command: Go's flag package stops at the
+first word that isn't a flag. A command that gets one after its name says so. `-connect <name>`
+(or `$STUDIO_CONNECT`) sends the commands and `studio tui` to another computer's Studio, which
+`studio pair <address>` paired this computer with. They sign in there as a paired device, at the
+steer tier, so `rm` and `restore` fail with a message that says where to do them
+([remote access, stage 3](design/remote-access.md#as-built-stage-3-clients)).
+
 ## Design
 
 - **A client of the API, nothing more** (`internal/cli`). It signs in as the local owner the way

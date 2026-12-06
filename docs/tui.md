@@ -50,6 +50,16 @@ studio tui        # in another terminal, on the same machine
 `studio -addr 127.0.0.1:9000 tui`. Without one it says so, prints the start command and exits with
 status 1. It doesn't start Studio itself.
 
+Another computer's Studio, with remote access on there, is one pairing away:
+
+```sh
+studio pair https://studio-host.fritz.box:7881   # once: compare the words, type the code, Allow
+studio -connect studio-host tui                   # then, as often as you like
+```
+
+`-connect` goes before `tui`, like `-addr`. `STUDIO_CONNECT=studio-host` does the same. See
+[Sign-in](#sign-in) for how the pairing works and what a paired terminal may do.
+
 ## The frame
 
 Every screen has a crumb row and a rule on top, and a rule, the key bar and the notice line at
@@ -749,12 +759,35 @@ and the schedule, stay in the browser.
    resulting session cookie in memory. That session is the TUI's own; a browser never sees it.
 4. On exit it calls `/api/auth/logout`, which clears the cookie.
 
-No endpoint was added for this. Nothing listens on the network: the TUI reaches Studio on its
-loopback address only, and refuses any other address.
+No endpoint was added for this. Signed in this way, the TUI reaches Studio on its loopback
+address only, and refuses any other address. Another computer's Studio takes a pairing instead
+([A remote Studio](#a-remote-studio)).
 
 Studio's sessions are signed cookies with no server-side list, as in the browser. Logout clears
 the cookie in the client, but a copy of the cookie stays valid until its 30-day lifetime. A
 revocable session table would be a change to the web sessions too; it is not part of the TUI.
+
+### A remote Studio
+
+With `-connect`, the TUI and the sandbox commands sign in as a paired device of another
+computer's Studio, over its remote listener ([remote access](design/remote-access.md#as-built-stage-3-clients)):
+
+1. `studio pair <address>` fetches that Studio's CA and prints its six words. Compare them with
+   Settings → Remote access on that computer and type y. From then on, only that CA is trusted
+   for that Studio, never the system's roots.
+2. Choose Add a device there and type the code it shows. Both sides then show two words; choose
+   Allow there if they match.
+3. The device cookie and the CA are kept in the OS keychain, under "Sandbox Studio". `studio pair`
+   alone lists the pairings.
+
+A terminal can't make a passkey check, so it keeps the steer tier. It reads, chats, approves,
+starts and stops computers and opens their terminals. Deleting, restoring and settings need a
+passkey, and secrets and Studio itself stay on the host. Those fail with a message that says
+where to do them.
+
+Quitting the TUI doesn't sign out, since signing out removes the device there.
+`studio unpair <name>` does that and forgets the pairing. When the host revokes the device, or
+it expires, the next request says so and asks you to pair again.
 
 ## Terminal
 
