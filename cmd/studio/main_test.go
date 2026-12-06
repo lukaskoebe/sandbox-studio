@@ -42,9 +42,15 @@ func TestServiceAddrs(t *testing.T) {
 			t.Errorf("serviceAddrs(%q) = %q, %q, %v; want %q, %q", addr, gateway, registry, err, want[0], want[1])
 		}
 	}
-	for _, addr := range []string{"127.0.0.1", "127.0.0.1:http", "127.0.0.1:0", "127.0.0.1:65534"} {
+	for _, addr := range []string{"127.0.0.1", "127.0.0.1:http", "127.0.0.1:0", "127.0.0.1:65533", "127.0.0.1:65534"} {
 		if _, _, err := serviceAddrs(addr); err == nil {
 			t.Errorf("serviceAddrs(%q) succeeded", addr)
 		}
+	}
+	if got := remotePort("127.0.0.1:7878"); got != 7881 {
+		t.Errorf("remotePort(7878) = %d, want 7881", got)
+	}
+	if got := remotePort("127.0.0.1:65532"); got != 65535 {
+		t.Errorf("remotePort(65532) = %d, want 65535", got)
 	}
 }

@@ -112,6 +112,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:7878", "listen address (loopback only)")
 	image := flag.String("image", defaultImage(), "base image for new sandboxes")
 	noBrowser := flag.Bool("no-browser", false, "don't open the login link in the browser on start")
+	remoteMode := flag.String("remote", "on", "remote access: on follows Settings → Remote access; off keeps it closed for this run")
 	flag.Usage = func() { cli.Help(flag.CommandLine.Output(), "", serverCommands, flag.CommandLine) }
 	if len(os.Args) > 1 && cli.IsHelp(os.Args[1]) {
 		cli.Help(os.Stdout, "", serverCommands, flag.CommandLine)
@@ -203,7 +204,11 @@ func main() {
 	// Studio opens itself when it runs in a terminal, as when studio.exe is double-clicked
 	// without the app or the tray beside it; not under a service manager or in tests.
 	open := !*noBrowser && term.IsTerminal(int(os.Stderr.Fd()))
-	err := run(*addr, *image, open, logPath, log)
+	if *remoteMode != "on" && *remoteMode != "off" {
+		fmt.Fprintf(os.Stderr, "studio: -remote must be on or off, not %q\n", *remoteMode)
+		os.Exit(cli.ExitUsage)
+	}
+	err := run(*addr, *image, open, *remoteMode == "off", logPath, log)
 	var restart *updateRestart
 	if errors.As(err, &restart) {
 		os.Exit(restartForUpdate(restart.resume, log))
@@ -238,7 +243,8 @@ func serverLogger() (*slog.Logger, string) {
 }
 
 // serviceAddrs derives the loopback addresses of the network gateway (port+1) and the
-// template registry (port+2) from the -addr port, so the default is 7878, 7879, 7880.
+// template registry (port+2) from the -addr port, so the default is 7878, 7879, 7880. Remote
+// access listens on port+3 by default (remotePort), so the port must leave room for it.
 // Each VM's configuration stores the gateway address and template image references
 // persist the registry address: both follow -addr deterministically and are never
 // silently chosen, so keep -addr stable for a data directory.
@@ -248,10 +254,23 @@ func serviceAddrs(addr string) (gateway, registry string, err error) {
 		return "", "", err
 	}
 	n, err := strconv.Atoi(port)
-	if err != nil || n < 1 || n > 65533 {
-		return "", "", fmt.Errorf("listen port %q must be between 1 and 65533", port)
+	if err != nil || n < 1 || n > 65532 {
+		return "", "", fmt.Errorf("listen port %q must be between 1 and 65532", port)
 	}
 	return net.JoinHostPort("127.0.0.1", strconv.Itoa(n+1)), net.JoinHostPort("127.0.0.1", strconv.Itoa(n+2)), nil
+}
+
+// remotePort is remote access's default port: -addr's port + 3, so 7881 by default.
+func remotePort(addr string) int {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65532 {
+		return 0
+	}
+	return n + 3
 }
 
 // defaultImage is the digest-pinned base image set by the release build
@@ -272,7 +291,7 @@ func defaultImage() string {
 // `git describe` output such as v1.2.3-4-gabc1234 or a bare commit hash.
 var releaseTag = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$`)
 
-func run(addr, image string, open bool, logPath string, log *slog.Logger) (err error) {
+func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Logger) (err error) {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
@@ -447,6 +466,9 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 		return err
 	}
 	bus := &events.Bus{}
+	// Remote access (docs/design/remote-access.md) needs the vault, which seals its CA's key. It starts
+	// listening once the handlers exist, below.
+	remoteAccess := newRemote(st, vault, bus, log, addr, remoteOff)
 	engine := &policy.Engine{Store: st, Bus: bus, Hold: 60 * time.Second, Log: log, Reviewer: &netreview.Reviewer{Store: st, Keys: vault}}
 	policyDone := make(chan struct{})
 	go func() { defer close(policyDone); engine.Run(ctx) }()
@@ -491,6 +513,7 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 		Resolvers: resolvers, Conns: conns, Records: records, Log: log, CA: authority, Secrets: vault, Caddy: caddy,
 		Virtual: append(integs.Routes(), transfers.VirtualHost()), Dial: upstreamDial(), UpstreamRoots: upstreamRoots(),
 		PrivateHosts: st.PrivateHosts, HostPorts: st.HostPorts, Own: []string{addr, gatewayAddr, templateRegistryAddr},
+		Listening: remoteAccess.Ports, // remote access's port, which Settings can change
 		Rejected: secretCheck.Rejected,
 		// An MCP broker VM's cards name its server, and it reaches the registry during its install.
 		Broker: mcpServers.BrokerInfo,
@@ -653,7 +676,8 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 		if err != nil {
 			log.Warn("doctor: count SSH agent forges", "err", err)
 		}
-		return doctorCheck(ctx, p.Data, image, addr, true, agentForges, embedder, st.AllSandboxes)
+		r := doctorCheck(ctx, p.Data, image, addr, true, agentForges, embedder, st.AllSandboxes)
+		return r.With(remoteAccess.Checks(ctx)...)
 	}}
 	if system.Autostart, err = autostart.Default(); err != nil {
 		log.Warn("autostart is unavailable", "err", err)
@@ -699,7 +723,7 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	previewLogins := preview.NewLogins()
 	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, Log: log, Addr: addr,
 		Integrations: integs, Git: gitRemote, System: system, Browser: brw, Chats: chats, Login: logins, Reach: gw, HostGit: api.HostGitIdentity,
-		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers}
+		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess}
 	// Heartbeats give teammates with open tasks their check-ins, and run scheduled tasks at their
 	// times, until ctx ends (docs/teammates.md).
 	beats := &heartbeat.Service{Store: st, Sandboxes: mgr, Chats: chats, Plan: apiServer.ChatLaunch, Bus: bus, Log: log}
@@ -718,7 +742,7 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	mgr.SetHarnessConfig(apiServer.HarnessConfig)
 	mgr.SetCredentialConfig(creds.Config)
 	mgr.SetSystemConfig(mcpServers.SystemFiles)
-	apiServer.Register(mux)
+	apiDoc := apiServer.Register(mux).OpenAPI()
 	mux.Handle("/", webui.Handler())
 	registerControl(mux, st, engine, gw)
 	// DevTools hosts carry their grant and pass auth to the broker's route (internal/browser/devtools.go).
@@ -735,6 +759,14 @@ func run(addr, image string, open bool, logPath string, log *slog.Logger) (err e
 	streams, endStreams := context.WithCancel(context.Background())
 	defer endStreams()
 	srv := &http.Server{Addr: addr, Handler: endWithShutdown(streams, handler), ReadHeaderTimeout: 10 * time.Second}
+	// The remote listener serves the same mux with its own chain (internal/remote): no preview,
+	// DevTools, launch, quit or exchange routes, and no session cookie or control token, only a
+	// paired device's cookie. Each request is checked against its route's tier.
+	go func() {
+		if err := remoteAccess.Run(ctx, endWithShutdown(streams, mux), api.RouteTiers(mux, apiDoc)); err != nil {
+			log.Error("remote access stopped", "err", err)
+		}
+	}()
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
