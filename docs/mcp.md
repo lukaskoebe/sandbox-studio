@@ -7,7 +7,7 @@ Studio is the MCP client of the real server. It pins each tool's definition and 
 through a gate, which can ask the user first. Package `internal/mcp`; the design and the user's
 decisions are in [design/mcp-servers.md](design/mcp-servers.md).
 
-Stages 1 to 4 are built:
+Stages 1 to 5 are built:
 
 - Remote servers, which Studio reaches over HTTPS, and [local servers](#local-servers): npm and
   PyPI packages that run in a broker VM of their own.
@@ -19,9 +19,10 @@ Stages 1 to 4 are built:
   `mcp.connect` card.
 - [Signing in](#signing-in) with OAuth to a remote server that asks for it, from Studio's UI,
   and the `mcp.login` card when the sign-in runs out.
+- [A local server's own sign-in](#signing-in-to-a-local-server): its program opens a page,
+  and the user signs in in [Studio's login window](#the-login-window) or in their own browser.
 
-The user guide is `site/src/content/docs/mcp-servers.md`. OCI images and OAuth inside a broker
-VM are later stages.
+The user guide is `site/src/content/docs/mcp-servers.md`. OCI images are a later stage.
 
 ## Setting a server up
 
@@ -290,8 +291,11 @@ Studio raises the stage 4 `mcp.login` card with `broker` set (`mcp.BrokerLogin`)
 wants you to sign in at <host>", the authorize URL, the port and path, the computer and when it
 runs out. A new attempt of the same server replaces the card.
 
-**Paste-back.** The card has **Open in my own browser**, which opens the authorize URL in a new
-tab, and the field **Paste the address your browser ended on**. The provider sends that tab to
+**Paste-back.** When the program waits on a port and the page is https, the card's first button
+is **Sign in here**, which opens [Studio's login window](#the-login-window). The second way, for
+a passkey or a device the provider trusts, is **Open in my own browser**, which opens the
+authorize URL in a new tab, and the field **Paste the address your browser ended on**. The
+provider sends that tab to
 `localhost:<port>`, which doesn't load on the user's computer. Studio replays the pasted
 address in the broker (`POST /mcp/{id}/login/{attempt}/replay`): it dials the port on the
 broker's loopback (`DialTCP`) and sends `GET <path and query> HTTP/1.1`, byte for byte as
@@ -320,14 +324,50 @@ the sign-in**, which empties the home and seeds it again from the image's skelet
 (`DELETE /mcp/{id}/login?reset=true`); the install in `/opt/mcp` stays. Both refuse while a
 process runs; Studio closes the sessions first and waits for them to stop.
 
-**Not built: the login browser.** The design's path 2, a Studio-owned window that streams a
-short-lived browser VM whose `localhost:<port>` forwards to the broker, isn't built. Its forward
-is: `Service.DialLoginForward` connects to the attempt's port in the attempt's broker, only while
-the attempt lasts and its process runs, and the connection ends when the attempt would. Nothing
-calls it yet. The rest is a VM kind for login browsers, its network (the authorize host and the
-identity providers it redirects through, for the session only, never Studio's services), its
-own live view, and a window in Studio's UI. The paste-back and device codes cover the same
-sign-ins with one more step for the user.
+### The login window
+
+**Sign in here** opens Studio's login window (`internal/mcp/login_browser.go`,
+`web/src/components/mcp/login-window.tsx`): a dialog of Studio's own that streams a browser
+started for this one sign-in. Studio draws everything around the page: "Studio's login
+window", "Sign in to <server>", the provider's host, the host of the page it shows now, the
+sites it may reach, **Close** and **Open in my own browser instead**. A page or an agent can
+only draw inside the frame. No agent drives the window; only the user's input reaches it.
+
+- **Its browser.** A browser VM of its own (sandbox kind `mcp-login`, no teammate), created when
+  the window opens and removed with its disks when it ends ([browser.md](browser.md#login-windows)).
+  The page runs in a fresh ephemeral session with its profile on tmpfs, and starts at the
+  attempt's authorize URL. The window answers at once with `starting`, then `open` once the page
+  is open. A VM per window means one sign-in shares nothing with another.
+- **Its network.** The gateway takes a login VM's connections down a branch of their own
+  (`internal/gateway/login.go`). It reaches HTTPS on port 443 of public names, and of those only
+  the site of the authorize URL's host and the sites a page of an allowed site sends it to, by a
+  redirect or a navigation it starts (a form that posts to the company's identity provider), as
+  `Sec-Fetch-Mode: navigate` and the `Referer` or `Origin` tell. What an allowed page loads passes
+  without adding its site. At most 24 sites, by registrable domain, for the window's lifetime. It
+  never reaches Studio's names (`*.studio.internal`), an IP address, a name on the environment's
+  local network list, another port, or a host a deny rule refuses, whatever it was sent to. No
+  rule allows its connections and no card asks about them: a sign-in passes through identity
+  providers the user can't judge better than the provider's page does, each card would stop it,
+  and the answers would go with the window. TLS is always terminated, so each request is decided
+  on its own; nothing is recorded, and no secret or browser login is sent.
+- **Its localhost.** The VM forwards the attempt's port alone. A connection to it reaches
+  `DialWindowForward`, which checks the VM is the window's and the port the attempt's, and then
+  `DialLoginForward`: the attempt's port in the attempt's broker, only while the attempt lasts and
+  its process runs. Any other port on its localhost reaches nothing Studio forwards.
+- **Signed in.** Studio reads the first request and status line of each forwarded connection. A
+  `GET` of the attempt's path that the program answers with a 2xx or 3xx records the sign-in
+  (`via: "window"`), ends the attempt and closes the card. The window stays 2 seconds, so the user
+  sees the program's page, then ends.
+- **Ends.** When the program took the answer, the user closes it, the attempt runs out or goes
+  (the program signed in another way or asked again), nobody watched its live view for 2 minutes,
+  or its browser didn't start. An ending window closes its session, which deletes the profile,
+  drops the forward and removes the VM with its disks. Closing it keeps the attempt, for the
+  user's own browser. A restart removes login VMs a previous run left.
+- **Limits.** One window per attempt: asking again while it is open gives the same window, and
+  an attempt whose window ended gets none. Studio runs 3 windows at once, in all environments.
+  The window opens only https pages, on a port the browser doesn't keep for itself.
+- **Not in it.** File uploads and drop-down lists drawn outside the page, which a teammate's live
+  view has: a sign-in page rarely needs them, and the user's own browser is a click away.
 
 ## Tools and policies
 
@@ -445,6 +485,7 @@ Under `/api/environments/{env}`:
 | `POST /mcp/{id}/login` | starts a sign-in: `{attempt, url, mode, redirectUri}` and the `studio_mcp_login` cookie; 422 with why it can't |
 | `POST /mcp/{id}/login/{attempt}/paste` | `{url}`: finishes a sign-in from the address the browser ended on |
 | `POST /mcp/{id}/login/{attempt}/replay` | `{url}`: replays the address the browser ended on in a local server's broker; `{status, text, signedIn, server}`, or 422 with why not |
+| `POST`, `GET`, `DELETE /mcp/{id}/login/{attempt}/window` | opens, reads or closes [Studio's login window](#the-login-window) for a local server's sign-in: `{attempt, title, host, page, sites, state, ended, problem, expires}`; 422 with why it can't open, 429 over the cap, 404 for no window. `GET .../window/live` is its live view (WebSocket) |
 | `DELETE /mcp/{id}/login` | signs out; for a local server, deletes its known token files, or with `?reset=true` resets its broker home |
 | `PUT /mcp/{id}/login/client` | `{clientId, clientSecret, redirectUri, scopes}`: the user's own client; an empty `clientId` goes back to registering |
 | `GET /sandboxes/{id}/mcp` | the computer's servers, the hash of the set, `restartNeeded` and `stale` |
@@ -513,3 +554,16 @@ fake authorization server, listens in the broker, and calls open-url. `web/e2e/m
 sees the card, opens the provider in its own tab, pastes a wrong state and the real address,
 calls the tool signed in, and forgets the sign-in from the server's page. A package ending in
 `-device` also prints a code to stderr, which the card shows.
+The login window: `login_browser_test.go` checks that a window forwards only its attempt's port
+and only from its own VM, that a refused answer signs nothing in, that the program's 2xx records
+`via: window` and closes the card, that it ends and removes its VM on the answer, Close, expiry,
+a lost attempt and idleness, one window per attempt, the cap, https only and a browser that
+doesn't start. `internal/gateway/login_test.go` checks its network: the sites it gains by
+redirects and navigations and not by a page's loads, Studio's names, IP addresses, the local
+network list, other ports and deny rules refused undialed, nothing after it ended, public
+addresses alone, and the cap on sites. `internal/browser/login_window_test.go` checks the
+VM's page, forward and end, its live view, and the sweep of leftovers. In the e2e build the
+fake browser's sign-in button on `auth.example.test/authorize` follows the fake provider's
+redirect, and `web/e2e/mcp-login-window.spec.ts` goes from the card through **Sign in here**
+to the provider's page in the window, presses its button, and sees the redirect reach the
+program, the window close itself and the tool work.

@@ -574,9 +574,9 @@ image build and a run in a VM are still open.
   variant of `DialForward`.
 - **Tests:** e2e with a fake server that prints an authorize URL and listens for the callback; live
   with a fake identity provider on the host.
-- **Built in part** 2026-12-05 ([mcp.md](../mcp.md#signing-in-to-a-local-server)): open-url,
-  paste-back replay, device codes, Sign out and Forget. Not built: the login browser of path 2.
-  Where it differs from the plan above:
+- **Built** ([mcp.md](../mcp.md#signing-in-to-a-local-server)): open-url, paste-back replay,
+  device codes, Sign out and Forget on 2026-12-05; the login window of path 2 on 2026-12-06
+  ([mcp.md](../mcp.md#the-login-window)). Where it differs from the plan above:
   - open-url raises a card without a sign-in the user started: a program opens its page when an
     agent first uses it, and nobody is at Studio to click first. A rate limit stands in (5 new pages
     per server in 10 minutes; the same page from the same process is the same attempt). The page
@@ -591,8 +591,39 @@ image build and a run in a VM are still open.
     (`io.github.lukaskoebe.sandbox-studio/sign-in`); without them, Sign out becomes **Forget the
     sign-in**, which resets the server's broker home from the image's skeleton.
   - Device codes, not in the plan: parsed from the process's stderr, best effort, shown on the card.
-  - `DialLoginForward` is the scoped forward of path 2 (port, broker, attempt, deadline), with tests;
-    the login VM kind, its egress rules, live view and window aren't built, so nothing calls it.
+  - `DialLoginForward` is the scoped forward of path 2 (port, broker, attempt, deadline). The
+    login window's forward reaches it through `DialWindowForward`, which also checks the VM.
+  - **A VM per login window, not a session in an environment-level login VM.** A sandbox row of
+    kind `mcp-login` with no teammate, created when the window opens and removed with its disks
+    when it ends. The browser service is keyed to teammates throughout (state, action log,
+    approvals, browser logins, owners, recordings); an owner of a new kind would have touched all
+    of it, and a login window needs none of it. So the login calls take a VM, not a teammate
+    (`StartLoginVM`, `OpenLogin`, `RelayLogin`, `EndLogin` in `internal/browser`), and reuse
+    the image, an ephemeral session (slot 1, `Fresh`, tmpfs profile), `forwards`, the live view
+    relay and `FilterInput`. A VM per window also means one sign-in shares no Chromium, cookie or
+    process with another. The cost is a boot per window and its memory while it lasts, which the
+    cap bounds.
+  - **Egress: no rules and no cards, the sign-in's sites for the window's lifetime.** Not
+    `Rule.ExpiresAt` rules: those are the environment's, show in its rule list and would apply to
+    its other VMs until they ran out. Not the usual cards: a sign-in passes through identity
+    providers the user can't judge better than the provider's page does, a card would stop it at
+    each, and the answers would go with the window. The gateway takes a login VM's connections down
+    a branch of their own (`internal/gateway/login.go`): HTTPS on 443 to public names, never
+    `*.studio.internal`, IP literals, the local network list or a deny rule. Within that, the
+    authorize host's site, plus a site a page of an allowed site redirects or navigates to
+    (`Sec-Fetch-Mode: navigate` with its `Referer` or `Origin`), at most 24. An allowed page's
+    loads pass without adding their site. TLS is always terminated so each request is decided on
+    its own; nothing is recorded.
+  - **Signed in** when the program answers a `GET` of the attempt's path with a 2xx or 3xx on the
+    forwarded connection, read from its first lines. The sign-in is recorded as `via: window`.
+  - **Ends** on that answer (after 2 seconds, so the user sees the program's page), Close, the
+    attempt's expiry or replacement, 2 minutes with no live view watching, or a browser that didn't
+    start. A restart removes leftover login VMs.
+  - **Limits:** one window per attempt (a closed window doesn't reopen; Open in my own browser
+    stays), 3 at once across environments, https pages only.
+  - **Left out:** file uploads and drop-down lists drawn outside the page, which a teammate's live
+    view has. Not tested on a real VM: the boot time of a login VM, a real provider's redirects
+    through the site set, and Chromium's `Sec-Fetch-Mode` and `Referer` on them.
 
 **Stage 6: hardening, as needed** (each small to medium): write-gated placeholders, elicitation as
 cards, resources and prompts, per-teammate accounts, the OpenCode 2.x lock, built-in OAuth apps and

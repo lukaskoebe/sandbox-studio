@@ -136,7 +136,8 @@ browser treats it as a secure context.
   sandbox's channel like a preview (`KindTCP`). `browser.Service.DialForward` checks the
   stream's VM is a browser VM, that the port is one it was told to forward, and that the
   sandbox still exists in the VM's environment, for the VM's teammate. Anything else closes
-  the connection, which the browser shows as a refused one.
+  the connection, which the browser shows as a refused one. A [login window](#login-windows)'s
+  VM forwards one port to an MCP server's broker instead.
 
 What this does and doesn't allow:
 
@@ -1191,6 +1192,31 @@ its page, after the save.
   and `Browser.setContentsSize`) gives frames of exactly the asked size, in the plain and the
   stealth Chromium, and that a size up to 3840×2160 isn't cut by the window's screen; and that
   a scale gives frames of that many pixels with the stream's bounds raised.
+
+## Login windows
+
+Studio's login window for a local MCP server's sign-in ([mcp.md](mcp.md#the-login-window))
+streams a browser VM that belongs to no teammate (`internal/browser/login_window.go`). The
+rest of this package is keyed to teammates: their state, action log, approvals, browser
+logins, notes, owners and recordings. A login window needs none of that, so it doesn't go
+through it. It has a VM of its own and four calls that take the VM, not a teammate:
+
+- **`StartLoginVM`** creates and boots a sandbox row of kind `mcp-login`, with no teammate and
+  the browser image (`sandboxes.Manager.CreateLoginBrowser`). One VM per window.
+- **`OpenLogin`** sends `forwards` with the sign-in's one port, then opens the page in ephemeral
+  slot 1 with `Fresh`: an empty profile on tmpfs, no copied logins. A page that fails to load
+  leaves the window on what the browser shows.
+- **`RelayLogin`** is the live view (stream port 9224), relayed like a teammate's. The user is
+  the only one who drives it, so input always passes, rebuilt by `FilterInput`. The page's
+  address goes to the window. The page's file and drop-down list requests aren't relayed.
+- **`EndLogin`** closes the session, which deletes the profile, clears the forwards and removes
+  the VM with its disks (`sandboxes.Manager.RemoveLoginBrowser`).
+
+`Run` removes login VMs a previous run of Studio left. `DialForward` sends a login VM's
+forwarded connection to `LoginForward` (`mcp.Service.DialWindowForward`), which connects only
+the sign-in's port to the program in the server's broker. The gateway takes the VM's
+connections down a branch of their own (`internal/gateway/login.go`): no rules, no cards, the
+sign-in's sites alone. The vault gives the VM no secret and no browser login.
 
 ## Limitations
 

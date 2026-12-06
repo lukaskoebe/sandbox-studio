@@ -55,7 +55,14 @@ A host the server's VM reaches, other than the package registry during the insta
 
 Some local servers sign in through a browser: the first time an agent uses one, its program tries to open the provider's sign-in page. The server's VM has no browser, so a card on Home says "Tracker wants you to sign in at auth.example.com" instead, naming the provider. Check that it's the provider you expect.
 
-1. Choose **Sign in** on the card, then **Open in my own browser**. The provider's page opens in a new tab.
+1. Choose **Sign in** on the card, then **Sign in here**. Studio's login window opens, with the provider's page in it.
+2. Sign in there. The provider sends the window's browser back to the program, and the window closes by itself once the program takes the sign-in. A message says so, and the card closes.
+
+The login window is part of Studio, not a page: its frame says "Studio's login window" and "Sign in to" the server, and shows the host of the page inside, so check that it's the provider you expect. Its browser starts for this one sign-in. It reaches only the provider and the sign-in pages the provider sends it to, never your network or Studio, and it forgets everything when it closes. **Close** ends it; the card stays, so you can still sign in in your own browser. A window nobody watches for 2 minutes closes by itself.
+
+Your own browser is the other way, for a passkey, a security key or a device your provider trusts:
+
+1. Choose **Open in my own browser** on the card, or **Open in my own browser instead** in the login window. The provider's page opens in a new tab.
 2. Sign in there. The provider sends the tab to an address on `localhost`, where the program waits in its VM. On your computer that page won't load.
 3. Copy the tab's whole address, paste it into **Paste the address your browser ended on**, and choose **Hand it over**. Studio passes it to the program and says how the program answered. The card closes once the program takes it.
 
@@ -63,7 +70,7 @@ The card works for 10 minutes. Studio passes on only an address on `localhost` o
 
 Some programs print a code instead: the card then says "Open github.com and enter ABCD-EFGH", with a button to copy the code. Enter it on that page, and the program finishes by itself.
 
-The program keeps its sign-in in its VM; Studio holds no token, and **Reinstall** keeps it. The server's page has a **Sign-in** section: when you last signed in through Studio, and a sign-in the program is waiting for. **Sign out** deletes the program's sign-in files, when the server says where they are. Otherwise **Forget the sign-in** empties the program's home folder in its VM, which removes the sign-in with everything else the program saved there; the install stays. Either way the program asks you to sign in again the next time an agent uses it.
+The program keeps its sign-in in its VM; Studio holds no token, and **Reinstall** keeps it. The server's page has a **Sign-in** section: when and how you last signed in through Studio, and a sign-in the program is waiting for, with the card's buttons. **Sign out** deletes the program's sign-in files, when the server says where they are. Otherwise **Forget the sign-in** empties the program's home folder in its VM, which removes the sign-in with everything else the program saved there; the install stays. Either way the program asks you to sign in again the next time an agent uses it.
 
 ## When an agent asks for a server
 
