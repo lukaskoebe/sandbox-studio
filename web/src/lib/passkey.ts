@@ -3,9 +3,10 @@ import type { RemoteDevice } from "@/lib/remote"
 /**
  * Passkeys of a paired device (docs/design/remote-access.md), through the browser's own
  * WebAuthn API. "register" adds one, "step-up" opens the 10-minute window for step-up
- * operations, and "sign-in" signs the device in again after its pairing expired.
+ * operations, and "sign-in" signs the device in again after its pairing expired. A device
+ * with a passkey adds another right after a "register-check" with one it has.
  */
-export type PasskeyUse = "register" | "step-up" | "sign-in"
+export type PasskeyUse = "register" | "register-check" | "step-up" | "sign-in"
 
 /** Problem types Studio answers with, which the page acts on. */
 export const problemTypes = {
@@ -13,6 +14,7 @@ export const problemTypes = {
   noPasskey: "urn:sandbox-studio:no-passkey",
   signIn: "urn:sandbox-studio:sign-in",
   passkeyWindow: "urn:sandbox-studio:passkey-window",
+  passkeyCheck: "urn:sandbox-studio:passkey-check",
   address: "urn:sandbox-studio:address",
 } as const
 

@@ -52,7 +52,6 @@ import {
   useRemote,
   type RemotePasskey,
 } from "@/lib/remote"
-import { askStepUp } from "@/lib/step-up"
 import { ago, when } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -479,6 +478,15 @@ function CertificateSection({ v }: { v: RemoteAccess }) {
   )
 }
 
+/**
+ * Whether a device has a passkey for one of the listener's names. Without one it may add a
+ * passkey only after the host's Allow; with one, after a check with it.
+ */
+function hasPasskeyHere(d: RemoteDeviceRow, v?: RemoteAccess) {
+  const names = v?.names ?? []
+  return (d.passkeys ?? []).some((p) => names.includes(p.name))
+}
+
 /** A device's passkeys and windows, for its row in Devices. */
 function devicePasskeys(d: RemoteDeviceRow) {
   const n = d.passkeys?.length ?? 0
@@ -517,9 +525,19 @@ function PasskeysSection() {
   const list = $api.useQuery("get", "/api/remote/devices")
   const mine = list.data?.find((d) => d.id === me?.id) ?? me
   const passkeys = mine?.passkeys ?? []
+  // A device with a passkey for this name adds another in two taps: a check with it, then the
+  // new one. Safari asks for a passkey only from a tap, so one tap can't run both.
+  const usable = passkeys.some((p) => p.name === passkeyName)
+  const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [removing, setRemoving] = useState<RemotePasskey>()
+  // Studio lets a check add a passkey for 2 minutes.
+  useEffect(() => {
+    if (!checked) return
+    const id = window.setTimeout(() => setChecked(false), 110_000)
+    return () => window.clearTimeout(id)
+  }, [checked])
   const remove = $api.useMutation(
     "delete",
     "/api/remote/devices/{id}/passkeys/{passkey}",
@@ -540,21 +558,24 @@ function PasskeysSection() {
     setBusy(true)
     setError(undefined)
     try {
-      try {
-        setRemoteDevice(await runPasskey("register"))
-      } catch (e) {
-        // Another passkey needs a check with one the device has first.
-        if (!(e instanceof PasskeyError) || e.type !== problemTypes.stepUp)
-          throw e
-        if (!(await askStepUp({ type: e.type, detail: e.message }))) return
-        setRemoteDevice(await runPasskey("register"))
+      if (usable && !checked) {
+        setRemoteDevice(await runPasskey("register-check"))
+        setChecked(true)
+        return
       }
+      setChecked(false)
+      setRemoteDevice(await runPasskey("register"))
       toast.success("Passkey added", {
         description: "This device can make changes after a passkey check now.",
       })
       refresh()
     } catch (e) {
-      setError((e as Error).message)
+      setChecked(false)
+      setError(
+        e instanceof PasskeyError && e.type === problemTypes.passkeyCheck
+          ? "The check ran out. Tap Add a passkey to check again."
+          : (e as Error).message
+      )
     } finally {
       setBusy(false)
     }
@@ -586,6 +607,11 @@ function PasskeysSection() {
           ? `With a passkey for ${passkeyName}, this device can push, change settings and allow bigger requests after a quick check, which lasts 10 minutes, and it signs in again when its pairing runs out. iCloud Keychain and Google Password Manager may sync it to your other devices; it still works only with this device's pairing.`
           : `This device opened Studio by its address, and a passkey belongs to a name. Open ${url ?? "Studio by its name"} and pair there to add one.`}
       </p>
+      {checked && !error && (
+        <p role="status" className="text-xs text-muted-foreground">
+          Check passed. Tap Add a passkey again to make the new one.
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-xs text-destructive">
           {error}
@@ -823,7 +849,7 @@ function DevicesSection({ v }: { v?: RemoteAccess }) {
                 )}
                 {renaming !== d.id && (
                   <span className="flex shrink-0 items-center">
-                    {host && (d.passkeys ?? []).length === 0 && (
+                    {host && !hasPasskeyHere(d, v) && (
                       <Button
                         type="button"
                         variant="ghost"
