@@ -1,0 +1,735 @@
+import { useEffect, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
+import {
+  CertificateIcon,
+  DeviceMobileIcon,
+  ListBulletsIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+  WarningIcon,
+  WifiHighIcon,
+} from "@phosphor-icons/react"
+import { SettingsPage } from "@/components/settings/page"
+import { SectionHeader } from "@/components/section-header"
+import { AddDeviceDialog } from "@/components/remote-add-device"
+import { HostOnlyNote } from "@/components/host-only"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Spinner } from "@/components/ui/spinner"
+import { $api, errorMessage } from "@/lib/api/client"
+import type { components } from "@/lib/api/schema.gen"
+import { describeAgent, useOnDevice, useRemote } from "@/lib/remote"
+import { ago, when } from "@/lib/time"
+import { cn } from "@/lib/utils"
+
+type RemoteAccess = components["schemas"]["Access"]
+type RemoteDeviceRow = components["schemas"]["Device"]
+type RemoteInterface = components["schemas"]["Interface"]
+type RemoteLogEntry = components["schemas"]["RemoteLogEntry"]
+
+const remoteKeys = [
+  "/api/remote",
+  "/api/remote/devices",
+  "/api/remote/log",
+] as const
+
+/** Makes the remote access queries stale after a change. */
+function useRefresh() {
+  const queryClient = useQueryClient()
+  return () => {
+    for (const path of remoteKeys)
+      void queryClient.invalidateQueries({ queryKey: ["get", path] })
+  }
+}
+
+/**
+ * Settings → Remote access (docs/design/remote-access.md): the phone's own browser reaches
+ * Studio over the home network or a VPN, with Studio's own certificate and a pairing the
+ * host allows. On a paired device the page shows only the devices.
+ */
+export function RemoteSettings() {
+  const device = useOnDevice()
+  const access = $api.useQuery("get", "/api/remote", {}, { enabled: !device })
+  const v = access.data
+  return (
+    <SettingsPage
+      title="Remote access"
+      intro={
+        device
+          ? "Change these settings on the host."
+          : v
+            ? v.on
+              ? `On at ${v.url} · ${v.devices === 1 ? "1 device" : `${v.devices} devices`}`
+              : "Off. Studio answers only on this computer."
+            : undefined
+      }
+    >
+      {device ? (
+        <>
+          <HostOnlyNote />
+          <DevicesSection />
+        </>
+      ) : access.isPending ? (
+        <div className="grid h-24 place-items-center">
+          <Spinner />
+        </div>
+      ) : access.isError || !v ? (
+        <p role="alert" className="text-xs text-destructive">
+          Could not load remote access: {errorMessage(access.error)}
+        </p>
+      ) : (
+        <>
+          {v.offByFlag && (
+            <p
+              role="note"
+              className="flex gap-1.5 text-xs/relaxed text-amber-700 dark:text-amber-400"
+            >
+              <WarningIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              Studio started with -remote=off, so remote access stays off until
+              it restarts without it.
+            </p>
+          )}
+          <ListenSection v={v} />
+          {v.ca && <CertificateSection v={v} />}
+          <DevicesSection v={v} />
+          <LogSection />
+        </>
+      )}
+    </SettingsPage>
+  )
+}
+
+/** The interfaces, port and name, and the CA's suffix before the first CA is made. */
+function ListenSection({ v }: { v: RemoteAccess }) {
+  const refresh = useRefresh()
+  const [ticked, setTicked] = useState<string[]>(v.settings.interfaces ?? [])
+  const [port, setPort] = useState(
+    v.settings.port ? String(v.settings.port) : ""
+  )
+  const [name, setName] = useState(v.settings.name ?? "")
+  const [suffix, setSuffix] = useState(v.suggestedSuffix)
+  const [showAll, setShowAll] = useState(false)
+  const [error, setError] = useState<string>()
+  // The saved settings come back after a save, or from another tab: the form follows them.
+  const saved = JSON.stringify(v.settings)
+  useEffect(() => {
+    const s = JSON.parse(saved) as RemoteAccess["settings"]
+    setTicked(s.interfaces ?? [])
+    setPort(s.port ? String(s.port) : "")
+    setName(s.name ?? "")
+  }, [saved])
+
+  const save = $api.useMutation("put", "/api/remote", {
+    onSuccess: () => {
+      setError(undefined)
+      refresh()
+    },
+    onError: (err) => setError(errorMessage(err)),
+  })
+
+  const real = v.interfaces.filter((i) => i.real)
+  const virtual = v.interfaces.filter((i) => !i.real)
+  // A ticked virtual interface stays in view.
+  const shown = showAll
+    ? v.interfaces
+    : [...real, ...virtual.filter((i) => ticked.includes(i.name))]
+  const portNumber = port.trim() === "" ? 0 : Number(port)
+  const portOK =
+    Number.isInteger(portNumber) && portNumber >= 0 && portNumber <= 65535
+  const needsCA = !v.ca && ticked.length > 0
+  const changed =
+    JSON.stringify([...ticked].sort()) !==
+      JSON.stringify([...(v.settings.interfaces ?? [])].sort()) ||
+    portNumber !== (v.settings.port ?? 0) ||
+    name.trim() !== (v.settings.name ?? "")
+
+  return (
+    <section className="grid gap-2">
+      <SectionHeader title="Listen on" icon={WifiHighIcon} area="network" />
+      <p className="max-w-3xl text-xs/relaxed text-muted-foreground">
+        Tick the networks your phone reaches this computer on: your Wi-Fi, and
+        the VPN you use from outside, such as your router&apos;s WireGuard.
+        Studio listens only on private addresses, never on all of them, and with
+        nothing ticked it stays off.
+      </p>
+      <form
+        className="grid gap-3 rounded-(--radius) border bg-card p-3 text-xs"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!portOK) return
+          save.mutate({
+            body: {
+              interfaces: ticked,
+              port: portNumber,
+              name: name.trim(),
+              ...(needsCA ? { suffix: suffix.trim() } : {}),
+            },
+          })
+        }}
+      >
+        <fieldset className="grid gap-1.5">
+          <legend className="sr-only">Networks</legend>
+          {shown.length === 0 && (
+            <p className="text-muted-foreground">
+              No network with an address. Connect to your Wi-Fi first.
+            </p>
+          )}
+          {shown.map((i) => (
+            <InterfaceRow
+              key={i.name}
+              iface={i}
+              checked={ticked.includes(i.name)}
+              onChange={(on) =>
+                setTicked((prev) =>
+                  on ? [...prev, i.name] : prev.filter((n) => n !== i.name)
+                )
+              }
+            />
+          ))}
+          {virtual.length > 0 && (
+            <button
+              type="button"
+              className="justify-self-start text-muted-foreground underline underline-offset-4"
+              onClick={() => setShowAll((s) => !s)}
+            >
+              {showAll
+                ? "Show real networks only"
+                : `Show all (${virtual.length} more: Docker, VM and other bridges)`}
+            </button>
+          )}
+        </fieldset>
+        <div className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)]">
+          <Field data-invalid={!portOK || undefined}>
+            <FieldLabel htmlFor="remote-port">Port</FieldLabel>
+            <Input
+              id="remote-port"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder={String(v.defaultPort)}
+              value={port}
+              aria-invalid={!portOK}
+              onChange={(e) => setPort(e.target.value)}
+            />
+            {!portOK && <FieldError>A port from 1 to 65535.</FieldError>}
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="remote-name">Name</FieldLabel>
+            <Input
+              id="remote-name"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={v.routerName || `${v.hostname}.local`}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <FieldDescription>
+              {v.routerName
+                ? `Empty uses ${v.routerName}, your router's name for this computer, which works over its VPN too.`
+                : `Empty uses ${v.hostname}.local, which works on this network only.`}{" "}
+              Use the same name on every device: a device that uses the address
+              at home and the name away has to pair twice.
+              {v.routerNameNote ? ` ${v.routerNameNote}` : ""}
+            </FieldDescription>
+          </Field>
+        </div>
+        {needsCA && (
+          <Field>
+            <FieldLabel htmlFor="remote-suffix">
+              Your network&apos;s DNS suffix
+            </FieldLabel>
+            <Input
+              id="remote-suffix"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="e.g. fritz.box"
+              value={suffix}
+              onChange={(e) => setSuffix(e.target.value)}
+            />
+            <FieldDescription>
+              Studio makes its own certificate authority for remote access. It
+              may only sign names ending in .local, home.arpa and this suffix,
+              and private addresses, so it can&apos;t vouch for any other site.
+              The suffix is fixed once the CA is made: changing it later means a
+              new CA, which every device installs again. Leave it empty if your
+              router hands out none.
+            </FieldDescription>
+          </Field>
+        )}
+        {error && (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex items-center gap-2">
+          <Button
+            type="submit"
+            disabled={!portOK || save.isPending || (!changed && !needsCA)}
+          >
+            {save.isPending && <Spinner />}
+            {needsCA ? "Make the CA and turn on" : "Save"}
+          </Button>
+          {v.listening.length > 0 && (
+            <span className="font-mono text-caption text-muted-foreground">
+              Listening on {v.listening.join(", ")}
+            </span>
+          )}
+        </div>
+        {v.problems.length > 0 && (
+          <ul className="grid gap-1" aria-label="Problems">
+            {v.problems.map((p) => (
+              <li
+                key={p}
+                className="flex gap-1.5 text-amber-700 dark:text-amber-400"
+              >
+                <WarningIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                {p}
+              </li>
+            ))}
+          </ul>
+        )}
+      </form>
+      <p className="max-w-3xl text-caption text-muted-foreground">
+        Give this computer a fixed address in your router, so bookmarks keep
+        working. Over a FRITZ!Box WireGuard connection the phone asks the box
+        for names, so {v.routerName || "the router's name"} works away from home
+        too.
+      </p>
+    </section>
+  )
+}
+
+function InterfaceRow({
+  iface,
+  checked,
+  onChange,
+}: {
+  iface: RemoteInterface
+  checked: boolean
+  onChange: (on: boolean) => void
+}) {
+  const bindable = iface.bindable ?? []
+  const off = bindable.length === 0
+  return (
+    <label
+      className={cn(
+        "flex items-start gap-2",
+        off ? "cursor-not-allowed" : "cursor-pointer"
+      )}
+    >
+      <Checkbox
+        checked={checked}
+        disabled={off && !checked}
+        onCheckedChange={(on) => onChange(on === true)}
+        className="mt-0.5"
+        aria-label={`${iface.label} (${iface.name})`}
+      />
+      <span className="grid gap-0.5">
+        <span className={cn(off && "text-muted-foreground")}>
+          {iface.label} <span className="font-mono">({iface.name})</span>{" "}
+          <span className="font-mono text-muted-foreground">
+            {(iface.addrs ?? []).join(", ")}
+          </span>
+        </span>
+        {off && (
+          <span className="text-caption text-muted-foreground">
+            No private address, so Studio won&apos;t listen here.
+          </span>
+        )}
+      </span>
+    </label>
+  )
+}
+
+/** The CA's words, dates and suffixes, and Make a new CA. */
+function CertificateSection({ v }: { v: RemoteAccess }) {
+  const refresh = useRefresh()
+  const ca = v.ca!
+  const [asking, setAsking] = useState(false)
+  const [suffix, setSuffix] = useState(ca.suffix || v.suggestedSuffix)
+  const make = $api.useMutation("post", "/api/remote/ca", {
+    onSuccess: () => {
+      setAsking(false)
+      refresh()
+      toast.success("Made a new CA", {
+        description: "Every device installs it again and pairs again.",
+      })
+    },
+    onError: (err) =>
+      toast.error("Could not make a new CA", {
+        description: errorMessage(err),
+      }),
+  })
+  return (
+    <section className="grid gap-2">
+      <SectionHeader title="Certificate" icon={CertificateIcon} />
+      <div className="grid gap-2 rounded-(--radius) border bg-card p-3 text-xs">
+        <p>
+          Devices trust Studio&apos;s own CA. Its words, which a phone shows
+          before it installs it:
+        </p>
+        <p className="font-mono text-sm" aria-label="Certificate words">
+          {(ca.words ?? []).join(" ")}
+        </p>
+        <p className="text-muted-foreground">
+          Made {when(ca.createdAt)}, good until {when(ca.expiresAt)}. It signs
+          for names ending in {(ca.suffixes ?? []).join(", ")} and for private
+          addresses only.
+          {v.leafExpires
+            ? ` The listener's certificate renews itself before ${when(v.leafExpires)}.`
+            : ""}
+        </p>
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setAsking(true)}
+          >
+            Make a new CA…
+          </Button>
+        </div>
+      </div>
+      <AlertDialog open={asking} onOpenChange={setAsking}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Make a new CA?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Every device then has to install the new certificate and pair
+              again. Do this to change the suffix, or if a device you no longer
+              control installed the old one.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Field>
+            <FieldLabel htmlFor="remote-new-suffix">DNS suffix</FieldLabel>
+            <Input
+              id="remote-new-suffix"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="e.g. fritz.box"
+              value={suffix}
+              onChange={(e) => setSuffix(e.target.value)}
+            />
+          </Field>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={make.isPending}
+              onClick={(e) => {
+                e.preventDefault()
+                make.mutate({ body: { suffix: suffix.trim() } })
+              }}
+            >
+              {make.isPending && <Spinner />}
+              Make a new CA
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  )
+}
+
+/** The paired devices, with Rename and Revoke; on the host also Add a device and Revoke all. */
+function DevicesSection({ v }: { v?: RemoteAccess }) {
+  const refresh = useRefresh()
+  const me = useRemote().device
+  const list = $api.useQuery("get", "/api/remote/devices")
+  const [adding, setAdding] = useState(false)
+  const [renaming, setRenaming] = useState<string>()
+  const [newName, setNewName] = useState("")
+  const [revoking, setRevoking] = useState<RemoteDeviceRow | "all">()
+  const devices = list.data ?? []
+  const rename = $api.useMutation("patch", "/api/remote/devices/{id}", {
+    onSuccess: () => {
+      setRenaming(undefined)
+      refresh()
+    },
+    onError: (err) =>
+      toast.error("Could not rename the device", {
+        description: errorMessage(err),
+      }),
+  })
+  const revoke = $api.useMutation("delete", "/api/remote/devices/{id}", {
+    onSuccess: () => {
+      setRevoking(undefined)
+      refresh()
+    },
+    onError: (err) =>
+      toast.error("Could not revoke the device", {
+        description: errorMessage(err),
+      }),
+  })
+  const revokeAll = $api.useMutation("post", "/api/remote/devices/revoke-all", {
+    onSuccess: () => {
+      setRevoking(undefined)
+      refresh()
+    },
+    onError: (err) =>
+      toast.error("Could not revoke the devices", {
+        description: errorMessage(err),
+      }),
+  })
+  const host = !!v
+  return (
+    <section className="grid gap-2">
+      <SectionHeader
+        title="Devices"
+        icon={DeviceMobileIcon}
+        count={devices.length || undefined}
+        actions={
+          host && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!v.on}
+                title={v.on ? undefined : "Turn remote access on first."}
+                onClick={() => setAdding(true)}
+              >
+                <PlusIcon />
+                Add a device
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={devices.length === 0 && !v.on}
+                onClick={() => setRevoking("all")}
+              >
+                Revoke all…
+              </Button>
+            </>
+          )
+        }
+      />
+      <div className="divide-y overflow-hidden rounded-(--radius) border bg-card text-xs">
+        {list.isPending ? (
+          <div className="grid h-(--wb-row) place-items-center">
+            <Spinner />
+          </div>
+        ) : list.isError ? (
+          <p role="alert" className="px-3 py-2.5 text-destructive">
+            Could not load the devices: {errorMessage(list.error)}
+          </p>
+        ) : devices.length === 0 ? (
+          <p className="px-3 py-2.5 text-muted-foreground">
+            No paired devices.
+            {host && v.on && " Add one to use Studio from your phone."}
+          </p>
+        ) : (
+          <ul className="divide-y" aria-label="Devices">
+            {devices.map((d) => (
+              <li
+                key={d.id}
+                className="flex min-h-(--wb-row) flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5"
+              >
+                {renaming === d.id ? (
+                  <form
+                    className="flex flex-1 items-center gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      if (newName.trim())
+                        rename.mutate({
+                          params: { path: { id: d.id } },
+                          body: { name: newName.trim() },
+                        })
+                    }}
+                  >
+                    <Input
+                      aria-label="Device name"
+                      autoFocus
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      className="h-7 max-w-64"
+                    />
+                    <Button type="submit" size="sm" disabled={rename.isPending}>
+                      Save
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setRenaming(undefined)}
+                    >
+                      Cancel
+                    </Button>
+                  </form>
+                ) : (
+                  <span className="grid min-w-0 flex-1 gap-0.5">
+                    <span className="truncate font-medium">
+                      {d.name}
+                      {me?.id === d.id && (
+                        <span className="font-normal text-muted-foreground">
+                          {" "}
+                          · this device
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-caption text-muted-foreground">
+                      {describeAgent(d.userAgent)} · paired {when(d.pairedAt)} ·
+                      seen {ago(d.lastSeen)} from{" "}
+                      <span className="font-mono">{d.lastIp}</span>
+                    </span>
+                  </span>
+                )}
+                {renaming !== d.id && (
+                  <span className="flex shrink-0 items-center">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      title="Rename"
+                      aria-label={`Rename ${d.name}`}
+                      onClick={() => {
+                        setRenaming(d.id)
+                        setNewName(d.name)
+                      }}
+                    >
+                      <PencilSimpleIcon />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      title="Revoke"
+                      aria-label={`Revoke ${d.name}`}
+                      onClick={() => setRevoking(d)}
+                    >
+                      <TrashIcon />
+                    </Button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {host && adding && (
+        <AddDeviceDialog
+          access={v}
+          onClose={() => {
+            setAdding(false)
+            refresh()
+          }}
+        />
+      )}
+      <AlertDialog
+        open={!!revoking}
+        onOpenChange={(open) => !open && setRevoking(undefined)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {revoking === "all"
+                ? "Revoke every device?"
+                : `Revoke ${revoking?.name}?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {revoking === "all"
+                ? "Every paired device is signed out now, and remote access turns off. Pair them again to use them."
+                : me?.id === revoking?.id
+                  ? "This device is signed out now. Pair it again from the host to use it."
+                  : "It is signed out now, and its open pages stop. Pair it again to use it."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={revoke.isPending || revokeAll.isPending}
+              onClick={(e) => {
+                e.preventDefault()
+                if (revoking === "all") revokeAll.mutate({})
+                else if (revoking)
+                  revoke.mutate({ params: { path: { id: revoking.id } } })
+              }}
+            >
+              {(revoke.isPending || revokeAll.isPending) && <Spinner />}
+              {revoking === "all" ? "Revoke all" : "Revoke"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  )
+}
+
+const logText: Record<RemoteLogEntry["kind"], string> = {
+  paired: "Paired",
+  denied: "Pairing denied",
+  revoked: "Revoked",
+  expired: "Signed out after its time ran out",
+  "new-ip": "Came from a new address",
+  failed: "Failed attempt",
+}
+
+/** The latest pairings, revokes and failed attempts. */
+function LogSection() {
+  const log = $api.useQuery("get", "/api/remote/log", {
+    params: { query: { limit: 50 } },
+  })
+  const entries = log.data ?? []
+  return (
+    <section className="grid gap-2">
+      <SectionHeader title="Log" icon={ListBulletsIcon} />
+      <div className="overflow-hidden rounded-(--radius) border bg-card text-xs">
+        {log.isPending ? (
+          <div className="grid h-(--wb-row) place-items-center">
+            <Spinner />
+          </div>
+        ) : entries.length === 0 ? (
+          <p className="px-3 py-2.5 text-muted-foreground">Nothing yet.</p>
+        ) : (
+          <ul className="divide-y" aria-label="Remote access log">
+            {entries.map((e) => (
+              <li key={e.id} className="flex flex-wrap gap-x-2 px-3 py-1.5">
+                <span className="w-24 shrink-0 text-muted-foreground">
+                  {ago(e.at)}
+                </span>
+                <span
+                  className={cn(
+                    "font-medium",
+                    (e.kind === "failed" || e.kind === "denied") &&
+                      "text-amber-700 dark:text-amber-400"
+                  )}
+                >
+                  {logText[e.kind]}
+                  {e.count > 1 ? ` ×${e.count}` : ""}
+                </span>
+                {e.device && <span>{e.device}</span>}
+                {e.ip && (
+                  <span className="font-mono text-muted-foreground">
+                    {e.ip}
+                  </span>
+                )}
+                {e.detail && (
+                  <span className="text-muted-foreground">{e.detail}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  )
+}

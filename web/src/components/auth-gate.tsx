@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { RemoteGate } from "@/components/remote-pair"
 import {
   exchangeToken,
   KeychainLockedError,
@@ -25,6 +26,7 @@ import {
   type AuthBootstrapResult,
   type KeychainWait,
 } from "@/lib/auth"
+import { useRemote } from "@/lib/remote"
 
 export function AuthGate({
   bootstrap,
@@ -44,6 +46,8 @@ export function AuthGate({
   const [error, setError] = useState<string | null>(null)
   // Studio runs but waits for the OS keychain, which holds its secrets' key, to unlock.
   const [keychain, setKeychain] = useState<KeychainWait | null>(null)
+  // On the remote listener a phone pairs instead (docs/design/remote-access.md).
+  const remote = useRemote().remote
 
   useEffect(() => {
     let mounted = true
@@ -188,6 +192,8 @@ export function AuthGate({
   }
 
   if (authenticated) return children
+
+  if (remote && !loading) return <RemoteGate expired={expired.current} />
 
   if (keychain)
     return (

@@ -61,6 +61,11 @@ export const settingsGroups = [
         label: "Ports and LAN",
         keywords: "host ports local network vpn private addresses",
       },
+      {
+        id: "remote",
+        label: "Remote access",
+        keywords: "phone mobile pair devices wifi wireguard vpn certificate",
+      },
     ],
   },
   {
@@ -128,6 +133,7 @@ export const settingsPaths = {
   templates: "/e/$env/settings/templates",
   runtime: "/e/$env/settings/runtime",
   ports: "/e/$env/settings/ports",
+  remote: "/e/$env/settings/remote",
   updates: "/e/$env/settings/updates",
 } as const satisfies Record<SettingsSection, string>
 

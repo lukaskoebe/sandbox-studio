@@ -1,3 +1,5 @@
+import { remoteStateOf, setRemoteState } from "./remote"
+
 export type AuthBootstrapResult = {
   authenticated: boolean
   error?: string
@@ -169,6 +171,8 @@ export async function readAuthStatus(): Promise<boolean> {
     )
   }
 
+  // A paired phone on the remote listener, or the host itself (lib/remote.ts).
+  setRemoteState(remoteStateOf(result))
   return (result as { authenticated: boolean }).authenticated
 }
 

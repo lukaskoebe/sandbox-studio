@@ -4,6 +4,13 @@ import { studioQuit } from "@/lib/power"
 
 /** The API queries each change topic makes stale. */
 const stale: Record<string, string[]> = {
+  // A device paired, was revoked or seen from a new address, or remote access changed.
+  remote: [
+    "/api/remote",
+    "/api/remote/devices",
+    "/api/remote/log",
+    "/api/remote/pairings/{id}",
+  ],
   sessions: ["/api/environments/{env}/sessions"],
   approvals: [
     "/api/approvals",
