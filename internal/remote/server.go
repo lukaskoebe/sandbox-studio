@@ -534,17 +534,10 @@ func (l *trackedListener) closeAll() {
 		conns = append(conns, c)
 	}
 	l.mu.Unlock()
-	_ = l.Listener.Close()
+	_ = l.Close() // the socket alone: Close isn't overridden, so a server's Shutdown stays graceful
 	for _, c := range conns {
 		_ = c.Close()
 	}
-}
-
-// open is how many connections the socket has open.
-func (l *trackedListener) open() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.conns)
 }
 
 type trackedConn struct {
