@@ -34,6 +34,9 @@ const (
 	// TopicMCP: an MCP server Studio owns changed (its setup, assignments, tools or status);
 	// ID names it. Its computers get their harnesses' MCP config written again.
 	TopicMCP = "mcp"
+	// TopicRemote: remote access changed: its settings, a pairing, or the paired devices
+	// (internal/remote).
+	TopicRemote = "remote"
 )
 
 // StudioQuit is the ID of the TopicStudio event sent as Studio quits.
