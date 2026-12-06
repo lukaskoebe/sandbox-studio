@@ -599,7 +599,7 @@ func (s *Server) registerNetwork(api huma.API) {
 			if err != nil {
 				return nil, err
 			}
-			if err := deviceMayDecide(a, in.Body.Action, in.Body.Host, in.Body.Scope, in.Body.Remember); err != nil {
+			if err := deviceMayDecide(ctx, a, in.Body.Action, in.Body.Host, in.Body.Scope, in.Body.Remember); err != nil {
 				return nil, err
 			}
 		}

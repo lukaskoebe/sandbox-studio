@@ -21,11 +21,11 @@ import (
 type RemoteLogEntry struct {
 	ID       int64     `json:"id"`
 	At       time.Time `json:"at" doc:"When it happened; for grouped failed attempts, the last one"`
-	Kind     string    `json:"kind" enum:"paired,denied,revoked,expired,new-ip,failed"`
+	Kind     string    `json:"kind" enum:"paired,denied,revoked,expired,new-ip,failed,passkey-added,passkey-removed,signed-in,step-up"`
 	DeviceID string    `json:"deviceId,omitempty"`
 	Device   string    `json:"device,omitempty" doc:"The device's name"`
 	IP       string    `json:"ip,omitempty"`
-	Detail   string    `json:"detail,omitempty" doc:"Who revoked a device, the browser that paired, the address a device came from before, or what failed"`
+	Detail   string    `json:"detail,omitempty" doc:"Who revoked a device, the browser that paired, the address a device came from before, which passkey was added, removed or checked, or what failed"`
 	Count    int       `json:"count" doc:"How many failed attempts the entry groups: one per address and hour"`
 }
 
@@ -209,6 +209,32 @@ func (s *Server) registerRemote(api huma.API) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "allowRemotePasskey", Method: http.MethodPost, Path: "/api/remote/devices/{id}/passkey-window", Tags: []string{"remote"},
+		Description: "Lets the device add a passkey without a passkey check for the next 10 minutes, as it may right after pairing. Only on the host.",
+	}, func(ctx context.Context, in *deviceIn) (*struct{ Body remote.Device }, error) {
+		if err := s.remoteOn(); err != nil {
+			return nil, err
+		}
+		d, err := s.Remote.Devices.AllowPasskey(ctx, in.ID)
+		return &struct{ Body remote.Device }{d}, remoteError(err)
+	})
+
+	type passkeyIn struct {
+		ID      string `path:"id" doc:"Device ID"`
+		Passkey string `path:"passkey" doc:"The passkey's ID, as the device lists it"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "deleteRemotePasskey", Method: http.MethodDelete, Path: "/api/remote/devices/{id}/passkeys/{passkey}", Tags: []string{"remote"},
+		DefaultStatus: http.StatusNoContent,
+		Description:   "Removes a device's passkey: it no longer signs the device in or opens its step-up window. The passkey stays in the phone's keychain until removed there. A device may remove its own and others'.",
+	}, func(ctx context.Context, in *passkeyIn) (*struct{}, error) {
+		if err := s.remoteOn(); err != nil {
+			return nil, err
+		}
+		return nil, remoteError(s.Remote.Devices.RemovePasskey(ctx, who(ctx), in.ID, in.Passkey))
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "revokeAllRemoteDevices", Method: http.MethodPost, Path: "/api/remote/devices/revoke-all", Tags: []string{"remote"},
 		Description: "Revokes every device and turns remote access off. Turning it on again needs the host.",
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body remote.Access }, error) {
@@ -241,20 +267,35 @@ func (s *Server) registerRemote(api huma.API) {
 	})
 }
 
-// deviceMayDecide says whether a paired device may make decision d on approval a, or why
-// not. A device steers: it may deny or dismiss anything, answer a network request once or with
-// a rule for its exact host in the teammate's usual scope, and allow browser clicks. Pushes,
-// reviews, credentials, souls, MCP and wildcard rules need the host until passkeys come.
-func deviceMayDecide(a ApprovalView, action, host, scope string, remember bool) error {
+// stepUpKinds are the approvals a device may allow after a passkey check: pushes and pull
+// requests, what is posted to a forge in the user's name, credentials, teammates' souls,
+// plans and memories, agents' permissions, and MCP servers. Any other kind, and any kind
+// added later, stays the host's.
+var stepUpKinds = map[string]bool{
+	"git.push": true, "git.pr": true, "git.review": true, "git.comment": true, "git.resolve": true,
+	"git.credential": true, "browser.credential": true, "credential.issue": true,
+	"teammate.soul": true, "lead.plan": true, "memory.share": true, "memory.conflict": true, "chat.permission": true,
+	"mcp.call": true, "mcp.tools": true, "mcp.connect": true, "mcp.login": true,
+}
+
+// deviceMayDecide says whether the paired device a request came from may make decision d on
+// approval a, or why not. A device steers: it may deny or dismiss anything, answer a network
+// request once or with a rule for its exact host in the teammate's usual scope, and allow
+// browser clicks. After a passkey check it may also remember a decision, allow wildcard and
+// wider rules, and allow the step-up kinds. Anything else needs the host.
+func deviceMayDecide(ctx context.Context, a ApprovalView, action, host, scope string, remember bool) error {
 	switch action {
 	case "deny", "deny_once", "dismiss":
 		return nil
 	}
-	refuse := func(why string) error {
-		return huma.Error403Forbidden(why + " " + remote.HostOnly)
+	stepUp := func() error {
+		if p := remote.StepUpProblem(ctx); p != nil {
+			return &huma.ErrorModel{Type: p.Type, Status: p.Status, Title: p.Title, Detail: p.Detail}
+		}
+		return nil
 	}
 	if remember {
-		return refuse("Remembering a decision needs the host.")
+		return stepUp()
 	}
 	switch a.Kind {
 	case "network", "network.request":
@@ -263,7 +304,7 @@ func deviceMayDecide(a ApprovalView, action, host, scope string, remember bool) 
 			return nil
 		}
 		if strings.Contains(host, "*") {
-			return refuse("A wildcard rule needs the host. Allow the exact host here, or once.")
+			return stepUp()
 		}
 		usual := "environment"
 		if a.Teammate != nil && a.Teammate.ApprovalScope != "" {
@@ -273,13 +314,16 @@ func deviceMayDecide(a ApprovalView, action, host, scope string, remember bool) 
 			scope = "environment"
 		}
 		if scopeRank(scope) > scopeRank(usual) {
-			return refuse("A rule wider than the teammate's usual scope needs the host.")
+			return stepUp()
 		}
 		return nil
 	case "browser.action", "browser.control", "browser.show":
 		return nil
 	}
-	return refuse("Allowing this needs the host.")
+	if stepUpKinds[a.Kind] {
+		return stepUp()
+	}
+	return huma.Error403Forbidden("Allowing this needs the host. " + remote.HostOnly)
 }
 
 func scopeRank(scope string) int {

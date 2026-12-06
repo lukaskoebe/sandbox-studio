@@ -12,8 +12,8 @@ import (
 
 // Tiers: what a paired device may do (docs/design/remote-access.md#what-a-remote-device-may-do).
 // Every operation is named here; one that isn't is local only, so a new operation fails
-// closed until it is sorted. TestEveryOperationHasATier keeps the lists complete. Step-up
-// operations stay local only until passkeys come (stage 2).
+// closed until it is sorted. TestEveryOperationHasATier keeps the lists complete. A device may
+// do step-up operations after a passkey check in the last 10 minutes (remote.Tiers).
 //
 // Read is everything the UI shows except secret values. Steer is chats, answers, comments,
 // approvals of network requests and browser clicks, starting and stopping computers,
@@ -81,8 +81,8 @@ var tierLists = map[remote.Tier][]string{
 		"testForge", "dismissForgeAgentHint",
 		// the UI's own state
 		"setCurated", "setOnboarding", "setSetup", "setChatStepsSetting", "setTerminalSetting", "setPreviewSetting", "checkUpdates",
-		// remote access: a device may revoke devices, itself included
-		"revokeRemoteDevice", "revokeAllRemoteDevices",
+		// remote access: a device may revoke devices and remove passkeys, its own included
+		"revokeRemoteDevice", "revokeAllRemoteDevices", "deleteRemotePasskey",
 	},
 	remote.StepUp: {
 		// environments, builds and templates
@@ -124,7 +124,7 @@ var tierLists = map[remote.Tier][]string{
 		"openBrowserDevTools", "openPreview",
 		// remote access itself
 		"updateRemoteAccess", "createRemoteCA", "openRemotePairing", "getRemotePairing", "allowRemotePairing", "denyRemotePairing",
-		"cancelRemotePairing", "renameRemoteDevice",
+		"cancelRemotePairing", "renameRemoteDevice", "allowRemotePasskey",
 	},
 }
 

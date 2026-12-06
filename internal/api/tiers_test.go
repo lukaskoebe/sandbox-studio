@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,6 +10,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 )
@@ -145,39 +150,61 @@ func TestDeviceMayDecide(t *testing.T) {
 		a.Kind = k
 		return a
 	}
+	// steer: allowed with no passkey check; stepUp: allowed after one.
 	cases := []struct {
-		name     string
-		a        ApprovalView
-		action   string
-		host     string
-		scope    string
-		remember bool
-		ok       bool
+		name          string
+		a             ApprovalView
+		action        string
+		host          string
+		scope         string
+		remember      bool
+		steer, stepUp bool
 	}{
-		{"allow once", network("teammate"), "allow_once", "", "", false, true},
-		{"deny with a wildcard", network(""), "deny", "*.example.com", "environment", false, true},
-		{"allow the exact host in the usual scope", network("teammate"), "allow", "api.example.com", "teammate", false, true},
-		{"allow narrower than usual", network("environment"), "allow", "api.example.com", "sandbox", false, true},
-		{"allow without a teammate, environment", network(""), "allow", "api.example.com", "environment", false, true},
-		{"allow a wildcard", network("teammate"), "allow", "*.example.com", "teammate", false, false},
-		{"allow wider than usual", network("sandbox"), "allow", "api.example.com", "environment", false, false},
-		{"remember", network("teammate"), "allow_once", "", "", true, false},
-		{"allow the browser session", network("teammate"), "allow_session", "*.example.com", "", false, true},
-		{"a browser click", kind("browser.action"), "allow", "", "", false, true},
-		{"a browser click, remembered", kind("browser.action"), "allow", "", "", true, false},
-		{"a push", kind("git.push"), "allow", "", "", false, false},
-		{"a pull request", kind("git.pr"), "allow", "", "", false, false},
-		{"a credential", kind("browser.credential"), "allow", "", "", false, false},
-		{"an MCP call", kind("mcp.call"), "allow", "", "", false, false},
-		{"a soul", kind("teammate.soul"), "allow", "", "", false, false},
-		{"a kind nobody knows yet", kind("future.thing"), "allow", "", "", false, false},
-		{"deny a push", kind("git.push"), "deny", "", "", false, true},
-		{"dismiss a credential", kind("browser.credential"), "dismiss", "", "", false, true},
+		{"allow once", network("teammate"), "allow_once", "", "", false, true, true},
+		{"deny with a wildcard", network(""), "deny", "*.example.com", "environment", false, true, true},
+		{"allow the exact host in the usual scope", network("teammate"), "allow", "api.example.com", "teammate", false, true, true},
+		{"allow narrower than usual", network("environment"), "allow", "api.example.com", "sandbox", false, true, true},
+		{"allow without a teammate, environment", network(""), "allow", "api.example.com", "environment", false, true, true},
+		{"allow a wildcard", network("teammate"), "allow", "*.example.com", "teammate", false, false, true},
+		{"allow wider than usual", network("sandbox"), "allow", "api.example.com", "environment", false, false, true},
+		{"remember", network("teammate"), "allow_once", "", "", true, false, true},
+		{"allow the browser session", network("teammate"), "allow_session", "*.example.com", "", false, true, true},
+		{"a browser click", kind("browser.action"), "allow", "", "", false, true, true},
+		{"a browser click, remembered", kind("browser.action"), "allow", "", "", true, false, true},
+		{"a push", kind("git.push"), "allow", "", "", false, false, true},
+		{"a pull request", kind("git.pr"), "allow", "", "", false, false, true},
+		{"a credential", kind("browser.credential"), "allow", "", "", false, false, true},
+		{"an MCP call", kind("mcp.call"), "allow", "", "", false, false, true},
+		{"a soul", kind("teammate.soul"), "allow", "", "", false, false, true},
+		{"a signature with the host's key", kind("git.sign"), "allow", "", "", false, false, false},
+		{"a kind nobody knows yet", kind("future.thing"), "allow", "", "", false, false, false},
+		{"deny a push", kind("git.push"), "deny", "", "", false, true, true},
+		{"dismiss a credential", kind("browser.credential"), "dismiss", "", "", false, true, true},
+	}
+	until := time.Now().Add(time.Minute)
+	passkey := []remote.Passkey{{ID: "k"}}
+	contexts := []struct {
+		name  string
+		ctx   context.Context
+		check bool
+		typ   string // the problem type a step-up refusal has
+	}{
+		{"no passkey", remote.WithDevice(context.Background(), remote.Device{}), false, remote.ProblemNoPasskey},
+		{"no recent check", remote.WithDevice(context.Background(), remote.Device{Passkeys: passkey}), false, remote.ProblemStepUp},
+		{"a recent check", remote.WithDevice(context.Background(), remote.Device{Passkeys: passkey, StepUpUntil: &until}), true, ""},
 	}
 	for _, c := range cases {
-		err := deviceMayDecide(c.a, c.action, c.host, c.scope, c.remember)
-		if (err == nil) != c.ok {
-			t.Errorf("%s: err = %v, want ok %v", c.name, err, c.ok)
+		for _, cx := range contexts {
+			want := c.steer || (cx.check && c.stepUp)
+			err := deviceMayDecide(cx.ctx, c.a, c.action, c.host, c.scope, c.remember)
+			if (err == nil) != want {
+				t.Errorf("%s, %s: err = %v, want ok %v", c.name, cx.name, err, want)
+				continue
+			}
+			var em *huma.ErrorModel
+			if err != nil && c.stepUp && (!errors.As(err, &em) || em.Type != cx.typ || em.Status != 403) {
+				t.Errorf("%s, %s: err = %#v, want a 403 of type %q", c.name, cx.name, err, cx.typ)
+			}
 		}
 	}
 }
