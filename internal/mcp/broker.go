@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -68,6 +69,9 @@ var errNoBrokers = errors.New("this Studio runs no broker VMs, so it can't run l
 type installJob struct {
 	cancel context.CancelFunc
 	done   chan struct{}
+	// downloaded is set once the package manager is done: the program runs next, to list
+	// its tools, with its secrets and without the registry.
+	downloaded atomic.Bool
 }
 
 type brokerUse struct {
@@ -87,6 +91,24 @@ func (s *Service) Installing(mcpID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.brokers.installs[mcpID] != nil
+}
+
+// downloading reports whether a server's install is still fetching its package, the only
+// time its broker reaches the registry.
+func (s *Service) downloading(mcpID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	job := s.brokers.installs[mcpID]
+	return job != nil && !job.downloaded.Load()
+}
+
+// downloadsDone closes the registry to a server's install: the package manager is done.
+func (s *Service) downloadsDone(mcpID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if job := s.brokers.installs[mcpID]; job != nil {
+		job.downloaded.Store(true)
+	}
 }
 
 // startInstall installs a package server in the background (install).
@@ -144,6 +166,7 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 	}
 	s.setStatus(ctx, m, "installing", "Installing "+in.Package+" "+in.Version)
 	res, err := s.Guest.InstallMCP(ctx, sb.ID, installRequest(m.Slug, in))
+	s.downloadsDone(m.ID)
 	if err != nil {
 		return s.installFailed(ctx, m, in, err, "")
 	}
@@ -286,14 +309,16 @@ func brokerRuns(st runtime.Status) bool {
 }
 
 // BrokerInfo describes a broker VM to the gateway: its server's name for the network cards,
-// and the hosts its install downloads from while that runs (gateway.Gateway.Broker).
+// and the hosts its install downloads from while the package manager runs
+// (gateway.Gateway.Broker). Listing the tools after it runs the program with its secrets, so
+// the registry is closed by then.
 func (s *Service) BrokerInfo(ctx context.Context, sb store.Sandbox) (string, []string) {
 	m, err := s.Store.BrokerServer(ctx, sb.EnvironmentID, sb.ID)
 	if err != nil {
 		return "an MCP server", nil
 	}
 	name := m.Title + " MCP server"
-	if m.Install != nil && s.Installing(m.ID) {
+	if m.Install != nil && s.downloading(m.ID) {
 		return name, agentproto.MCPInstallHosts(m.Install.Registry)
 	}
 	return name, nil
