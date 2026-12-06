@@ -21,6 +21,16 @@ type PairInfo = {
   paired: boolean
 }
 
+/** A pairing endpoint's refusal, with its HTTP status when Studio answered. */
+class PairError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number
+  ) {
+    super(message)
+  }
+}
+
 /** A pairing endpoint's answer: the JSON, or the problem's detail as the error. */
 async function pairFetch<T>(path: string, body?: unknown): Promise<T> {
   let response: Response
@@ -40,7 +50,10 @@ async function pairFetch<T>(path: string, body?: unknown): Promise<T> {
     )
   }
   if (response.status === 429)
-    throw new Error("Too many tries. Wait a few minutes, then try again.")
+    throw new PairError(
+      "Too many tries. Wait a few minutes, then try again.",
+      429
+    )
   if (!response.ok) {
     let detail = ""
     try {
@@ -49,10 +62,17 @@ async function pairFetch<T>(path: string, body?: unknown): Promise<T> {
     } catch {
       // not JSON
     }
-    throw new Error(detail || `Studio answered HTTP ${response.status}.`)
+    throw new PairError(
+      detail || `Studio answered HTTP ${response.status}.`,
+      response.status
+    )
   }
   return (await response.json()) as T
 }
+
+/** How often a claimed phone asks whether the host answered, and the longest wait. */
+const pollEvery = 3000
+const pollAtMost = 30000
 
 /** The secret QR 2 carries after the #, read once and taken out of the address. */
 function takeSecret(): string {
@@ -394,16 +414,21 @@ export function PairPage({ expired }: { expired?: boolean }) {
   const [paired, setPaired] = useState(false)
 
   // Once claimed, ask until the host answers: Allow sets the device cookie, then the offer of
-  // a passkey, or Home where the browser has none.
+  // a passkey, or Home where the browser has none. The host may take a while to compare the
+  // words. Studio doesn't limit these asks, but on a 429 the page waits twice as long each
+  // time, up to 30 s, rather than ask faster than it's let.
   useEffect(() => {
     if (!claimed) return
     let stop = false
+    let delay = pollEvery
     const ask = async () => {
       try {
         const s = await pairFetch<{ state: string }>("/api/pair/status", {
           claim: claimed.claim,
         })
         if (stop) return
+        delay = pollEvery
+        setError(undefined)
         if (s.state === "allowed") {
           if (passkeysAvailable()) setPaired(true)
           else window.location.replace("/")
@@ -414,11 +439,14 @@ export function PairPage({ expired }: { expired?: boolean }) {
           return
         }
       } catch (e) {
-        if (!stop) setError((e as Error).message)
+        if (stop) return
+        if (e instanceof PairError && e.status === 429)
+          delay = Math.min(delay * 2, pollAtMost)
+        else setError((e as Error).message)
       }
-      if (!stop) timer = window.setTimeout(ask, 1500)
+      timer = window.setTimeout(ask, delay)
     }
-    let timer = window.setTimeout(ask, 1000)
+    let timer = window.setTimeout(ask, pollEvery / 2)
     return () => {
       stop = true
       window.clearTimeout(timer)

@@ -458,6 +458,83 @@ func TestExpiredCookieIsCleared(t *testing.T) {
 	}
 }
 
+// TestPairingSurvivesSlowAllow: the host takes 30 s to compare the words and Allow, while the
+// phone asks for its claim's state every 1.5 s. The phone still gets its cookie.
+func TestPairingSurvivesSlowAllow(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	clk := &syncClock{t: time.Now()}
+	ts.Devices.mu.Lock()
+	ts.Devices.now = clk.now
+	ts.Devices.mu.Unlock()
+	ts.Pairings.now = clk.now
+	ts.turnOn(t)
+	c := ts.client(t)
+	p, err := ts.OpenPairing()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := status(t, c, "GET", "/api/pair/info", ""); got != 200 {
+		t.Fatalf("info: %d", got)
+	}
+	resp := request(t, c, "POST", "/api/pair/claim", "", fmt.Sprintf(`{"code":%q,"name":"Phone"}`, p.Code))
+	var claim struct{ Claim string }
+	_ = json.NewDecoder(resp.Body).Decode(&claim)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || claim.Claim == "" {
+		t.Fatalf("claim: %d", resp.StatusCode)
+	}
+	look := func() (int, []*http.Cookie) {
+		resp := request(t, c, "POST", "/api/pair/status", "", fmt.Sprintf(`{"claim":%q}`, claim.Claim))
+		resp.Body.Close()
+		return resp.StatusCode, resp.Cookies()
+	}
+	for i := range 20 {
+		clk.add(1500 * time.Millisecond)
+		if code, cookies := look(); code != 200 || len(cookies) != 0 {
+			t.Fatalf("poll %d before Allow: %d, cookies %v", i, code, cookies)
+		}
+	}
+	if _, err := ts.AllowPairing(context.Background(), p.ID); err != nil {
+		t.Fatal(err)
+	}
+	clk.add(1500 * time.Millisecond)
+	code, cookies := look()
+	if code != 200 || len(cookies) != 1 || cookies[0].Name != DeviceCookie {
+		t.Fatalf("after Allow 30 s on: %d, cookies %v", code, cookies)
+	}
+	if got := status(t, c, "GET", "/api/whoami", cookies[0].Name+"="+cookies[0].Value); got != 200 {
+		t.Fatalf("the new cookie: %d", got)
+	}
+}
+
+// TestPairLimitDoesNotCountRefused: a client that keeps asking at twice the limit gets
+// through again once its counted requests leave the minute, rather than staying shut out.
+func TestPairLimitDoesNotCountRefused(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	clk := &syncClock{t: time.Now()}
+	ts.Devices.mu.Lock()
+	ts.Devices.now = clk.now
+	ts.Devices.mu.Unlock()
+	ts.turnOn(t)
+	c := ts.client(t)
+	var codes []int
+	for range 3 * 60 / 3 { // every 3 s for 3 minutes
+		codes = append(codes, status(t, c, "GET", "/api/pair/info", ""))
+		clk.add(3 * time.Second)
+	}
+	ok := 0
+	for _, code := range codes[20:] { // after the first minute
+		if code == 200 {
+			ok++
+		}
+	}
+	if ok != 2*pairRequests || codes[pairRequests] != 429 {
+		t.Fatalf("codes %v: %d answered after the first minute, want %d", codes, ok, 2*pairRequests)
+	}
+}
+
 func TestServerPairLimit(t *testing.T) {
 	app, tier := testApp()
 	ts := newTestServer(t, app, tier)

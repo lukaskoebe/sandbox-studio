@@ -24,7 +24,9 @@ func newLimiter(window time.Duration, max int, block time.Duration) *limiter {
 // maxKeys bounds the keys a limiter keeps; past it, the oldest go first.
 const maxKeys = 4096
 
-// add counts an event for key at now, and reports whether key is now over the limit.
+// add counts an event for key at now, and reports whether key is over the limit. An event
+// over the limit is refused and not counted: a client that keeps trying is let in again once
+// its counted events leave the window, rather than staying shut out as long as it tries.
 func (l *limiter) add(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -32,16 +34,15 @@ func (l *limiter) add(key string, now time.Time) bool {
 		return true
 	}
 	hits := l.recentLocked(key, now)
-	hits = append(hits, now)
-	l.hits[key] = hits
-	if len(l.hits) > maxKeys {
-		l.pruneLocked(now)
-	}
-	if len(hits) > l.max {
+	if len(hits) >= l.max {
 		if l.block > 0 {
 			l.blocked[key] = now.Add(l.block)
 		}
 		return true
+	}
+	l.hits[key] = append(hits, now)
+	if len(l.hits) > maxKeys {
+		l.pruneLocked(now)
 	}
 	return false
 }

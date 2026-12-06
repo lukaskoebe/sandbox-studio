@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	// pairRequests requests a minute from one address may go to /api/pair.
+	// pairRequests requests a minute from one address may go to /api/pair/info and claim.
 	pairRequests = 10
 	maxPairBody  = 4096
 )
@@ -30,6 +30,13 @@ func (s *Server) deviceCheck(next http.Handler) http.Handler {
 		path := r.URL.Path
 		if isAPIPath(path) {
 			w.Header().Set("Cache-Control", "no-store")
+		}
+		// A phone waiting for the host's Allow asks for its claim's state every few seconds.
+		// Its 256-bit claim token guards that, so it isn't limited: a slow Allow mustn't lose the
+		// phone its cookie, while the host already lists the device.
+		if path == "/api/pair/status" {
+			s.servePair(w, r, ip)
+			return
 		}
 		ds.mu.Lock()
 		err := ds.loadLocked(r.Context())
