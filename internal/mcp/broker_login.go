@@ -87,7 +87,7 @@ type BrokerLogin struct {
 	Computer     string      `json:"computer" doc:"The computer whose process of the server asked: a sandbox ID, or studio for Studio's own"`
 	ComputerName string      `json:"computerName,omitempty" doc:"The computer's name, when Studio knows it"`
 	Expires      time.Time   `json:"expires"`
-	Via          string      `json:"via,omitempty" enum:"paste" doc:"How the answer reached the program, once it did: the address the user pasted, replayed in the broker"`
+	Via          string      `json:"via,omitempty" enum:"paste,window" doc:"How the answer reached the program, once it did: the address the user pasted, replayed in the broker, or Studio's login window"`
 }
 
 // DeviceCode is a device sign-in a process printed (RFC 8628): a page to open and a code to
@@ -395,7 +395,7 @@ func (s *Service) dialAttempt(ctx context.Context, m store.MCPServer, a *brokerA
 }
 
 // DialLoginForward is the broker variant of the browser's DialForward, for the login window
-// of design path 2 (not built yet: docs/mcp.md#signing-in-to-a-local-server). A login browser
+// of design path 2 (login_browser.go, DialWindowForward). A login browser
 // that loads localhost:<port> reaches the program waiting for the answer: only on the port the
 // attempt registered, only in the broker that asked, only while the attempt lasts and its
 // process runs. The connection ends when the attempt would run out.
@@ -519,7 +519,7 @@ func (s *Service) signedIn(ctx context.Context, m store.MCPServer, a *brokerAtte
 	if err := s.Store.PutMCPBrokerLogin(ctx, store.MCPBrokerLogin{MCPID: m.ID, Host: a.Host, Via: via, SignedInAt: time.Now()}); err != nil {
 		s.log().Warn("recording an MCP server's sign-in", "mcp", m.Slug, "err", err)
 	}
-	s.closeLoginCards(ctx, m, "signed-in")
+	s.closeLoginCardsVia(ctx, m, "signed-in", via)
 	s.publish(m.EnvironmentID, m.ID)
 }
 
@@ -673,7 +673,7 @@ func SignInFiles(m store.MCPServer) []string {
 type BrokerLoginState struct {
 	SignedInAt *time.Time   `json:"signedInAt,omitempty" doc:"When the program last took a sign-in through Studio"`
 	Host       string       `json:"host,omitempty" doc:"The provider's host of that sign-in"`
-	Via        string       `json:"via,omitempty" enum:"paste" doc:"How the answer reached the program: the address the user pasted, replayed in the broker"`
+	Via        string       `json:"via,omitempty" enum:"paste,window" doc:"How the answer reached the program: the address the user pasted, replayed in the broker, or Studio's login window. Empty for the user's own browser, a device code and a sign-in Studio didn't see"`
 	Files      []string     `json:"files,omitempty" doc:"Where the program keeps its sign-in, as its server.json says: Sign out removes them. Absent when Studio doesn't know"`
 	Waiting    *BrokerLogin `json:"waiting,omitempty" doc:"A sign-in the program asked for, waiting for the user"`
 }

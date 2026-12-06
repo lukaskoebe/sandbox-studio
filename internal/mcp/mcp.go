@@ -84,6 +84,9 @@ type Service struct {
 	// them, Studio can't set up a package server.
 	Brokers Brokers
 	Guest   Guest
+	// Windows runs the browsers of Studio's login windows (login_browser.go). Without it, a
+	// sign-in a program asks for opens in the user's own browser alone.
+	Windows LoginBrowsers
 
 	mu       sync.Mutex
 	brokers  brokerState
@@ -97,6 +100,8 @@ type Service struct {
 	syncMu sync.Mutex
 	// oauth is the OAuth sign-ins under way (oauth.go).
 	oauth oauthState
+	// windows is the login windows (login_browser.go).
+	windows windowState
 }
 
 var _ integrations.Integration = (*Service)(nil)
@@ -127,6 +132,7 @@ func (s *Service) Jobs() []integrations.Job {
 		{Name: "mcp-refresh", Every: refreshEvery, Run: s.refreshAll},
 		{Name: "mcp-login", Every: refreshLoginsEvery, Run: s.refreshLogins},
 		{Name: "mcp-device", Every: deviceEvery, Run: s.watchDevices},
+		{Name: "mcp-windows", Every: windowSweep, Run: s.sweepWindows},
 	}
 }
 

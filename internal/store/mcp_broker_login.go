@@ -12,7 +12,7 @@ import (
 type MCPBrokerLogin struct {
 	MCPID      string
 	Host       string // the provider's host the sign-in page was on
-	Via        string // browser, paste or device
+	Via        string // paste, window, or empty: how the answer reached the program, when Studio saw it
 	SignedInAt time.Time
 }
 

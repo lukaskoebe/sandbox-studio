@@ -440,6 +440,12 @@ func (s *Service) raiseLoginCard(ctx context.Context, m store.MCPServer, reason 
 
 // closeLoginCards closes a server's waiting mcp.login cards once the user signed in, or out.
 func (s *Service) closeLoginCards(ctx context.Context, m store.MCPServer, state string) {
+	s.closeLoginCardsVia(ctx, m, state, "")
+}
+
+// closeLoginCardsVia is closeLoginCards for a sign-in of a program that took its answer via a
+// way Studio saw, which a card for it shows.
+func (s *Service) closeLoginCardsVia(ctx context.Context, m store.MCPServer, state, via string) {
 	ctx = context.WithoutCancel(ctx)
 	list, err := s.Store.ApprovalsByKind(ctx, KindLogin, store.StatusPending, 500)
 	if err != nil {
@@ -451,6 +457,9 @@ func (s *Service) closeLoginCards(ctx context.Context, m store.MCPServer, state 
 			continue
 		}
 		p.State = state
+		if p.Broker != nil && via != "" {
+			p.Broker.Via = via
+		}
 		status := store.StatusApproved
 		if state == "dismissed" {
 			status = store.StatusDismissed
