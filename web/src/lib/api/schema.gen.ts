@@ -3922,6 +3922,40 @@ export interface paths {
         patch: operations["renameRemoteDevice"];
         trace?: never;
     };
+    "/api/remote/devices/{id}/passkey-window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Lets the device add a passkey without a passkey check for the next 10 minutes, as it may right after pairing. Only on the host. */
+        post: operations["allowRemotePasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/devices/{id}/passkeys/{passkey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Removes a device's passkey: it no longer signs the device in or opens its step-up window. The passkey stays in the phone's keychain until removed there. A device may remove its own and others'. */
+        delete: operations["deleteRemotePasskey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/remote/log": {
         parameters: {
             query?: never;
@@ -5602,6 +5636,19 @@ export interface components {
             name: string;
             /** Format: date-time */
             pairedAt: string;
+            /**
+             * Format: date-time
+             * @description Until when it may add a passkey without a check: 10 minutes after pairing, or after the host allowed it
+             */
+            passkeyWindowUntil?: string;
+            passkeys: components["schemas"]["Passkey"][] | null;
+            /** @description Its pairing expired; its passkey signs it in again */
+            signedOut?: boolean;
+            /**
+             * Format: date-time
+             * @description When its step-up window closes: 10 minutes after a passkey check
+             */
+            stepUpUntil?: string;
             userAgent: string;
         };
         DeviceCode: {
@@ -8034,6 +8081,20 @@ export interface components {
             /** @description The ID of one of Studio's templates, of listMCPTemplates */
             template?: string;
         };
+        Passkey: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The credential ID, base64url */
+            id: string;
+            /** Format: date-time */
+            lastUsed?: string;
+            /** @description The listener's name it belongs to */
+            name: string;
+            /** @description What keeps it, when its authenticator says: iCloud Keychain, Google Password Manager, Windows Hello, … */
+            provider?: string;
+            /** @description It may sync to the owner's other devices, through iCloud Keychain, Google Password Manager or a password manager */
+            synced: boolean;
+        };
         PasteTokenInBody: {
             /** @description The long-lived token from claude setup-token, as the terminal printed it */
             token: string;
@@ -8644,7 +8705,7 @@ export interface components {
              * @description How many failed attempts the entry groups: one per address and hour
              */
             count: number;
-            /** @description Who revoked a device, the browser that paired, the address a device came from before, or what failed */
+            /** @description Who revoked a device, the browser that paired, the address a device came from before, which passkey was added, removed or checked, or what failed */
             detail?: string;
             /** @description The device's name */
             device?: string;
@@ -8653,7 +8714,7 @@ export interface components {
             id: number;
             ip?: string;
             /** @enum {string} */
-            kind: "paired" | "denied" | "revoked" | "expired" | "new-ip" | "failed";
+            kind: "paired" | "denied" | "revoked" | "expired" | "new-ip" | "failed" | "passkey-added" | "passkey-removed" | "signed-in" | "step-up";
         };
         RenameCheckpointInBody: {
             /** @description Human-readable checkpoint name */
@@ -20280,6 +20341,70 @@ export interface operations {
                 "application/json": components["schemas"]["RenameInBody"];
             };
         };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    allowRemotePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteRemotePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device ID */
+                id: string;
+                /** @description The passkey's ID, as the device lists it */
+                passkey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description No Content */
             204: {

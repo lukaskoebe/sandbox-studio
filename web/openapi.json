@@ -3353,6 +3353,29 @@
             "format": "date-time",
             "type": "string"
           },
+          "passkeyWindowUntil": {
+            "description": "Until when it may add a passkey without a check: 10 minutes after pairing, or after the host allowed it",
+            "format": "date-time",
+            "type": "string"
+          },
+          "passkeys": {
+            "items": {
+              "$ref": "#/components/schemas/Passkey"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "signedOut": {
+            "description": "Its pairing expired; its passkey signs it in again",
+            "type": "boolean"
+          },
+          "stepUpUntil": {
+            "description": "When its step-up window closes: 10 minutes after a passkey check",
+            "format": "date-time",
+            "type": "string"
+          },
           "userAgent": {
             "type": "string"
           }
@@ -3363,7 +3386,8 @@
           "userAgent",
           "pairedAt",
           "lastSeen",
-          "lastIp"
+          "lastIp",
+          "passkeys"
         ],
         "type": "object"
       },
@@ -10385,6 +10409,42 @@
         },
         "type": "object"
       },
+      "Passkey": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The credential ID, base64url",
+            "type": "string"
+          },
+          "lastUsed": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "The listener's name it belongs to",
+            "type": "string"
+          },
+          "provider": {
+            "description": "What keeps it, when its authenticator says: iCloud Keychain, Google Password Manager, Windows Hello, …",
+            "type": "string"
+          },
+          "synced": {
+            "description": "It may sync to the owner's other devices, through iCloud Keychain, Google Password Manager or a password manager",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "synced"
+        ],
+        "type": "object"
+      },
       "PasteTokenInBody": {
         "additionalProperties": false,
         "properties": {
@@ -12128,7 +12188,7 @@
             "type": "integer"
           },
           "detail": {
-            "description": "Who revoked a device, the browser that paired, the address a device came from before, or what failed",
+            "description": "Who revoked a device, the browser that paired, the address a device came from before, which passkey was added, removed or checked, or what failed",
             "type": "string"
           },
           "device": {
@@ -12152,7 +12212,11 @@
               "revoked",
               "expired",
               "new-ip",
-              "failed"
+              "failed",
+              "passkey-added",
+              "passkey-removed",
+              "signed-in",
+              "step-up"
             ],
             "type": "string"
           }
@@ -33173,6 +33237,97 @@
           "remote"
         ],
         "x-studio-tier": "local"
+      }
+    },
+    "/api/remote/devices/{id}/passkey-window": {
+      "post": {
+        "description": "Lets the device add a passkey without a passkey check for the next 10 minutes, as it may right after pairing. Only on the host.",
+        "operationId": "allowRemotePasskey",
+        "parameters": [
+          {
+            "description": "Device ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Device ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/remote/devices/{id}/passkeys/{passkey}": {
+      "delete": {
+        "description": "Removes a device's passkey: it no longer signs the device in or opens its step-up window. The passkey stays in the phone's keychain until removed there. A device may remove its own and others'.",
+        "operationId": "deleteRemotePasskey",
+        "parameters": [
+          {
+            "description": "Device ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Device ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The passkey's ID, as the device lists it",
+            "in": "path",
+            "name": "passkey",
+            "required": true,
+            "schema": {
+              "description": "The passkey's ID, as the device lists it",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/remote/log": {
