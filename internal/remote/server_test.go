@@ -386,6 +386,78 @@ func TestServerFailedChecksBlock(t *testing.T) {
 	}
 }
 
+// TestStaleCookieDoesNotBlockPairing: a revoked device's browser sends its old cookie with the
+// page and each of its files. That doesn't count as failed checks, so the address can still
+// pair again; and each answer clears the cookie. A stale cookie on the API still counts.
+func TestStaleCookieDoesNotBlockPairing(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ts.turnOn(t)
+	c := ts.client(t)
+	cookie := pair(t, ts, c)
+	ctx := context.Background()
+	devices, _ := ts.Devices.List(ctx)
+	if _, err := ts.Devices.Revoke(ctx, "on the host", devices[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	cleared := func(resp *http.Response) bool {
+		for _, ck := range resp.Cookies() {
+			if ck.Name == DeviceCookie && ck.Value == "" && ck.MaxAge < 0 && ck.Secure && ck.HttpOnly && ck.Path == "/" &&
+				ck.SameSite == http.SameSiteStrictMode {
+				return true
+			}
+		}
+		return false
+	}
+	// index.html has about 30 modulepreloads.
+	for i := range 3 * failedChecks {
+		resp := request(t, c, "GET", fmt.Sprintf("/assets/m%d.js", i), cookie, "")
+		resp.Body.Close()
+		if resp.StatusCode != 200 || !cleared(resp) {
+			t.Fatalf("asset %d with a revoked cookie: %d, cleared %v", i, resp.StatusCode, cleared(resp))
+		}
+	}
+	for _, path := range []string{"/pair", "/ca.crt", "/api/pair/info"} {
+		if got := status(t, c, "GET", path, cookie); got != 200 {
+			t.Fatalf("%s after the page loaded with a revoked cookie: %d, want 200", path, got)
+		}
+	}
+	resp := request(t, c, "GET", "/api/pair/info", cookie, "")
+	resp.Body.Close()
+	if !cleared(resp) {
+		t.Fatalf("/api/pair/info kept the revoked cookie: %v", resp.Cookies())
+	}
+	// The API still counts a cookie that isn't valid.
+	for range failedChecks + 1 {
+		status(t, c, "GET", "/api/whoami", cookie)
+	}
+	if got := status(t, c, "GET", "/pair", ""); got != 429 {
+		t.Fatalf("after %d API calls with a revoked cookie: %d, want 429", failedChecks+1, got)
+	}
+}
+
+// TestExpiredCookieIsCleared: a device that wasn't seen for longer than deviceIdle gets its
+// cookie cleared, without a failed check.
+func TestExpiredCookieIsCleared(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ts.turnOn(t)
+	c := ts.client(t)
+	cookie := pair(t, ts, c)
+	now := time.Now()
+	ts.Devices.now = func() time.Time { return now.Add(deviceIdle + time.Hour) }
+	for range failedChecks + 1 {
+		resp := request(t, c, "GET", "/api/whoami", cookie, "")
+		resp.Body.Close()
+		if resp.StatusCode != 401 || len(resp.Cookies()) != 1 || resp.Cookies()[0].MaxAge >= 0 {
+			t.Fatalf("expired cookie: %d, cookies %v", resp.StatusCode, resp.Cookies())
+		}
+	}
+	if got := status(t, c, "GET", "/api/pair/info", ""); got != 200 {
+		t.Fatalf("after an expired cookie: %d, want 200", got)
+	}
+}
+
 func TestServerPairLimit(t *testing.T) {
 	app, tier := testApp()
 	ts := newTestServer(t, app, tier)

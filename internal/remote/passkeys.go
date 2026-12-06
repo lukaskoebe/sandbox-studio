@@ -298,7 +298,7 @@ func (s *Server) servePasskey(w http.ResponseWriter, r *http.Request, ip string)
 	ds := &s.Devices
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
-	d, state := ds.fromCookieLocked(r, ip)
+	d, state := ds.fromCookieLocked(w, r, ip)
 	switch {
 	case state == cookieSignedOut && in.Use != UseSignIn:
 		writeTyped(w, signInProblem())
