@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.35.0 — 2026-12-06
 
 - **Remote access**, in **Settings**, lets you use Studio from your phone on your home Wi-Fi,
   or over your router's VPN, in the phone's own browser. It is off until you turn it on from
