@@ -29,7 +29,8 @@ const (
 	DeviceCookie = webauth.DeviceCookie
 
 	// deviceIdle is how long a device may go unseen before it has to pair again, and
-	// deviceLifetime how long after pairing it has to anyway.
+	// deviceLifetime how long after pairing it has to anyway. A device with a passkey signs in
+	// again instead, until it has been unseen for deviceLifetime.
 	deviceIdle     = 14 * 24 * time.Hour
 	deviceLifetime = 90 * 24 * time.Hour
 	// seenEvery is how often a device's last-seen time is written to the store; the copy in
@@ -51,6 +52,11 @@ const (
 	LogExpired = "expired"
 	LogNewIP   = "new-ip"
 	LogFailed  = "failed"
+	// Stage 2: passkeys.
+	LogPasskeyAdded   = "passkey-added"
+	LogPasskeyRemoved = "passkey-removed"
+	LogSignedIn       = "signed-in"
+	LogStepUp         = "step-up"
 )
 
 // Device is a paired device, as the API lists it.
@@ -61,6 +67,11 @@ type Device struct {
 	PairedAt  time.Time `json:"pairedAt"`
 	LastSeen  time.Time `json:"lastSeen"`
 	LastIP    string    `json:"lastIp"`
+	Passkeys  []Passkey `json:"passkeys"`
+	SignedOut bool      `json:"signedOut,omitempty" doc:"Its pairing expired; its passkey signs it in again"`
+	// The windows are open while set.
+	StepUpUntil        *time.Time `json:"stepUpUntil,omitempty" doc:"When its step-up window closes: 10 minutes after a passkey check"`
+	PasskeyWindowUntil *time.Time `json:"passkeyWindowUntil,omitempty" doc:"Until when it may add a passkey without a check: 10 minutes after pairing, or after the host allowed it"`
 }
 
 type deviceKey struct{}
@@ -98,6 +109,14 @@ type device struct {
 	written time.Time // the last-seen time the store has
 	live    map[*live]struct{}
 	streams int
+
+	passkeys []store.RemotePasskey
+	// stepUpUntil ends the step-up window a passkey check opened, and passkeyUntil the window
+	// in which the device may add a passkey without one. Both live in memory only: a restart
+	// closes them.
+	stepUpUntil, passkeyUntil time.Time
+	ceremony                  *ceremony
+	signedOut                 bool // its pairing expired, and it waits to sign in again
 }
 
 // live is a request under way: revoking its device cancels it and closes its connection.
@@ -132,9 +151,18 @@ func (ds *Devices) loadLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	passkeys, err := ds.Store.RemotePasskeys(ctx)
+	if err != nil {
+		return err
+	}
 	ds.devices = map[string]*device{}
 	for _, d := range list {
 		ds.devices[d.ID] = &device{RemoteDevice: d, written: d.LastSeen, live: map[*live]struct{}{}}
+	}
+	for _, p := range passkeys {
+		if d, ok := ds.devices[p.DeviceID]; ok {
+			d.passkeys = append(d.passkeys, p)
+		}
 	}
 	ds.failures = newLimiter(time.Minute, failedChecks, failedBlock)
 	ds.loaded = true
@@ -149,8 +177,9 @@ func (ds *Devices) List(ctx context.Context) ([]Device, error) {
 		return nil, err
 	}
 	out := []Device{}
+	now := ds.clock()
 	for _, d := range ds.devices {
-		out = append(out, d.view())
+		out = append(out, d.view(now))
 	}
 	slices.SortFunc(out, func(a, b Device) int {
 		return cmp.Or(a.PairedAt.Compare(b.PairedAt), strings.Compare(a.ID, b.ID))
@@ -158,8 +187,27 @@ func (ds *Devices) List(ctx context.Context) ([]Device, error) {
 	return out, nil
 }
 
-func (d *device) view() Device {
-	return Device{ID: d.ID, Name: d.Name, UserAgent: d.UserAgent, PairedAt: d.PairedAt, LastSeen: d.LastSeen, LastIP: d.LastIP}
+func (d *device) view(now time.Time) Device {
+	v := Device{ID: d.ID, Name: d.Name, UserAgent: d.UserAgent, PairedAt: d.PairedAt, LastSeen: d.LastSeen, LastIP: d.LastIP, Passkeys: []Passkey{},
+		SignedOut: d.signedOut || (d.expired(now) && len(d.passkeys) > 0)}
+	for _, p := range d.passkeys {
+		v.Passkeys = append(v.Passkeys, passkeyView(p))
+	}
+	if now.Before(d.stepUpUntil) && !v.SignedOut {
+		t := d.stepUpUntil
+		v.StepUpUntil = &t
+	}
+	if now.Before(d.passkeyUntil) && !v.SignedOut {
+		t := d.passkeyUntil
+		v.PasskeyWindowUntil = &t
+	}
+	return v
+}
+
+// expired reports whether d's pairing has run out: unseen for deviceIdle, or deviceLifetime
+// since it paired or last checked a passkey.
+func (d *device) expired(now time.Time) bool {
+	return now.Sub(d.LastSeen) > deviceIdle || now.Sub(d.SignedInAt) > deviceLifetime
 }
 
 // add pairs a device and returns the value of its cookie.
@@ -174,7 +222,8 @@ func (ds *Devices) add(ctx context.Context, name, userAgent, ip string) (Device,
 	}
 	sum := sha256.Sum256([]byte(secret))
 	now := ds.clock()
-	d := store.RemoteDevice{ID: strings.ToLower(id), Name: name, UserAgent: userAgent, SecretHash: sum[:], PairedAt: now, LastSeen: now, LastIP: ip}
+	d := store.RemoteDevice{ID: strings.ToLower(id), Name: name, UserAgent: userAgent, SecretHash: sum[:], PairedAt: now, LastSeen: now, LastIP: ip,
+		SignedInAt: now}
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
 	if err := ds.loadLocked(ctx); err != nil {
@@ -183,10 +232,11 @@ func (ds *Devices) add(ctx context.Context, name, userAgent, ip string) (Device,
 	if err := ds.Store.AddRemoteDevice(ctx, d); err != nil {
 		return Device{}, "", err
 	}
-	dev := &device{RemoteDevice: d, written: now, live: map[*live]struct{}{}}
+	// Pairing needed the host's Allow, which covers adding a first passkey right after.
+	dev := &device{RemoteDevice: d, written: now, live: map[*live]struct{}{}, passkeyUntil: now.Add(passkeyWindowFor)}
 	ds.devices[d.ID] = dev
 	ds.publish()
-	return dev.view(), d.ID + "." + secret, nil
+	return dev.view(now), d.ID + "." + secret, nil
 }
 
 // Rename names a device.
@@ -243,13 +293,19 @@ func (ds *Devices) Revoke(ctx context.Context, by string, ids ...string) (int, e
 	return len(revoked), nil
 }
 
-// dropLocked forgets a device and ends what it has under way.
+// dropLocked forgets a device, its passkeys and step-up window with it, and ends what it has
+// under way.
 func (ds *Devices) dropLocked(id string) {
 	d, ok := ds.devices[id]
 	if !ok {
 		return
 	}
 	delete(ds.devices, id)
+	d.end()
+}
+
+// end ends what d has under way.
+func (d *device) end() {
 	for l := range d.live {
 		l.cancel()
 		if l.conn != nil {
@@ -258,45 +314,65 @@ func (ds *Devices) dropLocked(id string) {
 	}
 }
 
-// endAll ends what every device has under way, as when remote access is turned off.
+// endAll ends what every device has under way, and closes their windows, as when remote access
+// is turned off.
 func (ds *Devices) endAll() {
 	ds.mu.Lock()
 	defer ds.mu.Unlock()
 	for _, d := range ds.devices {
-		for l := range d.live {
-			l.cancel()
-			if l.conn != nil {
-				_ = l.conn.Close()
-			}
-		}
+		d.end()
+		d.stepUpUntil, d.passkeyUntil, d.ceremony = time.Time{}, time.Time{}, nil
 	}
 }
 
-// check finds the device a cookie value names, if its secret matches and it hasn't expired.
-func (ds *Devices) check(ctx context.Context, value string) (*device, bool) {
+// cookieState is what a device cookie says.
+type cookieState int
+
+const (
+	cookieMissing   cookieState = iota // none, or more than one
+	cookieWrong                        // it names no device, or has the wrong secret: a failed check
+	cookieOK                           // a paired device
+	cookieSignedOut                    // a device whose pairing expired, and whose passkey may sign it in again
+	cookieExpired                      // a device whose pairing expired, revoked now
+)
+
+// check finds the device a cookie value names, if its secret matches, and says whether its
+// pairing holds. An expired device without a passkey is revoked. One with a passkey is signed
+// out until the passkey signs it in again, or until it has been unseen for deviceLifetime.
+func (ds *Devices) check(ctx context.Context, value string) (*device, cookieState) {
 	id, secret, ok := strings.Cut(value, ".")
 	if !ok || id == "" || secret == "" || len(value) > 256 {
-		return nil, false
+		return nil, cookieWrong
 	}
 	d, ok := ds.devices[id]
 	if !ok {
-		return nil, false
+		return nil, cookieWrong
 	}
 	sum := sha256.Sum256([]byte(secret))
 	if subtle.ConstantTimeCompare(sum[:], d.SecretHash) != 1 {
-		return nil, false
+		return nil, cookieWrong
 	}
 	now := ds.clock()
-	if now.Sub(d.LastSeen) > deviceIdle || now.Sub(d.PairedAt) > deviceLifetime {
-		if _, err := ds.Store.RevokeRemoteDevices(ctx, now, id); err != nil {
-			ds.logger().Warn("remote access: revoke an expired device", "device", id, "err", err)
-		}
-		ds.dropLocked(id)
-		ds.logLocked(ctx, store.RemoteLogEntry{Kind: LogExpired, DeviceID: d.ID, Device: d.Name, IP: d.LastIP})
-		ds.publish()
-		return nil, false
+	if !d.expired(now) {
+		return d, cookieOK
 	}
-	return d, true
+	if len(d.passkeys) > 0 && now.Sub(d.LastSeen) <= deviceLifetime {
+		if !d.signedOut {
+			d.signedOut = true
+			d.stepUpUntil, d.passkeyUntil, d.ceremony = time.Time{}, time.Time{}, nil
+			d.end()
+			ds.logLocked(ctx, store.RemoteLogEntry{Kind: LogExpired, DeviceID: d.ID, Device: d.Name, IP: d.LastIP, Detail: "signed out until its passkey signs it in"})
+			ds.publish()
+		}
+		return d, cookieSignedOut
+	}
+	if _, err := ds.Store.RevokeRemoteDevices(ctx, now, id); err != nil {
+		ds.logger().Warn("remote access: revoke an expired device", "device", id, "err", err)
+	}
+	ds.dropLocked(id)
+	ds.logLocked(ctx, store.RemoteLogEntry{Kind: LogExpired, DeviceID: d.ID, Device: d.Name, IP: d.LastIP})
+	ds.publish()
+	return nil, cookieExpired
 }
 
 // seen records a request of d from ip.

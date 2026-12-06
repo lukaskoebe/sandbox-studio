@@ -61,18 +61,22 @@ func (s *Server) deviceCheck(next http.Handler) http.Handler {
 		case path == "/api/auth/logout":
 			s.serveLogout(w, r, ip)
 			return
+		case path == "/api/auth/passkey/options" || path == "/api/auth/passkey":
+			s.servePasskey(w, r, ip)
+			return
 		case strings.HasPrefix(path, "/api/auth/"):
 			http.NotFound(w, r) // no launch, exchange or quit here
 			return
 		}
 
 		ds.mu.Lock()
-		d, ok := ds.fromCookieLocked(r, ip)
+		d, state := ds.fromCookieLocked(r, ip)
+		ok := state == cookieOK
 		var done func()
 		var cancel context.CancelFunc
 		ctx := r.Context()
 		if ok {
-			ctx, cancel = context.WithCancel(WithDevice(ctx, d.view()))
+			ctx, cancel = context.WithCancel(WithDevice(ctx, d.view(ds.clock())))
 			done, ok = ds.trackLocked(d, &live{cancel: cancel, conn: connFrom(r.Context())}, stream(r))
 			if !ok {
 				ds.mu.Unlock()
@@ -83,12 +87,15 @@ func (s *Server) deviceCheck(next http.Handler) http.Handler {
 		}
 		ds.mu.Unlock()
 		if !ok {
-			if isAPIPath(path) {
+			switch {
+			case !isAPIPath(path):
+				next.ServeHTTP(w, r)
+			case state == cookieSignedOut:
+				writeTyped(w, signInProblem())
+			default:
 				writeProblem(w, http.StatusUnauthorized, "Pair this device",
 					"This device isn't paired with Studio, or its pairing ended. Open /pair to pair it.")
-				return
 			}
-			next.ServeHTTP(w, r)
 			return
 		}
 		defer cancel()
@@ -97,20 +104,21 @@ func (s *Server) deviceCheck(next http.Handler) http.Handler {
 	})
 }
 
-// fromCookieLocked returns the device whose cookie r carries, and records the visit. A cookie
-// that names no device, or the wrong secret, counts as a failed check.
-func (ds *Devices) fromCookieLocked(r *http.Request, ip string) (*device, bool) {
+// fromCookieLocked returns the device whose cookie r carries, and records the visit of a
+// paired one. A cookie that names no device, or the wrong secret, counts as a failed check.
+func (ds *Devices) fromCookieLocked(r *http.Request, ip string) (*device, cookieState) {
 	value, present := singleCookie(r, DeviceCookie)
 	if !present {
-		return nil, false
+		return nil, cookieMissing
 	}
-	d, ok := ds.check(r.Context(), value)
-	if !ok {
+	d, state := ds.check(r.Context(), value)
+	switch state {
+	case cookieWrong:
 		ds.failedLocked(r.Context(), ip, "a device cookie that isn't valid")
-		return nil, false
+	case cookieOK:
+		ds.seenLocked(r.Context(), d, ip)
 	}
-	ds.seenLocked(r.Context(), d, ip)
-	return d, true
+	return d, state
 }
 
 func singleCookie(r *http.Request, name string) (string, bool) {
@@ -160,10 +168,18 @@ func (s *Server) serveCA(w http.ResponseWriter, r *http.Request) {
 
 // statusView is /api/auth/status on the remote listener.
 type statusView struct {
-	Authenticated bool    `json:"authenticated"`
-	Remote        bool    `json:"remote"`
-	Tier          Tier    `json:"tier"`
-	Device        *Device `json:"device,omitempty"`
+	Authenticated bool `json:"authenticated"`
+	Remote        bool `json:"remote"`
+	// Tier is step-up for a device with a passkey for this name: it may do step-up operations
+	// after a check.
+	Tier   Tier    `json:"tier"`
+	Device *Device `json:"device,omitempty"`
+	// SignIn: the device's pairing expired, and its passkey signs it in again.
+	SignIn bool `json:"signIn,omitempty"`
+	// PasskeyName is the name passkeys belong to here; empty when the device uses an address.
+	PasskeyName string `json:"passkeyName,omitempty"`
+	// URL is the address devices should open, by the listener's name.
+	URL string `json:"url,omitempty"`
 }
 
 func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request, ip string) {
@@ -171,19 +187,25 @@ func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request, ip string) 
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
+	rpID, _, _ := relyingParty(r)
+	out := statusView{Remote: true, Tier: Steer, PasskeyName: rpID, URL: s.URL()}
 	ds := &s.Devices
 	ds.mu.Lock()
-	d, ok := ds.fromCookieLocked(r, ip)
-	var view *Device
-	if ok {
-		v := d.view()
-		view = &v
+	d, state := ds.fromCookieLocked(r, ip)
+	if state == cookieOK || state == cookieSignedOut {
+		v := d.view(ds.clock())
+		out.Device = &v
+		out.Authenticated, out.SignIn = state == cookieOK, state == cookieSignedOut
+		if rpID != "" && d.usable(rpID) {
+			out.Tier = StepUp
+		}
 	}
 	ds.mu.Unlock()
-	writeJSON(w, http.StatusOK, statusView{Authenticated: ok, Remote: true, Tier: Steer, Device: view})
+	writeJSON(w, http.StatusOK, out)
 }
 
-// serveLogout revokes the device that asks: a device's sign-in is its pairing.
+// serveLogout revokes the device that asks: a device's sign-in is its pairing. A device that
+// waits to sign in again may give up and sign out too.
 func (s *Server) serveLogout(w http.ResponseWriter, r *http.Request, ip string) {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -191,7 +213,8 @@ func (s *Server) serveLogout(w http.ResponseWriter, r *http.Request, ip string) 
 	}
 	ds := &s.Devices
 	ds.mu.Lock()
-	d, ok := ds.fromCookieLocked(r, ip)
+	d, state := ds.fromCookieLocked(r, ip)
+	ok := state == cookieOK || state == cookieSignedOut
 	id := ""
 	if ok {
 		id = d.ID
@@ -236,7 +259,8 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request, ip string) {
 		ds := &s.Devices
 		ds.mu.Lock()
 		if value, ok := singleCookie(r, DeviceCookie); ok {
-			_, info.Paired = ds.check(r.Context(), value)
+			_, state := ds.check(r.Context(), value)
+			info.Paired = state == cookieOK
 		}
 		ds.mu.Unlock()
 		writeJSON(w, http.StatusOK, info)
@@ -280,10 +304,7 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request, ip string) {
 		}
 		state, cookie := s.Pairings.Status(in.Claim)
 		if cookie != "" {
-			http.SetCookie(w, &http.Cookie{
-				Name: DeviceCookie, Value: cookie, Path: "/", MaxAge: int(deviceLifetime.Seconds()),
-				Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode,
-			})
+			setDeviceCookie(w, cookie, deviceLifetime)
 		}
 		writeJSON(w, http.StatusOK, struct {
 			State string `json:"state"`
@@ -294,6 +315,11 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request, ip string) {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return readJSONMax(w, r, v, maxPairBody)
+}
+
+// readJSONMax reads a POST's JSON body of at most limit bytes into v.
+func readJSONMax(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return false
@@ -303,7 +329,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
 		return false
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPairBody))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil || json.Unmarshal(body, v) != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return false
