@@ -1,7 +1,8 @@
 import { test as base, expect, type Page } from "@playwright/test"
 
 // One pass through Studio on a real VM: create a computer, run a container in it, approve a
-// host it asks for, and open a preview of a server it runs, then close it. See playwright.config.ts.
+// host it asks for, call a local MCP server Studio runs in a broker VM, and open a preview of a
+// server it runs, then close it. See playwright.config.ts.
 
 const test = base.extend({
   // The session global-setup.ts logged in with. Playwright wants an object pattern for
@@ -57,6 +58,25 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
     await page.request.get("/api/system/previews")
   ).json()) as { enabled: boolean }
   await page.request.put("/api/system/previews", { data: { enabled: true } })
+
+  // A local MCP server, the reference one from npm. Studio installs it in a broker VM of its
+  // own while the computer boots, and every computer gets it (docs/mcp.md#local-servers).
+  const mcpSlug = `live-${Math.random().toString(36).slice(2, 8)}`
+  const created = await page.request.post(`/api/environments/${env}/mcp`, {
+    data: {
+      json: JSON.stringify({
+        mcpServers: {
+          everything: {
+            command: "npx",
+            args: ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
+          },
+        },
+      }),
+      slug: mcpSlug,
+    },
+  })
+  expect(created.status(), await created.text()).toBe(201)
+  const mcpId = ((await created.json()) as { id: string }).id
 
   // Create the computer the way a user does, from the sidebar.
   const name = `live-${Math.random().toString(36).slice(2, 8)}`
@@ -118,6 +138,32 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
     await popover.getByRole("button", { name: "Always allow all" }).click()
     await expect(waiting).toBeHidden()
     expect(await term.result("npm", 2 * 60_000)).toBe("200")
+
+    // The MCP server installed in its broker VM, and the computer has it: OpenCode's system
+    // config names Studio's address for it, and a call goes through Studio to a process of the
+    // server in the broker. echo is read-only, so it starts allowed.
+    await expect
+      .poll(
+        async () => {
+          const s = (await (
+            await page.request.get(`/api/environments/${env}/mcp/${mcpId}`)
+          ).json()) as { status: string; installing: boolean }
+          return s.installing ? "installing" : s.status
+        },
+        { timeout: 10 * 60_000 }
+      )
+      .toBe("ready")
+    const mcpURL = `https://mcp.studio.internal/${mcpSlug}`
+    await term.run(
+      `r=no; for i in $(seq 60); do grep -q '${mcpURL}' /etc/opencode/opencode.json 2>/dev/null && { r=yes; break; }; sleep 2; done; echo "mcpconfig=$r"`
+    )
+    expect(await term.result("mcpconfig", 3 * 60_000)).toBe("yes")
+    await term.run(
+      `r=failed; curl -sS --max-time 120 ${mcpURL} -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' ` +
+        `-d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{"message":"from-live"}}}' | tee /tmp/mcp; ` +
+        `grep -q 'Echo: from-live' /tmp/mcp && r=ok; echo "mcpcall=$r"`
+    )
+    expect(await term.result("mcpcall", 3 * 60_000)).toBe("ok")
 
     // A Vite server, installed from the registry the rule now allows, and beside it a server
     // on another port that only redirects to the Vite one through localhost.
@@ -192,10 +238,11 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
       .getByRole("tab", { name: "Details" })
       .click()
     const tools = screen.getByRole("region", { name: "Tools", exact: true })
-    await expect(tools.getByRole("list", { name: "Harnesses" })).toContainText(
-      /Claude Code\d+\.\d+\.\d+/,
-      { timeout: 60_000 }
-    )
+    const harnesses = tools.getByRole("list", { name: "Harnesses" })
+    await expect(harnesses).toContainText(/Claude Code\d+\.\d+\.\d+/, {
+      timeout: 60_000,
+    })
+    await expect(harnesses).toContainText(/OpenCode\d+\.\d+\.\d+/)
     await expect(tools).not.toContainText("didn't")
 
     // The guest agent measures each disk, the root disk included.
@@ -214,5 +261,6 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
       data: { enabled: previews.enabled },
     })
     await page.request.delete(`/api/environments/${env}/sandboxes/${id}`)
+    await page.request.delete(`/api/environments/${env}/mcp/${mcpId}`)
   }
 })
