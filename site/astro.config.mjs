@@ -83,6 +83,7 @@ export default defineConfig({
             'git-review',
             'tui',
             'cli',
+            'remote-access',
           ],
         },
         {
