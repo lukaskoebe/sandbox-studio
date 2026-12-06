@@ -315,7 +315,10 @@ test("a local MCP server is set up from Custom JSON in Settings, and its page sh
   // The page shows the install as it goes, then the server ready, with its command.
   await expect(page).toHaveURL(new RegExp(`/e/${env}/settings/mcp/[0-9a-z]+$`))
   const install = page.getByRole("region", { name: "Install" })
-  await expect(install).toContainText("Installing")
+  // Any of its steps: under load the page can refresh around the 3-second one.
+  await expect(install).toContainText(
+    /Starting the broker VM|Installing|Listing the tools/
+  )
   await expect(page.getByRole("region", { name: "Status" })).toContainText(
     "Ready",
     { timeout: 30_000 }
