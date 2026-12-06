@@ -71,9 +71,16 @@ func drivesFor(sb store.Sandbox, envID, teammateID string) bool {
 
 // DialForward is agentchan.Hub.OnForward: it connects a browser VM's forwarded loopback
 // port to the same port in the agent sandbox whose ports the VM forwards. vmID is the VM
-// the stream came from, the only identity trusted.
+// the stream came from, the only identity trusted. A login window's VM forwards the one port
+// its sign-in's program waits on, which LoginForward connects (login_window.go).
 func (s *Service) DialForward(ctx context.Context, vmID string, port int) (net.Conn, error) {
 	vm, err := s.Store.LookupSandbox(ctx, vmID)
+	if err == nil && vm.Kind == store.SandboxKindMCPLogin {
+		if s.LoginForward == nil {
+			return nil, ErrNoForward
+		}
+		return s.LoginForward(ctx, vm, port)
+	}
 	if err != nil || vm.Kind != store.SandboxKindBrowser {
 		return nil, ErrNoForward
 	}

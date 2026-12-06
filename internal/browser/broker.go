@@ -112,7 +112,12 @@ type Service struct {
 	Notify func(envID string)
 	// Logged, when set, is told that a teammate's action log has a new entry.
 	Logged func(envID, teammateID string)
-	Now    func() time.Time
+	// LoginVMs runs the login windows' VMs (login_window.go), and LoginForward connects a
+	// login window's forwarded port to the program waiting for the sign-in's answer
+	// (internal/mcp). Without them, Studio runs no login windows.
+	LoginVMs     LoginVMs
+	LoginForward func(ctx context.Context, vm store.Sandbox, port int) (net.Conn, error)
+	Now          func() time.Time
 
 	// Bounds; zero means the default.
 	Hold          time.Duration
@@ -664,8 +669,9 @@ func (s *Service) notify(envID string) {
 }
 
 // Run stops browser VMs that went idle until ctx ends. It first adopts the browser VMs
-// that outlived a previous run of Studio.
+// that outlived a previous run of Studio, and removes the login windows' VMs one left.
 func (s *Service) Run(ctx context.Context) {
+	s.sweepLogins(ctx, s.now())
 	if rows, err := s.Store.BrowserSandboxes(ctx); err == nil {
 		s.mu.Lock()
 		for _, sb := range rows {
