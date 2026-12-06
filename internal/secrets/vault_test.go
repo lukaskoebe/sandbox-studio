@@ -652,6 +652,25 @@ func TestBrokerBindings(t *testing.T) {
 			t.Errorf("a computer sees the broker's token: %+v", b)
 		}
 	}
+
+	// A login window's browser sees no secret as its own, neither the environment's nor a
+	// server's, and has no placeholders in its environment.
+	login, err := st.CreateLoginSandbox(ctx, store.Sandbox{EnvironmentID: env, CPUs: 2, MemoryMiB: 2048, WorkspaceMiB: 2048, DockerMiB: 256})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lb, err := v.Bindings(ctx, login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range lb {
+		if !b.Foreign || b.Value != nil {
+			t.Errorf("a login window's browser sees %+v", b)
+		}
+	}
+	if e, err := v.Env(ctx, login); err != nil || len(e) != 0 {
+		t.Fatalf("login window environment %v, %v; want none", e, err)
+	}
 }
 
 // A browser login belongs to a teammate and carries a username; no sandbox of the teammate sees

@@ -384,8 +384,9 @@ func (v *Vault) Bindings(ctx context.Context, sb store.Sandbox) ([]Binding, erro
 	// unsealed leaves out secrets with a kind: a sandbox gets credentials made from them,
 	// never their value or a placeholder (internal/credentials).
 	visible := map[string]bool{}
+	// A broker VM sees only its server's secrets, below; a login window's browser sees none.
 	broker := sb.Kind == store.SandboxKindMCPBroker
-	if !broker {
+	if !broker && sb.Kind != store.SandboxKindMCPLogin {
 		for _, sec := range store.VisibleSecrets(list, sb.ID, sb.TeammateID) {
 			visible[sec.ID] = true
 		}
@@ -489,9 +490,10 @@ func (v *Vault) unsealed(ctx context.Context, envID string) ([]unsealed, error) 
 // Env maps the name of each secret sandbox sb sees to its placeholder. These are the
 // environment variables the sandbox gets. Secrets with a credential kind have none: their names
 // are a namespace of their own, which shadows no plain secret. An MCP broker VM gets none: its
-// server's processes get their secrets from Studio when they start (internal/mcp).
+// server's processes get their secrets from Studio when they start (internal/mcp). Nor does an
+// MCP login window's browser, which serves one sign-in and no teammate.
 func (v *Vault) Env(ctx context.Context, sb store.Sandbox) (map[string]string, error) {
-	if sb.Kind == store.SandboxKindMCPBroker {
+	if sb.Kind == store.SandboxKindMCPBroker || sb.Kind == store.SandboxKindMCPLogin {
 		return map[string]string{}, nil
 	}
 	list, err := v.st.Secrets(ctx, sb.EnvironmentID)

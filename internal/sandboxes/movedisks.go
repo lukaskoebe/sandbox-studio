@@ -138,6 +138,8 @@ func (m *Manager) diskLabel(ctx context.Context, rec store.Sandbox) string {
 			return "the " + srv.Title + " MCP server"
 		}
 		return "an MCP server's broker"
+	case rec.Kind == store.SandboxKindMCPLogin:
+		return "an MCP login window's browser"
 	case store.IsSystemKind(rec.Kind):
 		return "Studio's " + strings.ReplaceAll(rec.Kind, "-", " ") + " VM"
 	case rec.BuildJobID != "":
