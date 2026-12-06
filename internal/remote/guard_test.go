@@ -56,6 +56,9 @@ func TestGuard(t *testing.T) {
 			if w.Code != c.want {
 				t.Fatalf("status %d, want %d", w.Code, c.want)
 			}
+			if c.want == 200 && w.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
+				t.Fatalf("headers %v", w.Header())
+			}
 		})
 	}
 	// Off: no names, so every Host is refused.

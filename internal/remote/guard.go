@@ -38,6 +38,11 @@ func Guard(hosts func() []string, next http.Handler) http.Handler {
 				return
 			}
 		}
+		// Another site can't frame Studio to steer a tap, nor see where the phone came from.
+		h := w.Header()
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
 	})
 }
