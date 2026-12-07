@@ -282,11 +282,20 @@ A local-only control shows on a device as disabled, with "Do this on the host".
 ### Previews, DevTools and MCP sign-ins from a device
 
 - **Previews and DevTools** stay off the remote listener: Guard refuses their Hosts, and the chain
-  has no route for them. The preview panel's "only on the machine running Studio" stays. Serving
-  previews to a phone needs each preview on a site of its own, with names the phone resolves.
-  Per-preview `.local` names that Studio publishes over mDNS, with a leaf each, might do it
-  (**unverified**; spike in stage 3). Port-based previews on the listener's IP won't work:
-  cookies and SameSite ignore ports, so every preview would be same-site with Studio.
+  has no route for them. The preview panel's "only on the machine running Studio" stays.
+  [Spike S16](../spikes.md#s16--app-previews-on-a-paired-phone-2026-12-07) tested the options
+  in Chromium and WebKit. Other ports of Studio's name are unsafe: cookies ignore ports, so
+  another port can replace the device cookie. Per-preview `.local` names isolate fully, but
+  they don't resolve over WireGuard.
+  - **Recommendation:** serve previews on the listener's IP address, a port each, and serve
+    Studio by its name only. The IP is a site of its own, so Studio's cookies and API stay out
+    of reach. The previews share one cookie jar, so a gate refuses requests from other preview
+    ports (`same-site`, or a foreign `Origin`). The proxy keeps each preview's app cookies to
+    that preview.
+  - **Hand-over:** a one-time ticket, opened top-level from Studio's page, sets a
+    device-bound cookie that a revoke ends.
+  - **What stays open:** cookies that scripts can read stay shared between previews on the
+    same phone.
 - **MCP sign-ins** are step-up, so they stay local in stage 1. From stage 2, a device's sign-in
   uses paste mode with the loopback redirect (`http://127.0.0.1:<port>/oauth/mcp/callback`). The
   provider sees the same redirect as a local sign-in, so the dynamic registration is reused. The
@@ -479,8 +488,8 @@ Built on 2026-12-06, with these choices and differences:
 **Stage 3: other clients and names.** `studio tui -remote https://<name>:7881`: paired with a code,
 the credential kept in the OS keychain, the CA pinned. The desktop app's "Connect to another
 Studio", with the CA fingerprint from the QR (pinning in Wails' webviews is **unverified**).
-Bring-your-own certificate (tailnet). The previews spike. Optionally, move loopback sessions to
-a table too, so logout revokes (finding 2).
+Bring-your-own certificate (tailnet). The previews spike (done: S16). Optionally, move loopback
+sessions to a table too, so logout revokes (finding 2).
 
 #### As built (stage 3, clients)
 
@@ -692,7 +701,7 @@ turns into the Allow/Deny prompt with the match words when a phone claims it.
 | Q4 | Secret values on a device, ever? | Never readable. Writing a new value with step-up is fine. |
 | Q5 | Session lifetime? | 14 days idle and 90 days absolute in stage 1; with passkeys, a tap renews. |
 | Q6 | May a paired device pair others or change remote settings? | No. It may revoke devices, itself included. |
-| Q7 | Previews on the phone? | Not in stages 1–2. Spike per-preview `.local` names in stage 3 if you want them. |
+| Q7 | Previews on the phone? | Not in stages 1–2. Spike S16 (stage 3) recommends previews on the listener's IP address, a port each, with Studio by name only; not built. |
 | Q8 | Studio's own CA, or a real certificate? | Studio's CA by default; your own certificate files (such as a tailnet cert) as an option in stage 3. |
 | Q9 | Port and name? | `-addr`'s port + 3 (7881). The name is the router's name for the host when there is one (`studio-host.fritz.box`), since it also resolves over the VPN; `<hostname>.local` otherwise. One name everywhere: cookies and passkeys belong to it, so a device that uses the IP at home and the name away pairs twice. |
 | Q10 | New dependencies: a QR encoder and, in stage 2, a WebAuthn verifier? | A small QR encoder in Go that renders SVG; go-webauthn after the issue discussion. |

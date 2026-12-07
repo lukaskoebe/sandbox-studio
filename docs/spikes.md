@@ -652,6 +652,184 @@ Then build all three on it, with the bridge closed to remote origins. The Linux 
 `webkit_web_context_allow_tls_certificate_for_host` behind `load-failed-with-tls-errors`, as
 above.
 
+## S16 — App previews on a paired phone (2026-12-07)
+
+The question: how can a phone paired over remote access open a computer's app previews? A
+preview runs an agent's code in the phone's browser. That code must not use or overwrite
+Studio's cookies, read Studio's responses, reach Studio's API with the device's credentials, or
+reach another computer's preview session. The phone must reach the preview at home and over
+WireGuard to the router, where mDNS doesn't carry
+([remote access](design/remote-access.md#previews-devtools-and-mcp-sign-ins-from-a-device)).
+
+**How it was tested.** A throwaway Go server (standard library only) served TLS on 127.0.0.2,
+standing in for the host's LAN address such as 192.168.178.20, on three ports. One leaf covered
+every test name and the IP. Chromium 156 (Playwright 1.64) reached the names through
+`--host-resolver-rules` and trusted the leaf through `--ignore-certificate-errors-spki-list`.
+WebKit 27.2 (Playwright's WPE build, standing in for Safari) reached them through a CONNECT
+proxy that sent every name to 127.0.0.2, with `ignoreHTTPSErrors`. A tagged request logged the
+cookies, `Origin` and `Sec-Fetch-*` headers that reached the server. Each result below held in
+both engines unless it says otherwise. The prototype isn't in the tree.
+
+- **Trap:** Playwright's `goto` in WebKit treats the current page as the initiator. A goto from
+  another site therefore sends no SameSite=Strict cookie. Chromium's `goto` acts like the
+  address bar. So the script opened a page on the target origin before reading its cookies.
+- **Caveat:** WebKit on Linux keeps cookies in libsoup's jar, not in CFNetwork's as iOS does. Its
+  limits and its eviction can differ on an iPhone.
+
+| Candidate | Studio's cookies and API | Other previews | Home Wi-Fi | WireGuard | Verdict |
+|---|---|---|---|---|---|
+| 5. Other ports of Studio's name | exposed | exposed | yes | yes | unsafe |
+| 3. Paths with a CSP sandbox | safe if the proxy strips cookies | apart (opaque origins) | yes | yes | breaks apps |
+| 1. Flat `.local` names | safe | apart | yes (mDNS) | no | home only |
+| 2. The IP literal, a port each | safe | one cookie jar | yes | yes | recommended |
+| 4. Own wildcard name, tailnet | `Domain=` cookies reach it | one site | owner's DNS | owner's DNS | setup, still one site |
+| 6. The teammate's browser | safe | apart | yes | yes | works today, as a picture |
+
+**5. Other ports of Studio's name: unsafe (confirmed).** Cookie jars and SameSite both ignore
+ports.
+
+- The device cookie (`__Host-`, HttpOnly, Strict) set on `:18443` went with every request to
+  `:18444`. A preview's server there would get it unless the proxy stripped it.
+- A `Set-Cookie` from `:18444` replaced it. JS on `:18444` couldn't overwrite it, since it is
+  HttpOnly. But in Chromium, 300 cookies set by JS on `:18444` evicted it (5 of 5 runs). Linux
+  WebKit kept all 301.
+- A credentialed fetch from `:18444` to `:18443` was `same-site` and carried the Strict cookie.
+  JS on `:18444` read Studio's non-HttpOnly cookies.
+
+**3. Paths under Studio's name with `Content-Security-Policy: sandbox`, without
+allow-same-origin: dropped.** It breaks apps, and Studio's cookies still need stripping.
+
+- The page's origin was `null`. `document.cookie`, localStorage, sessionStorage, IndexedDB and
+  service worker registration threw SecurityError. A dedicated worker failed.
+- The app's own API failed without CORS headers. A module script without them failed in Chromium,
+  while WebKit loaded it. `history.pushState` threw in WebKit, which breaks SPA routers on an
+  iPhone. Dev servers also assume they are served at `/`, not under a path.
+- The page's subresources were `cross-site` and carried only SameSite=None cookies. But the
+  page's own navigation carried Studio's Strict cookies, and its `Set-Cookie` landed in Studio's
+  jar.
+
+**1. Flat per-preview `.local` names over mDNS: fully isolated, but home Wi-Fi only.**
+
+- `web-3000-dev-studio-host.local` got none of `studio-host.local`'s cookies, on the same port.
+  A fetch between the two was `cross-site` and carried no Strict cookie. `Domain=local` was
+  refused, from JS and from `Set-Cookie`.
+- Nested names aren't isolated. `a.studio-host.local` set a `Domain=studio-host.local` cookie that
+  Studio got, and its requests were `same-site`. `local` isn't on the Public Suffix List, so
+  the default rule makes `studio-host.local` the site.
+- Publishing was read about but not run, and nothing was announced on the network:
+  - **Linux:** Studio already links godbus (`internal/secrets/locked_linux.go`). On the system
+    bus it would call Avahi's `Server.EntryGroupNew`, then
+    `EntryGroup.AddAddress(interface, protocol, flags, name, address)` with the no-reverse
+    flag, then `Commit`. `StateChanged` reports a name collision. Avahi's D-Bus policy lets any
+    user call it except `SetHostName`, and the names go away when the connection closes. It
+    needs avahi-daemon running; `disable-user-service-publishing=yes` would refuse it.
+  - **macOS:** `DNSServiceRegisterRecord` from `dns_sd.h` in libSystem. The release build of
+    `studio` already uses cgo. A `/usr/bin/dns-sd -P` child process per name would also work.
+  - **Windows:** `DnsServiceRegister` (**unverified**).
+- A DNS label holds at most 63 characters. `<port>-<computer id>-<host>` leaves about 40 for the
+  host's name.
+- mDNS stays on the local link, so the phone can't resolve these names over WireGuard. Whether
+  Android resolves `.local` at all is still **unverified**.
+
+**2. Previews on the listener's IP literal, a port each, with Studio on its name: isolated from
+Studio, but not from each other.**
+
+- The IP is a site of its own. The name's device cookie never reached `IP:18444`. JS and
+  `Set-Cookie` on the IP couldn't touch it: neither a `__Host-` cookie of the same name nor
+  `Domain=studio-host.fritz.box` did. A flood of 300 cookies on the IP left it alone too.
+- From the IP to the name, a fetch was `cross-site` and carried only SameSite=None cookies. A
+  top-level navigation carried Lax and None cookies, never Strict ones.
+- Two ports of the IP are one site:
+  - The HttpOnly and JS cookies of `IP:18444` went to `IP:18445`'s server.
+  - JS on `:18445` read and overwrote the non-HttpOnly one, but not the HttpOnly one.
+  - Requests between the two were `same-site`.
+  - `Clear-Site-Data: "cookies"` on one port cleared the other port's cookies too, while
+    `"storage"` cleared only its own port's localStorage.
+  - localStorage stayed apart per port.
+- A gate can tell the senders apart:
+  - Another port of the IP sends `Sec-Fetch-Site: same-site`. Studio's hand-over is
+    `cross-site`, and the page's own requests are `same-origin`.
+  - A WebSocket handshake from another port carried that port's Strict cookie. Chromium sends no
+    `Sec-Fetch-Site` on a handshake, but both engines send its `Origin`.
+- It reaches wherever the listener's address does: Wi-Fi, WireGuard to the router, or a tailnet
+  address.
+
+**4. The owner's wildcard name, or a tailnet: one site, unless the names sit under a public
+suffix.**
+
+- `3000-x.studio.example.com` and `studio.example.com` were `same-site`. A `Domain=example.com`
+  cookie from the preview reached Studio, while a `__Host-` cookie with a Domain was refused.
+- The same held for `web-3000.fritz.box` beside `studio-host.fritz.box`, and for two names in
+  one tailnet. `ts.net` is on the Public Suffix List, so each tailnet is one site.
+- `home.arpa` is on the list too. `3000-x.home.arpa` and `studio-host.home.arpa` were
+  `cross-site`, and `Domain=home.arpa` was refused. So flat `home.arpa` names would be sites of
+  their own, and the CA's name constraints already permit `home.arpa`. Each name would come
+  from a DNS server the owner runs, with a wildcard. They would reach over WireGuard if the VPN
+  hands out that server. A FRITZ!Box can't serve such a wildcard, and Studio can't publish the
+  names.
+- A wildcard under the owner's public domain also needs an exception in the router's rebind
+  protection, and a wildcard certificate made outside Studio. `tailscale cert` covers only the
+  node's own name.
+
+**6. The teammate's browser in the live view (found while reading): works today.** A paired
+phone already watches and drives the teammate's browser at the steer tier. That browser opens
+`localhost:<port>` of the computer that drives it ([browser](browser.md#localhost)). No preview
+code runs on the phone. But the phone sees a picture, not its own engine's rendering.
+
+**Hand-over and revoke.** These are the same for a name or an address:
+
+- **Ticket:** the device's Studio page asks for a one-time ticket. It lasts a minute and is bound
+  to the device and to the preview's host and port. The page opens
+  `https://<preview>/__studio/preview-login?token=…` top-level, in a tab of its own. A frame under
+  Studio's page would need a third-party cookie, which Safari blocks.
+- **SameSite:** a Strict cookie set on a 303 that a cross-site navigation reached wasn't sent on
+  the redirected request, in either engine. A Lax one was. A same-origin meta refresh in between
+  let the Strict cookie through. So: Strict, with a meta-refresh hop.
+- **Cookie name:** on a shared IP, cookies ignore ports, so the cookie's name carries the port,
+  such as `__Host-studio_preview_7901`.
+- **Revoke:** the cookie names the device, and the gate checks that device on every request
+  against the in-memory table the device check already keeps. A revoke ends it at the next
+  request. The device's connection registry closes its preview sockets, such as HMR, at once.
+  The cookie lasts 8 hours, as on loopback.
+- With a CSP sandbox, the opaque origin sends no cookie, so a capability in the path would stand
+  in for one. The live view uses the device's own session.
+
+**Recommendation: previews on the IP (candidate 2), with Studio off the IP.** It is the only
+candidate that keeps preview code away from Studio's cookies and API and still reaches the phone
+at home and over WireGuard, with no setup. It takes:
+
+- **Studio answers by name only.** Studio's own pages and API answer on the remote listener by
+  name only, and the IP moves to the previews. Otherwise the device cookie sits in the IP's jar,
+  and candidate 5's results apply. Pairing by address ends; passkeys already need the name.
+- **A port per preview:** one TLS port per open preview on each bound address, from a range above
+  the listener's port, such as 7900–7999. A computer and port keep their preview port, so the
+  preview keeps its origin and storage. The listener's leaf already carries the IP. When a
+  preview port goes to another preview, its first login sends `Clear-Site-Data: "storage"`,
+  which stays on that port. It never sends `"cookies"`, which would clear every port.
+- **The gate:** on a preview port, it refuses `Sec-Fetch-Site: same-site`. It also refuses an
+  upgrade or an unsafe method whose `Origin` isn't the preview's own.
+- **Cookies apart:** the proxy keeps each preview's app cookies to that preview. It renames a
+  guest's `Set-Cookie` into the preview's own namespace and forwards only that preview's cookies.
+  So one computer's HttpOnly cookies never reach another computer's server. Studio's cookies are
+  stripped as today.
+- **Sessions:** the hand-over, cookie and revoke above.
+
+Trade-offs:
+
+- **Script-readable cookies are shared.** On the same phone, one computer's preview JS can read
+  and overwrite another computer's non-HttpOnly cookies. It can also flood the jar to evict that
+  preview's cookies. The proxy can't stop what scripts do. Studio could narrow this to one
+  computer's previews per device at a time, with `Clear-Site-Data: "cookies"` on each switch.
+  That costs the apps' logins on every switch, and a tab left open across a switch still reads.
+- **The CA:** the phone must trust Studio's CA for the IP, even if it opens Studio by the name of
+  an owner's certificate.
+- **Renamed cookies:** an app whose JS reads a cookie its server set would see the renamed one.
+  Studio's injected preview script could translate the names for it.
+- **Network:** the host's firewall must let the port range in. A new DHCP address moves every
+  preview's origin.
+- **Names later:** fully separate sites need names, such as per-preview `.local` names at home or
+  flat `home.arpa` names from the owner's DNS. They can come later, with the same hand-over.
+
 ## Still open
 
 - S1–S3 on the Mac: GitHub's macOS runners have no Hypervisor.framework, so this needs a
@@ -668,6 +846,10 @@ above.
   turn; Codex hot reload.
 - S15: the desktop app's "Connect to another Studio". It waits on a server-trust hook in Wails
   for macOS and Windows. The macOS delegate path is untried.
+- S16: previews on a phone aren't built. Still untried: a real iPhone and Android phone (an IP
+  SAN under the CA's IP constraints, Safari's cookie limits, `.local` on Android), and mDNS
+  publishing on a real network. Studio's gate and cookie namespacing for preview ports are
+  unbuilt.
 - S8: subscription logins are built, and the Claude sign-in worked on the owner's machine
   (2026-10-17). A Claude session and chat on it and the ChatGPT login are still to be run, with
   the steps in [harnesses](harnesses.md#subscription-logins-built-pending-live-verification).
