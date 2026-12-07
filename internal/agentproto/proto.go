@@ -28,6 +28,10 @@
 //   - KindMCPInstall, KindMCPLog (host → guest, MCP broker VMs): one request line, one reply
 //     line. KindMCP (host → guest, MCP broker VMs): a StartMCP line, then a server process's
 //     stdin and stdout as KindACP carries an agent's (see mcp.go).
+//   - KindMCPCompanions, KindMCPCompanionRestart, KindMCPCompanionLog (host → guest, MCP broker
+//     VMs): one request line, one reply line. KindMCPCompanionWatch: one request line, then a
+//     line on each change. KindMCPCompanionTerm: one request line, then frames as KindPTY's
+//     (see companion.go).
 package agentproto
 
 import (

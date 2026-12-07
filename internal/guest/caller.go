@@ -4,6 +4,7 @@ package guest
 
 import (
 	"errors"
+	"maps"
 	"net"
 	"strconv"
 
@@ -89,14 +90,15 @@ func chatOfProcess(pid int, leaders map[int]string, family func(int) (family, bo
 }
 
 // callerMCP is the MCP server process that made the call on c in a broker VM, as
-// "server/computer", or "" when none did. Each process leads a session of its own, as an agent
-// does, so it is found the same way.
+// "server/computer", or "" when none did; a companion's program is "server/companion:<name>".
+// Each process leads a session of its own, as an agent does, so it is found the same way.
 func (a *Agent) callerMCP(c net.Conn) string {
 	uc, ok := c.(*net.UnixConn)
 	if !ok {
 		return ""
 	}
 	leaders := a.mcp.leaders()
+	maps.Copy(leaders, a.companions().leaders())
 	if len(leaders) == 0 {
 		return ""
 	}

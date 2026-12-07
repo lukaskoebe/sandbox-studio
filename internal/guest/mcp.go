@@ -104,7 +104,13 @@ func (m *mcpInstaller) install(ctx context.Context, in agentproto.MCPInstall) ag
 	if err := m.own(dir, false); err != nil {
 		return fail(err)
 	}
-	rec, err := json.Marshal(agentproto.MCPRecord{Registry: in.Registry, Package: in.Package, Version: in.Version, Program: program, Integrity: integrity})
+	// The companions are made once root owns the directory again (companion_install.go).
+	companions, err := installCompanions(dir, in, &out)
+	if err != nil {
+		return fail(err)
+	}
+	rec, err := json.Marshal(agentproto.MCPRecord{Registry: in.Registry, Package: in.Package, Version: in.Version, Program: program, Integrity: integrity,
+		Companions: companions})
 	if err != nil {
 		return fail(err)
 	}
@@ -112,7 +118,7 @@ func (m *mcpInstaller) install(ctx context.Context, in agentproto.MCPInstall) ag
 		return fail(err)
 	}
 	fmt.Fprintf(&out, "Installed %s@%s: %s\n", in.Package, in.Version, program)
-	return agentproto.MCPInstalled{Program: program, Integrity: integrity, Log: out.String()}
+	return agentproto.MCPInstalled{Program: program, Integrity: integrity, Log: out.String(), Companions: companions}
 }
 
 // installed finds what an install of in made in dir: the program to run and its pin.
@@ -323,6 +329,10 @@ func (a *Agent) serveMCP(st net.Conn, br *bufio.Reader) error {
 		return replyError(st, err)
 	}
 	if err := checkStartMCP(agentproto.MCPPrefix, req); err != nil {
+		return replyError(st, err)
+	}
+	// The process may be a client of a companion, which must answer first (companion.go).
+	if err := a.companions().awaitReady(req.Server); err != nil {
 		return replyError(st, err)
 	}
 	// Each computer's process has a directory of its own in the home, which the agent user

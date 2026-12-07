@@ -144,6 +144,8 @@ type MCPInstall struct {
 	// Bin names the program to run. Empty picks it: the package's only bin, or the one named
 	// like the package (npm), or the console script named like the package (PyPI).
 	Bin string `json:"bin,omitempty"`
+	// Companions are installed with the package (companion.go).
+	Companions []MCPCompanionInstall `json:"companions,omitempty"`
 }
 
 // MCPInstalled is the reply of a KindMCPInstall stream.
@@ -155,6 +157,8 @@ type MCPInstalled struct {
 	Integrity string `json:"integrity,omitempty"`
 	Log       string `json:"log"`
 	Failure   string `json:"failure,omitempty"`
+	// Companions are the companions the install made, in the request's order.
+	Companions []MCPCompanionInstalled `json:"companions,omitempty"`
 }
 
 // MCPRecord is the MCPInstallFile of a server.
@@ -164,6 +168,8 @@ type MCPRecord struct {
 	Version   string `json:"version"`
 	Program   string `json:"program"`
 	Integrity string `json:"integrity"`
+	// Companions are the companions a KindMCPCompanions stream may start.
+	Companions []MCPCompanionInstalled `json:"companions,omitempty"`
 }
 
 // StartMCP is the body of a KindMCP stream.
@@ -244,16 +250,21 @@ func (in MCPInstall) Check() error {
 	case in.Bin != "" && !mcpBin.MatchString(in.Bin):
 		return fmt.Errorf("invalid program name %q", in.Bin)
 	}
-	return nil
+	return checkCompanions(in.Companions)
 }
 
 // MCPDir is the directory of server below MCPPrefix.
 func MCPDir(server string) string { return path.Join(MCPPrefix, server) }
 
 // MCPInstallSteps are the commands an install of in runs, in order, as the agent user in the
-// server's directory with MCPInstallEnv added. The API shows them before the install. in must
-// pass Check.
+// server's directory with MCPInstallEnv added: the package's, then its companions' downloads.
+// The API shows them before the install. in must pass Check.
 func MCPInstallSteps(in MCPInstall) []MCPStep {
+	return append(packageSteps(in), companionSteps(in)...)
+}
+
+// packageSteps are the steps that install in's package.
+func packageSteps(in MCPInstall) []MCPStep {
 	dir := MCPDir(in.Server)
 	if in.Registry == RegistryNPM {
 		return []MCPStep{{Args: []string{"npm", "install", "--prefix", dir, "--omit=dev", "--save-exact", "--no-fund", "--no-audit",

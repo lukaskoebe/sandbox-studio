@@ -66,6 +66,9 @@ type Agent struct {
 	mcpOnce sync.Once
 	mcpInst *mcpInstaller // an MCP broker's installs
 
+	companionOnce sync.Once
+	companionSet  *companions // an MCP broker's companion programs
+
 	snapOnce sync.Once
 	snap     *snapshots // the chats' turn snapshots
 
@@ -250,6 +253,16 @@ func (a *Agent) handle(st net.Conn) {
 		err = a.mcpLogs(st, br)
 	case agentproto.KindMCPForget:
 		err = a.forgetMCP(st, br)
+	case agentproto.KindMCPCompanions:
+		err = a.setCompanions(st, br)
+	case agentproto.KindMCPCompanionWatch:
+		err = a.watchCompanions(st, br)
+	case agentproto.KindMCPCompanionRestart:
+		err = a.restartCompanion(st, br)
+	case agentproto.KindMCPCompanionLog:
+		err = a.companionLog(st, br)
+	case agentproto.KindMCPCompanionTerm:
+		err = a.companionTerm(st, br, h)
 	default:
 		err = agentproto.WriteJSONLine(st, agentproto.Error{Error: "unknown stream kind " + strconv.Quote(h.Kind)})
 	}

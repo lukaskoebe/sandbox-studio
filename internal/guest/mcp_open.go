@@ -58,6 +58,11 @@ func (a *Agent) forgetMCP(st net.Conn, br *bufio.Reader) error {
 			return replyError(st, errors.New("a process of the server still runs"))
 		}
 	}
+	for _, p := range a.companions().leaders() {
+		if strings.HasPrefix(p, req.Server+"/") {
+			return replyError(st, errors.New("a companion of the server still runs"))
+		}
+	}
 	if err := forgetHome(a.run, a.user.home, HomeSkel, req); err != nil {
 		return replyError(st, err)
 	}
