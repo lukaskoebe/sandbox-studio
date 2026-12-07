@@ -84,7 +84,7 @@ work:
 | 1 | refused or failed; the message goes to stderr |
 | 2 | a usage mistake: an unknown command or flag, or a missing argument |
 | 8 | `pr checks`: a check still runs |
-| 9 | `mcp`: a per-minute limit refused the call; the message says when to try again |
+| 9 | `mcp`: a per-minute limit refused the call, or `mcp watch`: 30 watches started in the last hour; the message says when to try again |
 | 75 | waiting for the user (`EX_TEMPFAIL`) |
 | 124 | `mcp watch --wait`: the watch ran out of time without firing |
 
@@ -166,16 +166,24 @@ is [design/mcp-scripting.md](design/mcp-scripting.md).
   After **Not now** the computer hears so at once for an hour. Listing needs no Scripting.
 - **Flags.** Made from the tool's `inputSchema` as for Studio's own tools: `--name value` per
   property, `_` written as `-`, integers and booleans by type, arrays and objects as JSON.
-  `--json '{…}'` (or `--json -` for stdin) gives the arguments as JSON, for nested ones; a flag
+  `--args '{…}'` (or `--args -` for stdin) gives the arguments as JSON, for nested ones; a flag
   wins over the same key there.
+- **The command's own flags.** `--args`, `--json` (print the whole result as JSON, as `--json`
+  does across `studio`; `--raw` is the same) and `--wait`. After the tool, a tool's argument of
+  the same name wins, as the tool's flag; before the server they are always the command's:
+  `studio mcp --json <server> <tool> …`. `-h` and `--help` always show the help, which lists
+  each flag once and says which of them only go before the server; a tool's argument named `h`
+  or `help` goes in `--args`.
 - **Output.** The tool's `structuredContent` as JSON when it has some, else its text contents;
-  `--raw` prints the whole result as JSON. A tool's error (`isError`) exits 1 with its text on
+  `--json` prints the whole result as JSON. A tool's error (`isError`) exits 1 with its text on
   stderr.
 - **Waiting.** A tool at Review holds 30 seconds, then exits 75 with the approval ID; `--wait`
   waits and prints the result, as `studio wait <id>` does. At the daily cap the call exits 75
   too, while the user's `mcp.limit` card waits.
 - **Limits.** Past a per-minute limit the call exits 9 at once: "Studio's limit: 30 reads a
-  minute to jira from this computer. Try again in 12 s."
+  minute to jira from this computer. Try again in 12 s." If the user closed the daily cap's card
+  without an answer, the computer's calls to the server are refused for an hour (exit 1), and
+  then Studio asks again.
 - **Names.** `request`, `watch`, `watches` and `help` are the command's own words, so no new
   server may take one as its slug. A server that has one from before is reached with
   `--server <slug>`.
@@ -187,29 +195,49 @@ JQ] [--note TEXT] [--wait]` has Studio call a read tool every `--every` (30 s at
 on the host, for `--for` (24 h at the most), and tell the agent when the answer changes. The
 computer can be off meanwhile.
 
+- **Durations.** `--every` and `--for` take `90s`, `2m`, `1h30m` or whole seconds. Under 30 s,
+  0, or a fraction of a second is a usage mistake (exit 2); so is a `--for` past 24 h.
+  `--wait=false` doesn't wait.
 - **Which tools.** Read tools only (`readOnlyHint`). At Allow it starts at once; at Review the
   user answers one card for the whole watch, and the command exits 75 until then (`--wait`
-  waits). Write and Off tools are refused.
+  waits). A Review watch's `--for` starts when the user allows it; a card left a day without
+  an answer ends it. After **Not now** the same watch is refused for an hour. Write and Off
+  tools are refused.
 - **When it fires.** When the answer differs from the first call's. `--select` compares only
-  what a jq expression picks (`'.messages[0].id'`), so a timestamp doesn't fire it. `--until`
-  fires once an expression yields anything but `false` or `null` (`'.status == "done"'`,
+  what a jq expression picks (`'.messages[0].id'`), so a timestamp doesn't fire it; an
+  expression with several outputs compares them all, as one array. `--until` fires once an
+  expression yields anything but `false` or `null` (`'.status == "done"'`,
   `'test("deployed")'`), the first call included; it reads what `--select` picked. jq reads the
   tool's `structuredContent`, else its text as JSON where it parses, else the text as a
-  string. A bad expression exits 2 with jq's message. A watch fires once, then ends.
+  string. A bad expression exits 2 with jq's message. Studio runs the expressions in a child
+  process held to 256 MiB and 1 s; one past either is a watch error ("the condition used too
+  much memory"). A watch fires once, then ends.
 - **The news.** With `--wait` the command prints the result and exits 0 when it fires, 124 when
-  `--for` ran out, and 1 when it stopped or failed. Without, Studio writes a message into the
-  chat that started the watch, after a running turn, and starts the computer if it's off: the
-  watch, its `--note` and the result, cut to 8 KB. A watch started from a terminal, with no
-  chat, shows on Home.
-- **Errors.** Three tool errors in a row stop it, and the chat hears why. A call the limits
-  hold skips a round.
+  `--for` ran out, and 1 when it stopped or failed; the news is then the command's alone.
+  Without, Studio writes a message into the chat that started the watch, after a running turn,
+  and starts the computer if it's off: the watch, its `--note` and the result, cut to 8 KB. A
+  watch started from a terminal, with no chat, or whose chat Studio can't write to, shows on
+  Home, where a computer's news gathers in one card, newest first.
+- **Errors.** Three tool errors in a row stop it, and the chat hears why. Studio counts a round
+  before it makes the call, so one that Studio died in counts as an error too. A call the
+  limits hold skips a round.
 - **Limits and caps.** Its calls count toward the server's limits. At most 5 live watches per
-  computer and 20 per environment.
-- **Ends.** Also when the server is unassigned from the computer, Scripting goes off, the tool
-  goes to Off or changes, or the server or computer is deleted. The user sees and stops
-  watches on the computer's Details and the server's page.
-- A tool argument named like a watch flag (`every`, `for`, `select`, `until`, `note`, `wait`)
-  goes in `--json`.
+  computer and 20 per environment, and 30 started per computer an hour: past that, the command
+  exits 9 and says when the next may start.
+- **Ends.** A watch ends when:
+  - it fires (the news goes out);
+  - its `--for` runs out (exit 124 for `--wait`);
+  - the agent stops it (`studio mcp watch stop <id>`) or the user does, on the computer's
+    Details or the server's page;
+  - three calls in a row failed, or Studio died during three rounds;
+  - the user takes the server from the computer, turns the server off, turns its Scripting
+    off, or deletes it or the computer;
+  - the tool is turned Off or to Review, its definition changes, the server no longer lists
+    it, or it no longer says it only reads;
+  - its card, at Review, gets **Not now**, is closed, or waits a day without an answer.
+- A tool argument named like a watch flag (`every`, `for`, `select`, `until`, `note`, `wait`,
+  `args`) is the tool's after the tool; the watch's own flag then goes before the server:
+  `studio mcp watch --every 5m <server> <tool> --every …`.
 
 ## Browser
 

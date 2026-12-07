@@ -571,14 +571,20 @@ before Review, so a limited call never raises a card.
 - A call of a tool the server marks `readOnlyHint` is a read; any other is a write.
 - Defaults, by the server's Scripting switch: off, 30 reads a minute (burst 10), 5 writes a
   minute (burst 5) and 1,000 calls a day; on, 120 (burst 30), 20 (burst 10) and 5,000. The
-  server's **Limits** set each of the three numbers; empty is the default.
+  server's **Limits** set each of the three numbers; empty is the default, which the hint
+  under each field names.
 - Past a minute's limit the call fails at once with an error result that names the limit, the
-  server and how long to wait. Activity gets an `mcp.limited` record, at most one per computer,
-  server and minute. The buckets are in memory.
+  server and how long to wait. Activity gets an `mcp.limited` record, and the call log a
+  `limited` row, each at most one per computer, server (and tool, for the log) and minute,
+  with a count of the calls it stands for. The buckets are in memory.
 - At the day's cap (Studio's local date), an `mcp.limit` card asks the user: **Allow 1,000 more
-  today** or **Not today**. Meanwhile the computer's calls to that server fail with "Waiting for
-  the user"; after Not today they're refused until the next day. The day's count is in
-  `mcp_call_days`, so a restart keeps it.
+  today** or **Not today** (folded, **Allow more**). Meanwhile the computer's calls to that
+  server fail with "Waiting for the user"; after Not today they're refused until the next day.
+  Closing the card without an answer refuses them for an hour, then Studio asks again. The
+  answer and the day's row change in one transaction, so a second card can't slip in. A card
+  still waiting closes by itself when its day ends, and when the user raises the limit (or
+  turns Scripting on) so the calls go through again. The day's count is in `mcp_call_days`, so
+  a restart keeps it.
 
 ## Scripting and watches
 
@@ -588,21 +594,32 @@ above. The commands, the flags and the exit codes are in [agent-cli.md](agent-cl
 the design is [design/mcp-scripting.md](design/mcp-scripting.md).
 
 - **Off,** a command's call or a watch raises an `mcp.scripting` card, once per computer and
-  server until answered, and holds like `request_mcp`. **Turn on Scripting** turns the switch
-  on for the server, and turning it on in Settings answers every waiting card; **Not now**
-  refuses, with the user's note, for an hour. Listing the servers and tools needs no Scripting.
+  server until answered, and holds like `request_mcp`. The card names what Allow changes: the
+  limits, from the Scripting-off numbers to the on ones, for every computer that has the
+  server. **Turn on Scripting** turns the switch on for the server, and turning it on in
+  Settings answers every waiting card; **Not now** refuses, with the user's note, for an hour,
+  and so does closing the card, without a note. Listing the servers and tools needs no
+  Scripting.
 - **What it gates.** Studio tells a `studio mcp` call from the harness's calls because it comes
   through the call socket. A program that calls `https://mcp.studio.internal/<slug>` directly
   isn't stopped by the switch: the limits hold it.
 - **Watches.** `studio mcp watch` has Studio call a read tool on the host every 30 s or more,
   for up to 24 h, until its answer changes or a jq condition holds (gojq, with no environment,
-  modules or input). A read tool at Review raises one `mcp.watch` card for the whole watch.
-  When it fires, Studio writes into the chat that started it (as Lead's plans do, starting the
-  computer if needed), or shows it on Home as an `mcp.watched` card when no chat did. Activity
-  records each watch's start and end as `mcp.watched`. At most 5 live watches per computer and
-  20 per environment, kept in `mcp_watches` so a restart resumes them, and ended when the
-  server is unassigned, Scripting goes off, the tool goes to Off or Review or changes, or the
-  server or computer is deleted.
+  modules or input, run in a child process of Studio's own binary held to 256 MiB and 1 s). A
+  read tool at Review raises one `mcp.watch` card for the whole watch, which says what Allow
+  leads to; the watch's time starts when the user allows it. When it fires, Studio writes into
+  the chat that started it (as Lead's plans do, starting the computer if needed), where it
+  shows as Studio's message, its result a code block; with no chat, or one Studio can't write
+  to, it shows on Home in one `mcp.watched` card per computer that gathers its news, newest
+  first. Activity records each watch's start and end as `mcp.watched`. At most 5 live watches
+  per computer, 20 per environment and 30 started per computer an hour, kept in `mcp_watches`
+  so a restart resumes them. The ways a watch ends are listed in
+  [agent-cli.md](agent-cli.md#watches).
+- **Lists.** The server's page and the computer's Details list its watches: the live ones
+  first, then the newest, with the tool's arguments, the interval, when it ends, the condition,
+  the note, and for an ended one why, in the user's words, or the first line of what it fired
+  with. A watch waiting for its card links to it. The computer's Details fold the ones that
+  ended this week under their count.
 - **Names.** `request`, `watch`, `watches` and `help` are `studio mcp`'s subcommands, so a new
   server can't take one as its slug; one named so before is reached with `studio mcp --server`.
 
@@ -681,7 +698,7 @@ Under `/api/environments/{env}`:
 | `GET /mcp/{id}/tools`, `PATCH /mcp/{id}/tools/{name}` | the pinned tools, with `definition` and `before`; `{policy}` |
 | `POST /mcp/{id}/test` | connects and lists the tools; `changed` says the list differed |
 | `GET /mcp/{id}/calls` | the call log, newest first |
-| `GET /mcp/watches?sandboxId=&mcpId=&live=&limit=` | the agents' [watches](#scripting-and-watches), newest first, with the server's slug and title and the computer's name |
+| `GET /mcp/watches?sandboxId=&mcpId=&live=&limit=` | the agents' [watches](#scripting-and-watches): the live ones first, then the newest, with the server's slug and title, the computer's name, and for an ended one its `cause` |
 | `POST /mcp/watches/{id}/stop` | stops a live watch; answers it |
 | `POST /mcp/{id}/login` | starts a sign-in: `{attempt, url, mode, redirectUri}` and the `studio_mcp_login` cookie; 422 with why it can't |
 | `POST /mcp/{id}/login/{attempt}/paste` | `{url}`: finishes a sign-in from the address the browser ended on |
@@ -795,18 +812,24 @@ Companion programs:
 
 Limits, Scripting and watches:
 - `internal/mcp/limits_test.go` checks reads and writes, the bursts, a server's own limits
-  and the Scripting defaults, the daily cap with its one card, Allow and Not today, the count
-  kept over a restart, the Scripting gate with its card, Not now and Allow, and the reserved
-  slugs.
+  and the Scripting defaults, the daily cap with its one card, Allow and Not today, the card
+  closed when its day ends or the limit is raised, Dismiss's hour, the count kept over a
+  restart, the limited rows folded per minute, the Scripting gate with its card, Not now,
+  Dismiss and Allow, and the reserved slugs.
 - `internal/mcp/watch_test.go` checks the conditions, the jq sandbox (`$ENV`, `env`,
-  `input`, `inputs`, `import`, `include`, the timeout and the caps), a fire into the
-  caller's chat, `--wait`, Home when there's no chat or the chat refuses, expiry, the stop
-  after three errors, the rules and caps, the Scripting card, the Review card, the ends,
-  resuming after a restart, the agent's commands, and the limits.
+  `input`, `inputs`, `import`, `include`, the timeout and the caps), an expression that
+  allocates gigabytes ending as a watch error in the child while Studio's own heap stays
+  small, a round Studio died in counting as an error, a fire into the caller's chat, `--wait`
+  and its news delivered once, news re-sent after a restart, Home's one card per computer,
+  expiry, the stop after three errors, the rules and caps (the hour's too), the Scripting
+  card, the Review card and its clock, Not now's hour, the ends and their causes, resuming
+  after a restart, the agent's commands, and the limits.
 - `internal/agentcall/mcpscript_test.go` and `mcpwatch_test.go` check the flags made from a
-  schema, `--json`, the listings and help, the exit codes, and the watch's own flags.
+  schema, `--args`, a tool's arguments named like the command's flags, the listings and help,
+  the exit codes, and the watch's own flags and durations.
 - `web/e2e/mcp-scripting.spec.ts` has the fake guest call `mcp_call` and `mcp_watch` (`POST
-  /api/e2e/sandboxes/{id}/calls`): the switch and the limits' placeholders, the scripting card
-  answered on Home, a daily limit of 2 and its card, a watch on the server's page and the
-  computer's Details with Stop, a Review watch's card, Scripting off ending watches, and a
-  fire with no chat on Home.
+  /api/e2e/sandboxes/{id}/calls`): the switch and the limits' placeholders and hints, the
+  scripting card with its numbers answered on Home, a daily limit of 2 and its card, a watch
+  on the server's page and the computer's Details with Stop and the ended fold, a Review
+  watch's row linking to its card and the card's terms, Scripting off ending watches, two
+  fires with no chat in one Home card, and a fire into a chat as Studio's message.

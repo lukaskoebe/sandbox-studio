@@ -65,7 +65,8 @@ are reached through Studio's Previews, not localhost; `git push` goes to [git
 review](git-review.md)) and points to the memory and task tools. Under "Your soul", after the
 soul or a line that there is none yet, it says how to propose a new one for the user to review
 ([soul changes](teammates.md#soul-changes)). `TestInstructionsStayShort` caps the block at
-7100 bytes without a soul (it was 6900 before the line on `studio mcp`): what changes per sandbox belongs behind a tool. Files the harness owns, like Claude Code's `~/.claude.json`, get
+7100 bytes without a soul (it was 6900 before the line on `studio mcp`): what changes per
+sandbox belongs behind a tool. Files the harness owns, like Claude Code's `~/.claude.json`, get
 only a few keys merged in; the rest of the file is kept. A guest agent older than Studio
 gets no such file, since it would replace the whole file.
 

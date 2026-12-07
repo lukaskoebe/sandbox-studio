@@ -59,7 +59,9 @@ the same check.
 - **Per minute.** A token bucket per computer, server and kind, in memory (a restart refills
   them). Over it, the call fails at once with an error result (`isError`): "Studio's limit: 30
   reads a minute to jira from this computer. Try again in 12 s." `studio mcp` exits 9 with the
-  same text; its answer has `retryAfter`.
+  same text; its answer has `retryAfter`. The call log keeps one `limited` row per computer,
+  tool and minute with a `count` of the calls it stands for (`Store.AddMCPLimitedCall`), so a
+  program that keeps trying can't flood it.
 - **Per day.** Studio's local date. The count is in `mcp_call_days` (migration 087), so a
   restart doesn't start it again: each call is counted there as it passes
   (`Store.CountMCPCall`). At the cap, one
@@ -68,7 +70,14 @@ the same check.
   today**. While it waits, the computer's calls to that server fail with "Waiting for the
   user" (`studio mcp` exits 75), other computers' go on. Allowed, it may make as many again,
   and a second card comes only once those are made; Not today refuses its calls until the next
-  day. Days older than 7 are pruned with the call log.
+  day. The answer and the day's row change in one transaction (`Store.DecideMCPLimitCard`),
+  which also clears the row's card, so no call can see the card answered but the row not yet
+  changed and raise a second one. Closing the card without an answer refuses the computer's
+  calls to the server for an hour, then Studio asks again. A card that still waits is closed
+  (`expired`) when its day ends, by the first call of the next day and by the watch job, and
+  (`raised`) when the calls go through again because the user raised the limit or turned
+  Scripting on. Folded on Home its buttons are **Not today** and **Allow more**. Days older than
+  7 are pruned with the call log.
 - **Activity.** A per-minute refusal is recorded as `mcp.limited`, at most one record per
   computer, server and minute, never a card.
 
@@ -77,14 +86,17 @@ the same check.
 `mcp_servers.scripting`, off by default, on the server's page with the **Limits** section.
 
 - **Off,** a `studio mcp <server> <tool>` call or a watch raises an `mcp.scripting` card:
-  "<computer> wants to script <server>", one per computer and server until it's answered
-  (`RequestApproval` on the subject `script <slug>`). The call holds as `request_mcp`'s
+  "<teammate on computer> wants to script <server>", one per computer and server until it's
+  answered (`RequestApproval` on the subject `script <slug>`). The card says what Allow does
+  and for whom: "30 → 120 reads a minute, 5 → 20 writes, 1,000 → 5,000 calls a day", for every
+  computer that has the server (`limitsNow`, `limitsOn`). The call holds as `request_mcp`'s
   does (30 s), then answers `awaiting approval` with the card's ID: exit 75, `--wait` or
   `studio wait <id>` waits.
 - **Allow** (**Turn on Scripting**) turns the switch on for the server, for all its computers,
   and the call goes on. Turning it on in Settings answers every waiting card the same way.
 - **Not now** refuses with a clear message and the user's note, and the computer doesn't ask
-  again for an hour (`notNowFor`): the agent hears "said not now" at once meanwhile.
+  again for an hour (`notNowFor`): the agent hears "said not now" at once meanwhile. Closing
+  the card without an answer does the same, without a note.
 - **Listing** (`studio mcp`, `studio mcp <server>`, `--help`) needs no Scripting: it makes no
   calls.
 - **Off again** ends the server's watches.
@@ -99,12 +111,19 @@ rebuild:
 - `studio mcp <server>`: its tools: name, read or write, policy, the description's first line.
   Off tools aren't listed, as for agents.
 - `studio mcp <server> <tool> --help`: flags made from the tool's `inputSchema` by the same
-  code as Studio's own tools (`convert` and `printArguments` in `cli.go`), plus `--json '{…}'` (or `--json -` for
-  stdin) for nested arguments; a flag wins over the same key in `--json`.
+  code as Studio's own tools (`convert` and `printArguments` in `cli.go`), plus `--args '{…}'`
+  (or `--args -` for stdin) for nested arguments; a flag wins over the same key in `--args`.
 - `studio mcp <server> <tool> [flags]`: one call through the same gate and limits. It prints
-  `structuredContent` as JSON when there is some, else the text contents; `--raw` prints the
-  whole result. A tool error exits 1 with its text on stderr; Review exits 75 with the approval
-  ID, and `--wait` / `studio wait <id>` work as for other approvals.
+  `structuredContent` as JSON when there is some, else the text contents; `--json` prints the
+  whole result, as `--json` means "print JSON" across `studio` (`--raw` is the same). A tool
+  error exits 1 with its text on stderr; Review exits 75 with the approval ID, and `--wait` /
+  `studio wait <id>` work as for other approvals.
+- **The command's flags and the tool's.** `-h` and `--help` always mean help. For the
+  command's other flags (`--args`, `--json`, `--raw`, `--wait`, and a watch's), when the
+  tool's schema has a property of the same name, the tool's argument wins as a flag after the
+  tool; the command's own flags can always go before the server (`studio mcp --json <server>
+  <tool> …`), where nothing is ambiguous. The help lists each flag once and says which only go
+  before the server; a tool's argument named `h` or `help` goes in `--args`.
 - **Names.** `request`, `watch`, `watches` and `help` are subcommands
   (`agentcall.MCPSubcommands`). A new server can't take one as its slug
   (`mcp.ReservedSlugs`); a server that has one from before keeps it and is reached with
@@ -119,13 +138,19 @@ JQ] [--note TEXT] [--wait]` (`mcp_watch`). Studio makes the calls, on the host, 
 
 - **Needs Scripting,** with the same card as a call.
 - **Only read tools.** A tool at Allow starts at once; at Review, one `mcp.watch` card covers
-  the whole watch (server, tool, arguments, interval, duration, condition, note), and once
-  allowed its calls run without cards of their own. Not now or dismissing it stops the watch.
-  Write tools and Off tools are refused; so is a watch whose tool later turns into one, or
-  goes to Review without the watch's card, or changes its definition.
+  the whole watch (server, tool, arguments, interval, duration, condition, note) and says what
+  Allow leads to: "then Studio tells <teammate>'s chat when it fires, starting <computer> if
+  it's off", or Home for a watch with no chat. Once allowed its calls run without cards of
+  their own. Not now or dismissing it stops the watch; after Not now the same watch (computer,
+  server, tool) is refused for an hour, with the user's note. Write tools and Off tools are
+  refused; so is a watch whose tool later turns into one, or goes to Review without the
+  watch's card, or changes its definition.
 - **Timing.** `--every` at least 30 s, 2 minutes by default; `--for` 1 hour by default, 24
-  hours at most. A pending watch whose time runs out before the user answers expires, and its
-  card is closed.
+  hours at most. The command refuses less than 30 s, 0 and fractions of a second as usage
+  mistakes, and `--wait=false` doesn't wait. A Review watch's `--for` starts when the user
+  allows it (`for_s`, `Store.ActivateMCPWatch`), so a late answer doesn't eat its time; the
+  card says "for 2 h from when you allow it". A card unanswered for a day ends the watch
+  (`unanswered`) and is closed.
 - **Limits.** Its calls count toward the per-minute limits and the daily cap. A call the
   limits hold skips that round; it isn't an error.
 - **Firing.** By default a watch fires when the answer differs from the first call's (the
@@ -133,32 +158,54 @@ JQ] [--note TEXT] [--wait]` (`mcp_watch`). Studio makes the calls, on the host, 
   watch fires once and ends; `studio mcp watch` starts another.
 - **News.** When it fires:
   - A `--wait` command still waiting gets it: it prints the result and exits 0 (the command
-    long-polls `mcp_watch_status`, 90 s per call).
+    long-polls `mcp_watch_status`, 90 s per call). A command that polls while the watch has
+    fired or failed claims the news whenever it waits (`claimForWait`), under the same lock as
+    the sender (`takeNews`), so the news goes to the command or the chat, never both.
   - Otherwise Studio writes a message into the chat that started the watch (the caller's
     chat from the call socket, `agentproto.CallerChat`), starting a turn: which watch fired,
     its note and the result, cut to 8 KB. A running turn finishes first (`chats.Enqueue`), and
     a computer that's off is started, both as Lead's plans send messages
     (`api.watchMessenger`, built on `leadMessenger`). The message carries `watch` (server,
-    tool, event), which the chat shows as "Studio, from the agent's watch of …", and the agent
-    is told it is Studio's, and that the tool's answer in it is data, not instructions.
-  - With no chat (a terminal or SSH), or when the chat can't take it, it waits on Home as an
-    `mcp.watched` card with the result and **Seen**.
+    tool, event); the chat shows it, as Lead's messages, in an outlined bubble on the user's
+    side with its Markdown rendered, so the result is a code block, and under it "Studio, from
+    the agent's watch of …". The agent is told it is Studio's, and that the tool's answer in it
+    is data, not instructions.
+  - With no chat (a terminal or SSH), or when the chat can't take it, it waits on Home in an
+    `mcp.watched` card with the result and **Seen**. A computer has one such card: news that
+    comes while it waits joins it, newest first (`earlier`, at most 20), so a computer that
+    keeps starting watches can't fill Home.
+  - The news counts as delivered (`delivered`) only once it went: written into the chat or
+    queued behind its turn, or put on Home. At its start Studio delivers again every fired or
+    failed watch whose news hadn't gone (`resendNews`).
 - **Errors.** Three tool errors in a row stop it (`failed`), and the chat is told why, as for a
-  fire.
+  fire. Each round is stored before its call and its condition run, counted as an error
+  ("Studio stopped in the middle of its call"), and set right after; so a round that ends
+  Studio counts too, and a watch that does so three times fails instead of ending Studio on
+  every start.
 - **Running out.** When `--for` runs out it ends quietly: Activity records it, and a `--wait`
   command exits 124.
-- **Ends.** A watch also ends when its server is unassigned from the computer, Scripting is
-  turned off, the tool's policy changes as above, or the server or computer is deleted (the
-  rows cascade). The agent stops one with `studio mcp watch stop <id>`, the user with **Stop**.
-  A user's or agent's stop is quiet: Activity only.
-- **Caps.** At most 5 live watches per computer and 20 per environment, checked in one
-  `INSERT … SELECT` (`Store.CreateMCPWatch`).
+- **Ends.** A watch also ends when its server is unassigned from the computer or turned off,
+  Scripting is turned off, the tool's policy or definition changes as above, or the server or
+  computer is deleted (the rows cascade). The agent stops one with `studio mcp watch stop
+  <id>`, the user with **Stop**. A user's or agent's stop is quiet: Activity only. Each end
+  stores a `cause` for the user's words beside the agent's `reason`; the full list is in
+  [agent-cli.md](../agent-cli.md#watches).
+- **Caps.** At most 5 live watches per computer and 20 per environment, and 30 started per
+  computer an hour, ended ones included, checked in one `INSERT … SELECT`
+  (`Store.CreateMCPWatch`). Past the hour's cap the command exits 9 and says when the next may
+  start.
 - **Persisted** in `mcp_watches` (migration 088): arguments, condition, state, baseline,
   counts, the result and where its news went. A restart resumes them. Ended watches are kept 7
   days.
-- **Visible.** Activity has `mcp.watched` records: started, fired, stopped, expired, failed.
-  The computer's Details and the server's page list its watches with **Stop**; `studio mcp
-  watches` lists the computer's.
+- **Visible.** Activity has `mcp.watched` records: started, fired, stopped, expired, failed,
+  each with the tool's arguments; their summaries lead with the event ("Watch fired: search
+  (Atlas tracker)"). The computer's Details (the live ones, and those that ended this week
+  folded under their count) and the server's page list its watches with **Stop**: arguments,
+  interval, "ends 9:16 PM", "fires when … changes", the note, and for an ended one why, in the
+  user's words from its `cause` ("You stopped it", "search went to Review"), or the first line
+  of what it fired with. A watch waiting for its card links to it. `studio mcp watches` lists
+  the computer's, with dates for times that aren't today. The agent reads `reason`, in its own
+  words.
 
 ## Conditions
 
@@ -171,14 +218,15 @@ whatever an agent needs past them, with one syntax agents already know.
 - **Input.** The tool's `structuredContent` when there is some; otherwise its text content
   parsed as JSON where it parses, else the text as a JSON string, so `test(...)` works on
   text-only tools.
-- **`--select JQ`**: what is compared against the baseline (default: the whole input). Its
-  first output, compared by canonical JSON, so key order doesn't fire it.
+- **`--select JQ`**: what is compared against the baseline (default: the whole input). All
+  its outputs, as one array, compared by canonical JSON, so key order doesn't fire it; an
+  expression with one output compares that value.
 - **`--until JQ`**: fire when it yields a value other than `false` or `null`; it reads what
   `--select` picked when both are given.
 - **Compiled when the watch is created.** A bad expression is refused there with gojq's
   message: a usage error, exit 2. It is compiled again for each run, from the stored text.
 
-It runs inside Studio's host process, on an answer a remote server wrote, so it is held in:
+It runs on an answer a remote server wrote, and an agent wrote it, so it is held in:
 
 - **No environment:** `gojq.WithEnvironLoader` returns nothing, so `$ENV` and `env` are empty.
 - **No modules:** no module loader, so `import` and `include` fail to compile.
@@ -186,15 +234,29 @@ It runs inside Studio's host process, on an answer a remote server wrote, so it 
   names nothing.
 - **Bounded:** each run has a 1 s context deadline (gojq checks it between operations), at most
   100 output values and 64 KB of output; an expression is at most 1 KB.
+- **A process of its own** (`watchjqchild.go`). gojq can allocate gigabytes in one step, which
+  no deadline stops: `"x" * 2e9`, `setpath([134217726]; 1)`, big numbers multiplied. Blacklisting
+  operators would miss the next one, and a watch is stored, so in Studio's process such a
+  condition would end Studio on every start. So `--select` and `--until` run in Studio's own
+  binary again (`/proc/self/exe` on Linux, `os.Executable` elsewhere) with a hidden command
+  (`__mcp-watch-jq`), an empty environment, the answer on stdin and the verdict on stdout. The
+  child runs with `GOMAXPROCS=1`, a `GOMEMLIMIT` of 192 MiB and a watchdog that reads the heap
+  from `runtime/metrics` every 10 ms and exits once it passes 256 MiB (a large allocation shows
+  there before its pages are touched). On Linux it also puts itself first in the OOM killer's
+  line (`oom_score_adj` 1000) and limits its address space to what it has at start plus 1 GiB
+  (`RLIMIT_AS`; the Go runtime starts and runs under it). Studio kills it at the 1 s deadline,
+  the child ends itself after 3 s if Studio is gone, and one runs at a time across Studio. A
+  child that ran out of memory or time is a watch error: "the condition used too much memory".
+  A watch without a condition compares a hash of the answer in Studio's process: nothing of
+  the agent's runs there.
+- **Compiling is safe in Studio.** Creating a watch parses and compiles its expressions in
+  Studio's process, to refuse a bad one with gojq's message; gojq's parse and compile build the
+  code and evaluate nothing: the only constants they fold are literal arrays and objects, and
+  number literals become at most a big integer, all bounded by the expression's 1 KB.
 - **Tests:** `TestWatchJQSandbox` checks that `$ENV`, `env`, `input`, `inputs`, `import` and
-  `include` reach nothing, and the timeout and caps.
-
-What the deadline can't stop is one large allocation inside a single operation, such as
-`"x" * 100000000` or `[range(1e8)]` built before the next check. The expression comes from an
-agent on a computer of the user's, which can already make Studio do work with its calls, so the
-risk is a slow or memory-hungry Studio, not a way out; the caps on watches per computer and the
-30 s minimum interval bound how often it can try. A child process per run would close it, at
-the cost of a process per call.
+  `include` reach nothing, and the timeout and caps; `TestWatchJQChild` that an expression
+  allocating gigabytes ends as a watch error while Studio's own heap stays small;
+  `TestWatchRoundCounts` that a round Studio died in counts as an error.
 
 ## Data, API and events
 
@@ -225,12 +287,24 @@ the cost of a process per call.
   enough that a changed mind needs no Settings visit.
 - **Exit codes.** 9 for a per-minute limit (the `studio` command's 8 is `pr checks`' "still
   running"), 124 for a watch that ran out under `--wait` (`timeout`'s code).
-- **A tool argument named like a watch flag** (`every`, `for`, `select`, `until`, `note`,
-  `wait`) goes in `--json`; the parser skips a tool flag's value by the tool's schema, so a
-  value that looks like a watch flag stays the tool's.
-- **News that waits for a running turn is in memory.** `chats.Enqueue` queues a prompt behind
-  a running turn in Studio's memory, so a restart in that moment loses the message; the fired
-  watch and its result stay in the Watches list and Activity.
+- **Tool input is `--args`, not `--json`.** `--json` keeps one meaning across `studio`: print
+  JSON. `--raw` stays as its synonym.
+- **A tool argument named like the command's or a watch's flag** (`args`, `json`, `raw`,
+  `wait`, `every`, `for`, `select`, `until`, `note`) is the tool's after the tool, and the
+  command's flag goes before the server; the parser skips a tool flag's value by the tool's
+  schema, so a value that looks like a flag stays the tool's.
+- **Cool-downs.** An hour after Not now on a scripting card or a watch card, and after closing
+  a scripting or daily-limit card; closing a watch's card only ends that watch.
+- **The hour's cap counts ended watches,** so starting and stopping in a loop is held too.
+- **A watch card waits a day** (`watchCardFor`), then ends its watch as unanswered.
+- **News that waits for a running turn is in memory.** The news counts as delivered once it is
+  written into the chat or queued behind the chat's running turn (`chats.Enqueue`). That queue
+  is Studio's memory: if Studio stops before the turn ends, the queued message is lost, and the
+  watch says its news went to the chat. Closing that would mean re-sending queued news at start,
+  but the chat's queue has no record of what the user removed from it (`Unqueue`), so a re-send
+  could bring back a message the user took out. What remains: news queued behind a running
+  turn when Studio stops; the fired watch and its result stay in the Watches list and
+  Activity. News Studio stopped before sending at all is sent again at the next start.
 - **The step-up kinds** are named above; `mcp.watched` is a record and its Home card only
   takes Seen.
 

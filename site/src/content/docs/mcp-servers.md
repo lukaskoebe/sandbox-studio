@@ -125,24 +125,24 @@ Studio limits how often each computer calls each server, however the call is mad
 | Writes | 5 a minute | 20 a minute |
 | Calls a day | 1,000 | 5,000 |
 
-Short bursts go through at once. Past a minute's limit a call fails at once, and the agent reads which limit it hit and when to try again; **Activity** notes it. At the day's limit an **MCP daily limit** card asks you: **Allow 1,000 more today**, or **Not today**, which refuses that computer's calls to the server until tomorrow. Until you answer, its calls to the server wait. A limited call never raises a review card.
+Short bursts go through at once. Past a minute's limit a call fails at once, and the agent reads which limit it hit and when to try again; **Activity** notes it. At the day's limit an **MCP daily limit** card asks you: **Allow 1,000 more today**, or **Not today**, which refuses that computer's calls to the server until tomorrow. Until you answer, its calls to the server wait; closing the card without an answer refuses them for an hour, then Studio asks again. A card you leave closes by itself at the end of its day, or once you raise the limit on the server's page. A limited call never raises a review card.
 
-Set a server's own numbers under **Limits** on its page; an empty field is the default, which it shows.
+Set a server's own numbers under **Limits** on its page; an empty field is the default, which the line under it names.
 
 ## Scripting and watches
 
 **Scripting** on a server's page lets its computers' agents call its tools as commands in scripts, `studio mcp <server> <tool> --flags` ([Command line](../cli/#inside-a-computer)), and have Studio watch a tool for them, with the higher limits above. It's off at first. Each tool's **Allow**, **Review** or **Off** still holds.
 
-While it's off, an agent that runs such a command asks you once with a **wants to script** card: **Turn on Scripting** turns it on for the server, and **Not now** refuses, with a note the agent reads; that computer doesn't ask again for an hour.
+While it's off, an agent that runs such a command asks you once with a **wants to script** card, which names how the limits change and that it's for every computer that has the server: **Turn on Scripting** turns it on for the server, and **Not now** refuses, with a note the agent reads; that computer doesn't ask again for an hour.
 
 The switch covers Studio's commands and watches. A program on the computer that calls the server's address itself isn't stopped by it: the limits hold it, as they hold the agent's MCP client.
 
 A **watch** has Studio call one of the server's **Read-only** tools every few minutes, for up to a day, and tell the agent when the answer changes, so it doesn't poll in a loop:
 
-- A tool at **Allow** is watched at once. For a tool at **Review**, an **MCP watch** card shows the tool, its arguments, how often and how long, and what fires it: **Allow watch** covers all its calls. Other tools can't be watched.
-- When it fires, Studio writes the news into the agent's chat as a message from Studio, after the turn that runs, and starts the computer if it's off. A watch started from a terminal shows on Home instead, with **Seen**.
-- Its calls count toward the limits. A computer has at most 5 watches at once, an environment 20.
-- **Watches** on the server's page, and **MCP watches** in a computer's Details, list them, with **Stop**. A watch also ends when its time runs out, after three errors in a row, or when you turn Scripting off, take the server from the computer, or set the tool to **Off**. **Activity** keeps each one's start and end.
+- A tool at **Allow** is watched at once. For a tool at **Review**, an **MCP watch** card shows the tool, its arguments, how often and how long, what fires it, and where its news will go: **Allow watch** covers all its calls, and its time starts then. Other tools can't be watched.
+- When it fires, Studio writes the news into the agent's chat as a message from Studio, its result as a code block, after the turn that runs, and starts the computer if it's off. A watch started from a terminal shows on Home instead, where a computer's news gathers in one card, newest first, with **Seen**.
+- Its calls count toward the limits. A computer has at most 5 watches at once and starts at most 30 an hour; an environment has at most 20.
+- **Watches** on the server's page, and **MCP watches** in a computer's Details, list them, with **Stop**: the tool's arguments, how often, when it ends and what fires it, and for one that ended why, or what it fired with. A watch waiting for you links to its card. A watch also ends when its time runs out, after three errors in a row, or when you turn Scripting or the server off, take the server from the computer, or set the tool to **Off** or **Review**. **Activity** keeps each one's start and end.
 
 ## When a server changes its tools
 
