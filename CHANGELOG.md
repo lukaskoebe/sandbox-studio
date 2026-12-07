@@ -9,10 +9,10 @@
   a checksum file, or the one it pins at the first install. It runs with your arguments and
   environment, and the server can wait for its port. A secret for it is a value you paste, which
   Studio keeps for the server and no computer gets, or one of the environment's secrets. It runs
-  with the server, or **Keep running** keeps it up, also after Studio restarts. The server's page shows its state
-  and restarts, with **Restart**, its **Log**, and **Open terminal** for the program's own
-  screen, to scan a QR code or type a pairing code. Settings → MCP servers says when one isn't
-  running. The MCP docs have a worked example with WhatsApp's bridge.
+  with the server, or **Keep running** keeps it up, also after Studio restarts. The server's
+  page shows its state and restarts, with **Restart**, its **Log**, and **Open terminal** for
+  the program's own screen, to scan a QR code or type a pairing code. Settings → MCP servers
+  says when one isn't running. The MCP docs have a worked example with WhatsApp's bridge.
 - **MCP servers work in Claude Code.** Claude Code 2.1.325 refused Studio's tool list, because
   a field it requires was empty, so every MCP server showed as failed there, with no tools.
 - **The terminal reaches another computer's Studio.** Turn on remote access there, then run
