@@ -215,12 +215,6 @@ func (s *Service) companionSecret(ctx context.Context, envID, companion, name, i
 	return nil
 }
 
-// companionsChanged tells whether a change of companions needs a reinstall: a companion is new
-// or its source changed.
-func companionsChanged(m store.MCPServer, list []store.MCPCompanion) bool {
-	return slices.ContainsFunc(list, func(c store.MCPCompanion) bool { return pinOf(m, c) == nil })
-}
-
 // companionPins are the install's records of a server's companions, from what the guest made.
 func companionPins(companions []store.MCPCompanion, made []agentproto.MCPCompanionInstalled) ([]store.MCPCompanionPin, error) {
 	out := []store.MCPCompanionPin{}

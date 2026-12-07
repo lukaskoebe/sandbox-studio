@@ -44,8 +44,10 @@ var (
 
 const (
 	// companionScreen is how much of a companion's output the guest keeps: replayed to a
-	// terminal that attaches, and the log's tail.
-	companionScreen = 256 << 10
+	// terminal that attaches, and the log's tail. It stays within one stream window, which a
+	// longer write waits seconds past on msb's vsock (docs/guest-agent.md), and holds a QR
+	// code a program draws many times over.
+	companionScreen = 64 << 10
 	// companionViewerQueue is how many outputs a slow terminal may lag before it is dropped,
 	// to attach again.
 	companionViewerQueue = 256
