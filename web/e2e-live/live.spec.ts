@@ -1,8 +1,8 @@
 import { test as base, expect, type Locator, type Page } from "@playwright/test"
 
 // One pass through Studio on a real VM: create a computer, run a container in it, approve a
-// host it asks for, call a local MCP server Studio runs in a broker VM, and open a preview of a
-// server it runs, then close it. See playwright.config.ts.
+// host it asks for, call a local MCP server Studio runs in a broker VM next to a companion
+// program, and open a preview of a server it runs, then close it. See playwright.config.ts.
 
 const test = base.extend({
   // The session global-setup.ts logged in with. Playwright wants an object pattern for
@@ -88,6 +88,20 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
         },
       }),
       slug: mcpSlug,
+      // A companion program from the same package, its HTTP transport, which the server's
+      // program waits for (docs/mcp.md#companion-programs).
+      companions: [
+        {
+          name: "http",
+          program: "mcp-server-everything",
+          args: ["streamableHttp"],
+          env: { PORT: "3901" },
+          secrets: {},
+          readyPort: 3901,
+          readyTimeout: 120,
+          mode: "server",
+        },
+      ],
     },
   })
   expect(created.status(), await created.text()).toBe(201)
@@ -179,6 +193,23 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
         `grep -q 'Echo: from-live' /tmp/mcp && r=ok; echo "mcpcall=$r"`
     )
     expect(await term.result("mcpcall", 3 * 60_000)).toBe("ok")
+
+    // The companion runs beside the server's program, on a terminal of its own that shows
+    // the program's screen. The page opens in a tab of its own, so the computer's stays.
+    const companions = await page.context().newPage()
+    await companions.goto(`/e/${env}/settings/mcp/${mcpId}`)
+    const http = companions
+      .getByRole("region", { name: "Companion programs" })
+      .getByRole("listitem", { name: "http" })
+    await expect(http).toContainText("Running", { timeout: 60_000 })
+    await http.getByRole("button", { name: "Open terminal" }).click()
+    await expect(
+      companions.getByRole("dialog").locator(".xterm-rows")
+    ).toContainText("MCP Streamable HTTP Server listening on 127.0.0.1:3901", {
+      timeout: 60_000,
+    })
+    await companions.close()
+    await page.bringToFront()
 
     // A Vite server, installed from the registry the rule now allows, and beside it a server
     // on another port that only redirects to the Vite one through localhost.
