@@ -399,7 +399,7 @@ Built on 2026-12-06, with these choices and differences:
   the port. A page opened by an address gets 409 `urn:sandbox-studio:address`, and the UI says
   why. User verification required, "none" attestation, resident keys preferred. A ceremony lasts
   2 minutes, is one per device and is used once; Studio checks its expiry with its own clock.
-- **Store:** `remote_passkeys` (migration 095): ID, device, RP ID, public key, sign count,
+- **Store:** `remote_passkeys` (migration 084): ID, device, RP ID, public key, sign count,
   transports, AAGUID, backup flags, added and last used. `remote_devices` gains `signed_in_at`
   and drops the unused `passkey` column. A revoke deletes the device's passkeys in the same
   transaction.
@@ -556,7 +556,7 @@ Built on 2026-12-07, beside the client half above.
 
 **Browser sessions in a table (finding 2).**
 
-- `web_sessions` (migration 095): ID, the SHA-256 of a 256-bit secret, the host it belongs
+- `web_sessions` (migration 085): ID, the SHA-256 of a 256-bit secret, the host it belongs
   to, the browser's User-Agent (200 characters at most), created and expires. The cookie is
   `<id>.<secret>`; Studio compares the hash in constant time and checks the host and the
   expiry. Studio loads the rows at start and keeps them in memory; a write goes to the store
