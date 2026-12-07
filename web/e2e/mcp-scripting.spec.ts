@@ -1,4 +1,5 @@
 import {
+  addTeammate,
   approvals,
   expect,
   openRow,
@@ -105,6 +106,9 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
     "placeholder",
     "1000"
   )
+  // Under each field, its default, so an empty one doesn't read as a number set.
+  await expect(limits).toContainText("Empty: the default, 30")
+  await expect(limits).toContainText("Empty: the default, 1,000")
 
   // Listing needs no Scripting; a call asks the user, and Turn on Scripting lets it through.
   const listed = await call<{
@@ -122,7 +126,15 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
   const card = approvals(page)
     .getByTestId("approval-card")
     .filter({ hasText: `${name} wants to script Atlas tracker` })
+  // Folded, its button says what it does, as the card does; opened, the card names the numbers.
+  await expect(
+    card.getByRole("button", { name: "Turn on Scripting" })
+  ).toBeVisible()
   await openRow(card)
+  await expect(card).toContainText(
+    "30 → 120 reads a minute, 5 → 20 writes, 1,000 → 5,000 calls a day"
+  )
+  await expect(card).toContainText("every computer that has this server")
   await card.getByRole("button", { name: "Turn on Scripting" }).click()
   await expect(card).toHaveCount(0)
   const done = await outcome<ScriptCall>(asked)
@@ -145,6 +157,7 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
 
   // A daily limit of 2: the computer made 1 call, so the 2nd goes and the 3rd waits for a card.
   await limits.getByLabel("Calls a day").fill("2")
+  await expect(limits).toContainText("Default 5,000")
   await limits.getByRole("button", { name: "Save limits" }).click()
   await expect(limits).toContainText("2 calls a day")
   const search = { server: slug, tool: "search", arguments: { query: "x" } }
@@ -156,6 +169,9 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
   const cap = approvals(page)
     .getByTestId("approval-card")
     .filter({ hasText: `${name} made 2 calls to Atlas tracker today` })
+  await expect(
+    cap.getByRole("button", { name: "Allow more", exact: true })
+  ).toBeVisible()
   await openRow(cap)
   await cap.getByRole("button", { name: "Allow 2 more today" }).first().click()
   await expect(cap).toHaveCount(0)
@@ -213,6 +229,9 @@ test("a watch is listed on the server's and the computer's pages, asks once at R
   const row = list.getByRole("listitem", { name: "Watch of search" })
   await expect(row).toContainText(name)
   await expect(row).toContainText("every 1 min")
+  await expect(row).toContainText(/ends \d?\d:\d\d/)
+  await expect(row).toContainText("fires when the answer changes")
+  await expect(row).toContainText('{"query":"login"}')
   await expect(row).toContainText("Tell me when the login issue moves")
   await expect(row).toContainText("Watching")
 
@@ -229,9 +248,19 @@ test("a watch is listed on the server's and the computer's pages, asks once at R
   await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
   await row.getByRole("button", { name: "Stop the watch of search" }).click()
   await expect(row).toContainText("Stopped")
-  await expect(row).toContainText("the user stopped it")
+  await expect(row).toContainText("You stopped it")
+  await expect(row).toContainText("Tell me when the login issue moves")
   await expect(row.getByRole("button", { name: /Stop/ })).toHaveCount(0)
   expect((await watches())[0]).toMatchObject({ state: "stopped" })
+
+  // The computer's Details fold the ended ones under their count.
+  await page.goto(`/e/${env}/sandboxes/${id}?tab=details`)
+  await expect(details).toContainText("No watch runs now.")
+  await details.getByRole("button", { name: "1 ended this week" }).click()
+  await expect(
+    details.getByRole("listitem", { name: "Watch of search" })
+  ).toContainText("You stopped it")
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
 
   // At Review, one card covers the whole watch.
   const tools = page.getByRole("region", { name: "Tools" })
@@ -256,13 +285,29 @@ test("a watch is listed on the server's and the computer's pages, asks once at R
     }
   )
   expect(pending.status).toBe("awaiting approval")
+
+  // Waiting, its row leads to its card, in the top bar's list.
+  const waiting = list
+    .getByRole("listitem", { name: "Watch of search" })
+    .filter({ hasText: "Waiting for you" })
+  await expect(waiting).toContainText("for 2 h once allowed")
+  await expect(waiting).toContainText('fires when test("closed")')
+  await waiting.getByRole("button", { name: "Answer its card" }).click()
+  await expect(
+    approvals(page)
+      .getByTestId("approval-card")
+      .filter({ hasText: `${name} wants to watch search (Atlas issues)` })
+  ).toBeVisible()
+  await page.keyboard.press("Escape")
+
   await page.goto(`/e/${env}`)
   const card = approvals(page)
     .getByTestId("approval-card")
-    .filter({ hasText: `${name} wants to watch search of Atlas issues` })
+    .filter({ hasText: `${name} wants to watch search (Atlas issues)` })
   await openRow(card)
   await expect(card).toContainText('{"query":"deploy"}')
-  await expect(card).toContainText("every 2 min for 2 h")
+  await expect(card).toContainText("every 2 min for 2 h from when you allow it")
+  await expect(card).toContainText("shows its news here on Home")
   await expect(card).toContainText('test("closed")')
   await card.getByRole("button", { name: "Allow watch" }).first().click()
   await expect(card).toHaveCount(0)
@@ -309,12 +354,89 @@ test("a watch that fires without a chat shows on Home", async ({
   await page.goto(`/e/${env}`)
   const card = approvals(page)
     .getByTestId("approval-card")
-    .filter({ hasText: `${name}'s watch of search of Atlas board fired` })
+    .filter({ hasText: "Watch fired: search (Atlas board)" })
+    .filter({ hasText: name })
+  await expect(card).toHaveCount(1)
+
+  // A second one's news joins the same card, newest first.
+  const again = await call<{ status: string }>("mcp_watch", {
+    server: slug,
+    tool: "search",
+    arguments: { query: "deploy" },
+    until: 'test("found")',
+    note: "Deploy issue found",
+  })
+  expect(again.status).toBe("watching")
+  await expect(card).toContainText(
+    "Watch fired: search (Atlas board), and 1 more"
+  )
   await openRow(card)
   await expect(card).toContainText("found 1 issue for login")
+  await expect(card).toContainText("found 1 issue for deploy")
+  await expect(card).toContainText("Note: Deploy issue found")
   await expect(card).toContainText("No chat started it")
+  const text = (await card.textContent()) ?? ""
+  expect(text.indexOf("for deploy")).toBeLessThan(text.indexOf("for login"))
   await card.getByRole("button", { name: "Seen" }).first().click()
   await expect(card).toHaveCount(0)
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
+  await api.dismissApprovals()
+})
+
+test("a watch's news goes into the chat that started it, as Studio's message", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const name = sandboxName("news")
+  const slug = sandboxName("atlas")
+  const mcpId = await addTracker(api, env, slug, "Atlas inbox")
+  await api.json("PATCH", `/api/environments/${env}/mcp/${mcpId}`, {
+    scripting: true,
+  })
+  const teammate = await addTeammate(api, env, `Sam ${slug.slice(-4)}`)
+  const id = await api.createSandbox(name, teammate)
+  await api.guestReady(id)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  const started = await api.json<Call>(
+    "POST",
+    `/api/e2e/sandboxes/${id}/calls`,
+    {
+      method: "mcp_watch",
+      params: {
+        server: slug,
+        tool: "search",
+        arguments: { query: "login" },
+        until: 'test("found")',
+        note: "The login issue",
+      },
+      chat: chat.id,
+      wait: true,
+    }
+  )
+  expect((started!.result as { status: string }).status).toBe("watching")
+
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const news = page.getByTestId("sent-message")
+  await expect(news).toContainText("fired")
+  await expect(news).toContainText("Your note: The login issue")
+  // The result is a code block, not a fence in plain text.
+  await expect(news.locator("pre")).toContainText("found 1 issue for login")
+  await expect(news).not.toContainText("```")
+  await expect(
+    page.getByText(`Studio, from the agent's watch of ${slug} search`)
+  ).toBeVisible()
+  // No card on Home: the chat had it.
+  await page.goto(`/e/${env}`)
+  await expect(
+    approvals(page)
+      .getByTestId("approval-card")
+      .filter({ hasText: "Watch fired: search (Atlas inbox)" })
+  ).toHaveCount(0)
   await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
   await api.dismissApprovals()
 })

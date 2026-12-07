@@ -180,10 +180,34 @@ function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
   if (!lead && !watch) return <UserBubble u={item.user} files={files} />
   return (
     <div className="grid justify-items-end gap-1">
-      <UserBubble u={item.user} files={files} />
+      <SentBubble text={item.user.text} files={files} />
       {lead && <FromLead env={ctx.env} lead={lead} />}
       {watch && <FromWatch watch={watch} />}
     </div>
+  )
+}
+
+/**
+ * A message Studio or Lead wrote into the chat for the user: on the user's side, as it is the
+ * agent's next prompt, but outlined rather than filled, and its Markdown rendered, so a
+ * watch's result shows as a code block. The line under it says who sent it.
+ */
+function SentBubble({ text, files }: { text: string; files: ShownFile[] }) {
+  return (
+    <Message align="end">
+      <MessageContent>
+        {files.length > 0 && (
+          <AttachmentList files={files} className="max-w-full" />
+        )}
+        {text && (
+          <Bubble align="end" variant="outline" data-testid="sent-message">
+            <BubbleContent className="min-w-0">
+              <Markdown text={text} />
+            </BubbleContent>
+          </Bubble>
+        )}
+      </MessageContent>
+    </Message>
   )
 }
 

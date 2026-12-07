@@ -29,6 +29,16 @@ export function clock(at: string | number | Date): string {
   return clockFormat.format(toDate(at))
 }
 
+/** A moment by the clock, with its day when it isn't today: "14:02", "8 Dec 14:02". */
+export function dated(t: string | number | Date, now = Date.now()): string {
+  const d = toDate(t)
+  const today = new Date(now)
+  if (d.toDateString() === today.toDateString()) return clock(d)
+  if (d.getFullYear() === today.getFullYear())
+    return `${dayFormat.format(d)} ${clock(d)}`
+  return `${yearFormat.format(d)} ${clock(d)}`
+}
+
 /** When something was, by the clock: the time today, the weekday and time this week, else the day. */
 export function when(at: string | number | Date, now = Date.now()): string {
   const d = toDate(at)

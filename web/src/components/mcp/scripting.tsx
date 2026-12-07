@@ -8,12 +8,13 @@ import { refreshMcp } from "@/components/mcp/tools"
 import { textareaClass } from "@/components/memory-dialogs"
 import { SectionHeader } from "@/components/section-header"
 import { Button } from "@/components/ui/button"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { $api, errorMessage, type Approval } from "@/lib/api/client"
-import { thousands, type McpServer } from "@/lib/mcp"
+import { plural } from "@/lib/approval-kinds"
+import { thousands, type McpLimits, type McpServer } from "@/lib/mcp"
 
 type Action = "allow" | "deny" | "dismiss"
 
@@ -63,16 +64,16 @@ function limitWords(max: number) {
 }
 
 /**
- * The list's buttons for the scripting and daily-limit cards: Not now / Allow, and Not today /
- * Allow N more today. Both answer for the computer that asked.
+ * The list's buttons for the scripting and daily-limit cards, folded: Not now / Turn on
+ * Scripting, and Not today / Allow more, which the opened card says in full. Both answer for
+ * the computer that asked.
  */
 export function McpScriptActions({ approval }: { approval: Approval }) {
   const { send, busy, pending } = useAnswer(approval)
-  const limit = approval.mcpLimit
   const words =
-    approval.kind === "mcp.limit" && limit
-      ? limitWords(limit.max)
-      : { allow: "Allow", deny: "Not now" }
+    approval.kind === "mcp.limit"
+      ? { allow: "Allow more", deny: "Not today" }
+      : { allow: "Turn on Scripting", deny: "Not now" }
   return (
     <>
       <Button
@@ -92,11 +93,23 @@ export function McpScriptActions({ approval }: { approval: Approval }) {
   )
 }
 
+/** What Allow does to the limits: "30 → 120 reads a minute, 5 → 20 writes, …". */
+function limitsChange(now: McpLimits, on: McpLimits) {
+  const step = (a: number, b: number) =>
+    a === b ? thousands(b) : `${thousands(a)} → ${thousands(b)}`
+  const noun = (n: number, word: string) => (n === 1 ? word : `${word}s`)
+  return [
+    `${step(now.reads, on.reads)} ${noun(on.reads, "read")} a minute`,
+    `${step(now.writes, on.writes)} ${noun(on.writes, "write")}`,
+    `${step(now.day, on.day)} ${noun(on.day, "call")} a day`,
+  ].join(", ")
+}
+
 /**
  * Answers an mcp.scripting card: an agent ran a `studio mcp` command or a watch for a server
  * whose Scripting is off. Allow turns Scripting on for the server, for every computer it has,
- * with its higher limits; Not now refuses, with an optional note the agent reads, and the
- * computer doesn't ask again for an hour.
+ * with its higher limits, which the card names; Not now refuses, with an optional note the
+ * agent reads, and the computer doesn't ask again for an hour.
  */
 export function McpScriptingDecision({ approval }: { approval: Approval }) {
   const p = approval.mcpScripting
@@ -119,9 +132,13 @@ export function McpScriptingDecision({ approval }: { approval: Approval }) {
           title={p.title}
           slug={p.mcp}
         />{" "}
-        as a <span className="font-mono">studio mcp</span> command. Allow turns
-        on Scripting for the server: its agents may script its tools and watch
-        them, with higher limits. Each tool's Allow, Review or Off still holds.
+        as a <span className="font-mono">studio mcp</span> command. Turning on
+        Scripting lets the agents of every computer that has this server script
+        its tools and watch them
+        {p.limitsNow && p.limitsOn
+          ? `, and raises its limits for each: ${limitsChange(p.limitsNow, p.limitsOn)}`
+          : ", with higher limits"}
+        . Each tool&apos;s Allow, Review or Off still holds.
       </p>
       <textarea
         aria-label="Note for the agent"
@@ -164,7 +181,7 @@ export function McpLimitDecision({ approval }: { approval: Approval }) {
     <div className="grid min-w-0 gap-2 text-xs">
       <p className="text-muted-foreground">
         <span className="text-foreground">{who(p)}</span> made{" "}
-        {thousands(p.calls ?? p.max)} calls to{" "}
+        {plural(p.calls ?? p.max, "call")} to{" "}
         <ServerLink
           env={approval.environmentId}
           id={p.mcpId}
@@ -200,8 +217,8 @@ export function McpLimitedRecord({ approval }: { approval: Approval }) {
   if (!p) return null
   return (
     <p className="text-xs text-muted-foreground">
-      <span className="text-foreground">{p.computer}</span> went past{" "}
-      {thousands(p.max)} {p.limit} a minute to{" "}
+      <span className="text-foreground">{who(p)}</span> went past{" "}
+      {plural(p.max, p.limit === "writes" ? "write" : "read")} a minute to{" "}
       <ServerLink
         env={approval.environmentId}
         id={p.mcpId}
@@ -351,11 +368,17 @@ function LimitsForm({ env, server: m }: { env: string; server: McpServer }) {
               autoComplete="off"
               placeholder={String(m.limitDefaults[f.key])}
               aria-invalid={parsed[f.key] === undefined || undefined}
+              aria-describedby={`mcp-limit-${f.key}-default`}
               value={draft[f.key]}
               onChange={(ev) =>
                 setDraft((cur) => ({ ...cur, [f.key]: ev.target.value }))
               }
             />
+            <FieldDescription id={`mcp-limit-${f.key}-default`}>
+              {draft[f.key].trim() === "" || draft[f.key].trim() === "0"
+                ? `Empty: the default, ${thousands(m.limitDefaults[f.key])}`
+                : `Default ${thousands(m.limitDefaults[f.key])}`}
+            </FieldDescription>
           </Field>
         ))}
       </div>
@@ -365,8 +388,8 @@ function LimitsForm({ env, server: m }: { env: string; server: McpServer }) {
         {e.writeBurst}) and {thousands(e.day)} calls a day. A read is a call of
         a tool that says it only reads; every other call is a write. Past a
         minute's limit a call fails at once and says when to try again; at the
-        day's, Studio asks you for more. Empty is the default
-        {m.scripting ? " with Scripting on" : ""}.
+        day's, Studio asks you for more. An empty field takes the default
+        {m.scripting ? " with Scripting on" : " with Scripting off"}.
       </p>
       {!valid && (
         <p className="text-destructive" role="alert">

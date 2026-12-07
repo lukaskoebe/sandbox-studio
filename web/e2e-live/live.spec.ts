@@ -195,8 +195,8 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
     expect(await term.result("mcpcall", 3 * 60_000)).toBe("ok")
 
     // With Scripting on, the same tool is a command: studio mcp asks Studio for the tool's
-    // schema, makes --message from it, and prints the server's answer
-    // (docs/agent-cli.md#mcp-servers).
+    // schema, makes --message from it, and prints the server's answer; --args gives the
+    // arguments as JSON instead (docs/agent-cli.md#mcp-servers).
     const scripting = await page.request.patch(
       `/api/environments/${env}/mcp/${mcpId}`,
       { data: { scripting: true } }
@@ -204,7 +204,8 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
     expect(scripting.ok(), await scripting.text()).toBe(true)
     await term.run(
       `r=failed; studio mcp ${mcpSlug} echo --message from-cli 2>&1 | tee /tmp/mcpcli; ` +
-        `grep -q 'Echo: from-cli' /tmp/mcpcli && r=ok; echo "mcpcli=$r"`
+        `studio mcp ${mcpSlug} echo --args '{"message":"from-args"}' 2>&1 | tee -a /tmp/mcpcli; ` +
+        `grep -q 'Echo: from-cli' /tmp/mcpcli && grep -q 'Echo: from-args' /tmp/mcpcli && r=ok; echo "mcpcli=$r"`
     )
     expect(await term.result("mcpcli", 2 * 60_000)).toBe("ok")
 

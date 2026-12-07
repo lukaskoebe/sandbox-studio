@@ -291,7 +291,10 @@ function NeedsYouRow({
     source !== owner?.name ? source : undefined,
     showEnv ? envName(a) : undefined,
     formatAge(a.createdAt),
-    a.attempts > 1 ? `${a.attempts} attempts` : undefined,
+    // A watch's news card gathers news, which its title counts, rather than asking again.
+    a.attempts > 1 && a.kind !== "mcp.watched"
+      ? `${a.attempts} attempts`
+      : undefined,
   ]
     .filter(Boolean)
     .join(" · ")

@@ -65,8 +65,9 @@ export function pullRequestName(d: ReviewDraft) {
   return `${d.owner}/${d.repo}#${d.pullRequest.number}`
 }
 
+/** A number with its noun: "1 call", "1,000 calls". */
 export function plural(n: number, one: string) {
-  return `${n} ${n === 1 ? one : `${one}s`}`
+  return `${thousands(n)} ${n === 1 ? one : `${one}s`}`
 }
 
 /** What a git approval asks for. */
@@ -352,7 +353,7 @@ const kinds: Record<string, ApprovalKind> = {
     title: "MCP scripting",
     summary: (a) => {
       const s = a.mcpScripting
-      return s ? `${s.computer} wants to script ${s.title}` : a.subject
+      return s ? `${mcpWho(s)} wants to script ${s.title}` : a.subject
     },
     icon: CodeIcon,
     area: "network",
@@ -363,8 +364,7 @@ const kinds: Record<string, ApprovalKind> = {
     summary: (a) => {
       const l = a.mcpLimit
       if (!l) return a.subject
-      const who = l.teammate ? `${l.teammate} on ${l.computer}` : l.computer
-      return `${who} made ${thousands(l.calls ?? l.max)} calls to ${l.title} today`
+      return `${mcpWho(l)} made ${plural(l.calls ?? l.max, "call")} to ${l.title} today`
     },
     icon: GaugeIcon,
     area: "network",
@@ -375,7 +375,7 @@ const kinds: Record<string, ApprovalKind> = {
     summary: (a) => {
       const w = a.mcpWatch
       return w
-        ? `${w.computer} wants to watch ${w.tool} of ${w.title}`
+        ? `${mcpWho(w)} wants to watch ${w.tool} (${w.title})`
         : a.subject
     },
     icon: EyeIcon,
@@ -387,19 +387,10 @@ const kinds: Record<string, ApprovalKind> = {
     summary: (a) => {
       const w = a.mcpWatch
       if (!w) return a.subject
-      const what = `${w.tool} of ${w.title}`
-      switch (w.event) {
-        case "started":
-          return `${w.computer} started watching ${what}`
-        case "fired":
-          return `${w.computer}'s watch of ${what} fired`
-        case "failed":
-          return `${w.computer}'s watch of ${what} failed`
-        case "expired":
-          return `${w.computer}'s watch of ${what} ran out of time`
-        default:
-          return `${w.computer}'s watch of ${what} stopped`
-      }
+      const more = w.earlier?.length
+        ? `, and ${thousands(w.earlier.length)} more`
+        : ""
+      return `${watchEvents[w.event ?? "stopped"]}: ${w.tool} (${w.title})${more}`
     },
     icon: EyeIcon,
     area: "network",
@@ -410,7 +401,7 @@ const kinds: Record<string, ApprovalKind> = {
     summary: (a) => {
       const l = a.mcpLimit
       return l
-        ? `${l.computer} went past ${thousands(l.max)} ${l.limit} a minute to ${l.title}`
+        ? `${mcpWho(l)} went past ${plural(l.max, l.limit === "writes" ? "write" : "read")} a minute to ${l.title}`
         : a.subject
     },
     icon: GaugeIcon,
@@ -450,6 +441,23 @@ export function isBrowserAsk(a: Approval, teammate: string) {
       a.kind === "browser.control") &&
     approvalTeammateId(a) === teammate
   )
+}
+
+/** Who an MCP card is from, named the same way in each: "Ada on dev-x", or the computer. */
+function mcpWho(p: { computer: string; teammate?: string }) {
+  return p.teammate ? `${p.teammate} on ${p.computer}` : p.computer
+}
+
+/** What happened to a watch, leading its summaries: "Watch fired". */
+const watchEvents: Record<
+  NonNullable<NonNullable<Approval["mcpWatch"]>["event"]>,
+  string
+> = {
+  started: "Watch started",
+  fired: "Watch fired",
+  failed: "Watch failed",
+  expired: "Watch ran out of time",
+  stopped: "Watch stopped",
 }
 
 export function approvalSource(a: Approval): string | undefined {
@@ -538,6 +546,8 @@ export function approvalDecision(a: Approval): string {
     if (a.status === "approved")
       return l ? `Allowed ${thousands(l.max)} more` : "Allowed more"
     if (a.status === "denied") return "Not today"
+    if (l?.state === "expired") return "Day ended"
+    if (l?.state === "raised") return "Limit raised"
     return "Dismissed"
   }
   if (a.kind === "mcp.limited") return "Limited"
@@ -547,23 +557,15 @@ export function approvalDecision(a: Approval): string {
     return "Dismissed"
   }
   if (a.kind === "mcp.watched") {
+    // The summary leads with what happened; this says where the news went.
     const w = a.mcpWatch
     if (a.status === "pending") return "Waiting for you"
-    switch (w?.event) {
-      case "started":
-        return "Started"
-      case "fired":
-        return w.delivered === "chat"
-          ? "Fired · told the chat"
-          : w.delivered === "wait"
-            ? "Fired · to the command"
-            : "Fired · seen"
-      case "expired":
-        return "Ran out of time"
-      case "failed":
-        return "Failed"
-    }
-    return "Stopped"
+    if (w?.event !== "fired" && w?.event !== "failed") return "Noted"
+    return w.delivered === "chat"
+      ? "Told the chat"
+      : w.delivered === "wait"
+        ? "To the command"
+        : "Seen"
   }
   if (a.kind === "mcp.tools") {
     if (a.status === "approved") return "Noted"
