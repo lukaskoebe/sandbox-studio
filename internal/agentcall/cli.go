@@ -28,7 +28,8 @@ import (
 // socket with the same identity, approvals and logs as the MCP tool's.
 
 // Exit codes: 0 done, 1 refused or failed, 2 a usage mistake, 75 waiting for the user. `pr
-// checks` exits 1 when a check failed and 8 while one runs, as gh does.
+// checks` exits 1 when a check failed and 8 while one runs, as gh does; `studio mcp` exits 9
+// when a per-minute limit refused the call (ExitLimited).
 const (
 	ExitOK      = 0
 	ExitFailed  = 1
@@ -84,6 +85,8 @@ type command struct {
 	words []string
 	tool  Tool
 	args  []string
+	// external is an MCP server's tool (`studio mcp`): none of Studio's own conventions apply.
+	external bool
 }
 
 // commandNames name the tools whose command isn't simply their name split at the first _.
@@ -168,6 +171,10 @@ func commands() []command {
 func RunCLI(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 	cmds := commands()
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
+		if len(args) > 1 && args[1] == "mcp" {
+			fmt.Fprintln(env.Stdout, mcpHelp)
+			return ExitOK
+		}
 		if len(args) > 1 {
 			if cmd, _, ok := findCommand(cmds, args[1:]); ok {
 				printCommandHelp(env.Stdout, cmd)
@@ -183,6 +190,9 @@ func RunCLI(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 	}
 	if args[0] == "call" {
 		return runCall(ctx, c, args[1:], env)
+	}
+	if args[0] == "mcp" {
+		return runMCP(ctx, c, args[1:], env)
 	}
 	cmd, rest, ok := findCommand(cmds, args)
 	if group := groupCommands(cmds, args[0]); !ok && len(group) > 0 {
@@ -201,16 +211,7 @@ func RunCLI(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		fmt.Fprintf(env.Stderr, "studio: unknown command %q; `studio --help` lists them\n", strings.Join(args[:min(2, len(args))], " "))
 		return ExitUsage
 	}
-	inv, err := parseArgs(ctx, cmd, rest, env)
-	if errors.Is(err, errHelp) {
-		printCommandHelp(env.Stdout, cmd)
-		return ExitOK
-	}
-	if err != nil {
-		fmt.Fprintf(env.Stderr, "studio %s: %v\n", strings.Join(cmd.words, " "), err)
-		return ExitUsage
-	}
-	return invoke(ctx, c, cmd.tool.Name, inv, env)
+	return runCommand(ctx, c, cmd, rest, env)
 }
 
 // findCommand finds the command args start with, and the args after its words.
@@ -280,7 +281,7 @@ func runCall(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		}
 	}
 	name := pos[0]
-	if !slices.ContainsFunc(commandTools(), func(t Tool) bool { return t.Name == name }) {
+	if !slices.ContainsFunc(slices.Concat(commandTools(), scriptTools()), func(t Tool) bool { return t.Name == name }) {
 		fmt.Fprintf(env.Stderr, "studio call: unknown tool %q; `studio <command> --help` names a command's tool\n", name)
 		return ExitUsage
 	}
@@ -497,6 +498,12 @@ func convert(key string, schema map[string]any, v string) (any, error) {
 			return nil, fmt.Errorf("%s is a number, not %q", flag, v)
 		}
 		return n, nil
+	case "number":
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return nil, fmt.Errorf("%s is a number, not %q", flag, v)
+		}
+		return f, nil
 	case "boolean":
 		b, err := strconv.ParseBool(v)
 		if err != nil {
@@ -995,7 +1002,8 @@ or from stdin with -.
 
 Exit codes: 0 done, 1 refused or failed, 2 a usage mistake, 75 waiting for the user's approval.
 --wait asks again until the user decides. pr checks exits 1 when a check failed and 8 while one
-runs; with --wait it waits until none runs.
+runs; with --wait it waits until none runs. studio mcp exits 9 when a per-minute limit refused
+the call; studio mcp --help explains its commands.
 
 Commands:
 `)
@@ -1003,11 +1011,22 @@ Commands:
 	for _, c := range cmds {
 		width = max(width, len(usageLine(c)))
 	}
+	for _, l := range mcpHelpLines {
+		width = max(width, len(l[0]))
+	}
 	group := ""
 	for _, c := range sortedCommands(cmds) {
 		if g := c.words[0]; g != group && len(c.words) > 1 {
 			group = g
 			fmt.Fprintln(w)
+			if g == "mcp" {
+				for _, l := range mcpHelpLines {
+					fmt.Fprintf(w, "  %-*s  %s\n", width, l[0], l[1])
+				}
+			}
+		}
+		if group == "mcp" {
+			continue // above, with the server commands
 		}
 		fmt.Fprintf(w, "  %-*s  %s\n", width, usageLine(c), firstSentence(c.tool.Description))
 	}
@@ -1081,6 +1100,22 @@ func firstSentence(s string) string {
 // printCommandHelp shows a command's tool, what it does, and its flags.
 func printCommandHelp(w io.Writer, c command) {
 	fmt.Fprintf(w, "studio %s   (tool %s, for studio call)\n\n%s\n", usageLine(c), c.tool.Name, c.tool.Description)
+	printArguments(w, c)
+	if c.tool.Name == agentproto.MethodGitPullRequestReview {
+		fmt.Fprintln(w, "  --comment path:line=text  a comment on a line of the new file; path:line:old=text on a removed line; repeat it")
+	}
+	if c.tool.Name == agentproto.MethodGitPullRequestResolve {
+		fmt.Fprintln(w, "  --thread id            a thread to resolve, as pr read names it; repeat it")
+	}
+	if props, _ := c.tool.InputSchema["properties"].(map[string]any); props["attach"] != nil {
+		fmt.Fprintln(w, "  --attach file          a picture to show (PNG, JPEG, GIF or WebP, up to 8 MiB), uploaded once the user approves;")
+		fmt.Fprintln(w, "                         {{attach:file}} in the text places it, else it goes at the end; repeat it (GitLab, Forgejo, Gitea)")
+	}
+	fmt.Fprintln(w, "\n  --json  print the result as JSON    --wait  wait for the user's decision    -o file  where an image goes")
+}
+
+// printArguments lists a command's arguments, from its tool's schema.
+func printArguments(w io.Writer, c command) {
 	props, _ := c.tool.InputSchema["properties"].(map[string]any)
 	required, _ := c.tool.InputSchema["required"].([]string)
 	keys := make([]string, 0, len(props))
@@ -1104,7 +1139,7 @@ func printCommandHelp(w io.Writer, c command) {
 		fmt.Fprintln(w, "\nArguments:")
 	}
 	for _, k := range keys {
-		if k == "attach" {
+		if k == "attach" && !c.external {
 			continue // below, as a flag to repeat
 		}
 		s, _ := props[k].(map[string]any)
@@ -1125,10 +1160,10 @@ func printCommandHelp(w io.Writer, c command) {
 		if slices.Contains(required, k) {
 			notes = append(notes, "required")
 		}
-		if k == "repository" || k == "forge" {
+		if (k == "repository" || k == "forge") && !c.external {
 			notes = append(notes, "default: this repository's remote")
 		}
-		if k == "branch" {
+		if k == "branch" && !c.external {
 			notes = append(notes, "default: the branch checked out")
 		}
 		desc, _ := s["description"].(string)
@@ -1138,15 +1173,4 @@ func printCommandHelp(w io.Writer, c command) {
 		line := fmt.Sprintf("  %-22s %s", name, desc)
 		fmt.Fprintln(w, line)
 	}
-	if c.tool.Name == agentproto.MethodGitPullRequestReview {
-		fmt.Fprintln(w, "  --comment path:line=text  a comment on a line of the new file; path:line:old=text on a removed line; repeat it")
-	}
-	if c.tool.Name == agentproto.MethodGitPullRequestResolve {
-		fmt.Fprintln(w, "  --thread id            a thread to resolve, as pr read names it; repeat it")
-	}
-	if _, ok := props["attach"]; ok {
-		fmt.Fprintln(w, "  --attach file          a picture to show (PNG, JPEG, GIF or WebP, up to 8 MiB), uploaded once the user approves;")
-		fmt.Fprintln(w, "                         {{attach:file}} in the text places it, else it goes at the end; repeat it (GitLab, Forgejo, Gitea)")
-	}
-	fmt.Fprintln(w, "\n  --json  print the result as JSON    --wait  wait for the user's decision    -o file  where an image goes")
 }

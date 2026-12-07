@@ -104,6 +104,12 @@ type Service struct {
 	oauth oauthState
 	// windows is the login windows (login_browser.go).
 	windows windowState
+	// limits is the per-minute rate limits' buckets (limits.go).
+	limits limitState
+	// clock stands in for time.Now in tests.
+	clock func() time.Time
+	// limitsOf stands in for LimitsOf in tests, whose calls would run into the limits.
+	limitsOf func(store.MCPServer) Limits
 }
 
 var _ integrations.Integration = (*Service)(nil)
@@ -120,11 +126,18 @@ func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 		{Kind: KindTools, Decide: s.decideTools},
 		{Kind: KindConnect, Decide: s.decideConnect, Outcome: s.connectResult},
 		{Kind: KindLogin, Decide: s.decideLogin},
+		{Kind: KindScripting, Decide: s.decideScripting, Outcome: s.scriptingResult},
+		{Kind: KindLimit, Decide: s.decideLimit, Outcome: s.limitResult},
 	}
 }
 
 func (s *Service) Tools() []integrations.Tool {
-	return []integrations.Tool{{Def: agentcall.RequestMCPTool, Handle: s.requestMCP}}
+	return []integrations.Tool{
+		{Def: agentcall.RequestMCPTool, Handle: s.requestMCP},
+		{Def: agentcall.MCPServersCall, Handle: s.scriptServers},
+		{Def: agentcall.MCPToolsCall, Handle: s.scriptTools},
+		{Def: agentcall.MCPCallCall, Handle: s.scriptCall},
+	}
 }
 
 func (s *Service) Jobs() []integrations.Job {
@@ -146,10 +159,13 @@ func (s *Service) log() *slog.Logger {
 	return s.Log
 }
 
-// prune drops calls older than keepCallsFor and past the newest keepCalls of each server.
+// prune drops calls older than keepCallsFor and past the newest keepCalls of each server, and
+// the daily counts of days before then.
 func (s *Service) prune(ctx context.Context) error {
-	_, err := s.Store.PruneMCPCalls(ctx, time.Now().Add(-keepCallsFor), keepCalls)
-	return err
+	if _, err := s.Store.PruneMCPCalls(ctx, time.Now().Add(-keepCallsFor), keepCalls); err != nil {
+		return err
+	}
+	return s.Store.PruneMCPCallDays(ctx, s.now().Add(-keepCallsFor).Local().Format(time.DateOnly))
 }
 
 // refreshAll reads every server's list again.
@@ -247,6 +263,9 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 	}
 	if in.Slug == "studio" {
 		return store.MCPServer{}, invalid("studio is the name of Studio's own MCP server: choose another")
+	}
+	if slices.Contains(ReservedSlugs, in.Slug) {
+		return store.MCPServer{}, invalid("%s is a subcommand of `studio mcp` in the computers: choose another name", in.Slug)
 	}
 	if in.Title == "" {
 		in.Title = in.Parsed.Title

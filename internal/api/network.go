@@ -95,6 +95,10 @@ type ApprovalView struct {
 	MCPConnect *mcp.ConnectPayload `json:"mcpConnect,omitempty" doc:"An agent asking for an MCP server its computer doesn't have, with the best matches, and what became of it"`
 	// MCPLogin is set for mcp.login approvals.
 	MCPLogin *mcp.LoginPayload `json:"mcpLogin,omitempty" doc:"An MCP server Studio signs in to with OAuth wants a sign-in again"`
+	// MCPScripting is set for mcp.scripting approvals.
+	MCPScripting *mcp.ScriptingPayload `json:"mcpScripting,omitempty" doc:"An agent asking to call an MCP server's tools as commands and watch them, which its Scripting switch allows"`
+	// MCPLimit is set for mcp.limit approvals and mcp.limited records.
+	MCPLimit *mcp.LimitPayload `json:"mcpLimit,omitempty" doc:"A computer at an MCP server's daily cap (mcp.limit), or a call a per-minute limit refused (mcp.limited)"`
 }
 
 func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalView {
@@ -195,6 +199,10 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.MCPConnect, _ = mcp.ReadConnect(a)
 	case mcp.KindLogin:
 		v.MCPLogin, _ = mcp.ReadLogin(a)
+	case mcp.KindScripting:
+		v.MCPScripting, _ = mcp.ReadScripting(a)
+	case mcp.KindLimit, mcp.KindLimited:
+		v.MCPLimit, _ = mcp.ReadLimit(a)
 	}
 	if policy.IsNetworkKind(a.Kind) {
 		v.Teammate = s.approvalOwner(ctx, a)

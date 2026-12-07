@@ -360,9 +360,17 @@
             "$ref": "#/components/schemas/ConnectPayload",
             "description": "An agent asking for an MCP server its computer doesn't have, with the best matches, and what became of it"
           },
+          "mcpLimit": {
+            "$ref": "#/components/schemas/LimitPayload",
+            "description": "A computer at an MCP server's daily cap (mcp.limit), or a call a per-minute limit refused (mcp.limited)"
+          },
           "mcpLogin": {
             "$ref": "#/components/schemas/LoginPayload",
             "description": "An MCP server Studio signs in to with OAuth wants a sign-in again"
+          },
+          "mcpScripting": {
+            "$ref": "#/components/schemas/ScriptingPayload",
+            "description": "An agent asking to call an MCP server's tools as commands and watch them, which its Scripting switch allows"
           },
           "mcpTools": {
             "$ref": "#/components/schemas/ToolsPayload",
@@ -7915,6 +7923,111 @@
         ],
         "type": "object"
       },
+      "LimitPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "The calls made that day when the card was raised",
+            "format": "int64",
+            "type": "integer"
+          },
+          "computer": {
+            "description": "The computer that made the calls",
+            "type": "string"
+          },
+          "day": {
+            "description": "Studio's local date, for the daily cap",
+            "type": "string"
+          },
+          "limit": {
+            "enum": [
+              "reads",
+              "writes",
+              "day"
+            ],
+            "type": "string"
+          },
+          "max": {
+            "description": "The limit: calls a minute, or a day",
+            "format": "int64",
+            "type": "integer"
+          },
+          "mcp": {
+            "description": "The server's slug",
+            "type": "string"
+          },
+          "mcpId": {
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "state": {
+            "description": "Empty while it waits",
+            "enum": [
+              "allowed",
+              "refused",
+              "dismissed"
+            ],
+            "type": "string"
+          },
+          "teammate": {
+            "description": "The teammate the computer belongs to",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mcpId",
+          "mcp",
+          "title",
+          "sandboxId",
+          "computer",
+          "limit",
+          "max"
+        ],
+        "type": "object"
+      },
+      "Limits": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "description": "Calls a day, Studio's local date",
+            "format": "int64",
+            "type": "integer"
+          },
+          "readBurst": {
+            "description": "Reads at once, before the rate applies",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reads": {
+            "description": "Reads a minute",
+            "format": "int64",
+            "type": "integer"
+          },
+          "writeBurst": {
+            "description": "Writes at once, before the rate applies",
+            "format": "int64",
+            "type": "integer"
+          },
+          "writes": {
+            "description": "Writes a minute",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reads",
+          "readBurst",
+          "writes",
+          "writeBurst",
+          "day"
+        ],
+        "type": "object"
+      },
       "Lineage": {
         "additionalProperties": false,
         "properties": {
@@ -8700,7 +8813,9 @@
             "enum": [
               "policy",
               "user",
-              "rule"
+              "rule",
+              "limit",
+              "watch"
             ],
             "type": "string"
           },
@@ -8720,7 +8835,8 @@
               "error",
               "denied",
               "off",
-              "queued"
+              "queued",
+              "limited"
             ],
             "type": "string"
           },
@@ -9001,6 +9117,38 @@
           "registry",
           "package",
           "version"
+        ],
+        "type": "object"
+      },
+      "MCPLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "description": "Calls a day, Studio's local date; 0 is the default",
+            "format": "int64",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reads": {
+            "description": "Calls of read-only tools a minute; 0 is the default",
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "writes": {
+            "description": "Calls of other tools a minute; 0 is the default",
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reads",
+          "writes",
+          "day"
         ],
         "type": "object"
       },
@@ -9300,6 +9448,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "effectiveLimits": {
+            "$ref": "#/components/schemas/Limits",
+            "description": "The limits each computer's calls to the server pass now"
+          },
           "endpoint": {
             "description": "Where its computers reach it: https://mcp.studio.internal/\u003cslug\u003e",
             "type": "string"
@@ -9335,6 +9487,14 @@
             "description": "The server's install runs now; reinstallMCPServer starts one",
             "type": "boolean"
           },
+          "limitDefaults": {
+            "$ref": "#/components/schemas/Limits",
+            "description": "The default limits of the server's Scripting state, which a limit of 0 in limits takes"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/MCPLimits",
+            "description": "The rate limits on each computer's calls to the server, where the user set them; 0 is the default of the server's scripting state"
+          },
           "login": {
             "$ref": "#/components/schemas/LoginState",
             "description": "Studio's OAuth sign-in to the server, for auth oauth; never a token"
@@ -9361,6 +9521,14 @@
               "array",
               "null"
             ]
+          },
+          "scripting": {
+            "description": "Agents may call the server's tools as studio mcp commands and watch them, with higher limits",
+            "type": "boolean"
+          },
+          "scriptingDefaults": {
+            "$ref": "#/components/schemas/Limits",
+            "description": "The default limits with Scripting on"
           },
           "secrets": {
             "additionalProperties": {
@@ -9435,6 +9603,9 @@
           "tools",
           "installing",
           "companionStates",
+          "limitDefaults",
+          "scriptingDefaults",
+          "effectiveLimits",
           "id",
           "environmentId",
           "slug",
@@ -9449,6 +9620,8 @@
           "assignAll",
           "status",
           "companions",
+          "scripting",
+          "limits",
           "createdAt",
           "updatedAt"
         ],
@@ -10890,6 +11063,10 @@
             "maxItems": 4,
             "type": "array"
           },
+          "limits": {
+            "$ref": "#/components/schemas/MCPLimits",
+            "description": "The server's own rate limits, per computer; 0 is the default of its Scripting state"
+          },
           "off": {
             "description": "Turns the server off, or on again: its computers lose it, and Studio calls it no more",
             "type": "boolean"
@@ -10906,6 +11083,10 @@
             },
             "description": "A package's secret fields to put in placeholder mode with these hosts, or back in value mode with none, by field",
             "type": "object"
+          },
+          "scripting": {
+            "description": "Lets agents call the server's tools as studio mcp commands and watch them, with higher limits. Turning it on answers the computers' mcp.scripting cards; turning it off ends the server's watches",
+            "type": "boolean"
           },
           "secretIds": {
             "additionalProperties": {
@@ -14144,6 +14325,66 @@
           "pages",
           "coreChars",
           "coreBudget"
+        ],
+        "type": "object"
+      },
+      "ScriptingPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "computer": {
+            "description": "The computer whose agent asked",
+            "type": "string"
+          },
+          "mcp": {
+            "description": "The server's slug",
+            "type": "string"
+          },
+          "mcpId": {
+            "type": "string"
+          },
+          "note": {
+            "description": "The user's note on saying Not now",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "state": {
+            "description": "Empty while it waits",
+            "enum": [
+              "allowed",
+              "declined",
+              "dismissed"
+            ],
+            "type": "string"
+          },
+          "teammate": {
+            "description": "The teammate the computer belongs to",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool": {
+            "description": "The tool it tried",
+            "type": "string"
+          },
+          "what": {
+            "description": "What the agent tried: a call of a tool, or a watch",
+            "enum": [
+              "call",
+              "watch"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mcpId",
+          "mcp",
+          "title",
+          "sandboxId",
+          "computer",
+          "what"
         ],
         "type": "object"
       },

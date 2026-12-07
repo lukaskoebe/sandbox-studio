@@ -66,12 +66,12 @@ func argsHash(args json.RawMessage) (string, json.RawMessage, error) {
 }
 
 // review raises an mcp.call card for a call and holds it for up to Hold. Decided in time,
-// the agent gets what became of it; otherwise it is told the call is queued and how to wait
-// for the result.
-func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServer, t store.MCPTool, args json.RawMessage) (*sdk.CallToolResult, error) {
+// the agent gets what became of it; otherwise queued is the card's ID, which the agent waits
+// on for the result.
+func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServer, t store.MCPTool, args json.RawMessage) (_ *sdk.CallToolResult, queued string, _ error) {
 	hash, canon, err := argsHash(args)
 	if err != nil {
-		return nil, invalidParams("the arguments aren't JSON: %v", err)
+		return nil, "", invalidParams("the arguments aren't JSON: %v", err)
 	}
 	var def struct {
 		Description string `json:"description"`
@@ -80,12 +80,12 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 	raw, err := json.Marshal(CallPayload{MCPID: m.ID, Slug: m.Slug, Title: m.Title, Tool: t.Name, ToolHash: t.Hash, Description: def.Description,
 		ReadOnly: readOnly(t.Def), Arguments: canon, SandboxID: sb.ID, Computer: sb.Name})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	a, created, err := s.Store.RequestExactApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindCall,
 		Subject: m.Slug + "/" + t.Name + "/" + hash[:16], Payload: raw})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if created {
 		s.publishApproval(sb.EnvironmentID, a.ID, sb.ID)
@@ -96,17 +96,16 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 	defer hold.Stop()
 	for {
 		if res, ok := s.callOutcome(ctx, sb.EnvironmentID, a.ID); ok {
-			return res, nil
+			return res, "", nil
 		}
 		select {
 		case <-done:
 			done = s.watch(a.ID) // it may still be running: look, then wait again
 			defer s.unwatch(a.ID, done)
 		case <-hold.C:
-			return textResult(fmt.Sprintf("Queued for review (approval %s): the user decides on Studio's Home whether this call of %s runs. "+
-				"`studio wait %s` prints the result once it has run; don't make the call again.", a.ID, t.Name, a.ID)), nil
+			return nil, a.ID, nil
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, "", ctx.Err()
 		}
 	}
 }

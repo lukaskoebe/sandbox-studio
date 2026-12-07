@@ -4684,8 +4684,12 @@ export interface components {
             mcpCall?: components["schemas"]["CallPayload"];
             /** @description An agent asking for an MCP server its computer doesn't have, with the best matches, and what became of it */
             mcpConnect?: components["schemas"]["ConnectPayload"];
+            /** @description A computer at an MCP server's daily cap (mcp.limit), or a call a per-minute limit refused (mcp.limited) */
+            mcpLimit?: components["schemas"]["LimitPayload"];
             /** @description An MCP server Studio signs in to with OAuth wants a sign-in again */
             mcpLogin?: components["schemas"]["LoginPayload"];
+            /** @description An agent asking to call an MCP server's tools as commands and watch them, which its Scripting switch allows */
+            mcpScripting?: components["schemas"]["ScriptingPayload"];
             /** @description Tools an MCP server Studio owns added, changed or removed, with their definitions before and after */
             mcpTools?: components["schemas"]["ToolsPayload"];
             /** @description Two facts that disagree */
@@ -7366,6 +7370,63 @@ export interface components {
             subject: string;
             teammateId?: string;
         };
+        LimitPayload: {
+            /**
+             * Format: int64
+             * @description The calls made that day when the card was raised
+             */
+            calls?: number;
+            /** @description The computer that made the calls */
+            computer: string;
+            /** @description Studio's local date, for the daily cap */
+            day?: string;
+            /** @enum {string} */
+            limit: "reads" | "writes" | "day";
+            /**
+             * Format: int64
+             * @description The limit: calls a minute, or a day
+             */
+            max: number;
+            /** @description The server's slug */
+            mcp: string;
+            mcpId: string;
+            sandboxId: string;
+            /**
+             * @description Empty while it waits
+             * @enum {string}
+             */
+            state?: "allowed" | "refused" | "dismissed";
+            /** @description The teammate the computer belongs to */
+            teammate?: string;
+            title: string;
+        };
+        Limits: {
+            /**
+             * Format: int64
+             * @description Calls a day, Studio's local date
+             */
+            day: number;
+            /**
+             * Format: int64
+             * @description Reads at once, before the rate applies
+             */
+            readBurst: number;
+            /**
+             * Format: int64
+             * @description Reads a minute
+             */
+            reads: number;
+            /**
+             * Format: int64
+             * @description Writes at once, before the rate applies
+             */
+            writeBurst: number;
+            /**
+             * Format: int64
+             * @description Writes a minute
+             */
+            writes: number;
+        };
         Lineage: {
             checkpointRestoreSupported: boolean;
             checkpoints: components["schemas"]["LineageCheckpoint"][] | null;
@@ -7630,13 +7691,13 @@ export interface components {
             at: string;
             chatId?: string;
             /** @enum {string} */
-            decidedBy: "policy" | "user" | "rule";
+            decidedBy: "policy" | "user" | "rule" | "limit" | "watch";
             id: string;
             /** Format: int64 */
             ms: number;
             sandboxId?: string;
             /** @enum {string} */
-            status: "ok" | "error" | "denied" | "off" | "queued";
+            status: "ok" | "error" | "denied" | "off" | "queued" | "limited";
             tool: string;
         };
         MCPCompanion: {
@@ -7743,6 +7804,23 @@ export interface components {
             /** @description The exact version, pinned at setup */
             version: string;
         };
+        MCPLimits: {
+            /**
+             * Format: int64
+             * @description Calls a day, Studio's local date; 0 is the default
+             */
+            day: number;
+            /**
+             * Format: int64
+             * @description Calls of read-only tools a minute; 0 is the default
+             */
+            reads: number;
+            /**
+             * Format: int64
+             * @description Calls of other tools a minute; 0 is the default
+             */
+            writes: number;
+        };
         MCPPackage: {
             /** @description What Studio will install and run, fields as {name}; absent for a package it can't use */
             command?: components["schemas"]["Command"];
@@ -7827,6 +7905,8 @@ export interface components {
             companions: components["schemas"]["MCPCompanion"][] | null;
             /** Format: date-time */
             createdAt: string;
+            /** @description The limits each computer's calls to the server pass now */
+            effectiveLimits: components["schemas"]["Limits"];
             /** @description Where its computers reach it: https://mcp.studio.internal/<slug> */
             endpoint: string;
             environmentId: string;
@@ -7841,6 +7921,10 @@ export interface components {
             install?: components["schemas"]["MCPInstall"];
             /** @description The server's install runs now; reinstallMCPServer starts one */
             installing: boolean;
+            /** @description The default limits of the server's Scripting state, which a limit of 0 in limits takes */
+            limitDefaults: components["schemas"]["Limits"];
+            /** @description The rate limits on each computer's calls to the server, where the user set them; 0 is the default of the server's scripting state */
+            limits: components["schemas"]["MCPLimits"];
             /** @description Studio's OAuth sign-in to the server, for auth oauth; never a token */
             login?: components["schemas"]["LoginState"];
             /** @description Secret fields in placeholder mode, by field: the broker VM holds a placeholder, which the gateway swaps for the value in its requests to these hosts. Other secret fields are in value mode */
@@ -7849,6 +7933,10 @@ export interface components {
             };
             /** @description The computers it is assigned to, when assignAll is false */
             sandboxIds: string[] | null;
+            /** @description Agents may call the server's tools as studio mcp commands and watch them, with higher limits */
+            scripting: boolean;
+            /** @description The default limits with Scripting on */
+            scriptingDefaults: components["schemas"]["Limits"];
             /** @description The secret each secret field takes its value from, by field: a secret ID */
             secrets: {
                 [key: string]: string;
@@ -8364,12 +8452,16 @@ export interface components {
         PatchInBody: {
             /** @description Replaces a package server's companion programs. A new one, or one whose source changed, runs after a reinstall (its state is not-installed until then); a change of its arguments, environment, ready check or mode applies at once. 409 while an install runs */
             companions?: components["schemas"]["MCPCompanion"][];
+            /** @description The server's own rate limits, per computer; 0 is the default of its Scripting state */
+            limits?: components["schemas"]["MCPLimits"];
             /** @description Turns the server off, or on again: its computers lose it, and Studio calls it no more */
             off?: boolean;
             /** @description A package's secret fields to put in placeholder mode with these hosts, or back in value mode with none, by field */
             placeholders?: {
                 [key: string]: string[] | null;
             };
+            /** @description Lets agents call the server's tools as studio mcp commands and watch them, with higher limits. Turning it on answers the computers' mcp.scripting cards; turning it off ends the server's watches */
+            scripting?: boolean;
             /** @description Other secrets of the environment for secret fields, by field */
             secretIds?: {
                 [key: string]: string;
@@ -9518,6 +9610,31 @@ export interface components {
             /** Format: int64 */
             pages: number;
             scope: string;
+        };
+        ScriptingPayload: {
+            /** @description The computer whose agent asked */
+            computer: string;
+            /** @description The server's slug */
+            mcp: string;
+            mcpId: string;
+            /** @description The user's note on saying Not now */
+            note?: string;
+            sandboxId: string;
+            /**
+             * @description Empty while it waits
+             * @enum {string}
+             */
+            state?: "allowed" | "declined" | "dismissed";
+            /** @description The teammate the computer belongs to */
+            teammate?: string;
+            title: string;
+            /** @description The tool it tried */
+            tool?: string;
+            /**
+             * @description What the agent tried: a call of a tool, or a watch
+             * @enum {string}
+             */
+            what: "call" | "watch";
         };
         Secret: {
             /** @description A browser login the teammate's agents fill, and send as Basic credentials, without asking the user */

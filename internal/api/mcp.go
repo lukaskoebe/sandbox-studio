@@ -30,6 +30,12 @@ type MCPServerView struct {
 	BrokerLogin *mcp.BrokerLoginState `json:"brokerLogin,omitempty" doc:"A package server's own sign-in: its program keeps the tokens in its broker VM, and Studio knows when and where the user signed in"`
 	// CompanionStates say how each of companions stands, in its order.
 	CompanionStates []mcp.CompanionStatus `json:"companionStates" doc:"How each companion program stands, in the order of companions"`
+	// LimitDefaults are the limits of the server's scripting state, which a limit of 0 takes.
+	LimitDefaults mcp.Limits `json:"limitDefaults" doc:"The default limits of the server's Scripting state, which a limit of 0 in limits takes"`
+	// ScriptingDefaults are the defaults with Scripting on, for the switch to show.
+	ScriptingDefaults mcp.Limits `json:"scriptingDefaults" doc:"The default limits with Scripting on"`
+	// Effective are the limits each computer's calls pass now.
+	EffectiveLimits mcp.Limits `json:"effectiveLimits" doc:"The limits each computer's calls to the server pass now"`
 }
 
 // MCPFieldView is one field of a server's setup and its value; a secret field's value stays in
@@ -99,7 +105,8 @@ func (s *Server) mcpService() (*mcp.Service, error) {
 
 func (s *Server) mcpView(ctx context.Context, m store.MCPServer) (MCPServerView, error) {
 	v := MCPServerView{MCPServer: m, Endpoint: mcp.URL(m.Slug), URL: mcp.DisplayURL(m), Fields: []MCPFieldView{}, SandboxIDs: []string{},
-		CompanionStates: []mcp.CompanionStatus{}}
+		CompanionStates: []mcp.CompanionStatus{}, LimitDefaults: mcp.DefaultLimits(m.Scripting), ScriptingDefaults: mcp.DefaultLimits(true),
+		EffectiveLimits: mcp.LimitsOf(m)}
 	if v.Companions == nil {
 		v.Companions = []store.MCPCompanion{}
 	}
@@ -353,6 +360,9 @@ func (s *Server) registerMCP(api huma.API) {
 			Placeholders map[string][]string `json:"placeholders,omitempty" doc:"A package's secret fields to put in placeholder mode with these hosts, or back in value mode with none, by field"`
 			// Companions replace a package server's companion programs.
 			Companions *[]store.MCPCompanion `json:"companions,omitempty" maxItems:"4" doc:"Replaces a package server's companion programs. A new one, or one whose source changed, runs after a reinstall (its state is not-installed until then); a change of its arguments, environment, ready check or mode applies at once. 409 while an install runs"`
+			// Scripting and Limits are the server's Scripting switch and its own rate limits.
+			Scripting *bool            `json:"scripting,omitempty" doc:"Lets agents call the server's tools as studio mcp commands and watch them, with higher limits. Turning it on answers the computers' mcp.scripting cards; turning it off ends the server's watches"`
+			Limits    *store.MCPLimits `json:"limits,omitempty" doc:"The server's own rate limits, per computer; 0 is the default of its Scripting state"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -368,6 +378,18 @@ func (s *Server) registerMCP(api huma.API) {
 			Placeholders: in.Body.Placeholders, Companions: in.Body.Companions})
 		if err != nil {
 			return nil, mcpError(err)
+		}
+		if in.Body.Scripting != nil || in.Body.Limits != nil {
+			on, limits := m.Scripting, m.Limits
+			if in.Body.Scripting != nil {
+				on = *in.Body.Scripting
+			}
+			if in.Body.Limits != nil {
+				limits = *in.Body.Limits
+			}
+			if m, err = svc.SetScripting(ctx, m, on, limits); err != nil {
+				return nil, mcpError(err)
+			}
 		}
 		v, err := s.mcpView(ctx, m)
 		return &struct{ Body MCPServerView }{v}, apiError(err)

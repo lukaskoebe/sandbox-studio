@@ -359,6 +359,13 @@ const (
 	// MethodForgeSync fetches ~/forge again now (docs/agent-cli.md#forge). It is no MCP tool:
 	// only `studio forge sync` makes it.
 	MethodForgeSync = "forge_sync"
+
+	// MethodMCPServers, MethodMCPTools and MethodMCPCall are `studio mcp`: the MCP servers
+	// Studio gives the computer, a server's tools, and one call of a tool through Studio's
+	// limits and gate (docs/agent-cli.md#mcp-servers). They are no MCP tools.
+	MethodMCPServers = "mcp_servers"
+	MethodMCPTools   = "mcp_tools"
+	MethodMCPCall    = "mcp_call"
 )
 
 // GitHost is the host of Studio's git remote in the sandbox:

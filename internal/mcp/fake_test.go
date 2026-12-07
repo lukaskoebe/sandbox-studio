@@ -199,7 +199,10 @@ func newFixture(t *testing.T, up *fakeUpstream) *fixture {
 		t.Fatal(err)
 	}
 	vault := &fakeVault{st: st, values: map[string]string{}}
-	svc := &Service{Store: st, Vault: vault, HTTPClient: up.srv.Client()}
+	// The tests of other things than the limits make their calls without them (limits_test.go).
+	svc := &Service{Store: st, Vault: vault, HTTPClient: up.srv.Client(), limitsOf: func(store.MCPServer) Limits {
+		return Limits{Reads: 1 << 20, ReadBurst: 1 << 20, Writes: 1 << 20, WriteBurst: 1 << 20, Day: 1 << 30}
+	}}
 	f := &fixture{t: t, ctx: ctx, st: st, vault: vault, svc: svc, sb: sb}
 	f.agent = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sb, err := st.LookupSandbox(r.Context(), sb.ID)

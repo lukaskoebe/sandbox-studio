@@ -303,7 +303,7 @@ var stepUpKinds = map[string]bool{
 	"git.push": true, "git.pr": true, "git.review": true, "git.comment": true, "git.resolve": true,
 	"git.credential": true, "browser.credential": true, "credential.issue": true,
 	"teammate.soul": true, "lead.plan": true, "memory.share": true, "memory.conflict": true, "chat.permission": true,
-	"mcp.call": true, "mcp.tools": true, "mcp.connect": true, "mcp.login": true,
+	"mcp.call": true, "mcp.tools": true, "mcp.connect": true, "mcp.login": true, "mcp.scripting": true, "mcp.limit": true,
 }
 
 // deviceMayDecide says whether the paired device a request came from may make decision d on

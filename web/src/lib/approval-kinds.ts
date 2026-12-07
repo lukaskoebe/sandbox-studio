@@ -3,9 +3,11 @@ import {
   ChatCircleDotsIcon,
   ChatCircleTextIcon,
   ChecksIcon,
+  CodeIcon,
   CompassIcon,
   CursorClickIcon,
   EyeIcon,
+  GaugeIcon,
   GitBranchIcon,
   GitPullRequestIcon,
   GlobeIcon,
@@ -23,7 +25,7 @@ import {
 } from "@phosphor-icons/react"
 import type { Approval } from "@/lib/api/client"
 import type { Area } from "@/lib/accents"
-import { resultFailed } from "@/lib/mcp"
+import { resultFailed, thousands } from "@/lib/mcp"
 
 /**
  * How an approval kind is described wherever an approval shows up: the stack's cards, its
@@ -345,6 +347,40 @@ const kinds: Record<string, ApprovalKind> = {
     icon: KeyIcon,
     area: "network",
   },
+  // An agent ran a `studio mcp` command or watch for a server whose Scripting is off.
+  "mcp.scripting": {
+    title: "MCP scripting",
+    summary: (a) => {
+      const s = a.mcpScripting
+      return s ? `${s.computer} wants to script ${s.title}` : a.subject
+    },
+    icon: CodeIcon,
+    area: "network",
+  },
+  // A computer made its daily number of calls to a server; its calls wait for more.
+  "mcp.limit": {
+    title: "MCP daily limit",
+    summary: (a) => {
+      const l = a.mcpLimit
+      if (!l) return a.subject
+      const who = l.teammate ? `${l.teammate} on ${l.computer}` : l.computer
+      return `${who} made ${thousands(l.calls ?? l.max)} calls to ${l.title} today`
+    },
+    icon: GaugeIcon,
+    area: "network",
+  },
+  // A per-minute limit refused a computer's calls: a record in Activity, never a card.
+  "mcp.limited": {
+    title: "MCP limit",
+    summary: (a) => {
+      const l = a.mcpLimit
+      return l
+        ? `${l.computer} went past ${thousands(l.max)} ${l.limit} a minute to ${l.title}`
+        : a.subject
+    },
+    icon: GaugeIcon,
+    area: "network",
+  },
 }
 
 kinds["network.request"] = kinds.network
@@ -403,6 +439,8 @@ export function approvalSource(a: Approval): string | undefined {
     a.soulChange?.sandboxName ??
     a.mcpCall?.computer ??
     a.mcpConnect?.computer ??
+    a.mcpScripting?.computer ??
+    a.mcpLimit?.computer ??
     a.leadPlan?.lead
   )
 }
@@ -454,6 +492,19 @@ export function approvalDecision(a: Approval): string {
   }
   if (a.kind === "mcp.login")
     return a.status === "approved" ? "Signed in" : "Not now"
+  if (a.kind === "mcp.scripting") {
+    if (a.status === "approved") return "Scripting on"
+    if (a.status === "denied") return "Not now"
+    return "Dismissed"
+  }
+  if (a.kind === "mcp.limit") {
+    const l = a.mcpLimit
+    if (a.status === "approved")
+      return l ? `Allowed ${thousands(l.max)} more` : "Allowed more"
+    if (a.status === "denied") return "Not today"
+    return "Dismissed"
+  }
+  if (a.kind === "mcp.limited") return "Limited"
   if (a.kind === "mcp.tools") {
     if (a.status === "approved") return "Noted"
     if (a.status === "denied") return "Turned off"

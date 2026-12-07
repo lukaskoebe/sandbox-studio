@@ -54,10 +54,22 @@ type MCPServer struct {
 	// Companions are the programs that run next to a package server's processes in its broker
 	// VM.
 	Companions []MCPCompanion `json:"companions" doc:"Programs that run next to a package server's processes in its broker VM, such as a daemon the server is a client of; empty for a remote server"`
+	// Scripting lets agents call the server's tools as `studio mcp` commands and watch them,
+	// with higher limits (docs/design/mcp-scripting.md).
+	Scripting bool `json:"scripting" doc:"Agents may call the server's tools as studio mcp commands and watch them, with higher limits"`
+	// Limits override the default rate limits of the server's scripting state; 0 is the default.
+	Limits MCPLimits `json:"limits" doc:"The rate limits on each computer's calls to the server, where the user set them; 0 is the default of the server's scripting state"`
 	// BrokerID is a package server's broker VM row, once Studio made it.
 	BrokerID  string    `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// MCPLimits are a server's own rate limits, per computer; 0 is the default.
+type MCPLimits struct {
+	Reads  int `json:"reads" minimum:"0" maximum:"10000" doc:"Calls of read-only tools a minute; 0 is the default"`
+	Writes int `json:"writes" minimum:"0" maximum:"10000" doc:"Calls of other tools a minute; 0 is the default"`
+	Day    int `json:"day" minimum:"0" maximum:"1000000" doc:"Calls a day, Studio's local date; 0 is the default"`
 }
 
 // MCPInstall is a package server's install: the package pinned at setup, and what installing it
@@ -154,21 +166,22 @@ type MCPCall struct {
 	ChatID     string    `json:"chatId,omitempty"`
 	Tool       string    `json:"tool"`
 	ArgsHash   string    `json:"argsHash"`
-	DecidedBy  string    `json:"decidedBy" enum:"policy,user,rule"`
-	Status     string    `json:"status" enum:"ok,error,denied,off,queued"`
+	DecidedBy  string    `json:"decidedBy" enum:"policy,user,rule,limit,watch"`
+	Status     string    `json:"status" enum:"ok,error,denied,off,queued,limited"`
 	ApprovalID string    `json:"approvalId,omitempty"`
 	Ms         int64     `json:"ms"`
 	At         time.Time `json:"at"`
 }
 
-const mcpServerCols = "id, environment_id, slug, title, source, server_json, target, field_values, auth, assign_all, status, status_note, artifact, broker_id, created_at, updated_at, companions"
+const mcpServerCols = "id, environment_id, slug, title, source, server_json, target, field_values, auth, assign_all, status, status_note, artifact, broker_id, created_at, updated_at, companions, " +
+	"scripting, limit_reads, limit_writes, limit_day"
 
 func scanMCPServer(row interface{ Scan(...any) error }) (MCPServer, error) {
 	var m MCPServer
 	var serverJSON, fields, install, companions string
 	var created, updated int64
 	err := row.Scan(&m.ID, &m.EnvironmentID, &m.Slug, &m.Title, &m.Source, &serverJSON, &m.Target, &fields, &m.Auth, &m.AssignAll,
-		&m.Status, &m.StatusNote, &install, &m.BrokerID, &created, &updated, &companions)
+		&m.Status, &m.StatusNote, &install, &m.BrokerID, &created, &updated, &companions, &m.Scripting, &m.Limits.Reads, &m.Limits.Writes, &m.Limits.Day)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, ErrNotFound
 	}

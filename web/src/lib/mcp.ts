@@ -23,6 +23,13 @@ export type McpRegistryServer = components["schemas"]["MCPRegistryServer"]
 /** An agent asking for an MCP server its computer doesn't have (mcp.connect). */
 export type ConnectPayload = NonNullable<Approval["mcpConnect"]>
 export type ConnectMatch = NonNullable<ConnectPayload["matches"]>[number]
+/** A server's rate limits, per computer (docs/design/mcp-scripting.md). */
+export type McpLimits = components["schemas"]["Limits"]
+
+/** A number as Studio's messages write it: 1,000. */
+export function thousands(n: number) {
+  return n.toLocaleString("en-US")
+}
 
 /** What a setup starts from: custom JSON, a template or a registry entry. */
 export type McpSource =
@@ -73,12 +80,15 @@ export const callStatusLabels: Record<McpCall["status"], string> = {
   denied: "Denied",
   off: "Tool off",
   queued: "Queued",
+  limited: "Limited",
 }
 
 export const decidedByLabels: Record<McpCall["decidedBy"], string> = {
   policy: "by its policy",
   user: "by you",
   rule: "by a rule",
+  limit: "by Studio's limit",
+  watch: "by a watch you allowed",
 }
 
 type Definition = {

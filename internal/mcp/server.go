@@ -150,43 +150,83 @@ func (s *Service) callForAgent(ctx context.Context, sb store.Sandbox, slug strin
 	if err := usable(m); err != nil {
 		return nil, err
 	}
-	if len(p.Arguments) > 0 && string(p.Arguments) != "null" {
+	if err := checkArgs(p.Arguments); err != nil {
+		return nil, err
+	}
+	res, g, err := s.gateCall(ctx, sb, m, p.Name, p.Arguments)
+	if err != nil || g == nil {
+		return res, err
+	}
+	if g.kind == gateWaiting && g.message == "" {
+		return textResult(fmt.Sprintf("Queued for review (approval %s): the user decides on Studio's Home whether this call of %s runs. "+
+			"`studio wait %s` prints the result once it has run; don't make the call again.", g.approval, p.Name, g.approval)), nil
+	}
+	return errorResult(g.message), nil
+}
+
+// checkArgs refuses arguments that aren't a JSON object.
+func checkArgs(args json.RawMessage) error {
+	if len(args) > 0 && string(args) != "null" {
 		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(p.Arguments, &obj); err != nil {
-			return nil, invalidParams("a tool's arguments are a JSON object")
+		if err := json.Unmarshal(args, &obj); err != nil {
+			return invalidParams("a tool's arguments are a JSON object")
 		}
 	}
+	return nil
+}
+
+// gateCall passes a computer's call of a server's tool through Studio's limits and the gate,
+// whatever its path, and makes it: the harness's MCP client (callForAgent), `studio mcp`
+// (script.go), or a watch. It returns the server's answer, or Studio's refusal as an error
+// result, or the call stopped: by a limit, or waiting for the user (gated; a call queued for
+// review has no message). An off tool is refused before the limits, as it costs nothing; a
+// limited call never raises a card.
+func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPServer, name string, args json.RawMessage) (*sdk.CallToolResult, *gated, error) {
 	// A second try when a new session found the tool changed after the gate passed it.
 	for try := 0; ; try++ {
-		t, err := s.Store.MCPTool(ctx, m.ID, p.Name)
+		t, err := s.Store.MCPTool(ctx, m.ID, name)
 		if errors.Is(err, store.ErrNotFound) || err == nil && t.State == store.MCPToolRemoved {
-			return nil, invalidParams("%s has no tool %q", m.Slug, p.Name)
+			return nil, nil, invalidParams("%s has no tool %q", m.Slug, name)
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		switch t.Policy {
-		case store.MCPOff:
-			s.logCall(m, sb, t.Name, p.Arguments, "policy", "off", 0)
-			return errorResult(fmt.Sprintf("The user turned %s off in Studio, so it can't be called.", t.Name)), nil
-		case store.MCPReview:
-			return s.review(ctx, sb, m, t, p.Arguments)
+		if t.Policy == store.MCPOff {
+			s.logCall(m, sb, t.Name, args, "policy", "off", 0)
+			return errorResult(fmt.Sprintf("The user turned %s off in Studio, so it can't be called.", t.Name)), nil, nil
+		}
+		if try == 0 {
+			g, err := s.checkLimits(ctx, sb, m, t)
+			if err != nil {
+				return nil, nil, err
+			}
+			if g != nil {
+				s.logCall(m, sb, t.Name, args, "limit", "limited", 0)
+				return nil, g, nil
+			}
+		}
+		if t.Policy == store.MCPReview {
+			res, queued, err := s.review(ctx, sb, m, t, args)
+			if queued != "" {
+				return nil, &gated{kind: gateWaiting, approval: queued}, nil
+			}
+			return res, nil, err
 		}
 		start := time.Now()
-		res, err := s.callUpstream(ctx, m, sb.ID, t.Name, t.Hash, p.Arguments)
+		res, err := s.callUpstream(ctx, m, sb.ID, t.Name, t.Hash, args)
 		if errors.Is(err, errToolChanged) && try == 0 {
 			continue
 		}
 		if err != nil {
-			s.logCall(m, sb, t.Name, p.Arguments, "policy", "error", time.Since(start))
-			return nil, s.upstreamError(m, err)
+			s.logCall(m, sb, t.Name, args, "policy", "error", time.Since(start))
+			return nil, nil, s.upstreamError(m, err)
 		}
 		status := "ok"
 		if res.IsError {
 			status = "error"
 		}
-		s.logCall(m, sb, t.Name, p.Arguments, "policy", status, time.Since(start))
-		return res, nil
+		s.logCall(m, sb, t.Name, args, "policy", status, time.Since(start))
+		return res, nil, nil
 	}
 }
 

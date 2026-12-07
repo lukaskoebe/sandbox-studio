@@ -41,6 +41,7 @@ import {
 import { Ident } from "@/components/ident"
 import { BrokerSignInSection } from "@/components/mcp/broker-sign-in"
 import { CompanionsSection } from "@/components/mcp/companions"
+import { LimitsSection, ScriptingSection } from "@/components/mcp/scripting"
 import { SignInSection } from "@/components/mcp/sign-in"
 import { SectionHeader } from "@/components/section-header"
 import { ServerStatus } from "@/components/settings/mcp"
@@ -161,6 +162,8 @@ export function McpServerSettings({ env, id }: { env: string; id: string }) {
       {m.install && <CompanionsSection env={env} server={m} />}
       <Setup key={setupKey(m)} env={env} server={m} />
       <Computers env={env} server={m} />
+      <ScriptingSection env={env} server={m} />
+      <LimitsSection env={env} server={m} />
       <Tools env={env} server={m} />
       <Calls env={env} server={m} />
     </SettingsPage>
@@ -667,6 +670,7 @@ const callStatusDots = {
   denied: "stopped",
   off: "stopped",
   queued: "waiting",
+  limited: "stopped",
 } as const
 
 /** The server's latest calls: who decided each and how it went. */
