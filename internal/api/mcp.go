@@ -28,6 +28,8 @@ type MCPServerView struct {
 	Login      *mcp.LoginState `json:"login,omitempty" doc:"Studio's OAuth sign-in to the server, for auth oauth; never a token"`
 	// BrokerLogin is a package server's own sign-in, which its program keeps in its broker VM.
 	BrokerLogin *mcp.BrokerLoginState `json:"brokerLogin,omitempty" doc:"A package server's own sign-in: its program keeps the tokens in its broker VM, and Studio knows when and where the user signed in"`
+	// CompanionStates say how each of companions stands, in its order.
+	CompanionStates []mcp.CompanionStatus `json:"companionStates" doc:"How each companion program stands, in the order of companions"`
 }
 
 // MCPFieldView is one field of a server's setup and its value; a secret field's value stays in
@@ -96,7 +98,11 @@ func (s *Server) mcpService() (*mcp.Service, error) {
 }
 
 func (s *Server) mcpView(ctx context.Context, m store.MCPServer) (MCPServerView, error) {
-	v := MCPServerView{MCPServer: m, Endpoint: mcp.URL(m.Slug), URL: mcp.DisplayURL(m), Fields: []MCPFieldView{}, SandboxIDs: []string{}}
+	v := MCPServerView{MCPServer: m, Endpoint: mcp.URL(m.Slug), URL: mcp.DisplayURL(m), Fields: []MCPFieldView{}, SandboxIDs: []string{},
+		CompanionStates: []mcp.CompanionStatus{}}
+	if v.Companions == nil {
+		v.Companions = []store.MCPCompanion{}
+	}
 	var fields []mcp.SetupField
 	if mcp.IsPackage(m) {
 		v.Transport = "stdio"
@@ -108,6 +114,7 @@ func (s *Server) mcpView(ctx context.Context, m store.MCPServer) (MCPServerView,
 		}
 		if s.MCP != nil {
 			v.Installing = s.MCP.Installing(m.ID)
+			v.CompanionStates = s.MCP.CompanionStatuses(m)
 		}
 	} else if r, err := mcp.RemoteOf(m); err == nil {
 		v.Transport = r.Type
@@ -189,6 +196,7 @@ func (s *Server) registerMCP(api huma.API) {
 	tags := []string{"mcp"}
 	s.registerMCPLogin(api, tags)
 	s.registerMCPWindow(api, tags)
+	s.registerMCPCompanions(api, tags)
 	huma.Register(api, huma.Operation{
 		OperationID: "listMCPServers", Method: http.MethodGet, Path: "/api/environments/{env}/mcp", Tags: tags,
 		Description: "The MCP servers Studio owns in the environment. Computers reach each at its endpoint, with no credentials of their own.",
@@ -284,6 +292,8 @@ func (s *Server) registerMCP(api huma.API) {
 			Placeholders map[string][]string `json:"placeholders,omitempty" doc:"A package's secret fields in placeholder mode, by field, with the hosts the server sends the value to. The broker VM gets a placeholder, which the gateway swaps for the value in requests to these hosts; it fails where the server signs with the value or checks its format. Other secret fields are in value mode: the broker VM gets the value"`
 			AssignAll    *bool               `json:"assignAll,omitempty" doc:"Every agent and plain computer of the environment gets it, present and future; the default"`
 			SandboxIDs   []string            `json:"sandboxIds,omitempty" maxItems:"500" doc:"With assignAll false: the computers that get it"`
+			// Companions are a package server's companion programs.
+			Companions []store.MCPCompanion `json:"companions,omitempty" maxItems:"4" doc:"A package server's companion programs, which run next to its processes in its broker VM: the install makes them, and pins each download's SHA-256"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -312,7 +322,7 @@ func (s *Server) registerMCP(api huma.API) {
 		}
 		m, err := svc.Create(ctx, s.Vault, mcp.Setup{EnvironmentID: in.Env, Parsed: p, Slug: in.Body.Slug, Title: in.Body.Title, Remote: in.Body.Remote,
 			Package: in.Body.Package, Values: in.Body.Values, SecretIDs: in.Body.SecretIDs, Placeholders: in.Body.Placeholders, AssignAll: all,
-			SandboxIDs: in.Body.SandboxIDs, Source: source})
+			SandboxIDs: in.Body.SandboxIDs, Source: source, Companions: in.Body.Companions})
 		if err != nil {
 			return nil, mcpError(err)
 		}
@@ -341,6 +351,8 @@ func (s *Server) registerMCP(api huma.API) {
 			SecretIDs map[string]string `json:"secretIds,omitempty" doc:"Other secrets of the environment for secret fields, by field"`
 			// Placeholders change placeholder mode, per secret field of a package.
 			Placeholders map[string][]string `json:"placeholders,omitempty" doc:"A package's secret fields to put in placeholder mode with these hosts, or back in value mode with none, by field"`
+			// Companions replace a package server's companion programs.
+			Companions *[]store.MCPCompanion `json:"companions,omitempty" maxItems:"4" doc:"Replaces a package server's companion programs. A new one, or one whose source changed, runs after a reinstall (its state is not-installed until then); a change of its arguments, environment, ready check or mode applies at once. 409 while an install runs"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -353,7 +365,7 @@ func (s *Server) registerMCP(api huma.API) {
 			return nil, err
 		}
 		m, err = svc.Update(ctx, s.Vault, m, mcp.Change{Title: in.Body.Title, Off: in.Body.Off, Values: in.Body.Values, SecretIDs: in.Body.SecretIDs,
-			Placeholders: in.Body.Placeholders})
+			Placeholders: in.Body.Placeholders, Companions: in.Body.Companions})
 		if err != nil {
 			return nil, mcpError(err)
 		}

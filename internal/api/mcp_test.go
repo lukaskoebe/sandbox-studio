@@ -131,6 +131,20 @@ func TestMCPServers(t *testing.T) {
 	if rec := do(h, "PATCH", base+"/mcp/"+v.ID, `{"values":{"TRACKER_KEY":"bad"}}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("a bad new key: %d %s", rec.Code, rec.Body)
 	}
+	// A remote server has no companion programs.
+	rec = do(h, "GET", base+"/mcp/"+v.ID, "")
+	if !strings.Contains(rec.Body.String(), `"companions":[]`) || !strings.Contains(rec.Body.String(), `"companionStates":[]`) {
+		t.Fatalf("companions in the view: %s", rec.Body)
+	}
+	if rec := do(h, "PATCH", base+"/mcp/"+v.ID, `{"companions":[{"name":"daemon","program":"daemon"}]}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a remote server's companion: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(h, "POST", base+"/mcp/"+v.ID+"/companions/daemon/restart", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("restarting no companion: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(h, "GET", base+"/mcp/"+v.ID+"/companions/daemon/log", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("no companion's log: %d %s", rec.Code, rec.Body)
+	}
 	rec = do(h, "PATCH", base+"/mcp/"+v.ID, `{"title":"Tracker","off":true}`)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"status":"off"`) {
 		t.Fatalf("patch: %d %s", rec.Code, rec.Body)

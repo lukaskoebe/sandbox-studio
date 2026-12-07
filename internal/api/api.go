@@ -174,6 +174,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	mux.HandleFunc("GET /api/environments/{env}/providers/{id}/login/terminal", s.attachLoginTerminal)
 	mux.HandleFunc("GET /api/environments/{env}/teammates/{teammate}/browser/live", s.browserLive)
 	mux.HandleFunc("GET /api/environments/{env}/mcp/{id}/login/{attempt}/window/live", s.mcpWindowLive)
+	mux.HandleFunc("GET /api/environments/{env}/mcp/{id}/companions/{name}/terminal", s.attachCompanionTerminal)
 	mux.HandleFunc("GET /api/environments/{env}/teammates/{teammate}/browser/frame", s.browserFrame)
 	mux.HandleFunc("GET /api/environments/{env}/teammates/{teammate}/browser/actions/{id}/screenshot", s.browserScreenshot)
 	return api

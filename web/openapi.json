@@ -1806,6 +1806,13 @@
       "Command": {
         "additionalProperties": false,
         "properties": {
+          "companions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The command each companion program runs, by name",
+            "type": "object"
+          },
           "env": {
             "additionalProperties": {
               "type": "string"
@@ -1814,7 +1821,7 @@
             "type": "object"
           },
           "hosts": {
-            "description": "The hosts the install downloads from. The broker VM reaches them during the install only; afterwards it asks for each host, as a computer does",
+            "description": "The hosts the install downloads from. The broker VM reaches them during the install only; afterwards it asks for each host, as a computer does. A companion's download may also reach the hosts it redirects to",
             "items": {
               "type": "string"
             },
@@ -2033,6 +2040,64 @@
           "deletions",
           "diff",
           "diffTruncated"
+        ],
+        "type": "object"
+      },
+      "CompanionStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The exit code of its last run; -1 when a signal ended it or it couldn't start",
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "description": "Why it couldn't start, or why its ready port doesn't answer",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next": {
+            "description": "When Studio starts it again, for exited",
+            "format": "date-time",
+            "type": "string"
+          },
+          "program": {
+            "description": "The program in the broker VM, as the install made it",
+            "type": "string"
+          },
+          "restarts": {
+            "description": "How often it started again since the broker VM started",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "The download's SHA-256 the install pinned: a reinstall from the same source must find it",
+            "type": "string"
+          },
+          "started": {
+            "description": "When its program last started",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "not-installed: the last install didn't make it from its current source, so it waits for a reinstall. stopped: the broker VM doesn't run it, as while the VM is stopped. waiting: it runs, and its ready port doesn't answer yet. exited: it exited or couldn't start, and starts again at next",
+            "enum": [
+              "not-installed",
+              "stopped",
+              "starting",
+              "waiting",
+              "running",
+              "exited"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "restarts"
         ],
         "type": "object"
       },
@@ -2731,6 +2796,17 @@
           "assignAll": {
             "description": "Every agent and plain computer of the environment gets it, present and future; the default",
             "type": "boolean"
+          },
+          "companions": {
+            "description": "A package server's companion programs, which run next to its processes in its broker VM: the install makes them, and pins each download's SHA-256",
+            "items": {
+              "$ref": "#/components/schemas/MCPCompanion"
+            },
+            "maxItems": 4,
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "json": {
             "description": "Custom JSON: a server.json with remotes or packages, or a Claude-style mcpServers entry: of type http or sse with url and headers, or a command, npx or uvx with an exact version, with args and env",
@@ -8663,6 +8739,154 @@
         ],
         "type": "object"
       },
+      "MCPCompanion": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "description": "The program's arguments. Never a secret: put secrets in secrets",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "checksumUrl": {
+            "description": "A file that lists the download's SHA-256, such as a release's .sha256 file; {arch} and {os} as in url",
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Environment variables with literal values",
+            "type": "object"
+          },
+          "mode": {
+            "description": "server: it runs while the broker VM does, which stops when idle. keep: Studio keeps the broker VM running for it, and starts it again after Studio restarts",
+            "enum": [
+              "server",
+              "keep"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Lower-case letters, digits and dashes",
+            "type": "string"
+          },
+          "path": {
+            "description": "The program inside a .tar.gz or .zip download",
+            "type": "string"
+          },
+          "program": {
+            "description": "Another program of the server's package: a bin of the npm package, or a script in the PyPI package's venv",
+            "type": "string"
+          },
+          "readyPort": {
+            "description": "A port on 127.0.0.1 the program listens on once it is ready: the server's processes start only after it answers",
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "readyTimeout": {
+            "description": "How long the server's processes wait for readyPort, in seconds; 60 when absent",
+            "format": "int64",
+            "maximum": 600,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Environment variables that take their value from a secret of the environment, by name: a secret ID",
+            "type": "object"
+          },
+          "sha256": {
+            "description": "The download's SHA-256, hex. Without it and checksumUrl, Studio pins the hash of the first install's download",
+            "type": "string"
+          },
+          "url": {
+            "description": "A download, https; {arch} stands for amd64 or arm64 and {os} for linux",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "args",
+          "env",
+          "secrets",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "MCPCompanionLog": {
+        "additionalProperties": false,
+        "properties": {
+          "output": {
+            "description": "The tail of the program's output since the broker VM started, as plain text, the values of its secrets masked. Empty while the broker VM is stopped",
+            "type": "string"
+          }
+        },
+        "required": [
+          "output"
+        ],
+        "type": "object"
+      },
+      "MCPCompanionPin": {
+        "additionalProperties": false,
+        "properties": {
+          "installed": {
+            "description": "The program in the broker VM",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The download's SHA-256, pinned: a reinstall from the same source must find it",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MCPCompanionSource",
+            "description": "The source it was installed from: a change to it needs a reinstall"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "installed"
+        ],
+        "type": "object"
+      },
+      "MCPCompanionSource": {
+        "additionalProperties": false,
+        "properties": {
+          "checksumUrl": {
+            "description": "A file that lists the download's SHA-256, such as a release's .sha256 file; {arch} and {os} as in url",
+            "type": "string"
+          },
+          "path": {
+            "description": "The program inside a .tar.gz or .zip download",
+            "type": "string"
+          },
+          "program": {
+            "description": "Another program of the server's package: a bin of the npm package, or a script in the PyPI package's venv",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The download's SHA-256, hex. Without it and checksumUrl, Studio pins the hash of the first install's download",
+            "type": "string"
+          },
+          "url": {
+            "description": "A download, https; {arch} stands for amd64 or arm64 and {os} for linux",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "MCPFieldView": {
         "additionalProperties": false,
         "properties": {
@@ -8721,6 +8945,16 @@
           "bin": {
             "description": "The program of the package Studio runs; absent for the one named like the package",
             "type": "string"
+          },
+          "companions": {
+            "description": "The companion programs as the install made them, each with the source it installed and the hash Studio pinned for a download",
+            "items": {
+              "$ref": "#/components/schemas/MCPCompanionPin"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "integrity": {
             "description": "Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it",
@@ -9024,6 +9258,26 @@
             "$ref": "#/components/schemas/Command",
             "description": "What Studio installs and runs for a package server; absent for a remote one"
           },
+          "companionStates": {
+            "description": "How each companion program stands, in the order of companions",
+            "items": {
+              "$ref": "#/components/schemas/CompanionStatus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "companions": {
+            "description": "Programs that run next to a package server's processes in its broker VM, such as a daemon the server is a client of; empty for a remote server",
+            "items": {
+              "$ref": "#/components/schemas/MCPCompanion"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -9162,6 +9416,7 @@
           "sandboxIds",
           "tools",
           "installing",
+          "companionStates",
           "id",
           "environmentId",
           "slug",
@@ -9175,6 +9430,7 @@
           "auth",
           "assignAll",
           "status",
+          "companions",
           "createdAt",
           "updatedAt"
         ],
@@ -10608,6 +10864,14 @@
       "PatchInBody": {
         "additionalProperties": false,
         "properties": {
+          "companions": {
+            "description": "Replaces a package server's companion programs. A new one, or one whose source changed, runs after a reinstall (its state is not-installed until then); a change of its arguments, environment, ready check or mode applies at once. 409 while an install runs",
+            "items": {
+              "$ref": "#/components/schemas/MCPCompanion"
+            },
+            "maxItems": 4,
+            "type": "array"
+          },
           "off": {
             "description": "Turns the server off, or on again: its computers lose it, and Studio calls it no more",
             "type": "boolean"
@@ -21760,6 +22024,134 @@
           "mcp"
         ],
         "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/companions/{name}/log": {
+      "get": {
+        "description": "The tail of a companion program's output, as plain text. It can show what the program shows on its terminal, such as a sign-in code, so it takes the terminal's tier.",
+        "operationId": "getMCPCompanionLog",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The companion program's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The companion program's name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPCompanionLog"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/companions/{name}/restart": {
+      "post": {
+        "description": "Starts a package server's companion program again at once. While the server's broker VM is stopped, it starts the VM with all the server's companions; a companion that runs with the server then stops with the VM once it is idle. 409 while an install runs, 422 when the server is off or the companion isn't installed from its current source.",
+        "operationId": "restartMCPCompanion",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The companion program's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The companion program's name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/mcp/{id}/install": {

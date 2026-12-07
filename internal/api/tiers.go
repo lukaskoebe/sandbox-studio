@@ -100,7 +100,7 @@ var tierLists = map[remote.Tier][]string{
 		// MCP servers and their sign-ins
 		"createMCPServer", "updateMCPServer", "deleteMCPServer", "parseMCPServer", "testMCPServer", "reinstallMCPServer", "setMCPToolPolicy",
 		"setMCPAssignments", "setMCPLoginClient", "startMCPLogin", "pasteMCPLogin", "replayMCPLogin", "signOutMCPServer",
-		"openMCPLoginWindow", "getMCPLoginWindow", "closeMCPLoginWindow",
+		"openMCPLoginWindow", "getMCPLoginWindow", "closeMCPLoginWindow", "restartMCPCompanion", "getMCPCompanionLog",
 		// forges
 		"createForge", "deleteForge", "parseForgeURL", "scanForgeHostKey", "pinForgeHostKey", "replaceForgeToken", "setForgeAuth", "setForgeAPI",
 		"removeForgeAPI",
@@ -154,6 +154,7 @@ var plainTiers = map[string]remote.Tier{
 	"GET /api/environments/{env}/sandboxes/{id}/terminals/{name}/attach":               remote.Steer,
 	"GET /api/environments/{env}/providers/{id}/login/terminal":                        remote.StepUp,
 	"GET /api/environments/{env}/mcp/{id}/login/{attempt}/window/live":                 remote.StepUp,
+	"GET /api/environments/{env}/mcp/{id}/companions/{name}/terminal":                  remote.StepUp,
 	"GET /api/environments/{env}/teammates/{teammate}/browser/live":                    remote.Steer,
 	"GET /api/environments/{env}/teammates/{teammate}/browser/frame":                   remote.Read,
 	"GET /api/environments/{env}/teammates/{teammate}/browser/actions/{id}/screenshot": remote.Read,

@@ -1149,6 +1149,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/mcp/{id}/companions/{name}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The tail of a companion program's output, as plain text. It can show what the program shows on its terminal, such as a sign-in code, so it takes the terminal's tier. */
+        get: operations["getMCPCompanionLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/companions/{name}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Starts a package server's companion program again at once. While the server's broker VM is stopped, it starts the VM with all the server's companions; a companion that runs with the server then stops with the VM once it is idle. 409 while an install runs, 422 when the server is off or the companion isn't installed from its current source. */
+        post: operations["restartMCPCompanion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/mcp/{id}/install": {
         parameters: {
             query?: never;
@@ -5148,11 +5182,15 @@ export interface components {
             dir: string;
         };
         Command: {
+            /** @description The command each companion program runs, by name */
+            companions?: {
+                [key: string]: string;
+            };
             /** @description The variables the process gets from fields: a secret one's value as ****, or its placeholder in placeholder mode */
             env: {
                 [key: string]: string;
             };
-            /** @description The hosts the install downloads from. The broker VM reaches them during the install only; afterwards it asks for each host, as a computer does */
+            /** @description The hosts the install downloads from. The broker VM reaches them during the install only; afterwards it asks for each host, as a computer does. A companion's download may also reach the hosts it redirects to */
             hosts: string[] | null;
             /** @description The commands the install runs in the broker VM, in order, as the agent user */
             install: string[] | null;
@@ -5227,6 +5265,40 @@ export interface components {
              * @description Files changed
              */
             files: number;
+        };
+        CompanionStatus: {
+            /**
+             * Format: int64
+             * @description The exit code of its last run; -1 when a signal ended it or it couldn't start
+             */
+            code?: number;
+            /** @description Why it couldn't start, or why its ready port doesn't answer */
+            error?: string;
+            name: string;
+            /**
+             * Format: date-time
+             * @description When Studio starts it again, for exited
+             */
+            next?: string;
+            /** @description The program in the broker VM, as the install made it */
+            program?: string;
+            /**
+             * Format: int64
+             * @description How often it started again since the broker VM started
+             */
+            restarts: number;
+            /** @description The download's SHA-256 the install pinned: a reinstall from the same source must find it */
+            sha256?: string;
+            /**
+             * Format: date-time
+             * @description When its program last started
+             */
+            started?: string;
+            /**
+             * @description not-installed: the last install didn't make it from its current source, so it waits for a reinstall. stopped: the broker VM doesn't run it, as while the VM is stopped. waiting: it runs, and its ready port doesn't answer yet. exited: it exited or couldn't start, and starts again at next
+             * @enum {string}
+             */
+            state: "not-installed" | "stopped" | "starting" | "waiting" | "running" | "exited";
         };
         ComputerFile: {
             /** @description The file's path: relative to /workspace, to /tmp with root tmp, or to / with root fs */
@@ -5467,6 +5539,8 @@ export interface components {
         CreateInBody: {
             /** @description Every agent and plain computer of the environment gets it, present and future; the default */
             assignAll?: boolean;
+            /** @description A package server's companion programs, which run next to its processes in its broker VM: the install makes them, and pins each download's SHA-256 */
+            companions?: components["schemas"]["MCPCompanion"][] | null;
             /** @description Custom JSON: a server.json with remotes or packages, or a Claude-style mcpServers entry: of type http or sse with url and headers, or a command, npx or uvx with an exact version, with args and env */
             json?: string;
             /**
@@ -7565,6 +7639,70 @@ export interface components {
             status: "ok" | "error" | "denied" | "off" | "queued";
             tool: string;
         };
+        MCPCompanion: {
+            /** @description The program's arguments. Never a secret: put secrets in secrets */
+            args: string[] | null;
+            /** @description A file that lists the download's SHA-256, such as a release's .sha256 file; {arch} and {os} as in url */
+            checksumUrl?: string;
+            /** @description Environment variables with literal values */
+            env: {
+                [key: string]: string;
+            };
+            /**
+             * @description server: it runs while the broker VM does, which stops when idle. keep: Studio keeps the broker VM running for it, and starts it again after Studio restarts
+             * @enum {string}
+             */
+            mode: "server" | "keep";
+            /** @description Lower-case letters, digits and dashes */
+            name: string;
+            /** @description The program inside a .tar.gz or .zip download */
+            path?: string;
+            /** @description Another program of the server's package: a bin of the npm package, or a script in the PyPI package's venv */
+            program?: string;
+            /**
+             * Format: int64
+             * @description A port on 127.0.0.1 the program listens on once it is ready: the server's processes start only after it answers
+             */
+            readyPort?: number;
+            /**
+             * Format: int64
+             * @description How long the server's processes wait for readyPort, in seconds; 60 when absent
+             */
+            readyTimeout?: number;
+            /** @description Environment variables that take their value from a secret of the environment, by name: a secret ID */
+            secrets: {
+                [key: string]: string;
+            };
+            /** @description The download's SHA-256, hex. Without it and checksumUrl, Studio pins the hash of the first install's download */
+            sha256?: string;
+            /** @description A download, https; {arch} stands for amd64 or arm64 and {os} for linux */
+            url?: string;
+        };
+        MCPCompanionLog: {
+            /** @description The tail of the program's output since the broker VM started, as plain text, the values of its secrets masked. Empty while the broker VM is stopped */
+            output: string;
+        };
+        MCPCompanionPin: {
+            /** @description The program in the broker VM */
+            installed: string;
+            name: string;
+            /** @description The download's SHA-256, pinned: a reinstall from the same source must find it */
+            sha256?: string;
+            /** @description The source it was installed from: a change to it needs a reinstall */
+            source: components["schemas"]["MCPCompanionSource"];
+        };
+        MCPCompanionSource: {
+            /** @description A file that lists the download's SHA-256, such as a release's .sha256 file; {arch} and {os} as in url */
+            checksumUrl?: string;
+            /** @description The program inside a .tar.gz or .zip download */
+            path?: string;
+            /** @description Another program of the server's package: a bin of the npm package, or a script in the PyPI package's venv */
+            program?: string;
+            /** @description The download's SHA-256, hex. Without it and checksumUrl, Studio pins the hash of the first install's download */
+            sha256?: string;
+            /** @description A download, https; {arch} stands for amd64 or arm64 and {os} for linux */
+            url?: string;
+        };
         MCPFieldView: {
             choices?: string[] | null;
             default?: string;
@@ -7587,6 +7725,8 @@ export interface components {
             at?: string;
             /** @description The program of the package Studio runs; absent for the one named like the package */
             bin?: string;
+            /** @description The companion programs as the install made them, each with the source it installed and the hash Studio pinned for a download */
+            companions?: components["schemas"]["MCPCompanionPin"][] | null;
             /** @description Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it */
             integrity?: string;
             package: string;
@@ -7675,6 +7815,10 @@ export interface components {
             brokerLogin?: components["schemas"]["BrokerLoginState"];
             /** @description What Studio installs and runs for a package server; absent for a remote one */
             command?: components["schemas"]["Command"];
+            /** @description How each companion program stands, in the order of companions */
+            companionStates: components["schemas"]["CompanionStatus"][] | null;
+            /** @description Programs that run next to a package server's processes in its broker VM, such as a daemon the server is a client of; empty for a remote server */
+            companions: components["schemas"]["MCPCompanion"][] | null;
             /** Format: date-time */
             createdAt: string;
             /** @description Where its computers reach it: https://mcp.studio.internal/<slug> */
@@ -8212,6 +8356,8 @@ export interface components {
             size: number;
         };
         PatchInBody: {
+            /** @description Replaces a package server's companion programs. A new one, or one whose source changed, runs after a reinstall (its state is not-installed until then); a change of its arguments, environment, ready check or mode applies at once. 409 while an install runs */
+            companions?: components["schemas"]["MCPCompanion"][];
             /** @description Turns the server off, or on again: its computers lose it, and Studio calls it no more */
             off?: boolean;
             /** @description A package's secret fields to put in placeholder mode with these hosts, or back in value mode with none, by field */
@@ -13417,6 +13563,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MCPCall"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getMCPCompanionLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description The companion program's name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPCompanionLog"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    restartMCPCompanion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description The companion program's name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"];
                 };
             };
             /** @description Error */
