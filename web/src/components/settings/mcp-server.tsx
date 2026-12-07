@@ -76,6 +76,7 @@ import { $api, errorMessage, errorStatus } from "@/lib/api/client"
 import {
   callStatusLabels,
   decidedByLabels,
+  thousands,
   toolDescription,
   toolReadOnly,
   transportLabels,
@@ -725,6 +726,14 @@ function Calls({ env, server: m }: { env: string; server: McpServer }) {
                         status={callStatusDots[c.status]}
                         label={callStatusLabels[c.status]}
                       />
+                      {c.count > 1 && (
+                        <span
+                          className="tabular-nums"
+                          title={`${thousands(c.count)} calls in that minute, the last at this time`}
+                        >
+                          ×{thousands(c.count)}
+                        </span>
+                      )}
                       <span className="text-muted-foreground">
                         {decidedByLabels[c.decidedBy]}
                         {c.ms > 0 && `, ${c.ms} ms`}

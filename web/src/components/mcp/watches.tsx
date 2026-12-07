@@ -506,6 +506,39 @@ const eventWords: Record<NonNullable<WatchPayload["event"]>, string> = {
   failed: "Failed",
 }
 
+/**
+ * A watch's arguments, its note and how it ended, a line each, in full on hover: its details
+ * in Activity.
+ */
+export function WatchDetails({ approval }: { approval: Approval }) {
+  const p = approval.mcpWatch
+  if (!p) return null
+  const ended =
+    p.event !== "fired" && p.event !== "started"
+      ? endWords({
+          event: p.event,
+          cause: p.cause,
+          reason: p.reason,
+          named: { tool: p.tool, server: p.mcp, computer: p.computer },
+        })
+      : undefined
+  return (
+    <div className="grid min-w-0">
+      <Args args={p.arguments} />
+      {p.note && (
+        <span className="block truncate" title={p.note}>
+          Note: {p.note}
+        </span>
+      )}
+      {ended && (
+        <span className="block truncate" title={ended}>
+          {ended}
+        </span>
+      )}
+    </div>
+  )
+}
+
 /** One watch's news: what it watched, when and how it ended, its note and result. */
 function NewsItem({
   env,
@@ -579,6 +612,9 @@ export function McpWatchedRecord({ approval }: { approval: Approval }) {
         <p className="text-muted-foreground">
           {p.delivered === "chat" && "Studio wrote it into the agent's chat."}
           {p.delivered === "wait" && "The command that waited for it got it."}
+          {p.delivered === "home" &&
+            approval.status !== "dismissed" &&
+            "No chat heard of it, so it went to Home."}
         </p>
       )}
       {approval.status === "pending" && (

@@ -8,6 +8,7 @@ import { ForgeResolveOutcome } from "@/components/forge-resolve"
 import { GitOutcome } from "@/components/git-review"
 import { Ident } from "@/components/ident"
 import { KindChip } from "@/components/kind-chip"
+import { WatchDetails } from "@/components/mcp/watches"
 import { ColumnPage } from "@/components/column-page"
 import { EmptyState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
@@ -197,6 +198,8 @@ function ActivitySettings() {
                       <div className="whitespace-normal">
                         <GitOutcome git={a.git} />
                       </div>
+                    ) : a.mcpWatch ? (
+                      <WatchDetails approval={a} />
                     ) : (
                       <Details
                         text={

@@ -168,7 +168,7 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
   await page.goto(`/e/${env}`)
   const cap = approvals(page)
     .getByTestId("approval-card")
-    .filter({ hasText: `${name} made 2 calls to Atlas tracker today` })
+    .filter({ hasText: `Daily limit reached: Atlas tracker on ${name}` })
   await expect(
     cap.getByRole("button", { name: "Allow more", exact: true })
   ).toBeVisible()
@@ -176,6 +176,17 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
   await cap.getByRole("button", { name: "Allow 2 more today" }).first().click()
   await expect(cap).toHaveCount(0)
   expect((await call<ScriptCall>("mcp_call", search)).status).toBe("done")
+
+  // A read a minute: the refusals of a minute share a row of Recent calls, which counts them.
+  await api.json("PATCH", `/api/environments/${env}/mcp/${mcpId}`, {
+    limits: { reads: 1, writes: 0, day: 0 },
+  })
+  for (let i = 0; i < 5; i++) await call<ScriptCall>("mcp_call", search)
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  const recent = page.getByRole("region", { name: "Recent calls" })
+  await expect(
+    recent.getByRole("row").filter({ hasText: /Limited\s*×[2-5]/ })
+  ).not.toHaveCount(0)
 
   // Off again, a call asks again.
   await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
@@ -229,7 +240,8 @@ test("a watch is listed on the server's and the computer's pages, asks once at R
   const row = list.getByRole("listitem", { name: "Watch of search" })
   await expect(row).toContainText(name)
   await expect(row).toContainText("every 1 min")
-  await expect(row).toContainText(/ends \d?\d:\d\d/)
+  // A watch started in the last hour of the day ends tomorrow, which adds the date.
+  await expect(row).toContainText(/ends (\w{3} \d{1,2} )?\d?\d:\d\d/)
   await expect(row).toContainText("fires when the answer changes")
   await expect(row).toContainText('{"query":"login"}')
   await expect(row).toContainText("Tell me when the login issue moves")
@@ -379,6 +391,21 @@ test("a watch that fires without a chat shows on Home", async ({
   expect(text.indexOf("for deploy")).toBeLessThan(text.indexOf("for login"))
   await card.getByRole("button", { name: "Seen" }).first().click()
   await expect(card).toHaveCount(0)
+
+  // Activity: each watch's arguments and note, its news On Home, and the card Seen.
+  await page.goto(`/e/${env}/activity`)
+  const rows = page.getByRole("row").filter({ hasText: name })
+  const begun = rows
+    .filter({ hasText: "Watch started" })
+    .filter({ hasText: '{"query":"deploy"}' })
+  await expect(begun).toContainText("Note: Deploy issue found")
+  await expect(
+    rows
+      .filter({ hasText: "Watch fired: search (Atlas board)" })
+      .filter({ hasText: '{"query":"login"}' })
+      .filter({ hasNotText: "and 1 more" })
+  ).toContainText("On Home")
+  await expect(rows.filter({ hasText: "and 1 more" })).toContainText("Seen")
   await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
   await api.dismissApprovals()
 })

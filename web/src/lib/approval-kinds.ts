@@ -364,7 +364,7 @@ const kinds: Record<string, ApprovalKind> = {
     summary: (a) => {
       const l = a.mcpLimit
       if (!l) return a.subject
-      return `${mcpWho(l)} made ${plural(l.calls ?? l.max, "call")} to ${l.title} today`
+      return `Daily limit reached: ${l.title} on ${l.computer}`
     },
     icon: GaugeIcon,
     area: "network",
@@ -561,11 +561,13 @@ export function approvalDecision(a: Approval): string {
     const w = a.mcpWatch
     if (a.status === "pending") return "Waiting for you"
     if (w?.event !== "fired" && w?.event !== "failed") return "Noted"
+    // Home's card of news, answered; else the record of where the news went.
+    if (a.status === "dismissed") return "Seen"
     return w.delivered === "chat"
       ? "Told the chat"
       : w.delivered === "wait"
         ? "To the command"
-        : "Seen"
+        : "On Home"
   }
   if (a.kind === "mcp.tools") {
     if (a.status === "approved") return "Noted"
