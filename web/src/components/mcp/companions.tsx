@@ -704,7 +704,8 @@ function CompanionSource({
         {c.readyPort ? `, ready on 127.0.0.1:${c.readyPort}` : ""}
         {(c.args?.length ?? 0) > 0 && (
           <>
-            , runs with <span className="font-mono">{c.args!.join(" ")}</span>
+            , runs with{" "}
+            <span className="font-mono break-all">{c.args!.join(" ")}</span>
           </>
         )}
       </span>
@@ -811,11 +812,11 @@ function CompanionRow({
   return (
     <li
       aria-label={c.name}
-      className="grid gap-2 px-4 py-3 text-xs sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-6"
+      className="grid grid-cols-1 gap-2 px-4 py-3 text-xs sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-6"
     >
       <div className="grid min-w-0 gap-1">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="font-mono font-medium">{c.name}</span>
+          <span className="font-mono font-medium break-all">{c.name}</span>
           <StatusDot
             status={state.status}
             label={state.label}
