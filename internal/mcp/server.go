@@ -111,7 +111,9 @@ func (s *Service) listForAgent(ctx context.Context, sb store.Sandbox, slug strin
 	if err != nil {
 		return nil, err
 	}
-	out := &sdk.ListToolsResult{Tools: []*sdk.Tool{}}
+	// The SDK fills cacheScope only in its own handler, and this middleware takes its place:
+	// sent empty, Claude Code refuses the whole list. The list is this computer's own, so private.
+	out := &sdk.ListToolsResult{Tools: []*sdk.Tool{}, Cacheable: sdk.Cacheable{CacheScope: "private"}}
 	for _, t := range tools {
 		if t.Policy == store.MCPOff || t.State == store.MCPToolRemoved {
 			continue

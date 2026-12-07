@@ -40,6 +40,23 @@ func call(t *testing.T, cs *sdk.ClientSession, tool string, args map[string]any)
 	return res
 }
 
+// TestListCacheScope checks the tool list's cacheScope in both eras: Claude Code refuses a list
+// whose cacheScope is neither "public" nor "private", the empty one included.
+func TestListCacheScope(t *testing.T) {
+	for _, version := range []string{"2025-06-18", ""} {
+		up := newFakeUpstream(t, "new")
+		f := newFixture(t, up)
+		f.create(up)
+		res, err := f.connect("fake", version).ListTools(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.CacheScope != "private" {
+			t.Fatalf("version %q: cacheScope %q", version, res.CacheScope)
+		}
+	}
+}
+
 // TestEras lists and calls through Studio with agents and servers of both protocol eras and
 // the old SSE transport, and checks that nothing of the agent's reaches the server.
 func TestEras(t *testing.T) {

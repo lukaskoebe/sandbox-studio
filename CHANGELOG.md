@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **MCP servers work in Claude Code.** Claude Code 2.1.325 refused Studio's tool list, because
+  a field it requires was empty, so every MCP server showed as failed there, with no tools.
 - **The terminal reaches another computer's Studio.** Turn on remote access there, then run
   `studio pair https://my-pc.fritz.box:7881` once. Compare the certificate's six words with
   Settings → Remote access, type the code that Add a device shows, and choose Allow there. After
