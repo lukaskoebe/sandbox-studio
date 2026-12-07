@@ -21,6 +21,8 @@ Stages 1 to 5 are built:
   and the `mcp.login` card when the sign-in runs out.
 - [A local server's own sign-in](#signing-in-to-a-local-server): its program opens a page,
   and the user signs in in [Studio's login window](#the-login-window) or in their own browser.
+- [Companion programs](#companion-programs): long-running programs next to a local server's
+  processes, such as a daemon it is a client of, each with a terminal for its setup.
 
 The user guide is `site/src/content/docs/mcp-servers.md`. OCI images are a later stage.
 
@@ -371,6 +373,144 @@ only draw inside the frame. No agent drives the window; only the user's input re
 - **Not in it.** File uploads and drop-down lists drawn outside the page, which a teammate's live
   view has: a sign-in page rarely needs them, and the user's own browser is a click away.
 
+## Companion programs
+
+Some local servers are only a client: each tool calls a program of their own that runs beside
+them, such as a daemon that holds a login or a connection, a local database or search index, or
+an indexer. A package server can run up to 4 companion programs next to its processes in its
+broker VM (`internal/mcp/companions.go`, `internal/guest/companion.go`). Remote servers have none.
+
+**A companion** (`companions` on the server) has:
+
+- a name: lower-case letters, digits and dashes.
+- a program, one of:
+  - another program of the server's package (`program`): a `bin` of the npm package, or a
+    script in the PyPI package's venv.
+  - a download (`url`), over https. In the path, `{arch}` stands for the broker's architecture
+    (`amd64` or `arm64`, the host's) and `{os}` for `linux`. A `.tar.gz` or `.zip` is unpacked,
+    and `path` names the program inside it.
+- arguments (`args`), never a secret.
+- env, by the server's rules: literal values (`env`), and variables that take a secret's value
+  (`secrets`, by secret ID). The value goes in the program's environment, never on its command
+  line, and no name the guest sets, such as `PATH`, is allowed. A secret a companion uses can't
+  be deleted.
+- an optional ready port (`readyPort`), a port on 127.0.0.1 that the program listens on once it
+  is ready. `readyTimeout` is how long to wait for it: 60 seconds when absent, at most 600.
+- when it runs (`mode`):
+  - `server`: while the broker runs, which stops after 10 idle minutes.
+  - `keep`: Studio keeps the broker running for it. After Studio starts, a job that runs every
+    minute starts the broker again.
+
+**The pin.** A download is checked against its SHA-256 before anything runs it:
+
+- `sha256`, a hash the user gives;
+- or `checksumUrl`, a file that lists the hash, such as a release's `.sha256` file. It may have
+  the line `<hash>  <file>`, `<hash> *<file>` or BSD's `SHA256 (<file>) = <hash>`, or a single
+  hash on its own. `{arch}` and `{os}` work as in `url`.
+- With neither, the first install pins the hash it finds, as a PyPI install pins its files. The
+  server's page shows it.
+
+A reinstall from the same source must find the pinned hash. Otherwise the install fails, and its
+log shows both hashes. To trust a new download, change the companion's address, hash or checksum
+file: Studio pins a new source anew.
+
+**The install** makes the companions after the package (`mcp-install`):
+
+- The guest downloads with curl as the agent user: https only, redirects too, at most 512 MiB a
+  file. Two kinds of hosts need no card during the install, and only then: the hosts the
+  addresses name, and the hosts they redirect to. Studio finds the redirects from the host
+  without fetching the files.
+- The guest agent checks the hash, then puts the program in `/opt/mcp/<slug>/companions/<name>`,
+  which root owns. It unpacks an archive itself, and refuses:
+  - an entry or a link that leads out of that directory;
+  - more than 2 GiB unpacked, or more than 100,000 entries.
+  It skips device files.
+- A program of the package must be in its `node_modules/.bin` or `venv/bin`. When it isn't, the
+  log lists the programs the package has.
+- `.studio-install.json` records each companion's program. The guest runs only recorded programs.
+
+A change to a companion's source needs a reinstall. Until then the companion doesn't run, and the
+page says it waits for a reinstall. A change to its arguments, env, ready port or mode applies at
+once.
+
+**Running.** While the broker runs, Studio has its guest run the companions (`mcp-companions`) and
+watches their states (`mcp-companion-watch`). They run even when the server's status is `failed`,
+so the user can finish a companion's setup and then test the server.
+
+- Each runs as the agent user in `~/companions/<name>`. That folder is in the broker's home,
+  which keeps what the program writes, as it keeps a sign-in's files. Forget the sign-in empties
+  it too, and stops the companions while it does.
+- Each has a terminal of its own, which the guest agent holds; there is no tmux and no shell.
+  Its `PATH` starts with the open commands, so a program that opens a browser raises the
+  [sign-in card](#signing-in-to-a-local-server), which names the companion.
+- A companion that exits starts again after 1 second, then 2, 4 and so on, up to 60. After a run
+  of a minute or more, the next pause is 1 second again.
+- A server's process starts only once each companion's ready port answers. When a port doesn't
+  answer in time, the call fails with a note that names the companion and what it did, such as
+  "companion bridge isn't ready after 60 seconds: it exited with code 1".
+- The guest keeps the last 64 KiB of each companion's output, for its terminal and its log
+  (`mcp-companion-log`, the last 32 KiB, with the companion's secrets masked).
+
+**Its terminal.** **Open terminal** on the server's page shows the companion's screen and passes
+keys to it (`mcp-companion-term`). That's how the user scans a QR code or types a pairing code
+that a program asks for.
+
+- It is never a shell. When the program exits, the terminal says so and when it starts again.
+- It shows what the program prints, unmasked, as a terminal does.
+- An open terminal keeps the broker busy, so the broker doesn't stop as idle.
+- Opening a terminal never starts the broker. When the companion is stopped, the page starts it
+  first.
+
+**In Settings** (`web/src/components/mcp/companions.tsx`).
+
+- The Add server form takes companions in its **Advanced** part, for a package.
+- The server's page has a **Companion programs** section. For each companion, it shows:
+  - the state: Running, Starting, Waiting for its port, Exited with its code, Stopped while the
+    broker is, or Waits for a reinstall;
+  - its restarts, and when it started;
+  - the program and its pin;
+  - **Open terminal**, **Restart** (**Start** while it is stopped), a **Log** and **Edit**.
+- A save that changes a source asks to reinstall.
+- Settings → MCP servers notes a companion that isn't running.
+
+### Example: WhatsApp's bridge
+
+The PyPI package `adelaidasofia-whatsapp-mcp`
+([source](https://github.com/adelaidasofia/whatsapp-mcp)) is a client: each of its tools calls a
+Go bridge at `http://127.0.0.1:8080`. The bridge:
+
+- holds the WhatsApp login, from a QR code it prints or a pairing code;
+- keeps its messages in SQLite under `$HOME`;
+- ships as a plain binary per platform, with a `.sha256` file beside it.
+
+To set it up:
+
+1. **Add server → Custom JSON:**
+   ```json
+   {"mcpServers": {"whatsapp": {"command": "uvx", "args": ["adelaidasofia-whatsapp-mcp==0.1.1"]}}}
+   ```
+2. **Under Advanced, add a companion program:**
+   - Name `bridge`. Program: **A download**,
+     `https://github.com/adelaidasofia/whatsapp-mcp/releases/download/v0.6.0/whatsapp-bridge-{os}-{arch}`.
+     Use the bridge release that goes with the package's version.
+   - Checked by **A checksum file**,
+     `https://github.com/adelaidasofia/whatsapp-mcp/releases/download/v0.6.0/whatsapp-bridge-{os}-{arch}.sha256`.
+   - Ready port `8080`. Runs: **Keep running**, so the login stays up and messages keep arriving
+     while no agent calls.
+   - The database: with `WHATSAPP_ENCRYPT_DB=true`, the default, the bridge takes the
+     database's key from the OS keychain, and a broker has none. Either add the variable
+     `WHATSAPP_DB_KEY` under Secrets, from a Studio secret, or set `WHATSAPP_ENCRYPT_DB=false`
+     under Environment.
+3. **Add server.** The install downloads the bridge from github.com and the storage host it
+   redirects to. It checks the bridge against the `.sha256` file and starts it.
+4. **Link the phone.** Click **Open terminal** on the bridge. Scan the QR code it shows with
+   WhatsApp on the phone (Settings → Linked devices → Link a device), or follow its prompt for a
+   pairing code.
+5. **Test** the server.
+
+The release has no `linux-arm64` bridge. On an arm64 host the download fails with a 404, and the
+install log shows it.
+
 ## Tools and policies
 
 Studio keeps each tool's definition as the server listed it, with its hash. Each tool has a
@@ -475,11 +615,14 @@ Under `/api/environments/{env}`:
 
 | Endpoint | Does |
 |---|---|
-| `GET /mcp`, `POST /mcp` | list; set up from `json`, `template` or `registry` with `values`, `secretIds`, `assignAll`, `sandboxIds`, and for a package `package` (which one) and `placeholders` |
+| `GET /mcp`, `POST /mcp` | list; set up from `json`, `template` or `registry` with `values`, `secretIds`, `assignAll`, `sandboxIds`, and for a package `package` (which one), `placeholders` and `companions` |
 | `POST /mcp/parse` | reads a source for the form: the suggested slug, the remotes and packages with their fields, which fields the JSON already filled, a package's `command`, or why it can't be used (`unusable`). Echoes no value |
-| `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds` and `placeholders`. A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts` and `installing` |
+| `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds`, `placeholders` and `companions` (the whole list). A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts`, `installing`, `companions` and `companionStates` (each one's `state`, `code`, `error`, `restarts`, `started`, `next`, `program` and `sha256`) |
 | `POST /mcp/{id}/install` | reinstalls a package server: 202; 409 while an install runs, 422 for a remote server |
 | `GET /mcp/{id}/log` | a package server's last install output (`install`), and its processes' stderr while the broker runs (`processes`, by computer) |
+| `POST /mcp/{id}/companions/{name}/restart` | starts a [companion](#companion-programs) again at once; while the broker is stopped, starts the broker with all the server's companions. Answers the server; 409 while an install runs, 422 when the server is off or the companion waits for a reinstall |
+| `GET /mcp/{id}/companions/{name}/log` | `{output}`: the tail of the companion's output, its secrets masked; empty while the broker is stopped |
+| `GET /mcp/{id}/companions/{name}/terminal?cols=&rows=` | the companion's terminal (WebSocket, framed as a computer's terminal): its screen, and keys to it. 409 while the broker is stopped |
 | `PUT /mcp/{id}/assignments` | `{all, sandboxIds}` |
 | `GET /mcp/{id}/tools`, `PATCH /mcp/{id}/tools/{name}` | the pinned tools, with `definition` and `before`; `{policy}` |
 | `POST /mcp/{id}/test` | connects and lists the tools; `changed` says the list differed |
@@ -569,3 +712,25 @@ fake browser's sign-in button on `auth.example.test/authorize` follows the fake 
 redirect, and `web/e2e/mcp-login-window.spec.ts` goes from the card through **Sign in here**
 to the provider's page in the window, presses its button, and sees the redirect reach the
 program, the window close itself and the tool work.
+Companion programs:
+- `internal/agentproto/companion_test.go` checks what an install and a start may take and the
+  download steps.
+- `internal/guest/companion_install_test.go` checks checksum files, the pin, and archives:
+  entries and links that leave the directory, and absolute paths.
+- `internal/guest/companion_test.go` runs real programs on terminals: backoff, restarts,
+  changes, the ready wait and its error, the log, the watch, and a terminal's keys and exit
+  note.
+- `internal/mcp/companions_test.go` checks `{arch}`, the config's rules, pins and reinstalls,
+  redirect hosts, a source change waiting for a reinstall, and keep mode.
+- `internal/store/mcp_test.go` checks companion secrets.
+- In the e2e build, a broker's fake guest downloads through the gateway, checks a checksum
+  file, and runs a scripted program in place of each companion (`internal/e2e/companion.go`).
+  Its ready port answers after a second; it answers each line typed with `linked: <line>`, and
+  exits with code 3 on `quit`.
+- `web/e2e/mcp-companions.spec.ts` sets up a server with a download in keep mode and a program
+  of the package. It checks the install log, the pin, the processes waiting for the port, and
+  the broker staying up. On the page it types into the terminal, sees the exit note and the
+  restart, restarts the other companion, and reads the log. It adds a download on the page,
+  which waits for a reinstall that pins it, and sees a wrong checksum fail an install.
+- `web/e2e-live` adds the reference server's own HTTP transport as a companion with a ready
+  port, and reads its terminal on a real VM.

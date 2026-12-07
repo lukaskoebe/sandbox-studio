@@ -41,6 +41,7 @@ Stream kinds:
 | `forwards` | host → guest | the loopback ports a browser VM forwards to its driving sandbox ([browser](browser.md#localhost)) |
 | `forward` | guest → host | one connection to a forwarded port; after the host's `{}`, raw bytes |
 | `mcp-install`, `mcp`, `mcp-log` | host → guest | in an MCP broker VM: install a package, run a process of it for one computer, read the processes' stderr (see [MCP broker streams](#mcp-broker-streams)) |
+| `mcp-companions`, `mcp-companion-watch`, `mcp-companion-restart`, `mcp-companion-log`, `mcp-companion-term` | host → guest | in an MCP broker VM: run the server's companion programs, watch their states, restart one, read its output, and its terminal (see [MCP broker streams](#mcp-broker-streams)) |
 | `call` | guest → host | hooks, the MCP tools and the `studio` command |
 
 Bulk transfers (template layer export, workspace copies) don't use the channel: guest→host
@@ -90,6 +91,22 @@ An MCP broker VM runs one local MCP server ([MCP servers](mcp.md#local-servers),
   its stdin and stdout, as `acp` does: its process group is killed when the stream closes. At most
   8 run at once (`CodeFull`). Its stderr goes to `/run/studio-agent/mcp/<slug>/<computer>.log`.
 - `mcp-log` returns the last 16 KiB of each process's log of a server, by computer.
+- An install with companions ([companion programs](mcp.md#companion-programs)) downloads them
+  in its steps, then checks each download's SHA-256 and unpacks it into
+  `/opt/mcp/<slug>/companions/<name>` itself, refusing entries and links that leave it.
+  `.studio-install.json` records each companion's program.
+- `mcp-companions` sets the companions that should run (`agentproto.MCPCompanions`): the guest
+  starts new and changed ones, keeps the rest, and stops the others. Each must run the program
+  the install recorded. It runs as the agent user in `~/companions/<name>`, on a PTY the guest
+  agent holds, and starts again after an exit with a pause that doubles from 1 s to 60 s. An
+  `mcp` start waits for each companion's ready port, or fails with why.
+- `mcp-companion-watch` writes the states (`agentproto.MCPCompanionStates`) now and on each
+  change, with the guest's clock so that Studio can move the times into its own.
+- `mcp-companion-restart` starts one again at once; `mcp-companion-log` returns the last 32 KiB
+  of its output.
+- `mcp-companion-term` is framed as `pty` is: the last 64 KiB of the companion's output, then
+  its output as it comes, and keys and resizes to it. When the program exits, the stream says so
+  and stays; when the companion stops, the stream ends. There is never a shell.
 
 ## Subcommands
 

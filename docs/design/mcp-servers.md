@@ -211,6 +211,28 @@ are unverified). The managed instructions block lists the assigned servers and `
 During the install job the registry's hosts are `Request.Preapproved`, as in template builds.
 `server.json` versions are exact by schema. OCI tags can move, so the digest is resolved at install.
 
+### Companion programs in the broker
+
+Some local servers are only a client of a daemon of their own, which holds a login, a database or
+an index (built 2026-12-07; [mcp.md](../mcp.md#companion-programs)). A package server may run up
+to 4 companion programs beside its processes, in the same broker. The broker's principles hold:
+
+- **Pinned, fetched at install time.** A companion is another program of the server's own
+  package, which the package's pin covers, or an https download pinned by SHA-256: one the user
+  gives, one a checksum file lists, or else the first install's, as PyPI's files are. The download
+  is part of the install: its hosts, and those it redirects to, are allowed then and only then.
+  The result lives in the server's root-owned directory, and `.studio-install.json` records it, so
+  the guest runs only recorded programs.
+- **Secrets in env.** A companion's env follows the server's rules: secrets from the vault, in the
+  environment and never on a command line, and no names the guest owns.
+- **The agent never reaches inside.** A companion's terminal is for the user, on the server's
+  page, behind the login window's step-up tier: it shows the program's screen and passes keys to
+  it, for a QR code or a pairing code, and is never a shell. Computers reach the server's tools
+  only, as before.
+- **Lifecycle.** "With the server" companions start and stop with the broker. "Keep running" keeps
+  the broker up and starts it again after Studio restarts, for a daemon that must stay connected.
+  Out of scope: OCI images, companions of remote servers and per-computer companions.
+
 ### Broker network
 
 - **Rules first.** After install, rules scoped to the broker (`Rule.SandboxID`,
@@ -629,6 +651,10 @@ image build and a run in a VM are still open.
 cards, resources and prompts, per-teammate accounts, the OpenCode 2.x lock, built-in OAuth apps and
 CIMD (D11).
 
+**Companion programs (built 2026-12-07):** extra long-running programs next to a package server's
+processes, for servers that are a client of a daemon. See [Companion programs in the
+broker](#companion-programs-in-the-broker) and [mcp.md](../mcp.md#companion-programs).
+
 ## Risks
 
 | Risk | Mitigation |
@@ -642,6 +668,8 @@ CIMD (D11).
 | The registry is a preview (API v0.1, data resets possible) | The installed `server.json` is stored; a cached client; templates don't depend on the registry |
 | Approval fatigue | Per-tool Allow, "Always allow this tool", read-only hints as defaults |
 | Broker memory, and root in the VM | Idle stops, one VM per server; the boundary is the gateway and the vault, not files |
+| A companion download that changes under its address | Its SHA-256 is pinned at the first install, or given; a reinstall that finds another hash fails |
+| A companion's terminal showing a login code | Only on the server's page, at the login window's step-up tier; never a shell, and never to an agent |
 
 ## Decisions for the user
 

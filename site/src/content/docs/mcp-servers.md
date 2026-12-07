@@ -72,6 +72,18 @@ Some programs print a code instead: the card then says "Open github.com and ente
 
 The program keeps its sign-in in its VM; Studio holds no token, and **Reinstall** keeps it. The server's page has a **Sign-in** section: when and how you last signed in through Studio, and a sign-in the program is waiting for, with the card's buttons. **Sign out** deletes the program's sign-in files, when the server says where they are. Otherwise **Forget the sign-in** empties the program's home folder in its VM, which removes the sign-in with everything else the program saved there; the install stays. Either way the program asks you to sign in again the next time an agent uses it.
 
+### Companion programs
+
+Some local servers only work with a program of their own running beside them: a bridge that holds a login, a local database, an indexer. The server's docs then say to start that program first. Add it as a companion program, under **Advanced** in **Add server** or in the **Companion programs** section of the server's page. A server can have up to 4.
+
+- **Program:** another program of the server's package, by name, or a download over https. In the download's address, `{arch}` stands for `amd64` or `arm64`, and `{os}` for `linux`. A `.tar.gz` or `.zip` is unpacked; name the program inside it.
+- **Checked by:** Studio runs a download only once its SHA-256 matches. Paste the hash, or give the release's checksum file. With neither, Studio pins the hash of the first download and shows it, and a later reinstall must find the same file.
+- **Arguments** and **Environment**, and **Secrets** for variables that take a secret's value. Never put a secret in the arguments.
+- **Ready port:** a port on `127.0.0.1` the program listens on once it's ready. The server's program waits for it before it starts.
+- **Runs:** **With the server** stops when the server's VM stops after 10 idle minutes. **Keep running** keeps the VM up for it, and Studio starts it again after a restart.
+
+The install downloads and checks the program. Each companion on the server's page shows whether it's running, how often it restarted and since when, with **Restart** and a **Log**. **Open terminal** shows the program's own screen and passes your keys to it: scan the QR code it shows, or type the pairing code it asks for. It's never a shell; when the program exits, the terminal says so, and Studio starts it again. A changed download needs **Reinstall** before it runs. **Settings → MCP servers** says when a companion isn't running.
+
 ## When an agent asks for a server
 
 An agent that needs a server its computer doesn't have asks for it, with a reason. An **MCP server** card on Home names the computer, what it asks for and why, and the best matches: a server you have, a template, or an entry of the MCP Registry. Asking for `jira` finds Atlassian, for example.
