@@ -75,3 +75,72 @@ func (h *Hub) OpenMCP(ctx context.Context, id string, req agentproto.StartMCP) (
 	st.SetDeadline(time.Time{})
 	return &acpStream{Conn: st, r: br}, nil
 }
+
+// SetCompanions has broker VM id run exactly req's companions (agentproto.KindMCPCompanions),
+// and returns how they stand.
+func (h *Hub) SetCompanions(ctx context.Context, id string, req agentproto.MCPCompanions) (agentproto.MCPCompanionStates, error) {
+	var out agentproto.MCPCompanionStates
+	err := h.requestLimit(ctx, id, agentproto.Header{Kind: agentproto.KindMCPCompanions}, req, &out, 1<<20)
+	return out, err
+}
+
+// RestartCompanion starts a companion in broker VM id again at once.
+func (h *Hub) RestartCompanion(ctx context.Context, id string, ref agentproto.MCPCompanionRef) error {
+	var out struct{}
+	return h.requestLimit(ctx, id, agentproto.Header{Kind: agentproto.KindMCPCompanionRestart}, ref, &out, 4096)
+}
+
+// CompanionLog returns the tail of a companion's output in broker VM id, as plain text.
+func (h *Hub) CompanionLog(ctx context.Context, id string, ref agentproto.MCPCompanionRef) (string, error) {
+	var out agentproto.MCPCompanionLog
+	err := h.requestLimit(ctx, id, agentproto.Header{Kind: agentproto.KindMCPCompanionLog}, ref, &out, 1<<20)
+	return out.Output, err
+}
+
+// WatchCompanions calls each with how the companions of server in broker VM id stand: at once,
+// then on each change, until ctx ends or the VM stops.
+func (h *Hub) WatchCompanions(ctx context.Context, id, server string, each func(agentproto.MCPCompanionStates)) error {
+	st, err := h.open(ctx, id, agentproto.Header{Kind: agentproto.KindMCPCompanionWatch})
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	stop := context.AfterFunc(ctx, func() { st.Close() })
+	defer stop()
+	if err := agentproto.WriteJSONLine(st, agentproto.MCPCompanionRef{Server: server}); err != nil {
+		return err
+	}
+	br := bufio.NewReader(st)
+	for {
+		var line json.RawMessage
+		if err := agentproto.ReadJSONLineLimit(br, &line, 1<<20); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return err
+		}
+		var e agentproto.Error
+		if json.Unmarshal(line, &e) == nil && e.Error != "" {
+			return errors.New(e.Error)
+		}
+		var out agentproto.MCPCompanionStates
+		if err := json.Unmarshal(line, &out); err != nil {
+			return err
+		}
+		each(out)
+	}
+}
+
+// OpenCompanionTerminal attaches to a companion's terminal in broker VM id: its program's
+// screen, never a shell (agentproto.KindMCPCompanionTerm).
+func (h *Hub) OpenCompanionTerminal(ctx context.Context, id string, ref agentproto.MCPCompanionRef, cols, rows uint16) (*PTY, error) {
+	st, err := h.open(ctx, id, agentproto.Header{Kind: agentproto.KindMCPCompanionTerm, Cols: cols, Rows: rows})
+	if err != nil {
+		return nil, err
+	}
+	if err := agentproto.WriteJSONLine(st, ref); err != nil {
+		st.Close()
+		return nil, err
+	}
+	return &PTY{st: st, exit: make(chan string, 1)}, nil
+}

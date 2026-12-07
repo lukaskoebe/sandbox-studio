@@ -55,6 +55,11 @@ func (a *Agent) installMCP(st net.Conn, br *bufio.Reader) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), agentproto.MCPInstallTimeout*time.Second)
 	defer cancel()
+	// The install replaces the server's directory, so its companions stop first; the host starts
+	// them again once it is done.
+	if agentproto.ValidMCPServer(req.Server) {
+		a.companions().set(req.Server, nil)
+	}
 	return agentproto.WriteJSONLine(st, a.mcpInstaller().install(ctx, req))
 }
 

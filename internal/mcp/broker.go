@@ -46,6 +46,13 @@ type Guest interface {
 	ForgetMCP(ctx context.Context, id string, req agentproto.MCPForget) error
 	// DialTCP connects to a port on the VM's loopback: a replay reaches the program there.
 	DialTCP(ctx context.Context, id string, port int) (net.Conn, error)
+	// SetCompanions has the VM run exactly req's companions (companions.go), and
+	// WatchCompanions follows how they stand until ctx ends or the VM stops.
+	SetCompanions(ctx context.Context, id string, req agentproto.MCPCompanions) (agentproto.MCPCompanionStates, error)
+	WatchCompanions(ctx context.Context, id, server string, each func(agentproto.MCPCompanionStates)) error
+	RestartCompanion(ctx context.Context, id string, ref agentproto.MCPCompanionRef) error
+	CompanionLog(ctx context.Context, id string, ref agentproto.MCPCompanionRef) (string, error)
+	OpenCompanionTerminal(ctx context.Context, id string, ref agentproto.MCPCompanionRef, cols, rows uint16) (*agentchan.PTY, error)
 }
 
 const (
@@ -72,6 +79,8 @@ type installJob struct {
 	// downloaded is set once the package manager is done: the program runs next, to list
 	// its tools, with its secrets and without the registry.
 	downloaded atomic.Bool
+	// hosts are those the companions' downloads reach, set before the install asks the VM.
+	hosts []string
 }
 
 type brokerUse struct {
@@ -84,6 +93,10 @@ type brokerState struct {
 	installs map[string]*installJob // server ID → its running install
 	used     map[string]brokerUse   // server ID → when its broker VM last served a call
 	locks    map[string]*sync.Mutex // server ID → one start of its VM at a time
+	// companions is what Studio knows of each running broker VM's companions (companions.go).
+	companions map[string]*companionWatch
+	// viewers counts each server's open companion terminals, which keep its VM up.
+	viewers map[string]int
 }
 
 // Installing tells whether a server's install runs now.
@@ -100,6 +113,24 @@ func (s *Service) downloading(mcpID string) bool {
 	defer s.mu.Unlock()
 	job := s.brokers.installs[mcpID]
 	return job != nil && !job.downloaded.Load()
+}
+
+// installHosts are the hosts a server's install downloads its companions from, while it does.
+func (s *Service) installHosts(mcpID string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if job := s.brokers.installs[mcpID]; job != nil && !job.downloaded.Load() {
+		return job.hosts
+	}
+	return nil
+}
+
+func (s *Service) setInstallHosts(mcpID string, hosts []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if job := s.brokers.installs[mcpID]; job != nil {
+		job.hosts = hosts
+	}
 }
 
 // downloadsDone closes the registry to a server's install: the package manager is done.
@@ -164,8 +195,18 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 	if err != nil {
 		return s.installFailed(ctx, m, in, fmt.Errorf("Studio couldn't start the broker VM: %w", err), "")
 	}
+	req, err := installRequest(m.Slug, in, m.Companions)
+	if err != nil {
+		return s.installFailed(ctx, m, in, err, "")
+	}
+	if len(req.Companions) > 0 {
+		s.setStatus(ctx, m, "installing", "Looking up the companion programs' downloads")
+		s.setInstallHosts(m.ID, s.downloadHosts(ctx, req))
+	}
+	// The install replaces the server's directory: the guest stops its companions.
+	s.forgetCompanions(m.ID)
 	s.setStatus(ctx, m, "installing", "Installing "+in.Package+" "+in.Version)
-	res, err := s.Guest.InstallMCP(ctx, sb.ID, installRequest(m.Slug, in))
+	res, err := s.Guest.InstallMCP(ctx, sb.ID, req)
 	s.downloadsDone(m.ID)
 	if err != nil {
 		return s.installFailed(ctx, m, in, err, "")
@@ -180,6 +221,11 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 	if in.Integrity == "" {
 		in.Integrity = res.Integrity
 	}
+	pins, err := companionPins(m.Companions, res.Companions)
+	if err != nil {
+		return s.installFailed(ctx, m, in, err, res.Log)
+	}
+	in.Companions = pins
 	in.Path, in.At = res.Program, time.Now().UTC().Truncate(time.Second)
 	if err := s.Store.SetMCPInstall(ctx, m.EnvironmentID, m.ID, &in, res.Log); err != nil {
 		return err
@@ -191,7 +237,13 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 	}
 	listed, err := s.listUpstream(ctx, fresh)
 	if err != nil {
-		s.stopBroker(ctx, m)
+		if len(fresh.Companions) > 0 {
+			// A companion may wait for the user, as for a sign-in on its terminal: the VM stays up
+			// until idle, and Test lists the tools again.
+			s.touchBroker(m)
+		} else {
+			s.stopBroker(ctx, m)
+		}
 		s.setStatus(ctx, m, "failed", "Installed, but Studio couldn't list the tools: "+err.Error())
 		return err
 	}
@@ -215,7 +267,15 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 	} else if _, err := s.Sync(ctx, fresh, listed); err != nil {
 		return err
 	}
-	s.stopBroker(ctx, m)
+	if keepsRunning(fresh) {
+		// A companion in keep mode keeps the VM up: it runs already, as the listing waited for it.
+		if _, err := s.ensureCompanions(ctx, fresh, sb.ID); err != nil {
+			s.log().Warn("starting an MCP server's companions", "mcp", m.Slug, "err", err)
+		}
+		s.touchBroker(m)
+	} else {
+		s.stopBroker(ctx, m)
+	}
 	s.setStatus(ctx, m, "ready", "")
 	return nil
 }
@@ -319,7 +379,7 @@ func (s *Service) BrokerInfo(ctx context.Context, sb store.Sandbox) (string, []s
 	}
 	name := m.Title + " MCP server"
 	if m.Install != nil && s.downloading(m.ID) {
-		return name, agentproto.MCPInstallHosts(m.Install.Registry)
+		return name, append(agentproto.MCPInstallHosts(m.Install.Registry), s.installHosts(m.ID)...)
 	}
 	return name, nil
 }
@@ -378,6 +438,9 @@ func (s *Service) stopIdleBrokers(ctx context.Context) {
 	for id := range s.brokers.installs {
 		busy[id] = true
 	}
+	for id := range s.brokers.viewers {
+		busy[id] = true // a companion's terminal is open
+	}
 	var idle []store.MCPServer
 	for id, u := range s.brokers.used {
 		if !busy[id] && u.at.Before(cut) {
@@ -386,6 +449,10 @@ func (s *Service) stopIdleBrokers(ctx context.Context) {
 	}
 	s.mu.Unlock()
 	for _, m := range idle {
+		if full, err := s.Store.MCPServer(ctx, m.EnvironmentID, m.ID); err == nil && keepsRunning(full) {
+			s.touchBroker(full) // a companion in keep mode runs
+			continue
+		}
 		if _, st, err := s.Brokers.BrokerStatus(ctx, m.EnvironmentID, m.ID); err == nil && !brokerRuns(st) {
 			s.mu.Lock()
 			delete(s.brokers.used, m.ID)
@@ -465,7 +532,12 @@ func (s *Service) dialStdio(ctx context.Context, e endpoint, computer string, op
 	if err != nil {
 		return nil, fmt.Errorf("Studio couldn't start the broker VM: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	// The process starts once the companions' ready ports answer, which it may wait for.
+	wait, err := s.ensureCompanions(ctx, m, sb.ID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout+wait)
 	defer cancel()
 	req := e.Start
 	req.Computer = computer
@@ -508,6 +580,17 @@ func (closeOnce) Close() error { return nil }
 func (s *Service) stderrTail(ctx context.Context, brokerID, slug, computer string) string {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
+	if name, ok := agentproto.CallerCompanion(computer); ok {
+		// A companion's output, for a device code it printed.
+		out, err := s.Guest.CompanionLog(ctx, brokerID, agentproto.MCPCompanionRef{Server: slug, Name: name})
+		if err != nil {
+			return ""
+		}
+		if len(out) > 2000 {
+			out = out[len(out)-2000:]
+		}
+		return out
+	}
 	l, err := s.Guest.MCPLog(ctx, brokerID, slug)
 	if err != nil {
 		return ""

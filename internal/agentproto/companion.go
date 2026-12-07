@@ -147,6 +147,28 @@ type MCPCompanionState struct {
 // MCPCompanionStates is every companion the guest runs, by name.
 type MCPCompanionStates struct {
 	Companions []MCPCompanionState `json:"companions"`
+	// Clock is the guest's time as it wrote the states, Unix seconds, for InHostClock.
+	Clock int64 `json:"clock,omitempty"`
+}
+
+// InHostClock moves the states' times from the guest's clock into the host's, which reads now:
+// a guest's clock can be off, after the host slept for one.
+func (s MCPCompanionStates) InHostClock(now int64) MCPCompanionStates {
+	out := MCPCompanionStates{Companions: make([]MCPCompanionState, len(s.Companions))}
+	d := int64(0)
+	if s.Clock != 0 {
+		d = now - s.Clock
+	}
+	for i, c := range s.Companions {
+		if c.Started > 0 {
+			c.Started += d
+		}
+		if c.Next > 0 {
+			c.Next += d
+		}
+		out.Companions[i] = c
+	}
+	return out
 }
 
 // MCPCompanionLog is the reply of a KindMCPCompanionLog stream: the tail of the companion's
@@ -156,6 +178,9 @@ type MCPCompanionLog struct {
 }
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// ValidMCPServer reports whether s can name an MCP server.
+func ValidMCPServer(s string) bool { return mcpSlug.MatchString(s) }
 
 // ValidSHA256 reports whether s is a SHA-256 in lower-case hex.
 func ValidSHA256(s string) bool { return sha256Hex.MatchString(s) }

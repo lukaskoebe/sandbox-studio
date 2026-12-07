@@ -64,6 +64,10 @@ type Change struct {
 	// Placeholders put a package server's secret fields in placeholder mode with these hosts,
 	// or back in value mode with none, by field.
 	Placeholders map[string][]string
+	// Companions replace a package server's companion programs. A new one, or one whose source
+	// changed, runs after a reinstall; a change of its arguments, environment or mode applies at
+	// once.
+	Companions *[]store.MCPCompanion
 }
 
 // serverFields lists what a server's setup takes, of its remote or its package.
@@ -94,8 +98,18 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 	if next.PlaceholderHosts == nil {
 		next.PlaceholderHosts, next.Placeholders = map[string][]string{}, map[string]string{}
 	}
-	if c.Off != nil && s.Installing(m.ID) {
+	if (c.Off != nil || c.Companions != nil) && s.Installing(m.ID) {
 		return m, ErrInstalling
+	}
+	if c.Companions != nil {
+		if !IsPackage(m) {
+			return m, invalid("companion programs run next to a package server's processes: a remote server has none")
+		}
+		list, err := s.checkCompanions(ctx, m.EnvironmentID, *c.Companions)
+		if err != nil {
+			return m, err
+		}
+		next.Companions = list
 	}
 	if len(c.Placeholders) > 0 {
 		if !IsPackage(m) {
@@ -250,6 +264,9 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 	if err != nil {
 		return m, err
 	}
+	if c.Companions != nil || c.Off != nil {
+		s.syncCompanions(ctx, out)
+	}
 	// Secrets Studio made for fields that now use another, or none, go.
 	for name, id := range m.Secrets {
 		if next.Secrets[name] != id && s.ownSecret(ctx, m, name, id) {
@@ -292,6 +309,7 @@ func (s *Service) Delete(ctx context.Context, secrets SecretStore, m store.MCPSe
 	if IsPackage(m) {
 		s.stopInstall(m.ID)
 		s.closeServer(m.ID)
+		s.dropCompanions(m.ID)
 		if s.Brokers != nil {
 			if err := s.Brokers.RemoveBroker(ctx, m.EnvironmentID, m.ID); err != nil {
 				return fmt.Errorf("removing the broker VM: %w", err)

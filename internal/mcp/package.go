@@ -273,26 +273,41 @@ func PackageOf(m store.MCPServer) (Package, error) {
 	return packageOf(sj, m.Target)
 }
 
-// installRequest is what the broker's guest agent installs for a server.
-func installRequest(slug string, in store.MCPInstall) agentproto.MCPInstall {
-	return agentproto.MCPInstall{Server: slug, Registry: in.Registry, Package: in.Package, Version: in.Version, Bin: in.Bin}
+// installRequest is what the broker's guest agent installs for a server: its package, and its
+// companions, each download pinned to the hash an earlier install of its source found.
+func installRequest(slug string, in store.MCPInstall, companions []store.MCPCompanion) (agentproto.MCPInstall, error) {
+	req := agentproto.MCPInstall{Server: slug, Registry: in.Registry, Package: in.Package, Version: in.Version, Bin: in.Bin}
+	m := store.MCPServer{Install: &in}
+	for _, c := range companions {
+		ci, err := companionInstall(c, pinOf(m, c))
+		if err != nil {
+			return req, err
+		}
+		req.Companions = append(req.Companions, ci)
+	}
+	return req, nil
 }
 
 // Command is what Studio runs for a package server, as the setup form shows it before the
 // install and the server's page after it.
 type Command struct {
 	Install []string          `json:"install" doc:"The commands the install runs in the broker VM, in order, as the agent user"`
-	Hosts   []string          `json:"hosts" doc:"The hosts the install downloads from. The broker VM reaches them during the install only; afterwards it asks for each host, as a computer does"`
+	Hosts   []string          `json:"hosts" doc:"The hosts the install downloads from. The broker VM reaches them during the install only; afterwards it asks for each host, as a computer does. A companion's download may also reach the hosts it redirects to"`
 	Run     string            `json:"run" doc:"The command each computer's process runs: the installed program and its arguments"`
 	Env     map[string]string `json:"env" doc:"The variables the process gets from fields: a secret one's value as ****, or its placeholder in placeholder mode"`
+	// Companions are the commands the server's companion programs run, by name.
+	Companions map[string]string `json:"companions,omitempty" doc:"The command each companion program runs, by name"`
 }
 
 // CommandOf is the command of package p, installed for server slug as in, with values filled
 // in: secret ones as **** and placeholders as they are. Before the first install, the program
 // is where the install will put it.
-func CommandOf(slug string, p Package, in store.MCPInstall, values map[string]string) Command {
-	req := installRequest(slug, in)
-	c := Command{Install: []string{}, Hosts: agentproto.MCPInstallHosts(in.Registry), Env: map[string]string{}}
+func CommandOf(slug string, p Package, in store.MCPInstall, values map[string]string, companions []store.MCPCompanion) Command {
+	req, err := installRequest(slug, in, companions)
+	if err != nil {
+		req.Companions = nil
+	}
+	c := Command{Install: []string{}, Hosts: append(agentproto.MCPInstallHosts(in.Registry), agentproto.CompanionHosts(req)...), Env: map[string]string{}}
 	for _, step := range agentproto.MCPInstallSteps(req) {
 		line := shellLine(step.Args)
 		if step.Stdin != "" {
@@ -307,6 +322,9 @@ func CommandOf(slug string, p Package, in store.MCPInstall, values map[string]st
 	args, env := p.run(values)
 	c.Run = shellLine(append([]string{program}, args...))
 	maps.Copy(c.Env, env)
+	if len(companions) > 0 {
+		c.Companions = companionCommands(slug, companions, &in)
+	}
 	return c
 }
 
@@ -363,7 +381,7 @@ func ParsedCommand(p Parsed, i int) Command {
 	if i == 0 {
 		in.Bin = p.Bin
 	}
-	return CommandOf(p.Slug, pkg, in, values)
+	return CommandOf(p.Slug, pkg, in, values, nil)
 }
 
 // ServerCommand is the command of a package server as its page shows it.
@@ -375,7 +393,7 @@ func ServerCommand(m store.MCPServer) (Command, bool) {
 	if err != nil {
 		return Command{}, false
 	}
-	return CommandOf(m.Slug, p, *m.Install, displayValues(m, p.Fields())), true
+	return CommandOf(m.Slug, p, *m.Install, displayValues(m, p.Fields()), m.Companions), true
 }
 
 func shellLine(args []string) string {

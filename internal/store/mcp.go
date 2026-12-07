@@ -51,6 +51,9 @@ type MCPServer struct {
 	StatusNote string `json:"statusNote,omitempty"`
 	// Install is how Studio installed a package server; nil for a remote one.
 	Install *MCPInstall `json:"install,omitempty" doc:"How Studio installs the package in the server's broker VM; absent for a remote server"`
+	// Companions are the programs that run next to a package server's processes in its broker
+	// VM.
+	Companions []MCPCompanion `json:"companions" doc:"Programs that run next to a package server's processes in its broker VM, such as a daemon the server is a client of; empty for a remote server"`
 	// BrokerID is a package server's broker VM row, once Studio made it.
 	BrokerID  string    `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -69,6 +72,58 @@ type MCPInstall struct {
 	Path      string    `json:"path,omitempty" doc:"The program in the broker VM, as the install left it"`
 	Integrity string    `json:"integrity,omitempty" doc:"Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it"`
 	At        time.Time `json:"at,omitzero" doc:"When the last install finished"`
+	// Companions are the companions the last install made, with the hashes Studio pinned.
+	Companions []MCPCompanionPin `json:"companions,omitempty" doc:"The companion programs as the install made them, each with the source it installed and the hash Studio pinned for a download"`
+}
+
+// Companion run modes.
+const (
+	CompanionWithServer = "server" // runs while the broker VM runs, which stops when idle
+	CompanionKeep       = "keep"   // keeps the broker VM running, and starts again with Studio
+)
+
+// MCPCompanionSource is where a companion's program comes from: a program of the server's
+// package, or a download.
+type MCPCompanionSource struct {
+	Program string `json:"program,omitempty" doc:"Another program of the server's package: a bin of the npm package, or a script in the PyPI package's venv"`
+	URL     string `json:"url,omitempty" doc:"A download, https; {arch} stands for amd64 or arm64 and {os} for linux"`
+	SHA256  string `json:"sha256,omitempty" doc:"The download's SHA-256, hex. Without it and checksumUrl, Studio pins the hash of the first install's download"`
+	// ChecksumURL lists the download's hash, as `<hash>  <file>` lines.
+	ChecksumURL string `json:"checksumUrl,omitempty" doc:"A file that lists the download's SHA-256, such as a release's .sha256 file; {arch} and {os} as in url"`
+	Path        string `json:"path,omitempty" doc:"The program inside a .tar.gz or .zip download"`
+}
+
+// MCPCompanion is a program that runs next to a package server's processes in its broker VM
+// (docs/mcp.md#companion-programs).
+type MCPCompanion struct {
+	Name        string            `json:"name" doc:"Lower-case letters, digits and dashes"`
+	Program     string            `json:"program,omitempty" doc:"Another program of the server's package: a bin of the npm package, or a script in the PyPI package's venv"`
+	URL         string            `json:"url,omitempty" doc:"A download, https; {arch} stands for amd64 or arm64 and {os} for linux"`
+	SHA256      string            `json:"sha256,omitempty" doc:"The download's SHA-256, hex. Without it and checksumUrl, Studio pins the hash of the first install's download"`
+	ChecksumURL string            `json:"checksumUrl,omitempty" doc:"A file that lists the download's SHA-256, such as a release's .sha256 file; {arch} and {os} as in url"`
+	Path        string            `json:"path,omitempty" doc:"The program inside a .tar.gz or .zip download"`
+	Args        []string          `json:"args" doc:"The program's arguments. Never a secret: put secrets in secrets"`
+	Env         map[string]string `json:"env" doc:"Environment variables with literal values"`
+	// Secrets name the secret each environment variable takes its value from.
+	Secrets      map[string]string `json:"secrets" doc:"Environment variables that take their value from a secret of the environment, by name: a secret ID"`
+	ReadyPort    int               `json:"readyPort,omitempty" doc:"A port on 127.0.0.1 the program listens on once it is ready: the server's processes start only after it answers" minimum:"0" maximum:"65535"`
+	ReadyTimeout int               `json:"readyTimeout,omitempty" doc:"How long the server's processes wait for readyPort, in seconds; 60 when absent" minimum:"0" maximum:"600"`
+	Mode         string            `json:"mode" enum:"server,keep" doc:"server: it runs while the broker VM does, which stops when idle. keep: Studio keeps the broker VM running for it, and starts it again after Studio restarts"`
+}
+
+// Source is where the companion's program comes from.
+func (c MCPCompanion) Source() MCPCompanionSource {
+	return MCPCompanionSource{Program: c.Program, URL: c.URL, SHA256: c.SHA256, ChecksumURL: c.ChecksumURL, Path: c.Path}
+}
+
+// MCPCompanionPin is a companion as an install made it.
+type MCPCompanionPin struct {
+	Name   string             `json:"name"`
+	Source MCPCompanionSource `json:"source" doc:"The source it was installed from: a change to it needs a reinstall"`
+	// Installed is the program in the broker VM.
+	Installed string `json:"installed" doc:"The program in the broker VM"`
+	// SHA256 is the download's hash, which a reinstall from the same source must match.
+	SHA256 string `json:"sha256,omitempty" doc:"The download's SHA-256, pinned: a reinstall from the same source must find it"`
 }
 
 // MCPTool is one tool of a server, pinned by its definition's hash.
@@ -101,14 +156,14 @@ type MCPCall struct {
 	At         time.Time `json:"at"`
 }
 
-const mcpServerCols = "id, environment_id, slug, title, source, server_json, target, field_values, auth, assign_all, status, status_note, artifact, broker_id, created_at, updated_at"
+const mcpServerCols = "id, environment_id, slug, title, source, server_json, target, field_values, auth, assign_all, status, status_note, artifact, broker_id, created_at, updated_at, companions"
 
 func scanMCPServer(row interface{ Scan(...any) error }) (MCPServer, error) {
 	var m MCPServer
-	var serverJSON, fields, install string
+	var serverJSON, fields, install, companions string
 	var created, updated int64
 	err := row.Scan(&m.ID, &m.EnvironmentID, &m.Slug, &m.Title, &m.Source, &serverJSON, &m.Target, &fields, &m.Auth, &m.AssignAll,
-		&m.Status, &m.StatusNote, &install, &m.BrokerID, &created, &updated)
+		&m.Status, &m.StatusNote, &install, &m.BrokerID, &created, &updated, &companions)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, ErrNotFound
 	}
@@ -128,9 +183,35 @@ func scanMCPServer(row interface{ Scan(...any) error }) (MCPServer, error) {
 			return m, fmt.Errorf("mcp server %s: install: %w", m.ID, err)
 		}
 	}
+	if err := json.Unmarshal([]byte(companions), &m.Companions); err != nil {
+		return m, fmt.Errorf("mcp server %s: companions: %w", m.ID, err)
+	}
+	if m.Companions == nil {
+		m.Companions = []MCPCompanion{}
+	}
+	for i := range m.Companions {
+		m.Companions[i].Secrets = map[string]string{}
+	}
 	m.Secrets, m.PlaceholderHosts, m.Placeholders = map[string]string{}, map[string][]string{}, map[string]string{}
 	m.CreatedAt, m.UpdatedAt = time.Unix(created, 0), time.Unix(updated, 0)
 	return m, nil
+}
+
+// companionsJSON is the companions column: their secrets are rows of mcp_companion_secrets.
+func companionsJSON(list []MCPCompanion) (string, error) {
+	out := make([]MCPCompanion, len(list))
+	for i, c := range list {
+		c.Secrets = nil
+		if c.Args == nil {
+			c.Args = []string{}
+		}
+		if c.Env == nil {
+			c.Env = map[string]string{}
+		}
+		out[i] = c
+	}
+	b, err := json.Marshal(out)
+	return string(b), err
 }
 
 func installJSON(in *MCPInstall) (string, error) {
@@ -171,7 +252,28 @@ func (s *Store) secretRefs(ctx context.Context, list []MCPServer) error {
 			m.PlaceholderHosts[field], m.Placeholders[field] = hs, placeholder
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	crows, err := s.db.QueryContext(ctx, "SELECT mcp_id, companion, name, secret_id FROM mcp_companion_secrets WHERE mcp_id IN (?"+strings.Repeat(", ?", len(list)-1)+")", args...)
+	if err != nil {
+		return err
+	}
+	defer crows.Close()
+	for crows.Next() {
+		var id, companion, name, secret string
+		if err := crows.Scan(&id, &companion, &name, &secret); err != nil {
+			return err
+		}
+		m := &list[at[id]]
+		for i := range m.Companions {
+			if m.Companions[i].Name == companion {
+				m.Companions[i].Secrets[name] = secret
+			}
+		}
+	}
+	return crows.Err()
 }
 
 // CreateMCPServer stores a new server with its secret references and its first tools. The
@@ -195,10 +297,14 @@ func (s *Store) CreateMCPServer(ctx context.Context, m MCPServer, tools []MCPToo
 	if err != nil {
 		return m, err
 	}
+	companions, err := companionsJSON(m.Companions)
+	if err != nil {
+		return m, err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO mcp_servers (id, environment_id, slug, title, source, server_json, target, field_values, auth,
-		assign_all, status, status_note, artifact, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		assign_all, status, status_note, artifact, companions, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.ID, m.EnvironmentID, m.Slug, m.Title, m.Source, string(m.ServerJSON), m.Target, string(fields), m.Auth, m.AssignAll,
-		m.Status, m.StatusNote, install, t, t)
+		m.Status, m.StatusNote, install, companions, t, t)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return m, fmt.Errorf("an MCP server named %q: %w", m.Slug, ErrExists)
 	}
@@ -206,6 +312,9 @@ func (s *Store) CreateMCPServer(ctx context.Context, m MCPServer, tools []MCPToo
 		return m, err
 	}
 	if err := setSecretRefsTx(ctx, tx, m); err != nil {
+		return m, err
+	}
+	if err := setCompanionSecretsTx(ctx, tx, m); err != nil {
 		return m, err
 	}
 	for _, tool := range tools {
@@ -224,7 +333,34 @@ func (s *Store) CreateMCPServer(ctx context.Context, m MCPServer, tools []MCPToo
 	if m.PlaceholderHosts == nil {
 		m.PlaceholderHosts, m.Placeholders = map[string][]string{}, map[string]string{}
 	}
+	if m.Companions == nil {
+		m.Companions = []MCPCompanion{}
+	}
 	return m, nil
+}
+
+// setCompanionSecretsTx records which secrets the companions' environments take, which must be
+// of the server's environment.
+func setCompanionSecretsTx(ctx context.Context, tx *sql.Tx, m MCPServer) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM mcp_companion_secrets WHERE mcp_id = ?", m.ID); err != nil {
+		return err
+	}
+	for _, c := range m.Companions {
+		for _, name := range slices.Sorted(maps.Keys(c.Secrets)) {
+			var n int
+			if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM secrets WHERE id = ? AND environment_id = ?", c.Secrets[name], m.EnvironmentID).Scan(&n); err != nil {
+				return err
+			}
+			if n == 0 {
+				return fmt.Errorf("the secret of companion %s's %s: %w", c.Name, name, ErrNotFound)
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO mcp_companion_secrets (mcp_id, companion, name, secret_id) VALUES (?, ?, ?, ?)",
+				m.ID, c.Name, name, c.Secrets[name]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func setSecretRefsTx(ctx context.Context, tx *sql.Tx, m MCPServer) error {
@@ -304,9 +440,14 @@ func (s *Store) oneMCPServer(ctx context.Context, q string, args ...any) (MCPSer
 	return list[0], err
 }
 
-// UpdateMCPServer saves a server's title, fields, secret references, auth and status.
+// UpdateMCPServer saves a server's title, fields, secret references, companions, auth and
+// status.
 func (s *Store) UpdateMCPServer(ctx context.Context, m MCPServer) (MCPServer, error) {
 	fields, err := json.Marshal(m.FieldValues)
+	if err != nil {
+		return m, err
+	}
+	companions, err := companionsJSON(m.Companions)
 	if err != nil {
 		return m, err
 	}
@@ -315,8 +456,9 @@ func (s *Store) UpdateMCPServer(ctx context.Context, m MCPServer) (MCPServer, er
 		return m, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `UPDATE mcp_servers SET title = ?, server_json = ?, target = ?, field_values = ?, auth = ?, status = ?, status_note = ?, updated_at = ?
-		WHERE environment_id = ? AND id = ?`, m.Title, string(m.ServerJSON), m.Target, string(fields), m.Auth, m.Status, m.StatusNote, now(), m.EnvironmentID, m.ID)
+	res, err := tx.ExecContext(ctx, `UPDATE mcp_servers SET title = ?, server_json = ?, target = ?, field_values = ?, auth = ?, status = ?, status_note = ?, companions = ?,
+		updated_at = ? WHERE environment_id = ? AND id = ?`, m.Title, string(m.ServerJSON), m.Target, string(fields), m.Auth, m.Status, m.StatusNote,
+		companions, now(), m.EnvironmentID, m.ID)
 	if err != nil {
 		return m, err
 	}
@@ -324,6 +466,9 @@ func (s *Store) UpdateMCPServer(ctx context.Context, m MCPServer) (MCPServer, er
 		return m, ErrNotFound
 	}
 	if err := setSecretRefsTx(ctx, tx, m); err != nil {
+		return m, err
+	}
+	if err := setCompanionSecretsTx(ctx, tx, m); err != nil {
 		return m, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -391,11 +536,16 @@ func (s *Store) DeleteMCPServer(ctx context.Context, envID, id string) error {
 	return nil
 }
 
-// SecretMCPServer names the server whose field a secret is, if any, for refusing its delete.
+// secretUsersQuery names the servers whose field or companion takes a secret, by slug.
+const secretUsersQuery = `SELECT m.slug FROM mcp_servers m WHERE m.environment_id = ? AND m.id IN (
+		SELECT mcp_id FROM mcp_secret_refs WHERE secret_id = ? UNION SELECT mcp_id FROM mcp_companion_secrets WHERE secret_id = ?)
+		ORDER BY m.slug LIMIT 1`
+
+// SecretMCPServer names the server whose field or companion takes a secret, if any, for
+// refusing its delete.
 func (s *Store) SecretMCPServer(ctx context.Context, envID, secretID string) (string, error) {
 	var slug string
-	err := s.db.QueryRowContext(ctx, `SELECT m.slug FROM mcp_secret_refs r JOIN mcp_servers m ON m.id = r.mcp_id
-		WHERE m.environment_id = ? AND r.secret_id = ? ORDER BY m.slug LIMIT 1`, envID, secretID).Scan(&slug)
+	err := s.db.QueryRowContext(ctx, secretUsersQuery, envID, secretID, secretID).Scan(&slug)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -406,8 +556,7 @@ func (s *Store) SecretMCPServer(ctx context.Context, envID, secretID string) (st
 // field uses it (ErrConflict): the server would lose its value without anybody knowing.
 func deleteOwnedSecret(ctx context.Context, tx *sql.Tx, envID, secretID string) error {
 	var slug string
-	err := tx.QueryRowContext(ctx, `SELECT m.slug FROM mcp_secret_refs r JOIN mcp_servers m ON m.id = r.mcp_id
-		WHERE m.environment_id = ? AND r.secret_id = ? ORDER BY m.slug LIMIT 1`, envID, secretID).Scan(&slug)
+	err := tx.QueryRowContext(ctx, secretUsersQuery, envID, secretID, secretID).Scan(&slug)
 	switch {
 	case err == nil:
 		return fmt.Errorf("%w: MCP server %s uses the secret; give it another in Settings → MCP servers first", ErrConflict, slug)

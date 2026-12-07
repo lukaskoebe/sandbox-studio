@@ -225,3 +225,65 @@ func TestOwnedSecretUsedByAnMCPServer(t *testing.T) {
 		t.Fatalf("err %v, want ErrConflict naming %s", err, m.Slug)
 	}
 }
+
+func TestMCPCompanions(t *testing.T) {
+	ctx := context.Background()
+	s, work, other := openTeammateStore(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	sec, err := s.CreateSecret(ctx, Secret{ID: NewID(), EnvironmentID: work.ID, Name: "DB_KEY", Sealed: []byte("x"), Placeholder: "p1"})
+	must(err)
+	foreign, err := s.CreateSecret(ctx, Secret{ID: NewID(), EnvironmentID: other.ID, Name: "OTHER", Sealed: []byte("x"), Placeholder: "p2"})
+	must(err)
+	bridge := MCPCompanion{Name: "bridge", URL: "https://example.com/bridge-linux-{arch}", ChecksumURL: "https://example.com/bridge-linux-{arch}.sha256",
+		Args: []string{"-port", "8080"}, Env: map[string]string{"ENCRYPT": "true"}, Secrets: map[string]string{"DB_KEY": sec.ID},
+		ReadyPort: 8080, Mode: CompanionKeep}
+	m := MCPServer{EnvironmentID: work.ID, Slug: "chat", Title: "Chat", Source: "custom", ServerJSON: json.RawMessage(`{}`), Target: "package:0",
+		Auth: "none", Status: "installing", Install: &MCPInstall{Registry: "pypi", Package: "chat-mcp", Version: "1.0.0"},
+		Companions: []MCPCompanion{bridge, {Name: "indexer", Program: "chat-indexer", Mode: CompanionWithServer}}}
+	created, err := s.CreateMCPServer(ctx, m, nil)
+	must(err)
+	got, err := s.MCPServer(ctx, work.ID, created.ID)
+	must(err)
+	if len(got.Companions) != 2 || got.Companions[0].Secrets["DB_KEY"] != sec.ID || got.Companions[0].Env["ENCRYPT"] != "true" ||
+		got.Companions[0].ReadyPort != 8080 || got.Companions[1].Program != "chat-indexer" || got.Companions[1].Args == nil {
+		t.Fatalf("read back %+v", got.Companions)
+	}
+	if slug, err := s.SecretMCPServer(ctx, work.ID, sec.ID); err != nil || slug != "chat" {
+		t.Fatalf("the secret's server: %q, %v", slug, err)
+	}
+	if err := s.DeleteSecret(ctx, work.ID, sec.ID); err == nil {
+		t.Fatal("deleted a secret a companion uses")
+	}
+
+	// The install's pins live in the install record.
+	in := *got.Install
+	in.Companions = []MCPCompanionPin{{Name: "bridge", Source: bridge.Source(), Installed: "/opt/mcp/chat/companions/bridge/bridge-linux-amd64", SHA256: strings.Repeat("a", 64)}}
+	must(s.SetMCPInstall(ctx, work.ID, got.ID, &in, "log"))
+	got, err = s.MCPServer(ctx, work.ID, created.ID)
+	must(err)
+	if len(got.Install.Companions) != 1 || got.Install.Companions[0].Source != bridge.Source() {
+		t.Fatalf("pins %+v", got.Install.Companions)
+	}
+
+	// Another environment's secret is refused; dropping the companion frees the secret.
+	bad := got
+	bad.Companions = []MCPCompanion{{Name: "bridge", Program: "x", Secrets: map[string]string{"K": foreign.ID}, Mode: CompanionWithServer}}
+	if _, err := s.UpdateMCPServer(ctx, bad); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another environment's secret: %v", err)
+	}
+	got.Companions = got.Companions[1:]
+	updated, err := s.UpdateMCPServer(ctx, got)
+	must(err)
+	if len(updated.Companions) != 1 || updated.Companions[0].Name != "indexer" {
+		t.Fatalf("updated %+v", updated.Companions)
+	}
+	if slug, err := s.SecretMCPServer(ctx, work.ID, sec.ID); err != nil || slug != "" {
+		t.Fatalf("a freed secret's server: %q, %v", slug, err)
+	}
+	must(s.DeleteSecret(ctx, work.ID, sec.ID))
+}

@@ -103,7 +103,7 @@ func TestServerJSONPackages(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := store.MCPServer{Slug: "tracker", Secrets: map[string]string{"TRACKER_TOKEN": "s1"}, FieldValues: map[string]string{"project": "core", "read-only": "true", "tenant": "acme"}}
-	c := CommandOf("tracker", pkg, store.MCPInstall{Registry: "pypi", Package: "tracker-mcp", Version: "2.3.0"}, displayValues(m, pkg.Fields()))
+	c := CommandOf("tracker", pkg, store.MCPInstall{Registry: "pypi", Package: "tracker-mcp", Version: "2.3.0"}, displayValues(m, pkg.Fields()), nil)
 	if c.Run != "/opt/mcp/tracker/venv/bin/tracker-mcp serve --project=core --read-only" {
 		t.Fatalf("run %q", c.Run)
 	}
@@ -120,10 +120,10 @@ func TestServerJSONPackages(t *testing.T) {
 	}
 	// In placeholder mode the process gets the placeholder, and the page shows it.
 	m.Placeholders, m.PlaceholderHosts = map[string]string{"TRACKER_TOKEN": "studio-abc"}, map[string][]string{"TRACKER_TOKEN": {"api.tracker.example"}}
-	if c := CommandOf("tracker", pkg, store.MCPInstall{Registry: "pypi", Package: "tracker-mcp", Version: "2.3.0"}, displayValues(m, pkg.Fields())); c.Env["TRACKER_TOKEN"] != "studio-abc" {
+	if c := CommandOf("tracker", pkg, store.MCPInstall{Registry: "pypi", Package: "tracker-mcp", Version: "2.3.0"}, displayValues(m, pkg.Fields()), nil); c.Env["TRACKER_TOKEN"] != "studio-abc" {
 		t.Fatalf("placeholder env %v", c.Env)
 	}
-	npm := CommandOf("gh", Package{RegistryType: "npm", Identifier: "@acme/gh-mcp", Version: "1.0.0"}, store.MCPInstall{Registry: "npm", Package: "@acme/gh-mcp", Version: "1.0.0"}, nil)
+	npm := CommandOf("gh", Package{RegistryType: "npm", Identifier: "@acme/gh-mcp", Version: "1.0.0"}, store.MCPInstall{Registry: "npm", Package: "@acme/gh-mcp", Version: "1.0.0"}, nil, nil)
 	if npm.Run != "/opt/mcp/gh/node_modules/.bin/gh-mcp" || len(npm.Install) != 1 ||
 		npm.Install[0] != "npm install --prefix /opt/mcp/gh --omit=dev --save-exact --no-fund --no-audit --no-update-notifier --cache /opt/mcp/gh/.cache @acme/gh-mcp@1.0.0" {
 		t.Fatalf("npm %+v", npm)

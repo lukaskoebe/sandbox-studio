@@ -307,6 +307,8 @@ func (s *Service) raiseBrokerCard(ctx context.Context, m store.MCPServer, a *bro
 	s.oauth.mu.Unlock()
 	if view.Computer == agentproto.MCPStudio {
 		view.ComputerName = "Studio itself"
+	} else if name, ok := agentproto.CallerCompanion(view.Computer); ok {
+		view.ComputerName = "its companion program " + name
 	} else if sb, err := s.Store.Sandbox(ctx, m.EnvironmentID, view.Computer); err == nil {
 		view.ComputerName = sb.Name
 	}
@@ -326,6 +328,9 @@ func (s *Service) raiseBrokerCard(ctx context.Context, m store.MCPServer, a *bro
 // processLive tells whether the server's process for computer runs, as far as Studio knows: it
 // has a session with it.
 func (s *Service) processLive(mcpID, computer string) bool {
+	if name, ok := agentproto.CallerCompanion(computer); ok {
+		return s.companionRuns(mcpID, name)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for k, u := range s.sessions {
@@ -726,6 +731,16 @@ func (s *Service) ForgetSignIn(ctx context.Context, m store.MCPServer, reset boo
 		if reset {
 			req.Files = nil
 		}
+		// The companions stop first, and start again once the sign-in is gone: they may keep it
+		// in the home too.
+		if err := s.stopCompanions(ctx, m, sb.ID); err != nil {
+			return m, err
+		}
+		defer func() {
+			if _, err := s.ensureCompanions(context.WithoutCancel(ctx), m, sb.ID); err != nil {
+				s.log().Warn("starting an MCP server's companions again", "mcp", m.Slug, "err", err)
+			}
+		}()
 		// The processes stop as their sessions close, which takes a moment.
 		deadline := time.Now().Add(10 * time.Second)
 		for {

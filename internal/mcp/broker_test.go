@@ -108,6 +108,9 @@ type fakeGuest struct {
 	logs      map[string]string                       // computer → its stderr, for MCPLog
 	ports     map[int]func(broker string, c net.Conn) // what listens on the VM's loopback
 	onOpen    func(agentproto.StartMCP)               // runs as a process starts
+	// made is what the install makes of each companion, by name (companions_test.go).
+	made map[string]agentproto.MCPCompanionInstalled
+	comp fakeCompanions
 }
 
 func program(slug string) string { return "/opt/mcp/" + slug + "/node_modules/.bin/tracker" }
@@ -130,7 +133,21 @@ func (g *fakeGuest) InstallMCP(ctx context.Context, _ string, req agentproto.MCP
 	if failure != "" {
 		return agentproto.MCPInstalled{Log: "npm error 404 Not Found", Failure: failure}, nil
 	}
-	return agentproto.MCPInstalled{Program: program(req.Server), Integrity: integrity, Log: "added 1 package"}, nil
+	out := agentproto.MCPInstalled{Program: program(req.Server), Integrity: integrity, Log: "added 1 package"}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, c := range req.Companions {
+		made, ok := g.made[c.Name]
+		if !ok {
+			return agentproto.MCPInstalled{Log: "no companion " + c.Name, Failure: "the package has no program " + c.Program}, nil
+		}
+		if c.Pinned && made.SHA256 != c.SHA256 {
+			return agentproto.MCPInstalled{Log: "pinned " + c.SHA256, Failure: "the download differs from the one pinned at the first install"}, nil
+		}
+		out.Companions = append(out.Companions, made)
+	}
+	g.comp.running = nil
+	return out, nil
 }
 
 func (g *fakeGuest) OpenMCP(_ context.Context, _ string, req agentproto.StartMCP) (io.ReadWriteCloser, error) {

@@ -135,6 +135,7 @@ func (s *Service) Jobs() []integrations.Job {
 		{Name: "mcp-login", Every: refreshLoginsEvery, Run: s.refreshLogins},
 		{Name: "mcp-device", Every: deviceEvery, Run: s.watchDevices},
 		{Name: "mcp-windows", Every: windowSweep, Run: s.sweepWindows},
+		{Name: "mcp-companions", Every: time.Minute, Run: s.keepCompanions},
 	}
 }
 
@@ -223,6 +224,8 @@ type Setup struct {
 	SandboxIDs   []string
 	// Source is what it was set up from: custom (the default), template or registry.
 	Source string
+	// Companions are a package server's companion programs, which its install makes.
+	Companions []store.MCPCompanion
 }
 
 // SecretStore keeps the studio-only secrets of a server's secret fields (secrets.Vault).
@@ -256,6 +259,9 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 	}
 	if len(in.Placeholders) > 0 {
 		return store.MCPServer{}, invalid("placeholder mode is for a package's secret fields: a remote server's secrets never leave Studio")
+	}
+	if len(in.Companions) > 0 {
+		return store.MCPServer{}, invalid("companion programs run next to a package server's processes: a remote server has none")
 	}
 	if in.Remote < 0 || in.Remote >= len(in.Parsed.Server.Remotes) {
 		return store.MCPServer{}, invalid("the server.json has %d remotes", len(in.Parsed.Server.Remotes))
@@ -410,6 +416,9 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 		m.Install.Bin = in.Parsed.Bin
 	}
 	if err := setPlaceholders(&m, fields, in.Placeholders); err != nil {
+		return store.MCPServer{}, err
+	}
+	if m.Companions, err = s.checkCompanions(ctx, in.EnvironmentID, in.Companions); err != nil {
 		return store.MCPServer{}, err
 	}
 	for _, f := range fields {

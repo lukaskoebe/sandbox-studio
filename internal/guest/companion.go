@@ -571,11 +571,14 @@ func (s *companions) watch(st net.Conn, closed <-chan struct{}) error {
 		s.mu.Unlock()
 	}()
 	for {
-		b, _ := json.Marshal(s.statesLocked())
+		states := s.statesLocked()
+		b, _ := json.Marshal(states)
 		if string(b) != string(last) {
 			last = b
+			states.Clock = time.Now().Unix()
+			out, _ := json.Marshal(states)
 			s.mu.Unlock()
-			_, err := st.Write(append(b, '\n'))
+			_, err := st.Write(append(out, '\n'))
 			s.mu.Lock()
 			if err != nil {
 				return err
@@ -677,7 +680,9 @@ func (a *Agent) setCompanions(st net.Conn, br *bufio.Reader) error {
 	}
 	s := a.companions()
 	s.set(req.Server, req.Companions)
-	return agentproto.WriteJSONLine(st, s.states())
+	states := s.states()
+	states.Clock = time.Now().Unix()
+	return agentproto.WriteJSONLine(st, states)
 }
 
 // watchCompanions answers KindMCPCompanionWatch.
