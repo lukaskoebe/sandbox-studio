@@ -262,6 +262,9 @@ type PairInfo struct {
 	Words       []string `json:"words"`
 	Fingerprint string   `json:"fingerprint"`
 	Paired      bool     `json:"paired"`
+	// Trusted: the name the page was opened by has the owner's own certificate, so the device
+	// needs no Studio CA there.
+	Trusted bool `json:"trusted"`
 }
 
 func (s *Server) servePair(w http.ResponseWriter, r *http.Request, ip string) {
@@ -271,10 +274,11 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request, ip string) {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		rpID, _, _ := relyingParty(r)
 		s.mu.Lock()
-		ca, url := s.ca, s.urlLocked()
+		ca, url, trusted := s.ca, s.urlLocked(), rpID != "" && s.own.covers(rpID, time.Now())
 		s.mu.Unlock()
-		info := PairInfo{URL: url, Words: []string{}}
+		info := PairInfo{URL: url, Words: []string{}, Trusted: trusted}
 		if ca != nil {
 			info.Words, info.Fingerprint = ca.Words(), ca.Fingerprint()
 		}

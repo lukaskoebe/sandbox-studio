@@ -127,7 +127,9 @@ type Server struct {
 	settings   Settings
 	ca         *CA
 	leaf       *tls.Certificate
-	names      []string // the certificate's names, the one devices should use first
+	own        ownCert  // the owner's own certificate, served for its names (owncert.go)
+	names      []string // the listener's names, the one devices should use first: the leaf's and the own certificate's
+	ownReach   []string // the own certificate's names that resolve to an address the listener binds
 	port       int
 	routerName string // the router's name for the host when one resolves, used or not
 	hostname   string
@@ -234,7 +236,7 @@ func (s *Server) load(ctx context.Context) error {
 	s.mu.Lock()
 	s.settings, s.ca = set, ca
 	s.mu.Unlock()
-	return nil
+	return s.loadOwnCert(ctx)
 }
 
 func (s *Server) loadCA(ctx context.Context) (*CA, error) {
@@ -356,28 +358,36 @@ func (s *Server) apply(ctx context.Context) {
 		s.logger().Warn("remote access: list the network interfaces", "err", err)
 		return
 	}
-	names, router := s.namesFor(ctx, set, ca, addrs)
+	now := time.Now()
+	s.refreshOwnCert(now)
+	names, router := s.namesFor(ctx, set, ca, addrs, now)
+	// Studio's own leaf has the names its CA may sign for; the own certificate the rest.
+	var leafNames []string
+	for _, n := range names {
+		if ca.Permits(n) {
+			leafNames = append(leafNames, n)
+		}
+	}
 	port := set.Port
 	if port == 0 {
 		port = s.DefaultPort
 	}
-	now := time.Now()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	changed := false
 	if len(addrs) == 0 {
 		names = nil
-	} else if needsLeaf(s.leaf, names, now) {
-		leaf, err := ca.Leaf(names, now)
+	} else if needsLeaf(s.leaf, leafNames, now) {
+		leaf, err := ca.Leaf(leafNames, now)
 		if err != nil {
-			s.logger().Warn("remote access: issue the listener's certificate", "names", names, "err", err)
+			s.logger().Warn("remote access: issue the listener's certificate", "names", leafNames, "err", err)
 			s.closeAllLocked()
 			s.problems = map[string]string{"": err.Error()}
 			return
 		}
 		s.leaf, changed = leaf, true
-		s.logger().Info("remote access: new certificate", "names", names, "until", leaf.Leaf.NotAfter.Format(time.DateOnly))
+		s.logger().Info("remote access: new certificate", "names", leafNames, "until", leaf.Leaf.NotAfter.Format(time.DateOnly))
 	}
 	if !slices.Equal(s.names, names) || s.port != port || s.routerName != router {
 		changed = true
@@ -464,11 +474,16 @@ func (s *Server) tlsConfig() *tls.Config {
 	return &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		NextProtos: []string{"http/1.1"},
-		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if s.leaf == nil {
 				return nil, errors.New("remote access is off")
+			}
+			// A device that asks for a name of the owner's certificate gets it; any other name,
+			// an address or none gets Studio's own leaf.
+			if s.own.covers(hello.ServerName, time.Now()) {
+				return s.own.cert, nil
 			}
 			return s.leaf, nil
 		},
@@ -555,18 +570,24 @@ func (c *trackedConn) Close() error {
 	return c.Conn.Close()
 }
 
-// namesFor finds the certificate's names for addrs: the name devices use first, then
-// <hostname>.local, then each address. It also returns the router's name for the host when
-// one resolves to addrs, whether the CA permits it or not.
-func (s *Server) namesFor(ctx context.Context, set Settings, ca *CA, addrs []netip.Addr) ([]string, string) {
-	key := fmt.Sprint(addrs, set.Name)
+// namesFor finds the listener's names for addrs: the name devices use first, then the own
+// certificate's names that resolve to addrs, the router's name, <hostname>.local, each address,
+// and the own certificate's other names. A device needs no Studio CA for the own certificate's
+// names, so those that lead here come before the leaf's. It also returns the router's name for
+// the host when one resolves to addrs, whether the CA permits it or not.
+func (s *Server) namesFor(ctx context.Context, set Settings, ca *CA, addrs []netip.Addr, now time.Time) ([]string, string) {
+	s.mu.Lock()
+	own := s.own
+	s.mu.Unlock()
+	exact := own.exactNames(now)
+	key := fmt.Sprint(addrs, set.Name, exact)
 	s.mu.Lock()
 	fresh := s.resolvedOn == key && time.Since(s.resolvedAt) < resolveEvery && s.hostname != ""
-	host, router := s.hostname, s.routerName
+	host, router, reach := s.hostname, s.routerName, s.ownReach
 	s.mu.Unlock()
 	if !fresh {
 		d := s.discover(ctx)
-		host, router = d.host, ""
+		host, router, reach = d.host, "", nil
 		for _, dom := range d.domains {
 			name := host + "." + dom
 			if host != "" && resolvesTo(s.lookup(ctx, name), addrs) {
@@ -574,18 +595,26 @@ func (s *Server) namesFor(ctx context.Context, set Settings, ca *CA, addrs []net
 				break
 			}
 		}
+		for _, n := range exact {
+			if resolvesTo(s.lookup(ctx, n), addrs) {
+				reach = append(reach, n)
+			}
+		}
 		s.mu.Lock()
-		s.hostname, s.domains, s.routerName, s.resolvedOn, s.resolvedAt = host, d.domains, router, key, time.Now()
+		s.hostname, s.domains, s.routerName, s.ownReach, s.resolvedOn, s.resolvedAt = host, d.domains, router, reach, key, time.Now()
 		s.mu.Unlock()
 	}
 	var names []string
 	add := func(n string) {
 		n = strings.ToLower(n)
-		if n != "" && ca.Permits(n) && !slices.Contains(names, n) {
+		if n != "" && (ca.Permits(n) || own.covers(n, now)) && !slices.Contains(names, n) {
 			names = append(names, n)
 		}
 	}
 	add(set.Name)
+	for _, n := range reach {
+		add(n)
+	}
 	if router != "" {
 		add(router)
 	}
@@ -594,6 +623,11 @@ func (s *Server) namesFor(ctx context.Context, set Settings, ca *CA, addrs []net
 	}
 	for _, a := range addrs {
 		add(a.String())
+	}
+	// The own certificate's other names: the Host check takes them, and the certificate's
+	// holder is who controls where they lead.
+	for _, n := range exact {
+		add(n)
 	}
 	return names, router
 }

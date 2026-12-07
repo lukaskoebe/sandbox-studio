@@ -117,8 +117,11 @@ var MoveRemoteWifi func(ctx context.Context, away bool)
 //	                                    and last sign-in that much earlier, in memory
 //	PUT  /api/e2e/remote/wifi             {"away": true}: the fake Wi-Fi on another network,
 //	                                    127.0.1.2/24; false brings it home to 127.0.0.2/24
+//	POST /api/e2e/remote/own-cert         {"dir", "names", "days"}: a certificate and key file for
+//	                                    names, as tailscale cert writes them (owncert.go)
 func (r *Runtime) Control() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/e2e/remote/own-cert", serveOwnCert)
 	mux.HandleFunc("POST /api/e2e/remote/devices/{id}/age", func(w http.ResponseWriter, req *http.Request) {
 		var body struct {
 			Days int `json:"days"`

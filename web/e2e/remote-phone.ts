@@ -5,6 +5,8 @@ import { expect } from "./fixtures"
 // names the computer studio-e2e.fritz.box (cmd/studio/remote_e2e.go). The "phone" is a
 // Chromium of its own that resolves that name to 127.0.0.2.
 export const remoteName = "studio-e2e.fritz.box"
+/** The computer's tailnet name, which a test has its own certificate for. */
+export const tailnetName = "studio-e2e.tail0e2e.ts.net"
 export const homeWifi = "Wi-Fi (wlan0) on 127.0.0.0/24"
 
 /** A request from the phone's page itself, with its cookies and its browser's headers. */
@@ -74,10 +76,12 @@ export async function pair(
   await expect(dialog).toBeHidden()
 }
 
-/** The phone's own Chromium, which resolves Studio's name to the fake Wi-Fi's address. */
+/** The phone's own Chromium, which resolves Studio's names to the fake Wi-Fi's address. */
 export function launchPhone() {
   return chromium.launch({
     executablePath: process.env.PW_CHROMIUM || undefined,
-    args: [`--host-resolver-rules=MAP ${remoteName} 127.0.0.2`],
+    args: [
+      `--host-resolver-rules=MAP ${remoteName} 127.0.0.2, MAP ${tailnetName} 127.0.0.2`,
+    ],
   })
 }

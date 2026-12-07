@@ -42,6 +42,16 @@ type fakeNet struct {
 	ifaces  map[string][]string
 	asked   []string
 	sockets map[string]net.Listener // by the address asked for
+	dns     map[string]string       // more names the lookup resolves, each to an address
+}
+
+func (f *fakeNet) resolve(name, addr string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.dns == nil {
+		f.dns = map[string]string{}
+	}
+	f.dns[name] = addr
 }
 
 func (f *fakeNet) set(name string, addrs ...string) {
@@ -119,6 +129,11 @@ func newTestServer(t *testing.T, app http.Handler, tier func(*http.Request) Tier
 				out = append(out, netip.MustParsePrefix(a).Addr())
 			}
 			return out, nil
+		}
+		fn.mu.Lock()
+		defer fn.mu.Unlock()
+		if a, ok := fn.dns[host]; ok {
+			return []netip.Addr{netip.MustParseAddr(a)}, nil
 		}
 		return nil, nil
 	}

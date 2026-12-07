@@ -107,6 +107,30 @@ func (s *Server) registerRemote(api huma.API) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "setRemoteCertificate", Method: http.MethodPut, Path: "/api/remote/certificate", Tags: []string{"remote"},
+		Summary:     "Serve your own certificate for its names",
+		Description: "Points the listener at a certificate and key file in PEM, such as what tailscale cert writes for a tailnet name. Devices that open one of its names get it, and need no Studio CA; every other name keeps Studio's own certificate. Studio reads the files again when they change. Refused, saying why, when a file doesn't parse, the key isn't the certificate's, the certificate isn't valid now, or none of its names lead to an address remote access listens on. Only on the host.",
+	}, func(ctx context.Context, in *struct{ Body remote.OwnCertFiles }) (*struct{ Body remote.Access }, error) {
+		if err := s.remoteOn(); err != nil {
+			return nil, err
+		}
+		v, err := s.Remote.SetOwnCert(ctx, in.Body)
+		return &struct{ Body remote.Access }{v}, remoteError(err)
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "removeRemoteCertificate", Method: http.MethodDelete, Path: "/api/remote/certificate", Tags: []string{"remote"},
+		Summary:     "Stop serving your own certificate",
+		Description: "Devices get Studio's own certificate for every name again. A name devices use that only your certificate covered goes too. Only on the host.",
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body remote.Access }, error) {
+		if err := s.remoteOn(); err != nil {
+			return nil, err
+		}
+		v, err := s.Remote.RemoveOwnCert(ctx)
+		return &struct{ Body remote.Access }{v}, remoteError(err)
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "openRemotePairing", Method: http.MethodPost, Path: "/api/remote/pairings", Tags: []string{"remote"},
 		DefaultStatus: http.StatusCreated,
 		Description:   "Opens a pairing for a new device, closing any other: QR 2 and the code. Remote access must be on. Only on the host.",

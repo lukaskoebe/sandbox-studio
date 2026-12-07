@@ -8,6 +8,7 @@ import {
   ListBulletsIcon,
   PencilSimpleIcon,
   PlusIcon,
+  SealCheckIcon,
   TrashIcon,
   WarningIcon,
   WifiHighIcon,
@@ -126,12 +127,23 @@ export function RemoteSettings() {
           )}
           <ListenSection v={v} />
           {v.ca && <CertificateSection v={v} />}
+          {v.ca && <OwnCertificateSection v={v} />}
           <DevicesSection v={v} />
           <LogSection />
         </>
       )}
     </SettingsPage>
   )
+}
+
+/** The name in a URL, without its port. */
+function urlHost(url: string | undefined) {
+  if (!url) return undefined
+  try {
+    return new URL(url).hostname
+  } catch {
+    return undefined
+  }
 }
 
 /** A list Studio sends empty, never null; a null one still mustn't break the page. */
@@ -255,6 +267,8 @@ function ListenSection({ v }: { v: RemoteAccess }) {
   const virtual = rows.filter((r) => !r.real)
   // A network that hands out no DNS domain, as always on Windows, has none.
   const domain = orEmpty(v.domains).at(0)
+  // With no name set, the URL's name is your own certificate's when one leads here.
+  const ownName = v.urlTrusted && !v.settings.name ? urlHost(v.url) : undefined
   // A ticked network of a virtual interface stays in view.
   const shown = rows.filter((r) => showAll || r.real || ticked.includes(r.key))
   const portNumber = port.trim() === "" ? 0 : Number(port)
@@ -345,6 +359,7 @@ function ListenSection({ v }: { v: RemoteAccess }) {
               autoComplete="off"
               spellCheck={false}
               placeholder={
+                ownName ||
                 v.routerName ||
                 (!v.on && domain
                   ? `${v.hostname}.${domain}`
@@ -354,11 +369,13 @@ function ListenSection({ v }: { v: RemoteAccess }) {
               onChange={(e) => setName(e.target.value)}
             />
             <FieldDescription>
-              {v.routerName
-                ? `Empty uses ${v.routerName}, your router's name for this computer, which works over its VPN too.`
-                : !v.on && domain
-                  ? `Empty uses ${v.hostname}.${domain}, your router's name for this computer, if it points at a ticked address; else ${v.hostname}.local.`
-                  : `Empty uses ${v.hostname}.local, which works on this network only.`}{" "}
+              {ownName
+                ? `Empty uses ${ownName}, your own certificate's name, which devices open without Studio's CA.`
+                : v.routerName
+                  ? `Empty uses ${v.routerName}, your router's name for this computer, which works over its VPN too.`
+                  : !v.on && domain
+                    ? `Empty uses ${v.hostname}.${domain}, your router's name for this computer, if it points at a ticked address; else ${v.hostname}.local.`
+                    : `Empty uses ${v.hostname}.local, which works on this network only.`}{" "}
               Use the same name on every device: a device that uses the address
               at home and the name away has to pair twice.
               {v.routerNameNote ? ` ${v.routerNameNote}` : ""}
@@ -574,6 +591,226 @@ function CertificateSection({ v }: { v: RemoteAccess }) {
             >
               {make.isPending && <Spinner />}
               Make a new CA
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  )
+}
+
+/**
+ * Your own certificate (docs/design/remote-access.md, "Bring your own"): a certificate and key
+ * file, such as what tailscale cert writes for a tailnet name. The listener serves it to the
+ * devices that open one of its names, which then need no Studio CA.
+ */
+function OwnCertificateSection({ v }: { v: RemoteAccess }) {
+  const refresh = useRefresh()
+  const own = v.ownCert
+  const [editing, setEditing] = useState(false)
+  const [certFile, setCertFile] = useState(own?.certFile ?? "")
+  const [keyFile, setKeyFile] = useState(own?.keyFile ?? "")
+  const [error, setError] = useState<string>()
+  const [removing, setRemoving] = useState(false)
+  const use = $api.useMutation("put", "/api/remote/certificate", {
+    onSuccess: (data) => {
+      setError(undefined)
+      setEditing(false)
+      refresh()
+      toast.success("Studio serves your certificate", {
+        description: `Devices that open ${orEmpty(data.ownCert?.names).join(", ")} need no Studio CA.`,
+      })
+    },
+    onError: (err) => setError(errorMessage(err)),
+  })
+  const remove = $api.useMutation("delete", "/api/remote/certificate", {
+    onSuccess: () => {
+      setRemoving(false)
+      setCertFile("")
+      setKeyFile("")
+      refresh()
+      toast.success("Studio serves its own certificate again")
+    },
+    onError: (err) =>
+      toast.error("Could not stop using your certificate", {
+        description: errorMessage(err),
+      }),
+  })
+  const names = orEmpty(own?.names)
+  const form = !own || editing
+  return (
+    <section className="grid gap-2">
+      <SectionHeader title="Your own certificate" icon={SealCheckIcon} />
+      <p className="max-w-3xl text-xs/relaxed text-muted-foreground">
+        Have a certificate devices already trust for a name of this computer,
+        such as the one tailscale cert makes for its tailnet name? Point Studio
+        at its files. Devices that open that name need no Studio CA; every other
+        name keeps Studio&apos;s own. Studio reads the files again when they
+        change, as a renewal does.
+      </p>
+      <div className="grid gap-3 rounded-(--radius) border bg-card p-3 text-xs">
+        {own && (
+          <div className="grid gap-1">
+            <p className="font-mono text-sm" aria-label="Certificate names">
+              {names.length > 0 ? names.join(", ") : "No certificate read yet"}
+            </p>
+            {own.expiresAt && (
+              <p className="text-muted-foreground">
+                {own.issuer ? `Signed by ${own.issuer}, good` : "Good"} until{" "}
+                {when(own.expiresAt)}.
+                {own.serving
+                  ? " Devices that open one of its names get it."
+                  : ""}
+              </p>
+            )}
+            <p className="font-mono text-caption break-all text-muted-foreground">
+              {own.certFile} · {own.keyFile}
+            </p>
+            {own.problem ? (
+              <p
+                role="alert"
+                className="flex gap-1.5 text-amber-700 dark:text-amber-400"
+              >
+                <WarningIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                {own.problem}
+              </p>
+            ) : (
+              own.expiring && (
+                <p className="flex gap-1.5 text-amber-700 dark:text-amber-400">
+                  <WarningIcon
+                    className="mt-0.5 size-3.5 shrink-0"
+                    aria-hidden
+                  />
+                  It ends soon and hasn&apos;t been renewed. Run tailscale cert
+                  again, or renew it the way you got it.
+                </p>
+              )
+            )}
+          </div>
+        )}
+        {form ? (
+          <form
+            className="grid gap-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              use.mutate({
+                body: { certFile: certFile.trim(), keyFile: keyFile.trim() },
+              })
+            }}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="remote-cert-file">
+                  Certificate file
+                </FieldLabel>
+                <Input
+                  id="remote-cert-file"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="~/certs/studio-host.tail1234.ts.net.crt"
+                  value={certFile}
+                  onChange={(e) => setCertFile(e.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="remote-key-file">Key file</FieldLabel>
+                <Input
+                  id="remote-key-file"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="~/certs/studio-host.tail1234.ts.net.key"
+                  value={keyFile}
+                  onChange={(e) => setKeyFile(e.target.value)}
+                />
+              </Field>
+            </div>
+            {!v.on && (
+              <p className="text-muted-foreground">
+                Turn remote access on first: Studio checks the
+                certificate&apos;s names against the addresses it listens on.
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="text-destructive">
+                {error}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <Button
+                type="submit"
+                disabled={
+                  !v.on || use.isPending || !certFile.trim() || !keyFile.trim()
+                }
+              >
+                {use.isPending && <Spinner />}
+                Use this certificate
+              </Button>
+              {own && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setEditing(false)
+                    setError(undefined)
+                  }}
+                >
+                  Cancel
+                </Button>
+              )}
+            </div>
+          </form>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setCertFile(own.certFile)
+                setKeyFile(own.keyFile)
+                setEditing(true)
+              }}
+            >
+              Choose other files…
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setRemoving(true)}
+            >
+              Stop using it…
+            </Button>
+          </div>
+        )}
+      </div>
+      <p className="max-w-3xl text-caption text-muted-foreground">
+        For a tailnet: tick tailscale0 under Listen on, run tailscale cert for
+        this computer&apos;s name, and let the user Studio runs as read both
+        files. Pairings and passkeys belong to a name: a device paired under
+        another name pairs again under this one, and adds its passkey again.
+      </p>
+      <AlertDialog open={removing} onOpenChange={setRemoving}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Stop using your certificate?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Devices that open {names.join(", ") || "its names"} get
+              Studio&apos;s own certificate then, which they refuse unless they
+              installed Studio&apos;s CA.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={remove.isPending}
+              onClick={(e) => {
+                e.preventDefault()
+                remove.mutate({})
+              }}
+            >
+              {remove.isPending && <Spinner />}
+              Stop using it
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

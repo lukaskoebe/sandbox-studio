@@ -99,6 +99,30 @@ func (s *Server) Checks(ctx context.Context) []doctor.Check {
 		}
 		out = append(out, lc)
 	}
+
+	s.mu.Lock()
+	own := s.ownCertViewLocked(now)
+	s.mu.Unlock()
+	if own != nil {
+		oc := doctor.Check{ID: "remote-own-certificate", Name: "Remote access: your own certificate", Status: doctor.OK}
+		switch {
+		case own.ExpiresAt == nil:
+			oc.Status, oc.Message = doctor.Fail, own.Problem
+			oc.Fix = "Fix the files, or choose others in Settings → Remote access. Until then devices get Studio's own certificate."
+		case !now.Before(*own.ExpiresAt):
+			oc.Status, oc.Message = doctor.Fail, "It expired on "+own.ExpiresAt.Format(time.DateOnly)+": devices that open "+strings.Join(own.Names, ", ")+" refuse the connection."
+			oc.Fix = "Renew it, such as with tailscale cert. Studio reads the files again when they change."
+		case own.Problem != "":
+			oc.Status, oc.Message = doctor.Warn, own.Problem+" Studio serves the one it read before, until "+own.ExpiresAt.Format(time.DateOnly)+"."
+			oc.Fix = "Fix the files, or choose others in Settings → Remote access."
+		case own.Expiring:
+			oc.Status, oc.Message = doctor.Warn, "It ends on "+own.ExpiresAt.Format(time.DateOnly)+" and hasn't been renewed."
+			oc.Fix = "Renew it, such as with tailscale cert. Studio reads the files again when they change."
+		default:
+			oc.Message = "Serves " + strings.Join(own.Names, ", ") + " until " + own.ExpiresAt.Format(time.DateOnly) + "."
+		}
+		out = append(out, oc)
+	}
 	return out
 }
 

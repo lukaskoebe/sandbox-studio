@@ -3870,6 +3870,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/remote/certificate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Serve your own certificate for its names
+         * @description Points the listener at a certificate and key file in PEM, such as what tailscale cert writes for a tailnet name. Devices that open one of its names get it, and need no Studio CA; every other name keeps Studio's own certificate. Studio reads the files again when they change. Refused, saying why, when a file doesn't parse, the key isn't the certificate's, the certificate isn't valid now, or none of its names lead to an address remote access listens on. Only on the host.
+         */
+        put: operations["setRemoteCertificate"];
+        post?: never;
+        /**
+         * Stop serving your own certificate
+         * @description Devices get Studio's own certificate for every name again. A name devices use that only your certificate covered goes too. Only on the host.
+         */
+        delete: operations["removeRemoteCertificate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/remote/devices": {
         parameters: {
             query?: never;
@@ -4303,6 +4327,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the browser sessions on this computer
+         * @description The sessions login links started: the host's browsers, the desktop app, the terminal UI and running studio commands. Each lasts 30 days, or until it logs out. Only on the host.
+         */
+        get: operations["listWebSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/sessions/sign-out-everywhere": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End every browser session on this computer
+         * @description Ends every session a login link started, the one asking included: each browser, the desktop app and the terminal UI need a new login link. Event streams and terminals open with them close now. Paired devices stay paired. Only on the host.
+         */
+        post: operations["signOutEverywhere"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/shutdown": {
         parameters: {
             query?: never;
@@ -4467,12 +4531,14 @@ export interface components {
             leafExpires?: string;
             /** @description The addresses listened on, with the port */
             listening: string[];
-            /** @description The certificate's names: the one devices should use first, then <hostname>.local and each address */
+            /** @description The names the listener answers: the one devices should use first, then <hostname>.local, each address, and your own certificate's names */
             names: string[];
             /** @description Studio was started with -remote=off: the listener stays closed whatever the settings say */
             offByFlag: boolean;
             /** @description The listener is listening on at least one address */
             on: boolean;
+            /** @description Your own certificate, such as tailscale cert's for a tailnet name; absent without one */
+            ownCert?: components["schemas"]["OwnCertView"];
             /** @description Why an address isn't listened on, such as a port in use */
             problems: string[];
             /** @description The router's name for this computer, when one resolves to an address the listener binds */
@@ -4484,6 +4550,8 @@ export interface components {
             suggestedSuffix: string;
             /** @description The address devices open, by the name they should use */
             url?: string;
+            /** @description Your own certificate covers the URL's name: devices that open it don't need Studio's CA */
+            urlTrusted: boolean;
         };
         ActionPayload: {
             /** @description The browser action, such as click or fill */
@@ -7927,6 +7995,28 @@ export interface components {
             note?: string;
             text: string;
         };
+        OwnCertFiles: {
+            /** @description The certificate in PEM, the chain after it, such as studio-host.tail1234.ts.net.crt */
+            certFile: string;
+            /** @description Its private key in PEM, such as studio-host.tail1234.ts.net.key */
+            keyFile: string;
+        };
+        OwnCertView: {
+            certFile: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** @description It ends within 14 days and hasn't been renewed */
+            expiring: boolean;
+            /** @description Who signed it, such as Let's Encrypt's R11 */
+            issuer?: string;
+            keyFile: string;
+            /** @description The names it covers; a name with * covers one label in its place */
+            names: string[];
+            /** @description What's wrong with the files as they are now, in plain words; the last good certificate is served while it lasts */
+            problem?: string;
+            /** @description The listener serves it to devices that open one of its names */
+            serving: boolean;
+        };
         PRBranch: {
             ref: string;
             sha: string;
@@ -9461,6 +9551,10 @@ export interface components {
             /** Format: int64 */
             writes: number;
         };
+        SessionsOutBody: {
+            /** @description The sessions that haven't expired, oldest first */
+            sessions: components["schemas"]["WebSession"][];
+        };
         SetCheckpointScheduleInBody: {
             /** @description Take a checkpoint after every agent turn that changed files instead, with everyHours 0 */
             afterTasks?: boolean;
@@ -9654,6 +9748,13 @@ export interface components {
         SignInPreviewRequest: {
             password: string;
             username: string;
+        };
+        SignOutOutBody: {
+            /**
+             * Format: int64
+             * @description How many sessions ended
+             */
+            ended: number;
         };
         SignPayload: {
             /** @description The directory git signed in, as the sandbox told it */
@@ -10425,6 +10526,17 @@ export interface components {
             sizeUnits: string[] | null;
             tools: string[] | null;
             topLevelKeys: string[] | null;
+        };
+        WebSession: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The session of the request that asked */
+            current: boolean;
+            /** Format: date-time */
+            expiresAt: string;
+            id: string;
+            /** @description The browser or program that signed in, as it named itself */
+            userAgent: string;
         };
         Why: {
             /** Format: double */
@@ -20254,6 +20366,68 @@ export interface operations {
             };
         };
     };
+    setRemoteCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnCertFiles"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeRemoteCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listRemoteDevices: {
         parameters: {
             query?: never;
@@ -21194,6 +21368,64 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listWebSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    signOutEverywhere: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignOutOutBody"];
+                };
             };
             /** @description Error */
             default: {

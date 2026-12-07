@@ -56,7 +56,9 @@ export function AddDeviceDialog({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const [step, setStep] = useState<"ca" | "pair">("ca")
+  // A device that opens a name of your own certificate needs no Studio CA: no first step.
+  const trusted = access.urlTrusted
+  const [step, setStep] = useState<"ca" | "pair">(trusted ? "pair" : "ca")
   const [pairing, setPairing] = useState<PairingView>()
   const [error, setError] = useState<string>()
   const open = $api.useMutation("post", "/api/remote/pairings")
@@ -97,6 +99,14 @@ export function AddDeviceDialog({
       }
     )
   }
+
+  // Without the CA step the pairing opens with the dialog.
+  const opened = useRef(false)
+  useEffect(() => {
+    if (!trusted || opened.current) return
+    opened.current = true
+    start()
+  })
 
   const close = () => {
     if (live.current) cancel.mutate({ params: { path: { id: live.current } } })
@@ -248,11 +258,26 @@ export function AddDeviceDialog({
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>Add a device · 2 of 2</DialogTitle>
+              <DialogTitle>
+                {trusted ? "Add a device" : "Add a device · 2 of 2"}
+              </DialogTitle>
               <DialogDescription>
                 Scan this with the phone, or open the address and type the code.
+                {trusted &&
+                  " Your own certificate covers this name, so the phone needs no Studio CA."}
               </DialogDescription>
             </DialogHeader>
+            {!p && (
+              <div className="grid h-48 place-items-center">
+                {error ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {error}
+                  </p>
+                ) : (
+                  <Spinner />
+                )}
+              </div>
+            )}
             {p && (
               <div className="grid justify-items-center gap-3 text-xs">
                 <QRCode svg={p.qr} label="QR code to pair the phone" />

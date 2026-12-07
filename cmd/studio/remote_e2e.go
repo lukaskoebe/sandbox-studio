@@ -44,9 +44,13 @@ func remoteHooks(s *remote.Server) {
 		return []remote.Interface{bridge, lan}, nil
 	}
 	s.Discover = func(context.Context) (string, []string) { return "studio-e2e", []string{"fritz.box"} }
-	// The router answers at home only.
+	// The router answers at home only. The tailnet's name, which the tests have a certificate
+	// for, leads to the fake Wi-Fi too.
 	s.Lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
-		if host == "studio-e2e.fritz.box" && !e2eOut.Load() {
+		switch {
+		case host == "studio-e2e.fritz.box" && !e2eOut.Load():
+			return []netip.Addr{e2eHome.Addr()}, nil
+		case host == "studio-e2e.tail0e2e.ts.net":
 			return []netip.Addr{e2eHome.Addr()}, nil
 		}
 		return nil, nil

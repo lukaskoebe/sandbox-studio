@@ -50,7 +50,7 @@
             "type": "array"
           },
           "names": {
-            "description": "The certificate's names: the one devices should use first, then \u003chostname\u003e.local and each address",
+            "description": "The names the listener answers: the one devices should use first, then \u003chostname\u003e.local, each address, and your own certificate's names",
             "items": {
               "type": "string"
             },
@@ -63,6 +63,10 @@
           "on": {
             "description": "The listener is listening on at least one address",
             "type": "boolean"
+          },
+          "ownCert": {
+            "$ref": "#/components/schemas/OwnCertView",
+            "description": "Your own certificate, such as tailscale cert's for a tailnet name; absent without one"
           },
           "problems": {
             "description": "Why an address isn't listened on, such as a port in use",
@@ -89,12 +93,17 @@
           "url": {
             "description": "The address devices open, by the name they should use",
             "type": "string"
+          },
+          "urlTrusted": {
+            "description": "Your own certificate covers the URL's name: devices that open it don't need Studio's CA",
+            "type": "boolean"
           }
         },
         "required": [
           "on",
           "offByFlag",
           "names",
+          "urlTrusted",
           "listening",
           "problems",
           "settings",
@@ -9957,6 +9966,72 @@
         ],
         "type": "object"
       },
+      "OwnCertFiles": {
+        "additionalProperties": false,
+        "properties": {
+          "certFile": {
+            "description": "The certificate in PEM, the chain after it, such as studio-host.tail1234.ts.net.crt",
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "keyFile": {
+            "description": "Its private key in PEM, such as studio-host.tail1234.ts.net.key",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "certFile",
+          "keyFile"
+        ],
+        "type": "object"
+      },
+      "OwnCertView": {
+        "additionalProperties": false,
+        "properties": {
+          "certFile": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiring": {
+            "description": "It ends within 14 days and hasn't been renewed",
+            "type": "boolean"
+          },
+          "issuer": {
+            "description": "Who signed it, such as Let's Encrypt's R11",
+            "type": "string"
+          },
+          "keyFile": {
+            "type": "string"
+          },
+          "names": {
+            "description": "The names it covers; a name with * covers one label in its place",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "problem": {
+            "description": "What's wrong with the files as they are now, in plain words; the last good certificate is served while it lasts",
+            "type": "string"
+          },
+          "serving": {
+            "description": "The listener serves it to devices that open one of its names",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "certFile",
+          "keyFile",
+          "names",
+          "serving",
+          "expiring"
+        ],
+        "type": "object"
+      },
       "PRBranch": {
         "additionalProperties": false,
         "properties": {
@@ -14266,6 +14341,22 @@
         ],
         "type": "object"
       },
+      "SessionsOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "sessions": {
+            "description": "The sessions that haven't expired, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/WebSession"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "type": "object"
+      },
       "SetCheckpointScheduleInBody": {
         "additionalProperties": false,
         "properties": {
@@ -14829,6 +14920,20 @@
         "required": [
           "username",
           "password"
+        ],
+        "type": "object"
+      },
+      "SignOutOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ended": {
+            "description": "How many sessions ended",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ended"
         ],
         "type": "object"
       },
@@ -17054,6 +17159,38 @@
           "resourceKeys",
           "tools",
           "sizeUnits"
+        ],
+        "type": "object"
+      },
+      "WebSession": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "current": {
+            "description": "The session of the request that asked",
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "userAgent": {
+            "description": "The browser or program that signed in, as it named itself",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "userAgent",
+          "createdAt",
+          "expiresAt",
+          "current"
         ],
         "type": "object"
       },
@@ -33139,6 +33276,80 @@
         "x-studio-tier": "local"
       }
     },
+    "/api/remote/certificate": {
+      "delete": {
+        "description": "Devices get Studio's own certificate for every name again. A name devices use that only your certificate covered goes too. Only on the host.",
+        "operationId": "removeRemoteCertificate",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop serving your own certificate",
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
+      },
+      "put": {
+        "description": "Points the listener at a certificate and key file in PEM, such as what tailscale cert writes for a tailnet name. Devices that open one of its names get it, and need no Studio CA; every other name keeps Studio's own certificate. Studio reads the files again when they change. Refused, saying why, when a file doesn't parse, the key isn't the certificate's, the certificate isn't valid now, or none of its names lead to an address remote access listens on. Only on the host.",
+        "operationId": "setRemoteCertificate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnCertFiles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Serve your own certificate for its names",
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
     "/api/remote/devices": {
       "get": {
         "description": "The paired devices, oldest first.",
@@ -34333,6 +34544,72 @@
           }
         },
         "summary": "Restart Studio, as `studio restart` does. Sandboxes keep running; chats in the middle of a turn stop.",
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/system/sessions": {
+      "get": {
+        "description": "The sessions login links started: the host's browsers, the desktop app, the terminal UI and running studio commands. Each lasts 30 days, or until it logs out. Only on the host.",
+        "operationId": "listWebSessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the browser sessions on this computer",
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/system/sessions/sign-out-everywhere": {
+      "post": {
+        "description": "Ends every session a login link started, the one asking included: each browser, the desktop app and the terminal UI need a new login link. Event streams and terminals open with them close now. Paired devices stay paired. Only on the host.",
+        "operationId": "signOutEverywhere",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignOutOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "End every browser session on this computer",
         "tags": [
           "system"
         ],

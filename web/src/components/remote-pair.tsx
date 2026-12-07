@@ -19,6 +19,8 @@ type PairInfo = {
   words: string[]
   fingerprint: string
   paired: boolean
+  /** The name this page was opened by has the owner's own certificate: no Studio CA needed. */
+  trusted?: boolean
 }
 
 /** A pairing endpoint's refusal, with its HTTP status when Studio answered. */
@@ -349,6 +351,16 @@ export function CertificatePage() {
   )
   return (
     <Screen title="Trust Studio's certificate">
+      {info?.trusted && (
+        <p role="note" className="text-sm">
+          This name has a certificate your browser already trusts, so this phone
+          doesn&apos;t need Studio&apos;s here.{" "}
+          <a href="/pair" className="underline underline-offset-4">
+            Pair this phone
+          </a>{" "}
+          instead. Install Studio&apos;s only to open Studio by its other names.
+        </p>
+      )}
       <p className="text-sm text-muted-foreground">
         Your browser warned about this page&apos;s certificate. That&apos;s
         expected until this phone trusts Studio&apos;s own. Compare these words
@@ -412,6 +424,7 @@ export function PairPage({ expired }: { expired?: boolean }) {
   const [claimed, setClaimed] = useState<Claimed>()
   const [closed, setClosed] = useState(false)
   const [paired, setPaired] = useState(false)
+  const { info } = usePairInfo()
 
   // From the claim on, this page is in charge, so the passkey offer stays until the user
   // answers it (AuthGate would swap it for Studio once the cookie is set).
@@ -566,13 +579,15 @@ export function PairPage({ expired }: { expired?: boolean }) {
           Pair
         </Button>
       </form>
-      <p className="text-xs text-muted-foreground">
-        First time?{" "}
-        <a href="/ca" className="underline underline-offset-4">
-          Trust Studio&apos;s certificate
-        </a>{" "}
-        before you pair, so the browser stops warning.
-      </p>
+      {info && !info.trusted && (
+        <p className="text-xs text-muted-foreground">
+          First time?{" "}
+          <a href="/ca" className="underline underline-offset-4">
+            Trust Studio&apos;s certificate
+          </a>{" "}
+          before you pair, so the browser stops warning.
+        </p>
+      )}
     </Screen>
   )
 }
