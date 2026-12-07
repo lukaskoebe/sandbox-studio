@@ -166,17 +166,20 @@ type watchState struct {
 	waitFor, newsGrace time.Duration
 }
 
-func (w *watchState) endedCh(id string) chan struct{} {
+// join counts a command that waits for the watch, and returns what is closed when it ends:
+// one channel for all of them, kept until the last one leaves.
+func (w *watchState) join(id string) chan struct{} {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.ended == nil {
-		w.ended = map[string]chan struct{}{}
+		w.ended, w.waiters, w.left = map[string]chan struct{}{}, map[string]int{}, map[string]time.Time{}
 	}
 	ch := w.ended[id]
 	if ch == nil {
 		ch = make(chan struct{})
 		w.ended[id] = ch
 	}
+	w.waiters[id]++
 	return ch
 }
 
@@ -187,15 +190,6 @@ func (w *watchState) closeEnded(id string) {
 		close(ch)
 		delete(w.ended, id)
 	}
-}
-
-func (w *watchState) wait(id string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.waiters == nil {
-		w.waiters, w.left = map[string]int{}, map[string]time.Time{}
-	}
-	w.waiters[id]++
 }
 
 func (w *watchState) leave(id string) {
@@ -323,6 +317,19 @@ func (s *Service) scriptWatch(ctx context.Context, sb store.Sandbox, params json
 	}
 	if _, err := compileCondition(in.Select, in.Until); err != nil {
 		return usage("%v", err)
+	}
+	if strings.TrimSpace(in.Select) != "" || strings.TrimSpace(in.Until) != "" {
+		if err := jqUsable(ctx); err != nil {
+			var f *jqFault
+			if errors.As(err, &f) {
+				s.log().Warn("MCP watches can't run --select or --until", "err", f.detail)
+			}
+			hint := ""
+			if err.Error() == jqUpdated {
+				hint = " Ask the user to restart Studio."
+			}
+			return nil, integrations.ToolError("%v, so it can't take --select or --until.%s Without them, a watch fires when the tool's answer changes.", err, hint)
+		}
 	}
 	if len(in.Arguments) == 0 || string(in.Arguments) == "null" {
 		in.Arguments = json.RawMessage("{}")
@@ -506,8 +513,7 @@ func (s *Service) scriptWatchStatus(ctx context.Context, sb store.Sandbox, param
 	}
 	id, env := w.ID, w.EnvironmentID
 	if w.Live() {
-		ended := s.watches.endedCh(id)
-		s.watches.wait(id)
+		ended := s.watches.join(id)
 		defer s.watches.leave(id)
 		// The watch may have ended between the read and the channel.
 		if cur, err := s.Store.MCPWatch(ctx, env, id); err == nil && cur.Live() {
@@ -841,6 +847,11 @@ func cut(s string) string {
 
 // runWatches is the job that runs the watches: due calls, and pending ones whose time ran out.
 func (s *Service) runWatches(ctx context.Context) error {
+	if s.messenger() == nil {
+		// Studio starts its jobs before the API server that writes into chats: until then a
+		// watch's news would go to Home instead of its chat. The next tick runs them.
+		return nil
+	}
 	s.watches.resend.Do(func() { s.resendNews(ctx) })
 	s.closePastLimitCards(ctx)
 	list, err := s.Store.LiveMCPWatches(ctx)
@@ -950,6 +961,17 @@ func (s *Service) tick(ctx context.Context, w store.MCPWatch) error {
 	}
 	s.logCall(m, sb, t.Name, w.Arguments, "watch", "ok", time.Since(start))
 	d, err := judgeAnswer(ctx, w.Select, w.Until, res)
+	if errors.Is(err, errJQNotReady) {
+		// The condition's process didn't start in time, on a busy host: the round doesn't
+		// count, and the next tries again.
+		s.log().Warn("an MCP watch's condition didn't start in time; its next round tries again", "watch", w.ID)
+		run.Errors, run.LastError = w.Errors, w.LastError
+		return s.Store.RecordMCPWatchRun(ctx, w.ID, run)
+	}
+	if f := (*jqFault)(nil); errors.As(err, &f) {
+		s.log().Warn("an MCP watch's condition can't run", "watch", w.ID, "err", f.detail)
+		jqBroke(f)
+	}
 	if err != nil {
 		return failed(err.Error())
 	}
@@ -1153,12 +1175,17 @@ func (s *Service) watchResult(ctx context.Context, a store.Approval) (map[string
 	return map[string]any{"status": WatchRefused, "watch": p.WatchID, "message": fmt.Sprintf("The user said no to watch %s of %s.", p.WatchID, p.Tool)}, true, nil
 }
 
-// decideWatched closes a watch's news on Home: Seen.
+// decideWatched closes a watch's news on Home: Seen. It keeps the card's payload as it is
+// then, with news that came in after the user's page read it, and waits for news being added
+// (homeCard), which after it goes on a new card.
 func (s *Service) decideWatched(ctx context.Context, a store.Approval, d Decision) error {
 	if d.Action != Dismiss && d.Action != Allow && d.Action != Deny {
 		return fmt.Errorf("%w: %s", ErrAction, d.Action)
 	}
-	if err := s.Store.DecideApprovalPayload(ctx, a.EnvironmentID, a.ID, store.StatusDismissed, a.Payload); err != nil {
+	s.watches.home.Lock()
+	err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, store.StatusDismissed, "")
+	s.watches.home.Unlock()
+	if err != nil {
 		return err
 	}
 	s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)

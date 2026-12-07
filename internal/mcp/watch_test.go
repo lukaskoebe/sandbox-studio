@@ -932,7 +932,7 @@ func TestWatchNewsOnce(t *testing.T) {
 	started := w.mustStart("chat-1", `{"server":"fake","tool":"echo","until":".state == \"done\"","everySeconds":30}`)
 	w.run()
 	// The command's wait just ran out: it left and is about to ask again.
-	w.svc.watches.wait(started.ID)
+	w.svc.watches.join(started.ID)
 	w.svc.watches.leave(started.ID)
 	w.set("state", "done")
 	w.clock.add(30 * time.Second)
