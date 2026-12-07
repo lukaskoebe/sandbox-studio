@@ -57,6 +57,7 @@ func (g *Guest) serveMCPInstall(st net.Conn, br *bufio.Reader) error {
 			p.stop()
 		}
 	}
+	g.stopCompanionsLocked(in.Server)
 	g.mu.Unlock()
 
 	var log strings.Builder
@@ -78,13 +79,18 @@ func (g *Guest) serveMCPInstall(st net.Conn, br *bufio.Reader) error {
 		time.Sleep(3 * time.Second)
 	}
 	fmt.Fprintf(&log, "%sadded 1 package\n", body)
+	companions, failure := installCompanions(egress, in, &log)
+	if failure != "" {
+		return agentproto.WriteJSONLine(st, agentproto.MCPInstalled{Log: log.String(), Failure: failure})
+	}
 
 	bin := in.Bin
 	if bin == "" {
 		bin = path.Base(in.Package)
 	}
 	rec := agentproto.MCPRecord{Registry: in.Registry, Package: in.Package, Version: in.Version,
-		Program: path.Join(agentproto.MCPDir(in.Server), "node_modules", ".bin", bin), Integrity: "sha512-e2e-" + in.Package + "@" + in.Version}
+		Program: path.Join(agentproto.MCPDir(in.Server), "node_modules", ".bin", bin), Integrity: "sha512-e2e-" + in.Package + "@" + in.Version,
+		Companions: companions}
 	if in.Registry == agentproto.RegistryPyPI {
 		rec.Program = path.Join(agentproto.MCPDir(in.Server), "venv", "bin", bin)
 		rec.Integrity = "sha256:e2e-" + in.Package + "==" + in.Version
@@ -95,7 +101,7 @@ func (g *Guest) serveMCPInstall(st net.Conn, br *bufio.Reader) error {
 	}
 	g.installs[in.Server] = rec
 	g.mu.Unlock()
-	return agentproto.WriteJSONLine(st, agentproto.MCPInstalled{Program: rec.Program, Integrity: rec.Integrity, Log: log.String()})
+	return agentproto.WriteJSONLine(st, agentproto.MCPInstalled{Program: rec.Program, Integrity: rec.Integrity, Log: log.String(), Companions: companions})
 }
 
 func (g *Guest) serveMCP(st net.Conn, br *bufio.Reader) error {
@@ -127,6 +133,11 @@ func (g *Guest) serveMCP(st net.Conn, br *bufio.Reader) error {
 		g.mu.Unlock()
 		return agentproto.WriteJSONLine(st, refuse)
 	}
+	g.mu.Unlock()
+	if err := g.awaitCompanions(req.Server); err != nil {
+		return agentproto.WriteJSONLine(st, agentproto.Error{Error: err.Error()})
+	}
+	g.mu.Lock()
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &MCPProcess{Server: req.Server, Computer: req.Computer, Command: req.Command, Env: req.Env, Running: true,
 		stop: func() { cancel(); st.Close() }}

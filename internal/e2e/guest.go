@@ -68,6 +68,10 @@ type Guest struct {
 	// A broker VM's installs, which outlive a boot, and its server processes (broker.go).
 	installs map[string]agentproto.MCPRecord
 	procs    []*MCPProcess
+	// companions are the server's companion programs, and companionWatches wake its watch
+	// streams (companion.go).
+	companions       []*CompanionProc
+	companionWatches []chan struct{}
 	// logins are the broker's sign-ins, as its server's program keeps them in the home, and
 	// loopback what its processes listen on for a sign-in's answer (broker_login.go).
 	logins   map[string]string
@@ -112,6 +116,7 @@ func (g *Guest) boot(socket string, egress runtime.Egress) {
 func (g *Guest) shutdown() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.stopCompanionsLocked("")
 	if g.stop != nil {
 		close(g.stop)
 		g.stop = nil
@@ -293,6 +298,16 @@ func (g *Guest) handle(st net.Conn) {
 		err = g.serveMCPLog(st, br)
 	case agentproto.KindMCPForget:
 		err = g.serveMCPForget(st, br)
+	case agentproto.KindMCPCompanions:
+		err = g.serveCompanions(st, br)
+	case agentproto.KindMCPCompanionWatch:
+		err = g.serveCompanionWatch(st, br)
+	case agentproto.KindMCPCompanionRestart:
+		err = g.serveCompanionRestart(st, br)
+	case agentproto.KindMCPCompanionLog:
+		err = g.serveCompanionLog(st, br)
+	case agentproto.KindMCPCompanionTerm:
+		err = g.serveCompanionTerm(st, br)
 	case agentproto.KindFiles:
 		var req agentproto.FilesRequest
 		if err = agentproto.ReadJSONLine(br, &req); err == nil {
@@ -948,6 +963,8 @@ type State struct {
 	// MCPInstalls and MCPProcesses are a broker VM's installs and server processes (broker.go).
 	MCPInstalls  []agentproto.MCPRecord `json:"mcpInstalls"`
 	MCPProcesses []MCPProcess           `json:"mcpProcesses"`
+	// MCPCompanions are a broker VM's companion programs (companion.go).
+	MCPCompanions []CompanionProc `json:"mcpCompanions"`
 	// Browser is the fake browser of a browser VM, once Studio drove it.
 	Browser *BrowserState `json:"browser,omitempty"`
 }
@@ -969,6 +986,7 @@ func (g *Guest) State() State {
 		CA: g.config != nil && strings.Contains(g.config.CA, "BEGIN CERTIFICATE"), HomeFiles: append([]string{}, g.home...),
 		Sessions: sessions, Ports: slices.Clone(g.ports), Connection: []Connection{}, Calls: []Call{}, ACP: agents, Browser: browser,
 		Clones: append([]string{}, g.clones...), SystemFiles: []string{}, MCP: []MCPCall{}, MCPInstalls: installs, MCPProcesses: procs,
+		MCPCompanions: g.companionStateLocked(),
 	}
 	if g.config != nil {
 		for _, f := range g.config.System {

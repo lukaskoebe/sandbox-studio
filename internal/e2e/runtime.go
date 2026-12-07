@@ -65,6 +65,22 @@ func (r *Runtime) Guest(sandboxID string) (*Guest, bool) {
 	return g, ok
 }
 
+// BrokerGuest returns the sandbox ID and guest of the broker VM that installed the MCP server
+// slug, if one did.
+func (r *Runtime) BrokerGuest(slug string) (string, *Guest, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, g := range r.guests {
+		g.mu.Lock()
+		_, ok := g.installs[slug]
+		g.mu.Unlock()
+		if ok {
+			return id, g, true
+		}
+	}
+	return "", nil, false
+}
+
 // BrowserGuest returns the guest agent of a teammate's browser VM, if it exists.
 func (r *Runtime) BrowserGuest(teammateID string) (*Guest, bool) {
 	r.mu.Lock()

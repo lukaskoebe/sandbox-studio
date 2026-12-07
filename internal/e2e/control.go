@@ -83,6 +83,8 @@ var MoveRemoteWifi func(ctx context.Context, away bool)
 //	                                    gateway, as a harness makes to an MCP server Studio owns;
 //	                                    no tool lists the tools. wait as for calls
 //	GET  /api/e2e/sandboxes/{id}/mcp/{n}  one MCP call and its outcome
+//	GET  /api/e2e/mcp/{slug}/broker       the broker VM of the MCP server slug: its sandboxId and
+//	                                    its guest's state, as for a sandbox
 //	PUT  /api/e2e/mcp                     {"description": "…"}: the fake upstream MCP server's
 //	                                    create_issue gets that description; "" the first one
 //	POST /api/e2e/oauth/authorize         {"url": "https://auth.example.test/authorize?…"}: the
@@ -439,6 +441,18 @@ func (r *Runtime) Control() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, c)
+	})
+	// The broker VM of an MCP server, by its slug: its sandbox ID and its guest's state.
+	mux.HandleFunc("GET /api/e2e/mcp/{slug}/broker", func(w http.ResponseWriter, req *http.Request) {
+		id, g, ok := r.BrokerGuest(req.PathValue("slug"))
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		writeJSON(w, http.StatusOK, struct {
+			SandboxID string `json:"sandboxId"`
+			State
+		}{id, g.State()})
 	})
 	mux.HandleFunc("PUT /api/e2e/mcp", func(w http.ResponseWriter, req *http.Request) {
 		if r.Upstream == nil {
