@@ -394,6 +394,11 @@ broker VM (`internal/mcp/companions.go`, `internal/guest/companion.go`). Remote 
   (`secrets`, by secret ID). The value goes in the program's environment, never on its command
   line, and no name the guest sets, such as `PATH`, is allowed. A secret a companion uses can't
   be deleted.
+- new secret values (`values`, write-only). Like a secret field's, each goes into a studio-only
+  secret, `MCP_<SLUG>_<COMPANION>_<VAR>`, which no computer is sent, and its ID into `secrets`;
+  `kept` lists the variables whose secret is studio-only. A value for a variable whose
+  `secrets` entry is the one Studio keeps for it replaces that secret's value. A secret Studio
+  kept for a variable goes when the variable does, or the companion, or the server.
 - an optional ready port (`readyPort`), a port on 127.0.0.1 that the program listens on once it
   is ready. `readyTimeout` is how long to wait for it: 60 seconds when absent, at most 600.
 - when it runs (`mode`):
@@ -498,9 +503,10 @@ To set it up:
    - Ready port `8080`. Runs: **Keep running**, so the login stays up and messages keep arriving
      while no agent calls.
    - The database: with `WHATSAPP_ENCRYPT_DB=true`, the default, the bridge takes the
-     database's key from the OS keychain, and a broker has none. Either add the variable
-     `WHATSAPP_DB_KEY` under Secrets, from a Studio secret, or set `WHATSAPP_ENCRYPT_DB=false`
-     under Environment.
+     database's key from the OS keychain, and a broker has none. Under Secrets, add
+     `WHATSAPP_DB_KEY` with **A value I paste here**: 64 hex digits, such as the output of
+     `openssl rand -hex 32`. Studio keeps it, and no computer gets it. Or set
+     `WHATSAPP_ENCRYPT_DB=false` under Environment.
 3. **Add server.** The install downloads the bridge from github.com and the storage host it
    redirects to. It checks the bridge against the `.sha256` file and starts it.
 4. **Link the phone.** Click **Open terminal** on the bridge. Scan the QR code it shows with

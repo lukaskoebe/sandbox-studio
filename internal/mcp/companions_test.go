@@ -393,3 +393,87 @@ func TestKeepCompanions(t *testing.T) {
 	}
 	waitFor(t, func() bool { return f.svc.CompanionStatuses(m)[0].State == "running" })
 }
+
+func TestCompanionValues(t *testing.T) {
+	f := newFixture(t, newFakeUpstream(t, "new"))
+	_, guest := f.brokered()
+	guest.set(func(g *fakeGuest) {
+		g.made = map[string]agentproto.MCPCompanionInstalled{"bridge": {Name: "bridge", Program: "/opt/mcp/tracker/node_modules/.bin/tracker-bridge"}}
+	})
+	p, err := ParseCustom([]byte(trackerEntry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]store.MCPCompanion{
+		"an empty value":        {Name: "bridge", Program: "x", Values: map[string]string{"DB_KEY": ""}},
+		"a value and a literal": {Name: "bridge", Program: "x", Env: map[string]string{"DB_KEY": "v"}, Values: map[string]string{"DB_KEY": "w"}},
+		"a reserved name":       {Name: "bridge", Program: "x", Values: map[string]string{"PATH": "w"}},
+	} {
+		if _, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, AssignAll: true, Companions: []store.MCPCompanion{c}}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	before, err := f.st.Secrets(f.ctx, f.sb.EnvironmentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A value goes into a secret Studio keeps, which the server's companion takes.
+	bridge := store.MCPCompanion{Name: "bridge", Program: "tracker-bridge", Values: map[string]string{"DB_KEY": "first-key"}}
+	m, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, AssignAll: true, Companions: []store.MCPCompanion{bridge}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = f.waitInstall(m.ID)
+	c := m.Companions[0]
+	id := c.Secrets["DB_KEY"]
+	if id == "" || c.Values != nil || !slices.Equal(c.Kept, []string{"DB_KEY"}) {
+		t.Fatalf("companion %+v", c)
+	}
+	sec, err := f.st.SecretByID(f.ctx, f.sb.EnvironmentID, id)
+	if err != nil || !sec.StudioOnly || sec.Note != companionSecretNote(m.Slug, "bridge", "DB_KEY") {
+		t.Fatalf("its secret %+v, %v", sec, err)
+	}
+	value := func(m store.MCPServer) string {
+		t.Helper()
+		starts, _, err := f.svc.companionStarts(f.ctx, m)
+		if err != nil || len(starts) != 1 {
+			t.Fatalf("starts %+v, %v", starts, err)
+		}
+		return starts[0].Env["DB_KEY"]
+	}
+	if v := value(m); v != "first-key" {
+		t.Fatalf("the companion takes %q", v)
+	}
+
+	// A new value with the kept secret replaces its value; the API's echo of kept is ignored.
+	c.Values = map[string]string{"DB_KEY": "second-key"}
+	m, err = f.svc.Update(f.ctx, f.vault, m, Change{Companions: &[]store.MCPCompanion{c}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Companions[0].Secrets["DB_KEY"] != id || value(m) != "second-key" {
+		t.Fatalf("after a new value: %+v, %q", m.Companions[0], value(m))
+	}
+
+	// Another variable takes its place: the old secret goes, as the new one does with the server.
+	c = m.Companions[0]
+	c.Secrets, c.Values = map[string]string{}, map[string]string{"STORE_KEY": "third-key"}
+	m, err = f.svc.Update(f.ctx, f.vault, m, Change{Companions: &[]store.MCPCompanion{c}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.SecretByID(f.ctx, f.sb.EnvironmentID, id); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("the unused secret stayed: %v", err)
+	}
+	other := m.Companions[0].Secrets["STORE_KEY"]
+	if other == "" || other == id {
+		t.Fatalf("after another variable: %+v", m.Companions[0])
+	}
+	if err := f.svc.Delete(f.ctx, f.vault, m); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := f.st.Secrets(f.ctx, f.sb.EnvironmentID); err != nil || len(after) != len(before) {
+		t.Fatalf("secrets after the delete: %d, before %d, %v", len(after), len(before), err)
+	}
+}

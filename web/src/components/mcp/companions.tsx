@@ -10,7 +10,7 @@ import {
   TrashIcon,
   TreeStructureIcon,
 } from "@phosphor-icons/react"
-import { useFieldSecrets } from "@/components/mcp/fields"
+import { newValue, useFieldSecrets } from "@/components/mcp/fields"
 import { refreshMcp } from "@/components/mcp/tools"
 import { SectionHeader } from "@/components/section-header"
 import { StatusDot, type Status } from "@/components/status-dot"
@@ -74,7 +74,11 @@ export type CompanionDraft = {
   checksumUrl: string
   args: string
   env: string
-  secrets: { name: string; id: string }[]
+  /**
+   * Variables that take a secret: one of the environment's (source is its ID), or a value typed
+   * here (source is newValue), which Studio keeps; kept is the secret it keeps already.
+   */
+  secrets: { name: string; source: string; value: string; kept?: string }[]
   readyPort: string
   readyTimeout: string
   mode: McpCompanion["mode"]
@@ -117,7 +121,11 @@ export function toDraft(c: McpCompanion): CompanionDraft {
     env: Object.entries(c.env)
       .map(([k, v]) => `${k}=${v}`)
       .join("\n"),
-    secrets: Object.entries(c.secrets).map(([name, id]) => ({ name, id })),
+    secrets: Object.entries(c.secrets).map(([name, id]) =>
+      c.kept?.includes(name)
+        ? { name, source: newValue, value: "", kept: id }
+        : { name, source: id, value: "" }
+    ),
     readyPort: c.readyPort ? String(c.readyPort) : "",
     readyTimeout: c.readyTimeout ? String(c.readyTimeout) : "",
     mode: c.mode,
@@ -155,9 +163,15 @@ export function fromDraft(d: CompanionDraft): McpCompanion {
     args: d.args.split("\n").filter((a) => a.trim() !== ""),
     env,
     secrets: Object.fromEntries(
+      d.secrets.flatMap((s) => {
+        const id = s.source === newValue ? s.kept : s.source
+        return s.name.trim() && id ? [[s.name.trim(), id]] : []
+      })
+    ),
+    values: Object.fromEntries(
       d.secrets
-        .filter((s) => s.name.trim() && s.id)
-        .map((s) => [s.name.trim(), s.id])
+        .filter((s) => s.source === newValue && s.name.trim() && s.value)
+        .map((s) => [s.name.trim(), s.value])
     ),
     readyPort: Number(d.readyPort) || undefined,
     readyTimeout: Number(d.readyPort)
@@ -192,6 +206,12 @@ export function companionMissing(list: CompanionDraft[]) {
       !d.checksumUrl.trim()
     )
       return `${who} needs the checksum file's address`
+    for (const s of d.secrets) {
+      if (!s.name.trim()) return `${who} needs each secret's variable`
+      if (s.source === newValue && !s.kept && !s.value)
+        return `${who} needs the value of ${s.name.trim()}`
+      if (!s.source) return `${who} needs the secret of ${s.name.trim()}`
+    }
   }
   return undefined
 }
@@ -433,83 +453,99 @@ export function CompanionFields({
             </Field>
             <Field>
               <FieldTitle>Secrets</FieldTitle>
-              {d.secrets.map((s, j) => (
-                <div
-                  key={j}
-                  className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-                >
-                  <Input
-                    aria-label="Variable"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="font-mono"
-                    placeholder="NAME"
-                    value={s.name}
-                    onChange={(e) =>
-                      set(d.key, {
-                        secrets: d.secrets.map((x, k) =>
-                          k === j ? { ...x, name: e.target.value } : x
-                        ),
-                      })
-                    }
-                  />
-                  <Select
-                    value={s.id}
-                    onValueChange={(v) =>
-                      v &&
-                      set(d.key, {
-                        secrets: d.secrets.map((x, k) =>
-                          k === j ? { ...x, id: v } : x
-                        ),
-                      })
-                    }
-                    items={Object.fromEntries(
-                      secrets.map((x) => [x.id, x.name])
-                    )}
+              {d.secrets.map((s, j) => {
+                const row = (change: Partial<(typeof d.secrets)[number]>) =>
+                  set(d.key, {
+                    secrets: d.secrets.map((x, k) =>
+                      k === j ? { ...x, ...change } : x
+                    ),
+                  })
+                const items: Record<string, string> = {
+                  [newValue]: s.kept ? "A new value" : "A value I paste here",
+                  ...Object.fromEntries(secrets.map((x) => [x.id, x.name])),
+                }
+                const label = s.name.trim() || "the variable"
+                return (
+                  <div
+                    key={j}
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
                   >
-                    <SelectTrigger
-                      aria-label={`The secret of ${s.name || "the variable"}`}
-                      className="w-full"
+                    <Input
+                      aria-label="Variable"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="font-mono"
+                      placeholder="NAME"
+                      value={s.name}
+                      onChange={(e) => row({ name: e.target.value })}
+                    />
+                    <Select
+                      value={s.source}
+                      onValueChange={(v) => v && row({ source: v })}
+                      items={items}
                     >
-                      <SelectValue placeholder="Choose a secret" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {secrets.map((x) => (
-                        <SelectItem key={x.id} value={x.id}>
-                          <span className="font-mono">{x.name}</span>
+                      <SelectTrigger
+                        aria-label={`Where ${label} comes from`}
+                        className="w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={newValue}>
+                          {items[newValue]}
                         </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Remove ${s.name || "this secret"}`}
-                    onClick={() =>
-                      set(d.key, {
-                        secrets: d.secrets.filter((_, k) => k !== j),
-                      })
-                    }
-                  >
-                    <TrashIcon />
-                  </Button>
-                </div>
-              ))}
+                        {secrets.map((x) => (
+                          <SelectItem key={x.id} value={x.id}>
+                            <span className="font-mono">{x.name}</span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Remove ${s.name || "this secret"}`}
+                      onClick={() =>
+                        set(d.key, {
+                          secrets: d.secrets.filter((_, k) => k !== j),
+                        })
+                      }
+                    >
+                      <TrashIcon />
+                    </Button>
+                    {s.source === newValue && (
+                      <Input
+                        aria-label={`The value of ${label}`}
+                        type="password"
+                        className="font-mono sm:col-span-2"
+                        autoComplete="off"
+                        data-1p-ignore
+                        data-lpignore="true"
+                        spellCheck={false}
+                        placeholder={
+                          s.kept
+                            ? "Studio keeps it: leave empty to keep it"
+                            : undefined
+                        }
+                        value={s.value}
+                        onChange={(e) => row({ value: e.target.value })}
+                      />
+                    )}
+                  </div>
+                )
+              })}
               <div>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={secrets.length === 0}
-                  title={
-                    secrets.length === 0
-                      ? "The environment has no secrets yet: add one in Settings → Secrets"
-                      : undefined
-                  }
                   onClick={() =>
                     set(d.key, {
-                      secrets: [...d.secrets, { name: "", id: "" }],
+                      secrets: [
+                        ...d.secrets,
+                        { name: "", source: newValue, value: "" },
+                      ],
                     })
                   }
                 >
@@ -518,8 +554,9 @@ export function CompanionFields({
                 </Button>
               </div>
               <FieldDescription>
-                Variables that take a secret's value. It stays in the broker VM,
-                and computers never see it.
+                Variables that take a secret's value: one you paste here, which
+                Studio keeps for this server, or a secret of the environment. It
+                stays in the broker VM, and computers never see it.
               </FieldDescription>
             </Field>
             <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-3">

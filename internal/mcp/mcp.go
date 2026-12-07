@@ -355,6 +355,11 @@ func (s *Service) saveNew(ctx context.Context, secrets SecretStore, in Setup, m 
 		made = append(made, sec.ID)
 		m.Secrets[f.Name] = sec.ID
 	}
+	var err error
+	if m.Companions, made, err = s.keepCompanionValues(ctx, secrets, m, m.Companions, made); err != nil {
+		s.forget(ctx, secrets, in.EnvironmentID, made)
+		return store.MCPServer{}, err
+	}
 	created, err := s.Store.CreateMCPServer(ctx, m, tools)
 	if err != nil {
 		s.forget(ctx, secrets, in.EnvironmentID, made)

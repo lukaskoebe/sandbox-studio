@@ -165,7 +165,14 @@ func (s *Service) checkCompanions(ctx context.Context, envID string, list []stor
 		if c.Secrets == nil {
 			c.Secrets = map[string]string{}
 		}
-		if len(c.Env)+len(c.Secrets) > agentproto.MaxMCPEnv {
+		c.Kept = nil
+		vars := len(c.Secrets)
+		for name := range c.Values {
+			if _, ok := c.Secrets[name]; !ok {
+				vars++
+			}
+		}
+		if len(c.Env)+vars > agentproto.MaxMCPEnv {
 			return nil, invalid("companion %s takes at most %d environment variables", c.Name, agentproto.MaxMCPEnv)
 		}
 		for _, name := range slices.Sorted(maps.Keys(c.Env)) {
@@ -175,7 +182,9 @@ func (s *Service) checkCompanions(ctx context.Context, envID string, list []stor
 			if v := c.Env[name]; len(v) > agentproto.MaxMCPEnvValue || strings.IndexByte(v, 0) >= 0 {
 				return nil, invalid("companion %s: the value of %s is too long or holds a NUL", c.Name, name)
 			}
-			if _, ok := c.Secrets[name]; ok {
+			_, secret := c.Secrets[name]
+			_, value := c.Values[name]
+			if secret || value {
 				return nil, invalid("companion %s: %s has a value and a secret: give one", c.Name, name)
 			}
 		}
@@ -185,6 +194,14 @@ func (s *Service) checkCompanions(ctx context.Context, envID string, list []stor
 			}
 			if err := s.companionSecret(ctx, envID, c.Name, name, c.Secrets[name]); err != nil {
 				return nil, err
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(c.Values)) {
+			if err := agentproto.CheckMCPEnv(name); err != nil {
+				return nil, invalid("companion %s: %v", c.Name, err)
+			}
+			if v := c.Values[name]; v == "" || len(v) > agentproto.MaxMCPEnvValue || strings.IndexByte(v, 0) >= 0 {
+				return nil, invalid("companion %s: the value of %s is empty, too long or holds a NUL", c.Name, name)
 			}
 		}
 		switch {
@@ -213,6 +230,64 @@ func (s *Service) companionSecret(ctx context.Context, envID, companion, name, i
 		return invalid("companion %s: %s: secret %s belongs to a computer, is a browser login or has a kind; pick a secret of the environment", companion, name, sec.Name)
 	}
 	return nil
+}
+
+// companionSecretNote marks a secret Studio keeps for a companion's variable.
+func companionSecretNote(slug, companion, name string) string {
+	return "Variable " + name + " of companion " + companion + " of MCP server " + slug
+}
+
+// ownCompanionSecret tells whether Studio keeps the secret for the companion's variable.
+func (s *Service) ownCompanionSecret(ctx context.Context, m store.MCPServer, companion, name, id string) bool {
+	sec, err := s.Store.SecretByID(ctx, m.EnvironmentID, id)
+	return err == nil && sec.StudioOnly && sec.Note == companionSecretNote(m.Slug, companion, name)
+}
+
+// keepCompanionValues puts the companions' new values into studio-only secrets Studio keeps for
+// them, which no computer sees: the one a variable has already, or a new one. made gets the
+// IDs of new ones, for the caller to remove when the change fails.
+func (s *Service) keepCompanionValues(ctx context.Context, secrets SecretStore, m store.MCPServer, list []store.MCPCompanion, made []string) ([]store.MCPCompanion, []string, error) {
+	for i := range list {
+		c := &list[i]
+		for _, name := range slices.Sorted(maps.Keys(c.Values)) {
+			v, note := c.Values[name], companionSecretNote(m.Slug, c.Name, name)
+			if id := c.Secrets[name]; id != "" && s.ownCompanionSecret(ctx, m, c.Name, name, id) {
+				if _, err := secrets.Update(ctx, m.EnvironmentID, id, &v, nil, note, nil); err != nil {
+					return list, made, fmt.Errorf("storing companion %s's %s: %w", c.Name, name, err)
+				}
+				continue
+			}
+			sec, err := secrets.Create(ctx, store.Secret{EnvironmentID: m.EnvironmentID,
+				Name: uniqueSecretName(ctx, s.Store, m.EnvironmentID, secretName(m.Slug, c.Name+"_"+name)), StudioOnly: true, Note: note}, v)
+			if err != nil {
+				return list, made, fmt.Errorf("storing companion %s's %s: %w", c.Name, name, err)
+			}
+			made = append(made, sec.ID)
+			c.Secrets[name] = sec.ID
+		}
+		c.Values = nil
+	}
+	return list, made, nil
+}
+
+// ownCompanionSecrets are the secrets Studio keeps for old's companions that next's don't use.
+func (s *Service) ownCompanionSecrets(ctx context.Context, old store.MCPServer, next []store.MCPCompanion) []string {
+	used := map[string]bool{}
+	for _, c := range next {
+		for _, id := range c.Secrets {
+			used[id] = true
+		}
+	}
+	var out []string
+	for _, c := range old.Companions {
+		for _, name := range slices.Sorted(maps.Keys(c.Secrets)) {
+			if id := c.Secrets[name]; !used[id] && s.ownCompanionSecret(ctx, old, c.Name, name, id) {
+				used[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	return out
 }
 
 // companionPins are the install's records of a server's companions, from what the guest made.

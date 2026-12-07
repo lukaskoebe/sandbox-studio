@@ -8763,6 +8763,16 @@
             "description": "Environment variables with literal values",
             "type": "object"
           },
+          "kept": {
+            "description": "The variables in secrets whose secret is studio-only, as one Studio keeps for the server from a value given to it. Ignored on writes",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "mode": {
             "description": "server: it runs while the broker VM does, which stops when idle. keep: Studio keeps the broker VM running for it, and starts it again after Studio restarts",
             "enum": [
@@ -8811,6 +8821,14 @@
           "url": {
             "description": "A download, https; {arch} stands for amd64 or arm64 and {os} for linux",
             "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Environment variables that take a new secret value, by name: Studio keeps each in a studio-only secret of its own, which no computer sees, and puts its ID in secrets. With the ID of a secret Studio keeps for this variable in secrets, the value replaces that secret's. Never returned",
+            "type": "object",
+            "writeOnly": true
           }
         },
         "required": [

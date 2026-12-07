@@ -105,10 +105,15 @@ type MCPCompanion struct {
 	Args        []string          `json:"args" doc:"The program's arguments. Never a secret: put secrets in secrets"`
 	Env         map[string]string `json:"env" doc:"Environment variables with literal values"`
 	// Secrets name the secret each environment variable takes its value from.
-	Secrets      map[string]string `json:"secrets" doc:"Environment variables that take their value from a secret of the environment, by name: a secret ID"`
-	ReadyPort    int               `json:"readyPort,omitempty" doc:"A port on 127.0.0.1 the program listens on once it is ready: the server's processes start only after it answers" minimum:"0" maximum:"65535"`
-	ReadyTimeout int               `json:"readyTimeout,omitempty" doc:"How long the server's processes wait for readyPort, in seconds; 60 when absent" minimum:"0" maximum:"600"`
-	Mode         string            `json:"mode" enum:"server,keep" doc:"server: it runs while the broker VM does, which stops when idle. keep: Studio keeps the broker VM running for it, and starts it again after Studio restarts"`
+	Secrets map[string]string `json:"secrets" doc:"Environment variables that take their value from a secret of the environment, by name: a secret ID"`
+	// Values are new secret values for variables, which Studio keeps in secrets of its own
+	// for the companion. Never stored or returned.
+	Values map[string]string `json:"values,omitempty" writeOnly:"true" doc:"Environment variables that take a new secret value, by name: Studio keeps each in a studio-only secret of its own, which no computer sees, and puts its ID in secrets. With the ID of a secret Studio keeps for this variable in secrets, the value replaces that secret's. Never returned"`
+	// Kept names the variables whose secret is studio-only, one Studio keeps for the server.
+	Kept         []string `json:"kept,omitempty" doc:"The variables in secrets whose secret is studio-only, as one Studio keeps for the server from a value given to it. Ignored on writes"`
+	ReadyPort    int      `json:"readyPort,omitempty" doc:"A port on 127.0.0.1 the program listens on once it is ready: the server's processes start only after it answers" minimum:"0" maximum:"65535"`
+	ReadyTimeout int      `json:"readyTimeout,omitempty" doc:"How long the server's processes wait for readyPort, in seconds; 60 when absent" minimum:"0" maximum:"600"`
+	Mode         string   `json:"mode" enum:"server,keep" doc:"server: it runs while the broker VM does, which stops when idle. keep: Studio keeps the broker VM running for it, and starts it again after Studio restarts"`
 }
 
 // Source is where the companion's program comes from.
@@ -201,7 +206,7 @@ func scanMCPServer(row interface{ Scan(...any) error }) (MCPServer, error) {
 func companionsJSON(list []MCPCompanion) (string, error) {
 	out := make([]MCPCompanion, len(list))
 	for i, c := range list {
-		c.Secrets = nil
+		c.Secrets, c.Values, c.Kept = nil, nil, nil
 		if c.Args == nil {
 			c.Args = []string{}
 		}
@@ -256,20 +261,26 @@ func (s *Store) secretRefs(ctx context.Context, list []MCPServer) error {
 		return err
 	}
 	rows.Close()
-	crows, err := s.db.QueryContext(ctx, "SELECT mcp_id, companion, name, secret_id FROM mcp_companion_secrets WHERE mcp_id IN (?"+strings.Repeat(", ?", len(list)-1)+")", args...)
+	crows, err := s.db.QueryContext(ctx, `SELECT c.mcp_id, c.companion, c.name, c.secret_id, COALESCE(s.studio_only, 0)
+		FROM mcp_companion_secrets c LEFT JOIN secrets s ON s.id = c.secret_id
+		WHERE c.mcp_id IN (?`+strings.Repeat(", ?", len(list)-1)+`) ORDER BY c.name`, args...)
 	if err != nil {
 		return err
 	}
 	defer crows.Close()
 	for crows.Next() {
 		var id, companion, name, secret string
-		if err := crows.Scan(&id, &companion, &name, &secret); err != nil {
+		var kept bool
+		if err := crows.Scan(&id, &companion, &name, &secret, &kept); err != nil {
 			return err
 		}
 		m := &list[at[id]]
 		for i := range m.Companions {
 			if m.Companions[i].Name == companion {
 				m.Companions[i].Secrets[name] = secret
+				if kept {
+					m.Companions[i].Kept = append(m.Companions[i].Kept, name)
+				}
 			}
 		}
 	}

@@ -7,8 +7,9 @@
   under **Advanced** in Add server, or on the server's page. Each is another program of the
   server's package, or a download that Studio checks against a SHA-256: one you give, one from
   a checksum file, or the one it pins at the first install. It runs with your arguments and
-  environment, secrets included, and the server can wait for its port. It runs with the server,
-  or **Keep running** keeps it up, also after Studio restarts. The server's page shows its state
+  environment, and the server can wait for its port. A secret for it is a value you paste, which
+  Studio keeps for the server and no computer gets, or one of the environment's secrets. It runs
+  with the server, or **Keep running** keeps it up, also after Studio restarts. The server's page shows its state
   and restarts, with **Restart**, its **Log**, and **Open terminal** for the program's own
   screen, to scan a QR code or type a pairing code. Settings → MCP servers says when one isn't
   running. The MCP docs have a worked example with WhatsApp's bridge.
@@ -22,6 +23,8 @@
   the system's keychain. A paired terminal reads, chats, approves and starts and stops computers;
   deleting, restoring and settings stay on that computer, and say so. `studio unpair` removes it.
 - Studio's own flags, such as `-addr`, given after a command now say they go before it.
+- Settings → Secrets labels the secrets Studio keeps for an MCP server "MCP server", not "Forge
+  token".
 - **Browser sessions can be ended:** logging out now ends a session on Studio too, so a copy
   of its cookie stops working. **Settings → General → Browser sessions** lists them, and
   **Sign out everywhere** ends every one, this browser's too; each needs a new login link then.

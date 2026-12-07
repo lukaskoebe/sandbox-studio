@@ -224,7 +224,9 @@ to 4 companion programs beside its processes, in the same broker. The broker's p
   The result lives in the server's root-owned directory, and `.studio-install.json` records it, so
   the guest runs only recorded programs.
 - **Secrets in env.** A companion's env follows the server's rules: secrets from the vault, in the
-  environment and never on a command line, and no names the guest owns.
+  environment and never on a command line, and no names the guest owns. A value pasted for a
+  companion goes into a studio-only secret Studio keeps for the server, as a secret field's does:
+  an environment secret would reach every computer as a placeholder, sent on toward its hosts.
 - **The agent never reaches inside.** A companion's terminal is for the user, on the server's
   page, behind the login window's step-up tier: it shows the program's screen and passes keys to
   it, for a QR code or a pairing code, and is never a shell. Computers reach the server's tools

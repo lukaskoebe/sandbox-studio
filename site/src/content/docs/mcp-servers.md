@@ -78,7 +78,7 @@ Some local servers only work with a program of their own running beside them: a 
 
 - **Program:** another program of the server's package, by name, or a download over https. In the download's address, `{arch}` stands for `amd64` or `arm64`, and `{os}` for `linux`. A `.tar.gz` or `.zip` is unpacked; name the program inside it.
 - **Checked by:** Studio runs a download only once its SHA-256 matches. Paste the hash, or give the release's checksum file. With neither, Studio pins the hash of the first download and shows it, and a later reinstall must find the same file.
-- **Arguments** and **Environment**, and **Secrets** for variables that take a secret's value. Never put a secret in the arguments.
+- **Arguments** and **Environment**, and **Secrets** for variables that take a secret's value: paste the value, which Studio keeps for the server as a secret named `MCP_<NAME>_<COMPANION>_<VARIABLE>` that no computer gets, or pick one of the environment's secrets. Never put a secret in the arguments.
 - **Ready port:** a port on `127.0.0.1` the program listens on once it's ready. The server's program waits for it before it starts.
 - **Runs:** **With the server** stops when the server's VM stops after 10 idle minutes. **Keep running** keeps the VM up for it, and Studio starts it again after a restart.
 
