@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.36.0 — 2026-12-07
 
 - **Companion programs for local MCP servers.** Some servers need a program of their own
   running beside them, such as a bridge that holds a login, or a local database. Add up to 4
