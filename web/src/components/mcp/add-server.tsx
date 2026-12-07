@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
+import { CaretRightIcon } from "@phosphor-icons/react"
 import { AssignmentPicker, type Assignment } from "@/components/mcp/assignments"
 import {
   RegistrySearch,
@@ -19,11 +20,22 @@ import {
   hostless,
   placeholderBody,
 } from "@/components/mcp/package"
+import {
+  CompanionFields,
+  companionMissing,
+  fromDraft,
+  type CompanionDraft,
+} from "@/components/mcp/companions"
 import { refreshMcp } from "@/components/mcp/tools"
 import { refreshDecisions } from "@/components/approval-decision"
 import { textareaClass } from "@/components/memory-dialogs"
 import { Ident } from "@/components/ident"
 import { Button } from "@/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import {
   Dialog,
   DialogContent,
@@ -157,6 +169,8 @@ function AddServerForm({
   const [secretIds, setSecretIds] = useState<Record<string, string>>({})
   // A package's secret fields in placeholder mode: the hosts typed, by field.
   const [placeholders, setPlaceholders] = useState<Record<string, string>>({})
+  // A package's companion programs, in the form's advanced part.
+  const [companions, setCompanions] = useState<CompanionDraft[]>([])
   const [assignment, setAssignment] = useState<Assignment>(
     start?.sandboxId
       ? { all: false, ids: [start.sandboxId] }
@@ -182,6 +196,7 @@ function AddServerForm({
   const given = new Set((r ?? pkg)?.given ?? [])
   const fields = ((r ?? pkg)?.fields ?? []).filter((f) => !given.has(f.name))
   const noHosts = pkg ? hostless(placeholders) : []
+  const companionGap = pkg ? companionMissing(companions) : undefined
   const missing = fields.filter(
     (f) =>
       f.required &&
@@ -214,6 +229,7 @@ function AddServerForm({
     setParsed(data)
     setWay(firstWay(data))
     setPlaceholders({})
+    setCompanions([])
     setTitle(data.title)
     setSlug(data.slug)
     setValues({})
@@ -257,6 +273,10 @@ function AddServerForm({
           remote: pkg ? undefined : remote,
           package: pkgIndex,
           placeholders: pkg ? placeholderBody(placeholders) : undefined,
+          companions:
+            pkg && companions.length > 0
+              ? companions.map(fromDraft)
+              : undefined,
           title: title.trim() || undefined,
           slug: slug.trim() || undefined,
           values: typed,
@@ -585,6 +605,27 @@ function AddServerForm({
           onChange={setAssignment}
         />
       </Field>
+      {pkg && (
+        <Collapsible defaultOpen={companions.length > 0}>
+          <CollapsibleTrigger className="group inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+            <CaretRightIcon className="size-3 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
+            Advanced
+          </CollapsibleTrigger>
+          <CollapsibleContent className="grid min-w-0 gap-2 pt-2">
+            <FieldTitle>Companion programs</FieldTitle>
+            <p className="text-xs text-muted-foreground">
+              Programs that run next to the server's program in its VM, such as
+              a daemon it is a client of. The install downloads them.
+            </p>
+            <CompanionFields
+              env={env}
+              value={companions}
+              onChange={setCompanions}
+              idPrefix="mcp-new-companion"
+            />
+          </CollapsibleContent>
+        </Collapsible>
+      )}
       {error && <FieldError>{error}</FieldError>}
       <DialogFooter>
         <Button
@@ -601,14 +642,18 @@ function AddServerForm({
         <Button
           type="submit"
           disabled={
-            busy || missing.length > 0 || noHosts.length > 0 || !slug.trim()
+            busy ||
+            missing.length > 0 ||
+            noHosts.length > 0 ||
+            !slug.trim() ||
+            !!companionGap
           }
           title={
             missing.length > 0
               ? `Fill in ${missing.map((f) => f.name).join(", ")}`
               : noHosts.length > 0
                 ? `Name the hosts for ${noHosts.join(", ")}`
-                : undefined
+                : companionGap
           }
         >
           {busy && <Spinner />}

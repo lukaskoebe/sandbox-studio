@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { CaretRightIcon, PlugsIcon, PlusIcon } from "@phosphor-icons/react"
 import { AddServerDialog } from "@/components/mcp/add-server"
 import { assignmentSummary, useComputers } from "@/components/mcp/assignments"
+import { companionTrouble } from "@/components/mcp/companions"
 import { EmptyState } from "@/components/empty-state"
 import { SettingsPage } from "@/components/settings/page"
 import { StatusDot } from "@/components/status-dot"
@@ -131,8 +132,12 @@ export function McpSettings({ env }: { env: string }) {
   )
 }
 
-/** A server's status as a dot and its word, and why when it failed. */
+/**
+ * A server's status as a dot and its word, why when it failed, and a companion program that
+ * doesn't run as it should.
+ */
 export function ServerStatus({ server }: { server: McpServer }) {
+  const trouble = companionTrouble(server)
   return (
     <div className="grid gap-0.5">
       <StatusDot
@@ -145,6 +150,15 @@ export function ServerStatus({ server }: { server: McpServer }) {
           title={server.statusNote}
         >
           {server.statusNote}
+        </span>
+      )}
+      {trouble && (
+        <span className="inline-flex max-w-64 items-center gap-1.5 text-caption whitespace-normal text-muted-foreground">
+          <span
+            aria-hidden="true"
+            className="inline-block size-1.5 shrink-0 rounded-full bg-(--st-waiting)"
+          />
+          {trouble}
         </span>
       )}
     </div>

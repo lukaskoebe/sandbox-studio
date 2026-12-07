@@ -1,0 +1,298 @@
+import { expect, sandboxName, terminal, test, type Api } from "./fixtures"
+
+// Companion programs of a local MCP server (docs/mcp.md#companion-programs), through the API,
+// the server's page and the broker's fake guest (internal/e2e/companion.go). The install
+// downloads a companion from its host through the gateway and checks it against its checksum
+// file; the fake guest runs a scripted program in its place, which waits a second before its
+// ready port answers, answers each typed line with "linked: <line>", and exits with code 3 on
+// "quit".
+
+type Companion = {
+  name: string
+  program?: string
+  url?: string
+  checksumUrl?: string
+  args: string[]
+  env: Record<string, string>
+  secrets: Record<string, string>
+  readyPort?: number
+  readyTimeout?: number
+  mode: "server" | "keep"
+}
+
+type CompanionState = {
+  name: string
+  state: string
+  code?: number
+  restarts: number
+  sha256?: string
+  program?: string
+}
+
+type Server = {
+  id: string
+  slug: string
+  status: string
+  installing: boolean
+  companions: Companion[]
+  companionStates: CompanionState[]
+}
+
+type Broker = {
+  sandboxId: string
+  connected: boolean
+  mcpCompanions: {
+    name: string
+    command: string[]
+    env: Record<string, string>
+    state: string
+    restarts: number
+    lines: string[]
+  }[]
+}
+
+const entry = JSON.stringify({
+  mcpServers: {
+    tracker: { command: "npx", args: ["-y", "@e2e/tracker@1.4.2"] },
+  },
+})
+
+const bridge: Companion = {
+  name: "bridge",
+  url: "https://releases.example.test/bridge-{os}-{arch}",
+  checksumUrl: "https://releases.example.test/bridge-{os}-{arch}.sha256",
+  args: ["-port", "8080"],
+  env: { BRIDGE_LOG: "info" },
+  secrets: {},
+  readyPort: 8080,
+  readyTimeout: 20,
+  mode: "keep",
+}
+
+const indexer: Companion = {
+  name: "indexer",
+  program: "tracker-indexer",
+  args: [],
+  env: {},
+  secrets: {},
+  mode: "server",
+}
+
+async function installed(api: Api, env: string, id: string) {
+  let server: Server | undefined
+  await expect
+    .poll(
+      async () => {
+        server = await api.json<Server>(
+          "GET",
+          `/api/environments/${env}/mcp/${id}`
+        )
+        return server!.installing ? "installing" : server!.status
+      },
+      { timeout: 30_000 }
+    )
+    .not.toBe("installing")
+  return server!
+}
+
+async function broker(api: Api, slug: string) {
+  return (await api.json<Broker>("GET", `/api/e2e/mcp/${slug}/broker`))!
+}
+
+test("a local MCP server's companion programs install pinned, run, and take keys on their terminal", async ({
+  page,
+  api,
+  env,
+}) => {
+  const base = `/api/environments/${env}/mcp`
+  const slug = sandboxName("companion")
+  const res = await api.request.post(base, {
+    data: { json: entry, slug, companions: [bridge, indexer] },
+  })
+  expect(res.status(), await res.text()).toBe(201)
+  const created = (await res.json()) as Server
+  expect(created.companions.map((c) => c.name)).toEqual(["bridge", "indexer"])
+
+  // The install downloaded the bridge from its host, checked it against its checksum file,
+  // and the server's program started once the bridge's port answered.
+  const server = await installed(api, env, created.id)
+  expect(server.status).toBe("ready")
+  const log = (await api.json<{ install: string }>(
+    "GET",
+    `${base}/${created.id}/log`
+  ))!
+  expect(log.install).toMatch(
+    /Companion bridge: SHA-256 [0-9a-f]{64}, as expected/
+  )
+  expect(log.install).toContain("Companion indexer: tracker-indexer")
+  const states = new Map(server.companionStates.map((s) => [s.name, s]))
+  expect(states.get("bridge")?.sha256).toMatch(/^[0-9a-f]{64}$/)
+  expect(states.get("bridge")?.program).toMatch(
+    new RegExp(
+      `^/opt/mcp/${slug}/companions/bridge/bridge-linux-(amd64|arm64)$`
+    )
+  )
+
+  // A companion that keeps running keeps the broker VM up after the install.
+  const vm = await broker(api, slug)
+  expect(vm.connected).toBe(true)
+  await expect
+    .poll(async () =>
+      (await broker(api, slug)).mcpCompanions.map((c) => `${c.name}:${c.state}`)
+    )
+    .toEqual(["bridge:running", "indexer:running"])
+  const running = (await broker(api, slug)).mcpCompanions
+  expect(running[0].command.slice(1)).toEqual(["-port", "8080"])
+  expect(running[0].env.BRIDGE_LOG).toBe("info")
+  expect(running[1].command).toEqual([
+    `/opt/mcp/${slug}/node_modules/.bin/tracker-indexer`,
+  ])
+
+  // The page shows each, and the settings list has nothing to warn of.
+  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  const section = page.getByRole("region", { name: "Companion programs" })
+  const bridgeRow = section.getByRole("listitem", { name: "bridge" })
+  const indexerRow = section.getByRole("listitem", { name: "indexer" })
+  await expect(bridgeRow).toContainText("Running")
+  await expect(bridgeRow).toContainText(
+    "Keeps running, ready on 127.0.0.1:8080"
+  )
+  await expect(bridgeRow).toContainText(
+    "https://releases.example.test/bridge-{os}-{arch}"
+  )
+  await expect(indexerRow).toContainText("tracker-indexer of the package")
+
+  // Its terminal shows the program's screen and passes keys to it.
+  await bridgeRow.getByRole("button", { name: "Open terminal" }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toContainText("There is no shell here.")
+  const term = terminal(page)
+  await expect(term.rows).toContainText("Listening on 127.0.0.1:8080")
+  await dialog.locator(".xterm").click()
+  await page.keyboard.type("pair-1234")
+  await page.keyboard.press("Enter")
+  await expect(term.rows).toContainText("linked: pair-1234")
+  await expect
+    .poll(async () => (await broker(api, slug)).mcpCompanions[0].lines)
+    .toEqual(["pair-1234"])
+
+  // When the program exits the terminal says so, and Studio starts it again.
+  await page.keyboard.type("quit")
+  await page.keyboard.press("Enter")
+  await expect(term.rows).toContainText(
+    "bridge exited with code 3. Studio starts it again in 1s."
+  )
+  await expect
+    .poll(async () => (await broker(api, slug)).mcpCompanions[0].restarts)
+    .toBe(1)
+  await dialog.getByRole("button", { name: "Close" }).click()
+  await expect(dialog).toBeHidden()
+  await expect(bridgeRow).toContainText("1 restart")
+  await expect(bridgeRow).toContainText("Running")
+
+  // Restart starts it again at once; the log keeps its output.
+  await indexerRow.getByRole("button", { name: "Restart" }).click()
+  await expect(indexerRow).toContainText("1 restart")
+  await bridgeRow.getByRole("button", { name: "Log" }).click()
+  await expect(bridgeRow).toContainText("linked: pair-1234")
+
+  await page.goto(`/e/${env}/settings/mcp`)
+  const row = page.getByRole("row").filter({ hasText: slug })
+  await expect(row).toContainText("Ready")
+  await expect(row).not.toContainText("Companion")
+
+  await api.json("DELETE", `${base}/${created.id}`)
+})
+
+test("a companion's new download waits for a reinstall, which pins it, and a wrong checksum fails the install", async ({
+  page,
+  api,
+  env,
+}) => {
+  const base = `/api/environments/${env}/mcp`
+  const slug = sandboxName("companion")
+  const created = (await api.json<Server>("POST", base, {
+    json: entry,
+    slug,
+    companions: [indexer],
+  }))!
+  expect((await installed(api, env, created.id)).status).toBe("ready")
+  // With companions that run only with the server, the install stops the VM.
+  await expect.poll(async () => (await broker(api, slug)).connected).toBe(false)
+
+  // A download added on the page waits for a reinstall, which pins its hash.
+  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  const section = page.getByRole("region", { name: "Companion programs" })
+  await section.getByRole("button", { name: "Edit" }).click()
+  await section.getByRole("button", { name: "Add companion program" }).click()
+  await section
+    .getByRole("group", { name: "Companion program 2" })
+    .getByLabel("Name", { exact: true })
+    .fill("daemon")
+  const added = section.getByRole("group", { name: "daemon", exact: true })
+  await added.getByRole("combobox", { name: "Program", exact: true }).click()
+  await page.getByRole("option", { name: "A download" }).click()
+  await added
+    .getByLabel("Download", { exact: true })
+    .fill("https://downloads.example.test/daemon-{arch}")
+  await section.getByRole("button", { name: "Save" }).click()
+  const ask = page.getByRole("alertdialog")
+  await expect(ask).toContainText(
+    "daemon has a new program, which a reinstall installs."
+  )
+  await ask.getByRole("button", { name: "Later" }).click()
+  const daemonRow = section.getByRole("listitem", { name: "daemon" })
+  await expect(daemonRow).toContainText("Waits for a reinstall")
+  await expect(
+    daemonRow.getByRole("button", { name: "Open terminal" })
+  ).toBeDisabled()
+  await page.goto(`/e/${env}/settings/mcp`)
+  await expect(page.getByRole("row").filter({ hasText: slug })).toContainText(
+    "Companion daemon waits for a reinstall"
+  )
+  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  await page
+    .getByRole("region", { name: "Install" })
+    .getByRole("button", { name: "Reinstall" })
+    .click()
+  const server = await installed(api, env, created.id)
+  expect(server.status).toBe("ready")
+  const daemon = server.companionStates.find((s) => s.name === "daemon")
+  expect(daemon?.state).not.toBe("not-installed")
+  expect(daemon?.sha256).toMatch(/^[0-9a-f]{64}$/)
+  await expect(daemonRow).toContainText(
+    `SHA-256 ${daemon!.sha256}, pinned at the first install`
+  )
+  const log = (await api.json<{ install: string }>(
+    "GET",
+    `${base}/${created.id}/log`
+  ))!
+  expect(log.install).toContain(
+    `Companion daemon: SHA-256 ${daemon!.sha256}, which Studio pins`
+  )
+
+  // A checksum file that lists another hash fails the install, and says why.
+  const wrong = (await api.json<Server>("POST", base, {
+    json: entry,
+    slug: sandboxName("companion"),
+    companions: [
+      {
+        ...bridge,
+        checksumUrl: "https://releases.example.test/bridge-wrong.sha256",
+        mode: "server",
+      },
+    ],
+  }))!
+  const failed = await installed(api, env, wrong.id)
+  expect(failed.status).toBe("failed")
+  const failedLog = (await api.json<{ install: string }>(
+    "GET",
+    `${base}/${wrong.id}/log`
+  ))!
+  expect(failedLog.install).toContain(
+    "Expected the SHA-256 its checksum file lists"
+  )
+
+  await api.json("DELETE", `${base}/${created.id}`)
+  await api.json("DELETE", `${base}/${wrong.id}`)
+})

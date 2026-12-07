@@ -13,6 +13,8 @@ export type McpParsed = components["schemas"]["MCPParsed"]
 export type McpPackage = components["schemas"]["MCPPackage"]
 /** What Studio installs and runs for a package server. */
 export type McpCommand = components["schemas"]["Command"]
+export type McpCompanion = components["schemas"]["MCPCompanion"]
+export type McpCompanionStatus = components["schemas"]["CompanionStatus"]
 export type CallPayload = NonNullable<Approval["mcpCall"]>
 /** One of Studio's templates: a remote server that takes a key you make at the service. */
 export type McpTemplate = components["schemas"]["MCPTemplate"]
