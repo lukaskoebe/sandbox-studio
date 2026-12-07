@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
@@ -809,13 +810,13 @@ func (s *Service) homeCard(ctx context.Context, w store.MCPWatch, p WatchPayload
 func newsText(w store.MCPWatch, p WatchPayload) string {
 	var b strings.Builder
 	if w.State == store.WatchFailed {
-		fmt.Fprintf(&b, "Studio stopped your watch %s of `%s` on %s: %s", w.ID, w.Tool, p.Slug, w.Reason)
+		fmt.Fprintf(&b, "Watch stopped: %s on %s (watch %s). %s", w.Tool, p.Slug, w.ID, upperFirst(w.Reason))
 	} else {
 		how := "its answer changed"
 		if w.Until != "" {
-			how = "--until held"
+			how = "its --until held"
 		}
-		fmt.Fprintf(&b, "Your watch %s of `%s` on %s fired: %s.", w.ID, w.Tool, p.Slug, how)
+		fmt.Fprintf(&b, "Watch fired: %s on %s (watch %s). %s.", w.Tool, p.Slug, w.ID, upperFirst(how))
 	}
 	if w.Note != "" {
 		fmt.Fprintf(&b, "\n\nYour note: %s", w.Note)
@@ -831,6 +832,15 @@ func newsText(w store.MCPWatch, p WatchPayload) string {
 		b.WriteString("\n\nIt ended; `studio mcp watch` starts another.")
 	}
 	return b.String()
+}
+
+// upperFirst is s with its first letter in upper case, for a sentence that starts with it.
+func upperFirst(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[n:]
 }
 
 // cut is a watch's result as its news carries it: at most maxWatchResult bytes.

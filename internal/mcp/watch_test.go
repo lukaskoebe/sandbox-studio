@@ -566,7 +566,7 @@ func TestWatchErrors(t *testing.T) {
 		t.Fatalf("failed %+v", got)
 	}
 	sent := w.msgs.all()
-	if len(sent) != 1 || sent[0].from.Event != WatchFailEv || !strings.Contains(sent[0].text, "stopped your watch") {
+	if len(sent) != 1 || sent[0].from.Event != WatchFailEv || !strings.Contains(sent[0].text, "Watch stopped: echo on fake") {
 		t.Fatalf("news %+v", sent)
 	}
 	if ev := w.events(started.ID); !hasAll(ev, WatchFailEv) {
