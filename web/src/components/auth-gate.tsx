@@ -66,14 +66,24 @@ export function AuthGate({
     }
   }, [bootstrap])
 
+  // Why the session ended, when the page knows: Sign out everywhere says so with the event.
+  // The 401s of requests still under way then don't replace it.
+  const endedBecause = useRef<string | null>(null)
   useEffect(() => {
-    const onExpired = () => {
+    if (authenticated) endedBecause.current = null
+  }, [authenticated])
+
+  useEffect(() => {
+    const onExpired = (event: Event) => {
+      if (event instanceof CustomEvent && typeof event.detail === "string")
+        endedBecause.current = event.detail
       expired.current = true
       queryClient.clear()
       setAuthenticated(false)
       setLoading(false)
       setError(
-        "Your Studio login expired. Connect again with a fresh launch link or token."
+        endedBecause.current ??
+          "Your Studio login ended. Connect again with a fresh launch link or token."
       )
     }
     window.addEventListener("studio-auth-expired", onExpired)

@@ -14,6 +14,7 @@ import {
   TextAaIcon,
   PencilSimpleIcon,
   PowerIcon,
+  SignOutIcon,
   SparkleIcon,
   SunIcon,
   TerminalIcon,
@@ -75,6 +76,8 @@ import {
   type UpdateState,
 } from "@/lib/api/client"
 import { listNames } from "@/lib/secrets"
+import { describeAgent, useOnDevice } from "@/lib/remote"
+import { ago } from "@/lib/time"
 import { formatAge } from "@/lib/utils"
 
 /** Switches for the whole of Studio on this machine, in every environment and browser. */
@@ -83,6 +86,7 @@ export function GeneralSettings({ env }: { env: string }) {
     <SettingsPage title="General">
       <SettingsGroup>
         <AutostartSection />
+        <SessionsSection />
         <SSHSection />
         <PreviewsSection />
         <TerminalShellSection />
@@ -767,6 +771,119 @@ function AutostartSection() {
             Update it
           </Button>
         </p>
+      )}
+    </SettingRow>
+  )
+}
+
+/** A session's program, as Settings lists it: the terminal UI and studio command are Go's. */
+function describeSession(ua: string) {
+  return /^Go-http-client\//.test(ua)
+    ? "Terminal UI or studio command"
+    : describeAgent(ua)
+}
+
+/**
+ * The browser sessions login links started on this computer, and Sign out everywhere, which
+ * ends them all, this page's too (docs/design/remote-access.md, finding 2). Only on the host:
+ * paired devices have their own list in Remote access.
+ */
+function SessionsSection() {
+  const device = useOnDevice()
+  const sessions = $api.useQuery(
+    "get",
+    "/api/system/sessions",
+    {},
+    { enabled: !device }
+  )
+  const [open, setOpen] = useState(false)
+  const signOut = $api.useMutation(
+    "post",
+    "/api/system/sessions/sign-out-everywhere",
+    {
+      onSuccess: () => {
+        setOpen(false)
+        window.dispatchEvent(
+          new CustomEvent("studio-auth-expired", {
+            detail:
+              "You signed out everywhere. Open a new login link to come back: run studio login-url on this computer, or open the Studio app.",
+          })
+        )
+      },
+      onError: (err) =>
+        toast.error("Could not sign out everywhere", {
+          description: errorMessage(err),
+        }),
+    }
+  )
+  if (device) return null
+  const list = sessions.data?.sessions ?? []
+  return (
+    <SettingRow
+      icon={SignOutIcon}
+      title="Browser sessions"
+      description="Each login link starts a session on this computer: a browser's, the Studio app's, the terminal UI's. A session lasts 30 days, or until it logs out. Sign out everywhere ends them all, this one too. Paired devices stay paired."
+      control={
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={signOut.isPending || list.length === 0}
+          onClick={() => setOpen(true)}
+        >
+          Sign out everywhere…
+        </Button>
+      }
+    >
+      {list.length > 0 && (
+        <ul
+          className="grid gap-0.5 text-muted-foreground"
+          aria-label="Browser sessions"
+        >
+          {list.map((s) => (
+            <li key={s.id}>
+              {describeSession(s.userAgent)} · signed in {ago(s.createdAt)}
+              {s.current && (
+                <Badge variant="secondary" className="ml-1.5">
+                  This one
+                </Badge>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && (
+        <Dialog open onOpenChange={(o) => !signOut.isPending && setOpen(o)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Sign out everywhere?</DialogTitle>
+              <DialogDescription>
+                Every browser, the Studio app and the terminal UI on this
+                computer sign out, this page too. Each needs a new login link
+                then: run <code className="font-mono">studio login-url</code>,
+                or open the Studio app. Paired devices stay paired.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={signOut.isPending}
+                onClick={() => setOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={signOut.isPending}
+                onClick={() => signOut.mutate({})}
+              >
+                {signOut.isPending && <Spinner />}
+                Sign out everywhere
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </SettingRow>
   )
