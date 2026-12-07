@@ -296,3 +296,41 @@ test("a companion's new download waits for a reinstall, which pins it, and a wro
   await api.json("DELETE", `${base}/${created.id}`)
   await api.json("DELETE", `${base}/${wrong.id}`)
 })
+
+test("companion programs fit a phone's screen, with long names, paths and arguments", async ({
+  page,
+  api,
+  env,
+}) => {
+  const base = `/api/environments/${env}/mcp`
+  const name = "indexer-with-a-rather-long-name"
+  const created = (await api.json<Server>("POST", base, {
+    json: entry,
+    slug: sandboxName("companion"),
+    companions: [
+      {
+        ...indexer,
+        name,
+        args: [
+          "--data-directory",
+          "/home/agent/companions/indexer/some/rather/long/path/to/its/store",
+        ],
+      },
+    ],
+  }))!
+  await installed(api, env, created.id)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  const section = page.getByRole("region", { name: "Companion programs" })
+  const overflow = () => section.evaluate((n) => n.scrollWidth - n.clientWidth)
+  await expect(section.getByRole("listitem", { name })).toContainText(
+    "of the package"
+  )
+  expect(await overflow()).toBeLessThanOrEqual(1)
+  await section.getByRole("button", { name: "Edit" }).click()
+  await expect(section.getByRole("group", { name })).toBeVisible()
+  expect(await overflow()).toBeLessThanOrEqual(1)
+  await section.getByRole("button", { name: "Cancel" }).click()
+
+  await api.json("DELETE", `${base}/${created.id}`)
+})

@@ -239,9 +239,9 @@ export function CompanionFields({
           <fieldset
             key={d.key}
             aria-label={d.name.trim() || `Companion program ${i + 1}`}
-            className="grid gap-3 rounded-md border bg-background/40 px-3 py-3"
+            className="grid min-w-0 grid-cols-1 gap-3 rounded-md border bg-background/40 px-3 py-3"
           >
-            <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+            <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
               <Field>
                 <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
                 <Input
@@ -328,7 +328,7 @@ export function CompanionFields({
                     />
                   </Field>
                 )}
-                <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+                <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
                   <Field>
                     <FieldLabel htmlFor={`${id}-hash`}>Checked by</FieldLabel>
                     <Select
@@ -436,7 +436,7 @@ export function CompanionFields({
               {d.secrets.map((s, j) => (
                 <div
                   key={j}
-                  className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                  className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
                 >
                   <Input
                     aria-label="Variable"
@@ -522,7 +522,7 @@ export function CompanionFields({
                 and computers never see it.
               </FieldDescription>
             </Field>
-            <div className="grid items-start gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-3">
               <Field>
                 <FieldLabel htmlFor={`${id}-port`}>Ready port</FieldLabel>
                 <Input
