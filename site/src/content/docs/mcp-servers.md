@@ -115,6 +115,35 @@ A call to a tool at **Review** shows an **MCP call** card on Home. It names the 
 
 Studio holds the call for 30 seconds. After that the agent hears that the call waits for you, and gets the result with `studio wait` once you allow it ([Command line](../cli/)). A toast says how an allowed call went, and **Activity** keeps each card with its outcome.
 
+## Limits
+
+Studio limits how often each computer calls each server, however the call is made: by the agent's MCP client, by a script, or by any program on the computer. A call of a **Read-only** tool is a read; every other call is a write.
+
+| | Scripting off | Scripting on |
+| --- | --- | --- |
+| Reads | 30 a minute | 120 a minute |
+| Writes | 5 a minute | 20 a minute |
+| Calls a day | 1,000 | 5,000 |
+
+Short bursts go through at once. Past a minute's limit a call fails at once, and the agent reads which limit it hit and when to try again; **Activity** notes it. At the day's limit an **MCP daily limit** card asks you: **Allow 1,000 more today**, or **Not today**, which refuses that computer's calls to the server until tomorrow. Until you answer, its calls to the server wait. A limited call never raises a review card.
+
+Set a server's own numbers under **Limits** on its page; an empty field is the default, which it shows.
+
+## Scripting and watches
+
+**Scripting** on a server's page lets its computers' agents call its tools as commands in scripts, `studio mcp <server> <tool> --flags` ([Command line](../cli/#inside-a-computer)), and have Studio watch a tool for them, with the higher limits above. It's off at first. Each tool's **Allow**, **Review** or **Off** still holds.
+
+While it's off, an agent that runs such a command asks you once with a **wants to script** card: **Turn on Scripting** turns it on for the server, and **Not now** refuses, with a note the agent reads; that computer doesn't ask again for an hour.
+
+The switch covers Studio's commands and watches. A program on the computer that calls the server's address itself isn't stopped by it: the limits hold it, as they hold the agent's MCP client.
+
+A **watch** has Studio call one of the server's **Read-only** tools every few minutes, for up to a day, and tell the agent when the answer changes, so it doesn't poll in a loop:
+
+- A tool at **Allow** is watched at once. For a tool at **Review**, an **MCP watch** card shows the tool, its arguments, how often and how long, and what fires it: **Allow watch** covers all its calls. Other tools can't be watched.
+- When it fires, Studio writes the news into the agent's chat as a message from Studio, after the turn that runs, and starts the computer if it's off. A watch started from a terminal shows on Home instead, with **Seen**.
+- Its calls count toward the limits. A computer has at most 5 watches at once, an environment 20.
+- **Watches** on the server's page, and **MCP watches** in a computer's Details, list them, with **Stop**. A watch also ends when its time runs out, after three errors in a row, or when you turn Scripting off, take the server from the computer, or set the tool to **Off**. **Activity** keeps each one's start and end.
+
 ## When a server changes its tools
 
 Studio lists a server's tools again when you choose **Test**, when it connects, and every 15 minutes. A new tool, or one whose description or arguments changed, goes to **Review**, even one you allowed before. Agents see it at once, but each call waits for you.
@@ -135,6 +164,7 @@ On a server's page:
 - **Sign-in**, for a server you sign in to: **Sign in** or **Sign in again**, and **Sign out**.
 - **Setup** changes the title and the fields, and for a local server where its VM gets each key. Studio tries a new value before it keeps it, as it does when you add a server.
 - **Computers** changes which computers have it.
+- **Scripting**, **Limits** and **Watches**: see [Scripting and watches](#scripting-and-watches).
 - **Test** connects and lists the tools.
 - **Turn off** takes the server from every computer and keeps its setup, for **Turn on** later.
 - **Delete** removes the server and the secrets Studio made for it.

@@ -70,7 +70,7 @@ Studio, as your MCP client's do: the same limits, the same Allow/Review/Off poli
   studio mcp <server> <tool> --help       a tool's flags, made from its input schema
   studio mcp <server> <tool> [--flags]    one call: --name value per argument, or
                                           --json '{"nested": {...}}' (- reads stdin); flags win
-  studio mcp watch <server> <tool> ...   have Studio call a read tool every so often on the host and
+  studio mcp watch <server> <tool> ...    have Studio call a read tool every so often on the host and
                                           wake you when its answer changes (studio mcp watch --help)
   studio mcp watches                      this computer's watches; studio mcp watch stop <id>
   studio mcp request <name> --reason ...  ask the user for a server you don't have

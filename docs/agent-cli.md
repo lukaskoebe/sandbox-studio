@@ -64,6 +64,8 @@ work:
   Studio, so no token passes through the agent. It waits up to 30 seconds and answers
   `connected` with the server's slug, or `declined` with the user's note; the agent sees the
   server's tools after a restart. See [mcp.md](mcp.md#asking-for-a-server).
+- **`studio mcp …`** runs the tools of the MCP servers Studio gives the computer as commands,
+  and watches them; see [MCP servers](#mcp-servers).
 - **`studio forge sync`** is the one command that is not an MCP tool
   (`agentproto.MethodForgeSync`); see below.
 
@@ -82,7 +84,9 @@ work:
 | 1 | refused or failed; the message goes to stderr |
 | 2 | a usage mistake: an unknown command or flag, or a missing argument |
 | 8 | `pr checks`: a check still runs |
+| 9 | `mcp`: a per-minute limit refused the call; the message says when to try again |
 | 75 | waiting for the user (`EX_TEMPFAIL`) |
+| 124 | `mcp watch --wait`: the watch ran out of time without firing |
 
 `pr checks` also exits with 1 when a check failed or was cancelled, as `gh pr checks` does.
 With `--wait` it reads the checks every 30 seconds until none runs, each time about the
@@ -137,6 +141,75 @@ Asking again, as after a timeout, doesn't make a second card:
   `idempotencyKey` (`store.ApprovalByKey`).
 - `soul propose` with the same text and reason from the same sandbox answers with the card
   that waits; a different proposal of the teammate replaces it.
+
+## MCP servers
+
+`studio mcp` runs the tools of the [MCP servers Studio owns](mcp.md) that the computer has, as
+commands made at run time: each run asks Studio for the pinned tools (`mcp_servers`,
+`mcp_tools`), so a new tool shows up without a new agent binary. A call (`mcp_call`) goes
+through the call socket to Studio, which passes it through the same
+[limits](mcp.md#limits) and [gate](mcp.md#the-gate) as the harness's MCP client's. The design
+is [design/mcp-scripting.md](design/mcp-scripting.md).
+
+    studio mcp                              the servers: slug, title, status, Scripting, tools
+    studio mcp <server>                     its tools: name, read or write, policy, description
+    studio mcp <server> <tool> --help       the tool's flags, from its input schema
+    studio mcp <server> <tool> [--flags]    one call
+    studio mcp watch <server> <tool> ...    a watch, below
+    studio mcp watches                      the computer's watches
+    studio mcp watch stop <id>              stops one
+    studio mcp --server <name> ...          a server named like one of the subcommands
+
+- **Scripting.** A call or a watch needs the server's Scripting switch on. Off, Studio asks
+  the user once per computer and server (an `mcp.scripting` card) and holds the call up to 30
+  seconds; then it exits 75 with the approval, and `--wait` or `studio wait <id>` waits.
+  After **Not now** the computer hears so at once for an hour. Listing needs no Scripting.
+- **Flags.** Made from the tool's `inputSchema` as for Studio's own tools: `--name value` per
+  property, `_` written as `-`, integers and booleans by type, arrays and objects as JSON.
+  `--json '{…}'` (or `--json -` for stdin) gives the arguments as JSON, for nested ones; a flag
+  wins over the same key there.
+- **Output.** The tool's `structuredContent` as JSON when it has some, else its text contents;
+  `--raw` prints the whole result as JSON. A tool's error (`isError`) exits 1 with its text on
+  stderr.
+- **Waiting.** A tool at Review holds 30 seconds, then exits 75 with the approval ID; `--wait`
+  waits and prints the result, as `studio wait <id>` does. At the daily cap the call exits 75
+  too, while the user's `mcp.limit` card waits.
+- **Limits.** Past a per-minute limit the call exits 9 at once: "Studio's limit: 30 reads a
+  minute to jira from this computer. Try again in 12 s."
+- **Names.** `request`, `watch`, `watches` and `help` are the command's own words, so no new
+  server may take one as its slug. A server that has one from before is reached with
+  `--server <slug>`.
+
+### Watches
+
+`studio mcp watch <server> <tool> [tool flags] [--every 2m] [--for 1h] [--select JQ] [--until
+JQ] [--note TEXT] [--wait]` has Studio call a read tool every `--every` (30 s at the least),
+on the host, for `--for` (24 h at the most), and tell the agent when the answer changes. The
+computer can be off meanwhile.
+
+- **Which tools.** Read tools only (`readOnlyHint`). At Allow it starts at once; at Review the
+  user answers one card for the whole watch, and the command exits 75 until then (`--wait`
+  waits). Write and Off tools are refused.
+- **When it fires.** When the answer differs from the first call's. `--select` compares only
+  what a jq expression picks (`'.messages[0].id'`), so a timestamp doesn't fire it. `--until`
+  fires once an expression yields anything but `false` or `null` (`'.status == "done"'`,
+  `'test("deployed")'`), the first call included; it reads what `--select` picked. jq reads the
+  tool's `structuredContent`, else its text as JSON where it parses, else the text as a
+  string. A bad expression exits 2 with jq's message. A watch fires once, then ends.
+- **The news.** With `--wait` the command prints the result and exits 0 when it fires, 124 when
+  `--for` ran out, and 1 when it stopped or failed. Without, Studio writes a message into the
+  chat that started the watch, after a running turn, and starts the computer if it's off: the
+  watch, its `--note` and the result, cut to 8 KB. A watch started from a terminal, with no
+  chat, shows on Home.
+- **Errors.** Three tool errors in a row stop it, and the chat hears why. A call the limits
+  hold skips a round.
+- **Limits and caps.** Its calls count toward the server's limits. At most 5 live watches per
+  computer and 20 per environment.
+- **Ends.** Also when the server is unassigned from the computer, Scripting goes off, the tool
+  goes to Off or changes, or the server or computer is deleted. The user sees and stops
+  watches on the computer's Details and the server's page.
+- A tool argument named like a watch flag (`every`, `for`, `select`, `until`, `note`, `wait`)
+  goes in `--json`.
 
 ## Browser
 

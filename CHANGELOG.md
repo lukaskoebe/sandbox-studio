@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- **Limits on MCP calls.** Studio now limits how often each computer calls each MCP server,
+  however the call is made: by the agent's MCP client, a script, or any program on the
+  computer. By default 30 reads and 5 writes a minute, and 1,000 calls a day. Past a minute's
+  limit a call fails at once and says when to try again; at the day's, a card asks you to
+  **Allow 1,000 more today** or say **Not today**. A server's page has **Limits** for its own
+  numbers.
+- **Scripting for MCP servers.** Turn on **Scripting** on a server's page, and its agents can
+  run its tools as commands, `studio mcp <server> <tool> --flags`, in loops and scripts, with
+  higher limits (120 reads and 20 writes a minute, 5,000 calls a day). `studio mcp` lists the
+  servers, `studio mcp <server>` their tools, and `--help` a tool's flags. While it's off, an
+  agent that tries asks you once on Home. The switch covers Studio's commands; a program that
+  calls the server's address itself is held by the limits.
+- **Watches.** With Scripting on, `studio mcp watch <server> <tool>` has Studio call a
+  read-only tool every few minutes, for up to a day, and tell the agent's chat when the
+  answer changes, or when a jq condition holds (`--until 'test("deployed")'`), starting the
+  computer if it's off. A tool at Review asks you once for the whole watch. The server's page
+  and the computer's Details list watches, with **Stop**. The conditions use
+  [gojq](https://github.com/itchyny/gojq), a new dependency, with no access to the
+  environment, files or modules.
+
 ## v0.36.0 — 2026-12-07
 
 - **Companion programs for local MCP servers.** Some servers need a program of their own

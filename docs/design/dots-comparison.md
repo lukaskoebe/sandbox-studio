@@ -75,13 +75,14 @@ non-goals (messaging channels, cloud hosting) and need your decision first.
   task's own words, which Studio has for chats and tasks.
 - **Lead dispatches.** Lead's plans go out without approval when the rules allow messages to
   those teammates; otherwise they wait as today. Lead follows each delegated task to a result,
-  using the follow-ups it has, and reports in its day. Whether Lead also gets a computer of its
-  own, to do small things itself, is a choice: today it has none on purpose.
+  using the follow-ups it has, and reports in its day. Lead gets no computer of its own (decided
+  2026-12-07, see below).
 - **Wake-ups and events.** A teammate proposes a schedule or a one-off wake-up ("check the CI
   at 15:00"); you approve it on a card, once per task, and a budget per teammate caps the runs.
   Event triggers start a task run on things Studio already sees: a check finished, a comment on
   a pull request, a new issue on a forge Studio polls, an MCP server's notification. Schedules
-  get an end date and "tell me only when something changed".
+  get an end date and "tell me only when something changed". The first piece is built: `studio
+  mcp watch` ([mcp-scripting.md](mcp-scripting.md#watches)).
 
 Effort: large, mostly the reviewer and the rule model. It touches the approvals,
 network, browser and MCP gates, so it should be its own design first.
@@ -128,7 +129,13 @@ Effort: large. It's worth it only if you work across two machines often.
    often work on two machines.
 2. **Lead with a computer?** Lead has none on purpose. Giving it one makes it a true primary
    agent, and turns every Lead plan into actions that need the rules of stage 1.
+   **Decided (2026-12-07): Lead gets no computer.**
 3. **Messaging channels and phone notifications:** keep the non-goal, use Web Push with
    encrypted payloads, or allow one messaging channel through a companion bridge?
 4. **The reviewer's model and cost:** it calls a model on each reviewed action. The
    environment's utility model, as for network reviews, with a daily cap?
+
+Also decided on 2026-12-07: MCP scripting and `studio mcp watch`
+([mcp-scripting.md](mcp-scripting.md)) are the first piece of stage 1's wake-ups and events.
+Studio calls a read tool on the host and wakes the chat that asked when its answer changes, as
+Lead's plans send messages; the schedules, budgets and other event triggers come later.

@@ -194,6 +194,20 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
     )
     expect(await term.result("mcpcall", 3 * 60_000)).toBe("ok")
 
+    // With Scripting on, the same tool is a command: studio mcp asks Studio for the tool's
+    // schema, makes --message from it, and prints the server's answer
+    // (docs/agent-cli.md#mcp-servers).
+    const scripting = await page.request.patch(
+      `/api/environments/${env}/mcp/${mcpId}`,
+      { data: { scripting: true } }
+    )
+    expect(scripting.ok(), await scripting.text()).toBe(true)
+    await term.run(
+      `r=failed; studio mcp ${mcpSlug} echo --message from-cli 2>&1 | tee /tmp/mcpcli; ` +
+        `grep -q 'Echo: from-cli' /tmp/mcpcli && r=ok; echo "mcpcli=$r"`
+    )
+    expect(await term.result("mcpcli", 2 * 60_000)).toBe("ok")
+
     // The companion runs beside the server's program, on a terminal of its own that shows
     // the program's screen. The page opens in a tab of its own, so the computer's stays.
     const companions = await page.context().newPage()

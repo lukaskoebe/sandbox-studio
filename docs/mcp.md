@@ -23,6 +23,8 @@ Stages 1 to 5 are built:
   and the user signs in in [Studio's login window](#the-login-window) or in their own browser.
 - [Companion programs](#companion-programs): long-running programs next to a local server's
   processes, such as a daemon it is a client of, each with a terminal for its setup.
+- [Limits](#limits) on every computer's calls, and a [Scripting switch](#scripting-and-watches)
+  that lets agents run a server's tools as `studio mcp` commands and have Studio watch them.
 
 The user guide is `site/src/content/docs/mcp-servers.md`. OCI images are a later stage.
 
@@ -558,6 +560,52 @@ Every call goes into the server's call log (`GET /mcp/{id}/calls`): the computer
 hash of the arguments (never the arguments), who decided and how it went. The log keeps 7 days,
 at most 5,000 calls per server (job `mcp-prune`).
 
+## Limits
+
+Every call a computer makes to a server passes rate limits first, per computer and server,
+whatever its path: the harness's MCP client, [`studio mcp`](agent-cli.md#mcp-servers), a
+[watch](#scripting-and-watches), or any program in the computer calling the server's address
+(`limits.go`, [design](design/mcp-scripting.md#limits)). They come after the Off check and
+before Review, so a limited call never raises a card.
+
+- A call of a tool the server marks `readOnlyHint` is a read; any other is a write.
+- Defaults, by the server's Scripting switch: off, 30 reads a minute (burst 10), 5 writes a
+  minute (burst 5) and 1,000 calls a day; on, 120 (burst 30), 20 (burst 10) and 5,000. The
+  server's **Limits** set each of the three numbers; empty is the default.
+- Past a minute's limit the call fails at once with an error result that names the limit, the
+  server and how long to wait. Activity gets an `mcp.limited` record, at most one per computer,
+  server and minute. The buckets are in memory.
+- At the day's cap (Studio's local date), an `mcp.limit` card asks the user: **Allow 1,000 more
+  today** or **Not today**. Meanwhile the computer's calls to that server fail with "Waiting for
+  the user"; after Not today they're refused until the next day. The day's count is in
+  `mcp_call_days`, so a restart keeps it.
+
+## Scripting and watches
+
+A server's **Scripting** switch (`scripting`, off by default) lets its computers' agents call
+its tools as `studio mcp <server> <tool>` commands and watch them, with the higher limits
+above. The commands, the flags and the exit codes are in [agent-cli.md](agent-cli.md#mcp-servers);
+the design is [design/mcp-scripting.md](design/mcp-scripting.md).
+
+- **Off,** a command's call or a watch raises an `mcp.scripting` card, once per computer and
+  server until answered, and holds like `request_mcp`. **Turn on Scripting** turns the switch
+  on for the server, and turning it on in Settings answers every waiting card; **Not now**
+  refuses, with the user's note, for an hour. Listing the servers and tools needs no Scripting.
+- **What it gates.** Studio tells a `studio mcp` call from the harness's calls because it comes
+  through the call socket. A program that calls `https://mcp.studio.internal/<slug>` directly
+  isn't stopped by the switch: the limits hold it.
+- **Watches.** `studio mcp watch` has Studio call a read tool on the host every 30 s or more,
+  for up to 24 h, until its answer changes or a jq condition holds (gojq, with no environment,
+  modules or input). A read tool at Review raises one `mcp.watch` card for the whole watch.
+  When it fires, Studio writes into the chat that started it (as Lead's plans do, starting the
+  computer if needed), or shows it on Home as an `mcp.watched` card when no chat did. Activity
+  records each watch's start and end as `mcp.watched`. At most 5 live watches per computer and
+  20 per environment, kept in `mcp_watches` so a restart resumes them, and ended when the
+  server is unassigned, Scripting goes off, the tool goes to Off or Review or changes, or the
+  server or computer is deleted.
+- **Names.** `request`, `watch`, `watches` and `help` are `studio mcp`'s subcommands, so a new
+  server can't take one as its slug; one named so before is reached with `studio mcp --server`.
+
 ## Asking for a server
 
 An agent that needs a server its computer doesn't have calls `request_mcp(name, reason)`, an
@@ -623,7 +671,7 @@ Under `/api/environments/{env}`:
 |---|---|
 | `GET /mcp`, `POST /mcp` | list; set up from `json`, `template` or `registry` with `values`, `secretIds`, `assignAll`, `sandboxIds`, and for a package `package` (which one), `placeholders` and `companions` |
 | `POST /mcp/parse` | reads a source for the form: the suggested slug, the remotes and packages with their fields, which fields the JSON already filled, a package's `command`, or why it can't be used (`unusable`). Echoes no value |
-| `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds`, `placeholders` and `companions` (the whole list). A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts`, `installing`, `companions` and `companionStates` (each one's `state`, `code`, `error`, `restarts`, `started`, `next`, `program` and `sha256`) |
+| `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds`, `placeholders`, `companions` (the whole list), `scripting` and `limits` (`{reads, writes, day}`, 0 the default). A server has `limitDefaults`, `scriptingDefaults` and `effectiveLimits`. A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts`, `installing`, `companions` and `companionStates` (each one's `state`, `code`, `error`, `restarts`, `started`, `next`, `program` and `sha256`) |
 | `POST /mcp/{id}/install` | reinstalls a package server: 202; 409 while an install runs, 422 for a remote server |
 | `GET /mcp/{id}/log` | a package server's last install output (`install`), and its processes' stderr while the broker runs (`processes`, by computer) |
 | `POST /mcp/{id}/companions/{name}/restart` | starts a [companion](#companion-programs) again at once; while the broker is stopped, starts the broker with all the server's companions. Answers the server; 409 while an install runs, 422 when the server is off or the companion waits for a reinstall |
@@ -633,6 +681,8 @@ Under `/api/environments/{env}`:
 | `GET /mcp/{id}/tools`, `PATCH /mcp/{id}/tools/{name}` | the pinned tools, with `definition` and `before`; `{policy}` |
 | `POST /mcp/{id}/test` | connects and lists the tools; `changed` says the list differed |
 | `GET /mcp/{id}/calls` | the call log, newest first |
+| `GET /mcp/watches?sandboxId=&mcpId=&live=&limit=` | the agents' [watches](#scripting-and-watches), newest first, with the server's slug and title and the computer's name |
+| `POST /mcp/watches/{id}/stop` | stops a live watch; answers it |
 | `POST /mcp/{id}/login` | starts a sign-in: `{attempt, url, mode, redirectUri}` and the `studio_mcp_login` cookie; 422 with why it can't |
 | `POST /mcp/{id}/login/{attempt}/paste` | `{url}`: finishes a sign-in from the address the browser ended on |
 | `POST /mcp/{id}/login/{attempt}/replay` | `{url}`: replays the address the browser ended on in a local server's broker; `{status, text, signedIn, server}`, or 422 with why not |
@@ -648,8 +698,10 @@ Studio's own listener.
 Without a configured service the endpoints answer 501. Changes publish `events.TopicMCP`
 (`mcp`), with the server as `ID`. Cards are on `TopicApprovals`, and `ApprovalView` carries
 `mcpCall` (`mcp.CallPayload`), `mcpTools` (`mcp.ToolsPayload`), `mcpConnect`
-(`mcp.ConnectPayload`) or `mcpLogin` (`mcp.LoginPayload`, with `broker` for a local server's own
-sign-in). They are decided with the decide endpoint: `allow`, `deny` with a `note`, or `dismiss`,
+(`mcp.ConnectPayload`), `mcpLogin` (`mcp.LoginPayload`, with `broker` for a local server's own
+sign-in), `mcpScripting` (`mcp.ScriptingPayload`), `mcpLimit` (`mcp.LimitPayload`, for
+`mcp.limit` and `mcp.limited`) or `mcpWatch` (`mcp.WatchPayload`, for `mcp.watch` and
+`mcp.watched`). They are decided with the decide endpoint: `allow`, `deny` with a `note`, or `dismiss`,
 with `remember` on `mcp.call` and `mcpId` on `mcp.connect`. An `mcp.login` card only takes `dismiss`: a sign-in closes it.
 
 ## Tests
@@ -740,3 +792,21 @@ Companion programs:
   which waits for a reinstall that pins it, and sees a wrong checksum fail an install.
 - `web/e2e-live` adds the reference server's own HTTP transport as a companion with a ready
   port, and reads its terminal on a real VM.
+
+Limits, Scripting and watches:
+- `internal/mcp/limits_test.go` checks reads and writes, the bursts, a server's own limits
+  and the Scripting defaults, the daily cap with its one card, Allow and Not today, the count
+  kept over a restart, the Scripting gate with its card, Not now and Allow, and the reserved
+  slugs.
+- `internal/mcp/watch_test.go` checks the conditions, the jq sandbox (`$ENV`, `env`,
+  `input`, `inputs`, `import`, `include`, the timeout and the caps), a fire into the
+  caller's chat, `--wait`, Home when there's no chat or the chat refuses, expiry, the stop
+  after three errors, the rules and caps, the Scripting card, the Review card, the ends,
+  resuming after a restart, the agent's commands, and the limits.
+- `internal/agentcall/mcpscript_test.go` and `mcpwatch_test.go` check the flags made from a
+  schema, `--json`, the listings and help, the exit codes, and the watch's own flags.
+- `web/e2e/mcp-scripting.spec.ts` has the fake guest call `mcp_call` and `mcp_watch` (`POST
+  /api/e2e/sandboxes/{id}/calls`): the switch and the limits' placeholders, the scripting card
+  answered on Home, a daily limit of 2 and its card, a watch on the server's page and the
+  computer's Details with Stop, a Review watch's card, Scripting off ending watches, and a
+  fire with no chat on Home.
