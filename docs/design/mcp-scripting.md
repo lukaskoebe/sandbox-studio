@@ -239,16 +239,50 @@ It runs on an answer a remote server wrote, and an agent wrote it, so it is held
   operators would miss the next one, and a watch is stored, so in Studio's process such a
   condition would end Studio on every start. So `--select` and `--until` run in Studio's own
   binary again (`/proc/self/exe` on Linux, `os.Executable` elsewhere) with a hidden command
-  (`__mcp-watch-jq`), an empty environment, the answer on stdin and the verdict on stdout. The
-  child runs with `GOMAXPROCS=1`, a `GOMEMLIMIT` of 192 MiB and a watchdog that reads the heap
-  from `runtime/metrics` every 10 ms and exits once it passes 256 MiB (a large allocation shows
-  there before its pages are touched). On Linux it also puts itself first in the OOM killer's
-  line (`oom_score_adj` 1000) and limits its address space to what it has at start plus 1 GiB
-  (`RLIMIT_AS`; the Go runtime starts and runs under it). Studio kills it at the 1 s deadline,
-  the child ends itself after 3 s if Studio is gone, and one runs at a time across Studio. A
-  child that ran out of memory or time is a watch error: "the condition used too much memory".
-  A watch without a condition compares a hash of the answer in Studio's process: nothing of
-  the agent's runs there.
+  (`__mcp-watch-jq`), an empty environment, the answer on stdin and the verdict on stdout. One
+  runs at a time across Studio. A watch without a condition compares a hash of the answer in
+  Studio's process: nothing of the agent's runs there.
+- **Its memory, per system.** On every system the child has a watchdog that reads
+  `/memory/classes/total:bytes` from `runtime/metrics` every 5 ms, all its Go runtime mapped,
+  garbage included, and exits past 256 MiB; it reads it once more before it answers, so a
+  quick allocation it didn't see still counts. A large allocation shows there once it is
+  mapped, before its pages are touched. The child runs Go code on two threads, so the watchdog
+  has one of its own, and without the garbage collector: a collection stops the world until
+  jq's goroutine stops, and in a long copy that held the watchdog off for over a second, while
+  the copy reached 1.4–1.9 GB. The child lives about a second, so its garbage costs little.
+  - **Linux:** a hard limit besides. The child puts itself first in the OOM killer's line
+    (`oom_score_adj` 1000) and limits its address space to what it has mapped at its start
+    plus 512 MiB (`RLIMIT_AS`): past it, the Go runtime can't map more and the child ends ("out
+    of memory"). Conditions on answers as large as a tool's may be (256 KiB) run well under it
+    (`TestJQChildLarge`).
+  - **Windows:** a hard limit besides. Studio puts the child in a job object of its own with a
+    process memory limit of 512 MiB (committed memory) and kill-on-close, before it sends the
+    child its input; a child Studio can't confine doesn't run. Compiled and vetted, not run on
+    Windows yet.
+  - **macOS:** the watchdog only; macOS doesn't enforce an address space limit.
+  - **Measured** (2026-12-07, Linux, the reviewer's set of 15 conditions): with the limit,
+    `"x" * 2e9`, `"x" * 9e8` and `setpath([134217726]; 1)` ended in 26–38 ms at 48 MB peak
+    RSS, and nothing went past 282 MB; without it, as on macOS, the same ended in 26–43 ms at
+    48–56 MB, and nothing went past 289 MB. With `GOMAXPROCS=1` and a garbage collector, before
+    this, `"x" * 2e9` reached 1,394 MB.
+- **Its time.** Starting Studio's binary took 46 ms idle and 174 ms (at most 223) with twice as
+  many busy processes as CPUs, and takes more on a slow disk, so starting and judging have
+  clocks of their own. The child says it's
+  ready, with the version of the protocol, once it read its input; it then has 1 s, ends
+  itself at 1.1 s, and Studio kills it at 1.5 s. It has 5 s to start: a round whose child
+  didn't start in time doesn't count as an error, and the next round tries again. A child
+  that ran out of memory or time is a watch error ("the condition used too much memory", "it
+  ran longer than 1s"); so is one that crashed, with the first line of its stderr that isn't a
+  log line of Studio's packages (a panic's message, say).
+- **A binary that can't run it.** The first watch with `--select` or `--until` tries the child
+  once, and Studio keeps the outcome. If it can't run (a missing or other binary, a job object
+  Windows refused), such watches are refused: "Studio can't check conditions on this install",
+  with the details, which name host paths, in Studio's log only. A child that answers with
+  another version of the protocol is a binary replaced on disk since Studio started (an update
+  on macOS or Windows; Linux runs `/proc/self/exe`, the binary Studio started from): "Studio
+  was updated on disk; restart it to check conditions", a watch error for the watches that
+  run, and new ones with a condition are refused until a restart. Watches without a condition
+  don't need the child.
 - **Compiling is safe in Studio.** Creating a watch parses and compiles its expressions in
   Studio's process, to refuse a bad one with gojq's message; gojq's parse and compile build the
   code and evaluate nothing: the only constants they fold are literal arrays and objects, and
@@ -256,7 +290,11 @@ It runs on an answer a remote server wrote, and an agent wrote it, so it is held
 - **Tests:** `TestWatchJQSandbox` checks that `$ENV`, `env`, `input`, `inputs`, `import` and
   `include` reach nothing, and the timeout and caps; `TestWatchJQChild` that an expression
   allocating gigabytes ends as a watch error while Studio's own heap stays small;
-  `TestWatchRoundCounts` that a round Studio died in counts as an error.
+  `TestJQChildLarge` that conditions on an answer of a tool's largest size run;
+  `TestJQChildProtocol` the ready line, the version, a slow start, the time, a crash's cause
+  and a missing binary, with no path in what the agent reads; `TestWatchJQProbe` the refusal
+  and a binary replaced on disk; `TestWatchSlowChild` that a round whose child didn't start
+  doesn't count; `TestWatchRoundCounts` that a round Studio died in counts as an error.
 
 ## Data, API and events
 
@@ -314,3 +352,5 @@ It runs on an answer a remote server wrote, and an agent wrote it, so it is held
   e2e fake passes the chat), nor a fire delivered into a real agent's turn.
 - A broker (stdio) server under the limits and watches: the code path is the same
   (`callUpstream`), the tests use a remote fake.
+- The condition's process on Windows (the job object) and on macOS: compiled and vetted for
+  both; macOS's watchdog was measured on Linux without the address space limit.

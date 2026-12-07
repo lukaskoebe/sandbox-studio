@@ -605,7 +605,9 @@ the design is [design/mcp-scripting.md](design/mcp-scripting.md).
   isn't stopped by the switch: the limits hold it.
 - **Watches.** `studio mcp watch` has Studio call a read tool on the host every 30 s or more,
   for up to 24 h, until its answer changes or a jq condition holds (gojq, with no environment,
-  modules or input, run in a child process of Studio's own binary held to 256 MiB and 1 s). A
+  modules or input, run in a child process of Studio's own binary that gets 256 MiB and 1 s:
+  a hard limit on Linux and Windows, a watchdog on macOS, see
+  [the design](design/mcp-scripting.md#conditions)). A
   read tool at Review raises one `mcp.watch` card for the whole watch, which says what Allow
   leads to; the watch's time starts when the user allows it. When it fires, Studio writes into
   the chat that started it (as Lead's plans do, starting the computer if needed), where it

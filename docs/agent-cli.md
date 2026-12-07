@@ -210,8 +210,11 @@ computer can be off meanwhile.
   `'test("deployed")'`), the first call included; it reads what `--select` picked. jq reads the
   tool's `structuredContent`, else its text as JSON where it parses, else the text as a
   string. A bad expression exits 2 with jq's message. Studio runs the expressions in a child
-  process held to 256 MiB and 1 s; one past either is a watch error ("the condition used too
-  much memory"). A watch fires once, then ends.
+  process that gets 256 MiB and 1 s; one past either is a watch error ("the condition used too
+  much memory", "it ran longer than 1s"). Where that process can't run, `--select` and
+  `--until` are refused ("Studio can't check conditions on this install"; after an update on
+  disk, "restart it to check conditions"): a watch without them still fires on any change. A
+  watch fires once, then ends.
 - **The news.** With `--wait` the command prints the result and exits 0 when it fires, 124 when
   `--for` ran out, and 1 when it stopped or failed; the news is then the command's alone.
   Without, Studio writes a message into the chat that started the watch, after a running turn,
