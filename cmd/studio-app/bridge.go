@@ -16,6 +16,7 @@ const (
 	msgSelfTest = "studio:selftest " // + the self-test's JSON
 	msgQuit     = "studio:quit"      // Studio shut down from the page, so the app goes too
 	msgWindow   = "studio:window "   // + minimise, maximise or close, a frameless window's buttons
+	msgLogin    = "studio:login"     // the page's login ended, so the app opens Studio with a new one
 )
 
 // notice is a notification the page asks the system to show.
@@ -47,6 +48,7 @@ type bridge struct {
 	notify   func(notice) error
 	quit     func()
 	window   func(action string)
+	login    func()
 	selfTest func(map[string]any) // set in a self-test
 	opened   string               // what the page asked to open, in a self-test
 }
@@ -87,6 +89,11 @@ func (b *bridge) handle(msg, origin string) error {
 		return b.notify(n)
 	case msg == msgQuit:
 		b.quit()
+		return nil
+	case msg == msgLogin && b.login != nil:
+		// The session ended: signed out everywhere, or a session of an older Studio. The app
+		// asks Studio for a login link, as when it starts.
+		b.login()
 		return nil
 	case strings.HasPrefix(msg, msgSelfTest) && b.selfTest != nil:
 		var out map[string]any

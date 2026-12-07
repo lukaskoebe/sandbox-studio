@@ -34,6 +34,19 @@ func TestBridgeTakesStudiosMessagesOnly(t *testing.T) {
 	}
 }
 
+func TestOnlyStudioAsksTheAppToLogInAgain(t *testing.T) {
+	logins := 0
+	b := &bridge{base: "http://127.0.0.1:7878", login: func() { logins++ }}
+	_ = b.handle("studio:login", "https://evil.example")
+	_ = b.handle("studio:login", "http://127.0.0.1:7879")
+	if logins != 0 {
+		t.Fatal("another page made the app log in")
+	}
+	if err := b.handle("studio:login", "http://127.0.0.1:7878"); err != nil || logins != 1 {
+		t.Fatalf("Studio's page asked to log in again: %v, %d logins", err, logins)
+	}
+}
+
 func TestOnlyStudioClosesTheAppFromThePage(t *testing.T) {
 	quit := 0
 	b := &bridge{base: "http://127.0.0.1:7878", quit: func() { quit++ }}

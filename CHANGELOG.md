@@ -13,8 +13,8 @@
 - **Browser sessions can be ended:** logging out now ends a session on Studio too, so a copy
   of its cookie stops working. **Settings → General → Browser sessions** lists them, and
   **Sign out everywhere** ends every one, this browser's too; each needs a new login link then.
-  Paired phones stay paired. Sessions from before this version are signed out once: open
-  Studio from the app or with `studio login-url`.
+  Paired phones stay paired. Sessions from before this version are signed out once: in the
+  Studio app, choose **Log in again**; in a browser, open a link from `studio login-url`.
 - **Your own certificate for remote access:** in Settings → Remote access, point Studio at a
   certificate and key file, such as `tailscale cert`'s for the computer's tailnet name. Devices
   that open that name need no Studio CA, and **Add a device** goes straight to pairing; every

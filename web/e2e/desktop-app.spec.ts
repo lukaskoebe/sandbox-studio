@@ -53,6 +53,39 @@ test("app: in the Studio app's webview, new windows go to the app and the page k
   await expect(row.getByRole("button")).toHaveCount(0)
 })
 
+test("app: when its login ended, the login screen asks the app for a new one", async ({
+  browser,
+  studio,
+}) => {
+  // Contexts of their own, without the worker's session.
+  const signedOut = { storageState: { cookies: [], origins: [] } }
+  const app = await browser.newContext(signedOut)
+  const plain = await browser.newContext(signedOut)
+  try {
+    const page = await app.newPage()
+    const posted = await inTheApp(page)
+    await page.goto(studio.url)
+    await expect(
+      page.getByRole("heading", { name: "Connect to Studio" })
+    ).toBeVisible()
+    await page.getByRole("button", { name: "Log in again" }).click()
+    expect(await posted()).toContain("studio:login")
+
+    // A browser has no app to ask.
+    const browserPage = await plain.newPage()
+    await browserPage.goto(studio.url)
+    await expect(
+      browserPage.getByRole("heading", { name: "Connect to Studio" })
+    ).toBeVisible()
+    await expect(
+      browserPage.getByRole("button", { name: "Log in again" })
+    ).toHaveCount(0)
+  } finally {
+    await app.close()
+    await plain.close()
+  }
+})
+
 /** The app's message handler, as WebKit gives it to the page; messages are recorded. */
 async function inTheApp(page: Page) {
   await page.addInitScript(() => {

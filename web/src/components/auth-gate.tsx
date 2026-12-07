@@ -26,6 +26,7 @@ import {
   type AuthBootstrapResult,
   type KeychainWait,
 } from "@/lib/auth"
+import { inApp, loginAgain } from "@/lib/desktop"
 import { authGateHeld, useRemote } from "@/lib/remote"
 
 export function AuthGate({
@@ -267,6 +268,16 @@ export function AuthGate({
           </div>
         ) : (
           <form className="space-y-4" onSubmit={connect}>
+            {inApp && (
+              <div className="space-y-2">
+                <Button type="button" className="w-full" onClick={loginAgain}>
+                  Log in again
+                </Button>
+                <p className="text-sm text-muted-foreground">
+                  The app asks Studio for a new login link.
+                </p>
+              </div>
+            )}
             <Field>
               <FieldLabel htmlFor="studio-login">
                 Launch link or token

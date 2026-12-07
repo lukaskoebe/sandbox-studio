@@ -176,9 +176,10 @@ func main() {
 		}
 	}
 	b := &bridge{
-		base: base,
-		open: func(url string) error { return app.Browser.OpenURL(url) },
-		quit: func() { app.Quit() },
+		base:  base,
+		open:  func(url string) error { return app.Browser.OpenURL(url) },
+		quit:  func() { app.Quit() },
+		login: func() { go openStudio() },
 		window: func(action string) {
 			switch action {
 			case "minimise":

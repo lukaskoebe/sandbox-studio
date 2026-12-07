@@ -80,6 +80,14 @@ export function windowResize(edge: WindowEdge) {
   handler()?.postMessage(`wails:resize:${edge}-resize`)
 }
 
+/**
+ * Asks the app to open Studio with a new login link, after this page's login ended: the app
+ * gets one as it does when it starts.
+ */
+export function loginAgain() {
+  handler()?.postMessage("studio:login")
+}
+
 /** Closes the app, after Studio shut down from the page. */
 export function quitApp() {
   handler()?.postMessage("studio:quit")
