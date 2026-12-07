@@ -1097,6 +1097,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/mcp/watches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The watches agents started with `studio mcp watch`, live ones first, then the ones that ended in the last week. */
+        get: operations["listMCPWatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/watches/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stops a watch. Its agent isn't told; `studio mcp watches` shows it stopped. */
+        post: operations["stopMCPWatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/mcp/{id}": {
         parameters: {
             query?: never;
@@ -4692,6 +4726,8 @@ export interface components {
             mcpScripting?: components["schemas"]["ScriptingPayload"];
             /** @description Tools an MCP server Studio owns added, changed or removed, with their definitions before and after */
             mcpTools?: components["schemas"]["ToolsPayload"];
+            /** @description A watch of a tool at Review that waits for the user (mcp.watch), or what became of a watch (mcp.watched) */
+            mcpWatch?: components["schemas"]["WatchPayload"];
             /** @description Two facts that disagree */
             memoryConflict?: components["schemas"]["ConflictPayload"];
             /** @description A teammate's proposal for shared memory */
@@ -6565,6 +6601,17 @@ export interface components {
             plan: string;
             planId: string;
         };
+        FromWatch: {
+            /**
+             * @description It fired, or three errors in a row ended it
+             * @enum {string}
+             */
+            event: "fired" | "failed";
+            id: string;
+            /** @description The MCP server's slug */
+            server: string;
+            tool: string;
+        };
         GetMemoryIndexResponse: {
             markdown: string;
         };
@@ -8017,6 +8064,70 @@ export interface components {
             off: number;
             /** Format: int64 */
             review: number;
+        };
+        MCPWatch: {
+            /** @description The card that asked for it, for a tool at Review */
+            approvalId?: string;
+            arguments: unknown;
+            /**
+             * Format: int64
+             * @description The calls it made
+             */
+            calls: number;
+            /** @description The chat that started it, which its news wakes; empty for one started from a terminal */
+            chatId?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * @description Where its news went
+             * @enum {string}
+             */
+            delivered?: "wait" | "chat" | "home";
+            /** Format: date-time */
+            endedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the watch ends if it hasn't fired
+             */
+            endsAt: string;
+            environmentId: string;
+            /**
+             * Format: int64
+             * @description Errors in a row; three end it
+             */
+            errors: number;
+            /**
+             * Format: int64
+             * @description How often Studio calls the tool
+             */
+            everySeconds: number;
+            id: string;
+            /**
+             * Format: date-time
+             * @description Its latest call
+             */
+            lastAt?: string;
+            lastError?: string;
+            mcpId: string;
+            /**
+             * Format: date-time
+             * @description Its next call, while it runs
+             */
+            nextAt?: string;
+            /** @description The agent's note, which comes back with the news */
+            note?: string;
+            /** @description Why it ended, when it didn't fire */
+            reason?: string;
+            /** @description What it fired with, cut to about 8 KB */
+            result?: string;
+            sandboxId: string;
+            /** @description A jq expression whose output is compared, instead of the whole result */
+            select?: string;
+            /** @enum {string} */
+            state: "pending" | "active" | "fired" | "expired" | "stopped" | "failed";
+            tool: string;
+            /** @description A jq expression: the watch fires once it yields a value other than false or null, instead of on a change */
+            until?: string;
         };
         MarkerBody: {
             /** @enum {string} */
@@ -9611,6 +9722,76 @@ export interface components {
             pages: number;
             scope: string;
         };
+        ScriptWatch: {
+            /** @description The card that asked for it, for a tool at Review */
+            approvalId?: string;
+            arguments: unknown;
+            /**
+             * Format: int64
+             * @description The calls it made
+             */
+            calls: number;
+            /** @description The chat that started it, which its news wakes; empty for one started from a terminal */
+            chatId?: string;
+            /** @description The computer whose agent started it */
+            computer: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * @description Where its news went
+             * @enum {string}
+             */
+            delivered?: "wait" | "chat" | "home";
+            /** Format: date-time */
+            endedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the watch ends if it hasn't fired
+             */
+            endsAt: string;
+            environmentId: string;
+            /**
+             * Format: int64
+             * @description Errors in a row; three end it
+             */
+            errors: number;
+            /**
+             * Format: int64
+             * @description How often Studio calls the tool
+             */
+            everySeconds: number;
+            id: string;
+            /**
+             * Format: date-time
+             * @description Its latest call
+             */
+            lastAt?: string;
+            lastError?: string;
+            mcpId: string;
+            /**
+             * Format: date-time
+             * @description Its next call, while it runs
+             */
+            nextAt?: string;
+            /** @description The agent's note, which comes back with the news */
+            note?: string;
+            /** @description Why it ended, when it didn't fire */
+            reason?: string;
+            /** @description What it fired with, cut to about 8 KB */
+            result?: string;
+            sandboxId: string;
+            /** @description A jq expression whose output is compared, instead of the whole result */
+            select?: string;
+            /** @description The MCP server's slug */
+            server: string;
+            /** @enum {string} */
+            state: "pending" | "active" | "fired" | "expired" | "stopped" | "failed";
+            /** @description The MCP server's title */
+            title: string;
+            tool: string;
+            /** @description A jq expression: the watch fires once it yields a value other than false or null, instead of on a change */
+            until?: string;
+        };
         ScriptingPayload: {
             /** @description The computer whose agent asked */
             computer: string;
@@ -10694,6 +10875,7 @@ export interface components {
             lead?: components["schemas"]["FromLead"];
             mentions?: components["schemas"]["Mention"][] | null;
             text: string;
+            watch?: components["schemas"]["FromWatch"];
         };
         UtilityModel: {
             kind: string;
@@ -10795,6 +10977,36 @@ export interface components {
             sizeUnits: string[] | null;
             tools: string[] | null;
             topLevelKeys: string[] | null;
+        };
+        WatchPayload: {
+            arguments?: unknown;
+            chatId?: string;
+            computer: string;
+            /** @enum {string} */
+            delivered?: "wait" | "chat" | "home";
+            /** @enum {string} */
+            event?: "started" | "fired" | "stopped" | "expired" | "failed";
+            /** Format: int64 */
+            everySeconds: number;
+            /** Format: int64 */
+            forSeconds: number;
+            /** @description The server's slug */
+            mcp: string;
+            mcpId: string;
+            note?: string;
+            /** @description Why it ended, when it didn't fire */
+            reason?: string;
+            /** @description What it fired with, cut to about 8 KB */
+            result?: string;
+            sandboxId: string;
+            select?: string;
+            /** @enum {string} */
+            state?: "allowed" | "refused" | "dismissed";
+            teammate?: string;
+            title: string;
+            tool: string;
+            until?: string;
+            watchId: string;
         };
         WebSession: {
             /** Format: date-time */
@@ -13508,6 +13720,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MCPParsed"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listMCPWatches: {
+        parameters: {
+            query?: {
+                /** @description Only this computer's */
+                sandboxId?: string;
+                /** @description Only this MCP server's */
+                mcpId?: string;
+                /** @description Only the ones that still run or wait for their card */
+                live?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptWatch"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    stopMCPWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Watch ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPWatch"];
                 };
             };
             /** @description Error */

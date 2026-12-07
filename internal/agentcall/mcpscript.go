@@ -41,7 +41,9 @@ var MCPCallCall = Tool{agentproto.MethodMCPCall,
 	})}
 
 // scriptTools are `studio mcp`'s own tools, which `studio call` takes too.
-func scriptTools() []Tool { return []Tool{MCPServersCall, MCPToolsCall, MCPCallCall} }
+func scriptTools() []Tool {
+	return []Tool{MCPServersCall, MCPToolsCall, MCPCallCall, MCPWatchCall, MCPWatchStatusCall, MCPWatchesCall, MCPWatchStopCall}
+}
 
 // MCPSubcommands are the words after `studio mcp` that name no server. Studio refuses them as
 // a new server's name; a server named so before can be reached with --server.
@@ -55,6 +57,8 @@ var mcpHelpLines = [][2]string{
 	{"mcp", "The MCP servers Studio gives this computer, with Scripting on or off."},
 	{"mcp <server>", "A server's tools: read or write, policy, what each does."},
 	{"mcp <server> <tool> [--flags]", "Call a tool; its flags come from its schema (--help), --json '{...}' or - gives nested arguments."},
+	{"mcp watch <server> <tool> [--flags]", "Have Studio call a read tool every so often and wake you when its answer changes."},
+	{"mcp watches", "This computer's watches; `mcp watch stop <id>` stops one."},
 	{"mcp request <name>", "Ask the user for an MCP server you don't have."},
 }
 
@@ -66,6 +70,9 @@ Studio, as your MCP client's do: the same limits, the same Allow/Review/Off poli
   studio mcp <server> <tool> --help       a tool's flags, made from its input schema
   studio mcp <server> <tool> [--flags]    one call: --name value per argument, or
                                           --json '{"nested": {...}}' (- reads stdin); flags win
+  studio mcp watch <server> <tool> ...   have Studio call a read tool every so often on the host and
+                                          wake you when its answer changes (studio mcp watch --help)
+  studio mcp watches                      this computer's watches; studio mcp watch stop <id>
   studio mcp request <name> --reason ...  ask the user for a server you don't have
   studio mcp --server <name> ...          a server whose name is one of these subcommands
 
@@ -75,7 +82,8 @@ its text; --raw prints the whole result as JSON. A tool's error exits 1 with its
 
 Exit codes: 0 done, 1 the tool failed or Studio refused, 2 a usage mistake, 9 a per-minute limit
 (it says when to try again), 75 waiting for the user: a review, the daily cap or Scripting.
---wait waits for the user's answer, then makes the call.`
+--wait waits for the user's answer, then makes the call. A watch's --wait exits 124 when it ran
+out of time without firing.`
 
 // runMCP is `studio mcp ...`.
 func runMCP(ctx context.Context, c Caller, args []string, env CLIEnv) int {
@@ -102,6 +110,10 @@ func runMCP(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		case "request":
 			cmd, rest, _ := findCommand(commands(), append([]string{"mcp"}, args...))
 			return runCommand(ctx, c, cmd, rest, env)
+		case "watch":
+			return runWatchCmd(ctx, c, args[1:], env)
+		case "watches":
+			return mcpWatches(ctx, c, args[1:], env)
 		}
 		if strings.HasPrefix(args[0], "-") {
 			fmt.Fprintf(env.Stderr, "studio mcp: unknown flag %s; `studio mcp --help` explains the command\n", args[0])

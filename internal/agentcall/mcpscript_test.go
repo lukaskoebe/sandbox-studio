@@ -186,7 +186,9 @@ func TestMCPOutcomes(t *testing.T) {
 		t.Fatalf("--wait: code %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
 	}
 	// A refusal of Studio's is an error, exit 1.
-	f = mcpCaller(func(int, map[string]any) (any, error) { return nil, errors.New("The user said not now to scripting jira") })
+	f = mcpCaller(func(int, map[string]any) (any, error) {
+		return nil, errors.New("The user said not now to scripting jira")
+	})
 	if r := run(f); r.code != ExitFailed || !strings.Contains(r.stderr, "not now") {
 		t.Fatalf("refused: code %d, stderr %q", r.code, r.stderr)
 	}

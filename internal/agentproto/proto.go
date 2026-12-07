@@ -366,6 +366,15 @@ const (
 	MethodMCPServers = "mcp_servers"
 	MethodMCPTools   = "mcp_tools"
 	MethodMCPCall    = "mcp_call"
+
+	// MethodMCPWatch starts a watch, which Studio runs on the host: it calls a read tool every
+	// so often until its answer changes or a jq condition holds (docs/agent-cli.md#watches).
+	// MethodMCPWatchStatus says how one stands, and waits for it to end; MethodMCPWatches lists
+	// the computer's; MethodMCPWatchStop stops one.
+	MethodMCPWatch       = "mcp_watch"
+	MethodMCPWatchStatus = "mcp_watch_status"
+	MethodMCPWatches     = "mcp_watches"
+	MethodMCPWatchStop   = "mcp_watch_stop"
 )
 
 // GitHost is the host of Studio's git remote in the sandbox:

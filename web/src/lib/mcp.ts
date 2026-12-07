@@ -25,6 +25,8 @@ export type ConnectPayload = NonNullable<Approval["mcpConnect"]>
 export type ConnectMatch = NonNullable<ConnectPayload["matches"]>[number]
 /** A server's rate limits, per computer (docs/design/mcp-scripting.md). */
 export type McpLimits = components["schemas"]["Limits"]
+/** A read tool Studio calls every so often for an agent, until its answer changes. */
+export type McpWatch = components["schemas"]["ScriptWatch"]
 
 /** A number as Studio's messages write it: 1,000. */
 export function thousands(n: number) {
@@ -88,7 +90,7 @@ export const decidedByLabels: Record<McpCall["decidedBy"], string> = {
   user: "by you",
   rule: "by a rule",
   limit: "by Studio's limit",
-  watch: "by a watch you allowed",
+  watch: "by a watch",
 }
 
 type Definition = {

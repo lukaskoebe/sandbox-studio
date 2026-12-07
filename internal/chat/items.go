@@ -45,6 +45,9 @@ type UserBody struct {
 	// Lead is set on a message Lead sent as a step of a plan: one the user approved, or a
 	// follow-up Lead's settings let it send without asking.
 	Lead *FromLead `json:"lead,omitempty"`
+	// Watch is set on the news of a watch the chat's agent started with `studio mcp watch`,
+	// which Studio sends when it fires or fails.
+	Watch *FromWatch `json:"watch,omitempty"`
 	// kept are the attached pictures Studio copied into its chat-images folder for the thread,
 	// recorded once the message is (Service.keepAttached).
 	kept []store.ChatImage
@@ -57,6 +60,15 @@ type FromLead struct {
 	Plan       string    `json:"plan" doc:"The plan's title"`
 	ApprovedAt time.Time `json:"approvedAt" doc:"When the user approved the message; zero for one sent without asking"`
 	Auto       bool      `json:"auto,omitempty" doc:"A follow-up Lead sent without asking, in a thread its plan started, as its settings allow"`
+}
+
+// FromWatch says which of the agent's MCP watches a message is the news of
+// (docs/design/mcp-scripting.md#watches).
+type FromWatch struct {
+	ID     string `json:"id"`
+	Server string `json:"server" doc:"The MCP server's slug"`
+	Tool   string `json:"tool"`
+	Event  string `json:"event" enum:"fired,failed" doc:"It fired, or three errors in a row ended it"`
 }
 
 // Mention is a file of the workspace the prompt names as @path, or @path:start-end for

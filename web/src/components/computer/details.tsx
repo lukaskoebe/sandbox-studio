@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react"
 import {
   ClockCounterClockwiseIcon,
   CpuIcon,
+  EyeIcon,
   GearIcon,
   GitBranchIcon,
   HardDriveIcon,
@@ -18,6 +19,7 @@ import {
 import { BaseMark } from "@/components/base-dialog"
 import { DiskUsageList } from "@/components/computer/disk-usage"
 import { ComputerTools } from "@/components/computer/tools"
+import { ComputerWatches } from "@/components/mcp/watches"
 import { canCopyDisks, phase, phaseDot } from "@/components/status-badge"
 import { StatusDot } from "@/components/status-dot"
 import { sizeLabel } from "@/components/resize-sandbox-dialog"
@@ -373,6 +375,13 @@ export function ComputerDetails({
               <ComputerTools env={env} sandbox={sb} />
             </Card>
           )}
+          <ComputerWatches env={env} sandboxId={sb.id}>
+            {(list) => (
+              <Card label="MCP watches" icon={EyeIcon}>
+                {list}
+              </Card>
+            )}
+          </ComputerWatches>
           {!building && (
             <Card
               label="Checkpoints"

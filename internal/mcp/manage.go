@@ -345,6 +345,7 @@ func (s *Service) Delete(ctx context.Context, secrets SecretStore, m store.MCPSe
 	}
 	own = append(own, s.loginSecretIDs(ctx, m)...)
 	own = append(own, s.ownCompanionSecrets(ctx, m, nil)...)
+	s.endWatchesOf(ctx, m, fmt.Sprintf("the user deleted %s", m.Slug))
 	if err := s.Store.DeleteMCPServer(ctx, m.EnvironmentID, m.ID); err != nil {
 		return err
 	}

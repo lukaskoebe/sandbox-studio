@@ -204,6 +204,7 @@ func (s *Server) registerMCP(api huma.API) {
 	s.registerMCPLogin(api, tags)
 	s.registerMCPWindow(api, tags)
 	s.registerMCPCompanions(api, tags)
+	s.registerMCPWatches(api, tags)
 	huma.Register(api, huma.Operation{
 		OperationID: "listMCPServers", Method: http.MethodGet, Path: "/api/environments/{env}/mcp", Tags: tags,
 		Description: "The MCP servers Studio owns in the environment. Computers reach each at its endpoint, with no credentials of their own.",

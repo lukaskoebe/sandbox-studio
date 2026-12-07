@@ -30,6 +30,8 @@ type fakeUpstream struct {
 	calls    []string // tool and arguments, as each call arrived
 	desc     string   // create_issue's description, to change the tool
 	extra    bool     // lists a tool "added" too
+	// echo stands in for echo's answer, for the watches' tests.
+	echo func(args map[string]any) *sdk.CallToolResult
 }
 
 func newFakeUpstream(t *testing.T, transport string) *fakeUpstream {
@@ -65,7 +67,7 @@ func newFakeUpstream(t *testing.T, transport string) *fakeUpstream {
 
 func (f *fakeUpstream) server() *sdk.Server {
 	f.mu.Lock()
-	desc, extra := f.desc, f.extra
+	desc, extra, echo := f.desc, f.extra, f.echo
 	f.mu.Unlock()
 	s := sdk.NewServer(&sdk.Implementation{Name: "fake", Version: "1"}, &sdk.ServerOptions{SupportedProtocolVersions: f.versions})
 	obj := json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}}}`)
@@ -81,6 +83,9 @@ func (f *fakeUpstream) server() *sdk.Server {
 		})
 	}
 	add(&sdk.Tool{Name: "echo", Description: "Echoes the text.", Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}, func(a map[string]any) *sdk.CallToolResult {
+		if echo != nil {
+			return echo(a)
+		}
 		return textResult(fmt.Sprint("echo: ", a["text"]))
 	})
 	add(&sdk.Tool{Name: "create_issue", Description: desc}, func(a map[string]any) *sdk.CallToolResult {

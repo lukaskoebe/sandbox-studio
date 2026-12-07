@@ -106,6 +106,8 @@ type Service struct {
 	windows windowState
 	// limits is the per-minute rate limits' buckets (limits.go).
 	limits limitState
+	// watches is the watches in flight and the commands waiting for them (watch.go).
+	watches watchState
 	// clock stands in for time.Now in tests.
 	clock func() time.Time
 	// limitsOf stands in for LimitsOf in tests, whose calls would run into the limits.
@@ -128,6 +130,8 @@ func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 		{Kind: KindLogin, Decide: s.decideLogin},
 		{Kind: KindScripting, Decide: s.decideScripting, Outcome: s.scriptingResult},
 		{Kind: KindLimit, Decide: s.decideLimit, Outcome: s.limitResult},
+		{Kind: KindWatch, Decide: s.decideWatch, Outcome: s.watchResult},
+		{Kind: KindWatched, Decide: s.decideWatched, Outcome: s.watchResult},
 	}
 }
 
@@ -137,6 +141,10 @@ func (s *Service) Tools() []integrations.Tool {
 		{Def: agentcall.MCPServersCall, Handle: s.scriptServers},
 		{Def: agentcall.MCPToolsCall, Handle: s.scriptTools},
 		{Def: agentcall.MCPCallCall, Handle: s.scriptCall},
+		{Def: agentcall.MCPWatchCall, Handle: s.scriptWatch},
+		{Def: agentcall.MCPWatchStatusCall, Handle: s.scriptWatchStatus},
+		{Def: agentcall.MCPWatchesCall, Handle: s.scriptWatches},
+		{Def: agentcall.MCPWatchStopCall, Handle: s.scriptWatchStop},
 	}
 }
 
@@ -149,6 +157,7 @@ func (s *Service) Jobs() []integrations.Job {
 		{Name: "mcp-device", Every: deviceEvery, Run: s.watchDevices},
 		{Name: "mcp-windows", Every: windowSweep, Run: s.sweepWindows},
 		{Name: "mcp-companions", Every: time.Minute, Run: s.keepCompanions},
+		{Name: "mcp-watch", Every: watchTick, Run: s.runWatches},
 	}
 }
 
@@ -165,7 +174,10 @@ func (s *Service) prune(ctx context.Context) error {
 	if _, err := s.Store.PruneMCPCalls(ctx, time.Now().Add(-keepCallsFor), keepCalls); err != nil {
 		return err
 	}
-	return s.Store.PruneMCPCallDays(ctx, s.now().Add(-keepCallsFor).Local().Format(time.DateOnly))
+	if err := s.Store.PruneMCPCallDays(ctx, s.now().Add(-keepCallsFor).Local().Format(time.DateOnly)); err != nil {
+		return err
+	}
+	return s.Store.PruneMCPWatches(ctx, s.now().Add(-keepWatchesFor))
 }
 
 // refreshAll reads every server's list again.
@@ -572,6 +584,12 @@ type TestResult struct {
 func (s *Service) Changed(envID, mcpID string) {
 	s.closeServer(mcpID)
 	s.publish(envID, mcpID)
+	// A watch whose computer lost the server, or whose tool went off or to Review, ends.
+	s.watches.wg.Go(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		s.sweepWatches(ctx, envID, mcpID)
+	})
 }
 
 // ReadCall decodes an mcp.call approval for the inbox.

@@ -206,6 +206,9 @@ func (s *Service) SetScripting(ctx context.Context, m store.MCPServer, on bool, 
 	if on && !m.Scripting {
 		s.allowScriptingCards(ctx, m)
 	}
+	if !on && m.Scripting {
+		s.endWatchesOf(ctx, m, fmt.Sprintf("Scripting was turned off for %s", m.Slug))
+	}
 	s.publish(m.EnvironmentID, m.ID)
 	return s.Store.MCPServer(ctx, m.EnvironmentID, m.ID)
 }

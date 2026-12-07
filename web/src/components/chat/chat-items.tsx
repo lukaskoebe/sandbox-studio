@@ -3,6 +3,7 @@ import {
   ArrowsInSimpleIcon,
   CaretRightIcon,
   CompassIcon,
+  EyeIcon,
   InfoIcon,
   StopCircleIcon,
   TerminalWindowIcon,
@@ -174,14 +175,38 @@ function AgentText({
 
 function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
   if (!item.user) return null
-  const lead = item.user.lead
+  const { lead, watch } = item.user
   const files = sentFiles(item, ctx)
-  if (!lead) return <UserBubble u={item.user} files={files} />
+  if (!lead && !watch) return <UserBubble u={item.user} files={files} />
   return (
     <div className="grid justify-items-end gap-1">
       <UserBubble u={item.user} files={files} />
-      <FromLead env={ctx.env} lead={lead} />
+      {lead && <FromLead env={ctx.env} lead={lead} />}
+      {watch && <FromWatch watch={watch} />}
     </div>
+  )
+}
+
+/**
+ * Who sent a watch's news: Studio, for the watch the chat's agent started with `studio mcp
+ * watch`, when it fired or failed (docs/agent-cli.md#watches). The agent is told the same.
+ */
+function FromWatch({
+  watch,
+}: {
+  watch: NonNullable<NonNullable<ChatItem["user"]>["watch"]>
+}) {
+  return (
+    <span className="flex items-center gap-1 text-meta text-muted-foreground">
+      <EyeIcon className="size-3" aria-hidden />
+      <span>
+        Studio, from the agent's watch of{" "}
+        <span className="font-mono">
+          {watch.server} {watch.tool}
+        </span>
+        {watch.event === "failed" ? ", which failed" : ""}
+      </span>
+    </span>
   )
 }
 

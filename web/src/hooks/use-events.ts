@@ -39,6 +39,7 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/mcp/{id}",
     "/api/environments/{env}/mcp/{id}/tools",
     "/api/environments/{env}/mcp/{id}/calls",
+    "/api/environments/{env}/mcp/watches",
     "/api/environments/{env}/mcp/{id}/log",
     "/api/environments/{env}/mcp/{id}/companions/{name}/log",
     "/api/environments/{env}/sandboxes/{id}/mcp",

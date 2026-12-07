@@ -56,6 +56,11 @@ import {
   McpScriptActions,
   McpScriptingDecision,
 } from "@/components/mcp/scripting"
+import {
+  McpWatchActions,
+  McpWatchDecision,
+  McpWatchedRecord,
+} from "@/components/mcp/watches"
 import { McpLoginDecision, SignInButton } from "@/components/mcp/sign-in"
 import {
   ConflictSheet,
@@ -504,6 +509,8 @@ function RowActions({
     (a.kind === "mcp.limit" && a.mcpLimit)
   )
     return <McpScriptActions approval={a} />
+  if ((a.kind === "mcp.watch" || a.kind === "mcp.watched") && a.mcpWatch)
+    return <McpWatchActions approval={a} />
   // A local server's own program asks for a sign-in: the card has the page and the paste.
   if (a.kind === "mcp.login" && a.mcpLogin?.broker)
     return (
@@ -908,6 +915,10 @@ export function ApprovalBody({
       return <McpLimitDecision approval={approval} />
     case "mcp.limited":
       return <McpLimitedRecord approval={approval} />
+    case "mcp.watch":
+      return <McpWatchDecision approval={approval} />
+    case "mcp.watched":
+      return <McpWatchedRecord approval={approval} />
   }
   if (approval.kind === "chat.permission" && approval.chatPermission)
     return <ChatPermissionSummary approval={approval} />

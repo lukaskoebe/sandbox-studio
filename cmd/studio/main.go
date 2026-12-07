@@ -764,6 +764,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 			return lead.PRState{Found: pr.Found, Number: pr.Number, State: pr.State, Checks: pr.Checks}, err
 		}}
 	integs = append(integs, apiServer.Lead) // settles lead.plan approvals; it serves no hosts
+	// A fired MCP watch writes into the chat that started it, as Lead's plans do.
+	mcpServers.SetMessenger(apiServer.WatchMessenger())
 	apiServer.Integrations = integs
 	go apiServer.Lead.Run(ctx)
 	mgr.SetHarnessConfig(apiServer.HarnessConfig)

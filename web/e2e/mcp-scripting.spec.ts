@@ -1,0 +1,320 @@
+import {
+  approvals,
+  expect,
+  openRow,
+  sandboxName,
+  test,
+  type Api,
+} from "./fixtures"
+
+// An MCP server's Scripting switch, its limits and its watches (docs/design/mcp-scripting.md).
+// The calls come from the fake guest as `studio mcp` makes them (POST /api/e2e/sandboxes/{id}/calls);
+// the fake upstream is internal/e2e/mcp.go, whose search tool is read-only. The e2e Studio holds
+// a request to script 30 s, which leaves a test time to answer it in the UI.
+
+type Call = { id: number; done: boolean; result?: unknown; error?: string }
+
+type ScriptCall = {
+  status: string
+  result?: { content: { type: string; text: string }[]; isError?: boolean }
+  approval?: string
+  message?: string
+}
+
+type Watch = { id: string; state: string; reason?: string; calls: number }
+
+/** Adds the fake tracker as an MCP server for every computer, and returns its ID. */
+async function addTracker(api: Api, env: string, slug: string, title: string) {
+  const server = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/mcp`,
+    {
+      json: JSON.stringify({
+        mcpServers: {
+          tracker: {
+            type: "http",
+            url: "https://mcp.example.test/mcp",
+            headers: { "X-Api-Key": "${TRACKER_KEY}" },
+          },
+        },
+      }),
+      slug,
+      title,
+      values: { TRACKER_KEY: "e2e-mcp-key" },
+    }
+  ))!
+  return server.id
+}
+
+/** A call from the computer to Studio, as the studio command makes it, and its outcome. */
+function caller(api: Api, id: string) {
+  const start = async (method: string, params: object) =>
+    (await api.json<Call>("POST", `/api/e2e/sandboxes/${id}/calls`, {
+      method,
+      params,
+    }))!.id
+  const outcome = async <T>(n: number) => {
+    let c: Call | undefined
+    await expect
+      .poll(
+        async () => {
+          c = await api.json<Call>("GET", `/api/e2e/sandboxes/${id}/calls/${n}`)
+          return c!.done
+        },
+        { timeout: 40_000 }
+      )
+      .toBe(true)
+    expect(c!.error).toBeUndefined()
+    return c!.result as T
+  }
+  const call = async <T>(method: string, params: object) =>
+    outcome<T>(await start(method, params))
+  return { start, outcome, call }
+}
+
+test("Scripting is asked for on Home, and the server's page has the switch and the limits", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const name = sandboxName("script")
+  const slug = sandboxName("atlas")
+  const mcpId = await addTracker(api, env, slug, "Atlas tracker")
+  const id = await api.createSandbox(name)
+  await api.guestReady(id)
+  const { start, outcome, call } = caller(api, id)
+
+  // Scripting starts off, and the limits' placeholders are its defaults.
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  const scripting = page.getByRole("region", { name: "Scripting" })
+  await expect(
+    scripting.getByRole("switch", { name: "Scripting" })
+  ).not.toBeChecked()
+  await expect(scripting).toContainText("held by the limits")
+  const limits = page.getByRole("region", { name: "Limits" })
+  await expect(limits.getByLabel("Reads a minute")).toHaveAttribute(
+    "placeholder",
+    "30"
+  )
+  await expect(limits.getByLabel("Writes a minute")).toHaveAttribute(
+    "placeholder",
+    "5"
+  )
+  await expect(limits.getByLabel("Calls a day")).toHaveAttribute(
+    "placeholder",
+    "1000"
+  )
+
+  // Listing needs no Scripting; a call asks the user, and Turn on Scripting lets it through.
+  const listed = await call<{
+    servers: { slug: string; scripting: boolean }[]
+  }>("mcp_servers", {})
+  expect(listed.servers.find((s) => s.slug === slug)).toMatchObject({
+    scripting: false,
+  })
+  const asked = await start("mcp_call", {
+    server: slug,
+    tool: "search",
+    arguments: { query: "login" },
+  })
+  await page.goto(`/e/${env}`)
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${name} wants to script Atlas tracker` })
+  await openRow(card)
+  await card.getByRole("button", { name: "Turn on Scripting" }).click()
+  await expect(card).toHaveCount(0)
+  const done = await outcome<ScriptCall>(asked)
+  expect(done.status).toBe("done")
+  expect(done.result?.content[0].text).toBe("found 1 issue for login")
+
+  // On, the switch says so and the placeholders are the higher defaults.
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  await expect(
+    scripting.getByRole("switch", { name: "Scripting" })
+  ).toBeChecked()
+  await expect(limits.getByLabel("Reads a minute")).toHaveAttribute(
+    "placeholder",
+    "120"
+  )
+  await expect(limits.getByLabel("Calls a day")).toHaveAttribute(
+    "placeholder",
+    "5000"
+  )
+
+  // A daily limit of 2: the computer made 1 call, so the 2nd goes and the 3rd waits for a card.
+  await limits.getByLabel("Calls a day").fill("2")
+  await limits.getByRole("button", { name: "Save limits" }).click()
+  await expect(limits).toContainText("2 calls a day")
+  const search = { server: slug, tool: "search", arguments: { query: "x" } }
+  expect((await call<ScriptCall>("mcp_call", search)).status).toBe("done")
+  const held = await call<ScriptCall>("mcp_call", search)
+  expect(held.status).toBe("awaiting approval")
+  expect(held.message).toContain("Waiting for the user")
+  await page.goto(`/e/${env}`)
+  const cap = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${name} made 2 calls to Atlas tracker today` })
+  await openRow(cap)
+  await cap.getByRole("button", { name: "Allow 2 more today" }).first().click()
+  await expect(cap).toHaveCount(0)
+  expect((await call<ScriptCall>("mcp_call", search)).status).toBe("done")
+
+  // Off again, a call asks again.
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  await scripting.getByRole("switch", { name: "Scripting" }).click()
+  await expect(
+    scripting.getByRole("switch", { name: "Scripting" })
+  ).not.toBeChecked()
+  await expect(limits.getByLabel("Reads a minute")).toHaveAttribute(
+    "placeholder",
+    "30"
+  )
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
+  await api.dismissApprovals()
+})
+
+test("a watch is listed on the server's and the computer's pages, asks once at Review, and stops", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const name = sandboxName("watcher")
+  const slug = sandboxName("atlas")
+  const mcpId = await addTracker(api, env, slug, "Atlas issues")
+  await api.json("PATCH", `/api/environments/${env}/mcp/${mcpId}`, {
+    scripting: true,
+  })
+  const id = await api.createSandbox(name)
+  await api.guestReady(id)
+  const { call } = caller(api, id)
+  const watches = async () =>
+    (await api.json<Watch[]>(
+      "GET",
+      `/api/environments/${env}/mcp/watches?sandboxId=${id}`
+    ))!
+
+  // search is read-only and allowed: the watch starts at once.
+  const started = await call<{ status: string; watch: Watch }>("mcp_watch", {
+    server: slug,
+    tool: "search",
+    arguments: { query: "login" },
+    everySeconds: 60,
+    forSeconds: 3600,
+    note: "Tell me when the login issue moves",
+  })
+  expect(started.status).toBe("watching")
+  await expect.poll(async () => (await watches())[0]?.calls).toBeGreaterThan(0)
+
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  const list = page.getByRole("region", { name: "Watches" })
+  const row = list.getByRole("listitem", { name: "Watch of search" })
+  await expect(row).toContainText(name)
+  await expect(row).toContainText("every 1 min")
+  await expect(row).toContainText("Tell me when the login issue moves")
+  await expect(row).toContainText("Watching")
+
+  // The computer's Details have it too.
+  await page.goto(`/e/${env}/sandboxes/${id}?tab=details`)
+  const details = page
+    .getByRole("region", { name: `${name}'s details` })
+    .getByRole("region", { name: "MCP watches" })
+  await expect(
+    details.getByRole("listitem", { name: "Watch of search" })
+  ).toContainText(slug)
+
+  // Stopped from the server's page, it says who stopped it.
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  await row.getByRole("button", { name: "Stop the watch of search" }).click()
+  await expect(row).toContainText("Stopped")
+  await expect(row).toContainText("the user stopped it")
+  await expect(row.getByRole("button", { name: /Stop/ })).toHaveCount(0)
+  expect((await watches())[0]).toMatchObject({ state: "stopped" })
+
+  // At Review, one card covers the whole watch.
+  const tools = page.getByRole("region", { name: "Tools" })
+  await tools
+    .getByRole("listitem", { name: "search" })
+    .getByRole("button", { name: "Review", exact: true })
+    .click()
+  await expect(
+    tools
+      .getByRole("listitem", { name: "search" })
+      .getByRole("button", { name: "Review", exact: true })
+  ).toHaveAttribute("aria-pressed", "true")
+  const pending = await call<{ status: string; approval: string }>(
+    "mcp_watch",
+    {
+      server: slug,
+      tool: "search",
+      arguments: { query: "deploy" },
+      everySeconds: 120,
+      forSeconds: 7200,
+      until: 'test("closed")',
+    }
+  )
+  expect(pending.status).toBe("awaiting approval")
+  await page.goto(`/e/${env}`)
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${name} wants to watch search of Atlas issues` })
+  await openRow(card)
+  await expect(card).toContainText('{"query":"deploy"}')
+  await expect(card).toContainText("every 2 min for 2 h")
+  await expect(card).toContainText('test("closed")')
+  await card.getByRole("button", { name: "Allow watch" }).first().click()
+  await expect(card).toHaveCount(0)
+  await expect
+    .poll(async () => (await watches()).map((w) => w.state).sort())
+    .toEqual(["active", "stopped"])
+
+  // Scripting turned off ends the server's watches.
+  await api.json("PATCH", `/api/environments/${env}/mcp/${mcpId}`, {
+    scripting: false,
+  })
+  await expect
+    .poll(async () => (await watches()).map((w) => w.state))
+    .toEqual(["stopped", "stopped"])
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
+  await api.dismissApprovals()
+})
+
+test("a watch that fires without a chat shows on Home", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const name = sandboxName("fired")
+  const slug = sandboxName("atlas")
+  const mcpId = await addTracker(api, env, slug, "Atlas board")
+  await api.json("PATCH", `/api/environments/${env}/mcp/${mcpId}`, {
+    scripting: true,
+  })
+  const id = await api.createSandbox(name)
+  await api.guestReady(id)
+  const { call } = caller(api, id)
+
+  // The answer already holds the word: the first call fires it.
+  const started = await call<{ status: string }>("mcp_watch", {
+    server: slug,
+    tool: "search",
+    arguments: { query: "login" },
+    until: 'test("found")',
+    note: "Login issue found",
+  })
+  expect(started.status).toBe("watching")
+  await page.goto(`/e/${env}`)
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${name}'s watch of search of Atlas board fired` })
+  await openRow(card)
+  await expect(card).toContainText("found 1 issue for login")
+  await expect(card).toContainText("No chat started it")
+  await card.getByRole("button", { name: "Seen" }).first().click()
+  await expect(card).toHaveCount(0)
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
+  await api.dismissApprovals()
+})

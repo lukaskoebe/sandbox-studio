@@ -376,6 +376,10 @@
             "$ref": "#/components/schemas/ToolsPayload",
             "description": "Tools an MCP server Studio owns added, changed or removed, with their definitions before and after"
           },
+          "mcpWatch": {
+            "$ref": "#/components/schemas/WatchPayload",
+            "description": "A watch of a tool at Review that waits for the user (mcp.watch), or what became of a watch (mcp.watched)"
+          },
           "memoryConflict": {
             "$ref": "#/components/schemas/ConflictPayload",
             "description": "Two facts that disagree"
@@ -5551,6 +5555,36 @@
         ],
         "type": "object"
       },
+      "FromWatch": {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "description": "It fired, or three errors in a row ended it",
+            "enum": [
+              "fired",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "server": {
+            "description": "The MCP server's slug",
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "server",
+          "tool",
+          "event"
+        ],
+        "type": "object"
+      },
       "GetMemoryIndexResponse": {
         "additionalProperties": false,
         "properties": {
@@ -9767,6 +9801,131 @@
           "review",
           "off",
           "changed"
+        ],
+        "type": "object"
+      },
+      "MCPWatch": {
+        "additionalProperties": false,
+        "properties": {
+          "approvalId": {
+            "description": "The card that asked for it, for a tool at Review",
+            "type": "string"
+          },
+          "arguments": {},
+          "calls": {
+            "description": "The calls it made",
+            "format": "int64",
+            "type": "integer"
+          },
+          "chatId": {
+            "description": "The chat that started it, which its news wakes; empty for one started from a terminal",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "delivered": {
+            "description": "Where its news went",
+            "enum": [
+              "wait",
+              "chat",
+              "home"
+            ],
+            "type": "string"
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "endsAt": {
+            "description": "When the watch ends if it hasn't fired",
+            "format": "date-time",
+            "type": "string"
+          },
+          "environmentId": {
+            "type": "string"
+          },
+          "errors": {
+            "description": "Errors in a row; three end it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "everySeconds": {
+            "description": "How often Studio calls the tool",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastAt": {
+            "description": "Its latest call",
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "mcpId": {
+            "type": "string"
+          },
+          "nextAt": {
+            "description": "Its next call, while it runs",
+            "format": "date-time",
+            "type": "string"
+          },
+          "note": {
+            "description": "The agent's note, which comes back with the news",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it ended, when it didn't fire",
+            "type": "string"
+          },
+          "result": {
+            "description": "What it fired with, cut to about 8 KB",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "select": {
+            "description": "A jq expression whose output is compared, instead of the whole result",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "active",
+              "fired",
+              "expired",
+              "stopped",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "until": {
+            "description": "A jq expression: the watch fires once it yields a value other than false or null, instead of on a change",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "environmentId",
+          "sandboxId",
+          "mcpId",
+          "tool",
+          "arguments",
+          "everySeconds",
+          "endsAt",
+          "state",
+          "calls",
+          "errors",
+          "createdAt"
         ],
         "type": "object"
       },
@@ -14328,6 +14487,146 @@
         ],
         "type": "object"
       },
+      "ScriptWatch": {
+        "additionalProperties": false,
+        "properties": {
+          "approvalId": {
+            "description": "The card that asked for it, for a tool at Review",
+            "type": "string"
+          },
+          "arguments": {},
+          "calls": {
+            "description": "The calls it made",
+            "format": "int64",
+            "type": "integer"
+          },
+          "chatId": {
+            "description": "The chat that started it, which its news wakes; empty for one started from a terminal",
+            "type": "string"
+          },
+          "computer": {
+            "description": "The computer whose agent started it",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "delivered": {
+            "description": "Where its news went",
+            "enum": [
+              "wait",
+              "chat",
+              "home"
+            ],
+            "type": "string"
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "endsAt": {
+            "description": "When the watch ends if it hasn't fired",
+            "format": "date-time",
+            "type": "string"
+          },
+          "environmentId": {
+            "type": "string"
+          },
+          "errors": {
+            "description": "Errors in a row; three end it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "everySeconds": {
+            "description": "How often Studio calls the tool",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastAt": {
+            "description": "Its latest call",
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "mcpId": {
+            "type": "string"
+          },
+          "nextAt": {
+            "description": "Its next call, while it runs",
+            "format": "date-time",
+            "type": "string"
+          },
+          "note": {
+            "description": "The agent's note, which comes back with the news",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it ended, when it didn't fire",
+            "type": "string"
+          },
+          "result": {
+            "description": "What it fired with, cut to about 8 KB",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "select": {
+            "description": "A jq expression whose output is compared, instead of the whole result",
+            "type": "string"
+          },
+          "server": {
+            "description": "The MCP server's slug",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "active",
+              "fired",
+              "expired",
+              "stopped",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "The MCP server's title",
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "until": {
+            "description": "A jq expression: the watch fires once it yields a value other than false or null, instead of on a change",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "title",
+          "computer",
+          "id",
+          "environmentId",
+          "sandboxId",
+          "mcpId",
+          "tool",
+          "arguments",
+          "everySeconds",
+          "endsAt",
+          "state",
+          "calls",
+          "errors",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "ScriptingPayload": {
         "additionalProperties": false,
         "properties": {
@@ -17402,6 +17701,9 @@
           },
           "text": {
             "type": "string"
+          },
+          "watch": {
+            "$ref": "#/components/schemas/FromWatch"
           }
         },
         "required": [
@@ -17682,6 +17984,103 @@
           "resourceKeys",
           "tools",
           "sizeUnits"
+        ],
+        "type": "object"
+      },
+      "WatchPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {},
+          "chatId": {
+            "type": "string"
+          },
+          "computer": {
+            "type": "string"
+          },
+          "delivered": {
+            "enum": [
+              "wait",
+              "chat",
+              "home"
+            ],
+            "type": "string"
+          },
+          "event": {
+            "enum": [
+              "started",
+              "fired",
+              "stopped",
+              "expired",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "everySeconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "forSeconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "mcp": {
+            "description": "The server's slug",
+            "type": "string"
+          },
+          "mcpId": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it ended, when it didn't fire",
+            "type": "string"
+          },
+          "result": {
+            "description": "What it fired with, cut to about 8 KB",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "select": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "allowed",
+              "refused",
+              "dismissed"
+            ],
+            "type": "string"
+          },
+          "teammate": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          },
+          "watchId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "watchId",
+          "mcpId",
+          "mcp",
+          "title",
+          "sandboxId",
+          "computer",
+          "tool",
+          "everySeconds",
+          "forSeconds"
         ],
         "type": "object"
       },
@@ -21987,6 +22386,152 @@
           "mcp"
         ],
         "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/mcp/watches": {
+      "get": {
+        "description": "The watches agents started with `studio mcp watch`, live ones first, then the ones that ended in the last week.",
+        "operationId": "listMCPWatches",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this computer's",
+            "explode": false,
+            "in": "query",
+            "name": "sandboxId",
+            "schema": {
+              "description": "Only this computer's",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this MCP server's",
+            "explode": false,
+            "in": "query",
+            "name": "mcpId",
+            "schema": {
+              "description": "Only this MCP server's",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the ones that still run or wait for their card",
+            "explode": false,
+            "in": "query",
+            "name": "live",
+            "schema": {
+              "description": "Only the ones that still run or wait for their card",
+              "type": "boolean"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScriptWatch"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/mcp/watches/{id}/stop": {
+      "post": {
+        "description": "Stops a watch. Its agent isn't told; `studio mcp watches` shows it stopped.",
+        "operationId": "stopMCPWatch",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Watch ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Watch ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPWatch"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/mcp/{id}": {

@@ -369,6 +369,41 @@ const kinds: Record<string, ApprovalKind> = {
     icon: GaugeIcon,
     area: "network",
   },
+  // An agent wants Studio to watch a read tool at Review: one card for the whole watch.
+  "mcp.watch": {
+    title: "MCP watch",
+    summary: (a) => {
+      const w = a.mcpWatch
+      return w
+        ? `${w.computer} wants to watch ${w.tool} of ${w.title}`
+        : a.subject
+    },
+    icon: EyeIcon,
+    area: "network",
+  },
+  // What became of a watch, in Activity; a fired or failed one no chat heard of waits on Home.
+  "mcp.watched": {
+    title: "MCP watch",
+    summary: (a) => {
+      const w = a.mcpWatch
+      if (!w) return a.subject
+      const what = `${w.tool} of ${w.title}`
+      switch (w.event) {
+        case "started":
+          return `${w.computer} started watching ${what}`
+        case "fired":
+          return `${w.computer}'s watch of ${what} fired`
+        case "failed":
+          return `${w.computer}'s watch of ${what} failed`
+        case "expired":
+          return `${w.computer}'s watch of ${what} ran out of time`
+        default:
+          return `${w.computer}'s watch of ${what} stopped`
+      }
+    },
+    icon: EyeIcon,
+    area: "network",
+  },
   // A per-minute limit refused a computer's calls: a record in Activity, never a card.
   "mcp.limited": {
     title: "MCP limit",
@@ -441,6 +476,7 @@ export function approvalSource(a: Approval): string | undefined {
     a.mcpConnect?.computer ??
     a.mcpScripting?.computer ??
     a.mcpLimit?.computer ??
+    a.mcpWatch?.computer ??
     a.leadPlan?.lead
   )
 }
@@ -505,6 +541,30 @@ export function approvalDecision(a: Approval): string {
     return "Dismissed"
   }
   if (a.kind === "mcp.limited") return "Limited"
+  if (a.kind === "mcp.watch") {
+    if (a.status === "approved") return "Watching"
+    if (a.status === "denied") return "Not now"
+    return "Dismissed"
+  }
+  if (a.kind === "mcp.watched") {
+    const w = a.mcpWatch
+    if (a.status === "pending") return "Waiting for you"
+    switch (w?.event) {
+      case "started":
+        return "Started"
+      case "fired":
+        return w.delivered === "chat"
+          ? "Fired · told the chat"
+          : w.delivered === "wait"
+            ? "Fired · to the command"
+            : "Fired · seen"
+      case "expired":
+        return "Ran out of time"
+      case "failed":
+        return "Failed"
+    }
+    return "Stopped"
+  }
   if (a.kind === "mcp.tools") {
     if (a.status === "approved") return "Noted"
     if (a.status === "denied") return "Turned off"

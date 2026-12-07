@@ -42,7 +42,7 @@ var tierLists = map[remote.Tier][]string{
 		"getMemoryUsage", "lintMemory",
 		// providers, secrets (names only), MCP servers and forges
 		"listProviders", "listProviderKinds", "listSecrets", "listSecretKinds", "listMCPServers", "getMCPServer", "getMCPServerLog", "listMCPTools",
-		"listMCPCalls", "listMCPTemplates", "searchMCPRegistry", "listForges", "listForgeRepositories",
+		"listMCPCalls", "listMCPWatches", "listMCPTemplates", "searchMCPRegistry", "listForges", "listForgeRepositories",
 		// the browser
 		"getBrowser", "getBrowserCursor", "getBrowserElement", "listBrowserActions", "listBrowserDownloads", "listBrowserPatterns",
 		// settings and system, as shown
@@ -57,6 +57,8 @@ var tierLists = map[remote.Tier][]string{
 		"openChatInTerminal", "renameChat", "undoTurn", "deleteChat",
 		// approvals and reviews: decideApproval refuses a device what isn't steering (deviceMayDecide)
 		"decideApproval", "sendReviewFeedback",
+		// MCP watches agents started
+		"stopMCPWatch",
 		// Lead
 		"askLead", "leadSeen", "summarizeLeadDay", "createLeadOrder", "setLeadOrder", "deleteLeadOrder", "runLeadOrder", "createLeadPlan",
 		"messageLeadPlan", "cancelLeadPlan",

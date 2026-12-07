@@ -42,6 +42,7 @@ import { Ident } from "@/components/ident"
 import { BrokerSignInSection } from "@/components/mcp/broker-sign-in"
 import { CompanionsSection } from "@/components/mcp/companions"
 import { LimitsSection, ScriptingSection } from "@/components/mcp/scripting"
+import { ServerWatches } from "@/components/mcp/watches"
 import { SignInSection } from "@/components/mcp/sign-in"
 import { SectionHeader } from "@/components/section-header"
 import { ServerStatus } from "@/components/settings/mcp"
@@ -164,6 +165,7 @@ export function McpServerSettings({ env, id }: { env: string; id: string }) {
       <Computers env={env} server={m} />
       <ScriptingSection env={env} server={m} />
       <LimitsSection env={env} server={m} />
+      <ServerWatches env={env} mcpId={m.id} />
       <Tools env={env} server={m} />
       <Calls env={env} server={m} />
     </SettingsPage>

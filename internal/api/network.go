@@ -98,6 +98,8 @@ type ApprovalView struct {
 	// MCPScripting is set for mcp.scripting approvals.
 	MCPScripting *mcp.ScriptingPayload `json:"mcpScripting,omitempty" doc:"An agent asking to call an MCP server's tools as commands and watch them, which its Scripting switch allows"`
 	// MCPLimit is set for mcp.limit approvals and mcp.limited records.
+	// MCPWatch is set for mcp.watch approvals and mcp.watched records.
+	MCPWatch *mcp.WatchPayload `json:"mcpWatch,omitempty" doc:"A watch of a tool at Review that waits for the user (mcp.watch), or what became of a watch (mcp.watched)"`
 	MCPLimit *mcp.LimitPayload `json:"mcpLimit,omitempty" doc:"A computer at an MCP server's daily cap (mcp.limit), or a call a per-minute limit refused (mcp.limited)"`
 }
 
@@ -203,6 +205,8 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.MCPScripting, _ = mcp.ReadScripting(a)
 	case mcp.KindLimit, mcp.KindLimited:
 		v.MCPLimit, _ = mcp.ReadLimit(a)
+	case mcp.KindWatch, mcp.KindWatched:
+		v.MCPWatch, _ = mcp.ReadWatch(a)
 	}
 	if policy.IsNetworkKind(a.Kind) {
 		v.Teammate = s.approvalOwner(ctx, a)
