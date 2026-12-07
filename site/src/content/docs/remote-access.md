@@ -27,6 +27,10 @@ Open the link in the laptop's browser. Keep the port the same on both ends: Stud
 
 For the terminal UI, you don't need a tunnel: `ssh -t you@studio-computer studio tui`.
 
+### Browser sessions
+
+Each login link gives that browser a session for 30 days. **Settings → General → Browser sessions** lists them, on the computer running Studio. **Sign out everywhere** ends every one, the browser you're in too: each needs a new login link then, from `studio login-url` or the Studio app. Paired phones stay paired; revoke them in **Settings → Remote access**.
+
 ## From a phone
 
 Remote access is off until you turn it on, and only the computer running Studio can turn it on, add devices or change its settings. A paired phone can read everything Studio shows except secret values, chat, answer questions, approve network requests for an exact host, and start and stop computers. With a [passkey](#passkeys), it can also push, change rules and settings, write secrets and delete, after a quick check. Without one, those stay on the computer running Studio; the phone shows them greyed out, with the reason. Secret values, the remote access settings, Ports and LAN, and quitting Studio always stay on the computer.
@@ -124,6 +128,26 @@ Quitting doesn't sign the terminal out. `studio unpair my-pc` removes it from th
 Over your router's VPN, the phone reaches the computer at the same name. A FRITZ!Box's WireGuard sends the phone to the box for names, so `my-pc.fritz.box` works away from home too. With Tailscale or a WireGuard server on the computer itself, tick its interface under **Listen on** as well.
 
 Remote access is meant for your home network and your own VPN. Don't forward its port on your router to the internet.
+
+## Your own certificate, such as Tailscale's
+
+Devices already trust a certificate from a public authority, such as the one `tailscale cert` makes for the computer's tailnet name. Point Studio at it, and devices that open that name need no Studio CA: **Add a device** goes straight to pairing.
+
+1. Turn on HTTPS certificates for your tailnet in Tailscale's admin console, and tick `tailscale0` under **Listen on**.
+2. On the computer running Studio, make the files, as the user Studio runs as or readable by it:
+
+   ```sh
+   tailscale cert --cert-file ~/certs/studio-host.tail1234.ts.net.crt \
+     --key-file ~/certs/studio-host.tail1234.ts.net.key studio-host.tail1234.ts.net
+   ```
+
+3. In **Settings → Remote access → Your own certificate**, enter both paths and choose **Use this certificate**.
+
+Studio says why if it can't use them: a file it can't read, a key that isn't the certificate's, an expired certificate, or a name that doesn't lead to an address remote access listens on. Once it takes them, it shows the names and the date the certificate ends. Devices that open one of those names get it; every other name and address keeps Studio's own certificate.
+
+The address Studio shows moves to the certificate's name, unless you set a **Name** yourself. A phone paired by another name, such as `my-pc.fritz.box`, pairs again by the new one and adds its passkey again there: pairings and passkeys belong to the name a device opens. Or it keeps using the old name.
+
+Tailscale's certificates last 90 days at most. Run `tailscale cert` again before then, such as from a weekly timer: Studio checks the files every 30 seconds and serves the new one. If the new files don't read, it keeps serving the old certificate until it ends, and says so in Settings and in `studio doctor`. **Stop using it** goes back to Studio's own certificate for every name.
 
 ## Development builds: `pnpm dev:lan`
 

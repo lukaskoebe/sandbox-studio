@@ -2,8 +2,10 @@
 
 Status: stages 0, 1 and 2 built, 2026-12-06; where the build differs from this proposal,
 [As built](#as-built-stages-0-and-1) and [As built (stage 2)](#as-built-stage-2) say so. Stage 3's
-terminal client is built too ([As built (stage 3, clients)](#as-built-stage-3-clients)); the rest
-of stage 3 is a proposal. It comes from the user's request of 2026-12-05:
+terminal client, revocable browser sessions and own certificate are built too
+([As built (stage 3, clients)](#as-built-stage-3-clients),
+[As built (stage 3, server)](#as-built-stage-3-server)); the desktop app and previews on a device
+are still proposals. It comes from the user's request of 2026-12-05:
 "create a plan for securely remote controlling sandbox-studio via the network. (should also work on
 my local home network)". Line numbers are from `main` at 2a859f4a. **Unverified** marks what nobody
 has run, or read in a primary source, yet.
@@ -59,7 +61,8 @@ the Vite dev server below.
 2. **Sessions can't be revoked.** Logout only clears the client's cookie
    (`internal/webauth/auth.go:356-370`). A copy stays valid for 30 days, unless the install key
    changes, which also changes the control token and every preview key. `docs/api.md` says so.
-   That is fine on loopback, but not for a phone that can be lost.
+   That is fine on loopback, but not for a phone that can be lost. Fixed in stage 3: sessions
+   are rows now, and logout deletes them ("As built (stage 3, server)").
 3. **Routing goes by the Host header alone.** Guard lets through any `*.localhost` (`guard.go:38`).
    The middleware then picks main, DevTools or preview by Host (`auth.go:257-312`). On a
    non-loopback listener, a LAN client could send `Host: localhost:7878` and be treated as the
@@ -191,6 +194,7 @@ keeps refusing their Host names.
 - **Bring your own (stage 3):** a certificate and key from files, such as `tailscale cert` output
   for a tailnet name. Then tailnet devices need no CA. Studio embeds Caddy, which already pulls in
   `tailscale/tscert` (`go.mod:243`), so Studio could also ask tailscaled itself (**unverified**).
+  Built from files in stage 3 ("As built (stage 3, server)"); tscert is a follow-up.
 
 ### Pairing
 
@@ -545,6 +549,93 @@ Built 2026-12-07: the terminal pairs and reaches a remote Studio. The desktop ap
   can't pair a terminal yet: pairing wants the leaf to chain to `/ca.crt`. Sign-out revokes the
   device today. If browser sessions become revocable apart from devices, `studio unpair` should
   follow. No run against a real second computer yet.
+
+#### As built (stage 3, server)
+
+Built on 2026-12-07, beside the client half above.
+
+**Browser sessions in a table (finding 2).**
+
+- `web_sessions` (migration 095): ID, the SHA-256 of a 256-bit secret, the host it belongs
+  to, the browser's User-Agent (200 characters at most), created and expires. The cookie is
+  `<id>.<secret>`; Studio compares the hash in constant time and checks the host and the
+  expiry. Studio loads the rows at start and keeps them in memory; a write goes to the store
+  first. At most 512 rows: a new one pushes out the expired ones, then the oldest.
+- **Lifetime** is still 30 days from the login, not renewed by use. The login ticket's 10
+  minutes and the preview cookies' 8 hours are unchanged.
+- **Logout** deletes the row, so a copy of the cookie stops working at once. It answers 401
+  without a session, 500 if the store fails (the row stays, and so does the cookie).
+- **Sign out everywhere** (`POST /api/system/sessions/sign-out-everywhere`, local only) deletes
+  every row, the asking one too, and closes the requests in flight on them: event streams,
+  terminals and the browser's live view end, as a device's do on a revoke. The page then shows
+  the login screen with "You signed out everywhere", and needs a new login link. Paired
+  devices aren't touched; they have Revoke all. **Settings → General → Browser sessions**
+  lists the rows (`GET /api/system/sessions`, local only): the browser and platform from the
+  User-Agent, when it signed in, and "This one".
+- **Cookies from before the upgrade are refused,** not turned into rows. Taking one once would
+  mean trusting a cookie that can't be revoked, possibly a copy (finding 1's sniffed
+  `dev:lan` cookie), and giving it a revocable row with a fresh 30 days. Refusing costs one
+  new login per browser: the desktop app logs in by itself, and `studio login-url` makes a
+  link. The page shows the usual "Your Studio login ended". So Sign out everywhere has nothing
+  stateless left to end.
+- **Not ended by it:** preview cookies (signed, 8 hours, per preview host), which a session
+  hands out, and the control token, which belongs to the install key. Changing the install key
+  still ends both.
+
+**Bring your own certificate.**
+
+- **Setting:** `remote-access-certificate`, a JSON pair of absolute paths (`~/` is expanded),
+  apart from `PUT /api/remote`, so saving the other settings keeps it.
+  `PUT /api/remote/certificate {certFile, keyFile}` and `DELETE /api/remote/certificate`,
+  both local only, return the remote access view. The files stay where they are, such as
+  `tailscale cert`'s output; Studio reads them, up to 1 MiB each, as the user it runs as.
+- **Refused, with the reason in a sentence:** a missing or unreadable file, no PEM
+  certificate, no private key, a key that isn't the certificate's, a certificate expired or
+  not valid yet, one with no DNS name, a relative path, and remote access being off. And the
+  name check: one of its names must cover the listener's name, the router's name or a bound
+  address's name, or resolve to an address remote access listens on. Otherwise: "Its name,
+  studio.example.com, doesn't resolve to an address remote access listens on (192.168.178.20).
+  Tick the network it's on first, such as tailscale0 for a tailnet name." A wildcard covers one
+  label, as in browsers.
+- **Serving by SNI:** the TLS config asks for the own certificate first; a ServerName it covers
+  gets it with its chain, any other name or an address gets Studio's CA leaf. The leaf's SANs
+  are the names the CA permits, as before.
+- **Names:** an own certificate's names join the listener's names, so the Host check takes
+  them; the certificate's holder controls where they lead, so they don't open a rebinding
+  hole. The order is the Name setting, then own-certificate names that resolve to a bound
+  address, the router's name, `<host>.local`, the addresses, then its other names. So with
+  the Name field empty, the URL and the QR codes move to the tailnet name, and devices open
+  Studio without its CA. The Name field also takes a name only the own certificate covers
+  (one the CA's constraints don't), and loses it again when the certificate goes.
+- **No CA for those names:** `/api/pair/info` says `trusted` when the page's name is covered,
+  and the pairing page then hides "First time? Trust Studio's certificate". **Add a device**
+  skips its first step when the URL's name is covered, and `/ca` on such a name says the phone
+  doesn't need it there.
+- **Renewal:** every 30 seconds, with the interface watch, Studio stats both files. A changed
+  size or modification time, or a failed last read, reads them again. A good pair replaces the
+  old one for new handshakes; a bad one keeps serving the last good certificate and says why in
+  Settings and in `studio doctor` (warn), until it expires (fail). Settings and the doctor warn 14
+  days before expiry. After a restart, files that don't read leave remote access on Studio's
+  CA leaf and say so.
+- **A device paired under one name, opened by another:** its `__Host-studio_device` cookie is
+  host-only and its passkeys' RP ID is the name, so by the other name it is a new browser. It
+  sees the pairing page; pairing there makes a second device entry, and a passkey is added
+  again for that name. This was so for the router's name and `.local` already, and the user
+  page says to use one name everywhere. The UI says it when choosing a certificate: the URL
+  moves to its name, and phones paired by another name pair again there, or keep using that
+  name. Stopping the certificate doesn't revoke the devices paired by its name: they come back
+  if it does, and Revoke ends them.
+- **Asking tailscaled directly** (`tailscale/tscert`) is a follow-up: it would make an
+  indirect module a direct one, it needs the user to be tailscaled's operator, and a first
+  certificate can take a minute to issue. The files cover it: `tailscale cert` writes them, and
+  running it again from a timer renews them.
+- **Tests:** `internal/remote/owncert_test.go` (refusals, SNI, renewal, a broken renewal,
+  restart, expiry, removal), `internal/webauth/sessions_test.go`, and two e2e specs: `sessions`
+  (a copied cookie after logout, Sign out everywhere with two browsers) and `remote-own-cert`
+  (the e2e build writes a certificate for a tailnet name signed by a stand-in CA, and the phone
+  pairs by that name without the "First time?" step).
+- **Still unverified:** a real `tailscale cert` file pair, and a phone opening the tailnet
+  name. Both need a tailnet.
 
 ## UI sketch
 

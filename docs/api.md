@@ -38,13 +38,16 @@ adds a second listener with a chain of its own ([below](#remote-access)).
 - At start Studio logs a one-time login link, and on a color terminal also prints it in a
   framed box (not when `NO_COLOR` is set or stderr is not a terminal). The ticket is in the
   URL fragment, removed before the app loads data, and exchanged once within ten minutes for
-  a host-bound, signed `studio_session` cookie (HttpOnly, SameSite=Strict, 30 days). In a
+  a host-bound `studio_session` cookie (HttpOnly, SameSite=Strict, 30 days). In a
   terminal Studio also opens a second link in the browser (`-no-browser` turns that off).
-- The cookie is stateless: Studio keeps no list of sessions, so one can't be revoked before
-  its 30 days end, and the web app has no logout (only the TUI's client calls
-  `/api/auth/logout`, which clears its own cookie). The login ticket shows in `studio.log`
-  (mode 0600) and in the browser command's arguments, where another local user could see it;
-  it works once, for ten minutes.
+- Each session is a row in `web_sessions`: the cookie is `<id>.<secret>`, and the row keeps
+  the secret's SHA-256, the host, the User-Agent and the expiry. `/api/auth/logout` deletes
+  the row, so a copy of the cookie stops working too. `GET /api/system/sessions` lists them,
+  and `POST /api/system/sessions/sign-out-everywhere` (Settings → General) deletes every row,
+  the caller's too, and ends their event streams and terminals; both are local only. Cookies
+  from before sessions were rows (signed with the install key) are refused.
+- The login ticket shows in `studio.log` (mode 0600) and in the browser command's arguments,
+  where another local user could see it; it works once, for ten minutes.
 - The web app's login gate polls `/api/auth/status` every three seconds while its tab is
   visible, so a page opened while Studio was down, or left on the gate during a restart,
   connects by itself with the cookie it has.
@@ -176,10 +179,20 @@ Off by default. The host's own browser or app turns it on in Settings → Remote
   when it resolves to a bound address, else `<hostname>.local`, or the user's own), then each
   bound address. `/ca`, `/ca.crt` and `/ca.mobileconfig` serve the CA to an unpaired phone; its
   SHA-256 shows as six words on both screens.
+- **Your own certificate:** `PUT /api/remote/certificate {certFile, keyFile}` (host only) points
+  Studio at a PEM certificate and key, such as `tailscale cert` output; `DELETE` stops using
+  it. Studio refuses files that don't read or match, an expired certificate, and one none of
+  whose names covers the listener's names or resolves to a bound address (422, with the reason
+  as `detail`). The listener serves it by SNI for the names it covers, and the CA's leaf
+  otherwise. Its names join the listener's names, and one that resolves to a bound address
+  comes first unless the user set a name. Studio stats the files every 30 seconds and reads them
+  again when they change; a pair that doesn't read keeps the last good one serving.
+  `/api/pair/info` says `trusted` for a name it covers, and the remote access view has
+  `ownCert` and `urlTrusted`.
 - **Its chain:** `remote.Guard` → device check → `remote.Tiers` → the API. It serves the API,
   the web app and the pairing endpoints, and nothing else: no previews, DevTools, launch, quit,
   login exchange or MCP callback. It never reads `studio_session` or the control token.
-- **Guard:** the Host must be one of the certificate's names with the listener's port (else
+- **Guard:** the Host must be one of the certificates' names with the listener's port (else
   421; `localhost` is refused too). Unsafe methods and WebSocket upgrades need an Origin of
   exactly `https://<Host>`. API requests a browser marks as from elsewhere (`Sec-Fetch-Site`
   other than `same-origin` or `none`) are refused. Responses carry `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options:
