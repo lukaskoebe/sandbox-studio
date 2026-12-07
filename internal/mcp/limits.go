@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -62,11 +63,14 @@ const KindLimit = "mcp.limit"
 // computer, server and minute.
 const KindLimited = "mcp.limited"
 
-// What became of a daily cap's card, in its payload.
+// What became of a daily cap's card, in its payload: the user's answer, or it closed as its
+// day ended (expired) or the user raised the cap past the day's calls (raised).
 const (
 	LimitAllowed   = "allowed"
 	LimitRefused   = "refused"
 	LimitDismissed = "dismissed"
+	LimitExpired   = "expired"
+	LimitRaised    = "raised"
 )
 
 // LimitPayload is what an mcp.limit card shows, and an mcp.limited record.
@@ -84,7 +88,7 @@ type LimitPayload struct {
 	// Day and Calls are a daily cap's: Studio's local date and the calls made on it.
 	Day   string `json:"day,omitempty" doc:"Studio's local date, for the daily cap"`
 	Calls int    `json:"calls,omitempty" doc:"The calls made that day when the card was raised"`
-	State string `json:"state,omitempty" enum:"allowed,refused,dismissed" doc:"Empty while it waits"`
+	State string `json:"state,omitempty" enum:"allowed,refused,dismissed,expired,raised" doc:"Empty while it waits"`
 }
 
 // ReadLimit decodes an mcp.limit card or an mcp.limited record for the inbox.
@@ -102,6 +106,8 @@ type limitState struct {
 	buckets map[bucketKey]*bucket
 	// recorded is the minute each computer and server last had a limit hit recorded.
 	recorded map[string]string
+	// swept is the day whose earlier days' cards were closed (closePastLimitCards).
+	swept string
 }
 
 type bucketKey struct {
@@ -196,10 +202,7 @@ func (g *gated) retrySeconds() int {
 // checkLimits takes a call of t from sb against the server's limits. It returns nil when the
 // call may go on to the gate.
 func (s *Service) checkLimits(ctx context.Context, sb store.Sandbox, m store.MCPServer, t store.MCPTool) (*gated, error) {
-	lim := LimitsOf(m)
-	if s.limitsOf != nil {
-		lim = s.limitsOf(m)
-	}
+	lim := s.limitsFor(m)
 	write := !readOnly(t.Def)
 	rate, burst, name := lim.Reads, lim.ReadBurst, "reads"
 	if write {
@@ -209,7 +212,8 @@ func (s *Service) checkLimits(ctx context.Context, sb store.Sandbox, m store.MCP
 	now := s.now()
 	if wait, ok := s.limits.take(key, rate, burst, now); !ok {
 		g := &gated{kind: gateLimited, retryAfter: wait}
-		g.message = fmt.Sprintf("Studio's limit: %d %s a minute to %s from this computer. Try again in %d s.", rate, name, m.Slug, g.retrySeconds())
+		g.message = fmt.Sprintf("Studio's limit: %s a minute to %s from this computer. Try again in %d s.",
+			plural(rate, strings.TrimSuffix(name, "s")), m.Slug, g.retrySeconds())
 		s.recordLimitHit(ctx, sb, m, name, rate, now)
 		return g, nil
 	}
@@ -220,26 +224,64 @@ func (s *Service) checkLimits(ctx context.Context, sb store.Sandbox, m store.MCP
 	return g, err
 }
 
+// limitsFor are the limits of a server's calls now.
+func (s *Service) limitsFor(m store.MCPServer) Limits {
+	if s.limitsOf != nil {
+		return s.limitsOf(m)
+	}
+	return LimitsOf(m)
+}
+
+// limitSubject is a daily cap's card's subject: one per computer, server and day, and another
+// once the calls allowed are made too.
+func limitSubject(m store.MCPServer, day string, calls int) string {
+	return fmt.Sprintf("%s/%s/%d", m.Slug, day, calls)
+}
+
 // checkDay counts a call against the daily cap. At the cap it raises the day's card, and the
 // calls wait for the user's answer.
 func (s *Service) checkDay(ctx context.Context, sb store.Sandbox, m store.MCPServer, lim Limits) (*gated, error) {
 	day := s.day()
-	d, ok, err := s.Store.CountMCPCall(ctx, sb.ID, m.ID, day, lim.Day)
-	if err != nil || ok {
-		return nil, err
+	// The first call of a day closes the cards of the days before (and so does a job).
+	s.closePastLimitCards(ctx)
+	var d store.MCPCallDay
+	for try := 0; ; try++ {
+		var ok bool
+		var err error
+		d, ok, err = s.Store.CountMCPCall(ctx, sb.ID, m.ID, day, lim.Day)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			if d.ApprovalID != "" {
+				// Its card asks for more, yet the call went through: the user raised the cap.
+				s.closeLimitCard(ctx, sb.ID, m.ID, day, d.ApprovalID, LimitRaised)
+			}
+			return nil, nil
+		}
+		if d.Refused {
+			return &gated{kind: gateRefused, message: fmt.Sprintf("Studio's daily limit: this computer made %s to %s today, and the user "+
+				"said not today, so its calls to %s are refused until tomorrow.", plural(d.Calls, "call"), m.Slug, m.Slug)}, nil
+		}
+		if d.ApprovalID == "" {
+			break
+		}
+		a, err := s.Store.Approval(ctx, sb.EnvironmentID, d.ApprovalID)
+		if err == nil && a.Status == store.StatusPending {
+			return s.limitWaiting(m, d, a.ID), nil
+		}
+		if try > 0 {
+			break
+		}
+		// The user answered the card since the count: count again.
 	}
-	if d.Refused {
-		return &gated{kind: gateRefused, message: fmt.Sprintf("Studio's daily limit: this computer made %s calls to %s today, and the user "+
-			"said not today, so its calls to %s are refused until tomorrow.", thousands(d.Calls), m.Slug, m.Slug)}, nil
-	}
-	waiting := func(id string) *gated {
-		return &gated{kind: gateWaiting, approval: id, message: fmt.Sprintf("Waiting for the user: this computer made %s calls to %s today, "+
-			"Studio's daily limit, and Studio asked the user for more (approval %s). `studio wait %s` waits for their answer; "+
-			"don't call %s until then.", thousands(d.Calls), m.Slug, id, id, m.Slug)}
-	}
-	if d.ApprovalID != "" {
-		if a, err := s.Store.Approval(ctx, sb.EnvironmentID, d.ApprovalID); err == nil && a.Status == store.StatusPending {
-			return waiting(a.ID), nil
+	now := s.now()
+	if last, err := s.Store.LastApprovalLike(ctx, sb.EnvironmentID, sb.ID, KindLimit, m.Slug+"/"+day+"/"); err == nil &&
+		last.Status == store.StatusDismissed && now.Sub(last.UpdatedAt) < notNowFor {
+		if p, err := ReadLimit(last); err == nil && p.State == LimitDismissed {
+			return &gated{kind: gateRefused, message: fmt.Sprintf("Studio's daily limit: this computer made %s to %s today, and the user "+
+				"closed the card asking for more without an answer, so its calls to %s are refused until %s, when Studio asks again.",
+				plural(d.Calls, "call"), m.Slug, m.Slug, clockAt(last.UpdatedAt.Add(notNowFor), now))}, nil
 		}
 	}
 	p := LimitPayload{MCPID: m.ID, Slug: m.Slug, Title: m.Title, SandboxID: sb.ID, Computer: sb.Name, Teammate: s.teammateName(ctx, sb),
@@ -249,7 +291,7 @@ func (s *Service) checkDay(ctx context.Context, sb store.Sandbox, m store.MCPSer
 		return nil, err
 	}
 	a, created, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindLimit,
-		Subject: fmt.Sprintf("%s/%s/%d", m.Slug, day, d.Calls), Payload: raw})
+		Subject: limitSubject(m, day, d.Calls), Payload: raw})
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +301,80 @@ func (s *Service) checkDay(ctx context.Context, sb store.Sandbox, m store.MCPSer
 	if created {
 		s.publishApproval(sb.EnvironmentID, a.ID, sb.ID)
 	}
-	return waiting(a.ID), nil
+	return s.limitWaiting(m, d, a.ID), nil
+}
+
+// limitWaiting is a call that waits for the daily cap's card.
+func (s *Service) limitWaiting(m store.MCPServer, d store.MCPCallDay, id string) *gated {
+	return &gated{kind: gateWaiting, approval: id, message: fmt.Sprintf("Waiting for the user: this computer made %s to %s today, "+
+		"Studio's daily limit, and Studio asked the user for more (approval %s). `studio wait %s` waits for their answer; "+
+		"don't call %s until then.", plural(d.Calls, "call"), m.Slug, id, id, m.Slug)}
+}
+
+// closeLimitCard closes a daily cap's card that no longer asks anything: its day ended
+// (LimitExpired), or the user raised the cap past the day's calls (LimitRaised).
+func (s *Service) closeLimitCard(ctx context.Context, sandboxID, mcpID, day, approvalID, state string) {
+	sb, err := s.Store.LookupSandbox(ctx, sandboxID)
+	if err != nil {
+		return
+	}
+	var raw []byte
+	if a, err := s.Store.Approval(ctx, sb.EnvironmentID, approvalID); err == nil {
+		raw = a.Payload
+		if p, err := ReadLimit(a); err == nil {
+			p.State = state
+			if b, err := json.Marshal(p); err == nil {
+				raw = b
+			}
+		}
+	}
+	err = s.Store.DecideMCPLimitCard(ctx, store.LimitAnswer{EnvironmentID: sb.EnvironmentID, ApprovalID: approvalID, Status: store.StatusDismissed,
+		Payload: raw, SandboxID: sandboxID, MCPID: mcpID, Day: day})
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			s.log().Warn("closing a daily limit's card", "approval", approvalID, "err", err)
+		}
+		return
+	}
+	s.publishApproval(sb.EnvironmentID, approvalID, sandboxID)
+	s.settled(approvalID)
+}
+
+// closePastLimitCards closes the daily cap's cards of the days before today, once a day.
+func (s *Service) closePastLimitCards(ctx context.Context) {
+	today := s.day()
+	s.limits.mu.Lock()
+	swept := s.limits.swept == today
+	s.limits.mu.Unlock()
+	if swept {
+		return
+	}
+	list, err := s.Store.AskingMCPCallDays(ctx, "", today)
+	if err != nil {
+		s.log().Warn("closing past days' limit cards", "err", err)
+		return
+	}
+	for _, d := range list {
+		s.closeLimitCard(ctx, d.SandboxID, d.MCPID, d.Day, d.ApprovalID, LimitExpired)
+	}
+	s.limits.mu.Lock()
+	s.limits.swept = today
+	s.limits.mu.Unlock()
+}
+
+// closeRaisedCards closes today's daily cap's cards of a server whose cap the user raised past
+// the calls they ask about.
+func (s *Service) closeRaisedCards(ctx context.Context, m store.MCPServer) {
+	list, err := s.Store.AskingMCPCallDays(ctx, m.ID, "")
+	if err != nil {
+		return
+	}
+	lim, today := s.limitsFor(m), s.day()
+	for _, d := range list {
+		if d.Day == today && !d.Refused && d.Calls < lim.Day+d.Extra {
+			s.closeLimitCard(ctx, d.SandboxID, d.MCPID, d.Day, d.ApprovalID, LimitRaised)
+		}
+	}
 }
 
 // recordLimitHit records a call a per-minute limit refused for Activity, once per computer,
@@ -318,10 +433,10 @@ func (s *Service) decideLimit(ctx context.Context, a store.Approval, d Decision)
 	if err != nil {
 		return err
 	}
-	if err := s.Store.DecideApprovalPayload(ctx, a.EnvironmentID, a.ID, status, raw); err != nil {
-		return err
-	}
-	if err := s.Store.DecideMCPCallDay(ctx, p.SandboxID, p.MCPID, p.Day, more, refused); err != nil && !errors.Is(err, store.ErrNotFound) {
+	// The card and its day in one: a call between them would find the card answered and the
+	// day not, and raise another.
+	if err := s.Store.DecideMCPLimitCard(ctx, store.LimitAnswer{EnvironmentID: a.EnvironmentID, ApprovalID: a.ID, Status: status, Payload: raw,
+		SandboxID: p.SandboxID, MCPID: p.MCPID, Day: p.Day, More: more, Refused: refused}); err != nil {
 		return err
 	}
 	s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)
@@ -330,7 +445,7 @@ func (s *Service) decideLimit(ctx context.Context, a store.Approval, d Decision)
 }
 
 // limitResult is what approval_status and `studio wait` say of a decided daily cap's card.
-func (s *Service) limitResult(_ context.Context, a store.Approval) (map[string]any, bool, error) {
+func (s *Service) limitResult(_ context.Context, a store.Approval) (map[string]any, bool, error) { //nolint:unparam // the results' signature
 	if a.Status == store.StatusPending {
 		return nil, false, nil
 	}
@@ -338,27 +453,23 @@ func (s *Service) limitResult(_ context.Context, a store.Approval) (map[string]a
 	if err != nil {
 		return nil, true, err
 	}
-	switch a.Status {
-	case store.StatusApproved:
-		return map[string]any{"status": LimitAllowed, "message": fmt.Sprintf("The user allowed %s more calls to %s today: go on.", thousands(p.Max), p.Slug)}, true, nil
-	case store.StatusDenied:
+	switch {
+	case a.Status == store.StatusApproved:
+		return map[string]any{"status": LimitAllowed, "message": fmt.Sprintf("The user allowed %s more to %s today: go on.", plural(p.Max, "call"), p.Slug)}, true, nil
+	case a.Status == store.StatusDenied:
 		return map[string]any{"status": LimitRefused, "message": fmt.Sprintf("The user said not today: no more calls to %s from this computer until tomorrow.", p.Slug)}, true, nil
+	case p.State == LimitExpired:
+		return map[string]any{"status": LimitExpired, "message": fmt.Sprintf("The card was for %s, which is over: today's calls to %s count anew.", p.Day, p.Slug)}, true, nil
+	case p.State == LimitRaised:
+		return map[string]any{"status": LimitRaised, "message": fmt.Sprintf("The user raised the daily limit of %s: go on.", p.Slug)}, true, nil
 	}
-	return map[string]any{"status": LimitDismissed, "message": fmt.Sprintf("The user closed the card without an answer; the next call to %s asks again.", p.Slug)}, true, nil
+	return map[string]any{"status": LimitDismissed, "message": fmt.Sprintf("The user closed the card without an answer: calls to %s are refused "+
+		"until %s, when the next one asks again.", p.Slug, clockAt(a.UpdatedAt.Add(notNowFor), s.now()))}, true, nil
 }
 
-// thousands writes n with commas between its thousands, as 1,000.
-func thousands(n int) string {
-	if n < 0 {
-		return "-" + thousands(-n)
-	}
-	s := fmt.Sprint(n)
-	var b strings.Builder
-	for i, r := range s {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
+// The words of Studio's messages, as the `studio` command writes them.
+var (
+	plural  = agentcall.Plural
+	clockAt = agentcall.ClockAt
+	spell   = agentcall.Spell
+)

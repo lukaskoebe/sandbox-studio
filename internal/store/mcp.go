@@ -171,6 +171,9 @@ type MCPCall struct {
 	ApprovalID string    `json:"approvalId,omitempty"`
 	Ms         int64     `json:"ms"`
 	At         time.Time `json:"at"`
+	// Count is how many calls the row stands for: a limit's refusals of a computer's calls
+	// of a tool in one minute share a row, its time the last one's.
+	Count int `json:"count" minimum:"1"`
 }
 
 const mcpServerCols = "id, environment_id, slug, title, source, server_json, target, field_values, auth, assign_all, status, status_note, artifact, broker_id, created_at, updated_at, companions, " +
@@ -778,9 +781,29 @@ func (s *Store) AddMCPCall(ctx context.Context, c MCPCall) error {
 	return err
 }
 
+// AddMCPLimitedCall records a call a limit refused: as one more on the row of the computer's
+// refused calls of the tool in the same minute, where there is one, else a row of its own.
+func (s *Store) AddMCPLimitedCall(ctx context.Context, c MCPCall) error {
+	at := now()
+	if !c.At.IsZero() {
+		at = c.At.Unix()
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE mcp_calls SET count = count + 1, at = MAX(at, ?) WHERE rowid = (
+		SELECT rowid FROM mcp_calls WHERE mcp_id = ? AND sandbox_id = ? AND tool = ? AND status = 'limited' AND at >= ?
+		ORDER BY at DESC, rowid DESC LIMIT 1)`, at, c.MCPID, c.SandboxID, c.Tool, at-at%60)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	c.Status = "limited"
+	return s.AddMCPCall(ctx, c)
+}
+
 // MCPCalls lists a server's newest calls first, at most limit.
 func (s *Store) MCPCalls(ctx context.Context, mcpID string, limit int) ([]MCPCall, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, mcp_id, sandbox_id, chat_id, tool, args_hash, decided_by, status, approval_id, ms, at
+	rows, err := s.db.QueryContext(ctx, `SELECT id, mcp_id, sandbox_id, chat_id, tool, args_hash, decided_by, status, approval_id, ms, at, count
 		FROM mcp_calls WHERE mcp_id = ? ORDER BY at DESC, rowid DESC LIMIT ?`, mcpID, limit)
 	if err != nil {
 		return nil, err
@@ -790,7 +813,7 @@ func (s *Store) MCPCalls(ctx context.Context, mcpID string, limit int) ([]MCPCal
 	for rows.Next() {
 		var c MCPCall
 		var at int64
-		if err := rows.Scan(&c.ID, &c.MCPID, &c.SandboxID, &c.ChatID, &c.Tool, &c.ArgsHash, &c.DecidedBy, &c.Status, &c.ApprovalID, &c.Ms, &at); err != nil {
+		if err := rows.Scan(&c.ID, &c.MCPID, &c.SandboxID, &c.ChatID, &c.Tool, &c.ArgsHash, &c.DecidedBy, &c.Status, &c.ApprovalID, &c.Ms, &at, &c.Count); err != nil {
 			return nil, err
 		}
 		c.At = time.Unix(at, 0)

@@ -201,7 +201,7 @@ func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPSer
 				return nil, nil, err
 			}
 			if g != nil {
-				s.logCall(m, sb, t.Name, args, "limit", "limited", 0)
+				s.logLimited(m, sb, t.Name, args)
 				return nil, g, nil
 			}
 		}
@@ -247,6 +247,18 @@ func (s *Service) upstreamError(m store.MCPServer, err error) error {
 		return &jsonrpc.Error{Code: we.Code, Message: m.Title + ": " + we.Message}
 	}
 	return studioError("Studio couldn't reach %s: %v", m.Title, err)
+}
+
+// logLimited logs a call a limit refused, on one row per computer, tool and minute with the
+// calls it stands for, so a program that keeps calling doesn't flood the log.
+func (s *Service) logLimited(m store.MCPServer, sb store.Sandbox, tool string, args json.RawMessage) {
+	hash, _, _ := argsHash(args)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Store.AddMCPLimitedCall(ctx, store.MCPCall{MCPID: m.ID, SandboxID: sb.ID, Tool: tool, ArgsHash: hash, DecidedBy: "limit",
+		At: s.now()}); err != nil {
+		s.log().Debug("logging an MCP call", "mcp", m.Slug, "err", err)
+	}
 }
 
 func (s *Service) logCall(m store.MCPServer, sb store.Sandbox, tool string, args json.RawMessage, by, status string, took time.Duration) {

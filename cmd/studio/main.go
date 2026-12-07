@@ -113,6 +113,11 @@ var serverCommands = []cli.ServerCommand{
 }
 
 func main() {
+	// A watch's --select and --until run in a process of this binary, before anything else
+	// (internal/mcp/watchjqchild.go).
+	if len(os.Args) > 1 && os.Args[1] == mcp.JQChildCommand {
+		os.Exit(mcp.RunJQChild(os.Stdin, os.Stdout))
+	}
 	addr := flag.String("addr", "127.0.0.1:7878", "listen address (loopback only)")
 	image := flag.String("image", defaultImage(), "base image for new sandboxes")
 	noBrowser := flag.Bool("no-browser", false, "don't open the login link in the browser on start")
@@ -533,6 +538,9 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	mcpServers := &mcp.Service{Store: st, Vault: vault, Bus: bus, Log: log, HTTPClient: mcpClient(), Hold: mcpHold,
 		ConnectHold: mcpConnectHold, Registry: mcpRegistry(), ExtraTemplates: mcpTemplates()}
 	defer mcpServers.Close()
+	if err := mcp.UseOwnJQChild(); err != nil {
+		log.Warn("MCP watches can't run --select or --until", "err", err)
+	}
 	integs = append(integs, mcpServers)
 	transfers := &sandboxes.Transfers{} // archives source VMs upload when a copy moves their disks
 	gw := &gateway.Gateway{

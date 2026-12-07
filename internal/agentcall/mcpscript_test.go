@@ -62,7 +62,7 @@ func quote(s string) string {
 }
 
 // TestMCPFlags makes a tool's flags from its schema: each type converted, -- or _ in a name,
-// --json for nested arguments with the flags winning, and the required ones checked.
+// --args for nested arguments with the flags winning, and the required ones checked.
 func TestMCPFlags(t *testing.T) {
 	var got map[string]any
 	f := mcpCaller(func(_ int, p map[string]any) (any, error) {
@@ -70,7 +70,7 @@ func TestMCPFlags(t *testing.T) {
 		return done("found 2")
 	})
 	r := runCLI(t, f, `{"filter":{"project":"ATLAS"},"query":"from json"}`, nil, "mcp", "jira", "search", "--query", "status = open",
-		"--maxResults=5", "--score", "0.5", "--exact", "--order", "desc", "--fields", `["key","summary"]`, "--issue-key", "AT-1", "--json", "-")
+		"--maxResults=5", "--score", "0.5", "--exact", "--order", "desc", "--fields", `["key","summary"]`, "--issue-key", "AT-1", "--args", "-")
 	if r.code != ExitOK || r.stdout != "found 2\n" {
 		t.Fatalf("code %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
 	}
@@ -103,6 +103,80 @@ func TestMCPFlags(t *testing.T) {
 	}
 	if r := runCLI(t, f, "", nil, "mcp", "jira", "nope"); r.code != ExitUsage || !strings.Contains(r.stderr, `jira has no tool "nope"`) {
 		t.Fatalf("unknown tool: code %d, stderr %q", r.code, r.stderr)
+	}
+}
+
+// collidingTools is a server whose tool has arguments named like the command's own flags.
+const collidingTools = `{"server":{"slug":"files","title":"Files","status":"ready","scripting":true,"tools":1},
+"tools":[{"name":"fetch","description":"Fetches a page.","readOnly":true,"policy":"allow","inputSchema":{"type":"object",
+ "required":["url"],"properties":{"url":{"type":"string"},"raw":{"type":"boolean"},"wait":{"type":"integer"},
+ "json":{"type":"boolean"},"args":{"type":"string"},"help":{"type":"string"},"every":{"type":"string"},"offset":{"type":"integer"}}}}]}`
+
+// TestMCPFlagCollisions: after the tool, a tool's argument named like one of the command's
+// flags is the tool's; before the server the flag is the command's; -h and --help are always
+// the help, which lists each flag once and says so.
+func TestMCPFlagCollisions(t *testing.T) {
+	var sent map[string]any
+	var watched map[string]any
+	f := &fakeCaller{reply: func(method string, raw json.RawMessage) (any, error) {
+		var p map[string]any
+		_ = json.Unmarshal(raw, &p)
+		switch method {
+		case agentproto.MethodMCPTools:
+			return json.RawMessage(collidingTools), nil
+		case agentproto.MethodMCPCall:
+			sent = p
+			return json.RawMessage(`{"status":"done","result":{"content":[{"type":"text","text":"ok"}],"structuredContent":{"a":1}}}`), nil
+		case agentproto.MethodMCPWatch:
+			watched = p
+			return json.RawMessage(`{"status":"watching","watch":{"id":"w1","state":"active"},"message":"Watch w1"}`), nil
+		}
+		return nil, errors.New("unexpected " + method)
+	}}
+	argsJSON := func(m map[string]any) string {
+		b, _ := json.Marshal(m["arguments"])
+		return string(b)
+	}
+	r := runCLI(t, f, "", nil, "mcp", "files", "fetch", "--url", "https://x", "--raw", "--wait", "5", "--json", "--args", "a", "--offset", "-5")
+	if r.code != ExitOK || argsJSON(sent) != `{"args":"a","json":true,"offset":-5,"raw":true,"url":"https://x","wait":5}` || r.stdout != "{\n  \"a\": 1\n}\n" {
+		t.Fatalf("the tool's flags: %d %s %q %q", r.code, argsJSON(sent), r.stdout, r.stderr)
+	}
+	r = runCLI(t, f, `{"help":"me"}`, nil, "mcp", "--json", "--args", "-", "files", "fetch", "--url", "https://x")
+	if r.code != ExitOK || argsJSON(sent) != `{"help":"me","url":"https://x"}` || !strings.HasPrefix(r.stdout, `{"content"`) {
+		t.Fatalf("the command's flags before the server: %d %s %q %q", r.code, argsJSON(sent), r.stdout, r.stderr)
+	}
+	for _, help := range []string{"--help", "-h"} {
+		r = runCLI(t, f, "", nil, "mcp", "files", "fetch", "--url", "x", help)
+		if r.code != ExitOK || strings.Count(r.stdout, "--wait") != 2 || !strings.Contains(r.stdout, "--wait          only before the server") ||
+			!strings.Contains(r.stdout, `"help" goes in --args`) || strings.Contains(r.stdout, "  --help  ") {
+			t.Fatalf("%s: %d %q", help, r.code, r.stdout)
+		}
+	}
+	// A watch: --every after the tool is the tool's; before the server, the watch's.
+	r = runCLI(t, f, "", nil, "mcp", "watch", "--every", "1m", "files", "fetch", "--url", "https://x", "--every", "soon", "--for", "2m")
+	if r.code != ExitOK || argsJSON(watched) != `{"every":"soon","url":"https://x"}` || watched["everySeconds"] != float64(60) || watched["forSeconds"] != float64(120) {
+		t.Fatalf("a watch: %d %v %q", r.code, watched, r.stderr)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--every", "100ms"}, "whole seconds"},
+		{[]string{"--for", "0"}, "30s at the least"},
+		{[]string{"--for", "45.5s"}, "whole seconds"},
+		{[]string{"--for", "25h"}, "24h at the most"},
+		{[]string{"--for", "soon"}, "takes a duration"},
+	} {
+		watched = nil
+		r := runCLI(t, f, "", nil, append(append([]string{"mcp", "watch"}, c.args...), "files", "fetch", "--url", "x")...)
+		if r.code != ExitUsage || !strings.Contains(r.stderr, c.want) || watched != nil {
+			t.Errorf("%v: %d %q", c.args, r.code, r.stderr)
+		}
+	}
+	// --wait=false doesn't wait.
+	r = runCLI(t, f, "", nil, "mcp", "watch", "--wait=false", "files", "fetch", "--url", "x")
+	if r.code != ExitOK || r.stdout != "Watch w1\n" {
+		t.Fatalf("--wait=false: %d %q %q", r.code, r.stdout, r.stderr)
 	}
 }
 

@@ -7,6 +7,10 @@ ALTER TABLE mcp_servers ADD COLUMN limit_reads INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE mcp_servers ADD COLUMN limit_writes INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE mcp_servers ADD COLUMN limit_day INTEGER NOT NULL DEFAULT 0;
 
+-- How many calls a row of the call log stands for: a limit's refusals of a computer's calls
+-- of a tool in one minute share a row, so a program that keeps calling doesn't flood it.
+ALTER TABLE mcp_calls ADD COLUMN count INTEGER NOT NULL DEFAULT 1;
+
 -- Each computer's calls to each server on a day, Studio's local date, against the daily cap,
 -- so a restart doesn't start the count again. extra is what the user allowed past the cap
 -- that day; refused is set once they said Not today; approval_id is the card that asks.

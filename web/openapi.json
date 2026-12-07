@@ -8001,7 +8001,9 @@
             "enum": [
               "allowed",
               "refused",
-              "dismissed"
+              "dismissed",
+              "expired",
+              "raised"
             ],
             "type": "string"
           },
@@ -8843,6 +8845,11 @@
           "chatId": {
             "type": "string"
           },
+          "count": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
           "decidedBy": {
             "enum": [
               "policy",
@@ -8885,7 +8892,8 @@
           "decidedBy",
           "status",
           "ms",
-          "at"
+          "at",
+          "count"
         ],
         "type": "object"
       },
@@ -9817,6 +9825,28 @@
             "format": "int64",
             "type": "integer"
           },
+          "cause": {
+            "description": "Why it ended, for the user's words",
+            "enum": [
+              "stopped-user",
+              "stopped-agent",
+              "scripting-off",
+              "server-off",
+              "unassigned",
+              "deleted",
+              "tool-off",
+              "tool-review",
+              "tool-changed",
+              "tool-gone",
+              "not-read",
+              "refused",
+              "dismissed",
+              "unanswered",
+              "time",
+              "errors"
+            ],
+            "type": "string"
+          },
           "chatId": {
             "description": "The chat that started it, which its news wakes; empty for one started from a terminal",
             "type": "string"
@@ -9839,7 +9869,7 @@
             "type": "string"
           },
           "endsAt": {
-            "description": "When the watch ends if it hasn't fired",
+            "description": "When the watch ends if it hasn't fired; while its card waits, when the card expires",
             "format": "date-time",
             "type": "string"
           },
@@ -9853,6 +9883,11 @@
           },
           "everySeconds": {
             "description": "How often Studio calls the tool",
+            "format": "int64",
+            "type": "integer"
+          },
+          "forSeconds": {
+            "description": "How long it watches from its start; a watch whose card waits starts when the user allows it",
             "format": "int64",
             "type": "integer"
           },
@@ -9880,7 +9915,7 @@
             "type": "string"
           },
           "reason": {
-            "description": "Why it ended, when it didn't fire",
+            "description": "Why it ended, when it didn't fire, as its agent reads it",
             "type": "string"
           },
           "result": {
@@ -9921,6 +9956,7 @@
           "tool",
           "arguments",
           "everySeconds",
+          "forSeconds",
           "endsAt",
           "state",
           "calls",
@@ -14500,6 +14536,28 @@
             "format": "int64",
             "type": "integer"
           },
+          "cause": {
+            "description": "Why it ended, for the user's words",
+            "enum": [
+              "stopped-user",
+              "stopped-agent",
+              "scripting-off",
+              "server-off",
+              "unassigned",
+              "deleted",
+              "tool-off",
+              "tool-review",
+              "tool-changed",
+              "tool-gone",
+              "not-read",
+              "refused",
+              "dismissed",
+              "unanswered",
+              "time",
+              "errors"
+            ],
+            "type": "string"
+          },
           "chatId": {
             "description": "The chat that started it, which its news wakes; empty for one started from a terminal",
             "type": "string"
@@ -14526,7 +14584,7 @@
             "type": "string"
           },
           "endsAt": {
-            "description": "When the watch ends if it hasn't fired",
+            "description": "When the watch ends if it hasn't fired; while its card waits, when the card expires",
             "format": "date-time",
             "type": "string"
           },
@@ -14540,6 +14598,11 @@
           },
           "everySeconds": {
             "description": "How often Studio calls the tool",
+            "format": "int64",
+            "type": "integer"
+          },
+          "forSeconds": {
+            "description": "How long it watches from its start; a watch whose card waits starts when the user allows it",
             "format": "int64",
             "type": "integer"
           },
@@ -14567,7 +14630,7 @@
             "type": "string"
           },
           "reason": {
-            "description": "Why it ended, when it didn't fire",
+            "description": "Why it ended, when it didn't fire, as its agent reads it",
             "type": "string"
           },
           "result": {
@@ -14619,6 +14682,7 @@
           "tool",
           "arguments",
           "everySeconds",
+          "forSeconds",
           "endsAt",
           "state",
           "calls",
@@ -14633,6 +14697,14 @@
           "computer": {
             "description": "The computer whose agent asked",
             "type": "string"
+          },
+          "limitsNow": {
+            "$ref": "#/components/schemas/Limits",
+            "description": "The server's limits for each computer now"
+          },
+          "limitsOn": {
+            "$ref": "#/components/schemas/Limits",
+            "description": "The server's limits for each computer with Scripting on"
           },
           "mcp": {
             "description": "The server's slug",
@@ -17991,6 +18063,28 @@
         "additionalProperties": false,
         "properties": {
           "arguments": {},
+          "cause": {
+            "description": "Why it ended, for the user's words",
+            "enum": [
+              "stopped-user",
+              "stopped-agent",
+              "scripting-off",
+              "server-off",
+              "unassigned",
+              "deleted",
+              "tool-off",
+              "tool-review",
+              "tool-changed",
+              "tool-gone",
+              "not-read",
+              "refused",
+              "dismissed",
+              "unanswered",
+              "time",
+              "errors"
+            ],
+            "type": "string"
+          },
           "chatId": {
             "type": "string"
           },
@@ -18003,6 +18097,20 @@
               "chat",
               "home"
             ],
+            "type": "string"
+          },
+          "earlier": {
+            "description": "On Home, the computer's earlier news the user hasn't seen, newest first",
+            "items": {
+              "$ref": "#/components/schemas/WatchPayload"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "endedAt": {
+            "format": "date-time",
             "type": "string"
           },
           "event": {
@@ -18034,7 +18142,7 @@
             "type": "string"
           },
           "reason": {
-            "description": "Why it ended, when it didn't fire",
+            "description": "Why it ended, when it didn't fire, as its agent reads it",
             "type": "string"
           },
           "result": {

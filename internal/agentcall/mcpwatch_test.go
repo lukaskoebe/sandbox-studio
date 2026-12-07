@@ -66,8 +66,20 @@ func TestMCPWatchFlags(t *testing.T) {
 	if r.code != ExitOK || got["everySeconds"] != 120.0 || got["forSeconds"] != nil || got["select"] != nil {
 		t.Fatalf("defaults: %v (%s)", got, r.stderr)
 	}
+	// --wait=false doesn't wait (this caller has no status answer to wait with), and the
+	// watch's own flags go before the server too.
+	r = runCLI(t, f, "", nil, "mcp", "watch", "--every", "5m", "jira", "search", "--query", "x", "--wait=false")
+	if r.code != ExitOK || got["everySeconds"] != 300.0 || got["wait"] != nil {
+		t.Fatalf("--wait=false and --every before the server: %v (%d %s)", got, r.code, r.stderr)
+	}
 	for _, c := range [][]string{
 		{"mcp", "watch", "jira", "search", "--query", "x", "--every", "soon"},
+		{"mcp", "watch", "jira", "search", "--query", "x", "--every", "0"},
+		{"mcp", "watch", "jira", "search", "--query", "x", "--every", "29s"},
+		{"mcp", "watch", "jira", "search", "--query", "x", "--every", "45.5s"},
+		{"mcp", "watch", "jira", "search", "--query", "x", "--every", "-60"},
+		{"mcp", "watch", "jira", "search", "--query", "x", "--for", "0"},
+		{"mcp", "watch", "jira", "search", "--query", "x", "--for", "25h"},
 		{"mcp", "watch", "jira", "search", "--query", "x", "--for"},
 		{"mcp", "watch", "jira"},
 		{"mcp", "watch", "jira", "search"}, // --query is required
@@ -155,7 +167,7 @@ func TestMCPWatchOutcomes(t *testing.T) {
 func TestMCPWatchesAndStop(t *testing.T) {
 	f := watchCaller(nil, nil)
 	r := runCLI(t, f, "", nil, "mcp", "watches")
-	if r.code != ExitOK || !strings.Contains(r.stdout, "w1") || !strings.Contains(r.stdout, "the release") || !strings.Contains(r.stdout, "2m0s") {
+	if r.code != ExitOK || !strings.Contains(r.stdout, "w1") || !strings.Contains(r.stdout, "the release") || !strings.Contains(r.stdout, "2 min") {
 		t.Fatalf("watches: %d %q", r.code, r.stdout)
 	}
 	if r := runCLI(t, f, "", nil, "mcp", "watches", "--json"); r.code != ExitOK || !strings.HasPrefix(r.stdout, `{"watches"`) {

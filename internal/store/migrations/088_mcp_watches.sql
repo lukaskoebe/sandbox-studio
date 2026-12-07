@@ -9,6 +9,8 @@ CREATE TABLE mcp_watches (
     tool           TEXT NOT NULL,
     arguments      TEXT NOT NULL DEFAULT '{}',
     every_s        INTEGER NOT NULL,
+    -- how long it watches, from when it starts: a watch whose card waits starts on Allow
+    for_s          INTEGER NOT NULL DEFAULT 0,
     ends_at        INTEGER NOT NULL,
     select_expr    TEXT NOT NULL DEFAULT '',
     until_expr     TEXT NOT NULL DEFAULT '',
@@ -25,6 +27,10 @@ CREATE TABLE mcp_watches (
     next_at        INTEGER NOT NULL DEFAULT 0,
     result         TEXT NOT NULL DEFAULT '',
     reason         TEXT NOT NULL DEFAULT '',
+    -- why it ended, for the user's words: stopped-user, stopped-agent, scripting-off,
+    -- server-off, unassigned, deleted, tool-off, tool-review, tool-changed, tool-gone,
+    -- not-read, refused, dismissed, unanswered, time, errors
+    cause          TEXT NOT NULL DEFAULT '',
     -- where a fired or failed watch's news went: wait (the --wait command), chat, home
     delivered      TEXT NOT NULL DEFAULT '',
     created_at     INTEGER NOT NULL,
@@ -32,4 +38,5 @@ CREATE TABLE mcp_watches (
 );
 CREATE INDEX mcp_watches_due ON mcp_watches (state, next_at);
 CREATE INDEX mcp_watches_sandbox ON mcp_watches (sandbox_id, state);
+CREATE INDEX mcp_watches_started ON mcp_watches (sandbox_id, created_at);
 CREATE INDEX mcp_watches_mcp ON mcp_watches (mcp_id, state);

@@ -63,26 +63,48 @@ when its answer changes. Its calls count toward the server's limits; it needs Sc
   studio mcp watches                     this computer's watches
   studio mcp watch stop <id>             stop one
 
-  --every D     how often Studio calls the tool: 30s at the least, 2m by default
-  --for D       how long it watches: 1h by default, 24h at the most
-  --select JQ   compare only what this jq expression picks of the answer (default: all of it),
-                so a timestamp that changes on every call doesn't fire it: '.messages[0].id'
-  --until JQ    fire once this jq expression yields anything but false or null, instead of on a
-                change; it reads what --select picked: '.status == "done"', 'test("deployed")'
-  --note TEXT   what the watch is for; the news repeats it
-  --wait        wait here for it to fire and print what it fired with
+  --every D       how often Studio calls the tool: 30s at the least, 2m by default
+  --for D         how long it watches: 1h by default, 24h at the most. D is 90s, 2m, 1h30m
+                  or whole seconds
+  --select JQ     compare only what this jq expression picks of the answer (default: all of
+                  it), so a timestamp that changes on every call doesn't fire it:
+                  '.messages[0].id'. Several outputs compare as one array of them
+  --until JQ      fire once this jq expression yields anything but false or null, instead of
+                  on a change; it reads what --select picked: '.status == "done"'
+  --note TEXT     what the watch is for; the news repeats it
+  --wait          wait here for it to fire and print what it fired with
+  --args '{...}'  the tool's arguments as JSON, - reads them from stdin; its flags win
+
+These flags also go before the server (studio mcp watch --every 1m <server> <tool> ...);
+after the tool, a tool's argument of the same name wins. -h and --help show the help.
 
 jq reads the tool's structuredContent, else its text as JSON where it is JSON, else the text
-as a string. Only read tools (the server marks them readOnlyHint) can be watched; a tool at
-Review asks the user once for the whole watch. Without --wait, Studio writes the news into
-the chat that started the watch, after its turn, and starts the computer if it is off.
-At most 5 live watches per computer. A tool argument named like these flags goes in --json.
+as a string. Only read tools (the server marks them readOnlyHint) can be watched. A tool at
+Review asks the user once for the whole watch, and its --for starts when they allow it.
+Without --wait, Studio writes the news into the chat that started the watch, after its turn,
+and starts the computer if it is off; a watch started from a terminal, not from a chat,
+reports on the user's Home. At most 5 live watches per computer and 20 per environment, and
+30 started per computer an hour.
+
+A watch ends when it fires; when its --for runs out; when you or the user stop it; after 3
+errors in a row; or when the user takes the server from this computer, turns the server or
+its Scripting off, or turns the tool off or to Review, or the tool changes, goes, or no longer
+says it only reads.
 
 Exit codes: 0 started (or with --wait, fired), 1 refused, stopped or failed, 2 a usage mistake
-(a bad jq expression), 75 waiting for the user, 124 with --wait: it ran out of time.`
+(a bad jq expression), 9 too many watches started in the last hour, 75 waiting for the user,
+124 with --wait: it ran out of time.`
 
-// watchFlags are the watch's own flags; any other flag is the tool's.
-var watchFlags = map[string]bool{"every": true, "for": true, "select": true, "until": true, "note": true, "wait": false}
+// watchOwnFlags are the watch's own flags, for a tool's help.
+var watchOwnFlags = []ownFlag{
+	{[]string{"every"}, "--every D", "how often Studio calls the tool: 30s at the least, 2m by default"},
+	{[]string{"for"}, "--for D", "how long it watches: 1h by default, 24h at the most"},
+	{[]string{"select"}, "--select JQ", "compare only what this jq expression picks of the answer"},
+	{[]string{"until"}, "--until JQ", "fire once this jq expression yields anything but false or null"},
+	{[]string{"note"}, "--note TEXT", "what the watch is for; the news repeats it"},
+	{[]string{"wait"}, "--wait", "wait here for it to fire and print what it fired with"},
+	{[]string{"args"}, "--args '{...}'", "the tool's arguments as JSON, - reads them from stdin; its flags win"},
+}
 
 // watchOpts are a watch command's own flags.
 type watchOpts struct {
@@ -91,88 +113,109 @@ type watchOpts struct {
 	wait                bool
 	everySet, forSet    bool
 	selectSet, untilSet bool
+	tool                mcpOpts // --args
 }
 
-// splitWatchArgs takes the watch's own flags out of a watch command's arguments, leaving the
-// tool's: a tool flag's value is skipped by the tool's schema, so a value that looks like a
-// watch flag stays the tool's.
-func splitWatchArgs(schema map[string]any, args []string) ([]string, watchOpts, error) {
-	var o watchOpts
+// set reads one of the watch's own flags, as mcpOpts.set does a call's.
+func (o *watchOpts) set(name, value string, hasValue bool, next func() (string, error)) (bool, error) {
+	if name == "wait" {
+		var err error
+		o.wait, err = boolFlag(name, value, hasValue)
+		return true, err
+	}
+	if name == "args" {
+		return o.tool.set(name, value, hasValue, next)
+	}
+	switch name {
+	case "every", "for", "select", "until", "note":
+	default:
+		return false, nil
+	}
+	v, err := next()
+	if err != nil {
+		return true, err
+	}
+	switch name {
+	case "every":
+		o.every, err = watchDuration(name, v)
+		o.everySet = true
+	case "for":
+		o.dur, err = watchDuration(name, v)
+		o.forSet = true
+	case "select":
+		o.sel, o.selectSet = v, true
+	case "until":
+		o.until, o.untilSet = v, true
+	case "note":
+		o.note = v
+	}
+	return true, err
+}
+
+// splitWatchArgs takes the watch's own flags out of what follows the tool, leaving the tool's:
+// a flag the tool has is the tool's, with its value, and so is a value that looks like a flag.
+func splitWatchArgs(schema map[string]any, args []string, o *watchOpts) ([]string, error) {
 	var rest []string
 	props, _ := schema["properties"].(map[string]any)
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		name, value, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
-		if !strings.HasPrefix(a, "-") || a == "-" {
+		if !strings.HasPrefix(a, "-") || a == "-" || a == "--" {
 			rest = append(rest, a)
 			continue
 		}
-		takes, own := watchFlags[name]
-		if !own {
+		name, value, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if key, fromFile, ok := toolFlag(props, name); ok || name == "h" || name == "help" {
 			rest = append(rest, a)
-			// The tool's flag: its value, if it takes one, is the tool's too.
-			if hasValue || name == "raw" || name == "h" || name == "help" {
-				continue
-			}
-			if key, ok := flagKey(props, name); ok {
-				if s, _ := props[key].(map[string]any); s["type"] == "boolean" {
-					continue
-				}
-			}
-			if i+1 < len(args) {
+			if ok && !hasValue && takesValue(props, key, fromFile) && i+1 < len(args) {
 				i++
 				rest = append(rest, args[i])
 			}
 			continue
 		}
-		if !takes {
-			o.wait = true
-			continue
-		}
-		if !hasValue {
+		next := func() (string, error) {
+			if hasValue {
+				return value, nil
+			}
 			if i+1 >= len(args) {
-				return nil, o, fmt.Errorf("--%s needs a value", name)
+				return "", fmt.Errorf("--%s needs a value", name)
 			}
 			i++
-			value = args[i]
+			return args[i], nil
 		}
-		var err error
-		switch name {
-		case "every":
-			o.every, err = watchDuration(name, value)
-			o.everySet = true
-		case "for":
-			o.dur, err = watchDuration(name, value)
-			o.forSet = true
-		case "select":
-			o.sel, o.selectSet = value, true
-		case "until":
-			o.until, o.untilSet = value, true
-		case "note":
-			o.note = value
-		}
+		own, err := o.set(name, value, hasValue, next)
 		if err != nil {
-			return nil, o, err
+			return nil, err
+		}
+		if !own {
+			rest = append(rest, a) // parseToolArgs says it is unknown
 		}
 	}
-	return rest, o, nil
+	return rest, nil
 }
 
-// watchDuration reads --every or --for: a Go duration (90s, 2m, 1h30m) or seconds.
+// watchDuration reads --every or --for: a Go duration (90s, 2m, 1h30m) or whole seconds,
+// from 30 s to 24 h.
 func watchDuration(flag, v string) (time.Duration, error) {
+	d := time.Duration(0)
 	if n, err := strconv.Atoi(v); err == nil {
-		return time.Duration(n) * time.Second, nil
+		d = time.Duration(n) * time.Second
+	} else if d, err = time.ParseDuration(v); err != nil {
+		return 0, fmt.Errorf("--%s takes a duration such as 90s, 2m or 1h, or whole seconds", flag)
 	}
-	d, err := time.ParseDuration(v)
-	if err != nil || d <= 0 {
-		return 0, fmt.Errorf("--%s takes a duration such as 90s, 2m or 1h", flag)
+	switch {
+	case d%time.Second != 0:
+		return 0, fmt.Errorf("--%s takes whole seconds, not %s", flag, v)
+	case d < 30*time.Second:
+		return 0, fmt.Errorf("--%s is 30s at the least, not %s", flag, v)
+	case d > 24*time.Hour:
+		return 0, fmt.Errorf("--%s is 24h at the most, not %s", flag, v)
 	}
 	return d, nil
 }
 
 // runWatchCmd is `studio mcp watch ...`.
 func runWatchCmd(ctx context.Context, c Caller, args []string, env CLIEnv) int {
-	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+	if len(args) == 0 || args[0] == "help" {
 		fmt.Fprintln(env.Stdout, watchHelp)
 		return ExitOK
 	}
@@ -188,34 +231,62 @@ func runWatchCmd(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		fmt.Fprintf(env.Stdout, "Stopped watch %s.\n", args[1])
 		return ExitOK
 	}
-	server := args[0]
-	if server == "--server" || strings.HasPrefix(server, "--server=") {
-		if v, ok := strings.CutPrefix(server, "--server="); ok {
-			server, args = v, args[1:]
-		} else if len(args) > 1 {
-			server, args = args[1], args[2:]
-		} else {
-			server = ""
+	var o watchOpts
+	server := ""
+	// The watch's own flags before the server, where no tool's argument takes them.
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
+		name, value, hasValue := strings.Cut(strings.TrimLeft(args[0], "-"), "=")
+		args = args[1:]
+		next := func() (string, error) {
+			if hasValue {
+				return value, nil
+			}
+			if len(args) == 0 {
+				return "", fmt.Errorf("--%s needs a value", name)
+			}
+			v := args[0]
+			args = args[1:]
+			return v, nil
 		}
-		args = append([]string{server}, args...)
+		var err error
+		switch name {
+		case "h", "help":
+			fmt.Fprintln(env.Stdout, watchHelp)
+			return ExitOK
+		case "server":
+			if server, err = next(); err == nil && server == "" {
+				err = errors.New("--server needs a server's name")
+			}
+		default:
+			var ok bool
+			if ok, err = o.set(name, value, hasValue, next); !ok && err == nil {
+				err = fmt.Errorf("unknown flag --%s; `studio mcp watch --help` explains the command", name)
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "studio mcp watch: %v\n", err)
+			return ExitUsage
+		}
 	}
-	if server == "" || strings.HasPrefix(server, "-") || len(args) < 2 || strings.HasPrefix(args[1], "-") {
+	if server == "" && len(args) > 0 {
+		server, args = args[0], args[1:]
+	}
+	if server == "" || strings.HasPrefix(server, "-") || len(args) < 1 || strings.HasPrefix(args[0], "-") {
 		fmt.Fprintln(env.Stderr, "studio mcp watch: give a server and a read tool: studio mcp watch <server> <tool> [--flags]; --help explains it")
 		return ExitUsage
 	}
-	tool := args[1]
+	tool := args[0]
 	t, code := mcpTool(ctx, c, server, tool, env)
 	if code != ExitOK {
 		return code
 	}
-	rest, o, err := splitWatchArgs(t.InputSchema, args[2:])
+	rest, err := splitWatchArgs(t.InputSchema, args[1:], &o)
 	if err == nil {
 		var params map[string]any
-		params, _, err = parseToolArgs(t.InputSchema, rest, env)
+		params, err = parseToolArgs(t.InputSchema, rest, env, []string{"args"}, &o.tool)
 		if errors.Is(err, errHelp) {
-			fmt.Fprintln(env.Stdout, watchHelp)
-			fmt.Fprintln(env.Stdout)
-			printMCPToolHelp(env.Stdout, server, t)
+			printMCPToolHelp(env.Stdout, "mcp watch "+server+" "+t.Name, t, watchOwnFlags, "studio mcp watch --every 1m "+server+" "+t.Name)
+			fmt.Fprintln(env.Stdout, "\n`studio mcp watch --help` explains watches.")
 			return ExitOK
 		}
 		if err == nil {
@@ -284,6 +355,9 @@ func startWatch(ctx context.Context, c Caller, server, tool string, params map[s
 		case "invalid":
 			fmt.Fprintf(env.Stderr, "studio mcp watch: %s\n", ans.Message)
 			return ExitUsage
+		case "limited":
+			fmt.Fprintf(env.Stderr, "studio mcp watch: %s\n", ans.Message)
+			return ExitLimited
 		case "awaiting approval":
 			fmt.Fprintf(env.Stderr, "studio mcp watch: %s\n", ans.Message)
 			if !o.wait || round >= 3 {
@@ -403,19 +477,52 @@ func mcpWatches(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 }
 
 func printWatches(w io.Writer, list []watchView) {
+	now := time.Now()
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tSERVER\tTOOL\tSTATE\tEVERY\tUNTIL\tCALLS\tNOTE")
+	fmt.Fprintln(tw, "ID\tSERVER\tTOOL\tSTATE\tEVERY\tENDS\tCALLS\tNOTE")
 	for _, v := range list {
-		until := v.EndsAt.Local().Format("15:04")
-		if !v.live() && !v.EndedAt.IsZero() {
-			until = "ended " + v.EndedAt.Local().Format("15:04")
+		ends := ClockAt(v.EndsAt, now)
+		switch {
+		case v.State == "pending":
+			ends = "once allowed"
+		case !v.live() && !v.EndedAt.IsZero():
+			ends = "ended " + ClockAt(v.EndedAt, now)
 		}
 		note := v.Note
 		if !v.live() && v.Reason != "" {
 			note = v.Reason
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n", v.ID, v.Server, v.Tool, v.State,
-			time.Duration(v.EverySeconds)*time.Second, until, v.Calls, firstLine(note))
+			Spell(time.Duration(v.EverySeconds)*time.Second), ends, v.Calls, firstLine(note))
 	}
 	tw.Flush()
+}
+
+// ClockAt is a time as a table or a message shows it: its clock time today, with its date on
+// another day.
+func ClockAt(t, now time.Time) string {
+	t, now = t.Local(), now.Local()
+	if t.Year() == now.Year() && t.YearDay() == now.YearDay() {
+		return t.Format("15:04")
+	}
+	if t.Year() == now.Year() {
+		return t.Format("Jan 2 15:04")
+	}
+	return t.Format("Jan 2 2006 15:04")
+}
+
+// Spell is a duration as people write it: 30 s, 2 min, 1 h 30 min.
+func Spell(d time.Duration) string {
+	d = d.Round(time.Second)
+	switch {
+	case d >= time.Hour && d%time.Hour == 0:
+		return fmt.Sprintf("%d h", d/time.Hour)
+	case d >= time.Hour:
+		return fmt.Sprintf("%d h %d min", d/time.Hour, (d%time.Hour)/time.Minute)
+	case d >= time.Minute && d%time.Minute == 0:
+		return fmt.Sprintf("%d min", d/time.Minute)
+	case d >= time.Minute:
+		return fmt.Sprintf("%d min %d s", d/time.Minute, (d%time.Minute)/time.Second)
+	}
+	return fmt.Sprintf("%d s", d/time.Second)
 }

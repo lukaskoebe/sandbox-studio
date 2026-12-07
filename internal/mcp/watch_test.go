@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -172,7 +173,11 @@ func TestWatchConditions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d, err := c.judge(ctx, res)
+		v, err := jqInput(res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := c.judge(ctx, v)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -277,6 +282,90 @@ func TestWatchJQSandbox(t *testing.T) {
 	}
 }
 
+// TestWatchJQChild: a condition runs in a process of its own, which sees none of Studio's
+// environment, and which ends when it takes too much memory or time, while Studio's own heap
+// stays as it was; the watch counts it as an error.
+func TestWatchJQChild(t *testing.T) {
+	t.Setenv("STUDIO_WATCH_TEST_SECRET", "hunter2")
+	ctx := t.Context()
+	res := textResult(`{"state":"done","items":[1,2]}`)
+	r, err := judgeAnswer(ctx, ".items", ".[1] == 2", res)
+	if err != nil || !r.Fired || r.Key != hashKey("[1,2]") || r.Shown != "[\n  1,\n  2\n]" {
+		t.Fatalf("a condition: %+v, %v", r, err)
+	}
+	if r, err := judgeAnswer(ctx, "", "", res); err != nil || r.Key != hashKey(`{"items":[1,2],"state":"done"}`) {
+		t.Fatalf("no condition: %+v, %v", r, err)
+	}
+	if r, err := judgeAnswer(ctx, "[$ENV, env] | tostring", "", res); err != nil || strings.Contains(r.Shown, "hunter2") || r.Shown != "[{},{}]" {
+		t.Fatalf("the environment: %+v, %v", r, err)
+	}
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for _, expr := range []string{
+		`("x" * 2000000000) | length > 0`,       // one 2 GB string
+		`[] | setpath([134217726]; 1) | length`, // a 1 GB array
+		`[range(30000000)] | length`,            // many small ones
+		`reduce range(40) as $i (3; . * .)`,     // a number of gigabytes
+	} {
+		start := time.Now()
+		_, err := judgeAnswer(ctx, expr, "", res)
+		if !errors.Is(err, errJQMemory) && (err == nil || !strings.Contains(err.Error(), "ran longer than")) {
+			t.Fatalf("%s: %v", expr, err)
+		}
+		if took := time.Since(start); took > jqTimeout+time.Second {
+			t.Fatalf("%s took %s", expr, took)
+		}
+		t.Logf("%s: %v in %s", expr, err, time.Since(start).Round(time.Millisecond))
+	}
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	if grew := int64(after.HeapSys) - int64(before.HeapSys); grew > 64<<20 {
+		t.Fatalf("Studio's heap grew by %d MB", grew>>20)
+	}
+	// In a watch, it is an error with a reason.
+	w := newWatchFixture(t)
+	started := w.mustStart("chat-1", `{"server":"fake","tool":"echo","arguments":{"text":"x"},"select":"(\"x\" * 2000000000) | length","everySeconds":60}`)
+	w.run()
+	if got := w.watch(started.ID); got.Errors != 1 || got.LastError != errJQMemory.Error() {
+		t.Fatalf("after the call: %+v", got)
+	}
+}
+
+// TestWatchRoundCounts: a round counts as an error before its call, so a Studio that dies in
+// it finds the watch one error nearer its end, and not due at once; the third ends it.
+func TestWatchRoundCounts(t *testing.T) {
+	w := newWatchFixture(t)
+	started := w.mustStart("chat-1", `{"server":"fake","tool":"echo","arguments":{"text":"x"},"everySeconds":60}`)
+	w.run()
+	got := w.watch(started.ID)
+	if got.Errors != 0 || got.Calls != 1 {
+		t.Fatalf("after a round: %+v", got)
+	}
+	// Studio dies in the middle of three rounds: what each left behind is the round recorded
+	// ahead of its call.
+	for i := 1; i <= watchErrorsToStop; i++ {
+		run := runOf(got)
+		run.Calls, run.Errors, run.LastError = got.Calls+1, got.Errors+1, errDiedInRound
+		run.LastAt, run.NextAt = w.clock.now(), w.clock.now().Add(time.Minute)
+		if err := w.st.RecordMCPWatchRun(w.ctx, got.ID, run); err != nil {
+			t.Fatal(err)
+		}
+		got = w.watch(started.ID)
+		w.run() // not due: the round moved its next call
+		if again := w.watch(started.ID); again.Calls != got.Calls {
+			t.Fatalf("round %d ran again at once: %+v", i, again)
+		}
+		w.clock.add(time.Minute)
+		if i < watchErrorsToStop {
+			got = w.watch(started.ID)
+		}
+	}
+	w.run()
+	if got := w.watch(started.ID); got.State != store.WatchFailed || !strings.Contains(got.Reason, errDiedInRound) {
+		t.Fatalf("after three rounds Studio died in: %+v", got)
+	}
+}
+
 // TestWatchFires: a watch calls its tool every --every, on the host, compares what --select
 // picks with the first answer's, and fires on a change: its news goes into the chat that
 // started it, with the note and the answer, and Activity records it.
@@ -287,7 +376,7 @@ func TestWatchFires(t *testing.T) {
 		t.Fatalf("started %+v", started)
 	}
 	w.run() // the baseline
-	if got := w.watch(started.ID); got.Calls != 1 || got.Baseline != `"open"` || got.State != store.WatchActive {
+	if got := w.watch(started.ID); got.Calls != 1 || got.Baseline != hashKey(`"open"`) || got.State != store.WatchActive {
 		t.Fatalf("after the first call: %+v", got)
 	}
 	w.run() // not due yet
@@ -588,9 +677,14 @@ func TestWatchReview(t *testing.T) {
 	if n := len(w.up.callLog()); n != 0 {
 		t.Fatalf("a pending watch called %d times", n)
 	}
+	// Allowed late, it still runs its whole hour: its time starts with the Allow.
+	w.clock.add(55 * time.Minute)
 	w.decide(KindWatch, card, Decision{Action: Allow})
 	if res, settled, err := w.svc.watchResult(w.ctx, mustApproval(w.fixture, card.ID)); err != nil || !settled || res["status"] != WatchAllowed {
 		t.Fatalf("outcome %v %v %v", res, settled, err)
+	}
+	if got := w.watch(ans.Watch.ID); !got.EndsAt.Equal(w.clock.now().Add(time.Hour).Truncate(time.Second)) {
+		t.Fatalf("allowed 55 min late, it ends at %s, an hour after %s", got.EndsAt, w.clock.now())
 	}
 	w.run()
 	w.clock.add(2 * time.Minute)
@@ -610,16 +704,30 @@ func TestWatchReview(t *testing.T) {
 		t.Fatalf("second %+v, %v", second, err)
 	}
 	w.decide(KindWatch, w.pending(KindWatch), Decision{Action: Deny, Note: "not that one"})
-	if got := w.watch(second.Watch.ID); got.State != store.WatchStopped || !strings.Contains(got.Reason, "not that one") {
+	if got := w.watch(second.Watch.ID); got.State != store.WatchStopped || got.Cause != store.CauseRefused || !strings.Contains(got.Reason, "not that one") {
 		t.Fatalf("denied: %+v", got)
 	}
-	// A pending one whose time runs out ends, and its card closes.
+	// Not now stands for an hour: no new card meanwhile.
+	if _, err := w.start(w.sb, "chat-1", `{"server":"fake","tool":"echo"}`); err == nil || !strings.Contains(err.Error(), "not now") ||
+		!strings.Contains(err.Error(), "not that one") {
+		t.Fatalf("asked again at once: %v", err)
+	}
+	if list, _ := w.st.ApprovalsByKind(w.ctx, KindWatch, store.StatusPending, 10); len(list) != 0 {
+		t.Fatalf("%d cards after Not now", len(list))
+	}
+	w.clock.add(notNowFor + time.Minute)
+	// A pending one whose card waits too long ends, and its card closes.
 	third, _ := w.start(w.sb, "chat-1", `{"server":"fake","tool":"echo","forSeconds":60,"everySeconds":30}`)
 	thirdCard := w.pending(KindWatch)
 	w.clock.add(61 * time.Second)
 	w.run()
-	if got := w.watch(third.Watch.ID); got.State != store.WatchExpired {
-		t.Fatalf("a pending watch past its time: %+v", got)
+	if got := w.watch(third.Watch.ID); got.State != store.WatchPending {
+		t.Fatalf("a pending watch ended before its card did: %+v", got)
+	}
+	w.clock.add(watchCardFor)
+	w.run()
+	if got := w.watch(third.Watch.ID); got.State != store.WatchExpired || got.Cause != store.CauseUnanswered {
+		t.Fatalf("a pending watch past its card's time: %+v", got)
 	}
 	if a := mustApproval(w.fixture, thirdCard.ID); a.Status != store.StatusDismissed {
 		t.Fatalf("its card: %s", a.Status)
@@ -676,6 +784,20 @@ func TestWatchEnds(t *testing.T) {
 		t.Fatalf("tool to Review: %+v", got)
 	}
 	if err := w.st.SetMCPToolPolicy(w.ctx, w.m.ID, "echo", store.MCPAllow); err != nil {
+		t.Fatal(err)
+	}
+
+	// The server goes off: the reason says so, not that the computer lost it.
+	offWatch := w.mustStart("chat-1", `{"server":"fake","tool":"echo"}`)
+	if err := w.st.SetMCPServerStatus(w.ctx, w.sb.EnvironmentID, w.m.ID, "off", ""); err != nil {
+		t.Fatal(err)
+	}
+	w.svc.Changed(w.sb.EnvironmentID, w.m.ID)
+	w.svc.watches.wg.Wait()
+	if got := w.watch(offWatch.ID); got.State != store.WatchStopped || got.Cause != store.CauseServerOff || got.Reason != "the user turned fake off" {
+		t.Fatalf("server off: %+v", got)
+	}
+	if err := w.st.SetMCPServerStatus(w.ctx, w.sb.EnvironmentID, w.m.ID, "ready", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -800,4 +922,149 @@ func TestWatchLimits(t *testing.T) {
 	if got := w.watch(started.ID); got.Calls != 1 {
 		t.Fatalf("the next round: %+v", got)
 	}
+}
+
+// TestWatchNewsOnce: a --wait command that asks again just after its watch fired, between two
+// of its waits, takes the news; the chat doesn't get it too.
+func TestWatchNewsOnce(t *testing.T) {
+	w := newWatchFixture(t)
+	w.svc.watches.newsGrace = 300 * time.Millisecond
+	started := w.mustStart("chat-1", `{"server":"fake","tool":"echo","until":".state == \"done\"","everySeconds":30}`)
+	w.run()
+	// The command's wait just ran out: it left and is about to ask again.
+	w.svc.watches.wait(started.ID)
+	w.svc.watches.leave(started.ID)
+	w.set("state", "done")
+	w.clock.add(30 * time.Second)
+	if err := w.svc.runWatches(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for w.watch(started.ID).State != store.WatchFired {
+		time.Sleep(5 * time.Millisecond)
+	}
+	out, err := w.svc.scriptWatchStatus(w.ctx, w.sb, json.RawMessage(`{"watch":"`+started.ID+`","wait":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.svc.watches.wg.Wait()
+	if v := out.(ScriptWatch); v.State != store.WatchFired || v.Delivered != store.WatchToWait {
+		t.Fatalf("the command got %+v", v)
+	}
+	if sent := w.msgs.all(); len(sent) != 0 {
+		t.Fatalf("the chat got the news too: %+v", sent)
+	}
+	if got := w.watch(started.ID); got.Delivered != store.WatchToWait {
+		t.Fatalf("delivered %q", got.Delivered)
+	}
+	if ev := w.events(started.ID); !hasAll(ev, WatchFiredEv) {
+		t.Fatalf("Activity %v", ev)
+	}
+}
+
+// slowMessenger holds each message until the test lets it go.
+type slowMessenger struct {
+	fakeMessenger
+	entered, release chan struct{}
+}
+
+func (m *slowMessenger) SendWatchNews(ctx context.Context, env, chatID, text string, from WatchFrom) error {
+	m.entered <- struct{}{}
+	<-m.release
+	return m.fakeMessenger.SendWatchNews(ctx, env, chatID, text, from)
+}
+
+// TestWatchNewsAfterSend: the news counts as delivered once it went, not before: a --wait
+// command that asks while Studio sends it leaves it to the chat, and news that went nowhere
+// before Studio stopped goes after the next start, once.
+func TestWatchNewsAfterSend(t *testing.T) {
+	w := newWatchFixture(t)
+	slow := &slowMessenger{entered: make(chan struct{}), release: make(chan struct{})}
+	w.svc.SetMessenger(slow)
+	started := w.mustStart("chat-1", `{"server":"fake","tool":"echo","until":".state == \"done\""}`)
+	w.set("state", "done")
+	if err := w.svc.runWatches(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-slow.entered
+	if got := w.watch(started.ID); got.State != store.WatchFired || got.Delivered != "" {
+		t.Fatalf("while it sends: %+v", got)
+	}
+	out, err := w.svc.scriptWatchStatus(w.ctx, w.sb, json.RawMessage(`{"watch":"`+started.ID+`","wait":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := out.(ScriptWatch); v.Delivered != store.WatchToChat {
+		t.Fatalf("a command while Studio sends: %+v", v)
+	}
+	close(slow.release)
+	w.svc.watches.wg.Wait()
+	if got := w.watch(started.ID); got.Delivered != store.WatchToChat || len(slow.all()) != 1 {
+		t.Fatalf("after: %+v, %d messages", got, len(slow.all()))
+	}
+
+	// Studio stopped after the watch fired and before its news went.
+	lost := w.mustStart("chat-2", `{"server":"fake","tool":"echo"}`)
+	if _, err := w.st.EndMCPWatch(w.ctx, lost.ID, store.WatchEnd{State: store.WatchFired, Result: `{"state":"done"}`}, store.WatchRun{Calls: 2}, w.clock.now()); err != nil {
+		t.Fatal(err)
+	}
+	again := &Service{Store: w.st, Vault: w.vault, HTTPClient: w.up.srv.Client(), clock: w.clock.now, limitsOf: w.svc.limitsOf}
+	t.Cleanup(again.Close)
+	again.watches.newsGrace = time.Millisecond
+	msgs := &fakeMessenger{}
+	again.SetMessenger(msgs)
+	for range 2 {
+		if err := again.runWatches(w.ctx); err != nil {
+			t.Fatal(err)
+		}
+		again.watches.wg.Wait()
+	}
+	if sent := msgs.all(); len(sent) != 1 || sent[0].chat != "chat-2" || !strings.Contains(sent[0].text, "done") {
+		t.Fatalf("news after a restart: %+v", sent)
+	}
+	if got := w.watch(lost.ID); got.Delivered != store.WatchToChat {
+		t.Fatalf("delivered %q", got.Delivered)
+	}
+}
+
+// TestWatchHomeNews: a computer's news on Home is one card that gathers, newest first, until
+// the user has seen it.
+func TestWatchHomeNews(t *testing.T) {
+	w := newWatchFixture(t)
+	var ids []string
+	for i := range 3 {
+		ids = append(ids, w.mustStart("", fmt.Sprintf(`{"server":"fake","tool":"echo","until":"true","note":"n%d"}`, i)).ID)
+		w.run()
+	}
+	list, _ := w.st.ApprovalsByKind(w.ctx, KindWatched, store.StatusPending, 10)
+	if len(list) != 1 {
+		t.Fatalf("%d cards on Home", len(list))
+	}
+	p, _ := ReadWatch(list[0])
+	if p.WatchID != ids[2] || len(p.Earlier) != 2 || p.Earlier[0].WatchID != ids[1] || p.Earlier[1].WatchID != ids[0] || p.Earlier[0].Earlier != nil {
+		t.Fatalf("the card %+v", p)
+	}
+	w.decide(KindWatched, list[0], Decision{Action: Dismiss})
+	next := w.mustStart("", `{"server":"fake","tool":"echo","until":"true"}`)
+	w.run()
+	if p, _ := ReadWatch(w.pending(KindWatched)); p.WatchID != next.ID || len(p.Earlier) != 0 {
+		t.Fatalf("after Seen: %+v", p)
+	}
+}
+
+// TestWatchStartsAnHour: a computer starts at most WatchesPerHour watches an hour, live or not.
+func TestWatchStartsAnHour(t *testing.T) {
+	w := newWatchFixture(t)
+	for i := range WatchesPerHour {
+		started := w.mustStart("", fmt.Sprintf(`{"server":"fake","tool":"echo","note":"%d"}`, i))
+		if _, err := w.svc.scriptWatchStop(w.ctx, w.sb, json.RawMessage(`{"watch":"`+started.ID+`"}`)); err != nil {
+			t.Fatal(err)
+		}
+		w.clock.add(time.Second)
+	}
+	ans, err := w.start(w.sb, "", `{"server":"fake","tool":"echo"}`)
+	if err != nil || ans.Status != "limited" || !strings.Contains(ans.Message, "started 30 watches in the last hour") {
+		t.Fatalf("one more: %+v, %v", ans, err)
+	}
+	w.clock.add(time.Hour)
+	w.mustStart("", `{"server":"fake","tool":"echo"}`)
 }

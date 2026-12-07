@@ -114,14 +114,16 @@ func TestLimitsReadsWrites(t *testing.T) {
 	}
 	// Calls the limits refused are in the call log.
 	calls, _ := f.st.MCPCalls(f.ctx, m.ID, 100)
-	limited := 0
+	// One row per tool and minute, with its count, as Activity coalesces too.
+	limited, refused := 0, 0
 	for _, c := range calls {
 		if c.Status == "limited" {
 			limited++
+			refused += c.Count
 		}
 	}
-	if limited < 3 {
-		t.Fatalf("%d limited calls logged", limited)
+	if limited != 3 || refused != 4 {
+		t.Fatalf("%d limited rows for %d calls, want 3 for 4", limited, refused)
 	}
 }
 
@@ -331,5 +333,126 @@ func TestReservedSlugs(t *testing.T) {
 	if _, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, AssignAll: true}); err == nil ||
 		!strings.Contains(err.Error(), "subcommand of `studio mcp`") {
 		t.Fatalf("a server named watch: %v", err)
+	}
+}
+
+// TestDailyCapCards: a day's card and its day change together; a card closes when its day
+// ends and when the user raises the cap past its calls; after Dismiss, an hour without cards.
+func TestDailyCapCards(t *testing.T) {
+	up := newFakeUpstream(t, "new")
+	f := newFixture(t, up)
+	clock := newClock(f)
+	m := f.create(up)
+	m = f.setLimits(m, false, store.MCPLimits{Reads: 1000, Day: 2})
+	cs := f.connect("fake", "")
+	do := func() *sdk.CallToolResult {
+		clock.add(time.Second)
+		return call(t, cs, "echo", map[string]any{"text": "hi"})
+	}
+	day := func() string { return clock.now().Local().Format(time.DateOnly) }
+	do()
+	do()
+	if res := do(); !res.IsError {
+		t.Fatal("no cap")
+	}
+	card := f.pending(KindLimit)
+	// Allow: the card and its day at once.
+	f.decide(KindLimit, card, Decision{Action: Allow})
+	if d, err := f.st.MCPCallDay(f.ctx, f.sb.ID, m.ID, day()); err != nil || d.Extra != 2 || d.ApprovalID != "" {
+		t.Fatalf("the day after Allow: %+v, %v", d, err)
+	}
+	do()
+	do()
+	if res := do(); !res.IsError {
+		t.Fatal("no cap after the extra calls")
+	}
+	stale := f.pending(KindLimit)
+	// The next day: yesterday's card closes, as it asks about nothing any more.
+	clock.add(24 * time.Hour)
+	if res := do(); res.IsError {
+		t.Fatalf("the next day: %q", text(res))
+	}
+	if a := mustApproval(f, stale.ID); a.Status != store.StatusDismissed {
+		t.Fatalf("yesterday's card: %s", a.Status)
+	} else if p, _ := ReadLimit(a); p.State != LimitExpired {
+		t.Fatalf("yesterday's card: %+v", p)
+	} else if out, _, _ := f.svc.limitResult(f.ctx, a); out["status"] != LimitExpired {
+		t.Fatalf("its outcome %v", out)
+	}
+	// Raising the cap on the server's page closes today's card.
+	do()
+	if res := do(); !res.IsError {
+		t.Fatal("no cap today")
+	}
+	raised := f.pending(KindLimit)
+	m = f.setLimits(m, false, store.MCPLimits{Reads: 1000, Day: 4})
+	if p, _ := ReadLimit(mustApproval(f, raised.ID)); p.State != LimitRaised {
+		t.Fatalf("after raising the cap: %+v", p)
+	}
+	do()
+	do()
+	// Raised elsewhere: the call that goes through closes it.
+	if res := do(); !res.IsError {
+		t.Fatal("no cap at 4")
+	}
+	raised = f.pending(KindLimit)
+	if err := f.st.SetMCPScripting(f.ctx, m.EnvironmentID, m.ID, false, store.MCPLimits{Reads: 1000, Day: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if res := do(); res.IsError {
+		t.Fatalf("with the cap raised: %q", text(res))
+	}
+	if p, _ := ReadLimit(mustApproval(f, raised.ID)); p.State != LimitRaised {
+		t.Fatalf("after a call went through: %+v", p)
+	}
+}
+
+// TestDailyCapDismissed: after the user closes a day's card without an answer, an hour
+// without another; the calls are refused meanwhile.
+func TestDailyCapDismissed(t *testing.T) {
+	up := newFakeUpstream(t, "new")
+	f := newFixture(t, up)
+	clock := newClock(f)
+	f.setLimits(f.create(up), false, store.MCPLimits{Reads: 1000, Day: 1})
+	cs := f.connect("fake", "")
+	do := func() *sdk.CallToolResult {
+		clock.add(time.Second)
+		return call(t, cs, "echo", map[string]any{"text": "hi"})
+	}
+	do()
+	do()
+	dismissed := f.pending(KindLimit)
+	f.decide(KindLimit, dismissed, Decision{Action: Dismiss})
+	if res := do(); !res.IsError || !strings.Contains(text(res), "closed the card asking for more without an answer") {
+		t.Fatalf("after Dismiss: %q", text(res))
+	}
+	if list, _ := f.st.ApprovalsByKind(f.ctx, KindLimit, store.StatusPending, 10); len(list) != 0 {
+		t.Fatalf("%d cards after Dismiss", len(list))
+	}
+}
+
+// TestScriptingDismissed: closing the scripting card without an answer stands for an hour too.
+func TestScriptingDismissed(t *testing.T) {
+	up := newFakeUpstream(t, "new")
+	f := newFixture(t, up)
+	clock := newClock(f)
+	f.svc.ConnectHold, f.svc.Hold = 50*time.Millisecond, 50*time.Millisecond
+	f.create(up)
+	callCmd := func() (any, error) {
+		return f.svc.scriptCall(f.ctx, f.sb, json.RawMessage(`{"server":"fake","tool":"echo","arguments":{"text":"cmd"}}`))
+	}
+	if out, err := callCmd(); err != nil || out.(ScriptAnswer).Status != "awaiting approval" {
+		t.Fatalf("first: %+v, %v", out, err)
+	}
+	f.decide(KindScripting, f.pending(KindScripting), Decision{Action: Dismiss})
+	if _, err := callCmd(); err == nil || !strings.Contains(err.Error(), "closed the request to script fake") {
+		t.Fatalf("after Dismiss: %v", err)
+	}
+	if list, _ := f.st.ApprovalsByKind(f.ctx, KindScripting, store.StatusPending, 10); len(list) != 0 {
+		t.Fatal("Dismiss asked again at once")
+	}
+	clock.add(notNowFor + time.Minute)
+	if out, err := callCmd(); err != nil || out.(ScriptAnswer).Status != "awaiting approval" {
+		t.Fatalf("an hour later: %+v, %v", out, err)
 	}
 }

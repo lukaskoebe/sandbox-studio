@@ -7442,7 +7442,7 @@ export interface components {
              * @description Empty while it waits
              * @enum {string}
              */
-            state?: "allowed" | "refused" | "dismissed";
+            state?: "allowed" | "refused" | "dismissed" | "expired" | "raised";
             /** @description The teammate the computer belongs to */
             teammate?: string;
             title: string;
@@ -7737,6 +7737,8 @@ export interface components {
             /** Format: date-time */
             at: string;
             chatId?: string;
+            /** Format: int64 */
+            count: number;
             /** @enum {string} */
             decidedBy: "policy" | "user" | "rule" | "limit" | "watch";
             id: string;
@@ -8074,6 +8076,11 @@ export interface components {
              * @description The calls it made
              */
             calls: number;
+            /**
+             * @description Why it ended, for the user's words
+             * @enum {string}
+             */
+            cause?: "stopped-user" | "stopped-agent" | "scripting-off" | "server-off" | "unassigned" | "deleted" | "tool-off" | "tool-review" | "tool-changed" | "tool-gone" | "not-read" | "refused" | "dismissed" | "unanswered" | "time" | "errors";
             /** @description The chat that started it, which its news wakes; empty for one started from a terminal */
             chatId?: string;
             /** Format: date-time */
@@ -8087,7 +8094,7 @@ export interface components {
             endedAt?: string;
             /**
              * Format: date-time
-             * @description When the watch ends if it hasn't fired
+             * @description When the watch ends if it hasn't fired; while its card waits, when the card expires
              */
             endsAt: string;
             environmentId: string;
@@ -8101,6 +8108,11 @@ export interface components {
              * @description How often Studio calls the tool
              */
             everySeconds: number;
+            /**
+             * Format: int64
+             * @description How long it watches from its start; a watch whose card waits starts when the user allows it
+             */
+            forSeconds: number;
             id: string;
             /**
              * Format: date-time
@@ -8116,7 +8128,7 @@ export interface components {
             nextAt?: string;
             /** @description The agent's note, which comes back with the news */
             note?: string;
-            /** @description Why it ended, when it didn't fire */
+            /** @description Why it ended, when it didn't fire, as its agent reads it */
             reason?: string;
             /** @description What it fired with, cut to about 8 KB */
             result?: string;
@@ -9731,6 +9743,11 @@ export interface components {
              * @description The calls it made
              */
             calls: number;
+            /**
+             * @description Why it ended, for the user's words
+             * @enum {string}
+             */
+            cause?: "stopped-user" | "stopped-agent" | "scripting-off" | "server-off" | "unassigned" | "deleted" | "tool-off" | "tool-review" | "tool-changed" | "tool-gone" | "not-read" | "refused" | "dismissed" | "unanswered" | "time" | "errors";
             /** @description The chat that started it, which its news wakes; empty for one started from a terminal */
             chatId?: string;
             /** @description The computer whose agent started it */
@@ -9746,7 +9763,7 @@ export interface components {
             endedAt?: string;
             /**
              * Format: date-time
-             * @description When the watch ends if it hasn't fired
+             * @description When the watch ends if it hasn't fired; while its card waits, when the card expires
              */
             endsAt: string;
             environmentId: string;
@@ -9760,6 +9777,11 @@ export interface components {
              * @description How often Studio calls the tool
              */
             everySeconds: number;
+            /**
+             * Format: int64
+             * @description How long it watches from its start; a watch whose card waits starts when the user allows it
+             */
+            forSeconds: number;
             id: string;
             /**
              * Format: date-time
@@ -9775,7 +9797,7 @@ export interface components {
             nextAt?: string;
             /** @description The agent's note, which comes back with the news */
             note?: string;
-            /** @description Why it ended, when it didn't fire */
+            /** @description Why it ended, when it didn't fire, as its agent reads it */
             reason?: string;
             /** @description What it fired with, cut to about 8 KB */
             result?: string;
@@ -9795,6 +9817,10 @@ export interface components {
         ScriptingPayload: {
             /** @description The computer whose agent asked */
             computer: string;
+            /** @description The server's limits for each computer now */
+            limitsNow?: components["schemas"]["Limits"];
+            /** @description The server's limits for each computer with Scripting on */
+            limitsOn?: components["schemas"]["Limits"];
             /** @description The server's slug */
             mcp: string;
             mcpId: string;
@@ -10980,10 +11006,19 @@ export interface components {
         };
         WatchPayload: {
             arguments?: unknown;
+            /**
+             * @description Why it ended, for the user's words
+             * @enum {string}
+             */
+            cause?: "stopped-user" | "stopped-agent" | "scripting-off" | "server-off" | "unassigned" | "deleted" | "tool-off" | "tool-review" | "tool-changed" | "tool-gone" | "not-read" | "refused" | "dismissed" | "unanswered" | "time" | "errors";
             chatId?: string;
             computer: string;
             /** @enum {string} */
             delivered?: "wait" | "chat" | "home";
+            /** @description On Home, the computer's earlier news the user hasn't seen, newest first */
+            earlier?: components["schemas"]["WatchPayload"][] | null;
+            /** Format: date-time */
+            endedAt?: string;
             /** @enum {string} */
             event?: "started" | "fired" | "stopped" | "expired" | "failed";
             /** Format: int64 */
@@ -10994,7 +11029,7 @@ export interface components {
             mcp: string;
             mcpId: string;
             note?: string;
-            /** @description Why it ended, when it didn't fire */
+            /** @description Why it ended, when it didn't fire, as its agent reads it */
             reason?: string;
             /** @description What it fired with, cut to about 8 KB */
             result?: string;

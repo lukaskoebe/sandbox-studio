@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,7 +57,7 @@ const ExitLimited = 9
 var mcpHelpLines = [][2]string{
 	{"mcp", "The MCP servers Studio gives this computer, with Scripting on or off."},
 	{"mcp <server>", "A server's tools: read or write, policy, what each does."},
-	{"mcp <server> <tool> [--flags]", "Call a tool; its flags come from its schema (--help), --json '{...}' or - gives nested arguments."},
+	{"mcp <server> <tool> [--flags]", "Call a tool; its flags come from its schema (--help), --args '{...}' or - gives nested arguments."},
 	{"mcp watch <server> <tool> [--flags]", "Have Studio call a read tool every so often and wake you when its answer changes."},
 	{"mcp watches", "This computer's watches; `mcp watch stop <id>` stops one."},
 	{"mcp request <name>", "Ask the user for an MCP server you don't have."},
@@ -69,16 +70,21 @@ Studio, as your MCP client's do: the same limits, the same Allow/Review/Off poli
   studio mcp <server>                     a server's tools: read or write, policy, description
   studio mcp <server> <tool> --help       a tool's flags, made from its input schema
   studio mcp <server> <tool> [--flags]    one call: --name value per argument, or
-                                          --json '{"nested": {...}}' (- reads stdin); flags win
+                                          --args '{"nested": {...}}' (- reads stdin); flags win
   studio mcp watch <server> <tool> ...    have Studio call a read tool every so often on the host and
                                           wake you when its answer changes (studio mcp watch --help)
   studio mcp watches                      this computer's watches; studio mcp watch stop <id>
   studio mcp request <name> --reason ...  ask the user for a server you don't have
   studio mcp --server <name> ...          a server whose name is one of these subcommands
 
+A call's own flags: --args, --json (print the whole result as JSON; --raw is the same) and
+--wait (wait for the user's decision, then call). After the tool, a tool's argument of the same
+name wins; before the server they are always the command's: studio mcp --json <server> <tool>.
+-h and --help always show the help.
+
 A call needs the server's Scripting switch on; without it, Studio asks the user once ("wants to
 script") and exits 75. Listing needs nothing. Output: the tool's structuredContent as JSON, else
-its text; --raw prints the whole result as JSON. A tool's error exits 1 with its text on stderr.
+its text. A tool's error exits 1 with its text on stderr.
 
 Exit codes: 0 done, 1 the tool failed or Studio refused, 2 a usage mistake, 9 a per-minute limit
 (it says when to try again), 75 waiting for the user: a review, the daily cap or Scripting.
@@ -87,24 +93,49 @@ out of time without firing.`
 
 // runMCP is `studio mcp ...`.
 func runMCP(ctx context.Context, c Caller, args []string, env CLIEnv) int {
+	var opts mcpOpts
 	server := ""
-	if len(args) > 0 && (args[0] == "--server" || strings.HasPrefix(args[0], "--server=")) {
-		if v, ok := strings.CutPrefix(args[0], "--server="); ok {
-			server, args = v, args[1:]
-		} else if len(args) > 1 {
-			server, args = args[1], args[2:]
+	// The command's own flags before the server, where no tool's argument takes them.
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
+		name, value, hasValue := strings.Cut(strings.TrimLeft(args[0], "-"), "=")
+		args = args[1:]
+		next := func() (string, error) {
+			if hasValue {
+				return value, nil
+			}
+			if len(args) == 0 {
+				return "", fmt.Errorf("--%s needs a value", name)
+			}
+			v := args[0]
+			args = args[1:]
+			return v, nil
 		}
-		if server == "" {
-			fmt.Fprintln(env.Stderr, "studio mcp: --server needs a server's name")
+		var err error
+		switch name {
+		case "h", "help":
+			fmt.Fprintln(env.Stdout, mcpHelp)
+			return ExitOK
+		case "server":
+			if server, err = next(); err == nil && server == "" {
+				err = errors.New("--server needs a server's name")
+			}
+		default:
+			var ok bool
+			if ok, err = opts.set(name, value, hasValue, next); !ok && err == nil {
+				err = fmt.Errorf("unknown flag --%s; `studio mcp --help` explains the command", name)
+			}
+		}
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "studio mcp: %v\n", err)
 			return ExitUsage
 		}
 	}
 	if server == "" {
-		if len(args) == 0 || len(args) == 1 && args[0] == "--json" {
-			return mcpServers(ctx, c, len(args) == 1, env)
+		if len(args) == 0 {
+			return mcpServers(ctx, c, opts.raw, env)
 		}
 		switch args[0] {
-		case "help", "--help", "-h":
+		case "help":
 			fmt.Fprintln(env.Stdout, mcpHelp)
 			return ExitOK
 		case "request":
@@ -116,22 +147,22 @@ func runMCP(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 			return mcpWatches(ctx, c, args[1:], env)
 		}
 		if strings.HasPrefix(args[0], "-") {
-			fmt.Fprintf(env.Stderr, "studio mcp: unknown flag %s; `studio mcp --help` explains the command\n", args[0])
+			fmt.Fprintf(env.Stderr, "studio mcp: unknown argument %s; `studio mcp --help` explains the command\n", args[0])
 			return ExitUsage
 		}
 		server, args = args[0], args[1:]
 	}
 	if len(args) == 0 || len(args) == 1 && slices.Contains([]string{"--json", "--help", "-h", "help"}, args[0]) {
-		return mcpTools(ctx, c, server, len(args) == 1 && args[0] == "--json", env)
+		return mcpTools(ctx, c, server, opts.raw || len(args) == 1 && args[0] == "--json", env)
 	}
 	tool, rest := args[0], args[1:]
 	t, code := mcpTool(ctx, c, server, tool, env)
 	if code != ExitOK {
 		return code
 	}
-	params, opts, err := parseToolArgs(t.InputSchema, rest, env)
+	params, err := parseToolArgs(t.InputSchema, rest, env, callFlags, &opts)
 	if errors.Is(err, errHelp) {
-		printMCPToolHelp(env.Stdout, server, t)
+		printMCPToolHelp(env.Stdout, "mcp "+server+" "+t.Name, t, callFlagHelp, "studio mcp --json "+server+" "+t.Name)
 		return ExitOK
 	}
 	if err != nil {
@@ -202,12 +233,36 @@ func mcpServers(ctx context.Context, c Caller, asJSON bool, env CLIEnv) int {
 	w := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "SERVER\tTITLE\tSTATUS\tSCRIPTING\tTOOLS\tLIMITS")
 	for _, s := range out.Servers {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%d reads, %d writes a minute; %d calls a day\n", s.Slug, s.Title, s.Status, onOff(s.Scripting), s.Tools,
-			s.Limits.Reads, s.Limits.Writes, s.Limits.Day)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%s, %s a minute; %s a day\n", s.Slug, s.Title, s.Status, onOff(s.Scripting), s.Tools,
+			Plural(s.Limits.Reads, "read"), Plural(s.Limits.Writes, "write"), Plural(s.Limits.Day, "call"))
 	}
 	w.Flush()
 	fmt.Fprintln(env.Stdout, "\n`studio mcp <server>` lists a server's tools; `studio mcp --help` explains the rest.")
 	return ExitOK
+}
+
+// Plural is n with its noun, as 1 tool or 1,000 calls.
+func Plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return Thousands(n) + " " + noun + "s"
+}
+
+// Thousands writes n with commas between its thousands, as 1,000.
+func Thousands(n int) string {
+	if n < 0 {
+		return "-" + Thousands(-n)
+	}
+	s := strconv.Itoa(n)
+	var b strings.Builder
+	for i, r := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 func onOff(b bool) string {
@@ -247,7 +302,7 @@ func mcpTools(ctx context.Context, c Caller, server string, asJSON bool, env CLI
 	if !srv.Scripting {
 		how = "off: a call asks the user to turn it on first"
 	}
-	fmt.Fprintf(env.Stdout, "%s (%s), %d tools. Scripting is %s.\n\n", srv.Slug, srv.Title, len(tools), how)
+	fmt.Fprintf(env.Stdout, "%s (%s), %s. Scripting is %s.\n\n", srv.Slug, srv.Title, Plural(len(tools), "tool"), how)
 	w := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "TOOL\tKIND\tPOLICY\tDESCRIPTION")
 	for _, t := range tools {
@@ -332,6 +387,55 @@ func stringsOf(list []any) []string {
 // mcpOpts are a tool command's own flags.
 type mcpOpts struct {
 	wait, raw bool
+	// args is --args: the tool's arguments as a JSON object, or - to read them from stdin.
+	args    string
+	argsSet bool
+}
+
+// callFlags are a call's own flags after the tool, where the tool has no argument of the name.
+var callFlags = []string{"args", "json", "raw", "wait"}
+
+// ownFlag is one of a command's own flags, for a tool's help.
+type ownFlag struct {
+	names       []string
+	usage, help string
+}
+
+// callFlagHelp are a call's own flags, for a tool's help.
+var callFlagHelp = []ownFlag{
+	{[]string{"args"}, "--args '{...}'", "the arguments as JSON, - reads them from stdin; a flag wins over it"},
+	{[]string{"json", "raw"}, "--json, --raw", "print the whole result as JSON"},
+	{[]string{"wait"}, "--wait", "wait for the user's decision, then call"},
+}
+
+// set reads one of a call's own flags: name without its dashes, value and hasValue its
+// =value, next the value that follows. It reports whether name was one.
+func (o *mcpOpts) set(name, value string, hasValue bool, next func() (string, error)) (bool, error) {
+	var err error
+	switch name {
+	case "wait":
+		o.wait, err = boolFlag(name, value, hasValue)
+	case "raw", "json":
+		o.raw, err = boolFlag(name, value, hasValue)
+	case "args":
+		o.args, err = next()
+		o.argsSet = err == nil
+	default:
+		return false, nil
+	}
+	return true, err
+}
+
+// boolFlag is a flag that is true on its own, or --name=true or false.
+func boolFlag(name, value string, hasValue bool) (bool, error) {
+	if !hasValue {
+		return true, nil
+	}
+	b, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("--%s is true or false", name)
+	}
+	return b, nil
 }
 
 // flagKey finds the property a flag names: its name as it is, or with - for _.
@@ -345,18 +449,40 @@ func flagKey(props map[string]any, name string) (string, bool) {
 	return "", false
 }
 
-// parseToolArgs turns a tool command's flags into the tool's arguments: --json '{...}' (or -
-// for stdin) first, then a --flag per property, which wins; --<flag>-file reads a string from a
-// file or stdin. --wait and --raw are the command's own.
-func parseToolArgs(schema map[string]any, args []string, env CLIEnv) (map[string]any, mcpOpts, error) {
-	var opts mcpOpts
+// toolFlag finds the tool's argument a flag names: --name, or --name-file for a string read
+// from a file or stdin. -h and --help are never the tool's.
+func toolFlag(props map[string]any, name string) (key string, fromFile, ok bool) {
+	if name == "h" || name == "help" {
+		return "", false, false
+	}
+	if key, ok := flagKey(props, name); ok {
+		return key, false, true
+	}
+	if k, isFile := strings.CutSuffix(name, "-file"); isFile {
+		if key, ok := flagKey(props, k); ok {
+			return key, true, true
+		}
+	}
+	return "", false, false
+}
+
+// takesValue says whether a tool's flag takes the argument after it as its value.
+func takesValue(props map[string]any, key string, fromFile bool) bool {
+	s, _ := props[key].(map[string]any)
+	return fromFile || s["type"] != "boolean"
+}
+
+// parseToolArgs turns a tool command's flags into the tool's arguments: a --flag per property
+// (--<flag>-file reads a string from a file or stdin), which wins over --args '{...}' (or -
+// for stdin). A flag the tool has is the tool's; of the others, those in own are the
+// command's, into opts. -h and --help are the help.
+func parseToolArgs(schema map[string]any, args []string, env CLIEnv, own []string, opts *mcpOpts) (map[string]any, error) {
 	params := map[string]any{}
 	props, _ := schema["properties"].(map[string]any)
-	var base map[string]any
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if !strings.HasPrefix(a, "-") || a == "-" || a == "--" {
-			return nil, opts, fmt.Errorf("a tool takes flags, not %q: --<argument> <value>, or --json '{...}'", a)
+			return nil, fmt.Errorf("a tool takes flags, not %q: --<argument> <value>, or --args '{...}'", a)
 		}
 		name, value, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
 		next := func() (string, error) {
@@ -369,96 +495,123 @@ func parseToolArgs(schema map[string]any, args []string, env CLIEnv) (map[string
 			i++
 			return args[i], nil
 		}
-		switch name {
-		case "h", "help":
-			return nil, opts, errHelp
-		case "wait":
-			opts.wait = true
-			continue
-		case "raw":
-			opts.raw = true
-			continue
-		case "json":
-			v, err := next()
-			if err != nil {
-				return nil, opts, err
-			}
-			raw := []byte(v)
-			if v == "-" {
-				if raw, err = io.ReadAll(io.LimitReader(env.Stdin, agentproto.MaxCallLine)); err != nil {
-					return nil, opts, err
-				}
-			}
-			if err := json.Unmarshal(raw, &base); err != nil {
-				return nil, opts, fmt.Errorf("--json takes the arguments as a JSON object: %v", err)
-			}
-			continue
+		if name == "h" || name == "help" {
+			return nil, errHelp
 		}
-		key, ok := flagKey(props, name)
-		fromFile := false
+		key, fromFile, ok := toolFlag(props, name)
 		if !ok {
-			if k, isFile := strings.CutSuffix(name, "-file"); isFile {
-				if key, ok = flagKey(props, k); ok {
-					fromFile = true
+			if slices.Contains(own, name) {
+				if _, err := opts.set(name, value, hasValue, next); err != nil {
+					return nil, err
 				}
+				continue
 			}
-		}
-		if !ok {
-			return nil, opts, fmt.Errorf("unknown flag --%s; --help lists the tool's", name)
+			return nil, fmt.Errorf("unknown flag --%s; --help lists the tool's", name)
 		}
 		s, _ := props[key].(map[string]any)
-		if s["type"] == "boolean" && !fromFile {
-			b := true
-			if hasValue {
-				var err error
-				if b, err = strconv.ParseBool(value); err != nil {
-					return nil, opts, fmt.Errorf("--%s is true or false", name)
-				}
+		if !takesValue(props, key, fromFile) {
+			b, err := boolFlag(name, value, hasValue)
+			if err != nil {
+				return nil, err
 			}
 			params[key] = b
 			continue
 		}
 		v, err := next()
 		if err != nil {
-			return nil, opts, err
+			return nil, err
 		}
 		if fromFile {
 			data, err := readArg(env, v)
 			if err != nil {
-				return nil, opts, err
+				return nil, err
 			}
 			params[key] = string(data)
 			continue
 		}
 		if params[key], err = convert(key, s, v); err != nil {
-			return nil, opts, err
+			return nil, err
 		}
 	}
-	for k, v := range base {
-		if _, set := params[k]; !set {
-			params[k] = v
+	if opts.argsSet {
+		raw := []byte(opts.args)
+		if opts.args == "-" {
+			var err error
+			if raw, err = io.ReadAll(io.LimitReader(env.Stdin, agentproto.MaxCallLine)); err != nil {
+				return nil, err
+			}
+		}
+		var base map[string]any
+		if err := json.Unmarshal(raw, &base); err != nil {
+			return nil, fmt.Errorf("--args takes the arguments as a JSON object: %v", err)
+		}
+		for k, v := range base {
+			if _, set := params[k]; !set {
+				params[k] = v
+			}
 		}
 	}
 	required, _ := schema["required"].([]string)
 	for _, r := range required {
 		if _, ok := params[r]; !ok {
-			return nil, opts, fmt.Errorf("give --%s", r)
+			if r == "help" || r == "h" {
+				return nil, fmt.Errorf("give %s in --args, as -h and --help show the help", r)
+			}
+			return nil, fmt.Errorf("give --%s", r)
 		}
 	}
-	return params, opts, nil
+	return params, nil
 }
 
-// printMCPToolHelp shows a tool's flags, made from its schema.
-func printMCPToolHelp(w io.Writer, server string, t mcpToolDef) {
+// printMCPToolHelp shows a tool's flags, made from its schema, then the command's own: each
+// once, and those the tool has a flag of the name for as flags before the server only (as in
+// before).
+func printMCPToolHelp(w io.Writer, words string, t mcpToolDef, own []ownFlag, before string) {
 	kind := "a write: it may change something"
 	if t.ReadOnly {
 		kind = "a read: the server marks it read-only"
 	}
-	fmt.Fprintf(w, "studio mcp %s %s [--flags]   (%s; policy %s)\n\n%s\n", server, t.Name, kind, t.Policy, strings.TrimSpace(t.Description))
-	cmd := command{words: []string{"mcp", server, t.Name}, tool: Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}, external: true}
-	printArguments(w, cmd)
-	fmt.Fprintln(w, "\n  --json '{...}'  the arguments as JSON, - reads it from stdin; a flag wins over it")
-	fmt.Fprintln(w, "  --raw           print the whole result as JSON    --wait  wait for the user's decision, then call")
+	fmt.Fprintf(w, "studio %s [--flags]   (%s; policy %s)\n\n%s\n", words, kind, t.Policy, strings.TrimSpace(t.Description))
+	props, _ := t.InputSchema["properties"].(map[string]any)
+	schema := t.InputSchema
+	var inArgs []string
+	for _, k := range []string{"h", "help"} {
+		if _, ok := props[k]; ok {
+			inArgs = append(inArgs, k)
+		}
+	}
+	if len(inArgs) > 0 {
+		schema = maps.Clone(t.InputSchema)
+		p := maps.Clone(props)
+		for _, k := range inArgs {
+			delete(p, k)
+		}
+		schema["properties"] = p
+	}
+	printArguments(w, command{words: strings.Fields(words), tool: Tool{Name: t.Name, Description: t.Description, InputSchema: schema}, external: true})
+	for _, k := range inArgs {
+		fmt.Fprintf(w, "  The tool's %q goes in --args: -h and --help always show this help.\n", k)
+	}
+	fmt.Fprintf(w, "\nThe command's own flags, which also go before the server (%s ...):\n", before)
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, f := range own {
+		shadowed := 0
+		for _, n := range f.names {
+			if _, _, ok := toolFlag(props, n); ok {
+				shadowed++
+			}
+		}
+		help := f.help
+		switch {
+		case shadowed == len(f.names):
+			help = "only before the server, as the tool's arguments above take the name: " + help
+		case shadowed > 0:
+			help += " (one of them only before the server, as an argument above takes its name)"
+		}
+		fmt.Fprintf(tw, "  %s\t%s\n", f.usage, help)
+	}
+	fmt.Fprintf(tw, "  -h, --help\tthis help\n")
+	tw.Flush()
 }
 
 // callMCPTool makes the call and prints the tool's answer. A call that waits for the user

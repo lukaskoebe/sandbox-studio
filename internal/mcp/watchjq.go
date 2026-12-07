@@ -1,7 +1,10 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,10 +15,12 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// A watch's condition is jq (gojq), run in Studio's own process on each answer of the tool: so
-// it reads nothing but that answer. It has no environment ($ENV and env are empty), no modules
-// (import and include fail) and no inputs (input and inputs fail), and runs for at most
-// jqTimeout, its output cut at maxJQOutput (docs/design/mcp-scripting.md#conditions).
+// A watch's condition is jq (gojq), run on each answer of the tool in a process of its own
+// (watchjqchild.go): so it reads nothing but that answer, and what it allocates can't take
+// Studio's memory. It has no environment ($ENV and env are empty), no modules (import and
+// include fail) and no inputs (input and inputs fail), and runs for at most jqTimeout, its
+// output cut at maxJQOutput (docs/design/mcp-scripting.md#conditions). Parsing and compiling
+// one evaluates nothing but its number literals, so Studio does those in its own process.
 const (
 	maxJQExpr   = 1024
 	jqTimeout   = time.Second
@@ -80,18 +85,39 @@ func runJQ(ctx context.Context, code *gojq.Code, v any) ([]any, error) {
 	}
 }
 
-// jqInput is what a watch's condition reads of a tool's answer: its structuredContent where it
-// has one, else its text parsed as JSON where it parses, else the text as a string.
-func jqInput(res *sdk.CallToolResult) (any, error) {
+// jqInputJSON is what a watch's condition reads of a tool's answer, as JSON: its
+// structuredContent where it has one, else its text where that is JSON, else the text as a
+// string.
+func jqInputJSON(res *sdk.CallToolResult) (json.RawMessage, error) {
 	if res.StructuredContent != nil {
-		return normalizeJSON(res.StructuredContent)
+		return json.Marshal(res.StructuredContent)
 	}
 	text := resultText(res)
-	var v any
-	if err := json.Unmarshal([]byte(text), &v); err == nil {
-		return normalizeJSON(v)
+	if json.Valid([]byte(text)) {
+		return json.RawMessage(text), nil
 	}
-	return text, nil
+	return json.Marshal(text)
+}
+
+// jqInput is jqInputJSON as the values gojq takes.
+func jqInput(res *sdk.CallToolResult) (any, error) {
+	raw, err := jqInputJSON(res)
+	if err != nil {
+		return nil, err
+	}
+	return decodeJQ(raw)
+}
+
+// decodeJQ decodes JSON into the plain values gojq takes: maps, slices, ints, float64s and
+// such.
+func decodeJQ(raw []byte) (any, error) {
+	var out any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&out); err != nil {
+		return nil, err
+	}
+	return numbers(out), nil
 }
 
 // resultText is the text of a result's content, its parts on lines of their own.
@@ -103,22 +129,6 @@ func resultText(res *sdk.CallToolResult) string {
 		}
 	}
 	return strings.Join(parts, "\n")
-}
-
-// normalizeJSON makes any value the plain JSON types gojq takes: maps, slices, float64s and
-// such, through a round trip.
-func normalizeJSON(v any) (any, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	var out any
-	dec := json.NewDecoder(strings.NewReader(string(b)))
-	dec.UseNumber()
-	if err := dec.Decode(&out); err != nil {
-		return nil, err
-	}
-	return numbers(out), nil
 }
 
 // numbers turns json.Numbers into the ints and float64s gojq takes.
@@ -170,6 +180,13 @@ func jqKey(v any) (string, error) {
 	return string(b), err
 }
 
+// hashKey is what Studio keeps of a comparable form, as a watch's baseline: its SHA-256, so a
+// large answer isn't stored and read again on every call.
+func hashKey(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
 // shown is a value as the agent reads it: a string as it is, anything else as indented JSON.
 func shown(v any) string {
 	if s, ok := v.(string); ok {
@@ -212,13 +229,10 @@ type verdict struct {
 	fired bool
 }
 
-// judge runs the condition on a tool's answer: --select picks the value, which --until tests
-// where it is set.
-func (c condition) judge(ctx context.Context, res *sdk.CallToolResult) (verdict, error) {
-	v, err := jqInput(res)
-	if err != nil {
-		return verdict{}, err
-	}
+// judge runs the condition on v, a tool's answer as jqInput makes it: --select picks the
+// value, which --until tests where it is set. It runs in the condition's own process
+// (RunJQChild), and in tests.
+func (c condition) judge(ctx context.Context, v any) (verdict, error) {
 	if c.sel != nil {
 		out, err := runJQ(ctx, c.sel, v)
 		if err != nil {
@@ -239,4 +253,25 @@ func (c condition) judge(ctx context.Context, res *sdk.CallToolResult) (verdict,
 		d.fired = truthy(out)
 	}
 	return d, nil
+}
+
+// judgeAnswer judges a tool's answer for a watch: with neither --select nor --until, in
+// Studio's process, as it only compares the answer; else in a process of its own (evalJQ).
+func judgeAnswer(ctx context.Context, sel, until string, res *sdk.CallToolResult) (jqReply, error) {
+	in, err := jqInputJSON(res)
+	if err != nil {
+		return jqReply{}, err
+	}
+	if strings.TrimSpace(sel) == "" && strings.TrimSpace(until) == "" {
+		v, err := decodeJQ(in)
+		if err != nil {
+			return jqReply{}, err
+		}
+		key, err := jqKey(v)
+		if err != nil {
+			return jqReply{}, err
+		}
+		return jqReply{Key: hashKey(key), Shown: cut(shown(v))}, nil
+	}
+	return evalJQ(ctx, jqRequest{Select: sel, Until: until, Input: in})
 }

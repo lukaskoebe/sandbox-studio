@@ -53,6 +53,10 @@ type ScriptingPayload struct {
 	Tool      string `json:"tool,omitempty" doc:"The tool it tried"`
 	State     string `json:"state,omitempty" enum:"allowed,declined,dismissed" doc:"Empty while it waits"`
 	Note      string `json:"note,omitempty" doc:"The user's note on saying Not now"`
+	// LimitsNow and LimitsOn are the server's limits for each computer, now and with Scripting
+	// on, which Allow switches between.
+	LimitsNow *Limits `json:"limitsNow,omitempty" doc:"The server's limits for each computer now"`
+	LimitsOn  *Limits `json:"limitsOn,omitempty" doc:"The server's limits for each computer with Scripting on"`
 }
 
 // ReadScripting decodes an mcp.scripting approval for the inbox.
@@ -71,12 +75,20 @@ func scriptingSubject(m store.MCPServer) string { return "script " + m.Slug }
 // is on now.
 func (s *Service) requestScripting(ctx context.Context, sb store.Sandbox, m store.MCPServer, what, tool string) (*gated, error) {
 	subject := scriptingSubject(m)
-	if last, err := s.Store.LastApproval(ctx, sb.EnvironmentID, sb.ID, KindScripting, subject); err == nil &&
-		last.Status == store.StatusDenied && s.now().Sub(last.UpdatedAt) < notNowFor {
-		return &gated{kind: gateRefused, message: notNow(m, last)}, nil
+	if last, err := s.Store.LastApproval(ctx, sb.EnvironmentID, sb.ID, KindScripting, subject); err == nil && s.now().Sub(last.UpdatedAt) < notNowFor {
+		switch last.Status {
+		case store.StatusDenied:
+			return &gated{kind: gateRefused, message: notNow(m, last)}, nil
+		case store.StatusDismissed:
+			return &gated{kind: gateRefused, message: fmt.Sprintf("The user closed the request to script %s without an answer: Studio asks "+
+				"them again after %s. Use its tools through your MCP client meanwhile.", m.Slug, clockAt(last.UpdatedAt.Add(notNowFor), s.now()))}, nil
+		}
 	}
+	on := m
+	on.Scripting = true
+	limNow, limOn := s.limitsFor(m), s.limitsFor(on)
 	raw, err := json.Marshal(ScriptingPayload{MCPID: m.ID, Slug: m.Slug, Title: m.Title, SandboxID: sb.ID, Computer: sb.Name,
-		Teammate: s.teammateName(ctx, sb), What: what, Tool: tool})
+		Teammate: s.teammateName(ctx, sb), What: what, Tool: tool, LimitsNow: &limNow, LimitsOn: &limOn})
 	if err != nil {
 		return nil, err
 	}
@@ -207,10 +219,16 @@ func (s *Service) SetScripting(ctx context.Context, m store.MCPServer, on bool, 
 		s.allowScriptingCards(ctx, m)
 	}
 	if !on && m.Scripting {
-		s.endWatchesOf(ctx, m, fmt.Sprintf("Scripting was turned off for %s", m.Slug))
+		s.endWatchesOf(ctx, m, stopped(store.CauseScriptingOff, fmt.Sprintf("Scripting was turned off for %s", m.Slug)))
 	}
+	next, err := s.Store.MCPServer(ctx, m.EnvironmentID, m.ID)
+	if err != nil {
+		return next, err
+	}
+	// Higher limits let the calls that wait for a daily cap's card through.
+	s.closeRaisedCards(ctx, next)
 	s.publish(m.EnvironmentID, m.ID)
-	return s.Store.MCPServer(ctx, m.EnvironmentID, m.ID)
+	return next, nil
 }
 
 // allowScriptingCards answers the requests to script a server whose Scripting was turned on.
