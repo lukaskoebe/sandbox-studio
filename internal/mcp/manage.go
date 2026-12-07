@@ -260,12 +260,29 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 			}()
 		}
 	}
+	var made []string
+	if c.Companions != nil {
+		var err error
+		if next.Companions, made, err = s.keepCompanionValues(ctx, secrets, m, next.Companions, nil); err != nil {
+			s.forget(ctx, secrets, m.EnvironmentID, made)
+			return m, err
+		}
+	}
 	out, err := s.Store.UpdateMCPServer(ctx, next)
 	if err != nil {
+		s.forget(ctx, secrets, m.EnvironmentID, made)
 		return m, err
 	}
 	if c.Companions != nil || c.Off != nil {
 		s.syncCompanions(ctx, out)
+	}
+	// Secrets Studio kept for companions' variables that no longer use them go.
+	if c.Companions != nil {
+		for _, id := range s.ownCompanionSecrets(ctx, m, next.Companions) {
+			if err := secrets.Delete(ctx, m.EnvironmentID, id); err != nil {
+				s.log().Warn("removing a companion's old secret", "mcp", m.Slug, "secret", id, "err", err)
+			}
+		}
 	}
 	// Secrets Studio made for fields that now use another, or none, go.
 	for name, id := range m.Secrets {
@@ -302,9 +319,9 @@ func uniqueSecretName(ctx context.Context, st *store.Store, envID, name string) 
 	return out
 }
 
-// Delete removes a server, the secrets Studio made for its fields, and its sessions. Its
-// computers lose it with their next config. A package server's install stops, and its broker
-// VM goes with its disks and network rules.
+// Delete removes a server, the secrets Studio made for its fields and companions, and its
+// sessions. Its computers lose it with their next config. A package server's install stops,
+// and its broker VM goes with its disks and network rules.
 func (s *Service) Delete(ctx context.Context, secrets SecretStore, m store.MCPServer) error {
 	if IsPackage(m) {
 		s.stopInstall(m.ID)
@@ -327,6 +344,7 @@ func (s *Service) Delete(ctx context.Context, secrets SecretStore, m store.MCPSe
 		}
 	}
 	own = append(own, s.loginSecretIDs(ctx, m)...)
+	own = append(own, s.ownCompanionSecrets(ctx, m, nil)...)
 	if err := s.Store.DeleteMCPServer(ctx, m.EnvironmentID, m.ID); err != nil {
 		return err
 	}

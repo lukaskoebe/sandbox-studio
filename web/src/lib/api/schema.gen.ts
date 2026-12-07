@@ -7648,6 +7648,8 @@ export interface components {
             env: {
                 [key: string]: string;
             };
+            /** @description The variables in secrets whose secret is studio-only, as one Studio keeps for the server from a value given to it. Ignored on writes */
+            kept?: string[] | null;
             /**
              * @description server: it runs while the broker VM does, which stops when idle. keep: Studio keeps the broker VM running for it, and starts it again after Studio restarts
              * @enum {string}
@@ -7677,6 +7679,10 @@ export interface components {
             sha256?: string;
             /** @description A download, https; {arch} stands for amd64 or arm64 and {os} for linux */
             url?: string;
+            /** @description Environment variables that take a new secret value, by name: Studio keeps each in a studio-only secret of its own, which no computer sees, and puts its ID in secrets. With the ID of a secret Studio keeps for this variable in secrets, the value replaces that secret's. Never returned */
+            values?: {
+                [key: string]: string;
+            };
         };
         MCPCompanionLog: {
             /** @description The tail of the program's output since the broker VM started, as plain text, the values of its secrets masked. Empty while the broker VM is stopped */

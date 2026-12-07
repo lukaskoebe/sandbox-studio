@@ -235,12 +235,38 @@ test("a companion's new download waits for a reinstall, which pins it, and a wro
   await added
     .getByLabel("Download", { exact: true })
     .fill("https://downloads.example.test/daemon-{arch}")
+  // A secret's value pasted here goes into a studio-only secret, which no computer gets.
+  await added.getByRole("button", { name: "Add secret" }).click()
+  await added
+    .getByRole("textbox", { name: "Variable", exact: true })
+    .fill("DAEMON_KEY")
+  await added.getByLabel("The value of DAEMON_KEY").fill("e2e-daemon-key")
   await section.getByRole("button", { name: "Save" }).click()
   const ask = page.getByRole("alertdialog")
   await expect(ask).toContainText(
     "daemon has a new program, which a reinstall installs."
   )
   await ask.getByRole("button", { name: "Later" }).click()
+  const saved = (await api.json<Server>("GET", `${base}/${created.id}`))!
+  const daemonSaved = saved.companions.find((c) => c.name === "daemon")!
+  const keyId = daemonSaved.secrets.DAEMON_KEY
+  expect(keyId).toBeTruthy()
+  expect((daemonSaved as Companion & { kept?: string[] }).kept).toEqual([
+    "DAEMON_KEY",
+  ])
+  const listed = (await api.json<
+    { id: string; name: string; studioOnly: boolean }[]
+  >("GET", `/api/environments/${env}/secrets`))!
+  const key = listed.find((x) => x.id === keyId)!
+  expect(key.studioOnly).toBe(true)
+  expect(key.name).toMatch(/^MCP_COMPANION_[A-Z0-9_]+_DAEMON_DAEMON_KEY$/)
+  await section.getByRole("button", { name: "Edit" }).click()
+  const editing = section.getByRole("group", { name: "daemon", exact: true })
+  await expect(
+    editing.getByRole("combobox", { name: "Where DAEMON_KEY comes from" })
+  ).toContainText("A new value")
+  await expect(editing.getByLabel("The value of DAEMON_KEY")).toHaveValue("")
+  await section.getByRole("button", { name: "Cancel" }).click()
   const daemonRow = section.getByRole("listitem", { name: "daemon" })
   await expect(daemonRow).toContainText("Waits for a reinstall")
   await expect(

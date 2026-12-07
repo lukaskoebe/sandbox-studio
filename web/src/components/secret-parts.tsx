@@ -104,7 +104,11 @@ export function SecretName({
       )}
       {secret.studioOnly && (
         <Badge variant="secondary" className="ml-1.5 font-sans">
-          {secret.name.endsWith("_SSH_KEY") ? "Forge SSH key" : "Forge token"}
+          {secret.name.startsWith("MCP_")
+            ? "MCP server"
+            : secret.name.endsWith("_SSH_KEY")
+              ? "Forge SSH key"
+              : "Forge token"}
         </Badge>
       )}
     </>
