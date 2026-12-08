@@ -38,6 +38,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/secretcheck"
 	"github.com/lukaskoebe/sandbox-studio/internal/souls"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/suggest"
 	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 )
 
@@ -113,6 +114,8 @@ type ApprovalView struct {
 	TurnBudget *budget.TurnCard `json:"turnBudget,omitempty" doc:"A teammate used its turns of the day and asks for more, and what became of it"`
 	// ChatReminder is set for chat.reminder records.
 	ChatReminder *reminders.Record `json:"chatReminder,omitempty" doc:"A reminder an agent set with studio remind, and what became of it"`
+	// Suggestion is set for suggest.* approvals.
+	Suggestion *suggest.SuggestedChange `json:"suggestion,omitempty" doc:"A change to Studio's settings an agent suggests with studio suggest, with the setting now while it waits, and what became of it"`
 }
 
 func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalView {
@@ -227,6 +230,9 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.TurnBudget, _ = budget.ReadCard(a)
 	case reminders.Kind:
 		v.ChatReminder, _ = reminders.ReadRecord(a)
+	}
+	if suggest.Is(a.Kind) {
+		v.Suggestion, _ = suggest.View(ctx, s.Store, a)
 	}
 	if policy.IsNetworkKind(a.Kind) {
 		v.Teammate = s.approvalOwner(ctx, a)
@@ -741,20 +747,9 @@ func (s *Server) registerNetwork(api huma.API) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
 		}
-		expires, err := expiryFrom(in.Body.ExpiresAt)
+		r, err := s.changeRule(ctx, in.Env, ruleChange{Input: in.Body.RuleInput, Expires: in.Body.ExpiresAt}, nil)
 		if err != nil {
-			return nil, err
-		}
-		r, err := s.ruleFrom(ctx, in.Env, in.Body.RuleInput)
-		if err != nil {
-			return nil, err
-		}
-		r.ExpiresAt = expires
-		if r, err = s.Store.CreateRule(ctx, r); err != nil {
-			return nil, apiError(err)
-		}
-		if err := s.Policy.Settle(ctx, in.Env); err != nil {
-			return nil, apiError(err)
+			return nil, httpError(err)
 		}
 		return &struct{ Body store.Rule }{s.withHelper(ctx, s.withReach(ctx, r))}, nil
 	})
@@ -771,16 +766,9 @@ func (s *Server) registerNetwork(api huma.API) {
 		if err != nil {
 			return nil, apiError(err)
 		}
-		r, err := s.ruleFrom(ctx, in.Env, in.Body)
+		r, err := s.changeRule(ctx, in.Env, ruleChange{ID: old.ID, Input: in.Body}, nil)
 		if err != nil {
-			return nil, err
-		}
-		r.ID = old.ID
-		if r, err = s.Store.UpdateRule(ctx, r); err != nil {
-			return nil, apiError(err)
-		}
-		if err := s.Policy.Settle(ctx, in.Env); err != nil {
-			return nil, apiError(err)
+			return nil, httpError(err)
 		}
 		return &struct{ Body store.Rule }{s.withHelper(ctx, s.withReach(ctx, r))}, nil
 	})
@@ -789,10 +777,8 @@ func (s *Server) registerNetwork(api huma.API) {
 		OperationID: "deleteRule", Method: http.MethodDelete, Path: "/api/environments/{env}/rules/{id}", Tags: []string{"network"},
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *rulePath) (*struct{}, error) {
-		if err := s.Store.DeleteRule(ctx, in.Env, in.ID); err != nil {
-			return nil, apiError(err)
-		}
-		return nil, apiError(s.Policy.Settle(ctx, in.Env))
+		_, err := s.changeRule(ctx, in.Env, ruleChange{ID: in.ID, Delete: true}, nil)
+		return nil, httpError(err)
 	})
 
 	huma.Register(api, huma.Operation{

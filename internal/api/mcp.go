@@ -547,16 +547,16 @@ func (s *Server) registerMCP(api huma.API) {
 			return nil, err
 		}
 		if in.Body.Policy != "" {
-			if err := s.Store.SetMCPToolPolicy(ctx, m.ID, in.Name, in.Body.Policy); err != nil {
-				return nil, apiError(err)
+			if err := s.setToolPolicy(ctx, in.Env, m.ID, in.Name, in.Body.Policy, nil); err != nil {
+				return nil, httpError(err)
 			}
 		}
 		if in.Body.TreatAsRead != nil {
 			if err := s.Store.SetMCPToolTreatAsRead(ctx, m.ID, in.Name, *in.Body.TreatAsRead); err != nil {
 				return nil, apiError(err)
 			}
+			svc.Changed(in.Env, m.ID)
 		}
-		svc.Changed(in.Env, m.ID)
 		t, err := s.Store.MCPTool(ctx, m.ID, in.Name)
 		return &struct{ Body store.MCPTool }{t}, apiError(err)
 	})

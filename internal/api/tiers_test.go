@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
+	"github.com/lukaskoebe/sandbox-studio/internal/suggest"
 )
 
 // TestEveryOperationHasATier fails for an operation tiers.go doesn't name: without one it is
@@ -56,6 +58,45 @@ func TestEveryOperationHasATier(t *testing.T) {
 	} {
 		if got := TierOf(id); got != want {
 			t.Errorf("%s: tier %s, want %s", id, got, want)
+		}
+	}
+}
+
+// TestSuggestionKinds: a suggested change is applied with its settings operation, whose tier
+// decides who may apply it. No operation in the Local tier can be one, nor what stays the user's
+// alone: secrets, security levels, proxy rules, remote access, host folders and logins, commit
+// signing, updates, teammates' settings and their turns of the day.
+func TestSuggestionKinds(t *testing.T) {
+	doc := OpenAPI()
+	ops := map[string]bool{}
+	for _, item := range doc.Paths {
+		for _, op := range operations(item) {
+			if op != nil {
+				ops[op.OperationID] = true
+			}
+		}
+	}
+	never := []string{"createSecret", "updateSecret", "deleteSecret", "getSecretValue", "setSecurityLevel", "setTeammateSecurityLevel",
+		"setPrivateHosts", "setHostPorts", "updateRemoteAccess", "createRemoteCA", "allowRemotePairing", "listHostFolders", "getHostLogins",
+		"setGitSigning", "setSSHAccess", "installUpdate", "setUpdates", "updateTeammate", "createTeammate", "deleteTeammate", "setTeammateTurns",
+		"setTrackers", "setMCPAssignments"}
+	for _, kind := range suggest.Kinds {
+		op := suggest.Operation(kind)
+		if !suggest.Is(kind) || !ops[op] {
+			t.Errorf("%s: %s is no operation", kind, op)
+		}
+		switch tier := TierOf(op); tier {
+		case remote.Steer, remote.StepUp:
+		default:
+			t.Errorf("%s: %s is in the %s tier, which no suggestion may be", kind, op, tier)
+		}
+		if slices.Contains(never, op) {
+			t.Errorf("%s: %s is the user's alone", kind, op)
+		}
+	}
+	for _, id := range tierLists[remote.Local] {
+		if slices.Contains(suggest.Kinds, suggest.Prefix+id) {
+			t.Errorf("%s is local only, so it can't be suggested", id)
 		}
 	}
 }
@@ -185,6 +226,10 @@ func TestDeviceMayDecide(t *testing.T) {
 		{"a credential", kind("browser.credential"), "allow", "", nil, "", false, false, true},
 		{"an MCP call", kind("mcp.call"), "allow", "", nil, "", false, false, true},
 		{"a soul", kind("teammate.soul"), "allow", "", nil, "", false, false, true},
+		{"a suggested rule", kind("suggest.createRule"), "allow", "", nil, "", false, false, true},
+		{"a suggested tool policy", kind("suggest.setMCPToolPolicy"), "allow", "", nil, "", false, false, true},
+		{"a suggestion of a local operation", kind("suggest.setGitSigning"), "allow", "", nil, "", false, false, false},
+		{"decline a suggestion", kind("suggest.deleteRule"), "deny", "", nil, "", false, true, true},
 		{"a signature with the host's key", kind("git.sign"), "allow", "", nil, "", false, false, false},
 		{"a kind nobody knows yet", kind("future.thing"), "allow", "", nil, "", false, false, false},
 		{"deny a push", kind("git.push"), "deny", "", nil, "", false, true, true},

@@ -12,6 +12,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/suggest"
 )
 
 // Remote access (docs/remote-access.md): the settings, pairing and the paired devices. Only a
@@ -359,6 +360,16 @@ func deviceMayDecide(ctx context.Context, a ApprovalView, action, host string, p
 	}
 	if stepUpKinds[a.Kind] {
 		return stepUp()
+	}
+	// A suggested change is applied with its settings operation, so that operation's tier
+	// decides (docs/design/agent-work-and-review.md#7-suggested-changes).
+	if suggest.Is(a.Kind) {
+		switch TierOf(suggest.Operation(a.Kind)) {
+		case remote.Steer:
+			return nil
+		case remote.StepUp:
+			return stepUp()
+		}
 	}
 	return huma.Error403Forbidden("Allowing this needs the host. " + remote.HostOnly)
 }

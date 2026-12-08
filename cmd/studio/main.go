@@ -73,6 +73,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/secretcheck"
 	"github.com/lukaskoebe/sandbox-studio/internal/souls"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/suggest"
 	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 	"github.com/lukaskoebe/sandbox-studio/internal/templatebuild"
@@ -648,6 +649,9 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Reminders agents set with `studio remind` wake their chats once, at their time.
 	rem := &reminders.Service{Store: st, Bus: bus, Log: log, Budget: turns, Every: reminderEvery}
 	integs = append(integs, rem) // serves remind
+	// Changes to settings agents suggest with `studio suggest`, which the user applies or declines.
+	sug := &suggest.Service{Store: st, Bus: bus, Log: log}
+	integs = append(integs, sug) // serves the suggest calls and settles suggest.* cards
 	// The host's sleeps, told to an agent whose tool call ran across one (a timeout after
 	// the wake is the sleep's, not the command's).
 	hostSleeps := &hostsleep.Watcher{Log: log}
@@ -806,6 +810,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		jobSvc.Connected(id)
 	}
 	rem.SetMessenger(apiServer.ReminderMessenger())
+	// Applying a suggestion takes the settings pages' own steps.
+	sug.SetSettings(apiServer.SuggestionSettings())
 	apiServer.Integrations = integs
 	go apiServer.Lead.Run(ctx)
 	mgr.SetHarnessConfig(apiServer.HarnessConfig)
