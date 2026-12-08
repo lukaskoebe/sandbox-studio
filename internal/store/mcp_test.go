@@ -197,6 +197,16 @@ func TestMCPBroker(t *testing.T) {
 	if len(list) != 1 || list[0].SecretID != sec.ID || list[0].Placeholder != "studio-abc" || list[0].Hosts[0] != "api.github.com" {
 		t.Fatalf("broker secrets %+v", list)
 	}
+	if got.StopIdleMinutes != 0 {
+		t.Fatalf("a new server stops after %d idle minutes, not the default", got.StopIdleMinutes)
+	}
+	must(s.SetMCPStopIdle(ctx, work.ID, m.ID, -1))
+	if got, _ := s.MCPServer(ctx, work.ID, m.ID); got.StopIdleMinutes != -1 {
+		t.Fatalf("stop when idle: %d", got.StopIdleMinutes)
+	}
+	if err := s.SetMCPStopIdle(ctx, work.ID, "nope", 5); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an unknown server: %v", err)
+	}
 	in.Path, in.Integrity = "/opt/mcp/gh/node_modules/.bin/gh-mcp", "sha512-x"
 	must(s.SetMCPInstall(ctx, work.ID, m.ID, in, "added 1 package"))
 	if got, _ := s.MCPServer(ctx, work.ID, m.ID); got.Install.Path != in.Path || got.Install.Integrity != "sha512-x" {

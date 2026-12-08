@@ -38,6 +38,8 @@ type MCPServerView struct {
 	ScriptingDefaults mcp.Limits `json:"scriptingDefaults" doc:"The default limits with Scripting on"`
 	// Effective are the limits each computer's calls pass now.
 	EffectiveLimits mcp.Limits `json:"effectiveLimits" doc:"The limits each computer's calls to the server pass now"`
+	// Broker is how a package server's broker VM stands.
+	Broker *mcp.BrokerState `json:"broker,omitempty" doc:"How a package server's broker VM stands: whether it runs, its processes, and when it stops; absent for a remote server"`
 }
 
 // MCPFieldView is one field of a server's setup and its value; a secret field's value stays in
@@ -342,13 +344,28 @@ func (s *Server) registerMCP(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "getMCPServer", Method: http.MethodGet, Path: "/api/environments/{env}/mcp/{id}", Tags: tags,
+		Description: "The server, and for a package server how its broker VM stands (broker), which the list leaves out.",
 	}, func(ctx context.Context, in *mcpPath) (*struct{ Body MCPServerView }, error) {
-		_, m, err := s.mcpServer(ctx, in.Env, in.ID)
+		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
 		if err != nil {
 			return nil, err
 		}
 		v, err := s.mcpView(ctx, m)
+		v.Broker = svc.BrokerStateOf(ctx, m)
 		return &struct{ Body MCPServerView }{v}, apiError(err)
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "stopMCPBroker", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/{id}/stop", Tags: tags,
+		DefaultStatus: http.StatusNoContent,
+		Description: "Stops a package server's broker VM now, with its processes: the next call starts it again. " +
+			"409 while an install runs; 422 for a remote server, or while a companion in keep mode holds the VM up.",
+	}, func(ctx context.Context, in *mcpPath) (*struct{}, error) {
+		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return nil, mcpError(svc.StopBrokerNow(ctx, m))
 	})
 
 	type patchIn struct {
@@ -366,6 +383,8 @@ func (s *Server) registerMCP(api huma.API) {
 			// Scripting and Limits are the server's Scripting switch and its own rate limits.
 			Scripting *bool            `json:"scripting,omitempty" doc:"Lets agents call the server's tools as studio mcp commands and watch them, with higher limits. Turning it on answers the computers' mcp.scripting cards; turning it off ends the server's watches"`
 			Limits    *store.MCPLimits `json:"limits,omitempty" doc:"The server's own rate limits, per computer; 0 is the default of its Scripting state"`
+			// StopIdleMinutes is how long a package server's broker VM may sit idle.
+			StopIdleMinutes *int `json:"stopIdleMinutes,omitempty" minimum:"-1" maximum:"1440" doc:"A package server's broker VM stops after this many minutes without a call: 0 is the default, 10; -1 keeps it running once it started. Its processes take the new time at once"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -391,6 +410,11 @@ func (s *Server) registerMCP(api huma.API) {
 				limits = *in.Body.Limits
 			}
 			if m, err = svc.SetScripting(ctx, m, on, limits); err != nil {
+				return nil, mcpError(err)
+			}
+		}
+		if in.Body.StopIdleMinutes != nil {
+			if m, err = svc.SetStopIdle(ctx, m, *in.Body.StopIdleMinutes); err != nil {
 				return nil, mcpError(err)
 			}
 		}

@@ -52,6 +52,8 @@ Before you add one, the form shows exactly what Studio will run: the install, th
 
 A host the server's VM reaches, other than the package registry during the install, asks on Home like a computer's connection, naming the server: "Tracker MCP server", for example. What you allow there is for that server only.
 
+The server's VM starts at the first call that needs it; listing the tools doesn't. Its **VM** section shows whether it's running, with how many processes, and when it stops unless a call comes first. **Stop when idle for** sets how long it may sit idle first: 2 minutes, 10 (the default), 30, an hour, or **Never**, which keeps it running until Studio stops. A shorter time frees the host's memory sooner; a longer one spares the next call the few seconds the VM takes to start. Idle means no call, no install and no companion terminal open, and a companion set to **Keep running** holds the VM up however long it's idle. **Stop now** stops the VM and its processes at once; the next call starts it again.
+
 ### Sign in to a local server
 
 Some local servers sign in through a browser: the first time an agent uses one, its program tries to open the provider's sign-in page. The server's VM has no browser, so a card on Home says "Tracker wants you to sign in at auth.example.com" instead, naming the provider. Check that it's the provider you expect.
@@ -81,7 +83,7 @@ Some local servers only work with a program of their own running beside them: a 
 - **Checked by:** Studio runs a download only once its SHA-256 matches. Paste the hash, or give the release's checksum file. With neither, Studio pins the hash of the first download and shows it, and a later reinstall must find the same file.
 - **Arguments** and **Environment**, and **Secrets** for variables that take a secret's value: paste the value, which Studio keeps for the server as a secret named `MCP_<NAME>_<COMPANION>_<VARIABLE>` that no computer gets, or pick one of the environment's secrets. Never put a secret in the arguments.
 - **Ready port:** a port on `127.0.0.1` the program listens on once it's ready. The server's program waits for it before it starts.
-- **Runs:** **With the server** stops when the server's VM stops after 10 idle minutes. **Keep running** keeps the VM up for it, and Studio starts it again after a restart.
+- **Runs:** **With the server** stops when the server's VM stops, after its **Stop when idle for**. **Keep running** keeps the VM up for it, and Studio starts it again after a restart.
 
 The install downloads and checks the program. Each companion on the server's page shows whether it's running, how often it restarted and since when, with **Restart** and a **Log**. **Open terminal** shows the program's own screen and passes your keys to it: scan the QR code it shows, or type the pairing code it asks for. **Maximize** it to see a whole QR code; on a phone the text gets smaller to fit it. The **Log** maximizes too. It's never a shell; when the program exits, the terminal says so, and Studio starts it again. A changed download needs **Reinstall** before it runs. **Settings → MCP servers** says when a companion isn't running.
 

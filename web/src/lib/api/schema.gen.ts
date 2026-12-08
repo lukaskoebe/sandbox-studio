@@ -1138,6 +1138,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description The server, and for a package server how its broker VM stands (broker), which the list leaves out. */
         get: operations["getMCPServer"];
         put?: never;
         post?: never;
@@ -1334,6 +1335,23 @@ export interface paths {
         post: operations["openMCPLoginWindow"];
         /** @description Closes a sign-in's login window: its browser VM goes with everything the page kept. The sign-in stays, for the user's own browser. */
         delete: operations["closeMCPLoginWindow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stops a package server's broker VM now, with its processes: the next call starts it again. 409 while an install runs; 422 for a remote server, or while a companion in keep mode holds the VM up. */
+        post: operations["stopMCPBroker"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4916,6 +4934,28 @@ export interface components {
             /** @description A sign-in the program asked for, waiting for the user */
             waiting?: components["schemas"]["BrokerLogin"];
         };
+        BrokerState: {
+            /**
+             * @description What keeps the VM running however idle it is: a companion in keep mode, an install, or an open companion terminal
+             * @enum {string}
+             */
+            heldBy?: "keep" | "install" | "terminal";
+            /**
+             * Format: int64
+             * @description The computers' processes of the server that run in the VM now
+             */
+            processes: number;
+            /**
+             * @description running also covers a VM that is starting
+             * @enum {string}
+             */
+            state: "running" | "stopped";
+            /**
+             * Format: date-time
+             * @description When Studio stops the VM unless a call comes first; absent while it is stopped, held up, or set to never stop
+             */
+            stopsAt?: string;
+        };
         BrowserAction: {
             action: string;
             /** @enum {string} */
@@ -8013,6 +8053,8 @@ export interface components {
              * @enum {string}
              */
             auth: "none" | "header" | "oauth";
+            /** @description How a package server's broker VM stands: whether it runs, its processes, and when it stops; absent for a remote server */
+            broker?: components["schemas"]["BrokerState"];
             /** @description A package server's own sign-in: its program keeps the tokens in its broker VM, and Studio knows when and where the user signed in */
             brokerLogin?: components["schemas"]["BrokerLoginState"];
             /** @description A package server's broker VM, once Studio made it. Network rules for the server's own connections name it as their sandboxId */
@@ -8073,6 +8115,11 @@ export interface components {
             /** @enum {string} */
             status: "ready" | "failed" | "needs-login" | "off" | "installing";
             statusNote?: string;
+            /**
+             * Format: int64
+             * @description A package server's broker VM stops after this many minutes without a call: 0 is the default, 10; -1 keeps it running once it started
+             */
+            stopIdleMinutes: number;
             /** @description Which of server.json's entries Studio uses: remote:<index> or package:<index> */
             target: string;
             title: string;
@@ -8671,6 +8718,11 @@ export interface components {
             secretIds?: {
                 [key: string]: string;
             };
+            /**
+             * Format: int64
+             * @description A package server's broker VM stops after this many minutes without a call: 0 is the default, 10; -1 keeps it running once it started. Its processes take the new time at once
+             */
+            stopIdleMinutes?: number;
             title?: string;
             /** @description New field values; a secret field's replaces its secret's value, and an empty one clears a field that isn't required */
             values?: {
@@ -14529,6 +14581,38 @@ export interface operations {
                 id: string;
                 /** @description The sign-in's ID, from the mcp.login card or the server's waiting sign-in */
                 attempt: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    stopMCPBroker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
             };
             cookie?: never;
         };

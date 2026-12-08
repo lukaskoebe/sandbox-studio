@@ -794,6 +794,43 @@
         },
         "type": "object"
       },
+      "BrokerState": {
+        "additionalProperties": false,
+        "properties": {
+          "heldBy": {
+            "description": "What keeps the VM running however idle it is: a companion in keep mode, an install, or an open companion terminal",
+            "enum": [
+              "keep",
+              "install",
+              "terminal"
+            ],
+            "type": "string"
+          },
+          "processes": {
+            "description": "The computers' processes of the server that run in the VM now",
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "description": "running also covers a VM that is starting",
+            "enum": [
+              "running",
+              "stopped"
+            ],
+            "type": "string"
+          },
+          "stopsAt": {
+            "description": "When Studio stops the VM unless a call comes first; absent while it is stopped, held up, or set to never stop",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "processes"
+        ],
+        "type": "object"
+      },
       "BrowserAction": {
         "additionalProperties": false,
         "properties": {
@@ -9580,6 +9617,10 @@
             ],
             "type": "string"
           },
+          "broker": {
+            "$ref": "#/components/schemas/BrokerState",
+            "description": "How a package server's broker VM stands: whether it runs, its processes, and when it stops; absent for a remote server"
+          },
           "brokerLogin": {
             "$ref": "#/components/schemas/BrokerLoginState",
             "description": "A package server's own sign-in: its program keeps the tokens in its broker VM, and Studio knows when and where the user signed in"
@@ -9734,6 +9775,13 @@
           "statusNote": {
             "type": "string"
           },
+          "stopIdleMinutes": {
+            "description": "A package server's broker VM stops after this many minutes without a call: 0 is the default, 10; -1 keeps it running once it started",
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": -1,
+            "type": "integer"
+          },
           "target": {
             "description": "Which of server.json's entries Studio uses: remote:\u003cindex\u003e or package:\u003cindex\u003e",
             "type": "string"
@@ -9790,6 +9838,7 @@
           "companions",
           "scripting",
           "limits",
+          "stopIdleMinutes",
           "createdAt",
           "updatedAt"
         ],
@@ -11448,6 +11497,13 @@
             },
             "description": "Other secrets of the environment for secret fields, by field",
             "type": "object"
+          },
+          "stopIdleMinutes": {
+            "description": "A package server's broker VM stops after this many minutes without a call: 0 is the default, 10; -1 keeps it running once it started. Its processes take the new time at once",
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": -1,
+            "type": "integer"
           },
           "title": {
             "maxLength": 200,
@@ -22882,6 +22938,7 @@
         "x-studio-tier": "step-up"
       },
       "get": {
+        "description": "The server, and for a package server how its broker VM stands (broker), which the list leaves out.",
         "operationId": "getMCPServer",
         "parameters": [
           {
@@ -23881,6 +23938,53 @@
           "mcp"
         ],
         "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/stop": {
+      "post": {
+        "description": "Stops a package server's broker VM now, with its processes: the next call starts it again. 409 while an install runs; 422 for a remote server, or while a companion in keep mode holds the VM up.",
+        "operationId": "stopMCPBroker",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/mcp/{id}/test": {

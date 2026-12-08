@@ -59,6 +59,8 @@ var tierLists = map[remote.Tier][]string{
 		"decideApproval", "sendReviewFeedback",
 		// MCP watches agents started
 		"stopMCPWatch",
+		// a local MCP server's VM, as a computer's
+		"stopMCPBroker",
 		// Lead
 		"askLead", "leadSeen", "summarizeLeadDay", "createLeadOrder", "setLeadOrder", "deleteLeadOrder", "runLeadOrder", "createLeadPlan",
 		"messageLeadPlan", "cancelLeadPlan",

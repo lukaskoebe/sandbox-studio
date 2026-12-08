@@ -41,6 +41,7 @@ import {
 } from "@/components/mcp/tools"
 import { Ident } from "@/components/ident"
 import { BrokerSignInSection } from "@/components/mcp/broker-sign-in"
+import { BrokerVmSection } from "@/components/mcp/broker-vm"
 import { CompanionsSection } from "@/components/mcp/companions"
 import { LimitsSection, ScriptingSection } from "@/components/mcp/scripting"
 import { ServerWatches } from "@/components/mcp/watches"
@@ -162,6 +163,7 @@ export function McpServerSettings({ env, id }: { env: string; id: string }) {
       <SignInSection env={env} server={m} />
       <BrokerSignInSection env={env} server={m} />
       {m.install && <Install env={env} server={m} />}
+      {m.install && <BrokerVmSection env={env} server={m} />}
       {m.install && <CompanionsSection env={env} server={m} />}
       <Setup key={setupKey(m)} env={env} server={m} />
       <Computers env={env} server={m} />

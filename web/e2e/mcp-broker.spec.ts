@@ -438,3 +438,78 @@ test("a server no registry lists is found on npm or by its link, and drafted fro
     "Studio reads links to github.com, npmjs.com and pypi.org"
   )
 })
+
+test("a local server's page shows its VM, how long it may sit idle, and Stop now", async ({
+  page,
+  api,
+  env,
+}) => {
+  const base = `/api/environments/${env}/mcp`
+  const slug = sandboxName("idle")
+  const res = await api.request.post(base, {
+    data: {
+      json: entry("@e2e/tracker@1.4.2"),
+      slug,
+      values: { PROJECT: "core", TRACKER_KEY: "e2e-mcp-key" },
+    },
+  })
+  expect(res.status(), await res.text()).toBe(201)
+  const created = (await res.json()) as Server
+  expect(await installed(api, env, created.id)).toMatchObject({
+    status: "ready",
+  })
+
+  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  const vm = page.getByRole("region", { name: "VM" })
+  await expect(vm).toContainText("Stopped")
+  await expect(vm).toContainText("Starts at the next call that needs it.")
+  await expect(vm.getByRole("button", { name: "Stop now" })).toHaveCount(0)
+
+  // A computer's call starts it.
+  const id = await api.createSandbox(sandboxName("idle"))
+  await api.guestReady(id)
+  const found = (await api.json<MCPCall>(
+    "POST",
+    `/api/e2e/sandboxes/${id}/mcp`,
+    { slug, tool: "search", arguments: { query: "login" }, wait: true }
+  ))!
+  expect(found.error).toBeUndefined()
+  await expect(vm).toContainText("Running, with 1 process for computers")
+  await expect(vm).toContainText(/At (\w{3} \d{1,2} )?\d?\d:\d\d/)
+
+  // How long it may sit idle: the default, then 2 minutes, then never.
+  const idle = vm.getByLabel("Stop when idle for")
+  await expect(idle).toContainText("10 minutes")
+  await idle.click()
+  await page.getByRole("option", { name: "2 minutes" }).click()
+  await expect(idle).toContainText("2 minutes")
+  await expect
+    .poll(
+      async () =>
+        (await api.json<{ stopIdleMinutes: number }>(
+          "GET",
+          `${base}/${created.id}`
+        ))!.stopIdleMinutes
+    )
+    .toBe(2)
+  await idle.click()
+  await page.getByRole("option", { name: "Never" }).click()
+  await expect(vm).toContainText("Never: it keeps running until Studio stops.")
+
+  // Stop now stops it with its processes; the next call starts it again.
+  await vm.getByRole("button", { name: "Stop now" }).click()
+  await expect(vm).toContainText("Stopped")
+  const again = (await api.json<MCPCall>(
+    "POST",
+    `/api/e2e/sandboxes/${id}/mcp`,
+    {
+      slug,
+      tool: "search",
+      arguments: { query: "deploy" },
+      wait: true,
+    }
+  ))!
+  expect(again.error).toBeUndefined()
+  await expect(vm).toContainText("Running")
+  await api.json("DELETE", `${base}/${created.id}`)
+})

@@ -27,7 +27,8 @@ import (
 // the VM and a process of the server for the calling computer, whose stdio the guest agent
 // carries over a KindMCP stream; Studio's MCP client speaks to it as to a remote server. Lists
 // come from the pinned tools, so a list never starts the VM. A process stops after
-// processIdle without calls, and the VM once it has none left.
+// processIdle without calls, and the VM once it sat idle for the server's Stop when idle for
+// (idle.go).
 
 // Brokers runs the broker VMs of package servers (sandboxes.Manager).
 type Brokers interface {
@@ -58,7 +59,7 @@ type Guest interface {
 const (
 	// processIdle stops a computer's process of a package server after this long without calls.
 	processIdle = 10 * time.Minute
-	// brokerIdle stops a broker VM that ran no process for this long.
+	// brokerIdle is how long a broker VM may sit idle by default (MCPServer.StopIdleMinutes 0).
 	brokerIdle = 10 * time.Minute
 	// installTimeout bounds an install job: booting the VM, the install and listing the tools.
 	installTimeout = agentproto.MCPInstallTimeout*time.Second + 5*time.Minute
@@ -410,9 +411,15 @@ func (s *Service) broker(ctx context.Context, m store.MCPServer) (store.Sandbox,
 	s.mu.Unlock()
 	l.Lock()
 	defer l.Unlock()
+	s.mu.Lock()
+	_, known := s.brokers.used[m.ID]
+	s.mu.Unlock()
 	sb, err := s.Brokers.EnsureBroker(ctx, m.EnvironmentID, m.ID, m.Slug)
 	if err == nil {
 		s.touchBroker(m)
+		if !known {
+			s.publish(m.EnvironmentID, m.ID) // it started, most likely: the server's page says so
+		}
 	}
 	return sb, err
 }
@@ -436,11 +443,29 @@ func (s *Service) stopBroker(ctx context.Context, m store.MCPServer) {
 	if err := s.Brokers.StopBroker(context.WithoutCancel(ctx), m.EnvironmentID, m.ID); err != nil {
 		s.log().Warn("stopping an MCP server's broker VM", "mcp", m.Slug, "err", err)
 	}
+	s.publish(m.EnvironmentID, m.ID)
 }
 
-// stopIdleBrokers stops the broker VMs that ran no process for brokerIdle.
+// usedBroker notes a call through one of a server's broker processes: the VM's idle time starts
+// again. It says whether the last use was over a minute ago, so the server's page, which shows
+// when the VM stops, is worth telling. The caller holds s.mu.
+func (s *Service) usedBroker(u *upstream) bool {
+	if u.proc == nil {
+		return false
+	}
+	if s.brokers.used == nil {
+		s.brokers.used = map[string]brokerUse{}
+	}
+	now := time.Now()
+	last, ok := s.brokers.used[u.proc.server.ID]
+	s.brokers.used[u.proc.server.ID] = brokerUse{envID: u.proc.server.EnvironmentID, at: now}
+	return !ok || last.at.Before(now.Add(-time.Minute))
+}
+
+// stopIdleBrokers stops the broker VMs that sat idle for their server's Stop when idle for
+// (idle.go): no call for that long, no process, install or companion terminal.
 func (s *Service) stopIdleBrokers(ctx context.Context) {
-	cut := time.Now().Add(-brokerIdle)
+	now := time.Now()
 	s.mu.Lock()
 	busy := map[string]bool{}
 	for k := range s.sessions {
@@ -452,17 +477,26 @@ func (s *Service) stopIdleBrokers(ctx context.Context) {
 	for id := range s.brokers.viewers {
 		busy[id] = true // a companion's terminal is open
 	}
-	var idle []store.MCPServer
+	var quiet []store.MCPServer
+	since := map[string]time.Time{}
 	for id, u := range s.brokers.used {
-		if !busy[id] && u.at.Before(cut) {
-			idle = append(idle, store.MCPServer{ID: id, EnvironmentID: u.envID})
+		// The shortest time a server can set: whether it is that server's comes next.
+		if !busy[id] && u.at.Before(now.Add(-time.Minute)) {
+			quiet = append(quiet, store.MCPServer{ID: id, EnvironmentID: u.envID})
+			since[id] = u.at
 		}
 	}
 	s.mu.Unlock()
-	for _, m := range idle {
-		if full, err := s.Store.MCPServer(ctx, m.EnvironmentID, m.ID); err == nil && keepsRunning(full) {
+	for _, m := range quiet {
+		full, err := s.Store.MCPServer(ctx, m.EnvironmentID, m.ID)
+		if err == nil && keepsRunning(full) {
 			s.touchBroker(full) // a companion in keep mode runs
 			continue
+		}
+		if err == nil {
+			if idle := stopIdleFor(full); idle == 0 || since[m.ID].After(now.Add(-idle)) {
+				continue // set to never stop, or not idle long enough yet
+			}
 		}
 		if _, st, err := s.Brokers.BrokerStatus(ctx, m.EnvironmentID, m.ID); err == nil && !brokerRuns(st) {
 			s.mu.Lock()
@@ -470,7 +504,7 @@ func (s *Service) stopIdleBrokers(ctx context.Context) {
 			s.mu.Unlock()
 			continue
 		}
-		s.log().Info("stopping an idle MCP broker VM", "mcp", m.ID)
+		s.log().Info("stopping an idle MCP broker VM", "mcp", m.ID, "stops", stopIdleNote(full))
 		s.stopBroker(ctx, m)
 	}
 }
@@ -576,7 +610,7 @@ func (s *Service) dialStdio(ctx context.Context, e endpoint, computer string, op
 		}
 		return nil, maskErr(err, e.Secrets)
 	}
-	u := &upstream{cs: cs, config: e.hash(), status: &statusLog{}, idle: processIdle,
+	u := &upstream{cs: cs, config: e.hash(), status: &statusLog{}, idle: processIdleFor(m),
 		proc: &brokerProc{server: m, brokerID: sb.ID, computer: req.Computer, started: time.Now()}}
 	u.used.Store(time.Now().Unix())
 	return u, nil

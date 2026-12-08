@@ -59,6 +59,9 @@ type MCPServer struct {
 	Scripting bool `json:"scripting" doc:"Agents may call the server's tools as studio mcp commands and watch them, with higher limits"`
 	// Limits override the default rate limits of the server's scripting state; 0 is the default.
 	Limits MCPLimits `json:"limits" doc:"The rate limits on each computer's calls to the server, where the user set them; 0 is the default of the server's scripting state"`
+	// StopIdleMinutes is how long a package server's broker VM may sit idle before Studio stops
+	// it: 0 is the default, 10 minutes; -1 never stops it.
+	StopIdleMinutes int `json:"stopIdleMinutes" minimum:"-1" maximum:"1440" doc:"A package server's broker VM stops after this many minutes without a call: 0 is the default, 10; -1 keeps it running once it started"`
 	// BrokerID is a package server's broker VM row, once Studio made it.
 	BrokerID  string    `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -185,14 +188,15 @@ type MCPCall struct {
 }
 
 const mcpServerCols = "id, environment_id, slug, title, source, server_json, target, field_values, auth, assign_all, status, status_note, artifact, broker_id, created_at, updated_at, companions, " +
-	"scripting, limit_reads, limit_writes, limit_day"
+	"scripting, limit_reads, limit_writes, limit_day, stop_idle_min"
 
 func scanMCPServer(row interface{ Scan(...any) error }) (MCPServer, error) {
 	var m MCPServer
 	var serverJSON, fields, install, companions string
 	var created, updated int64
 	err := row.Scan(&m.ID, &m.EnvironmentID, &m.Slug, &m.Title, &m.Source, &serverJSON, &m.Target, &fields, &m.Auth, &m.AssignAll,
-		&m.Status, &m.StatusNote, &install, &m.BrokerID, &created, &updated, &companions, &m.Scripting, &m.Limits.Reads, &m.Limits.Writes, &m.Limits.Day)
+		&m.Status, &m.StatusNote, &install, &m.BrokerID, &created, &updated, &companions, &m.Scripting, &m.Limits.Reads, &m.Limits.Writes, &m.Limits.Day,
+		&m.StopIdleMinutes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, ErrNotFound
 	}

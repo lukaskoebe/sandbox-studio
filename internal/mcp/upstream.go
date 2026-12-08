@@ -286,8 +286,12 @@ func (s *Service) session(ctx context.Context, m store.MCPServer, sandboxID stri
 		s.mu.Lock()
 		u := s.sessions[key]
 		if u != nil && u.config == e.hash() {
+			moved := s.usedBroker(u)
 			s.mu.Unlock()
 			u.used.Store(time.Now().Unix())
+			if moved {
+				s.publish(m.EnvironmentID, m.ID)
+			}
 			return u, e, nil
 		}
 		if d := s.dialing[key]; d != nil {
@@ -345,6 +349,9 @@ func (s *Service) connect(ctx context.Context, m store.MCPServer, e endpoint, ke
 	}
 	s.sessions[key] = u
 	s.mu.Unlock()
+	if u.proc != nil {
+		s.publish(m.EnvironmentID, m.ID) // the server's page counts its VM's processes
+	}
 	if key.sandboxID != "" {
 		// On connect, the list is read again: a changed tool drops back to review.
 		if tools, err := listTools(ctx, u.cs); err == nil {
@@ -393,6 +400,9 @@ func (s *Service) closeIdle(ctx context.Context) error {
 		s.mu.Unlock()
 		if u != nil {
 			s.drop(k, u)
+			if u.proc != nil {
+				s.publish(u.proc.server.EnvironmentID, k.mcpID)
+			}
 		}
 	}
 	return nil

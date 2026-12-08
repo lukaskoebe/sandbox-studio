@@ -19,6 +19,11 @@
   **Treat as read** under it on the server's page, and its calls count as reads too. Only you
   can set it; its policy still holds, so a watch of a tool at Review asks once, and a new
   definition of the tool turns it off again.
+- **Stop when idle for.** A local MCP server's VM no longer always stops after 10 idle minutes:
+  its page has a **VM** section with **Stop when idle for** (2 minutes, 10, 30, an hour or
+  Never), whether the VM runs, with how many processes, when it stops, and what holds it up,
+  such as a companion set to Keep running. **Stop now** stops it at once; the next call starts
+  it again.
 - **A teammate's desk lists its threads as one list.** A card per thread, by day, was hard to
   read. The desk now opens with the cards that wait for you, then its threads as rows grouped
   by what needs you (Needs you, Working, Earlier), each with one line of where it stands and

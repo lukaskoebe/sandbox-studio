@@ -285,6 +285,12 @@ func TestPackageServerCompanions(t *testing.T) {
 	if !brokers.runs(m.ID) {
 		t.Fatal("an idle VM with a companion in keep mode stopped")
 	}
+	if st := f.svc.BrokerStateOf(f.ctx, m); st.State != BrokerRunning || st.HeldBy != HeldByKeep || st.StopsAt != nil {
+		t.Fatalf("held up by the companion %+v", st)
+	}
+	if err := f.svc.StopBrokerNow(f.ctx, m); !errors.Is(err, ErrInvalid) || !brokers.runs(m.ID) {
+		t.Fatalf("Stop now with a companion in keep mode: %v", err)
+	}
 
 	// Restart and the log, its secrets masked.
 	guest.set(func(g *fakeGuest) { g.comp.output = "paired, key db-key-value-42\n" })

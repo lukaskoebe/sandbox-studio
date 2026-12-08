@@ -238,7 +238,21 @@ A package runs in a broker VM of its own, of the kind `mcp-broker`, one per serv
 (`internal/sandboxes/broker.go`, `internal/mcp/broker.go`). A broker isn't a computer: it isn't
 listed, and it has no teammate, no security level and none of the environment's secrets. Like
 the browser VM, it is created from the base image when first needed, started when needed, and
-stopped after 10 idle minutes.
+stopped once idle.
+
+**Stop when idle for** (`internal/mcp/idle.go`, `mcp_servers.stop_idle_min`, migration 090) is
+the server's idle time: 0 is the default, 10 minutes; up to 1440; -1 is never, and the VM then
+runs until Studio stops. Idle is no call through one of its processes (each call counts, not
+only the first), no install, no open companion terminal and no companion in `keep` mode, which
+holds the VM up and is started again every minute. The idle job runs every minute, so a VM
+stops within a minute of its time. A computer's process closes after 10 idle minutes, or after
+the server's time when that is shorter; a change applies to the running processes at once.
+`GET /mcp/{id}` adds `broker`: `running` or `stopped`, the processes, `stopsAt` and what holds it
+up (`heldBy`: `keep`, `install` or `terminal`), which the server's **VM** section shows with the
+setting. `POST /mcp/{id}/stop` (**Stop now**, Steer tier like a computer's stop) closes the
+processes and stops the VM; the next call starts it again. It refuses while an install runs
+(409) and while a companion in `keep` mode would start the VM again (422). Starting, stopping
+and a call over a minute after the last publish `mcp`, so the page stays current.
 
 **What Studio takes.**
 
@@ -302,9 +316,10 @@ was pinned and what was found.
 the recorded program with the arguments, and the env with the fields' values, in
 `~/mcp/<slug>/<computer>`. Studio speaks MCP over the process's stdio (go-sdk's `IOTransport`)
 where it speaks HTTP to a remote server. The gate, the pinning, the policies and
-`https://mcp.studio.internal/<slug>` are the same. A process idle for 10 minutes stops. At most 8
-run at once; a ninth waits up to 10 seconds while Studio stops the one used least recently. A list
-comes from the pinned tools and never starts the broker. A test does.
+`https://mcp.studio.internal/<slug>` are the same. A process idle for 10 minutes stops, or
+sooner when the server's Stop when idle for is shorter. At most 8 run at once; a ninth waits up
+to 10 seconds while Studio stops the one used least recently. A list comes from the pinned
+tools and never starts the broker. A test does.
 
 **Secrets.** Each secret field has one of two modes:
 
@@ -471,7 +486,7 @@ broker VM (`internal/mcp/companions.go`, `internal/guest/companion.go`). Remote 
 - an optional ready port (`readyPort`), a port on 127.0.0.1 that the program listens on once it
   is ready. `readyTimeout` is how long to wait for it: 60 seconds when absent, at most 600.
 - when it runs (`mode`):
-  - `server`: while the broker runs, which stops after 10 idle minutes.
+  - `server`: while the broker runs, which stops after the server's Stop when idle for.
   - `keep`: Studio keeps the broker running for it. After Studio starts, a job that runs every
     minute starts the broker again.
 
@@ -799,14 +814,15 @@ Under `/api/environments/{env}`:
 |---|---|
 | `GET /mcp`, `POST /mcp` | list; set up from `json`, `template` or `registry` with `values`, `secretIds`, `assignAll`, `sandboxIds`, and for a package `package` (which one), `placeholders` and `companions` |
 | `POST /mcp/parse` | reads a source for the form: the suggested slug, the remotes and packages with their fields, which fields the JSON already filled, a package's `command`, or why it can't be used (`unusable`). Echoes no value |
-| `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds`, `placeholders`, `companions` (the whole list), `scripting` and `limits` (`{reads, writes, day}`, 0 the default). A server has `limitDefaults`, `scriptingDefaults` and `effectiveLimits`. A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts`, `installing`, `companions` and `companionStates` (each one's `state`, `code`, `error`, `restarts`, `started`, `next`, `program` and `sha256`) |
+| `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds`, `placeholders`, `companions` (the whole list), `scripting`, `limits` (`{reads, writes, day}`, 0 the default) and a package server's `stopIdleMinutes` ([Stop when idle for](#local-servers)). A server has `limitDefaults`, `scriptingDefaults` and `effectiveLimits`. A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts`, `installing`, `companions`, `companionStates` (each one's `state`, `code`, `error`, `restarts`, `started`, `next`, `program` and `sha256`) and `stopIdleMinutes`, and in `GET` alone `broker` (`state`, `processes`, `stopsAt`, `heldBy`) |
 | `POST /mcp/{id}/install` | reinstalls a package server: 202; 409 while an install runs, 422 for a remote server |
+| `POST /mcp/{id}/stop` | **Stop now**: stops a package server's broker VM with its processes: 204; 409 while an install runs, 422 for a remote server or while a companion in `keep` mode holds the VM up |
 | `GET /mcp/{id}/log` | a package server's last install output (`install`), and its processes' stderr while the broker runs (`processes`, by computer) |
 | `POST /mcp/{id}/companions/{name}/restart` | starts a [companion](#companion-programs) again at once; while the broker is stopped, starts the broker with all the server's companions. Answers the server; 409 while an install runs, 422 when the server is off or the companion waits for a reinstall |
 | `GET /mcp/{id}/companions/{name}/log` | `{output}`: the tail of the companion's output, its secrets masked; empty while the broker is stopped |
 | `GET /mcp/{id}/companions/{name}/terminal?cols=&rows=` | the companion's terminal (WebSocket, framed as a computer's terminal): its screen, and keys to it. 409 while the broker is stopped |
 | `PUT /mcp/{id}/assignments` | `{all, sandboxIds}` |
-| `GET /mcp/{id}/tools`, `PATCH /mcp/{id}/tools/{name}` | the pinned tools, with `definition` and `before`; `{policy}` |
+| `GET /mcp/{id}/tools`, `PATCH /mcp/{id}/tools/{name}` | the pinned tools, with `definition`, `before` and `treatAsRead`; `{policy}`, `{treatAsRead}` or both |
 | `POST /mcp/{id}/test` | connects and lists the tools; `changed` says the list differed |
 | `GET /mcp/{id}/calls` | the call log, newest first |
 | `GET /mcp/watches?sandboxId=&mcpId=&live=&limit=` | the agents' [watches](#scripting-and-watches): the live ones first, then the newest, with the server's slug and title, the computer's name, and for an ended one its `cause` |

@@ -20,6 +20,19 @@ func (s *Store) SetMCPScripting(ctx context.Context, envID, id string, scripting
 	return nil
 }
 
+// SetMCPStopIdle saves how long a server's broker VM may sit idle (MCPServer.StopIdleMinutes).
+func (s *Store) SetMCPStopIdle(ctx context.Context, envID, id string, minutes int) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE mcp_servers SET stop_idle_min = ?, updated_at = ? WHERE environment_id = ? AND id = ?`,
+		minutes, now(), envID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // MCPCallDay is a computer's calls to a server on one day, against the daily cap.
 type MCPCallDay struct {
 	Calls int
