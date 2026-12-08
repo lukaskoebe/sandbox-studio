@@ -814,7 +814,17 @@ func (s *Store) SetMCPToolTreatAsRead(ctx context.Context, mcpID, name string, r
 // is seen from then on, as deciding its card would make it. ErrNotFound if the server has no
 // such tool.
 func (s *Store) SetMCPToolPolicy(ctx context.Context, mcpID, name, policy string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE mcp_tools SET policy = ?,
+	return SetMCPToolPolicyTx(ctx, s.db, mcpID, name, policy)
+}
+
+// MCPToolTx is MCPTool inside tx.
+func MCPToolTx(ctx context.Context, tx Tx, mcpID, name string) (MCPTool, error) {
+	return scanMCPTool(tx.QueryRowContext(ctx, "SELECT "+mcpToolCols+" FROM mcp_tools WHERE mcp_id = ? AND name = ?", mcpID, name))
+}
+
+// SetMCPToolPolicyTx is SetMCPToolPolicy inside tx.
+func SetMCPToolPolicyTx(ctx context.Context, tx Tx, mcpID, name, policy string) error {
+	res, err := tx.ExecContext(ctx, `UPDATE mcp_tools SET policy = ?,
 		prev_def = CASE WHEN state = 'changed' THEN '' ELSE prev_def END,
 		state = CASE WHEN state = 'changed' THEN 'seen' ELSE state END
 		WHERE mcp_id = ? AND name = ?`, policy, mcpID, name)

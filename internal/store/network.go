@@ -174,6 +174,13 @@ func nullable(s string) any {
 
 // CreateRule inserts r, assigning its ID, creation time and, unless set, the manual origin.
 func (s *Store) CreateRule(ctx context.Context, r Rule) (Rule, error) {
+	r = NewRule(r)
+	return r, insertRule(ctx, s.db, r)
+}
+
+// NewRule is r as CreateRule writes it: with a new ID, the creation time and, unless set, the
+// manual origin.
+func NewRule(r Rule) Rule {
 	r.ID, r.CreatedAt = NewID(), time.Unix(now(), 0)
 	if r.Ports == nil {
 		r.Ports = []int{}
@@ -181,7 +188,12 @@ func (s *Store) CreateRule(ctx context.Context, r Rule) (Rule, error) {
 	if r.Origin == "" {
 		r.Origin = OriginManual
 	}
-	return r, insertRule(ctx, s.db, r)
+	return r
+}
+
+// InsertRuleTx is CreateRule's write inside tx, for r as NewRule made it.
+func InsertRuleTx(ctx context.Context, tx Tx, r Rule) error {
+	return insertRule(ctx, tx, r)
 }
 
 // insertRule writes a rule with the ID and creation time it has. A rule without an origin
@@ -205,19 +217,27 @@ func insertRule(ctx context.Context, q execer, r Rule) error {
 
 // UpdateRule replaces the editable fields of a rule.
 func (s *Store) UpdateRule(ctx context.Context, r Rule) (Rule, error) {
-	config, err := json.Marshal(r.Config)
-	if err != nil {
+	if err := UpdateRuleTx(ctx, s.db, r); err != nil {
 		return r, err
-	}
-	res, err := s.db.ExecContext(ctx, "UPDATE rules SET sandbox_id = ?, teammate_id = ?, host = ?, ports = ?, action = ?, config = ?, note = ?, method = ?, path_prefix = ?, browser_only = ? WHERE environment_id = ? AND id = ?",
-		nullable(r.SandboxID), nullable(r.TeammateID), r.Host, joinPorts(r.Ports), r.Action, string(config), r.Note, r.Method, r.PathPrefix, r.BrowserOnly, r.EnvironmentID, r.ID)
-	if err != nil {
-		return r, err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return r, ErrNotFound
 	}
 	return s.Rule(ctx, r.EnvironmentID, r.ID)
+}
+
+// UpdateRuleTx is UpdateRule's write inside tx.
+func UpdateRuleTx(ctx context.Context, tx Tx, r Rule) error {
+	config, err := json.Marshal(r.Config)
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, "UPDATE rules SET sandbox_id = ?, teammate_id = ?, host = ?, ports = ?, action = ?, config = ?, note = ?, method = ?, path_prefix = ?, browser_only = ? WHERE environment_id = ? AND id = ?",
+		nullable(r.SandboxID), nullable(r.TeammateID), r.Host, joinPorts(r.Ports), r.Action, string(config), r.Note, r.Method, r.PathPrefix, r.BrowserOnly, r.EnvironmentID, r.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // Rule returns one rule of an environment.
@@ -249,7 +269,35 @@ func (s *Store) Rules(ctx context.Context, envID string) ([]Rule, error) {
 
 // DeleteRule removes a rule.
 func (s *Store) DeleteRule(ctx context.Context, envID, id string) error {
-	res, err := s.db.ExecContext(ctx, "DELETE FROM rules WHERE environment_id = ? AND id = ?", envID, id)
+	return DeleteRuleTx(ctx, s.db, envID, id)
+}
+
+// RulesOfHostTx lists the rules of an environment for one host pattern, as written, inside tx.
+func RulesOfHostTx(ctx context.Context, tx Tx, envID, host string) ([]Rule, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT "+ruleCols+" FROM rules WHERE environment_id = ? AND host = ? ORDER BY created_at, id", envID, host)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Rule{}
+	for rows.Next() {
+		r, err := scanRule(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// RulesOfHost is RulesOfHostTx on its own.
+func (s *Store) RulesOfHost(ctx context.Context, envID, host string) ([]Rule, error) {
+	return RulesOfHostTx(ctx, s.db, envID, host)
+}
+
+// DeleteRuleTx is DeleteRule inside tx.
+func DeleteRuleTx(ctx context.Context, tx Tx, envID, id string) error {
+	res, err := tx.ExecContext(ctx, "DELETE FROM rules WHERE environment_id = ? AND id = ?", envID, id)
 	if err != nil {
 		return err
 	}
