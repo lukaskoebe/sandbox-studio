@@ -27,6 +27,27 @@ You can add the same server more than once, such as two sites of one tracker or 
 
 Studio connects to remote servers over HTTPS, with Streamable HTTP or the older SSE transport. A server that takes no key and asks for a sign-in instead is added waiting for one: its page opens with **Sign in**.
 
+### Settings the entry doesn't declare
+
+A registry entry may name fewer settings than its server needs, while the server's docs or its `.env.example` list more. Add those yourself, in the form or later in the server's **Setup**: a local server takes **environment variables**, a remote one **headers**. A registry entry that declares no settings says so above the list.
+
+1. Under **Environment variables** (or **Headers**), choose **Add variable** (or **Add header**).
+2. Type its name, as the server's docs give it.
+3. Choose **Value** for a setting you may see again, such as an address, or **Secret** for a key or token. A secret goes into the vault like any key: Studio never shows it again or puts it on a command line, and a local server's secret can be a placeholder too.
+
+For example, a home automation server whose docs ask for its address and a long-lived token:
+
+| Name | Holds | Value |
+| --- | --- | --- |
+| `HOMEASSISTANT_URL` | Value | `https://homeassistant.example:8123` |
+| `HOMEASSISTANT_TOKEN` | Secret | the token |
+
+The server's processes get them when they start: a change on its page restarts them, each at its next call. A remote server's headers go with every request Studio sends it, and agents never see them. **Remove** takes one out, with the secret Studio made for it. They stay through a reinstall.
+
+Studio refuses names that would change how the server's program runs or that it sets itself, such as `PATH`, `HOME`, `NODE_OPTIONS` or anything starting with `PYTHON` or `LD_`, and headers such as `Host` or `Cookie`. A name the entry already declares is filled in its own field instead.
+
+A server for a device on your home network, such as the address above, reaches it like a computer does: add the host to **Settings → Ports and LAN → Local network**, and allow its connection when it asks on Home.
+
 ## Sign in to a server
 
 Some remote servers take no key: you sign in to their provider, and Studio keeps the sign-in. On the server's page, **Sign-in** shows whether Studio is signed in.

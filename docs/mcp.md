@@ -78,6 +78,57 @@ unless the user picks some (`PUT /mcp/{id}/assignments`). Builds and system VMs 
 The server keeps where it came from (`source`: `custom`, `template` or `registry`) and its
 server.json.
 
+### Extra settings
+
+A registry entry often declares less than its server needs: one for a home automation server
+may declare no environment variables while its docs name a URL and a token. The user adds such
+settings to any server, whatever its source (`internal/mcp/extras.go`, migration 097):
+
+- A package server takes **extra environment variables**, which each of its processes gets.
+- A remote server takes **extra headers**, which Studio's MCP client sends with every request to
+  it, as it sends declared ones. The agent's own headers are still never forwarded.
+
+`extras` on `POST /mcp` and `PATCH /mcp/{id}` is the list, each `{kind, name, secret}` with
+`kind` `env` or `header`. Its value is a field of its own, `env:<NAME>` or `header:<Name>`, in
+`values`, `secretIds` and `placeholders` like any field's, and `MCPServerView.fields` lists it
+after the server.json's. A plain one's value is kept and shown; a secret one's is a studio-only
+secret (`MCP_<SLUG>_ENV_<NAME>`), never sent to the browser or put on a command line, with the
+same value and placeholder modes as a declared secret field. `PATCH` with `extras` replaces the
+list: one left out loses its value and the secret Studio kept for it, and one turned from a
+value into a secret or back needs its value again. The extras live in a column of their own, not
+in the server.json, so a reinstall keeps them, as would a new server.json. Agents can't set
+them: the routes are the ones that edit a server's setup, at step-up.
+
+A change applies as a field's does: a remote server is connected with it first, and a package
+server's processes stop and start again with it at their next call.
+
+Studio refuses:
+
+- An environment variable that isn't `^[A-Za-z_][A-Za-z0-9_]{0,127}$`, or that would change how
+  the server's program runs or what Studio sets for it: what `agentproto.CheckMCPEnv` refuses
+  (`PATH`, `HOME`, `USER`, `SHELL`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `NODE_PATH`,
+  `NPM_CONFIG_*`, `UV_*`, `MISE_*`, `STUDIO_*`, the proxy and CA variables, …), any `PYTHON*`,
+  `BASH_FUNC_*`, `NODE_TLS_REJECT_UNAUTHORIZED` and the Java, Perl and Ruby option variables.
+  Names compare in upper case. A process takes at most 32 variables, the declared ones
+  included.
+- A header that isn't an RFC 7230 token, a hop-by-hop one, or one Studio manages: `Host`,
+  `Content-Length`, `Connection`, `Transfer-Encoding`, `Cookie`, `Mcp-Session-Id`,
+  `Mcp-Protocol-Version`, `User-Agent` and the others of `reservedHeaders`, and `Authorization`
+  while Studio's own OAuth sign-in is the server's ([Signing in](#signing-in)). A server that
+  sends its own `Authorization` offers no sign-in.
+- A name the server.json declares (its field takes the value), one given twice, a variable for a
+  remote server or a header for a package one, a value with a line break, and more than 32.
+
+A secret extra header makes a new remote server `auth` `header`, as a declared one does; a
+server signed in with OAuth stays so, and its extra headers go along with the sign-in's.
+
+**In Settings** (`web/src/components/mcp/extras.tsx`). The setup form and the server's Setup
+group a package's environment variables, or a remote's headers: the declared fields, then the
+extra ones, then **Add variable** or **Add header**. Each extra one has a name, **Value** or
+**Secret**, and Remove; a secret takes a value pasted there or a secret of the environment, and
+a package's offers placeholder mode. A registry entry that declares no settings gets a hint: "If
+its docs name environment variables (such as an URL or token), add them below."
+
 ## Templates and the registry
 
 **Templates** (`internal/mcp/templates.json`, embedded) are remote servers that take a plain
@@ -349,6 +400,10 @@ allows computers, not brokers: otherwise a server, and a secret it holds, could 
 the user allowed them (`brokerRules` in internal/policy). A host no rule covers raises the usual
 `network` card, which names "<title> MCP server". The rule it makes is the broker's alone, whatever
 scope the decision names: one for the environment would let every computer reach the host. Deleting the server deletes the broker, with its disks and rules.
+A broker follows the environment's [local network](network.md#local-network) list as a computer
+does: its connections take the same dialer and its lookups the same resolver, both of the
+environment, so a server for a device on the LAN reaches a listed name on a listed port, or a
+listed address as `<a-b-c-d>.lan.studio.internal`, once its card is allowed.
 The broker's rules are on the Network page under the server's title (scope filter "MCP server"),
 and they are edited there like any rule; the rule dialog lists each server that has a broker as
 a scope. The API names the broker in `MCPServerView.brokerSandboxId`, a rule for it by its

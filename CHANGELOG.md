@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **MCP servers take settings their registry entry doesn't declare.** A local server's setup
+  form and page now list its environment variables with **Add variable**, and a remote
+  server's list its headers with **Add header**: each a name and a Value, shown, or a Secret,
+  kept in the vault like a declared key and never shown again. A registry entry that declares
+  none, such as a home automation server that needs an address and a token, says to add them
+  from the server's docs. A change restarts a local server's processes at their next call, and
+  the settings stay through a reinstall. Names that would change how the program runs, such as
+  `PATH` or `NODE_OPTIONS`, and headers Studio sets, such as `Host`, are refused.
 - **An MCP call's card reads as a form, and you can change a call before it runs.** The
   arguments show as fields made from the tool's own schema: the server's words for each, choices,
   dates, lists and groups, with what the agent didn't set named as not set and chips for tools
