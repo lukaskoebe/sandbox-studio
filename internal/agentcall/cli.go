@@ -175,6 +175,10 @@ func RunCLI(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 			fmt.Fprintln(env.Stdout, mcpHelp)
 			return ExitOK
 		}
+		if len(args) > 1 && args[1] == "job" {
+			fmt.Fprintln(env.Stdout, jobHelp)
+			return ExitOK
+		}
 		if len(args) > 1 {
 			if cmd, _, ok := findCommand(cmds, args[1:]); ok {
 				printCommandHelp(env.Stdout, cmd)
@@ -197,6 +201,9 @@ func RunCLI(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 	}
 	if args[0] == "mcp" {
 		return runMCP(ctx, c, args[1:], env)
+	}
+	if args[0] == "job" {
+		return runJob(ctx, c, args[1:], env)
 	}
 	cmd, rest, ok := findCommand(cmds, args)
 	if group := groupCommands(cmds, args[0]); !ok && len(group) > 0 {
@@ -285,7 +292,7 @@ func runCall(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		}
 	}
 	name := pos[0]
-	if !slices.ContainsFunc(slices.Concat(commandTools(), scriptTools()), func(t Tool) bool { return t.Name == name }) {
+	if !slices.ContainsFunc(slices.Concat(commandTools(), scriptTools(), jobTools()), func(t Tool) bool { return t.Name == name }) {
 		fmt.Fprintf(env.Stderr, "studio call: unknown tool %q; `studio <command> --help` names a command's tool\n", name)
 		return ExitUsage
 	}
@@ -1015,7 +1022,7 @@ Commands:
 	for _, c := range cmds {
 		width = max(width, len(usageLine(c)))
 	}
-	for _, l := range mcpHelpLines {
+	for _, l := range slices.Concat(mcpHelpLines, jobHelpLines) {
 		width = max(width, len(l[0]))
 	}
 	group := ""
@@ -1033,6 +1040,10 @@ Commands:
 			continue // above, with the server commands
 		}
 		fmt.Fprintf(w, "  %-*s  %s\n", width, usageLine(c), firstSentence(c.tool.Description))
+	}
+	fmt.Fprintln(w)
+	for _, l := range jobHelpLines {
+		fmt.Fprintf(w, "  %-*s  %s\n", width, l[0], l[1])
 	}
 	fmt.Fprintln(w, "\n~/forge holds the pull requests of this sandbox's repositories as files; ~/memory holds your memory.")
 	fmt.Fprintln(w, "`studio links` lists the studio: links a message can use to point the user at a place in Studio.")

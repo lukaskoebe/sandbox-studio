@@ -1,0 +1,459 @@
+package agentcall
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+)
+
+// `studio job` (docs/agent-cli.md#jobs): long-running programs, such as a dev server or a
+// watcher, that Studio's guest agent runs apart from the agent's own process. The chat and the
+// computer's page list them; one that exits tells the chat that started it.
+
+// The job tools, which only `studio job` and `studio call` make.
+var (
+	JobStartCall = Tool{agentproto.MethodJobStart,
+		"Start a long-running program, such as a dev server, as a job Studio's guest agent runs apart from this agent, with its output kept.",
+		obj([]string{"command"}, map[string]any{
+			"command": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1,
+				"description": "One shell command line, or a program and its arguments"},
+			"name":  str("The job's name: letters, digits, dot, dash and underscore; default the program's name", "maxLength", agentproto.MaxJobName),
+			"dir":   str("The absolute directory it starts in; default the home directory", "maxLength", 4096),
+			"port":  map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The port it serves on"},
+			"quiet": map[string]any{"type": "boolean", "description": "Don't tell the chat when it exits"},
+		})}
+	JobListCall = Tool{agentproto.MethodJobList,
+		"List this computer's jobs: running ones, and the ones that ended in the last day.", obj(nil, map[string]any{})}
+	JobLogsCall = Tool{agentproto.MethodJobLogs,
+		"A job's output, from a byte offset, or its tail.",
+		obj([]string{"name"}, map[string]any{
+			"name": str("The job's name or ID", "maxLength", 64),
+			"from": map[string]any{"type": "integer", "description": "The byte offset to read from; negative reads the tail"},
+			"max":  map[string]any{"type": "integer", "minimum": 1, "maximum": agentproto.MaxJobLog},
+		})}
+	JobStopCall = Tool{agentproto.MethodJobStop,
+		"Stop a job: SIGTERM to its process group, SIGKILL 5 s later.",
+		obj([]string{"name"}, map[string]any{"name": str("The job's name or ID", "maxLength", 64)})}
+	JobRestartCall = Tool{agentproto.MethodJobRestart,
+		"Stop a job if it runs and start it again with the same command.",
+		obj([]string{"name"}, map[string]any{"name": str("The job's name or ID", "maxLength", 64)})}
+)
+
+func jobTools() []Tool {
+	return []Tool{JobStartCall, JobListCall, JobLogsCall, JobStopCall, JobRestartCall}
+}
+
+// jobHelpLines are `studio job`'s commands, for the help.
+var jobHelpLines = [][2]string{
+	{"job start [--name N] [--port P] -- <command...>", "Run a dev server or a watcher as a job, apart from you, with its output kept."},
+	{"job list", "This computer's jobs: running ones and the ones that ended today."},
+	{"job logs <name> [-f]", "A job's output; -f follows it."},
+	{"job stop <name> / job restart <name>", "Stop a job, or start it again with the same command."},
+}
+
+const jobHelp = `studio job: long-running programs, such as a dev server, a watcher or a build in watch mode,
+which Studio's guest agent runs apart from you. They keep running when your turn ends and when
+your harness stops, the chat and the computer's page list them, and the user can stop them.
+
+  studio job start [--name N] [--port P] [--quiet] -- <command...>
+  studio job list [--json]               this computer's jobs
+  studio job logs <name> [-f] [--all]    its output: the last 200 lines, -f follows, --all all Studio keeps
+  studio job stop <name>                 SIGTERM to its process group, SIGKILL 5 s later
+  studio job restart <name>              stop it if it runs, and start it again the same way
+
+  --name N    its name: letters, digits, dot, dash and underscore (default: the program's name,
+              with -2, -3 for a second and third). A running job's name is its own
+  --port P    the port it serves on: start waits up to 60 s for it to answer, and Studio shows it
+  --quiet     don't tell the chat when it exits
+  --dir D     where it starts (default: here)
+
+One word after -- is a shell command line (studio job start -- 'npm run dev > dev.log'), more are
+a program and its arguments (studio job start -- npm run dev). It runs as you, through a login
+shell, in a process group of its own, with stdin from /dev/null. Its output goes to
+/var/log/studio/jobs/<name>.log as well, which starts over at 8 MB.
+
+When a job exits by itself, Studio writes into the chat that started it, after its turn, with
+the exit code and its last lines; --quiet jobs don't. Stopping it, or the computer stopping,
+tells nobody. A job ends with its process group: what it started goes with it. Jobs don't start
+again after they exit or when the computer starts. At most 16 run at once.
+
+Exit codes: 0 done, 1 refused or failed (start: the job exited at once, or its port never
+answered), 2 a usage mistake.`
+
+// jobView is a job as job_list and job_start return it.
+type jobView = agentproto.JobInfo
+
+// runJob is `studio job ...`.
+func runJob(ctx context.Context, c Caller, args []string, env CLIEnv) int {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		w := env.Stdout
+		if len(args) == 0 {
+			w = env.Stderr
+		}
+		fmt.Fprintln(w, jobHelp)
+		if len(args) == 0 {
+			return ExitUsage
+		}
+		return ExitOK
+	}
+	verb, rest := args[0], args[1:]
+	for _, a := range rest {
+		if a == "--" {
+			break
+		}
+		if a == "--help" || a == "-h" {
+			fmt.Fprintln(env.Stdout, jobHelp)
+			return ExitOK
+		}
+	}
+	switch verb {
+	case "start":
+		return jobStart(ctx, c, rest, env)
+	case "list", "ls":
+		return jobList(ctx, c, rest, env)
+	case "logs", "log":
+		return jobLogs(ctx, c, rest, env)
+	case "stop", "restart":
+		if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
+			fmt.Fprintf(env.Stderr, "usage: studio job %s <name>\n", verb)
+			return ExitUsage
+		}
+		tool := agentproto.MethodJobStop
+		if verb == "restart" {
+			tool = agentproto.MethodJobRestart
+		}
+		raw, err := call(ctx, c, tool, map[string]any{"name": rest[0]})
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "studio job %s: %v\n", verb, err)
+			return ExitFailed
+		}
+		var j jobView
+		if err := json.Unmarshal(raw, &j); err != nil {
+			fmt.Fprintf(env.Stderr, "studio job %s: %v\n", verb, err)
+			return ExitFailed
+		}
+		if verb == "restart" {
+			return jobStarted(ctx, c, j, env)
+		}
+		fmt.Fprintf(env.Stdout, "%s %s.\n", j.Name, jobEnd(j))
+		return ExitOK
+	}
+	fmt.Fprintf(env.Stderr, "studio job: unknown command %q; studio job --help lists them\n", verb)
+	return ExitUsage
+}
+
+// jobStart is `studio job start`.
+func jobStart(ctx context.Context, c Caller, args []string, env CLIEnv) int {
+	params := map[string]any{}
+	var command []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			command = args[i+1:]
+			break
+		}
+		if !strings.HasPrefix(a, "-") {
+			// The command starts at the first word that is no flag; -- is only needed for a
+			// command whose first word starts with a dash.
+			command = args[i:]
+			break
+		}
+		name, value, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		switch name {
+		case "quiet":
+			params["quiet"] = true
+			continue
+		case "name", "port", "dir":
+		default:
+			fmt.Fprintf(env.Stderr, "studio job start: unknown flag %s; studio job --help lists them\n", a)
+			return ExitUsage
+		}
+		if !hasValue {
+			if i+1 >= len(args) {
+				fmt.Fprintf(env.Stderr, "studio job start: --%s needs a value\n", name)
+				return ExitUsage
+			}
+			i++
+			value = args[i]
+		}
+		switch name {
+		case "port":
+			p, err := strconv.Atoi(value)
+			if err != nil || p < 1 || p > 65535 {
+				fmt.Fprintf(env.Stderr, "studio job start: --port takes a port, not %q\n", value)
+				return ExitUsage
+			}
+			params["port"] = p
+		case "dir":
+			params["dir"] = fromHere(env, value)
+		default:
+			params[name] = value
+		}
+	}
+	if len(command) == 0 {
+		fmt.Fprintln(env.Stderr, "usage: studio job start [--name N] [--port P] [--quiet] -- <command...>")
+		return ExitUsage
+	}
+	params["command"] = command
+	if _, ok := params["dir"]; !ok && env.Getwd != nil {
+		if wd, err := env.Getwd(); err == nil {
+			params["dir"] = wd
+		}
+	}
+	raw, err := call(ctx, c, agentproto.MethodJobStart, params)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "studio job start: %v\n", err)
+		return ExitFailed
+	}
+	var j jobView
+	if err := json.Unmarshal(raw, &j); err != nil {
+		fmt.Fprintf(env.Stderr, "studio job start: %v\n", err)
+		return ExitFailed
+	}
+	return jobStarted(ctx, c, j, env)
+}
+
+// jobPortWait is how long a start waits for the job's port to answer.
+var jobPortWait = 60 * time.Second
+
+// jobStarted reports a job that was just started: running, with its port answering if it has
+// one, or ended at once with its last lines.
+func jobStarted(ctx context.Context, c Caller, j jobView, env CLIEnv) int {
+	if j.State != "running" {
+		fmt.Fprintf(env.Stderr, "studio job: %s %s at once.\n", j.Name, jobEnd(j))
+		printJobTail(ctx, c, j.Name, env.Stderr)
+		return ExitFailed
+	}
+	fmt.Fprintf(env.Stdout, "%s runs: %s\n", j.Name, agentproto.JobCommandLine(j.Command))
+	if j.Port == 0 {
+		fmt.Fprintf(env.Stdout, "Output: studio job logs %s, or %s\n", j.Name, j.Log)
+		return ExitOK
+	}
+	deadline := time.Now().Add(jobPortWait)
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(j.Port))
+	for i := 0; ; i++ {
+		if conn, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
+			conn.Close()
+			fmt.Fprintf(env.Stdout, "It answers on port %d. Output: studio job logs %s\n", j.Port, j.Name)
+			return ExitOK
+		}
+		if time.Now().After(deadline) {
+			fmt.Fprintf(env.Stderr, "studio job: %s runs, but nothing answers on port %d after %s. Its last lines:\n", j.Name, j.Port, Spell(jobPortWait))
+			printJobTail(ctx, c, j.Name, env.Stderr)
+			return ExitFailed
+		}
+		if i%4 == 3 {
+			// Every second or so: did it exit meanwhile?
+			if now, ok := findJob(ctx, c, j.ID); ok && now.State != "running" {
+				fmt.Fprintf(env.Stderr, "studio job: %s %s before it answered on port %d. Its last lines:\n", j.Name, jobEnd(now), j.Port)
+				printJobTail(ctx, c, j.ID, env.Stderr)
+				return ExitFailed
+			}
+		}
+		if !sleep(ctx, 250*time.Millisecond) {
+			return ExitFailed
+		}
+	}
+}
+
+func findJob(ctx context.Context, c Caller, id string) (jobView, bool) {
+	raw, err := call(ctx, c, agentproto.MethodJobList, map[string]any{})
+	if err != nil {
+		return jobView{}, false
+	}
+	var out struct {
+		Jobs []jobView `json:"jobs"`
+	}
+	if json.Unmarshal(raw, &out) != nil {
+		return jobView{}, false
+	}
+	for _, j := range out.Jobs {
+		if j.ID == id {
+			return j, true
+		}
+	}
+	return jobView{}, false
+}
+
+// printJobTail prints a job's last lines.
+func printJobTail(ctx context.Context, c Caller, name string, w io.Writer) {
+	raw, err := call(ctx, c, agentproto.MethodJobLogs, map[string]any{"name": name, "from": -1, "max": 4096})
+	if err != nil {
+		return
+	}
+	var l agentproto.JobLogs
+	if json.Unmarshal(raw, &l) != nil {
+		return
+	}
+	text := lastLines(l.Output, 20)
+	if text == "" {
+		fmt.Fprintln(w, "  (no output)")
+		return
+	}
+	for line := range strings.SplitSeq(text, "\n") {
+		fmt.Fprintln(w, "  "+line)
+	}
+}
+
+// lastLines is the last n lines of s, without its final newline.
+func lastLines(s string, n int) string {
+	s = strings.TrimRight(s, "\n")
+	lines := strings.Split(s, "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// jobEnd says how a job stands, for a sentence: "runs", "exited with code 1".
+func jobEnd(j jobView) string {
+	switch j.State {
+	case "running":
+		return "runs"
+	case "exited":
+		if j.Code != nil && *j.Code >= 0 {
+			return fmt.Sprintf("exited with code %d", *j.Code)
+		}
+		return "was ended by a signal"
+	case "stopped":
+		if j.StoppedBy == "user" {
+			return "was stopped by the user"
+		}
+		return "was stopped"
+	}
+	if j.EndReason == "computer" {
+		return "ended as the computer stopped"
+	}
+	return "ended: the computer's agent no longer knew it"
+}
+
+// jobList is `studio job list`.
+func jobList(ctx context.Context, c Caller, args []string, env CLIEnv) int {
+	asJSON := false
+	for _, a := range args {
+		if a != "--json" {
+			fmt.Fprintf(env.Stderr, "studio job list: unknown argument %q\n", a)
+			return ExitUsage
+		}
+		asJSON = true
+	}
+	raw, err := call(ctx, c, agentproto.MethodJobList, map[string]any{})
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "studio job list: %v\n", err)
+		return ExitFailed
+	}
+	if asJSON {
+		fmt.Fprintln(env.Stdout, string(raw))
+		return ExitOK
+	}
+	var out struct {
+		Jobs []jobView `json:"jobs"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		fmt.Fprintf(env.Stderr, "studio job list: %v\n", err)
+		return ExitFailed
+	}
+	if len(out.Jobs) == 0 {
+		fmt.Fprintln(env.Stdout, "This computer runs no jobs. `studio job --help` explains them.")
+		return ExitOK
+	}
+	now := time.Now()
+	tw := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tSTATE\tSINCE\tPORT\tCOMMAND")
+	for _, j := range out.Jobs {
+		since := ClockAt(time.Unix(j.Started, 0), now)
+		state := "running"
+		if j.State != "running" {
+			state = jobEnd(j)
+			since = ClockAt(time.Unix(j.Ended, 0), now)
+		}
+		port := ""
+		if j.Port != 0 {
+			port = strconv.Itoa(j.Port)
+		}
+		cmd := agentproto.JobCommandLine(j.Command)
+		if len(cmd) > 60 {
+			cmd = cmd[:57] + "..."
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", j.Name, state, since, port, cmd)
+	}
+	tw.Flush()
+	return ExitOK
+}
+
+// jobFollow is how often logs -f asks for more.
+var jobFollow = time.Second
+
+// jobLogs is `studio job logs`.
+func jobLogs(ctx context.Context, c Caller, args []string, env CLIEnv) int {
+	name, follow, all := "", false, false
+	for _, a := range args {
+		switch a {
+		case "-f", "--follow":
+			follow = true
+		case "--all":
+			all = true
+		default:
+			if strings.HasPrefix(a, "-") || name != "" {
+				fmt.Fprintln(env.Stderr, "usage: studio job logs <name> [-f] [--all]")
+				return ExitUsage
+			}
+			name = a
+		}
+	}
+	if name == "" {
+		fmt.Fprintln(env.Stderr, "usage: studio job logs <name> [-f] [--all]")
+		return ExitUsage
+	}
+	from := int64(-1)
+	max := 64 << 10
+	if all {
+		from = 0
+	}
+	first := true
+	for {
+		raw, err := call(ctx, c, agentproto.MethodJobLogs, map[string]any{"name": name, "from": from, "max": max})
+		if err != nil {
+			if ctx.Err() != nil {
+				return ExitOK
+			}
+			fmt.Fprintf(env.Stderr, "studio job logs: %v\n", err)
+			return ExitFailed
+		}
+		var l agentproto.JobLogs
+		if err := json.Unmarshal(raw, &l); err != nil {
+			fmt.Fprintf(env.Stderr, "studio job logs: %v\n", err)
+			return ExitFailed
+		}
+		out := l.Output
+		if first && !all {
+			out = lastLines(out, 200)
+			if out != "" {
+				out += "\n"
+			}
+		}
+		first = false
+		fmt.Fprint(env.Stdout, out)
+		from = l.To
+		if l.To-l.From >= int64(max) && (all || follow) {
+			continue // more is there already
+		}
+		if !follow || !l.Running {
+			if follow {
+				fmt.Fprintf(env.Stderr, "[%s %s]\n", l.Job.Name, jobEnd(l.Job))
+			}
+			return ExitOK
+		}
+		if !sleep(ctx, jobFollow) {
+			return ExitOK
+		}
+	}
+}

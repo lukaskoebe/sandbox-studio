@@ -246,8 +246,24 @@ type JobInfo struct {
 	Log       string `json:"log"`
 }
 
-// JobLogs is the reply of MethodJobLogs.
+// JobLogs is the reply of MethodJobLogs: the piece of output, and the job.
 type JobLogs struct {
 	JobLog
-	State string `json:"state"`
+	Job JobInfo `json:"job"`
+}
+
+// JobCommandLine is a job's command as one line, for people: a shell command line as it is,
+// a program's words quoted where the shell would need it.
+func JobCommandLine(command []string) string {
+	if len(command) == 1 {
+		return command[0]
+	}
+	out := make([]string, len(command))
+	for i, w := range command {
+		if w == "" || strings.ContainsAny(w, " \t\n'\"\\$`;&|<>(){}*?#~") {
+			w = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+		}
+		out[i] = w
+	}
+	return strings.Join(out, " ")
 }

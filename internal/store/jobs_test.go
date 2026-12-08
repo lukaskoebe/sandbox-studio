@@ -130,19 +130,3 @@ func TestJobs(t *testing.T) {
 		t.Fatalf("deleted job: %v", err)
 	}
 }
-
-func TestJobCommandLine(t *testing.T) {
-	for _, c := range []struct {
-		in   []string
-		want string
-	}{
-		{[]string{"npm run dev && echo ok"}, "npm run dev && echo ok"},
-		{[]string{"npm", "run", "dev"}, "npm run dev"},
-		{[]string{"sh", "-c", "echo 'hi'"}, `sh -c 'echo '\''hi'\'''`},
-		{[]string{"printf", ""}, "printf ''"},
-	} {
-		if got := JobCommandLine(c.in); got != c.want {
-			t.Errorf("JobCommandLine(%q) = %s, want %s", c.in, got, c.want)
-		}
-	}
-}

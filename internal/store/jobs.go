@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
 )
 
@@ -214,19 +213,4 @@ func (s *Store) UnsentJobNews(ctx context.Context) ([]Job, error) {
 func (s *Store) PruneJobs(ctx context.Context, before time.Time) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM jobs WHERE state != 'running' AND ended_at < ?", before.Unix())
 	return err
-}
-
-// JobCommandLine is a job's command as one line, for people.
-func JobCommandLine(command []string) string {
-	if len(command) == 1 {
-		return command[0]
-	}
-	out := make([]string, len(command))
-	for i, w := range command {
-		if w == "" || strings.ContainsAny(w, " \t\n'\"\\$`;&|<>(){}*?#~") {
-			w = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
-		}
-		out[i] = w
-	}
-	return strings.Join(out, " ")
 }
