@@ -1240,3 +1240,94 @@ func TestAgentWithBackgroundTasksIsNotRetired(t *testing.T) {
 		t.Fatal("the agent wasn't retired once its task ended")
 	}
 }
+
+// A harness's background tasks are listed while its agent runs. One that ends between turns
+// leaves a line, and End background work shuts an idle agent down, ending the rest; it is
+// refused while a turn runs.
+func TestEndBackground(t *testing.T) {
+	ctx := context.Background()
+	promptStarted := make(chan struct{})
+	releasePrompt := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releasePrompt) }) }
+	defer release()
+	held := 0
+	f := newFixture(t, &acptest.Agent{SessionID: "ses_1", Turns: []acptest.Turn{
+		{Steps: steps(`{"sessionUpdate":"async_task_spawned","asyncTaskId":"b1","taskType":"background","name":"npm run dev"}`,
+			`{"sessionUpdate":"async_task_spawned","asyncTaskId":"b2","taskType":"background","description":"Watch the tests"}`)},
+		{},
+	}, BeforePrompt: func() {
+		held++
+		if held == 2 {
+			close(promptStarted)
+			<-releasePrompt
+		}
+	}})
+	env := f.sb.EnvironmentID
+	f.wait(t, f.send(t, "Start the app").ID)
+	tasks := f.s.BackgroundTasks(f.chat.ID)
+	if len(tasks) != 2 || tasks[0].Name != "npm run dev" || tasks[1].Name != "Watch the tests" || tasks[0].Harness != "opencode" {
+		t.Fatalf("tasks %+v", tasks)
+	}
+
+	// Between turns, one ends: a line in the chat.
+	f.agent.Notify(json.RawMessage(`{"sessionUpdate":"async_task_state_update","asyncTaskId":"b1","taskType":"background","state":"completed"}`))
+	deadline := time.Now().Add(5 * time.Second)
+	var log Log
+	for {
+		log, _ = f.s.Get(ctx, env, f.chat.ID)
+		if strings.HasSuffix(kinds(log.Items), "marker:job") || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	last := log.Items[len(log.Items)-1]
+	if last.Marker == nil || last.Marker.Job == nil || last.Marker.Job.Harness != "opencode" || last.Marker.Job.Name != "npm run dev" || last.Marker.Job.EndReason != "" {
+		t.Fatalf("items %s, last %+v", kinds(log.Items), last.Marker)
+	}
+	if tasks := f.s.BackgroundTasks(f.chat.ID); len(tasks) != 1 {
+		t.Fatalf("tasks after the end %+v", tasks)
+	}
+
+	// While a turn runs, End background work is refused.
+	turn := f.send(t, "more")
+	<-promptStarted
+	if err := f.s.EndBackground(ctx, env, f.chat.ID); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("during a turn: %v", err)
+	}
+	release()
+	f.wait(t, turn.ID)
+
+	// Idle: the agent goes, and the task it had ends with it.
+	if err := f.s.EndBackground(ctx, env, f.chat.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f.s.get(f.chat.ID) != nil {
+		t.Fatal("the agent still runs")
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		log, _ = f.s.Get(ctx, env, f.chat.ID)
+		last = log.Items[len(log.Items)-1]
+		if (last.Marker != nil && last.Marker.Job != nil && last.Marker.Job.EndReason == EndAgent) || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if last.Marker == nil || last.Marker.Job == nil || last.Marker.Job.Name != "Watch the tests" || last.Marker.Job.EndReason != EndAgent {
+		t.Fatalf("items %s, last %+v", kinds(log.Items), last.Marker)
+	}
+	if tasks := f.s.BackgroundTasks(f.chat.ID); len(tasks) != 0 {
+		t.Fatalf("tasks after ending %+v", tasks)
+	}
+	c, _ := f.s.Store.Chat(ctx, env, f.chat.ID)
+	if c.State != store.ChatIdle {
+		t.Fatalf("chat %s", c.State)
+	}
+	// With no agent, there is nothing to end.
+	if err := f.s.EndBackground(ctx, env, f.chat.ID); err != nil {
+		t.Fatal(err)
+	}
+	// And the chat goes on with a new agent.
+	f.wait(t, f.send(t, "again").ID)
+}

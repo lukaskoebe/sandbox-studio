@@ -37,6 +37,10 @@ const (
 	// TopicRemote: remote access changed: its settings, a pairing, or the paired devices
 	// (internal/remote).
 	TopicRemote = "remote"
+	// TopicJobs: a chat's background work changed: a job started or ended (docs/agent-cli.md#jobs),
+	// or its harness's own background tasks did. ID names the chat, if any; SandboxID the
+	// computer.
+	TopicJobs = "jobs"
 )
 
 // StudioQuit is the ID of the TopicStudio event sent as Studio quits.

@@ -31,6 +31,7 @@ const (
 	MarkerCompaction  = "compaction"  // the agent compacted its context
 	MarkerTerminal    = "terminal"    // the turn happened in the TUI
 	MarkerUndo        = "undo"        // the user undid turns
+	MarkerJob         = "job"         // a job the chat's agent started, or its harness's own background task, ended
 )
 
 // MaxBody caps an item's stored body. Text beyond it is dropped and the body marked
@@ -48,6 +49,9 @@ type UserBody struct {
 	// Watch is set on the news of a watch the chat's agent started with `studio mcp watch`,
 	// which Studio sends when it fires or fails.
 	Watch *FromWatch `json:"watch,omitempty"`
+	// Job is set on the news of a job the chat's agent started with `studio job start`, which
+	// Studio sends when it exits.
+	Job *FromJob `json:"job,omitempty"`
 	// kept are the attached pictures Studio copied into its chat-images folder for the thread,
 	// recorded once the message is (Service.keepAttached).
 	kept []store.ChatImage
@@ -69,6 +73,16 @@ type FromWatch struct {
 	Server string `json:"server" doc:"The MCP server's slug"`
 	Tool   string `json:"tool"`
 	Event  string `json:"event" enum:"fired,failed" doc:"It fired, or three errors in a row ended it"`
+}
+
+// FromJob says which of the agent's jobs a message is the news of (docs/agent-cli.md#jobs).
+type FromJob struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Event is exited for a job whose program exited, gone for one its computer's guest agent
+	// no longer knew.
+	Event string `json:"event" enum:"exited,gone"`
+	Code  int    `json:"code" doc:"An exited job's exit code; -1 when a signal ended it"`
 }
 
 // Mention is a file of the workspace the prompt names as @path, or @path:start-end for
@@ -135,8 +149,26 @@ type QuestionBody struct {
 
 // MarkerBody is a line between items: why a turn ended, an undo, a handover.
 type MarkerBody struct {
-	Kind string `json:"kind" enum:"stopped,interrupted,error,limit,notice,compaction,terminal,undo"`
+	Kind string `json:"kind" enum:"stopped,interrupted,error,limit,notice,compaction,terminal,undo,job"`
 	Text string `json:"text"`
+	// Job is what ended, for a job marker.
+	Job *JobMarker `json:"job,omitempty"`
+}
+
+// JobMarker is the end of a job the chat's agent started, or of its harness's own background
+// task, as a line in the chat.
+type JobMarker struct {
+	// ID is the job's; empty for a harness's task.
+	ID   string `json:"id,omitempty"`
+	Name string `json:"name" doc:"The job's name, or the harness's description of its task"`
+	// Harness names the harness whose own task it was, such as Claude Code.
+	Harness   string `json:"harness,omitempty"`
+	State     string `json:"state" enum:"exited,stopped,ended"`
+	Code      int    `json:"code" doc:"An exited job's exit code; -1 when a signal ended it"`
+	Signal    string `json:"signal,omitempty"`
+	StoppedBy string `json:"stoppedBy,omitempty" enum:"user,agent"`
+	EndReason string `json:"endReason,omitempty" enum:"computer,gone,agent" doc:"Why it ended: its computer stopped, its guest agent no longer knew it, or (a harness's task) its agent stopped"`
+	Seconds   int64  `json:"seconds" doc:"How long it ran"`
 }
 
 // Item is a chat item with its body decoded; exactly the field of its kind is set
