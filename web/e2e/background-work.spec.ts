@@ -31,7 +31,7 @@ async function chatWithATurn(page: Page, api: Api, env: string) {
   await main.getByRole("button", { name: "Allow once", exact: true }).click()
   await expect(main).toContainText(done)
   await expect(main.getByRole("button", { name: "Send" })).toBeVisible()
-  return { id, name, chat: chat.id, main }
+  return { id, chat: chat.id, main }
 }
 
 async function startJob(
@@ -54,7 +54,7 @@ test("a chat's jobs show above the composer, with logs and Stop, and their end i
   api,
   env,
 }) => {
-  const { id, name, chat, main } = await chatWithATurn(page, api, env)
+  const { id, chat, main } = await chatWithATurn(page, api, env)
   await startJob(api, id, chat, {
     name: "dev",
     command: ["npm run dev"],
@@ -123,11 +123,8 @@ test("a chat's jobs show above the composer, with logs and Stop, and their end i
   await expect(card).toContainText("No job runs now.")
   await card.getByRole("button", { name: "2 ended this week" }).click()
   await expect(card.locator('[data-job="typecheck"]')).toContainText("Exit 2")
-  await expect(card.locator('[data-job="dev"]')).toContainText(
-    "Stopped by you"
-  )
+  await expect(card.locator('[data-job="dev"]')).toContainText("Stopped by you")
   await expect(card.locator('[data-job="dev"]')).toContainText("in “")
-  expect(name).toBeTruthy()
 })
 
 test("a harness's background tasks are read only, and End background work ends them", async ({
