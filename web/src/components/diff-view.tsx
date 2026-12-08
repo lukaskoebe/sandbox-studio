@@ -460,16 +460,23 @@ function focusAgain(root: ShadowRoot) {
 }
 
 /** Expand all for a long gap, and a focus ring on the expand buttons: the library hides the one
- * and draws none of the other. */
+ * and draws none of the other. Expand all shows in the stacked view only: a split view's gap
+ * text runs on past its narrow gutter, under where the button would go, and this layer wins
+ * over the library's, so it would show the right side's hidden copy too. Shift takes its place.
+ * The icons let a click through to their button: WebKit's hit test otherwise lands in the SVG's
+ * `use`, which tools driving the page take for something covering the button. */
 const expanderCSS = `
 [data-expand-button]:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
-[data-separator=line-info] [data-separator-wrapper]:has([data-expand-all-button]) {
+[data-expand-button] svg {
+  pointer-events: none;
+}
+[data-unified] [data-separator=line-info] [data-separator-wrapper]:has([data-expand-all-button]) {
   grid-template-columns: 34px minmax(0, 1fr) auto;
 }
-[data-separator=line-info] [data-expand-button][data-expand-all-button] {
+[data-unified] [data-separator=line-info] [data-expand-button][data-expand-all-button] {
   display: flex;
   grid-row: 1 / -1;
   grid-column: -2;
@@ -479,7 +486,7 @@ const expanderCSS = `
   white-space: nowrap;
 }
 @media (pointer: coarse) {
-  [data-separator=line-info] [data-separator-wrapper][data-separator-multi-button]:has([data-expand-all-button]) {
+  [data-unified] [data-separator=line-info] [data-separator-wrapper][data-separator-multi-button]:has([data-expand-all-button]) {
     grid-template-columns: 34px 34px minmax(0, 1fr) auto;
   }
 }
@@ -773,6 +780,13 @@ export default function DiffView({
     loader.current = loadFile
   })
   const expanding = !!loadFile && expandable(files)
+  /** Says why a line shown around the patch's took no comment: it isn't one of the diff's. */
+  const uncommentable = () => {
+    if (expanding)
+      toast("Comments go on the diff's own lines", {
+        description: "The unchanged lines expanded around them can't take one.",
+      })
+  }
   const loadDiffFiles = useMemo(
     () => async (f: FileDiffMetadata) => {
       const load = loader.current
@@ -826,6 +840,7 @@ export default function DiffView({
           ) => {
             const e = range && rangeOf(item.id, range)
             if (e) open(e)
+            else if (range) uncommentable()
           }
         : undefined,
       onLineNumberClick:
@@ -835,6 +850,7 @@ export default function DiffView({
                 "annotationSide" in line ? line.annotationSide : "additions"
               const i = indexes.get(lineKey(item.id, side, line.lineNumber))
               if (i !== undefined) open({ index: i })
+              else uncommentable()
             }
           : undefined,
     }),
@@ -1258,7 +1274,7 @@ export default function DiffView({
                           hovered={hovered}
                           onPick={(range) => {
                             const e = rangeOf(item.id, range)
-                            if (!e) return
+                            if (!e) return uncommentable()
                             open(e)
                             // What the comment covers stays marked while it's written.
                             if (selectable)
