@@ -41,6 +41,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/api"
 	"github.com/lukaskoebe/sandbox-studio/internal/autostart"
 	"github.com/lukaskoebe/sandbox-studio/internal/browser"
+	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/ca"
 	"github.com/lukaskoebe/sandbox-studio/internal/caddyrule"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
@@ -638,6 +639,11 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		Kinds: func(kind string) (integrations.ApprovalKind, bool) { return integs.Kind(kind) }})
 	// Every integration that serves MCP tools is in integs by now; the chat service serves none.
 	tsk := &tasks.Service{Store: st, Bus: bus, Log: log}
+	integs = append(integs, tsk) // serves task_schedule and settles task.schedule approvals
+	// Turn budgets: what wakes a teammate's agent without the user spends its turns of the day
+	// (docs/design/scheduled-tasks.md#turn-budget). Jobs call turns.Spend with budget.Job.
+	turns := &budget.Service{Store: st, Bus: bus, Log: log}
+	integs = append(integs, turns) // settles teammate.budget approvals
 	// The host's sleeps, told to an agent whose tool call ran across one (a timeout after
 	// the wake is the sleep's, not the command's).
 	hostSleeps := &hostsleep.Watcher{Log: log}
@@ -671,10 +677,10 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// end interrupted before anything new starts.
 	// Heartbeats mark the quiet runs of scheduled tasks as their turns end (TurnEnded uses only the
 	// store, bus and log); the rest of the service is set up below.
-	beats := &heartbeat.Service{Store: st, Bus: bus, Log: log}
+	beats := &heartbeat.Service{Store: st, Bus: bus, Log: log, Budget: turns}
 	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled,
-		OnTaskDone: mgr.TaskDone, OnTurnEnd: beats.TurnEnded, OnAgent: mcpServers.ChatAgent, OnTerminal: mcpServers.SessionStarted,
-		Images: filepath.Join(p.Data, "chat-images")}
+		OnTaskDone: mgr.TaskDone, OnTurnEnd: beats.TurnEnded, OnOwnTurn: turns.OwnTurn, OnAgent: mcpServers.ChatAgent,
+		OnTerminal: mcpServers.SessionStarted, Images: filepath.Join(p.Data, "chat-images")}
 	if err := chats.Recover(ctx); err != nil {
 		return fmt.Errorf("chats: %w", err)
 	}
@@ -771,7 +777,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	previewLogins := preview.NewLogins()
 	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, Log: log, Addr: addr,
 		Integrations: integs, Git: gitRemote, System: system, Browser: brw, Chats: chats, Login: logins, Reach: gw, HostGit: api.HostGitIdentity,
-		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess}
+		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess,
+		Budget: turns}
 	// Heartbeats give teammates with open tasks their check-ins, and run scheduled tasks at their
 	// times, until ctx ends (docs/teammates.md).
 	beats.Sandboxes, beats.Chats, beats.Plan, beats.NoWait = mgr, chats, apiServer.ChatLaunch, integs.NoWaitKinds()

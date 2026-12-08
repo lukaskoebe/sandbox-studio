@@ -343,6 +343,9 @@ const (
 	MethodTaskCreate       = "task_create"
 	MethodTaskUpdateStatus = "task_update_status"
 	MethodTaskAddNote      = "task_add_note"
+	// MethodTaskSchedule proposes a schedule for one of the agent's tasks, which the user
+	// approves first (docs/design/scheduled-tasks.md#schedules-agents-propose).
+	MethodTaskSchedule = "task_schedule"
 
 	// MethodSandboxInfo is the sandbox describing itself: its ports and its network policy.
 	MethodSandboxInfo = "sandbox_info"

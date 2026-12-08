@@ -35,7 +35,7 @@ var tierLists = map[remote.Tier][]string{
 		"listPrivateHosts", "listHostPorts",
 		// chats, teammates, tasks and Lead
 		"listChats", "listSandboxChats", "getChat", "listTeammates", "getTeammate", "teammateTimeline", "listHeartbeats", "listTeammateTasks",
-		"listTeammateTaskRuns", "listTaskRuns", "getLead", "getLeadDay", "getLeadPlan", "listLeadAsks", "listLeadOrders", "listLeadPlans",
+		"listTeammateTaskRuns", "listTaskRuns", "getTeammateTurns", "getLead", "getLeadDay", "getLeadPlan", "listLeadAsks", "listLeadOrders", "listLeadPlans",
 		// memory
 		"getMemoryIndex", "getMemoryPage", "listMemoryPages", "listMemoryFacts", "getMemoryFact", "listMemoryScopes", "searchMemory", "listMemorySessions",
 		"getMemorySessionLog", "listMemorySuggestions", "listMemoryConflicts", "getMemoryConflict", "listMemoryDreams", "getMemoryQuality",
@@ -101,6 +101,7 @@ var tierLists = map[remote.Tier][]string{
 		"createRule", "updateRule", "deleteRule", "setSecurityLevel", "setTeammateSecurityLevel",
 		// teammates
 		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setLeadSettings",
+		"setTeammateTurns",
 		// providers and their sign-ins
 		"createProvider", "updateProvider", "deleteProvider", "listProviderModels", "getProviderLogin", "startProviderLogin", "cancelProviderLogin",
 		"sendProviderLoginCode", "pasteProviderLoginToken",

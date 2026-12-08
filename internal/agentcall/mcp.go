@@ -124,12 +124,9 @@ var Tools = []Tool{
 		obj(nil, map[string]any{
 			"include_done": map[string]any{"type": "boolean", "description": "Include the done tasks too; default false"},
 		})},
-	{agentproto.MethodTaskCreate, "Add a task to your own list, for work to come back to. The user sees it in the Tasks tab.",
-		obj([]string{"title"}, map[string]any{
-			"title":   str("What to do, in one line", "maxLength", 200),
-			"details": str("Markdown: context, steps, what done means", "maxLength", 8192),
-			"due":     str("A day, YYYY-MM-DD", "maxLength", 10),
-		})},
+	{agentproto.MethodTaskCreate, "Add a task to your own list, for work to come back to. The user sees it in the Tasks tab. " +
+		"With repeat, also propose a schedule for it, as task_schedule does: the task is made at once, and its runs wait for the user's approval.",
+		obj([]string{"title"}, taskCreateProps())},
 	{agentproto.MethodTaskUpdateStatus, "Set the status of one of your tasks. Done on a task that repeats on a schedule ends only the current run.",
 		obj([]string{"task_id", "status"}, map[string]any{
 			"task_id": str("A task ID from tasks_list"),

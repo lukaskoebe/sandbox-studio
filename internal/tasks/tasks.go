@@ -109,8 +109,8 @@ func (s *Service) List(ctx context.Context, envID, teammateID string) ([]store.T
 }
 
 // Create adds a task to a teammate's list, created by the user or by the teammate (by is
-// store.TaskByUser or store.TaskByTeammate). A new task is open. Only the user's may have a
-// schedule: the teammate's tools take none.
+// store.TaskByUser or store.TaskByTeammate). A new task is open. The teammate makes none with
+// a schedule: task_create proposes it once the task is made (createScheduled).
 func (s *Service) Create(ctx context.Context, envID, teammateID, by string, in TaskInput) (store.Task, error) {
 	in = normalize(in)
 	if err := validate(in); err != nil {
@@ -151,6 +151,11 @@ func (s *Service) Update(ctx context.Context, envID, teammateID, id string, in T
 	}
 	if err := s.schedule(ctx, &t, in, &old); err != nil {
 		return store.Task{}, err
+	}
+	// A schedule the teammate set stays its own, pinned to its computer, while the user only
+	// pauses it or makes its runs quiet; changed otherwise, it is the user's.
+	if old.Schedule == nil || t.Schedule == nil || t.SandboxID != old.SandboxID || !sameRules(old.Schedule, t.Schedule) {
+		t.ScheduleBy = store.TaskByUser
 	}
 	if t, err = s.Store.UpdateTask(ctx, t); err != nil {
 		return t, err
@@ -261,6 +266,14 @@ func sameTimes(a, b *store.TaskSchedule) bool {
 	x, y := *a, *b
 	x.Quiet, y.Quiet = false, false
 	return reflect.DeepEqual(x, y)
+}
+
+// sameRules reports whether two schedules run at the same times when they run: they differ at
+// most in whether they are paused and their runs quiet.
+func sameRules(a, b *store.TaskSchedule) bool {
+	x, y := *a, *b
+	x.Paused, y.Paused = false, false
+	return sameTimes(&x, &y)
 }
 
 // AddNote appends a note to the details of a task of a teammate, after a blank line. The
@@ -383,11 +396,17 @@ func (s *Service) call(ctx context.Context, sb store.Sandbox, method string, par
 			Title   string `json:"title"`
 			Details string `json:"details"`
 			Due     string `json:"due"`
+			Reason  string `json:"reason"`
+			scheduleParams
 		}
 		if err := decode(params, &in); err != nil {
 			return nil, err
 		}
-		return s.Create(ctx, sb.EnvironmentID, sb.TeammateID, store.TaskByTeammate, TaskInput{Title: in.Title, Details: in.Details, Due: in.Due})
+		task := TaskInput{Title: in.Title, Details: in.Details, Due: in.Due}
+		if in.any() {
+			return s.createScheduled(ctx, sb, task, in.scheduleParams, in.Reason)
+		}
+		return s.Create(ctx, sb.EnvironmentID, sb.TeammateID, store.TaskByTeammate, task)
 	case agentproto.MethodTaskUpdateStatus:
 		var in struct {
 			TaskID string `json:"task_id"`

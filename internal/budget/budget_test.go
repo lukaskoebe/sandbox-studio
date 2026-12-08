@@ -1,0 +1,200 @@
+package budget
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+func newService(t *testing.T, perDay int) (*Service, store.Sandbox, *time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	env, err := st.CreateEnvironment(ctx, "Acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm, err := st.CreateTeammate(ctx, store.Teammate{EnvironmentID: env.ID, Name: "Atlas", Harness: "claude", Role: "Backend"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := st.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "api", TeammateID: tm.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.Local)
+	s := &Service{Store: st, Now: func() time.Time { return now }}
+	if _, err := s.SetPerDay(ctx, env.ID, tm.ID, perDay); err != nil {
+		t.Fatal(err)
+	}
+	return s, sb, &now
+}
+
+func spend(t *testing.T, s *Service, sb store.Sandbox, kind string) Verdict {
+	t.Helper()
+	v, err := s.Spend(context.Background(), sb, kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func decide(t *testing.T, s *Service, sb store.Sandbox, id, action string) {
+	t.Helper()
+	a, err := s.Store.Approval(context.Background(), sb.EnvironmentID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.decide(context.Background(), a, integrations.Decision{Action: action}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestANewTeammateHas48TurnsADay(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	env, _ := st.CreateEnvironment(ctx, "Acme")
+	tm, err := st.CreateTeammate(ctx, store.Teammate{EnvironmentID: env.ID, Name: "Atlas", Harness: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.TeammateTurnBudget(ctx, env.ID, tm.ID); err != nil || n != 48 || store.DefaultTurnBudget != 48 {
+		t.Fatalf("budget = %d, %v; want 48", n, err)
+	}
+}
+
+func TestTheBudgetAsksPastItsTurns(t *testing.T) {
+	s, sb, _ := newService(t, 3)
+	for i := range 3 {
+		if v := spend(t, s, sb, ScheduleRun); !v.OK {
+			t.Fatalf("turn %d: %+v", i+1, v)
+		}
+	}
+	v := spend(t, s, sb, Watch)
+	if v.OK || v.Card == "" || v.Refused || !strings.Contains(v.Reason, "Atlas has used its 3 turns of the day") {
+		t.Fatalf("past the budget: %+v", v)
+	}
+	a, err := s.Store.Approval(context.Background(), sb.EnvironmentID, v.Card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := ReadCard(a)
+	if a.Kind != Kind || a.Subject != "Atlas has used its 3 turns of the day" || c.Used != 3 || c.Kinds[ScheduleRun] != 3 || c.More != More || c.Limit != 3 {
+		t.Fatalf("card: %+v %+v", a, c)
+	}
+	// Another turn waits for the same card.
+	if again := spend(t, s, sb, Reminder); again.OK || again.Card != v.Card {
+		t.Fatalf("again: %+v, want the same card", again)
+	}
+	// Allow gives 24 more today.
+	decide(t, s, sb, v.Card, integrations.Allow)
+	for i := range More {
+		if v := spend(t, s, sb, Own); !v.OK {
+			t.Fatalf("allowed turn %d: %+v", i+1, v)
+		}
+	}
+	next := spend(t, s, sb, Own)
+	if next.OK || next.Card == "" || next.Card == v.Card {
+		t.Fatalf("past the allowed turns: %+v, want a new card", next)
+	}
+	a, _ = s.Store.Approval(context.Background(), sb.EnvironmentID, next.Card)
+	if a.Subject != "Atlas has used its 27 turns of the day" {
+		t.Fatalf("subject %q", a.Subject)
+	}
+	u, err := s.Usage(context.Background(), sb.EnvironmentID, sb.TeammateID)
+	if err != nil || u.Used != 27 || u.Extra != More || u.Card != next.Card || u.Kinds[Own] != More || u.Kinds[ScheduleRun] != 3 {
+		t.Fatalf("usage: %+v, %v", u, err)
+	}
+}
+
+func TestNotTodayRefusesUntilTomorrow(t *testing.T) {
+	s, sb, now := newService(t, 1)
+	spend(t, s, sb, ScheduleRun)
+	v := spend(t, s, sb, ScheduleRun)
+	decide(t, s, sb, v.Card, integrations.Deny)
+	if v := spend(t, s, sb, ScheduleRun); v.OK || !v.Refused || v.Card != "" || !strings.Contains(v.Reason, "not today") {
+		t.Fatalf("after not today: %+v", v)
+	}
+	*now = now.Add(24 * time.Hour)
+	if v := spend(t, s, sb, ScheduleRun); !v.OK {
+		t.Fatalf("the next day: %+v", v)
+	}
+}
+
+func TestAClosedCardHoldsTheTurnsAnHour(t *testing.T) {
+	s, sb, now := newService(t, 1)
+	spend(t, s, sb, ScheduleRun)
+	v := spend(t, s, sb, ScheduleRun)
+	*now = time.Now() // the card's decided time is the store's clock
+	decide(t, s, sb, v.Card, integrations.Dismiss)
+	if v := spend(t, s, sb, ScheduleRun); v.OK || !v.Refused || !strings.Contains(v.Reason, "asks again at") {
+		t.Fatalf("after closing the card: %+v", v)
+	}
+	*now = now.Add(notNowFor + time.Minute)
+	if again := spend(t, s, sb, ScheduleRun); again.OK || again.Card == "" || again.Card == v.Card {
+		t.Fatalf("an hour later: %+v, want a new card", again)
+	}
+}
+
+func TestAPastDaysCardExpires(t *testing.T) {
+	s, sb, now := newService(t, 1)
+	spend(t, s, sb, ScheduleRun)
+	v := spend(t, s, sb, ScheduleRun)
+	*now = now.Add(24 * time.Hour)
+	if err := s.closePast(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := s.Store.Approval(context.Background(), sb.EnvironmentID, v.Card)
+	if c, _ := ReadCard(a); a.Status != store.StatusDismissed || c.State != Expired {
+		t.Fatalf("yesterday's card: %s %+v", a.Status, c)
+	}
+	if err := s.decide(context.Background(), a, integrations.Decision{Action: integrations.Allow}); !errors.Is(err, store.ErrApprovalDecided) {
+		t.Fatalf("answering an expired card: %v", err)
+	}
+}
+
+func TestRaisingTheBudgetClosesTheCard(t *testing.T) {
+	s, sb, _ := newService(t, 1)
+	spend(t, s, sb, ScheduleRun)
+	v := spend(t, s, sb, ScheduleRun)
+	u, err := s.SetPerDay(context.Background(), sb.EnvironmentID, sb.TeammateID, 5)
+	if err != nil || u.Card != "" || u.PerDay != 5 {
+		t.Fatalf("raised: %+v, %v", u, err)
+	}
+	a, _ := s.Store.Approval(context.Background(), sb.EnvironmentID, v.Card)
+	if c, _ := ReadCard(a); a.Status != store.StatusDismissed || c.State != Raised {
+		t.Fatalf("card after raising the budget: %s %+v", a.Status, c)
+	}
+	if v := spend(t, s, sb, ScheduleRun); !v.OK {
+		t.Fatalf("after raising: %+v", v)
+	}
+	if _, err := s.SetPerDay(context.Background(), sb.EnvironmentID, sb.TeammateID, MaxPerDay+1); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("too many: %v", err)
+	}
+}
+
+func TestNoLimitAndNoTeammate(t *testing.T) {
+	s, sb, _ := newService(t, 0)
+	for range 100 {
+		if v := spend(t, s, sb, Own); !v.OK {
+			t.Fatalf("no limit: %+v", v)
+		}
+	}
+	sb.TeammateID = ""
+	if v := spend(t, s, sb, Own); !v.OK {
+		t.Fatalf("no teammate: %+v", v)
+	}
+}

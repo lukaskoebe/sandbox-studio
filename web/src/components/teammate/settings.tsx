@@ -8,6 +8,7 @@ import {
   ClockIcon,
   CopyIcon,
   GlobeIcon,
+  HourglassMediumIcon,
   KeyIcon,
   ListChecksIcon,
   SparkleIcon,
@@ -38,6 +39,7 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { TeammateForm } from "@/components/teammate-form"
 import { TeammateHeartbeat } from "@/components/teammate-heartbeat"
+import { TeammateTurns, TurnsSummary } from "@/components/teammate-turns"
 import { TeammateSecrets } from "@/components/teammate-secrets"
 import {
   CopyTeammate,
@@ -184,6 +186,16 @@ export function TeammateSettings({
             )}
           >
             <TeammateHeartbeat env={env} teammate={teammate} />
+          </DisclosureRow>
+          <DisclosureRow
+            {...row(
+              "turns",
+              HourglassMediumIcon,
+              "Turns of the day",
+              <TurnsSummary env={env} id={id} />
+            )}
+          >
+            <TeammateTurns env={env} teammate={teammate} />
           </DisclosureRow>
           <DisclosureRow
             {...row(

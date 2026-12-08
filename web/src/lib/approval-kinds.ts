@@ -1,6 +1,7 @@
 import {
   BrainIcon,
   ChatCircleDotsIcon,
+  CalendarDotsIcon,
   ChatCircleTextIcon,
   ChecksIcon,
   CodeIcon,
@@ -12,6 +13,7 @@ import {
   GitPullRequestIcon,
   GlobeIcon,
   HandIcon,
+  HourglassMediumIcon,
   KeyIcon,
   MegaphoneIcon,
   PlugsConnectedIcon,
@@ -296,6 +298,30 @@ const kinds: Record<string, ApprovalKind> = {
     icon: SparkleIcon,
     area: "chat",
   },
+  // A teammate proposes a schedule for one of its tasks, or taking one away.
+  "task.schedule": {
+    title: "Schedule",
+    summary: (a) => {
+      const p = a.taskSchedule
+      if (!p) return a.subject
+      return p.schedule
+        ? `${p.teammateName} wants to run “${p.title}” on a schedule`
+        : `${p.teammateName} wants to take away the schedule of “${p.title}”`
+    },
+    icon: CalendarDotsIcon,
+    area: "chat",
+  },
+  // A teammate used the turns a day it may start without the user.
+  "teammate.budget": {
+    title: "Turns of the day",
+    summary: (a) => {
+      const p = a.turnBudget
+      if (!p) return a.subject
+      return `${p.teammateName} has used its ${p.used} ${p.used === 1 ? "turn" : "turns"} of the day`
+    },
+    icon: HourglassMediumIcon,
+    area: "chat",
+  },
   // A call to a tool of an MCP server Studio owns, which the tool's policy sends to the user.
   "mcp.call": {
     title: "MCP call",
@@ -506,6 +532,8 @@ export function approvalSource(a: Approval): string | undefined {
     a.mcpScripting?.computer ??
     a.mcpLimit?.computer ??
     a.mcpWatch?.computer ??
+    a.taskSchedule?.sandboxName ??
+    a.turnBudget?.teammateName ??
     a.leadPlan?.lead
   )
 }
@@ -572,6 +600,20 @@ export function approvalDecision(a: Approval): string {
     return "Dismissed"
   }
   if (a.kind === "mcp.limited") return "Limited"
+  if (a.kind === "task.schedule") {
+    const p = a.taskSchedule
+    if (a.status === "approved") return p?.schedule ? "Allowed" : "Taken away"
+    if (a.status === "denied") return "Declined"
+    return p?.state === "replaced" ? "Replaced by a newer one" : "Dismissed"
+  }
+  if (a.kind === "teammate.budget") {
+    const p = a.turnBudget
+    if (a.status === "approved") return `Allowed ${p?.more ?? ""} more`
+    if (a.status === "denied") return "Not today"
+    if (p?.state === "expired") return "Day ended"
+    if (p?.state === "raised") return "Budget raised"
+    return "Dismissed"
+  }
   if (a.kind === "mcp.watch") {
     if (a.status === "approved") return "Watching"
     if (a.status === "denied") return "Not now"

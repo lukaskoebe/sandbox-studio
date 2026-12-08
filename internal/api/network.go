@@ -22,6 +22,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
 	"github.com/lukaskoebe/sandbox-studio/internal/browser"
+	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/credentials"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
@@ -36,6 +37,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/secretcheck"
 	"github.com/lukaskoebe/sandbox-studio/internal/souls"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 )
 
 // ApprovalTeammate is the teammate owning the sandbox of a network approval, with the
@@ -104,6 +106,10 @@ type ApprovalView struct {
 	MCPLimit *mcp.LimitPayload `json:"mcpLimit,omitempty" doc:"A computer at an MCP server's daily cap (mcp.limit), or a call a per-minute limit refused (mcp.limited)"`
 	// Job is set for job.ended cards.
 	Job *jobs.JobEnded `json:"job,omitempty" doc:"Jobs that ended with no chat to tell: one a terminal started, or whose chat is gone (job.ended)"`
+	// TaskSchedule is set for task.schedule approvals.
+	TaskSchedule *tasks.ScheduleProposal `json:"taskSchedule,omitempty" doc:"A teammate proposes a schedule for one of its tasks, or taking one away, and what became of it"`
+	// TurnBudget is set for teammate.budget approvals.
+	TurnBudget *budget.TurnCard `json:"turnBudget,omitempty" doc:"A teammate used its turns of the day and asks for more, and what became of it"`
 }
 
 func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalView {
@@ -212,6 +218,10 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.MCPWatch, _ = mcp.ReadWatch(a)
 	case jobs.KindEnded:
 		v.Job, _ = jobs.ReadEnded(a)
+	case tasks.KindSchedule:
+		v.TaskSchedule, _ = tasks.ReadProposal(a)
+	case budget.Kind:
+		v.TurnBudget, _ = budget.ReadCard(a)
 	}
 	if policy.IsNetworkKind(a.Kind) {
 		v.Teammate = s.approvalOwner(ctx, a)

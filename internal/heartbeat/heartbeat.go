@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
@@ -73,6 +74,10 @@ type Service struct {
 	// NoWait are the approval kinds the agent waits on no answer to: a card of one doesn't
 	// hold up a check-in or a run (integrations.Set.NoWaitKinds).
 	NoWait []string
+	// Budget counts the runs of scheduled tasks against their teammate's turns of the day
+	// (internal/budget); nil counts none. Run now and check-ins, which the user starts or set,
+	// don't count.
+	Budget budget.Spender
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 

@@ -45,6 +45,9 @@ type Task struct {
 	// ScheduleRuns counts the runs the schedule started, for one that ends after a number of
 	// runs. Run now doesn't count.
 	ScheduleRuns int `json:"scheduleRuns,omitempty" doc:"The runs the schedule started so far; Run now doesn't count"`
+	// ScheduleBy says who set the schedule: the user, or the teammate through a task.schedule
+	// card the user allowed, which pins it to the proposing computer (SandboxID).
+	ScheduleBy string `json:"scheduleBy,omitempty" enum:"user,teammate" doc:"Who set the schedule: teammate for one the user allowed on its card, pinned to the computer that proposed it"`
 }
 
 // Schedule repeats.
@@ -97,7 +100,7 @@ type TaskRun struct {
 	Quiet         bool       `json:"quiet,omitempty" doc:"The run of a quiet schedule changed nothing: no card, write call, push or file change"`
 }
 
-const taskCols = "id, environment_id, teammate_id, title, details, status, due, created_by, created_at, updated_at, IFNULL(schedule, ''), IFNULL(sandbox_id, ''), next_run_at, schedule_runs"
+const taskCols = "id, environment_id, teammate_id, title, details, status, due, created_by, created_at, updated_at, IFNULL(schedule, ''), IFNULL(sandbox_id, ''), next_run_at, schedule_runs, schedule_by"
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
@@ -105,7 +108,7 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var schedule string
 	var next sql.NullInt64
 	err := row.Scan(&t.ID, &t.EnvironmentID, &t.TeammateID, &t.Title, &t.Details, &t.Status, &t.Due, &t.CreatedBy, &created, &updated,
-		&schedule, &t.SandboxID, &next, &t.ScheduleRuns)
+		&schedule, &t.SandboxID, &next, &t.ScheduleRuns, &t.ScheduleBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -122,6 +125,9 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	if next.Valid {
 		at := time.Unix(next.Int64, 0)
 		t.NextRunAt = &at
+	}
+	if t.Schedule == nil {
+		t.ScheduleBy = ""
 	}
 	return t, nil
 }
@@ -141,6 +147,14 @@ func scheduleArgs(t Task) (schedule, sandbox, next any, err error) {
 	return schedule, nullable(t.SandboxID), next, nil
 }
 
+// scheduleBy is who set t's schedule as the column keeps it: the user unless the teammate did.
+func scheduleBy(t Task) string {
+	if t.Schedule != nil && t.ScheduleBy == TaskByTeammate {
+		return TaskByTeammate
+	}
+	return TaskByUser
+}
+
 // CreateTask inserts t, a task of its teammate, with a new ID unless it has one.
 func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 	if t.ID == "" {
@@ -152,8 +166,8 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 		return t, err
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO teammate_tasks (id, environment_id, teammate_id, title, details, status, due, created_by,
-		created_at, updated_at, schedule, sandbox_id, next_run_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, t.EnvironmentID, t.TeammateID, t.Title, t.Details, t.Status, t.Due, t.CreatedBy, at, at, schedule, sandbox, next)
+		created_at, updated_at, schedule, sandbox_id, next_run_at, schedule_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.EnvironmentID, t.TeammateID, t.Title, t.Details, t.Status, t.Due, t.CreatedBy, at, at, schedule, sandbox, next, scheduleBy(t))
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 		return t, ErrNotFound
 	}
@@ -238,8 +252,8 @@ func (s *Store) UpdateTask(ctx context.Context, t Task) (Task, error) {
 		return t, err
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE teammate_tasks SET title = ?, details = ?, due = ?, status = ?, schedule = ?, sandbox_id = ?,
-		next_run_at = ?, schedule_runs = ?, updated_at = ? WHERE environment_id = ? AND teammate_id = ? AND id = ?`,
-		t.Title, t.Details, t.Due, t.Status, schedule, sandbox, next, t.ScheduleRuns, now(), t.EnvironmentID, t.TeammateID, t.ID)
+		next_run_at = ?, schedule_runs = ?, schedule_by = ?, updated_at = ? WHERE environment_id = ? AND teammate_id = ? AND id = ?`,
+		t.Title, t.Details, t.Due, t.Status, schedule, sandbox, next, t.ScheduleRuns, scheduleBy(t), now(), t.EnvironmentID, t.TeammateID, t.ID)
 	if err != nil {
 		return t, err
 	}

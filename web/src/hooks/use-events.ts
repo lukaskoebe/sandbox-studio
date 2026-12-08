@@ -49,6 +49,7 @@ const stale: Record<string, string[]> = {
   // A teammate's soul shows in its proposals' cards, against the instructions as they are now.
   teammates: [
     "/api/environments/{env}/teammates",
+    "/api/environments/{env}/teammates/{id}/turns",
     "/api/environments/{env}/providers",
     "/api/approvals",
     "/api/environments/{env}/approvals",

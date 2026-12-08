@@ -297,14 +297,14 @@ func (s *Server) registerRemote(api huma.API) {
 
 // stepUpKinds are the approvals a device may allow after a passkey check: pushes and pull
 // requests, what is posted to a forge in the user's name, credentials, teammates' souls,
-// plans and memories, agents' permissions, and MCP servers. Any other kind, and any kind
+// plans, memories, schedules and turn budgets, agents' permissions, and MCP servers. Any other kind, and any kind
 // added later, stays the host's.
 var stepUpKinds = map[string]bool{
 	"git.push": true, "git.pr": true, "git.review": true, "git.comment": true, "git.resolve": true,
 	"git.credential": true, "browser.credential": true, "credential.issue": true,
 	"teammate.soul": true, "lead.plan": true, "memory.share": true, "memory.conflict": true, "chat.permission": true,
 	"mcp.call": true, "mcp.tools": true, "mcp.connect": true, "mcp.login": true, "mcp.scripting": true, "mcp.limit": true,
-	"mcp.watch": true,
+	"mcp.watch": true, "task.schedule": true, "teammate.budget": true,
 }
 
 // deviceMayDecide says whether the paired device a request came from may make decision d on

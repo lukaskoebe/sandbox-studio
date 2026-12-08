@@ -433,8 +433,16 @@
           "subject": {
             "type": "string"
           },
+          "taskSchedule": {
+            "$ref": "#/components/schemas/ScheduleProposal",
+            "description": "A teammate proposes a schedule for one of its tasks, or taking one away, and what became of it"
+          },
           "teammate": {
             "$ref": "#/components/schemas/ApprovalTeammate"
+          },
+          "turnBudget": {
+            "$ref": "#/components/schemas/TurnCard",
+            "description": "A teammate used its turns of the day and asks for more, and what became of it"
           },
           "updatedAt": {
             "format": "date-time",
@@ -15134,6 +15142,95 @@
         ],
         "type": "object"
       },
+      "ScheduleProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "$ref": "#/components/schemas/TaskSchedule",
+            "description": "The task's schedule when proposed; absent for none"
+          },
+          "beforeBy": {
+            "description": "Who set the schedule before",
+            "enum": [
+              "user",
+              "teammate"
+            ],
+            "type": "string"
+          },
+          "beforeSandbox": {
+            "description": "The computer the runs went to before; empty for the teammate's latest",
+            "type": "string"
+          },
+          "details": {
+            "description": "The task's text when the teammate proposed the schedule",
+            "type": "string"
+          },
+          "firstRun": {
+            "description": "The first run, had the user allowed it when proposed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "new": {
+            "description": "The teammate made the task with the proposal",
+            "type": "boolean"
+          },
+          "note": {
+            "description": "The user's note on declining it",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, in the teammate's words",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "sandboxName": {
+            "description": "The computer that proposed it, which the runs go to",
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/TaskSchedule",
+            "description": "The schedule proposed, in Studio's local time; absent to take the schedule away"
+          },
+          "state": {
+            "description": "Empty while it waits",
+            "enum": [
+              "allowed",
+              "declined",
+              "dismissed",
+              "replaced"
+            ],
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          },
+          "teammateName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "zone": {
+            "description": "Studio's time zone when proposed, which the times are in, such as CET (UTC+01:00)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "teammateId",
+          "teammateName",
+          "sandboxId",
+          "sandboxName",
+          "taskId",
+          "title",
+          "zone"
+        ],
+        "type": "object"
+      },
       "Scope": {
         "additionalProperties": false,
         "properties": {
@@ -16078,6 +16175,22 @@
         ],
         "type": "object"
       },
+      "SetTurnsInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "perDay": {
+            "description": "Turns a day the teammate's agent may start without you; 0 for no limit",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "perDay"
+        ],
+        "type": "object"
+      },
       "Settings": {
         "additionalProperties": false,
         "properties": {
@@ -16739,6 +16852,14 @@
           },
           "schedule": {
             "$ref": "#/components/schemas/TaskSchedule"
+          },
+          "scheduleBy": {
+            "description": "Who set the schedule: teammate for one the user allowed on its card, pinned to the computer that proposed it",
+            "enum": [
+              "user",
+              "teammate"
+            ],
+            "type": "string"
           },
           "scheduleRuns": {
             "description": "The runs the schedule started so far; Run now doesn't count",
@@ -18059,6 +18180,114 @@
           "origin",
           "startedAt",
           "rev"
+        ],
+        "type": "object"
+      },
+      "TurnBudget": {
+        "additionalProperties": false,
+        "properties": {
+          "card": {
+            "description": "The card that asks you for more, while one does",
+            "type": "string"
+          },
+          "day": {
+            "description": "Studio's local date",
+            "type": "string"
+          },
+          "extra": {
+            "description": "The turns you allowed past the budget today",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kinds": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Of those, how many of each kind: schedule, reminder, watch, job, own",
+            "type": "object"
+          },
+          "perDay": {
+            "description": "Turns a day the teammate's agent may start without you; 0 for no limit",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "refused": {
+            "type": "boolean"
+          },
+          "used": {
+            "description": "The turns it started today",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "perDay",
+          "day",
+          "used",
+          "kinds",
+          "extra"
+        ],
+        "type": "object"
+      },
+      "TurnCard": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "description": "Studio's local date",
+            "type": "string"
+          },
+          "kinds": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Of those, how many of each kind: schedule, reminder, watch, job, own",
+            "type": "object"
+          },
+          "limit": {
+            "description": "The teammate's turns a day",
+            "format": "int64",
+            "type": "integer"
+          },
+          "more": {
+            "description": "How many more turns Allow gives that day",
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "description": "Empty while it waits",
+            "enum": [
+              "allowed",
+              "refused",
+              "dismissed",
+              "expired",
+              "raised"
+            ],
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          },
+          "teammateName": {
+            "type": "string"
+          },
+          "used": {
+            "description": "The turns it started that day when the card was raised, with the ones the user allowed past the budget",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "teammateId",
+          "teammateName",
+          "day",
+          "limit",
+          "used",
+          "kinds",
+          "more"
         ],
         "type": "object"
       },
@@ -33536,6 +33765,122 @@
           "teammates"
         ],
         "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/turns": {
+      "get": {
+        "description": "The teammate's turn budget and its turns of today: the ones its agent started without the user, from schedules, reminders, watches, jobs and its own background work, by kind, and the card that asks the user for more while one does.",
+        "operationId": "getTeammateTurns",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnBudget"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "description": "Sets the teammate's turn budget: the turns a day its agent may start without the user, 0 for no limit. Past it, a turn waits for a card that asks for more. A waiting card the new budget covers closes.",
+        "operationId": "setTeammateTurns",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetTurnsInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnBudget"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser": {

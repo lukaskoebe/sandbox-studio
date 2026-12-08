@@ -19,6 +19,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
 	"github.com/lukaskoebe/sandbox-studio/internal/browser"
+	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/caddyrule"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
@@ -80,6 +81,10 @@ type Server struct {
 	Login *login.Service
 	// TaskRuns starts the runs of scheduled tasks for Run now; it answers 503 without it.
 	TaskRuns TaskRunner
+	// Budget keeps the teammates' turns of the day (internal/budget): watch news and reminders
+	// spend them, and the teammate's settings show and set them; nil counts none, and the
+	// turn budget endpoints answer 503.
+	Budget *budget.Service
 	// ModelsClient lists the models of OpenAI-compatible endpoints; nil dials public addresses
 	// only.
 	ModelsClient *http.Client
@@ -154,6 +159,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerTeammates(api)
 	s.registerProviderModels(api)
 	s.registerTasks(api)
+	s.registerTurns(api)
 	s.registerTimeline(api)
 	s.registerLogins(api)
 	s.registerSessions(api)

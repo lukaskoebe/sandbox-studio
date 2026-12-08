@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -220,6 +221,18 @@ func (s *Service) startRun(ctx context.Context, tm store.Teammate, t store.Task,
 	launch, err := s.Plan(ctx, sb)
 	if err != nil {
 		return skip("%v", err), nil
+	}
+	// A scheduled run is a turn the agent starts without the user: past its teammate's turns
+	// of the day it waits for the card that asks for more, as for a busy teammate, or is
+	// skipped once the user said not today.
+	if claim != nil && s.Budget != nil {
+		if v, err := s.Budget.Spend(ctx, sb, budget.ScheduleRun); err != nil {
+			return verdict{}, err
+		} else if v.Refused {
+			return skip("%s", v.Reason), nil
+		} else if !v.OK {
+			return busy("%s", v.Reason), nil
+		}
 	}
 	if claim != nil {
 		if claimed, err := claim(); err != nil {

@@ -3507,6 +3507,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{id}/turns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The teammate's turn budget and its turns of today: the ones its agent started without the user, from schedules, reminders, watches, jobs and its own background work, by kind, and the card that asks the user for more while one does. */
+        get: operations["getTeammateTurns"];
+        /** @description Sets the teammate's turn budget: the turns a day its agent may start without the user, 0 for no limit. Past it, a turn waits for a card that asks for more. A waiting card the new budget covers closes. */
+        put: operations["setTeammateTurns"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{teammate}/browser": {
         parameters: {
             query?: never;
@@ -4944,7 +4962,11 @@ export interface components {
             /** @enum {string} */
             status: "pending" | "approved" | "denied" | "dismissed";
             subject: string;
+            /** @description A teammate proposes a schedule for one of its tasks, or taking one away, and what became of it */
+            taskSchedule?: components["schemas"]["ScheduleProposal"];
             teammate?: components["schemas"]["ApprovalTeammate"];
+            /** @description A teammate used its turns of the day and asks for more, and what became of it */
+            turnBudget?: components["schemas"]["TurnCard"];
             /** Format: date-time */
             updatedAt: string;
         };
@@ -10154,6 +10176,46 @@ export interface components {
             /** @description Why mise didn't list its tools */
             miseError?: string;
         };
+        ScheduleProposal: {
+            /** @description The task's schedule when proposed; absent for none */
+            before?: components["schemas"]["TaskSchedule"];
+            /**
+             * @description Who set the schedule before
+             * @enum {string}
+             */
+            beforeBy?: "user" | "teammate";
+            /** @description The computer the runs went to before; empty for the teammate's latest */
+            beforeSandbox?: string;
+            /** @description The task's text when the teammate proposed the schedule */
+            details?: string;
+            /**
+             * Format: date-time
+             * @description The first run, had the user allowed it when proposed
+             */
+            firstRun?: string;
+            /** @description The teammate made the task with the proposal */
+            new?: boolean;
+            /** @description The user's note on declining it */
+            note?: string;
+            /** @description Why, in the teammate's words */
+            reason?: string;
+            sandboxId: string;
+            /** @description The computer that proposed it, which the runs go to */
+            sandboxName: string;
+            /** @description The schedule proposed, in Studio's local time; absent to take the schedule away */
+            schedule?: components["schemas"]["TaskSchedule"];
+            /**
+             * @description Empty while it waits
+             * @enum {string}
+             */
+            state?: "allowed" | "declined" | "dismissed" | "replaced";
+            taskId: string;
+            teammateId: string;
+            teammateName: string;
+            title: string;
+            /** @description Studio's time zone when proposed, which the times are in, such as CET (UTC+01:00) */
+            zone: string;
+        };
         Scope: {
             /** Format: int64 */
             coreBudget: number;
@@ -10519,6 +10581,13 @@ export interface components {
             /** @description Deny the listed domains to the environment's browsers unless a rule allows them */
             block: boolean;
         };
+        SetTurnsInBody: {
+            /**
+             * Format: int64
+             * @description Turns a day the teammate's agent may start without you; 0 for no limit
+             */
+            perDay: number;
+        };
         Settings: {
             /** @description The name devices use; empty is the router's name for this computer when it has one, else <hostname>.local */
             name?: string;
@@ -10758,6 +10827,11 @@ export interface components {
             /** @description The sandbox the runs go to; empty for the teammate's latest */
             sandboxId?: string;
             schedule?: components["schemas"]["TaskSchedule"];
+            /**
+             * @description Who set the schedule: teammate for one the user allowed on its card, pinned to the computer that proposed it
+             * @enum {string}
+             */
+            scheduleBy?: "user" | "teammate";
             /**
              * Format: int64
              * @description The runs the schedule started so far; Run now doesn't count
@@ -11206,6 +11280,62 @@ export interface components {
             /** Format: date-time */
             undoneAt?: string;
             usage?: components["schemas"]["TurnUsage"];
+        };
+        TurnBudget: {
+            /** @description The card that asks you for more, while one does */
+            card?: string;
+            /** @description Studio's local date */
+            day: string;
+            /**
+             * Format: int64
+             * @description The turns you allowed past the budget today
+             */
+            extra: number;
+            /** @description Of those, how many of each kind: schedule, reminder, watch, job, own */
+            kinds: {
+                [key: string]: number;
+            };
+            /**
+             * Format: int64
+             * @description Turns a day the teammate's agent may start without you; 0 for no limit
+             */
+            perDay: number;
+            refused?: boolean;
+            /**
+             * Format: int64
+             * @description The turns it started today
+             */
+            used: number;
+        };
+        TurnCard: {
+            /** @description Studio's local date */
+            day: string;
+            /** @description Of those, how many of each kind: schedule, reminder, watch, job, own */
+            kinds: {
+                [key: string]: number;
+            };
+            /**
+             * Format: int64
+             * @description The teammate's turns a day
+             */
+            limit: number;
+            /**
+             * Format: int64
+             * @description How many more turns Allow gives that day
+             */
+            more: number;
+            /**
+             * @description Empty while it waits
+             * @enum {string}
+             */
+            state?: "allowed" | "refused" | "dismissed" | "expired" | "raised";
+            teammateId: string;
+            teammateName: string;
+            /**
+             * Format: int64
+             * @description The turns it started that day when the card was raised, with the ones the user allowed past the budget
+             */
+            used: number;
         };
         TurnChanges: {
             files: components["schemas"]["FileChange"][] | null;
@@ -20385,6 +20515,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeammateEvent"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getTeammateTurns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnBudget"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTeammateTurns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetTurnsInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnBudget"];
                 };
             };
             /** @description Error */

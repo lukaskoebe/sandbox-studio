@@ -82,6 +82,12 @@ export function TeammateTasks({
     "/api/environments/{env}/teammates/{id}/tasks",
     { params: { path: { env, id } } }
   )
+  // A schedule the teammate proposed runs on the computer that proposed it, which it names.
+  const sandboxes = $api.useQuery("get", "/api/environments/{env}/sandboxes", {
+    params: { path: { env } },
+  })
+  const computer = (sandboxId?: string) =>
+    sandboxes.data?.find((s) => s.id === sandboxId)?.name ?? "its computer"
   const beats = $api.useQuery(
     "get",
     "/api/environments/{env}/teammates/{id}/heartbeats",
@@ -246,6 +252,11 @@ export function TeammateTasks({
                               ? " · no run left"
                               : " · ended"}
                       </span>
+                      {task.scheduleBy === "teammate" && (
+                        <span>
+                          Set by {name}, on {computer(task.sandboxId)}
+                        </span>
+                      )}
                       {task.lastRun && (
                         <span>
                           Last run {runTime(task.lastRun.at)},{" "}

@@ -39,6 +39,11 @@ import { GitCredentialDecision } from "@/components/git-credential"
 import { ReportDecision } from "@/components/studio-report"
 import { SoulChangeDecision } from "@/components/soul-change"
 import {
+  TaskScheduleDecision,
+  TurnBudgetActions,
+  TurnBudgetDecision,
+} from "@/components/schedule-proposal"
+import {
   GitApprovalSummary,
   isGitApproval,
   useOpenGitReview,
@@ -516,6 +521,8 @@ function RowActions({
   if ((a.kind === "mcp.watch" || a.kind === "mcp.watched") && a.mcpWatch)
     return <McpWatchActions approval={a} />
   if (a.kind === "job.ended") return <JobEndedActions approval={a} />
+  if (a.kind === "teammate.budget" && a.turnBudget)
+    return <TurnBudgetActions approval={a} />
   // A local server's own program asks for a sign-in: the card has the page and the paste.
   if (a.kind === "mcp.login" && a.mcpLogin?.broker)
     return (
@@ -531,8 +538,13 @@ function RowActions({
         again
       />
     )
-  // The change is read before it is saved: Review opens the card in place, with its diff.
-  if (a.kind === "teammate.soul" || a.kind === "mcp.tools")
+  // The change is read before it is saved: Review opens the card in place, with its diff, or
+  // the whole task a schedule would run.
+  if (
+    a.kind === "teammate.soul" ||
+    a.kind === "mcp.tools" ||
+    a.kind === "task.schedule"
+  )
     return (
       <Button size="sm" variant="outline" onClick={onOpen}>
         Review
@@ -926,6 +938,10 @@ export function ApprovalBody({
       return <McpWatchedRecord approval={approval} />
     case "job.ended":
       return <JobEndedRecord approval={approval} />
+    case "task.schedule":
+      return <TaskScheduleDecision approval={approval} />
+    case "teammate.budget":
+      return <TurnBudgetDecision approval={approval} />
   }
   if (approval.kind === "chat.permission" && approval.chatPermission)
     return <ChatPermissionSummary approval={approval} />

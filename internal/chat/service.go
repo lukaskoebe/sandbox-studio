@@ -132,6 +132,10 @@ type Service struct {
 	// and whether it changed the sandbox's files or may have. A quiet scheduled run is marked
 	// then (heartbeat.Service.TurnEnded).
 	OnTurnEnd func(c store.Chat, t store.ChatTurn, changed bool)
+	// OnOwnTurn, when set, is told of a turn the agent started by itself (claim), once it
+	// runs; false stops it, as Stop does: the teammate used its turns of the day
+	// (internal/budget).
+	OnOwnTurn func(c store.Chat) bool
 	// OnAgent, when set, is told that a chat's agent started or stopped. A harness reads its
 	// MCP config when it starts, so one that started before the computer's MCP servers
 	// changed needs a restart to get them (mcp.Service.Started).
@@ -1539,6 +1543,9 @@ func (l *live) claim(task string) {
 		r.held, r.holding = nil, 0
 		l.mu.Unlock()
 		l.s.changed(l.envID, l.chatID, false)
+		if l.s.OnOwnTurn != nil && !l.s.OnOwnTurn(c) {
+			go func() { _ = l.s.Cancel(context.Background(), l.envID, l.chatID) }()
+		}
 		l.run(r, l.ownEnd(r))
 	}()
 }
