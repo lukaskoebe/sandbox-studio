@@ -158,6 +158,15 @@ See [network](network.md) for what happens at the gateway.
   supervisor already runs.
 - Before a stop Studio runs `studio-agent shutdown`, because msb gives the guest two seconds
   before it kills every process. Stop resumes a suspended VM first.
+- msb then drains the VM: its guest agent unmounts the disks and powers off. That teardown can
+  hang and never power off (msb 0.8.3 logs "teardown: deadline reached, skipping remaining
+  mounts" in the VM's `kernel.log`, then nothing), and msb shows the VM `draining` and waits for
+  it without end. So a stop that times out (30 s) doesn't fail at once: once the VM has drained
+  for 40 s and msb's metrics show its disks quiet for 10 s, Studio kills it and logs `forced a VM
+  off`. Without metrics it waits 50 s from the drain's start. A guest still writing gets 2 more
+  minutes, and then the stop fails without a kill. A stop of a VM already `draining` does the
+  same, counting from Studio's first stop request (`internal/runtime/drain.go`). Studio keeps
+  that time in memory, so after a restart it counts from its first stop then.
 - msb 0.7.16 to 0.8.3 can't run a binary from a host mount ([#2121](https://github.com/superradcompany/microsandbox/issues/2121),
   fix in PR #2125, unreleased on 2026-11-27): exec fails with EACCES, while scripts run. So
   Studio runs the agent from a shell script (`agentShell` in `internal/runtime/handle.go`). When

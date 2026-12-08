@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **A computer whose VM hangs while it shuts down no longer stays stuck.** msb sometimes never
+  powers a VM off after its guest has stopped (it shows it as draining), and the stop, the
+  next start and a rebase of that computer all failed with "graceful stop … timed out". Studio
+  now waits until the VM has been shutting down for 40 seconds with its disks quiet for 10,
+  then forces it off and logs that. A VM still writing to its disks gets two more minutes,
+  and is never forced while it writes.
+
 ## v0.37.0 — 2026-12-08
 
 - **Limits on MCP calls.** Studio now limits how often each computer calls each MCP server,

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	goruntime "runtime"
 	"strconv"
@@ -50,6 +51,8 @@ type Options struct {
 	// BeforeBoot, if set, runs before a sandbox VM is created or started, when Studio may
 	// change GuestDir's files that no VM holds.
 	BeforeBoot func(context.Context)
+	// Log, if set, hears of VMs Studio had to force off; see endStuckDrain.
+	Log *slog.Logger
 }
 
 // Spec is the per-sandbox configuration.
@@ -100,6 +103,9 @@ type Runtime struct {
 	runSlots   map[string]*runTask // keyed by owned VM name
 	runBackend runBackend
 	runLimits  runLimits
+
+	drainMu    sync.Mutex
+	drainSince map[string]time.Time // keyed by VM name: see drainStart
 }
 
 // guestShutdownExecTimeout allows the guest's three sequential 20-second service-stop
@@ -387,7 +393,15 @@ func (r *Runtime) stop(ctx context.Context, name string, graceful bool) error {
 		return catalogError(err)
 	}
 	if s == StatusStopped || s == StatusCrashed || s == StatusCreated {
+		r.drainEnd(name)
 		return nil
+	}
+	if s == StatusDraining && graceful {
+		// An earlier stop asked already and timed out, or another one waits for it now.
+		return catalogError(r.endDrain(ctx, h, name, r.drainStart(name), errStillDraining))
+	}
+	if s != StatusDraining {
+		r.drainEnd(name)
 	}
 	if s == StatusSuspended {
 		// A paused guest can't run the shutdown or answer msb's stop request, so it is
@@ -402,8 +416,28 @@ func (r *Runtime) stop(ctx context.Context, name string, graceful bool) error {
 		// Best effort: report a graceful shutdown failure, but still stop the VM below.
 		shutdownErr = shutdownGuest(ctx, h)
 	}
+	since := r.drainStart(name)
 	stopErr := h.Stop(ctx, msb.WithStopTimeout(30*time.Second))
+	if graceful && msb.IsKind(stopErr, msb.ErrSandboxStopTimedOut) {
+		stopErr = r.endDrain(ctx, h, name, since, stopErr)
+	}
+	if stopErr == nil {
+		r.drainEnd(name)
+	}
 	return catalogError(errors.Join(shutdownErr, stopErr))
+}
+
+// endDrain ends name's drain with endStuckDrain, and says so when it had to kill the VM.
+func (r *Runtime) endDrain(ctx context.Context, h *msb.Sandbox, name string, since time.Time, timedOut error) error {
+	killed, err := endStuckDrain(ctx, msbDraining{h}, since, timedOut)
+	if err == nil {
+		r.drainEnd(name)
+	}
+	if killed && r.opts.Log != nil {
+		r.opts.Log.Warn("forced a VM off after its graceful stop hung",
+			"vm", name, "draining", time.Since(since).Round(time.Second).String())
+	}
+	return err
 }
 
 // shutdownGuest runs the guest's shutdown in the running VM h names.

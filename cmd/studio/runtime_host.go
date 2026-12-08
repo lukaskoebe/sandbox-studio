@@ -42,7 +42,10 @@ func installGuestAgent(dir, arch string) error { return agentbin.Install(dir, ar
 
 func ensureRuntime(ctx context.Context) (*runtime.Upgrade, error) { return runtime.Ensure(ctx) }
 
-func newRuntime(opts runtime.Options, _ *slog.Logger) studioRuntime { return runtime.New(opts) }
+func newRuntime(opts runtime.Options, log *slog.Logger) studioRuntime {
+	opts.Log = log
+	return runtime.New(opts)
+}
 
 // nestedVirt is what msb says of the host's nested virtualization.
 func nestedVirt(ctx context.Context) (bool, string) { return runtime.NestedVirt(ctx) }
