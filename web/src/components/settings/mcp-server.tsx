@@ -53,6 +53,8 @@ import { LimitsSection, ScriptingSection } from "@/components/mcp/scripting"
 import { ServerWatches } from "@/components/mcp/watches"
 import { SignInSection } from "@/components/mcp/sign-in"
 import { SectionHeader } from "@/components/section-header"
+import { SuggestionBanner } from "@/components/suggestion"
+import { usePendingSuggestions } from "@/hooks/use-pending-approvals"
 import { ServerStatus } from "@/components/settings/mcp"
 import { SettingsPage } from "@/components/settings/page"
 import { StatusDot } from "@/components/status-dot"
@@ -647,6 +649,11 @@ function Tools({ env, server: m }: { env: string; server: McpServer }) {
       stateOrder[a.state] - stateOrder[b.state] || a.name.localeCompare(b.name)
   )
   const listed = list.filter((t) => t.state !== "removed")
+  // Policies teammates suggested for this server's tools, in a banner over them.
+  const suggestions = usePendingSuggestions()
+  const suggested = (suggestions.data ?? []).filter(
+    (a) => a.environmentId === env && a.suggestion?.tool?.mcpId === m.id
+  )
   return (
     <section aria-label="Tools" className="grid gap-2">
       <SectionHeader
@@ -654,6 +661,7 @@ function Tools({ env, server: m }: { env: string; server: McpServer }) {
         icon={ToolboxIcon}
         count={tools.data ? listed.length : undefined}
       />
+      <SuggestionBanner approvals={suggested} />
       {tools.isPending ? (
         <Spinner className="mx-auto block" />
       ) : list.length === 0 ? (

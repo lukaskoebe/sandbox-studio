@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react"
 import { Link, createFileRoute } from "@tanstack/react-router"
 import {
   BellIcon,
+  BellSlashIcon,
   BroadcastIcon,
   HardDriveIcon,
   PlusIcon,
@@ -24,7 +25,10 @@ import { ColumnPage } from "@/components/column-page"
 import { ContinuePlaces } from "@/components/continue-places"
 import { LeadTodayCard } from "@/components/lead/today-card"
 import { TeammateDialog } from "@/components/teammate-dialog"
-import { usePendingApprovals } from "@/hooks/use-pending-approvals"
+import {
+  usePendingApprovals,
+  usePendingSuggestions,
+} from "@/hooks/use-pending-approvals"
 import { $api, type Approval, type Sandbox } from "@/lib/api/client"
 import { useClaimApprovals } from "@/lib/approval-claims"
 import { useNotificationPermission } from "@/lib/notifications"
@@ -64,8 +68,12 @@ function Home() {
     { refetchInterval: 5000 }
   )
   const approvals = usePendingApprovals()
+  const suggestions = usePendingSuggestions()
 
   const waiting = (approvals.data ?? []).filter((a) => a.environmentId === env)
+  const suggested = (suggestions.data ?? []).filter(
+    (a) => a.environmentId === env
+  )
   const running = (chats.data ?? []).filter((c) => c.state === "running")
   const empty = teammates.data?.length === 0 && sandboxes.data?.length === 0
 
@@ -94,6 +102,7 @@ function Home() {
             sandboxes={sandboxes.data ?? undefined}
           />
           <NeedsYou approvals={waiting} />
+          <Suggested approvals={suggested} />
           <LeadTodayCard env={env} />
           <SessionLines
             env={env}
@@ -407,6 +416,29 @@ function NeedsYou({ approvals }: { approvals: Approval[] }) {
       ) : (
         <NeedsYouList approvals={approvals} who tips />
       )}
+    </section>
+  )
+}
+
+/**
+ * The changes to settings teammates suggested, below Needs you: nobody waits on them, so they
+ * neither count nor notify. Nothing shows while none waits.
+ */
+function Suggested({ approvals }: { approvals: Approval[] }) {
+  if (approvals.length === 0) return null
+  return (
+    <section
+      aria-label="Suggested"
+      className="grid min-w-0 content-start gap-2.5"
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <Label id="suggested">Suggested · {approvals.length}</Label>
+        <span className="ml-auto inline-flex min-w-0 items-center gap-1 truncate text-caption text-muted-foreground">
+          <BellSlashIcon className="size-3 shrink-0" aria-hidden />
+          No notification; nobody waits on these
+        </span>
+      </div>
+      <NeedsYouList approvals={approvals} who suggested />
     </section>
   )
 }

@@ -6,6 +6,7 @@ import {
   CompassIcon,
   EyeIcon,
   InfoIcon,
+  LightbulbIcon,
   RobotIcon,
   StopCircleIcon,
   TerminalWindowIcon,
@@ -184,8 +185,16 @@ function AgentText({
 
 function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
   if (!item.user) return null
-  const { lead, watch, job, reminder } = item.user
+  const { lead, watch, job, reminder, suggestion } = item.user
   const files = sentFiles(item, ctx)
+  // The user's note declining a suggestion is theirs: their bubble, with what it answers.
+  if (suggestion)
+    return (
+      <div className="grid justify-items-end gap-1">
+        <UserBubble u={item.user} files={files} />
+        <FromSuggestion title={suggestion.title} />
+      </div>
+    )
   if (!lead && !watch && !job && !reminder)
     return <UserBubble u={item.user} files={files} />
   return (
@@ -278,6 +287,21 @@ function FromReminder() {
     <span className="flex items-center gap-1 text-meta text-muted-foreground">
       <AlarmIcon className="size-3" aria-hidden />
       <span>Studio, from the agent's reminder</span>
+    </span>
+  )
+}
+
+/**
+ * What a note of the user's answers: a suggested change of the agent's they declined
+ * (docs/agent-cli.md#suggested-changes). The agent is told the same.
+ */
+function FromSuggestion({ title }: { title: string }) {
+  return (
+    <span className="flex items-center gap-1 text-meta text-muted-foreground">
+      <LightbulbIcon className="size-3" aria-hidden />
+      <span>
+        You declined the suggestion: <span className="italic">{title}</span>
+      </span>
     </span>
   )
 }

@@ -22,6 +22,7 @@ import {
   ScalesIcon,
   SealCheckIcon,
   ShieldIcon,
+  SlidersHorizontalIcon,
   SparkleIcon,
   TerminalWindowIcon,
   ToolboxIcon,
@@ -47,6 +48,25 @@ export type ApprovalKind = {
   area?: Area
   /** Whether the summary is a host or similar and reads best in monospace. */
   mono?: boolean
+}
+
+/**
+ * Whether an approval is a change to a setting an agent suggested with `studio suggest`
+ * (docs/agent-cli.md#suggested-changes): marked Suggested, it waits without a notification, and
+ * the agent doesn't wait on it.
+ */
+export function isSuggestion(a: Approval): boolean {
+  return a.kind.startsWith("suggest.")
+}
+
+/**
+ * Whether an agent's card asks for something it could also be given in settings, and so wears
+ * the Suggested mark beside the suggestions: its instructions, or an MCP server.
+ */
+export function looksSuggested(a: Approval): boolean {
+  return (
+    isSuggestion(a) || a.kind === "teammate.soul" || a.kind === "mcp.connect"
+  )
 }
 
 /**
@@ -476,6 +496,23 @@ const kinds: Record<string, ApprovalKind> = {
 
 kinds["network.request"] = kinds.network
 
+// Changes to settings an agent suggests: a network rule of its computer, a tool's policy.
+const suggestedRule: ApprovalKind = {
+  title: "Network rule",
+  summary: (a) => a.suggestion?.title ?? a.subject,
+  icon: GlobeIcon,
+  area: "network",
+}
+kinds["suggest.createRule"] = suggestedRule
+kinds["suggest.updateRule"] = suggestedRule
+kinds["suggest.deleteRule"] = suggestedRule
+kinds["suggest.setMCPToolPolicy"] = {
+  title: "MCP tool policy",
+  summary: (a) => a.suggestion?.title ?? a.subject,
+  icon: SlidersHorizontalIcon,
+  area: "network",
+}
+
 /** A kind this UI does not know yet: the server's subject line describes it. */
 const unknownKind: ApprovalKind = {
   title: "Approval",
@@ -561,6 +598,7 @@ export function approvalSource(a: Approval): string | undefined {
     a.taskSchedule?.sandboxName ??
     a.turnBudget?.teammateName ??
     a.chatReminder?.computer ??
+    a.suggestion?.sandboxName ??
     a.leadPlan?.lead
   )
 }
@@ -606,6 +644,13 @@ export function approvalDecision(a: Approval): string {
     if (c?.state === "failed" || resultFailed(c?.result))
       return `${word} · failed`
     return `${word} · ran`
+  }
+  if (isSuggestion(a)) {
+    if (a.status === "approved") return "Applied"
+    if (a.status === "denied") return "Declined"
+    return a.suggestion?.state === "replaced"
+      ? "Replaced by a newer one"
+      : "Dismissed"
   }
   if (a.kind === "mcp.connect") {
     if (a.status === "approved")

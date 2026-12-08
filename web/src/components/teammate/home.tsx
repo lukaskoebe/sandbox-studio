@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 import {
+  BellSlashIcon,
   BrainIcon,
   BrowserIcon,
   CaretDownIcon,
@@ -132,6 +133,8 @@ type HomeProps = {
   /** The computer on the screen, where a new thread starts. */
   computer?: Sandbox
   waiting: Approval[]
+  /** The changes to settings it suggested, which wait without blocking it. */
+  suggested: Approval[]
   /** Whether the screen shows the browser, whose questions then show there. */
   watching: boolean
   /** The desk: the home narrowed to a panel beside the open computer. */
@@ -184,13 +187,34 @@ function useTimeline(env: string, id: string, running: boolean) {
 }
 
 /**
- * What waits for you above the threads, a box of cards each, in order: Needs you; section 7 of
- * docs/design/agent-work-and-review.md puts Suggested below it.
+ * What waits for you above the threads, a box of cards each, in order: Needs you, then the
+ * changes the teammate suggested (section 7 of docs/design/agent-work-and-review.md), which
+ * neither notify nor hold it up.
  */
 type CardGroup = {
   key: string
   label: string
   approvals: Approval[]
+  /** A line beside the label, at its end. */
+  note?: ReactNode
+  /** Suggested changes, outlined dashed. */
+  suggested?: boolean
+}
+
+/** The Suggested group of a teammate's home. */
+function suggestedGroup(name: string, approvals: Approval[]): CardGroup {
+  return {
+    key: "suggested",
+    label: "Suggested",
+    approvals,
+    suggested: true,
+    note: (
+      <>
+        <BellSlashIcon className="size-3 shrink-0" aria-hidden />
+        No notification; {name} doesn't wait
+      </>
+    ),
+  }
 }
 
 /**
@@ -208,6 +232,7 @@ function FullHome({
   computers,
   computer,
   waiting,
+  suggested,
   watching,
   loaded,
   onThread,
@@ -232,6 +257,7 @@ function FullHome({
     : waiting
   const cardGroups: CardGroup[] = [
     { key: "needs", label: "Needs you", approvals: shownWaiting },
+    suggestedGroup(teammate.name, suggested),
   ]
   const [older, setOlder] = useState(false)
 
@@ -700,6 +726,7 @@ function DeskHome({
   computers,
   computer,
   waiting,
+  suggested,
   watching,
   onThread,
   onReview,
@@ -711,6 +738,7 @@ function DeskHome({
     : waiting
   const cardGroups: CardGroup[] = [
     { key: "needs", label: "Needs you", approvals: shownWaiting },
+    suggestedGroup(teammate.name, suggested),
   ]
   const inTerminals = useAgentTerminals(env, computers)
   const running = chats.some((c) => c.state === "running")
@@ -1031,12 +1059,20 @@ function Waiting({
   const { sheet, review } = useApprovalReview()
   return (
     <section aria-label={group.label} className="grid gap-2">
-      <h2 className="px-1 section-label text-muted-foreground">
-        {group.label} · {approvals.length}
-      </h2>
+      <div className="flex min-w-0 items-center gap-2 px-1">
+        <h2 className="shrink-0 section-label text-muted-foreground">
+          {group.label} · {approvals.length}
+        </h2>
+        {group.note && (
+          <span className="ml-auto inline-flex min-w-0 items-center gap-1 truncate text-caption text-muted-foreground">
+            {group.note}
+          </span>
+        )}
+      </div>
       <NeedsYouList
         approvals={approvals}
         tips
+        suggested={group.suggested}
         onReview={(a) => (isGitApproval(a) ? onReview(a) : review(a))}
       />
       {sheet}

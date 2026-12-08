@@ -74,6 +74,11 @@ import {
 } from "@/components/memory-conflict"
 import { MemoryShareDecision } from "@/components/memory-sessions"
 import { SecretRejectedDecision } from "@/components/secret-rejected"
+import {
+  SuggestedChip,
+  SuggestionActions,
+  SuggestionDecision,
+} from "@/components/suggestion"
 import { TeammateAvatar } from "@/components/teammate-avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -101,6 +106,8 @@ import {
   approvalSource,
   approvalTeammateId,
   isNetworkApproval,
+  isSuggestion,
+  looksSuggested,
   type ApprovalKind,
 } from "@/lib/approval-kinds"
 import { heldFor, isConnection, useHoldClock } from "@/lib/connection-holds"
@@ -172,6 +179,7 @@ export function NeedsYouList({
   framed = true,
   onReview,
   label,
+  suggested = false,
 }: {
   approvals: Approval[]
   /** Name the teammate a request is for, in a list of every teammate's. */
@@ -189,6 +197,8 @@ export function NeedsYouList({
   onReview?: (a: Approval) => void
   /** The list's accessible name. */
   label?: string
+  /** Suggested changes: the box's outline is dashed, as their cards' is. */
+  suggested?: boolean
 }) {
   const [split, setSplit] = useState<ReadonlySet<string>>(() => new Set())
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
@@ -219,8 +229,9 @@ export function NeedsYouList({
       <ul
         aria-label={label}
         className={cn(
-          "grid min-w-0 divide-y",
-          framed && "overflow-hidden rounded-(--radius) border bg-card"
+          "@container grid min-w-0 divide-y",
+          framed && "overflow-hidden rounded-(--radius) border bg-card",
+          framed && suggested && "border-dashed border-primary"
         )}
       >
         {cards.map((card) => {
@@ -277,6 +288,7 @@ function NeedsYouRow({
   const a = cardApproval(card)
   const kind = approvalKind(a)
   const group = card.kind === "group" ? card.approvals : undefined
+  const suggestion = !group && isSuggestion(a)
   const row = useRef<HTMLLIElement>(null)
   // A row that just arrived slides in with a ring that fades (lib/approval-arrivals.ts).
   const arriving = useJustArrived(a.id)
@@ -288,10 +300,10 @@ function NeedsYouRow({
   const left = connection ? heldFor(a, now) : undefined
   const site = group && groupSite(group)
   const permission = a.chatPermission
-  const source =
-    permission && !who
-      ? `in “${permission.chatTitle || "New chat"}”`
-      : approvalSource(a)
+  const chatTitle = permission
+    ? permission.chatTitle || "New chat"
+    : a.suggestion?.chatTitle
+  const source = chatTitle && !who ? `in “${chatTitle}”` : approvalSource(a)
   const from = [
     site,
     source !== owner?.name ? source : undefined,
@@ -334,11 +346,14 @@ function NeedsYouRow({
       className={cn(
         "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2.5 max-sm:grid-cols-1",
         open ? "bg-muted/40" : "cursor-pointer hover:bg-muted/30",
-        arriving && "motion-safe:animate-card-arrival"
+        arriving && "motion-safe:animate-card-arrival",
+        // A suggestion's three answers take a line of their own in a narrow list, the desk's.
+        suggestion && "@max-md:grid-cols-1"
       )}
     >
       {tip && <ApprovalTip env={a.environmentId} feature={tip} anchor={row} />}
       <div className="col-span-full flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+        {!group && looksSuggested(a) && <SuggestedChip />}
         <KindLabel kind={kind} count={group?.length} />
         {owner && (
           <span className="inline-flex shrink-0 items-center gap-1 text-foreground">
@@ -386,7 +401,12 @@ function NeedsYouRow({
         )}
       </button>
       {!open && (
-        <div className="flex shrink-0 items-center gap-1.5 max-sm:justify-self-end">
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 max-sm:justify-self-end",
+            suggestion && "@max-md:justify-self-end"
+          )}
+        >
           <RowActions
             card={card}
             envName={envName(a)}
@@ -487,6 +507,8 @@ function RowActions({
       />
     )
   const a = card.approval
+  if (isSuggestion(a) && a.suggestion)
+    return <SuggestionActions approval={a} onOpen={onOpen} />
   if (a.kind === "chat.permission" && a.chatPermission)
     return <PermissionActions approval={a} />
   if (isNetworkApproval(a))
@@ -896,6 +918,7 @@ export function ApprovalBody({
 }) {
   if (isGitApproval(approval))
     return <GitApprovalSummary approval={approval} onReview={onReview} />
+  if (isSuggestion(approval)) return <SuggestionDecision approval={approval} />
   switch (approval.kind) {
     case "memory.share":
       return <MemoryShareDecision approval={approval} />

@@ -22,7 +22,10 @@ import {
 } from "@/components/teammate/profile"
 import { TeammateThread } from "@/components/teammate/thread"
 import { Button } from "@/components/ui/button"
-import { usePendingApprovals } from "@/hooks/use-pending-approvals"
+import {
+  usePendingApprovals,
+  usePendingSuggestions,
+} from "@/hooks/use-pending-approvals"
 import { $api, type Teammate } from "@/lib/api/client"
 import { ClaimsHidden } from "@/lib/approval-claims"
 import { useChat, type Chat } from "@/lib/chats"
@@ -101,12 +104,10 @@ export function TeammatePage({
   }, [env, id, picked])
 
   const pending = usePendingApprovals()
-  const waiting = teammateApprovals(
-    pending.data ?? [],
-    env,
-    id,
-    new Set(owned.map((s) => s.id))
-  )
+  const ownedIds = new Set(owned.map((s) => s.id))
+  const waiting = teammateApprovals(pending.data ?? [], env, id, ownedIds)
+  const suggestions = usePendingSuggestions()
+  const suggested = teammateApprovals(suggestions.data ?? [], env, id, ownedIds)
 
   const [turnId, setTurnId] = useState<string>()
   // The file a chip in the chat asked Changes to show, with when it asked, so asking again
@@ -413,6 +414,7 @@ export function TeammatePage({
               computers={owned}
               computer={computer}
               waiting={waiting}
+              suggested={suggested}
               watching={!folded && search.tab === "browser"}
               compact={desk}
               loaded={!!sandboxes.data}

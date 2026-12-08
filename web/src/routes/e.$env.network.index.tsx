@@ -59,7 +59,11 @@ import { CuratedList } from "@/components/curated-list"
 import { LevelSection } from "@/components/security-level"
 import { SectionHeader } from "@/components/section-header"
 import { NeedsYouList } from "@/components/needs-you"
-import { usePendingApprovals } from "@/hooks/use-pending-approvals"
+import { SuggestionBanner } from "@/components/suggestion"
+import {
+  usePendingApprovals,
+  usePendingSuggestions,
+} from "@/hooks/use-pending-approvals"
 import { $api, errorMessage, type Rule } from "@/lib/api/client"
 import { useClaimApprovals } from "@/lib/approval-claims"
 import { isNetworkApproval } from "@/lib/approval-kinds"
@@ -158,6 +162,11 @@ function RulesTab() {
   const unused = shown.filter((r) => isUnused(r, now))
   // A paired device approves one request at a time; rules need a passkey check on it.
   const blocked = useStepUpBlock()
+  // Rules teammates suggested: a banner over the table opens them, which has no rows of them.
+  const suggestions = usePendingSuggestions()
+  const suggested = (suggestions.data ?? []).filter(
+    (a) => a.environmentId === env && a.kind !== "suggest.setMCPToolPolicy"
+  )
 
   // Filters live in the URL, so a filtered view can be bookmarked or shared.
   const setFilter = (patch: RuleFilter) =>
@@ -198,6 +207,7 @@ function RulesTab() {
             </Button>
           }
         />
+        <SuggestionBanner approvals={suggested} />
         <p className="text-xs/relaxed text-muted-foreground">
           Rules come before the level: each allows, proxies or denies a host for
           the environment, a teammate or one computer. Approving a connection
