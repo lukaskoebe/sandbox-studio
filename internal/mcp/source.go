@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/net/http/httpguts"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -91,6 +92,8 @@ type SetupField struct {
 	Default     string   `json:"default,omitempty"`
 	Choices     []string `json:"choices,omitempty"`
 	Format      string   `json:"format,omitempty"`
+	// In is where the value goes, for the form to group the fields.
+	In string `json:"in,omitempty" enum:"url,header,argument,env" doc:"Where the value goes: a part of the remote's URL, a header, the package's command line, or an environment variable of its process"`
 }
 
 // Parsed is a server set up from custom JSON.
@@ -327,16 +330,18 @@ func checkURL(s string) (*url.URL, error) {
 // headers'.
 func (r Remote) Fields() []SetupField {
 	var out []SetupField
+	where := "url"
 	add := func(name string, in Input) {
 		if slices.ContainsFunc(out, func(f SetupField) bool { return f.Name == name }) {
 			return
 		}
 		out = append(out, SetupField{Name: name, Description: in.Description, Required: in.IsRequired, Secret: in.IsSecret, Default: in.Default,
-			Choices: in.Choices, Format: in.Format})
+			Choices: in.Choices, Format: in.Format, In: where})
 	}
 	for _, m := range variable.FindAllStringSubmatch(r.URL, -1) {
 		add(m[1], r.Variables[m[1]])
 	}
+	where = "header"
 	for _, h := range r.Headers {
 		if h.Value == "" {
 			add(h.Name, h.Input)
@@ -386,6 +391,9 @@ func checkFields(fields []SetupField, values map[string]string) (map[string]stri
 	out := map[string]string{}
 	for name := range values {
 		if !slices.ContainsFunc(fields, func(f SetupField) bool { return f.Name == name }) {
+			if IsExtraField(name) {
+				return nil, invalid("the server has no %s: add it to its extra settings first", describeField(name))
+			}
 			return nil, invalid("the server has no field %s", name)
 		}
 	}
@@ -395,6 +403,9 @@ func checkFields(fields []SetupField, values map[string]string) (map[string]stri
 			v = f.Default
 		}
 		if v == "" {
+			if f.Required && IsExtraField(f.Name) {
+				return nil, invalid("%s needs a value: give it one, or remove it", describeField(f.Name))
+			}
 			if f.Required {
 				return nil, invalid("field %s is required", f.Name)
 			}
@@ -404,7 +415,10 @@ func checkFields(fields []SetupField, values map[string]string) (map[string]stri
 			return nil, invalid("field %s: want one of %s", f.Name, strings.Join(f.Choices, ", "))
 		}
 		if strings.ContainsAny(v, "\r\n\x00") {
-			return nil, invalid("field %s holds a line break", f.Name)
+			return nil, invalid("%s holds a line break", describeField(f.Name))
+		}
+		if IsExtraField(f.Name) && len(v) > agentproto.MaxMCPEnvValue {
+			return nil, invalid("%s is longer than %d KiB", describeField(f.Name), agentproto.MaxMCPEnvValue>>10)
 		}
 		out[f.Name] = v
 	}

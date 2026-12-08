@@ -62,11 +62,33 @@ type MCPServer struct {
 	// StopIdleMinutes is how long a package server's broker VM may sit idle before Studio stops
 	// it: 0 is the default, 10 minutes; -1 never stops it.
 	StopIdleMinutes int `json:"stopIdleMinutes" minimum:"-1" maximum:"1440" doc:"A package server's broker VM stops after this many minutes without a call: 0 is the default, 10; -1 keeps it running once it started"`
+	// Extras are settings its server.json doesn't declare, which the user added. They belong to
+	// the server, not to the server.json, and stay through a reinstall.
+	Extras []MCPExtra `json:"extras" doc:"Settings the server.json doesn't declare, which the user added: environment variables of a package server's processes, or headers Studio sends a remote server. Each one's value is the field env:<NAME> or header:<Name>, in fieldValues or, when secret, in secrets"`
 	// BrokerID is a package server's broker VM row, once Studio made it.
 	BrokerID  string    `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
+
+// Kinds of MCPExtra.
+const (
+	MCPExtraEnv    = "env"
+	MCPExtraHeader = "header"
+)
+
+// MCPExtra is a setting of a server that its server.json doesn't declare: an environment
+// variable of a package server's processes, or a header Studio sends a remote server
+// (docs/mcp.md#extra-settings). Its value is the field <kind>:<name>, a name no declared field
+// can have.
+type MCPExtra struct {
+	Kind   string `json:"kind" enum:"env,header" doc:"env: an environment variable of a package server's processes; header: a header Studio sends a remote server"`
+	Name   string `json:"name" minLength:"1" maxLength:"128"`
+	Secret bool   `json:"secret" doc:"Its value is a studio-only secret, as a declared secret field's, and is never shown again; otherwise it is a plain value, shown"`
+}
+
+// Field is the name of the field that holds the setting's value.
+func (e MCPExtra) Field() string { return e.Kind + ":" + e.Name }
 
 // MCPLimits are a server's own rate limits, per computer; 0 is the default.
 type MCPLimits struct {
@@ -191,15 +213,15 @@ type MCPCall struct {
 }
 
 const mcpServerCols = "id, environment_id, slug, title, source, server_json, target, field_values, auth, assign_all, status, status_note, artifact, broker_id, created_at, updated_at, companions, " +
-	"scripting, limit_reads, limit_writes, limit_day, stop_idle_min"
+	"scripting, limit_reads, limit_writes, limit_day, stop_idle_min, extras"
 
 func scanMCPServer(row interface{ Scan(...any) error }) (MCPServer, error) {
 	var m MCPServer
-	var serverJSON, fields, install, companions string
+	var serverJSON, fields, install, companions, extras string
 	var created, updated int64
 	err := row.Scan(&m.ID, &m.EnvironmentID, &m.Slug, &m.Title, &m.Source, &serverJSON, &m.Target, &fields, &m.Auth, &m.AssignAll,
 		&m.Status, &m.StatusNote, &install, &m.BrokerID, &created, &updated, &companions, &m.Scripting, &m.Limits.Reads, &m.Limits.Writes, &m.Limits.Day,
-		&m.StopIdleMinutes)
+		&m.StopIdleMinutes, &extras)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, ErrNotFound
 	}
@@ -228,9 +250,23 @@ func scanMCPServer(row interface{ Scan(...any) error }) (MCPServer, error) {
 	for i := range m.Companions {
 		m.Companions[i].Secrets = map[string]string{}
 	}
+	if err := json.Unmarshal([]byte(extras), &m.Extras); err != nil {
+		return m, fmt.Errorf("mcp server %s: extras: %w", m.ID, err)
+	}
+	if m.Extras == nil {
+		m.Extras = []MCPExtra{}
+	}
 	m.Secrets, m.PlaceholderHosts, m.Placeholders = map[string]string{}, map[string][]string{}, map[string]string{}
 	m.CreatedAt, m.UpdatedAt = time.Unix(created, 0), time.Unix(updated, 0)
 	return m, nil
+}
+
+func extrasJSON(list []MCPExtra) (string, error) {
+	if list == nil {
+		list = []MCPExtra{}
+	}
+	b, err := json.Marshal(list)
+	return string(b), err
 }
 
 // companionsJSON is the companions column: their secrets are rows of mcp_companion_secrets.
@@ -343,10 +379,17 @@ func (s *Store) CreateMCPServer(ctx context.Context, m MCPServer, tools []MCPToo
 	if err != nil {
 		return m, err
 	}
+	if m.Extras == nil {
+		m.Extras = []MCPExtra{}
+	}
+	extras, err := extrasJSON(m.Extras)
+	if err != nil {
+		return m, err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO mcp_servers (id, environment_id, slug, title, source, server_json, target, field_values, auth,
-		assign_all, status, status_note, artifact, companions, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		assign_all, status, status_note, artifact, companions, extras, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.ID, m.EnvironmentID, m.Slug, m.Title, m.Source, string(m.ServerJSON), m.Target, string(fields), m.Auth, m.AssignAll,
-		m.Status, m.StatusNote, install, companions, t, t)
+		m.Status, m.StatusNote, install, companions, extras, t, t)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return m, fmt.Errorf("an MCP server named %q: %w", m.Slug, ErrExists)
 	}
@@ -482,8 +525,8 @@ func (s *Store) oneMCPServer(ctx context.Context, q string, args ...any) (MCPSer
 	return list[0], err
 }
 
-// UpdateMCPServer saves a server's title, fields, secret references, companions, auth and
-// status.
+// UpdateMCPServer saves a server's title, fields, secret references, companions, extras, auth
+// and status.
 func (s *Store) UpdateMCPServer(ctx context.Context, m MCPServer) (MCPServer, error) {
 	fields, err := json.Marshal(m.FieldValues)
 	if err != nil {
@@ -493,14 +536,18 @@ func (s *Store) UpdateMCPServer(ctx context.Context, m MCPServer) (MCPServer, er
 	if err != nil {
 		return m, err
 	}
+	extras, err := extrasJSON(m.Extras)
+	if err != nil {
+		return m, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return m, err
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, `UPDATE mcp_servers SET title = ?, server_json = ?, target = ?, field_values = ?, auth = ?, status = ?, status_note = ?, companions = ?,
-		updated_at = ? WHERE environment_id = ? AND id = ?`, m.Title, string(m.ServerJSON), m.Target, string(fields), m.Auth, m.Status, m.StatusNote,
-		companions, now(), m.EnvironmentID, m.ID)
+		extras = ?, updated_at = ? WHERE environment_id = ? AND id = ?`, m.Title, string(m.ServerJSON), m.Target, string(fields), m.Auth, m.Status, m.StatusNote,
+		companions, extras, now(), m.EnvironmentID, m.ID)
 	if err != nil {
 		return m, err
 	}

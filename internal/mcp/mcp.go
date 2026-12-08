@@ -257,6 +257,9 @@ type Setup struct {
 	Source string
 	// Companions are a package server's companion programs, which its install makes.
 	Companions []store.MCPCompanion
+	// Extras are settings the server.json doesn't declare: their values are in Values,
+	// SecretIDs and Placeholders under their fields, env:<NAME> or header:<Name>.
+	Extras []store.MCPExtra
 }
 
 // SecretStore keeps the studio-only secrets of a server's secret fields (secrets.Vault).
@@ -309,6 +312,12 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 		return store.MCPServer{}, invalid("the server.json has %d remotes", len(in.Parsed.Server.Remotes))
 	}
 	r := in.Parsed.Server.Remotes[in.Remote]
+	m := store.MCPServer{EnvironmentID: in.EnvironmentID, Slug: in.Slug, Title: in.Title, Source: cmp.Or(in.Source, "custom"), ServerJSON: in.Parsed.ServerJSON,
+		Target: Target(in.Remote), FieldValues: map[string]string{}, Secrets: map[string]string{}, Auth: "none", AssignAll: in.AssignAll, Status: "ready",
+		Extras: slices.Clone(in.Extras)}
+	if err := checkExtras(m, m.Extras); err != nil {
+		return store.MCPServer{}, err
+	}
 	given := map[string]string{}
 	for k, v := range in.Parsed.Values {
 		given[k] = v
@@ -316,22 +325,20 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 	for k, v := range in.Values {
 		given[k] = v
 	}
-	fields := r.Fields()
+	fields := append(r.Fields(), ExtraFields(m.Extras)...)
 	for name, id := range in.SecretIDs {
 		i := slices.IndexFunc(fields, func(f SetupField) bool { return f.Name == name })
 		if i < 0 || !fields[i].Secret {
-			return store.MCPServer{}, invalid("field %s is not a secret field", name)
+			return store.MCPServer{}, invalid("%s is not a secret field", describeField(name))
 		}
 		if id != "" {
 			given[name] = "secret:" + id // stands in for the check of required fields
 		}
 	}
-	values, err := CheckValues(r, given)
+	values, err := checkFields(fields, given)
 	if err != nil {
 		return store.MCPServer{}, err
 	}
-	m := store.MCPServer{EnvironmentID: in.EnvironmentID, Slug: in.Slug, Title: in.Title, Source: cmp.Or(in.Source, "custom"), ServerJSON: in.Parsed.ServerJSON,
-		Target: Target(in.Remote), FieldValues: map[string]string{}, Secrets: map[string]string{}, Auth: "none", AssignAll: in.AssignAll, Status: "ready"}
 	// The endpoint with the values given, to connect before anything is stored.
 	plain := map[string]string{}
 	var secretValues [][]byte
@@ -357,7 +364,7 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 		}
 		plain[f.Name] = v
 	}
-	u, h, err := resolve(r, plain)
+	u, h, err := resolveServer(r, m.Extras, plain, false)
 	if err != nil {
 		return store.MCPServer{}, err
 	}
@@ -439,7 +446,15 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 	if i < len(in.Parsed.Unusable) && in.Parsed.Unusable[i] != "" {
 		return store.MCPServer{}, invalid("package %d: %s", i, in.Parsed.Unusable[i])
 	}
-	fields := p.Fields()
+	install := in.Parsed.install(i)
+	m := store.MCPServer{EnvironmentID: in.EnvironmentID, Slug: in.Slug, Title: in.Title, Source: cmp.Or(in.Source, "custom"), ServerJSON: in.Parsed.ServerJSON,
+		Target: PackageTarget(i), FieldValues: map[string]string{}, Secrets: map[string]string{}, PlaceholderHosts: map[string][]string{},
+		Placeholders: map[string]string{}, Auth: "none", AssignAll: in.AssignAll, Status: "installing", StatusNote: "Waiting to install",
+		Install: &install, Extras: slices.Clone(in.Extras)}
+	if err := checkExtras(m, m.Extras); err != nil {
+		return store.MCPServer{}, err
+	}
+	fields := append(p.Fields(), ExtraFields(m.Extras)...)
 	given := maps.Clone(in.Parsed.Values)
 	if given == nil {
 		given = map[string]string{}
@@ -448,7 +463,7 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 	for name, id := range in.SecretIDs {
 		f, ok := findField(fields, name)
 		if !ok || !f.Secret {
-			return store.MCPServer{}, invalid("field %s is not a secret field", name)
+			return store.MCPServer{}, invalid("%s is not a secret field", describeField(name))
 		}
 		if id != "" {
 			given[name] = "secret:" + id // stands in for the check of required fields
@@ -458,11 +473,6 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 	if err != nil {
 		return store.MCPServer{}, err
 	}
-	install := in.Parsed.install(i)
-	m := store.MCPServer{EnvironmentID: in.EnvironmentID, Slug: in.Slug, Title: in.Title, Source: cmp.Or(in.Source, "custom"), ServerJSON: in.Parsed.ServerJSON,
-		Target: PackageTarget(i), FieldValues: map[string]string{}, Secrets: map[string]string{}, PlaceholderHosts: map[string][]string{},
-		Placeholders: map[string]string{}, Auth: "none", AssignAll: in.AssignAll, Status: "installing", StatusNote: "Waiting to install",
-		Install: &install}
 	if err := setPlaceholders(&m, fields, in.Placeholders); err != nil {
 		return store.MCPServer{}, err
 	}
@@ -500,11 +510,14 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 func setPlaceholders(m *store.MCPServer, fields []SetupField, hosts map[string][]string) error {
 	for _, name := range slices.Sorted(maps.Keys(hosts)) {
 		f, ok := findField(fields, name)
+		if !ok && IsExtraField(name) {
+			return invalid("the server has no %s", describeField(name))
+		}
 		if !ok {
 			return invalid("the server has no field %s", name)
 		}
 		if !f.Secret {
-			return invalid("field %s isn't secret: only a secret field takes a placeholder", name)
+			return invalid("%s isn't secret: only a secret field takes a placeholder", describeField(name))
 		}
 		if len(hosts[name]) == 0 {
 			delete(m.PlaceholderHosts, name)
@@ -513,7 +526,7 @@ func setPlaceholders(m *store.MCPServer, fields []SetupField, hosts map[string][
 		}
 		hs, err := vault.Hosts(hosts[name])
 		if err != nil {
-			return invalid("field %s: %v", name, err)
+			return invalid("%s: %v", describeField(name), err)
 		}
 		m.PlaceholderHosts[name] = hs
 		if m.Placeholders[name] == "" {

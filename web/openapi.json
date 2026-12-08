@@ -2011,7 +2011,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "The variables the process gets from fields: a secret one's value as ****, or its placeholder in placeholder mode",
+            "description": "The variables the process gets from fields and extra settings: a secret one's value as ****, or its placeholder in placeholder mode",
             "type": "object"
           },
           "hosts": {
@@ -2997,6 +2997,17 @@
               "$ref": "#/components/schemas/MCPCompanion"
             },
             "maxItems": 4,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "extras": {
+            "description": "Settings the server.json doesn't declare, such as an environment variable the server's docs name: variables of a package server's processes, or headers of a remote server. Each one's value goes in values (a secret one's may be a secret in secretIds, and in placeholder mode in placeholders) under its field: env:\u003cNAME\u003e or header:\u003cName\u003e. A name the server.json declares, or one Studio sets itself, is refused",
+            "items": {
+              "$ref": "#/components/schemas/MCPExtra"
+            },
+            "maxItems": 32,
             "type": [
               "array",
               "null"
@@ -9730,6 +9741,34 @@
         },
         "type": "object"
       },
+      "MCPExtra": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "env: an environment variable of a package server's processes; header: a header Studio sends a remote server",
+            "enum": [
+              "env",
+              "header"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "secret": {
+            "description": "Its value is a studio-only secret, as a declared secret field's, and is never shown again; otherwise it is a plain value, shown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "secret"
+        ],
+        "type": "object"
+      },
       "MCPFieldView": {
         "additionalProperties": false,
         "properties": {
@@ -9749,6 +9788,16 @@
             "type": "string"
           },
           "format": {
+            "type": "string"
+          },
+          "in": {
+            "description": "Where the value goes: a part of the remote's URL, a header, the package's command line, or an environment variable of its process",
+            "enum": [
+              "url",
+              "header",
+              "argument",
+              "env"
+            ],
             "type": "string"
           },
           "name": {
@@ -10184,6 +10233,16 @@
           "environmentId": {
             "type": "string"
           },
+          "extras": {
+            "description": "Settings the server.json doesn't declare, which the user added: environment variables of a package server's processes, or headers Studio sends a remote server. Each one's value is the field env:\u003cNAME\u003e or header:\u003cName\u003e, in fieldValues or, when secret, in secrets",
+            "items": {
+              "$ref": "#/components/schemas/MCPExtra"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "fieldValues": {
             "additionalProperties": {
               "type": "string"
@@ -10192,7 +10251,7 @@
             "type": "object"
           },
           "fields": {
-            "description": "The values the server's setup takes",
+            "description": "The values the server's setup takes: its server.json's fields, then its extra settings' (env:\u003cNAME\u003e, header:\u003cName\u003e)",
             "items": {
               "$ref": "#/components/schemas/MCPFieldView"
             },
@@ -10355,6 +10414,7 @@
           "scripting",
           "limits",
           "stopIdleMinutes",
+          "extras",
           "createdAt",
           "updatedAt"
         ],
@@ -11984,6 +12044,14 @@
               "$ref": "#/components/schemas/MCPCompanion"
             },
             "maxItems": 4,
+            "type": "array"
+          },
+          "extras": {
+            "description": "Replaces the server's extra settings, which its server.json doesn't declare. A new one, or one turned from a value into a secret or back, takes its value in values, secretIds or placeholders under its field (env:\u003cNAME\u003e or header:\u003cName\u003e); one left out loses its value, and a secret Studio kept for it goes. A package server's processes start again with them at the next call; a remote server is connected with them first",
+            "items": {
+              "$ref": "#/components/schemas/MCPExtra"
+            },
+            "maxItems": 32,
             "type": "array"
           },
           "limits": {
@@ -16606,6 +16674,16 @@
             "type": "string"
           },
           "format": {
+            "type": "string"
+          },
+          "in": {
+            "description": "Where the value goes: a part of the remote's URL, a header, the package's command line, or an environment variable of its process",
+            "enum": [
+              "url",
+              "header",
+              "argument",
+              "env"
+            ],
             "type": "string"
           },
           "name": {

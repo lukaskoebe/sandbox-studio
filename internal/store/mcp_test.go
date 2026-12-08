@@ -25,10 +25,22 @@ func TestMCPServers(t *testing.T) {
 
 	m := MCPServer{EnvironmentID: work.ID, Slug: "jira", Title: "Jira", Source: "custom", ServerJSON: json.RawMessage(`{"name":"x"}`),
 		Target: "remote:0", FieldValues: map[string]string{"site": "acme"}, Secrets: map[string]string{"token": sec.ID}, Auth: "header",
-		AssignAll: true, Status: "ready"}
+		AssignAll: true, Status: "ready", Extras: []MCPExtra{{Kind: MCPExtraHeader, Name: "X-Org", Secret: false}}}
 	tools := []MCPTool{{Name: "echo", Def: json.RawMessage(`{"name":"echo"}`), Hash: "h1", Policy: MCPAllow, State: MCPToolSeen}}
 	created, err := s.CreateMCPServer(ctx, m, tools)
 	must(err)
+	// Extras round-trip, and an update replaces them.
+	if len(created.Extras) != 1 || created.Extras[0].Field() != "header:X-Org" {
+		t.Fatalf("created extras %+v", created.Extras)
+	}
+	created.Extras = []MCPExtra{{Kind: MCPExtraHeader, Name: "X-Api-Key", Secret: true}}
+	if again, err := s.UpdateMCPServer(ctx, created); err != nil || len(again.Extras) != 1 || !again.Extras[0].Secret || again.Extras[0].Name != "X-Api-Key" {
+		t.Fatalf("updated extras %+v %v", again.Extras, err)
+	}
+	created.Extras = nil
+	if again, err := s.UpdateMCPServer(ctx, created); err != nil || again.Extras == nil || len(again.Extras) != 0 {
+		t.Fatalf("cleared extras %+v %v", again.Extras, err)
+	}
 	if _, err := s.CreateMCPServer(ctx, m, nil); !errors.Is(err, ErrExists) {
 		t.Fatalf("a taken slug: %v", err)
 	}

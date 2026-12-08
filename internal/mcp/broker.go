@@ -534,8 +534,8 @@ func (s *Service) Recover(ctx context.Context) error {
 }
 
 // launch is how Studio starts a package server's process: the installed program with its
-// arguments, and the environment with secret values, or the placeholders of fields in
-// placeholder mode, filled in.
+// arguments, and the environment, its extra variables included, with secret values, or the
+// placeholders of fields in placeholder mode, filled in.
 func (s *Service) launch(ctx context.Context, m store.MCPServer) (endpoint, error) {
 	p, err := PackageOf(m)
 	if err != nil {
@@ -561,6 +561,7 @@ func (s *Service) launch(ctx context.Context, m store.MCPServer) (endpoint, erro
 		values[field] = v
 	}
 	args, env := p.run(values)
+	env = withExtraEnv(env, m.Extras, values)
 	return endpoint{Kind: "stdio", Start: agentproto.StartMCP{Server: m.Slug, Command: append([]string{m.Install.Path}, args...), Env: env},
 		Secrets: secrets, server: m}, nil
 }

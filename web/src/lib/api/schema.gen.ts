@@ -5561,7 +5561,7 @@ export interface components {
             companions?: {
                 [key: string]: string;
             };
-            /** @description The variables the process gets from fields: a secret one's value as ****, or its placeholder in placeholder mode */
+            /** @description The variables the process gets from fields and extra settings: a secret one's value as ****, or its placeholder in placeholder mode */
             env: {
                 [key: string]: string;
             };
@@ -5916,6 +5916,8 @@ export interface components {
             assignAll?: boolean;
             /** @description A package server's companion programs, which run next to its processes in its broker VM: the install makes them, and pins each download's SHA-256 */
             companions?: components["schemas"]["MCPCompanion"][] | null;
+            /** @description Settings the server.json doesn't declare, such as an environment variable the server's docs name: variables of a package server's processes, or headers of a remote server. Each one's value goes in values (a secret one's may be a secret in secretIds, and in placeholder mode in placeholders) under its field: env:<NAME> or header:<Name>. A name the server.json declares, or one Studio sets itself, is refused */
+            extras?: components["schemas"]["MCPExtra"][] | null;
             /** @description Custom JSON: a server.json with remotes or packages, or a Claude-style mcpServers entry: of type http or sse with url and headers, or a command, npx or uvx with an exact version, with args and env */
             json?: string;
             /**
@@ -8328,11 +8330,26 @@ export interface components {
             /** @description A download, https; {arch} stands for amd64 or arm64 and {os} for linux */
             url?: string;
         };
+        MCPExtra: {
+            /**
+             * @description env: an environment variable of a package server's processes; header: a header Studio sends a remote server
+             * @enum {string}
+             */
+            kind: "env" | "header";
+            name: string;
+            /** @description Its value is a studio-only secret, as a declared secret field's, and is never shown again; otherwise it is a plain value, shown */
+            secret: boolean;
+        };
         MCPFieldView: {
             choices?: string[] | null;
             default?: string;
             description?: string;
             format?: string;
+            /**
+             * @description Where the value goes: a part of the remote's URL, a header, the package's command line, or an environment variable of its process
+             * @enum {string}
+             */
+            in?: "url" | "header" | "argument" | "env";
             name: string;
             required: boolean;
             /** @description The value is kept in Studio's vault as a studio-only secret, and never reaches a computer */
@@ -8476,11 +8493,13 @@ export interface components {
             /** @description Where its computers reach it: https://mcp.studio.internal/<slug> */
             endpoint: string;
             environmentId: string;
+            /** @description Settings the server.json doesn't declare, which the user added: environment variables of a package server's processes, or headers Studio sends a remote server. Each one's value is the field env:<NAME> or header:<Name>, in fieldValues or, when secret, in secrets */
+            extras: components["schemas"]["MCPExtra"][] | null;
             /** @description The values of its fields that aren't secret, by name */
             fieldValues: {
                 [key: string]: string;
             };
-            /** @description The values the server's setup takes */
+            /** @description The values the server's setup takes: its server.json's fields, then its extra settings' (env:<NAME>, header:<Name>) */
             fields: components["schemas"]["MCPFieldView"][] | null;
             id: string;
             /** @description How Studio installs the package in the server's broker VM; absent for a remote server */
@@ -9109,6 +9128,8 @@ export interface components {
         PatchInBody: {
             /** @description Replaces a package server's companion programs. A new one, or one whose source changed, runs after a reinstall (its state is not-installed until then); a change of its arguments, environment, ready check or mode applies at once. 409 while an install runs */
             companions?: components["schemas"]["MCPCompanion"][];
+            /** @description Replaces the server's extra settings, which its server.json doesn't declare. A new one, or one turned from a value into a secret or back, takes its value in values, secretIds or placeholders under its field (env:<NAME> or header:<Name>); one left out loses its value, and a secret Studio kept for it goes. A package server's processes start again with them at the next call; a remote server is connected with them first */
+            extras?: components["schemas"]["MCPExtra"][];
             /** @description The server's own rate limits, per computer; 0 is the default of its Scripting state */
             limits?: components["schemas"]["MCPLimits"];
             /** @description Turns the server off, or on again: its computers lose it, and Studio calls it no more */
@@ -10794,6 +10815,11 @@ export interface components {
             default?: string;
             description?: string;
             format?: string;
+            /**
+             * @description Where the value goes: a part of the remote's URL, a header, the package's command line, or an environment variable of its process
+             * @enum {string}
+             */
+            in?: "url" | "header" | "argument" | "env";
             name: string;
             required: boolean;
             /** @description The value is kept in Studio's vault as a studio-only secret, and never reaches a computer */

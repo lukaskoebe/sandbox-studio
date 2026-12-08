@@ -20,7 +20,7 @@ type MCPServerView struct {
 	Endpoint   string          `json:"endpoint" doc:"Where its computers reach it: https://mcp.studio.internal/<slug>"`
 	URL        string          `json:"url" doc:"The server's own URL, secret parts as asterisks; empty for a package server"`
 	Transport  string          `json:"transport" enum:"streamable-http,sse,stdio" doc:"stdio for a package server, which runs in a broker VM of its own"`
-	Fields     []MCPFieldView  `json:"fields" doc:"The values the server's setup takes"`
+	Fields     []MCPFieldView  `json:"fields" doc:"The values the server's setup takes: its server.json's fields, then its extra settings' (env:<NAME>, header:<Name>)"`
 	SandboxIDs []string        `json:"sandboxIds" doc:"The computers it is assigned to, when assignAll is false"`
 	Tools      MCPToolCounts   `json:"tools"`
 	Command    *mcp.Command    `json:"command,omitempty" doc:"What Studio installs and runs for a package server; absent for a remote one"`
@@ -131,6 +131,7 @@ func (s *Server) mcpView(ctx context.Context, m store.MCPServer) (MCPServerView,
 		v.Transport = r.Type
 		fields = r.Fields()
 	}
+	fields = append(fields, mcp.ExtraFields(m.Extras)...)
 	for _, f := range fields {
 		fv := MCPFieldView{SetupField: f}
 		if f.Secret {
@@ -311,6 +312,8 @@ func (s *Server) registerMCP(api huma.API) {
 			SandboxIDs   []string            `json:"sandboxIds,omitempty" maxItems:"500" doc:"With assignAll false: the computers that get it"`
 			// Companions are a package server's companion programs.
 			Companions []store.MCPCompanion `json:"companions,omitempty" maxItems:"4" doc:"A package server's companion programs, which run next to its processes in its broker VM: the install makes them, and pins each download's SHA-256"`
+			// Extras are settings the server.json doesn't declare.
+			Extras []store.MCPExtra `json:"extras,omitempty" maxItems:"32" doc:"Settings the server.json doesn't declare, such as an environment variable the server's docs name: variables of a package server's processes, or headers of a remote server. Each one's value goes in values (a secret one's may be a secret in secretIds, and in placeholder mode in placeholders) under its field: env:<NAME> or header:<Name>. A name the server.json declares, or one Studio sets itself, is refused"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -339,7 +342,7 @@ func (s *Server) registerMCP(api huma.API) {
 		}
 		m, err := svc.Create(ctx, s.Vault, mcp.Setup{EnvironmentID: in.Env, Parsed: p, Slug: in.Body.Slug, Title: in.Body.Title, Remote: in.Body.Remote,
 			Package: in.Body.Package, Values: in.Body.Values, SecretIDs: in.Body.SecretIDs, Placeholders: in.Body.Placeholders, AssignAll: all,
-			SandboxIDs: in.Body.SandboxIDs, Source: source, Companions: in.Body.Companions})
+			SandboxIDs: in.Body.SandboxIDs, Source: source, Companions: in.Body.Companions, Extras: in.Body.Extras})
 		if err != nil {
 			return nil, mcpError(err)
 		}
@@ -385,6 +388,8 @@ func (s *Server) registerMCP(api huma.API) {
 			Placeholders map[string][]string `json:"placeholders,omitempty" doc:"A package's secret fields to put in placeholder mode with these hosts, or back in value mode with none, by field"`
 			// Companions replace a package server's companion programs.
 			Companions *[]store.MCPCompanion `json:"companions,omitempty" maxItems:"4" doc:"Replaces a package server's companion programs. A new one, or one whose source changed, runs after a reinstall (its state is not-installed until then); a change of its arguments, environment, ready check or mode applies at once. 409 while an install runs"`
+			// Extras replace the settings the server.json doesn't declare.
+			Extras *[]store.MCPExtra `json:"extras,omitempty" maxItems:"32" doc:"Replaces the server's extra settings, which its server.json doesn't declare. A new one, or one turned from a value into a secret or back, takes its value in values, secretIds or placeholders under its field (env:<NAME> or header:<Name>); one left out loses its value, and a secret Studio kept for it goes. A package server's processes start again with them at the next call; a remote server is connected with them first"`
 			// Scripting and Limits are the server's Scripting switch and its own rate limits.
 			Scripting *bool            `json:"scripting,omitempty" doc:"Lets agents call the server's tools as studio mcp commands and watch them, with higher limits. Turning it on answers the computers' mcp.scripting cards; turning it off ends the server's watches"`
 			Limits    *store.MCPLimits `json:"limits,omitempty" doc:"The server's own rate limits, per computer; 0 is the default of its Scripting state"`
@@ -402,7 +407,7 @@ func (s *Server) registerMCP(api huma.API) {
 			return nil, err
 		}
 		m, err = svc.Update(ctx, s.Vault, m, mcp.Change{Title: in.Body.Title, Off: in.Body.Off, Values: in.Body.Values, SecretIDs: in.Body.SecretIDs,
-			Placeholders: in.Body.Placeholders, Companions: in.Body.Companions})
+			Placeholders: in.Body.Placeholders, Companions: in.Body.Companions, Extras: in.Body.Extras})
 		if err != nil {
 			return nil, mcpError(err)
 		}

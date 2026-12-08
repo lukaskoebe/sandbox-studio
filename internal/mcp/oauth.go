@@ -166,9 +166,9 @@ func pkceChallenge(verifier string) string {
 }
 
 // CanSignIn tells whether a server signs in with OAuth or could: a remote server without
-// secret fields.
+// secret fields, whose extra headers leave Authorization to the sign-in.
 func CanSignIn(m store.MCPServer) bool {
-	return !IsPackage(m) && len(m.Secrets) == 0 && (m.Auth == "oauth" || m.Auth == "none")
+	return !IsPackage(m) && declaredSecrets(m.Secrets) == 0 && (m.Auth == "oauth" || m.Auth == "none") && !hasExtraHeader(m, "Authorization")
 }
 
 // StartLogin starts a sign-in to a server: it finds the authorization server, registers a
@@ -684,7 +684,7 @@ func (s *Service) Login(ctx context.Context, m store.MCPServer) (*LoginState, er
 func (s *Service) createLogin(ctx context.Context, secrets SecretStore, in Setup, m store.MCPServer, fields []SetupField, values map[string]string,
 	u string, cause error) (store.MCPServer, bool, error) {
 	var re *refusedError
-	if !errors.As(cause, &re) || re.code != http.StatusUnauthorized || m.Auth != "none" {
+	if !errors.As(cause, &re) || re.code != http.StatusUnauthorized || m.Auth != "none" || hasExtraHeader(m, "Authorization") {
 		return store.MCPServer{}, false, nil
 	}
 	as, err := s.discover(ctx, u, parseChallenge(re.header))

@@ -180,12 +180,13 @@ func (a Argument) fieldName() string {
 // environment variables'.
 func (p Package) Fields() []SetupField {
 	var out []SetupField
+	where := "argument"
 	add := func(name string, in Input) {
 		if slices.ContainsFunc(out, func(f SetupField) bool { return f.Name == name }) {
 			return
 		}
 		out = append(out, SetupField{Name: name, Description: in.Description, Required: in.IsRequired, Secret: in.IsSecret, Default: in.Default,
-			Choices: in.Choices, Format: in.Format})
+			Choices: in.Choices, Format: in.Format, In: where})
 	}
 	vars := func(value string, vars map[string]Input) {
 		for _, m := range variable.FindAllStringSubmatch(value, -1) {
@@ -199,6 +200,7 @@ func (p Package) Fields() []SetupField {
 		}
 		vars(a.Value, a.Variables)
 	}
+	where = "env"
 	for _, e := range p.EnvironmentVariables {
 		if e.Value == "" {
 			add(e.Name, e.Input)
@@ -294,7 +296,7 @@ type Command struct {
 	Install []string          `json:"install" doc:"The commands the install runs in the broker VM, in order, as the agent user"`
 	Hosts   []string          `json:"hosts" doc:"The hosts the install downloads from. The broker VM reaches them during the install only; afterwards it asks for each host, as a computer does. A companion's download may also reach the hosts it redirects to"`
 	Run     string            `json:"run" doc:"The command each computer's process runs: the installed program and its arguments"`
-	Env     map[string]string `json:"env" doc:"The variables the process gets from fields: a secret one's value as ****, or its placeholder in placeholder mode"`
+	Env     map[string]string `json:"env" doc:"The variables the process gets from fields and extra settings: a secret one's value as ****, or its placeholder in placeholder mode"`
 	// Companions are the commands the server's companion programs run, by name.
 	Companions map[string]string `json:"companions,omitempty" doc:"The command each companion program runs, by name"`
 }
@@ -402,7 +404,10 @@ func ServerCommand(m store.MCPServer) (Command, bool) {
 	if err != nil {
 		return Command{}, false
 	}
-	return CommandOf(m.Slug, p, *m.Install, displayValues(m, p.Fields()), m.Companions), true
+	values := displayValues(m, append(p.Fields(), ExtraFields(m.Extras)...))
+	c := CommandOf(m.Slug, p, *m.Install, values, m.Companions)
+	withExtraEnv(c.Env, m.Extras, values)
+	return c, true
 }
 
 func shellLine(args []string) string {

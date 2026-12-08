@@ -80,8 +80,8 @@ func (e endpoint) hash() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// endpoint resolves a server's URL and headers, secret values from the vault, or how its
-// broker VM starts a package server's process (launch).
+// endpoint resolves a server's URL and headers, its extra headers included, secret values
+// from the vault, or how its broker VM starts a package server's process (launch).
 func (s *Service) endpoint(ctx context.Context, m store.MCPServer) (endpoint, error) {
 	if IsPackage(m) {
 		return s.launch(ctx, m)
@@ -107,7 +107,7 @@ func (s *Service) endpoint(ctx context.Context, m store.MCPServer) (endpoint, er
 		values[field] = v
 		secrets = append(secrets, []byte(v))
 	}
-	u, h, err := resolve(r, values)
+	u, h, err := resolveServer(r, m.Extras, values, m.Auth == "oauth")
 	if err != nil {
 		return endpoint{}, err
 	}

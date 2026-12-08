@@ -8,15 +8,19 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
-// secretNote is the note of a secret Studio made for a server's field. Deleting the server
-// deletes the secrets with this note, and only those.
-func secretNote(slug, field string) string { return "Field " + field + " of MCP server " + slug }
+// secretNote is the note of a secret Studio made for a server's field or extra setting.
+// Deleting the server deletes the secrets with this note, and only those.
+func secretNote(slug, field string) string {
+	d := describeField(field)
+	return strings.ToUpper(d[:1]) + d[1:] + " of MCP server " + slug
+}
 
 // setupError is why a setup or a change couldn't connect, as the user reads it. Secret values
 // are masked: a URL can hold them too.
@@ -68,21 +72,34 @@ type Change struct {
 	// changed, runs after a reinstall; a change of its arguments, environment or mode applies at
 	// once.
 	Companions *[]store.MCPCompanion
+	// Extras replace the server's extra settings. A new one's value, or a changed one's, is in
+	// Values, SecretIDs and Placeholders under its field.
+	Extras *[]store.MCPExtra
 }
 
-// serverFields lists what a server's setup takes, of its remote or its package.
+// serverFields lists what a server's setup takes, of its remote or its package, and its extra
+// settings.
 func serverFields(m store.MCPServer) ([]SetupField, error) {
+	var fields []SetupField
 	if IsPackage(m) {
 		p, err := PackageOf(m)
-		return p.Fields(), err
+		if err != nil {
+			return nil, err
+		}
+		fields = p.Fields()
+	} else {
+		r, err := RemoteOf(m)
+		if err != nil {
+			return nil, err
+		}
+		fields = r.Fields()
 	}
-	r, err := RemoteOf(m)
-	return r.Fields(), err
+	return append(fields, ExtraFields(m.Extras)...), nil
 }
 
-// Update changes a server. New field values or secrets of a remote server are tried first:
-// Studio connects with them and lists the tools, and changes nothing if that fails. A package
-// server's processes start again with them at the next call.
+// Update changes a server. New field values, secrets or extra settings of a remote server are
+// tried first: Studio connects with them and lists the tools, and changes nothing if that
+// fails. A package server's processes start again with them at the next call.
 func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPServer, c Change) (store.MCPServer, error) {
 	next := m
 	next.FieldValues = maps.Clone(m.FieldValues)
@@ -111,11 +128,17 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 		}
 		next.Companions = list
 	}
+	if c.Extras != nil {
+		if err := checkExtras(m, *c.Extras); err != nil {
+			return m, err
+		}
+		applyExtras(&next, *c.Extras)
+	}
 	if len(c.Placeholders) > 0 {
 		if !IsPackage(m) {
 			return m, invalid("placeholder mode is for a package's secret fields: a remote server's secrets never leave Studio")
 		}
-		fields, err := serverFields(m)
+		fields, err := serverFields(next)
 		if err != nil {
 			return m, err
 		}
@@ -139,15 +162,18 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 			next.Status, next.StatusNote = "ready", ""
 		}
 	}
-	reconnect := len(c.Values) > 0 || len(c.SecretIDs) > 0
+	reconnect := len(c.Values) > 0 || len(c.SecretIDs) > 0 || c.Extras != nil
 	newValues := map[string]string{} // secret fields' new values
 	if reconnect {
-		fields, err := serverFields(m)
+		fields, err := serverFields(next)
 		if err != nil {
 			return m, err
 		}
 		field := func(name string) (SetupField, error) {
 			i := slices.IndexFunc(fields, func(f SetupField) bool { return f.Name == name })
+			if i < 0 && IsExtraField(name) {
+				return SetupField{}, invalid("the server has no %s: add it to its extra settings first", describeField(name))
+			}
 			if i < 0 {
 				return SetupField{}, invalid("the server has no field %s", name)
 			}
@@ -175,7 +201,7 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 				return m, err
 			}
 			if !f.Secret {
-				return m, invalid("field %s is not a secret field", name)
+				return m, invalid("%s is not a secret field", describeField(name))
 			}
 			if err := s.fieldSecret(ctx, m.EnvironmentID, name, id); err != nil {
 				return m, err
@@ -206,20 +232,22 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 			return m, err
 		}
 		// A remote server is tried with the new values; a package server would need its
-		// broker VM, so its next call tries them.
+		// broker VM, so its next call tries them. Studio's sign-in stays the server's unless a
+		// field of its server.json now takes a secret: extra headers go along with it.
+		oauth := m.Auth == "oauth" && declaredSecrets(next.Secrets)+declaredSecrets(newValues) == 0
 		var tools []*sdk.Tool
 		if !IsPackage(m) {
 			r, err := RemoteOf(m)
 			if err != nil {
 				return m, err
 			}
-			u, h, err := resolve(r, values)
+			u, h, err := resolveServer(r, next.Extras, values, oauth)
 			if err != nil {
 				return m, err
 			}
 			e := endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues}
-			if m.Auth == "oauth" && len(next.Secrets)+len(newValues) == 0 {
-				e.login = &loginSource{s: s, m: m} // the sign-in stays the server's
+			if oauth {
+				e.login = &loginSource{s: s, m: m}
 			}
 			if tools, err = s.listEndpoint(ctx, e); err != nil {
 				return m, setupError(u, err, secretValues)
@@ -244,9 +272,10 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 		}
 		if !IsPackage(m) {
 			switch {
+			case oauth:
 			case len(next.Secrets) > 0:
 				next.Auth = "header"
-			case m.Auth != "oauth":
+			default:
 				next.Auth = "none"
 			}
 			if next.Status != "off" {
