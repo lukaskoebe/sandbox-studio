@@ -28,6 +28,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
+	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
@@ -101,6 +102,8 @@ type ApprovalView struct {
 	// MCPWatch is set for mcp.watch approvals and mcp.watched records.
 	MCPWatch *mcp.WatchPayload `json:"mcpWatch,omitempty" doc:"A watch of a tool at Review that waits for the user (mcp.watch), or what became of a watch (mcp.watched)"`
 	MCPLimit *mcp.LimitPayload `json:"mcpLimit,omitempty" doc:"A computer at an MCP server's daily cap (mcp.limit), or a call a per-minute limit refused (mcp.limited)"`
+	// Job is set for job.ended cards.
+	Job *jobs.JobEnded `json:"job,omitempty" doc:"Jobs that ended with no chat to tell: one a terminal started, or whose chat is gone (job.ended)"`
 }
 
 func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalView {
@@ -207,6 +210,8 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.MCPLimit, _ = mcp.ReadLimit(a)
 	case mcp.KindWatch, mcp.KindWatched:
 		v.MCPWatch, _ = mcp.ReadWatch(a)
+	case jobs.KindEnded:
+		v.Job, _ = jobs.ReadEnded(a)
 	}
 	if policy.IsNetworkKind(a.Kind) {
 		v.Teammate = s.approvalOwner(ctx, a)

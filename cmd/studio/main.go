@@ -54,6 +54,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/heartbeat"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostsleep"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
 	"github.com/lukaskoebe/sandbox-studio/internal/login"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
@@ -619,7 +620,14 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		BaseVersion: version.Version,
 		NestedVirt:  nestedVirt,
 	}
-	hub.OnConnect = mgr.Configure
+	// Jobs agents start with `studio job start` (docs/agent-cli.md#jobs): each computer's guest
+	// lists them once it connects, and on each change.
+	jobSvc := &jobs.Service{Store: st, Guest: hub, Bus: bus, Log: log, Stopped: sandboxStopped(mgr)}
+	integs = append(integs, jobSvc) // serves the job tools and settles job.ended cards
+	hub.OnConnect = func(id string) {
+		mgr.Configure(id)
+		jobSvc.Connected(id)
+	}
 	// Package MCP servers install and run in broker VMs (docs/mcp.md#local-servers).
 	mcpServers.Brokers, mcpServers.Guest = mgr, hub
 	if err := mcpServers.Recover(ctx); err != nil {
@@ -668,6 +676,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	}
 	defer chats.Close()
 	integs = append(integs, chats)         // settles chat.permission approvals; it serves no hosts
+	jobSvc.Chats = chats                   // a job's end leaves a line in its chat
 	gitRemote.Pictures = chats.ReadPicture // the pictures a teammate shows in what it posts on a forge
 	// Before a decision can be under way: a push or post Studio stopped in the middle of fails.
 	if err := gitRemote.Recover(ctx); err != nil {
@@ -775,6 +784,13 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	integs = append(integs, apiServer.Lead) // settles lead.plan approvals; it serves no hosts
 	// A fired MCP watch writes into the chat that started it, as Lead's plans do.
 	mcpServers.SetMessenger(apiServer.WatchMessenger())
+	// A job that exits writes into its chat the same way.
+	apiServer.Jobs = jobSvc
+	jobSvc.SetMessenger(apiServer.JobMessenger())
+	jobSvc.Start(ctx)
+	for _, id := range hub.ConnectedIDs() { // the guests that connected before it started
+		jobSvc.Connected(id)
+	}
 	apiServer.Integrations = integs
 	go apiServer.Lead.Run(ctx)
 	mgr.SetHarnessConfig(apiServer.HarnessConfig)

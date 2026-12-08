@@ -363,6 +363,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/chats/{chat}/background": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The chat's background work: the jobs its agent started with `studio job start`, and the background tasks its harness reports, such as Claude Code's background commands. Jobs events name the chat when it changes. */
+        get: operations["getChatBackground"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/chats/{chat}/background/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Ends the background work of the chat's harness: shuts its agent down, which no turn may be running on, so its background tasks end with it and its slot on the computer is free. The next message starts it again. The chat's jobs run on: they have a Stop of their own. 409 while a turn runs. */
+        post: operations["endChatBackground"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/chats/{chat}/cancel": {
         parameters: {
             query?: never;
@@ -814,6 +848,74 @@ export interface paths {
         /** @description Replaces the ports of this computer open to sandboxes. Only the owner changes them, in Network settings. Connections still need a rule or an approval, and Studio's own ports stay closed. */
         put: operations["setHostPorts"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Jobs agents started with `studio job start`: running ones first, then the ones that ended in the last week, newest first. */
+        get: operations["listJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/jobs/{id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A piece of a job's output, as plain text, from its computer, which keeps the last 256 KB of each job's output while it runs and for its last 32 ended jobs. 409 when the computer doesn't run. */
+        get: operations["getJobLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/jobs/{id}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stops a job if it runs and starts it again with the same command, as a new job of the same chat. */
+        post: operations["restartJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/jobs/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message. */
+        post: operations["stopJob"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4763,6 +4865,8 @@ export interface components {
              */
             heldUntil?: string;
             id: string;
+            /** @description Jobs that ended with no chat to tell: one a terminal started, or whose chat is gone (job.ended) */
+            job?: components["schemas"]["JobEnded"];
             kind: string;
             /** @description The messages Lead sends to teammates once the user approves */
             leadPlan?: components["schemas"]["PlanPayload"];
@@ -5212,6 +5316,14 @@ export interface components {
             titleSet?: boolean;
             /** Format: date-time */
             updatedAt: string;
+        };
+        ChatBackground: {
+            /** @description The chat's jobs: running ones, oldest first, then the ones that ended in the last hour */
+            jobs: components["schemas"]["JobView"][] | null;
+            /** Format: int64 */
+            running: number;
+            /** @description The background tasks the chat's harness reports itself, while its agent runs; they end with it */
+            tasks: components["schemas"]["HarnessTask"][] | null;
         };
         ChatStepsSetting: {
             /** @description Show every step as its own card, as before 2026-11-19, rather than folding each run of steps between the agent's messages into one row */
@@ -6661,6 +6773,17 @@ export interface components {
             /** @description Also copy the tools installed with mise use and the global mise config. Omitted, it follows the sandbox's fork defaults. */
             tools?: boolean;
         };
+        FromJob: {
+            /**
+             * Format: int64
+             * @description An exited job's exit code; -1 when a signal ended it
+             */
+            code: number;
+            /** @enum {string} */
+            event: "exited" | "gone";
+            id: string;
+            name: string;
+        };
         FromLead: {
             /**
              * Format: date-time
@@ -6857,6 +6980,15 @@ export interface components {
         HarnessRelease: {
             harness: string;
             version: string;
+        };
+        HarnessTask: {
+            /** @description The harness that runs it, such as claude */
+            harness: string;
+            id: string;
+            /** @description The harness's description of it */
+            name: string;
+            /** Format: date-time */
+            since: string;
         };
         HarnessUpdateInBody: {
             /** @description An exact version, such as GET /api/harnesses/{harness}/release names */
@@ -7089,6 +7221,116 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             user?: components["schemas"]["UserBody"];
+        };
+        JobEnded: {
+            /** Format: int64 */
+            code: number;
+            command: string;
+            /** @description The computer's name */
+            computer: string;
+            /** @description The computer's jobs that ended before, newest first */
+            earlier?: components["schemas"]["JobEnded"][] | null;
+            /** Format: date-time */
+            endedAt: string;
+            /**
+             * @description Its program exited, or its computer's agent no longer knew it
+             * @enum {string}
+             */
+            event: "exited" | "gone";
+            id: string;
+            name: string;
+            /** @description Why its news is on Home, not in a chat */
+            reason?: string;
+            sandboxId: string;
+            signal?: string;
+            /** Format: date-time */
+            startedAt: string;
+            /** @description Its last lines of output */
+            tail?: string;
+        };
+        JobLogView: {
+            /** Format: int64 */
+            from: number;
+            job: components["schemas"]["JobView"];
+            output: string;
+            running: boolean;
+            /** Format: int64 */
+            to: number;
+        };
+        JobMarker: {
+            /**
+             * Format: int64
+             * @description An exited job's exit code; -1 when a signal ended it
+             */
+            code: number;
+            /**
+             * @description Why it ended: its computer stopped, its guest agent no longer knew it, or (a harness's task) its agent stopped
+             * @enum {string}
+             */
+            endReason?: "computer" | "gone" | "agent";
+            harness?: string;
+            id?: string;
+            /** @description The job's name, or the harness's description of its task */
+            name: string;
+            /**
+             * Format: int64
+             * @description How long it ran
+             */
+            seconds: number;
+            signal?: string;
+            /** @enum {string} */
+            state: "exited" | "stopped" | "ended";
+            /** @enum {string} */
+            stoppedBy?: "user" | "agent";
+        };
+        JobView: {
+            /** @description The chat whose agent started it; empty for one started from a terminal */
+            chatId?: string;
+            /** @description The title of the chat that started it */
+            chatTitle?: string;
+            /** @description One shell command line, or a program and its arguments */
+            command: string[] | null;
+            /** @description The directory it started in */
+            dir?: string;
+            /**
+             * @description Why an ended job ended: its computer stopped, or its guest agent no longer knew it
+             * @enum {string}
+             */
+            endReason?: "computer" | "gone";
+            /** Format: date-time */
+            endedAt?: string;
+            environmentId: string;
+            /**
+             * Format: int64
+             * @description An exited job's exit code; -1 when a signal ended it
+             */
+            exitCode: number;
+            id: string;
+            /** @description Its log file in the computer */
+            log: string;
+            name: string;
+            /**
+             * @description Where the news of its end went
+             * @enum {string}
+             */
+            news?: "chat" | "home" | "none";
+            /**
+             * Format: int64
+             * @description The port it serves on, as its agent said
+             */
+            port?: number;
+            /** @description Its end tells no chat */
+            quiet?: boolean;
+            sandboxId: string;
+            /** @description The signal that ended it, such as SIGKILL */
+            signal?: string;
+            /** Format: date-time */
+            startedAt: string;
+            /** @enum {string} */
+            state: "running" | "exited" | "stopped" | "ended";
+            /** @enum {string} */
+            stoppedBy?: "user" | "agent";
+            teammateId?: string;
         };
         KindInfo: {
             description: string;
@@ -8262,8 +8504,9 @@ export interface components {
             until?: string;
         };
         MarkerBody: {
+            job?: components["schemas"]["JobMarker"];
             /** @enum {string} */
-            kind: "stopped" | "interrupted" | "error" | "limit" | "notice" | "compaction" | "terminal" | "undo";
+            kind: "stopped" | "interrupted" | "error" | "limit" | "notice" | "compaction" | "terminal" | "undo" | "job";
             text: string;
         };
         McpPasteInBody: {
@@ -11046,6 +11289,7 @@ export interface components {
         };
         UserBody: {
             attachments?: components["schemas"]["Attachment"][] | null;
+            job?: components["schemas"]["FromJob"];
             lead?: components["schemas"]["FromLead"];
             mentions?: components["schemas"]["Mention"][] | null;
             text: string;
@@ -12076,6 +12320,72 @@ export interface operations {
         };
     };
     deleteChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Chat ID */
+                chat: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getChatBackground: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Chat ID */
+                chat: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatBackground"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    endChatBackground: {
         parameters: {
             query?: never;
             header?: never;
@@ -13187,6 +13497,152 @@ export interface operations {
                 };
                 content: {
                     "application/json": number[] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listJobs: {
+        parameters: {
+            query?: {
+                /** @description Only this computer's */
+                sandboxId?: string;
+                /** @description Only this chat's */
+                chatId?: string;
+                /** @description Only the ones that run */
+                running?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getJobLog: {
+        parameters: {
+            query?: {
+                /** @description The byte offset to read from; negative reads the tail */
+                from?: number;
+                max?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Job ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobLogView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    restartJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Job ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    stopJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Job ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"];
                 };
             };
             /** @description Error */

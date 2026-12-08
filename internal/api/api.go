@@ -28,6 +28,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
 	"github.com/lukaskoebe/sandbox-studio/internal/login"
+	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
@@ -88,6 +89,9 @@ type Server struct {
 	// MCP serves the MCP servers Studio owns (docs/mcp.md); the /mcp endpoints answer 501
 	// without it.
 	MCP *mcp.Service
+	// Jobs records the jobs agents start (docs/agent-cli.md#jobs); its endpoints answer 503
+	// without it.
+	Jobs *jobs.Service
 	// Reach says why no sandbox can make the connections a rule allows (Rule.Unreachable); nil
 	// leaves rules without warnings.
 	Reach interface {
@@ -162,6 +166,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerBrowser(api)
 	s.registerBrowserComputerFiles(api)
 	s.registerChats(api)
+	s.registerJobs(api)
 	s.registerSetup(api)
 	s.registerOnboarding(api)
 	s.registerRemote(api)

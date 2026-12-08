@@ -345,6 +345,10 @@
           "id": {
             "type": "string"
           },
+          "job": {
+            "$ref": "#/components/schemas/JobEnded",
+            "description": "Jobs that ended with no chat to tell: one a terminal started, or whose chat is gone (job.ended)"
+          },
           "kind": {
             "type": "string"
           },
@@ -1599,6 +1603,41 @@
           "createdAt",
           "updatedAt",
           "heartbeat"
+        ],
+        "type": "object"
+      },
+      "ChatBackground": {
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "description": "The chat's jobs: running ones, oldest first, then the ones that ended in the last hour",
+            "items": {
+              "$ref": "#/components/schemas/JobView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "running": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tasks": {
+            "description": "The background tasks the chat's harness reports itself, while its agent runs; they end with it",
+            "items": {
+              "$ref": "#/components/schemas/HarnessTask"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "jobs",
+          "tasks",
+          "running"
         ],
         "type": "object"
       },
@@ -5560,6 +5599,36 @@
         ],
         "type": "object"
       },
+      "FromJob": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "An exited job's exit code; -1 when a signal ended it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "event": {
+            "enum": [
+              "exited",
+              "gone"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "event",
+          "code"
+        ],
+        "type": "object"
+      },
       "FromLead": {
         "additionalProperties": false,
         "properties": {
@@ -6140,6 +6209,33 @@
         "required": [
           "harness",
           "version"
+        ],
+        "type": "object"
+      },
+      "HarnessTask": {
+        "additionalProperties": false,
+        "properties": {
+          "harness": {
+            "description": "The harness that runs it, such as claude",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "description": "The harness's description of it",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "harness",
+          "name",
+          "since"
         ],
         "type": "object"
       },
@@ -6827,6 +6923,286 @@
           "kind",
           "updatedAt",
           "rev"
+        ],
+        "type": "object"
+      },
+      "JobEnded": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "command": {
+            "type": "string"
+          },
+          "computer": {
+            "description": "The computer's name",
+            "type": "string"
+          },
+          "earlier": {
+            "description": "The computer's jobs that ended before, newest first",
+            "items": {
+              "$ref": "#/components/schemas/JobEnded"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "event": {
+            "description": "Its program exited, or its computer's agent no longer knew it",
+            "enum": [
+              "exited",
+              "gone"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why its news is on Home, not in a chat",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "signal": {
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "tail": {
+            "description": "Its last lines of output",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "command",
+          "sandboxId",
+          "computer",
+          "event",
+          "code",
+          "startedAt",
+          "endedAt"
+        ],
+        "type": "object"
+      },
+      "JobLogView": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "job": {
+            "$ref": "#/components/schemas/JobView"
+          },
+          "output": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "to": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job",
+          "output",
+          "from",
+          "to",
+          "running"
+        ],
+        "type": "object"
+      },
+      "JobMarker": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "An exited job's exit code; -1 when a signal ended it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "endReason": {
+            "description": "Why it ended: its computer stopped, its guest agent no longer knew it, or (a harness's task) its agent stopped",
+            "enum": [
+              "computer",
+              "gone",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "harness": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "description": "The job's name, or the harness's description of its task",
+            "type": "string"
+          },
+          "seconds": {
+            "description": "How long it ran",
+            "format": "int64",
+            "type": "integer"
+          },
+          "signal": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "exited",
+              "stopped",
+              "ended"
+            ],
+            "type": "string"
+          },
+          "stoppedBy": {
+            "enum": [
+              "user",
+              "agent"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "code",
+          "seconds"
+        ],
+        "type": "object"
+      },
+      "JobView": {
+        "additionalProperties": false,
+        "properties": {
+          "chatId": {
+            "description": "The chat whose agent started it; empty for one started from a terminal",
+            "type": "string"
+          },
+          "chatTitle": {
+            "description": "The title of the chat that started it",
+            "type": "string"
+          },
+          "command": {
+            "description": "One shell command line, or a program and its arguments",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "dir": {
+            "description": "The directory it started in",
+            "type": "string"
+          },
+          "endReason": {
+            "description": "Why an ended job ended: its computer stopped, or its guest agent no longer knew it",
+            "enum": [
+              "computer",
+              "gone"
+            ],
+            "type": "string"
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "environmentId": {
+            "type": "string"
+          },
+          "exitCode": {
+            "description": "An exited job's exit code; -1 when a signal ended it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "log": {
+            "description": "Its log file in the computer",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "news": {
+            "description": "Where the news of its end went",
+            "enum": [
+              "chat",
+              "home",
+              "none"
+            ],
+            "type": "string"
+          },
+          "port": {
+            "description": "The port it serves on, as its agent said",
+            "format": "int64",
+            "type": "integer"
+          },
+          "quiet": {
+            "description": "Its end tells no chat",
+            "type": "boolean"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "signal": {
+            "description": "The signal that ended it, such as SIGKILL",
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "exited",
+              "stopped",
+              "ended"
+            ],
+            "type": "string"
+          },
+          "stoppedBy": {
+            "enum": [
+              "user",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "log",
+          "id",
+          "environmentId",
+          "sandboxId",
+          "name",
+          "command",
+          "state",
+          "exitCode",
+          "startedAt"
         ],
         "type": "object"
       },
@@ -10148,6 +10524,9 @@
       "MarkerBody": {
         "additionalProperties": false,
         "properties": {
+          "job": {
+            "$ref": "#/components/schemas/JobMarker"
+          },
           "kind": {
             "enum": [
               "stopped",
@@ -10157,7 +10536,8 @@
               "notice",
               "compaction",
               "terminal",
-              "undo"
+              "undo",
+              "job"
             ],
             "type": "string"
           },
@@ -18008,6 +18388,9 @@
               "null"
             ]
           },
+          "job": {
+            "$ref": "#/components/schemas/FromJob"
+          },
           "lead": {
             "$ref": "#/components/schemas/FromLead"
           },
@@ -19914,6 +20297,107 @@
         "x-studio-tier": "read"
       }
     },
+    "/api/environments/{env}/chats/{chat}/background": {
+      "get": {
+        "description": "The chat's background work: the jobs its agent started with `studio job start`, and the background tasks its harness reports, such as Claude Code's background commands. Jobs events name the chat when it changes.",
+        "operationId": "getChatBackground",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chat ID",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "Chat ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatBackground"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "jobs"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/chats/{chat}/background/end": {
+      "post": {
+        "description": "Ends the background work of the chat's harness: shuts its agent down, which no turn may be running on, so its background tasks end with it and its slot on the computer is free. The next message starts it again. The chat's jobs run on: they have a Stop of their own. 409 while a turn runs.",
+        "operationId": "endChatBackground",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chat ID",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "Chat ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "jobs"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
     "/api/environments/{env}/chats/{chat}/cancel": {
       "post": {
         "description": "Stops the running turn, if any. The turn ends on the stream.",
@@ -21653,6 +22137,284 @@
           "network"
         ],
         "x-studio-tier": "local"
+      }
+    },
+    "/api/environments/{env}/jobs": {
+      "get": {
+        "description": "Jobs agents started with `studio job start`: running ones first, then the ones that ended in the last week, newest first.",
+        "operationId": "listJobs",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this computer's",
+            "explode": false,
+            "in": "query",
+            "name": "sandboxId",
+            "schema": {
+              "description": "Only this computer's",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this chat's",
+            "explode": false,
+            "in": "query",
+            "name": "chatId",
+            "schema": {
+              "description": "Only this chat's",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the ones that run",
+            "explode": false,
+            "in": "query",
+            "name": "running",
+            "schema": {
+              "description": "Only the ones that run",
+              "type": "boolean"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobView"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "jobs"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/jobs/{id}/log": {
+      "get": {
+        "description": "A piece of a job's output, as plain text, from its computer, which keeps the last 256 KB of each job's output while it runs and for its last 32 ended jobs. 409 when the computer doesn't run.",
+        "operationId": "getJobLog",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Job ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Job ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The byte offset to read from; negative reads the tail",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "default": -1,
+              "description": "The byte offset to read from; negative reads the tail",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "max",
+            "schema": {
+              "default": 65536,
+              "format": "int64",
+              "maximum": 65536,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobLogView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "jobs"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/jobs/{id}/restart": {
+      "post": {
+        "description": "Stops a job if it runs and starts it again with the same command, as a new job of the same chat.",
+        "operationId": "restartJob",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Job ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Job ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "jobs"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/jobs/{id}/stop": {
+      "post": {
+        "description": "Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message.",
+        "operationId": "stopJob",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Job ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Job ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "jobs"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/lead": {
