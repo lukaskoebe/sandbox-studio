@@ -42,7 +42,7 @@ Studio never registers itself with a provider on its own: only your **Sign in** 
 
 A local server is an npm or PyPI package at an exact version, such as one its docs run with `npx -y some-mcp@1.2.3`. Studio never runs it on a computer: it installs the package in a VM of its own, which runs only that server, and starts one process there for each computer that calls it.
 
-Before you add one, the form shows exactly what Studio will run: the install, the hosts it reaches while it installs, and the program with its arguments and variables. When the JSON names several packages, pick one. For each key, choose where the server's VM gets it:
+Before you add one, the form shows exactly what Studio will run: the install, the hosts it reaches while it installs, and the program with its arguments and variables. When the JSON names several packages, pick one. A PyPI package that needs a newer Python than the VM's own (3.13) gets one from uv during the install, which the form shows as its own step; one that no Python Studio offers fits says what it needs, such as "needs Python >=3.16", and can't be added. For each key, choose where the server's VM gets it:
 
 - **Keep the real value in the server's VM**, the default: the server's process gets the key when it starts. No computer can reach that VM.
 - **Give it a placeholder:** the VM gets a stand-in, and Studio swaps in the real value only on the server's requests to the hosts you name, such as `api.example.com`. The VM never holds the key, but a server that signs with the key or checks its format fails.

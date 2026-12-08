@@ -107,7 +107,22 @@ const MCPInstallFile = ".studio-install.json"
 
 // UVVersion is the uv that installs PyPI packages. The base image has no uv: mise fetches this
 // release and checks its checksum, during the install only.
-const UVVersion = "0.8.22"
+const UVVersion = "0.13.13"
+
+// ImagePython is the base image's CPython, Debian's python3. A PyPI package's venv uses it when
+// the package's requires-python allows it.
+const ImagePython = "3.13.5"
+
+// UVPythons are the CPython releases uv UVVersion downloads for a package that needs another
+// Python than ImagePython: the newest stable one of each minor, newest first. They come from
+// python-build-standalone's releases on GitHub (PythonMirror), checked against the sha256 uv
+// holds for each. A new UVVersion brings new ones.
+var UVPythons = []string{"3.15.2", "3.14.10", "3.13.18", "3.12.16", "3.11.18", "3.10.22", "3.9.25", "3.8.20"}
+
+// PythonMirror is where uv downloads a UVPythons release from: python-build-standalone's
+// releases on GitHub, whose hosts an install reaches already (MCPInstallHosts), rather than the
+// mirror uv tries first.
+const PythonMirror = "https://github.com/astral-sh/python-build-standalone/releases/download"
 
 // Limits of an MCP broker.
 const (
@@ -144,6 +159,10 @@ type MCPInstall struct {
 	// Bin names the program to run. Empty picks it: the package's only bin, or the one named
 	// like the package (npm), or the console script named like the package (PyPI).
 	Bin string `json:"bin,omitempty"`
+	// Python is the CPython of UVPythons a PyPI package's venv runs, which uv downloads into the
+	// server's directory; empty is ImagePython. Studio picks it from the release's
+	// requires-python.
+	Python string `json:"python,omitempty"`
 	// Companions are installed with the package (companion.go).
 	Companions []MCPCompanionInstall `json:"companions,omitempty"`
 }
@@ -249,6 +268,8 @@ func (in MCPInstall) Check() error {
 		return fmt.Errorf("version %q of %s isn't one exact release", in.Version, in.Package)
 	case in.Bin != "" && !mcpBin.MatchString(in.Bin):
 		return fmt.Errorf("invalid program name %q", in.Bin)
+	case in.Python != "" && (in.Registry != RegistryPyPI || !slices.Contains(UVPythons, in.Python)):
+		return fmt.Errorf("Python %q isn't one uv %s installs", in.Python, UVVersion)
 	}
 	return checkCompanions(in.Companions)
 }
@@ -263,7 +284,9 @@ func MCPInstallSteps(in MCPInstall) []MCPStep {
 	return append(packageSteps(in), companionSteps(in)...)
 }
 
-// packageSteps are the steps that install in's package.
+// packageSteps are the steps that install in's package. For PyPI, mise fetches uv first, so that
+// each `mise exec` after finds it installed and looks up no versions; uv then downloads the
+// package's Python when the image's doesn't do.
 func packageSteps(in MCPInstall) []MCPStep {
 	dir := MCPDir(in.Server)
 	if in.Registry == RegistryNPM {
@@ -272,22 +295,32 @@ func packageSteps(in MCPInstall) []MCPStep {
 	}
 	uv := []string{"mise", "exec", "uv@" + UVVersion, "--", "uv"}
 	python := path.Join(dir, "venv", "bin", "python")
-	return []MCPStep{
-		{Args: append(slices.Clone(uv), "venv", "--python", "/usr/bin/python3", path.Join(dir, "venv"))},
-		{Args: append(slices.Clone(uv), "pip", "compile", "--generate-hashes", "--no-header", "--python", python,
-			"-o", path.Join(dir, "requirements.txt"), "-"), Stdin: in.Package + "==" + in.Version + "\n"},
-		{Args: append(slices.Clone(uv), "pip", "install", "--require-hashes", "--python", python,
-			"-r", path.Join(dir, "requirements.txt"))},
+	steps := []MCPStep{{Args: []string{"mise", "install", "uv@" + UVVersion}}}
+	interpreter := "/usr/bin/python3"
+	if in.Python != "" {
+		steps = append(steps, MCPStep{Args: append(slices.Clone(uv), "python", "install", "--no-bin", in.Python)})
+		interpreter = in.Python
 	}
+	return append(steps,
+		MCPStep{Args: append(slices.Clone(uv), "venv", "--python", interpreter, path.Join(dir, "venv"))},
+		MCPStep{Args: append(slices.Clone(uv), "pip", "compile", "--generate-hashes", "--no-header", "--python", python,
+			"-o", path.Join(dir, "requirements.txt"), "-"), Stdin: in.Package + "==" + in.Version + "\n"},
+		MCPStep{Args: append(slices.Clone(uv), "pip", "install", "--require-hashes", "--python", python,
+			"-r", path.Join(dir, "requirements.txt"))},
+	)
 }
 
-// MCPInstallEnv is added to the environment of an install's steps: uv uses the system's
-// Python and keeps its cache in the server's directory, which the guest removes afterwards.
+// MCPInstallEnv is added to the environment of an install's steps. uv keeps its cache in the
+// server's directory, which the guest removes afterwards, and downloads a Python only in the
+// step that asks for one: into the server's directory, from PythonMirror.
 func MCPInstallEnv(in MCPInstall) []string {
 	if in.Registry != RegistryPyPI {
 		return nil
 	}
-	return []string{"UV_PYTHON_DOWNLOADS=never", "UV_NO_CONFIG=1", "UV_CACHE_DIR=" + path.Join(MCPDir(in.Server), ".cache")}
+	dir := MCPDir(in.Server)
+	return []string{"UV_NO_CONFIG=1", "UV_CACHE_DIR=" + path.Join(dir, ".cache"), "UV_PYTHON_DOWNLOADS=manual",
+		"UV_PYTHON_INSTALL_DIR=" + path.Join(dir, "python"), "UV_PYTHON_CACHE_DIR=" + path.Join(dir, ".cache", "python"),
+		"UV_PYTHON_INSTALL_MIRROR=" + PythonMirror}
 }
 
 // MCPInstallHosts are the hosts an install of registry downloads from. Its broker VM reaches

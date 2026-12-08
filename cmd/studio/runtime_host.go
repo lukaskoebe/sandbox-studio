@@ -393,6 +393,9 @@ const mcpConnectHold = 0
 // mcpRegistry searches the official MCP Registry, public addresses only.
 func mcpRegistry() *mcp.Registry { return &mcp.Registry{} }
 
+// mcpIndex reads npm, PyPI and GitHub, public addresses only.
+func mcpIndex() *mcp.Index { return &mcp.Index{} }
+
 // mcpTemplates are templates besides Studio's own: none.
 func mcpTemplates() []mcp.Template { return nil }
 

@@ -7848,8 +7848,12 @@ export interface components {
             package: string;
             /** @description The program in the broker VM, as the install left it */
             path?: string;
+            /** @description The CPython the package's venv runs, which uv downloads during the install because the image's Python doesn't satisfy requiresPython; absent for the image's */
+            python?: string;
             /** @enum {string} */
             registry: "npm" | "pypi";
+            /** @description A PyPI release's requires-python, as PyPI has it */
+            requiresPython?: string;
             /** @description The exact version, pinned at setup */
             version: string;
         };

@@ -1,0 +1,13 @@
+{
+  "name": "chat-mcp-server",
+  "version": "1.3.0",
+  "description": "MCP server for chat workspaces, over stdio or SSE.",
+  "bin": {"chat-mcp-server": "bin/index.js"},
+  "repository": {"type": "git", "url": "git+https://github.com/example/chat-mcp-server.git"},
+  "keywords": ["mcp", "chat", "model context protocol"],
+  "optionalDependencies": {
+    "chat-mcp-server-linux-amd64": "1.3.0",
+    "chat-mcp-server-linux-arm64": "1.3.0"
+  },
+  "dist": {"integrity": "sha512-00", "tarball": "https://registry.npmjs.org/chat-mcp-server/-/chat-mcp-server-1.3.0.tgz"}
+}

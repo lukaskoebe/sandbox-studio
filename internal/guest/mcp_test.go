@@ -138,7 +138,7 @@ mcp-server-time==2025.9.25 \
 	if got.Program != filepath.Join(m.prefix, "time", "venv", "bin", "mcp-server-time") || got.Integrity != "sha256:bbbb sha256:ffff" {
 		t.Fatalf("installed %+v", got)
 	}
-	if len(*ran) != 3 {
+	if len(*ran) != 4 {
 		t.Fatalf("ran %v", *ran)
 	}
 

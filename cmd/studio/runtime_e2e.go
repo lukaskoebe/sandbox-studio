@@ -151,6 +151,10 @@ const mcpHold = 5 * time.Second
 const mcpConnectHold = 30 * time.Second
 
 // mcpRegistry searches the fake upstream's registry. It follows forgeClient.
+// mcpIndex reads the fake upstream's npm, PyPI and GitHub (internal/e2e/index.go). It follows
+// forgeClient.
+func mcpIndex() *mcp.Index { return &mcp.Index{HTTPClient: fakeUpstream.Client()} }
+
 func mcpRegistry() *mcp.Registry {
 	return &mcp.Registry{BaseURL: "https://" + e2e.RegistryHost, HTTPClient: fakeUpstream.Client()}
 }

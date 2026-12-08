@@ -80,6 +80,10 @@ type MCPInstall struct {
 	Version  string `json:"version" doc:"The exact version, pinned at setup"`
 	// Bin is the program of the package that runs; empty is the package's own.
 	Bin string `json:"bin,omitempty" doc:"The program of the package Studio runs; absent for the one named like the package"`
+	// RequiresPython and Python are a PyPI release's requires-python and the CPython Studio
+	// picked for it, which uv downloads; Python is empty for the image's own.
+	RequiresPython string `json:"requiresPython,omitempty" doc:"A PyPI release's requires-python, as PyPI has it"`
+	Python         string `json:"python,omitempty" doc:"The CPython the package's venv runs, which uv downloads during the install because the image's Python doesn't satisfy requiresPython; absent for the image's"`
 	// Path, Integrity and At are empty until the first install worked.
 	Path      string    `json:"path,omitempty" doc:"The program in the broker VM, as the install left it"`
 	Integrity string    `json:"integrity,omitempty" doc:"Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it"`

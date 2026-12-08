@@ -353,3 +353,34 @@ test("a local MCP server is set up from Custom JSON in Settings, and its page sh
   const made = list.find((s) => s.slug === slug)!
   await api.json("DELETE", `/api/environments/${env}/mcp/${made.id}`)
 })
+
+test("a PyPI package that needs a newer Python gets one from uv, and one no Python fits says what it needs", async ({
+  page,
+  env,
+}) => {
+  const uvx = (pkg: string) =>
+    JSON.stringify({ mcpServers: { hub: { command: "uvx", args: [pkg] } } })
+  await page.goto(`/e/${env}/settings/mcp`)
+  await page.getByRole("button", { name: "Add server" }).first().click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("tab", { name: "Custom JSON" }).click()
+  const json = dialog.getByRole("textbox", { name: "Custom JSON" })
+  await json.fill(uvx("home-hub-mcp==9.4.0"))
+  await dialog.getByRole("button", { name: "Next" }).click()
+  // The fake PyPI's release needs Python >=3.14,<3.15 (internal/e2e/index.go).
+  await expect(dialog).toContainText("uv python install --no-bin 3.14.10")
+  await expect(dialog).toContainText(
+    "uv venv --python 3.14.10 /opt/mcp/hub/venv"
+  )
+
+  await dialog.getByRole("button", { name: "Back" }).click()
+  await dialog.getByRole("tab", { name: "Custom JSON" }).click()
+  await json.fill(uvx("future-mcp==1.0.0"))
+  await dialog.getByRole("button", { name: "Next" }).click()
+  await expect(dialog).toContainText(
+    "future-mcp 1.0.0 needs Python >=3.99, which neither the image's Python 3.13.5"
+  )
+  await expect(
+    dialog.getByRole("button", { name: "Add server" })
+  ).toBeDisabled()
+})

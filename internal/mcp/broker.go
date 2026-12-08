@@ -190,6 +190,10 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 		return s.installFailed(ctx, m, *m.Install, errNoBrokers, "")
 	}
 	in := *m.Install
+	// A release that needs a Python Studio can't offer fails before the VM starts.
+	if err := s.installPython(ctx, m, &in); err != nil {
+		return s.installFailed(ctx, m, in, err, "")
+	}
 	s.setStatus(ctx, m, "installing", "Starting the broker VM")
 	sb, err := s.broker(ctx, m)
 	if err != nil {
@@ -205,9 +209,16 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 	}
 	// The install replaces the server's directory: the guest stops its companions.
 	s.forgetCompanions(m.ID)
-	s.setStatus(ctx, m, "installing", "Installing "+in.Package+" "+in.Version)
+	note := "Installing " + in.Package + " " + in.Version
+	if in.Python != "" {
+		note += " on Python " + in.Python
+	}
+	s.setStatus(ctx, m, "installing", note)
 	res, err := s.Guest.InstallMCP(ctx, sb.ID, req)
 	s.downloadsDone(m.ID)
+	if why := pythonNote(in); why != "" {
+		res.Log = "Sandbox Studio: " + why + ".\n" + res.Log
+	}
 	if err != nil {
 		return s.installFailed(ctx, m, in, err, "")
 	}

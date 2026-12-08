@@ -1,0 +1,21 @@
+{
+  "info": {
+    "name": "home-hub-mcp",
+    "version": "9.4.0",
+    "summary": "Control a home hub from an AI assistant.",
+    "home_page": null,
+    "requires_python": "<3.15,>=3.14",
+    "project_urls": {
+      "Bug Tracker": "https://github.com/example/home-hub-mcp/issues",
+      "Homepage": "https://github.com/example/home-hub-mcp",
+      "Repository": "https://github.com/example/home-hub-mcp"
+    },
+    "keywords": "mcp, home, automation",
+    "yanked": false
+  },
+  "last_serial": 1,
+  "urls": [
+    {"filename": "home_hub_mcp-9.4.0-py3-none-any.whl", "digests": {"sha256": "00"}, "packagetype": "bdist_wheel"}
+  ],
+  "vulnerabilities": []
+}

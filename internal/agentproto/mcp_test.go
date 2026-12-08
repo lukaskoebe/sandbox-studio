@@ -22,6 +22,7 @@ func TestMCPInstallSteps(t *testing.T) {
 	py := MCPInstallSteps(in)
 	uv := "mise exec uv@" + UVVersion + " -- uv "
 	lines := []string{
+		"mise install uv@" + UVVersion,
 		uv + "venv --python /usr/bin/python3 /opt/mcp/time/venv",
 		uv + "pip compile --generate-hashes --no-header --python /opt/mcp/time/venv/bin/python -o /opt/mcp/time/requirements.txt -",
 		uv + "pip install --require-hashes --python /opt/mcp/time/venv/bin/python -r /opt/mcp/time/requirements.txt",
@@ -34,11 +35,23 @@ func TestMCPInstallSteps(t *testing.T) {
 			t.Errorf("step %d: %q, want %q", i, got, l)
 		}
 	}
-	if py[1].Stdin != "mcp-server-time==2025.9.25\n" {
-		t.Errorf("compile's input %q", py[1].Stdin)
+	if py[2].Stdin != "mcp-server-time==2025.9.25\n" {
+		t.Errorf("compile's input %q", py[2].Stdin)
 	}
-	if env := MCPInstallEnv(in); !slices.Contains(env, "UV_PYTHON_DOWNLOADS=never") || !slices.Contains(env, "UV_CACHE_DIR=/opt/mcp/time/.cache") {
-		t.Errorf("pypi environment %v", env)
+	env := MCPInstallEnv(in)
+	for _, want := range []string{"UV_PYTHON_DOWNLOADS=manual", "UV_CACHE_DIR=/opt/mcp/time/.cache", "UV_PYTHON_INSTALL_DIR=/opt/mcp/time/python",
+		"UV_PYTHON_INSTALL_MIRROR=" + PythonMirror} {
+		if !slices.Contains(env, want) {
+			t.Errorf("pypi environment %v lacks %s", env, want)
+		}
+	}
+
+	// A release that needs another Python gets one from uv, before the venv.
+	in.Python = "3.14.10"
+	py = MCPInstallSteps(in)
+	if len(py) != 5 || strings.Join(py[1].Args, " ") != uv+"python install --no-bin 3.14.10" ||
+		strings.Join(py[2].Args, " ") != uv+"venv --python 3.14.10 /opt/mcp/time/venv" {
+		t.Errorf("steps with a Python %+v", py)
 	}
 	if !slices.Contains(MCPInstallHosts(RegistryNPM), "registry.npmjs.org") || !slices.Contains(MCPInstallHosts(RegistryPyPI), "files.pythonhosted.org") ||
 		MCPInstallHosts("oci") != nil {
@@ -52,6 +65,7 @@ func TestMCPInstallCheck(t *testing.T) {
 		{Server: "gh", Registry: RegistryNPM, Package: "mcp-server", Version: "0.6.0-beta.1", Bin: "mcp-server"},
 		{Server: "t", Registry: RegistryPyPI, Package: "mcp_server.time", Version: "2025.9.25"},
 		{Server: "t", Registry: RegistryPyPI, Package: "pkg", Version: "1.0rc1"},
+		{Server: "t", Registry: RegistryPyPI, Package: "pkg", Version: "1.0", Python: UVPythons[1]},
 	}
 	for _, in := range ok {
 		if err := in.Check(); err != nil {
@@ -69,6 +83,9 @@ func TestMCPInstallCheck(t *testing.T) {
 		{Server: "t", Registry: RegistryPyPI, Package: "pkg", Version: ">=1.0"},
 		{Server: "t", Registry: RegistryPyPI, Package: "pkg", Version: "1.*"},
 		{Server: "t", Registry: RegistryPyPI, Package: "pkg; rm -rf", Version: "1.0"},
+		{Server: "t", Registry: RegistryPyPI, Package: "pkg", Version: "1.0", Python: "3.14"},
+		{Server: "t", Registry: RegistryPyPI, Package: "pkg", Version: "1.0", Python: "3.14.10 --index-url x"},
+		{Server: "gh", Registry: RegistryNPM, Package: "pkg", Version: "1.2.3", Python: "3.14.10"},
 	}
 	for _, in := range bad {
 		if err := in.Check(); err == nil {

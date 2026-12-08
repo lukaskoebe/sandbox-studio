@@ -220,8 +220,24 @@ runs in the background. Studio starts the broker and asks its guest agent to ins
 - npm: `npm install --prefix /opt/mcp/<slug> … <pkg>@<version>`. The pin is the lockfile's
   integrity of the package.
 - PyPI: a venv made by uv, then `uv pip compile --generate-hashes` and `uv pip install
-  --require-hashes`. The base image has no uv, so mise fetches uv 0.8.22 and checks it. The pin
+  --require-hashes`. The base image has no uv, so the first step is `mise install uv@0.13.13`,
+  which checks it; the `mise exec` steps after find it installed and look up no versions. The pin
   is the SHA-256 hashes of the release's files.
+
+**The Python.** A PyPI release says which Pythons it runs on (`requires-python`). Studio reads it
+from PyPI's JSON API (`mcp.Index`, from Studio's side) when the setup form reads the source, and
+again before each install. The venv uses the image's Python (3.13) when it fits. Otherwise uv
+downloads the newest CPython it knows that fits (`agentproto.UVPythons`: one per minor from 3.8
+to 3.15 with uv 0.13.13) in a step of its own, `uv python install --no-bin <version>`, from
+python-build-standalone's GitHub releases (`UV_PYTHON_INSTALL_MIRROR`, so the hosts are those
+the install reaches anyway), into `/opt/mcp/<slug>/python`, checked against the sha256 uv holds.
+No other step downloads a Python (`UV_PYTHON_DOWNLOADS=manual`). A release no Python fits is
+unusable in the form and fails a reinstall before the broker starts, saying what it needs:
+"pkg 1.0 needs Python >=3.16, which neither …". So does a release PyPI doesn't have. If PyPI
+can't be reached, the setup goes on and the install keeps the Python it had. The server's
+`install` has `requiresPython` and `python`; the log's first line says why it downloads one.
+npm packages run on the image's Node (24); Studio picks no other, and npm only warns about a
+package's `engines`.
 
 The registry's hosts (`agentproto.MCPInstallHosts`) need no card while the install runs, and only
 then. The install runs as the agent user, then the directory becomes root's. It records the one

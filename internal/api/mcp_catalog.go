@@ -43,8 +43,17 @@ type MCPRegistryPage struct {
 }
 
 // mcpSource reads what a setup starts from, and says which it was: custom, template or
-// registry.
+// registry. Its PyPI packages' releases are looked up, for the Python each runs on.
 func (s *Server) mcpSource(ctx context.Context, svc *mcp.Service, in MCPSourceIn) (mcp.Parsed, string, error) {
+	p, source, err := s.readMCPSource(ctx, svc, in)
+	if err != nil {
+		return p, source, err
+	}
+	svc.CheckReleases(ctx, &p)
+	return p, source, nil
+}
+
+func (s *Server) readMCPSource(ctx context.Context, svc *mcp.Service, in MCPSourceIn) (mcp.Parsed, string, error) {
 	n := 0
 	for _, given := range []bool{in.JSON != "", in.Template != "", in.Registry != nil} {
 		if given {

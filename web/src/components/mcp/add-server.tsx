@@ -643,6 +643,7 @@ function AddServerForm({
           type="submit"
           disabled={
             busy ||
+            ways.length === 0 ||
             missing.length > 0 ||
             noHosts.length > 0 ||
             !slug.trim() ||

@@ -276,7 +276,7 @@ func PackageOf(m store.MCPServer) (Package, error) {
 // installRequest is what the broker's guest agent installs for a server: its package, and its
 // companions, each download pinned to the hash an earlier install of its source found.
 func installRequest(slug string, in store.MCPInstall, companions []store.MCPCompanion) (agentproto.MCPInstall, error) {
-	req := agentproto.MCPInstall{Server: slug, Registry: in.Registry, Package: in.Package, Version: in.Version, Bin: in.Bin}
+	req := agentproto.MCPInstall{Server: slug, Registry: in.Registry, Package: in.Package, Version: in.Version, Bin: in.Bin, Python: in.Python}
 	m := store.MCPServer{Install: &in}
 	for _, c := range companions {
 		ci, err := companionInstall(c, pinOf(m, c))
@@ -377,11 +377,20 @@ func ParsedCommand(p Parsed, i int) Command {
 			values[f.Name] = "{" + f.Name + "}"
 		}
 	}
+	return CommandOf(p.Slug, pkg, p.install(i), values, nil)
+}
+
+// install is what an install of package i of p starts from.
+func (p Parsed) install(i int) store.MCPInstall {
+	pkg := p.Server.Packages[i]
 	in := store.MCPInstall{Registry: pkg.RegistryType, Package: pkg.Identifier, Version: pkg.Version}
 	if i == 0 {
 		in.Bin = p.Bin
 	}
-	return CommandOf(p.Slug, pkg, in, values, nil)
+	if i < len(p.Pythons) {
+		in.Python, in.RequiresPython = p.Pythons[i], p.RequiresPython[i]
+	}
+	return in
 }
 
 // ServerCommand is the command of a package server as its page shows it.

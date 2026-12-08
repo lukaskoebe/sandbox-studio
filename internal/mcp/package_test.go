@@ -110,8 +110,8 @@ func TestServerJSONPackages(t *testing.T) {
 	if c.Env["TRACKER_TOKEN"] != "****" || c.Env["TRACKER_URL"] != "https://acme.tracker.example" || c.Env["LOG"] != "info" {
 		t.Fatalf("env %v", c.Env)
 	}
-	if len(c.Install) != 3 || !strings.Contains(c.Install[1], "printf '%s\\n' tracker-mcp==2.3.0 | mise exec uv@"+agentproto.UVVersion+" -- uv pip compile --generate-hashes") ||
-		!strings.Contains(c.Install[2], "--require-hashes") || !slices.Contains(c.Hosts, "files.pythonhosted.org") {
+	if len(c.Install) != 4 || c.Install[0] != "mise install uv@"+agentproto.UVVersion || !strings.Contains(c.Install[2], "printf '%s\\n' tracker-mcp==2.3.0 | mise exec uv@"+agentproto.UVVersion+" -- uv pip compile --generate-hashes") ||
+		!strings.Contains(c.Install[3], "--require-hashes") || !slices.Contains(c.Hosts, "files.pythonhosted.org") {
 		t.Fatalf("install %q hosts %v", c.Install, c.Hosts)
 	}
 	_, env := pkg.run(values)

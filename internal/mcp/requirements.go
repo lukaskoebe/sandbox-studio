@@ -1,0 +1,99 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// A PyPI release may need another Python than the image's: Studio reads its requires-python
+// from PyPI before the setup and again before each install, and has uv download the newest
+// Python that fits (docs/mcp.md#local-servers). A release no Python fits fails at once, saying
+// what it needs.
+
+// checkReleasesFor bounds the lookups of one setup form.
+const checkReleasesFor = 10 * time.Second
+
+// CheckReleases reads each usable PyPI package of p from PyPI and picks the Python it runs on.
+// A release no Python satisfies, or one PyPI doesn't have, becomes unusable, saying why. One
+// Studio can't look up stays as it is: the install looks again.
+func (s *Service) CheckReleases(ctx context.Context, p *Parsed) {
+	n := len(p.Server.Packages)
+	for len(p.Unusable) < n {
+		p.Unusable = append(p.Unusable, "")
+	}
+	p.Pythons, p.RequiresPython = make([]string, n), make([]string, n)
+	if s.Index == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, checkReleasesFor)
+	defer cancel()
+	for i, pkg := range p.Server.Packages {
+		if p.Unusable[i] != "" || pkg.RegistryType != agentproto.RegistryPyPI {
+			continue
+		}
+		python, requires, err := s.pythonFor(ctx, pkg.Identifier, pkg.Version)
+		switch {
+		case errors.Is(err, ErrIndex):
+			s.log().Debug("looking up a PyPI release", "package", pkg.Identifier, "err", err)
+		case err != nil:
+			p.Unusable[i] = err.Error()
+		default:
+			p.Pythons[i], p.RequiresPython[i] = python, requires
+		}
+	}
+}
+
+// pythonFor reads a PyPI release's requires-python and picks the Python it runs on
+// (PythonFor). An ErrIndex error is PyPI failing; any other names what's wrong with the
+// release.
+func (s *Service) pythonFor(ctx context.Context, pkg, version string) (python, requires string, err error) {
+	r, err := s.Index.Release(ctx, agentproto.RegistryPyPI, pkg, version)
+	if err != nil {
+		return "", "", err
+	}
+	python, err = pythonOf(r)
+	return python, r.RequiresPython, err
+}
+
+// installPython picks the Python an install of in runs on, again: PyPI or Studio's uv may have
+// changed since the setup. When PyPI can't be reached, in keeps what it had.
+func (s *Service) installPython(ctx context.Context, m store.MCPServer, in *store.MCPInstall) error {
+	if s.Index == nil || in.Registry != agentproto.RegistryPyPI {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*checkReleasesFor)
+	defer cancel()
+	python, requires, err := s.pythonFor(ctx, in.Package, in.Version)
+	if errors.Is(err, ErrIndex) {
+		s.log().Warn("looking up an MCP server's PyPI release; the install keeps its Python", "mcp", m.Slug, "err", err)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	in.Python, in.RequiresPython = python, requires
+	return nil
+}
+
+// pythonNote says which Python an install of in runs on when it isn't the image's, for its
+// status and log.
+func pythonNote(in store.MCPInstall) string {
+	if in.Python == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s %s needs Python %s, which the image's %s doesn't satisfy: uv installs CPython %s", in.Package, in.Version,
+		specText(in.RequiresPython), agentproto.ImagePython, in.Python)
+}
+
+// specText writes a requires-python as people read it, lower bounds first.
+func specText(requires string) string {
+	if spec, err := parsePySpec(requires); err == nil {
+		return spec.String()
+	}
+	return requires
+}

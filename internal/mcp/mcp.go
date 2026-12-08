@@ -78,6 +78,9 @@ type Service struct {
 	ConnectHold time.Duration
 	// Registry searches the MCP Registry; nil has no registry.
 	Registry *Registry
+	// Index reads npm and PyPI releases and GitHub repositories: a release's requirements, and
+	// a server added by its link or package name. Nil reads none.
+	Index *Index
 	// ExtraTemplates are offered after Studio's own templates, as the e2e build's.
 	ExtraTemplates []Template
 	// Brokers runs package servers' broker VMs, and Guest reaches their guest agents. Without
@@ -425,6 +428,9 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 	if err := checkPackage(p); err != nil {
 		return store.MCPServer{}, invalid("package %d: %v", i, err)
 	}
+	if i < len(in.Parsed.Unusable) && in.Parsed.Unusable[i] != "" {
+		return store.MCPServer{}, invalid("package %d: %s", i, in.Parsed.Unusable[i])
+	}
 	fields := p.Fields()
 	given := maps.Clone(in.Parsed.Values)
 	if given == nil {
@@ -444,13 +450,11 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 	if err != nil {
 		return store.MCPServer{}, err
 	}
+	install := in.Parsed.install(i)
 	m := store.MCPServer{EnvironmentID: in.EnvironmentID, Slug: in.Slug, Title: in.Title, Source: cmp.Or(in.Source, "custom"), ServerJSON: in.Parsed.ServerJSON,
 		Target: PackageTarget(i), FieldValues: map[string]string{}, Secrets: map[string]string{}, PlaceholderHosts: map[string][]string{},
 		Placeholders: map[string]string{}, Auth: "none", AssignAll: in.AssignAll, Status: "installing", StatusNote: "Waiting to install",
-		Install: &store.MCPInstall{Registry: p.RegistryType, Package: p.Identifier, Version: p.Version}}
-	if i == 0 {
-		m.Install.Bin = in.Parsed.Bin
-	}
+		Install: &install}
 	if err := setPlaceholders(&m, fields, in.Placeholders); err != nil {
 		return store.MCPServer{}, err
 	}

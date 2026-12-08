@@ -105,6 +105,11 @@ type Parsed struct {
 	// Unusable says, by index, why Studio can't run a package of the server.json; empty for one
 	// it can.
 	Unusable []string
+	// Pythons are, by index, the CPython each PyPI package runs on, as CheckReleases picked it
+	// from the release's requires-python; empty for the image's, or before the check.
+	Pythons []string
+	// RequiresPython are, by index, the PyPI releases' requires-python CheckReleases read.
+	RequiresPython []string
 	// Bin is the program a Claude-style entry runs when it isn't the package's own, as in
 	// `uvx --from pkg==1.0 tool`.
 	Bin string

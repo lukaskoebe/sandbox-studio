@@ -9143,11 +9143,19 @@
             "description": "The program in the broker VM, as the install left it",
             "type": "string"
           },
+          "python": {
+            "description": "The CPython the package's venv runs, which uv downloads during the install because the image's Python doesn't satisfy requiresPython; absent for the image's",
+            "type": "string"
+          },
           "registry": {
             "enum": [
               "npm",
               "pypi"
             ],
+            "type": "string"
+          },
+          "requiresPython": {
+            "description": "A PyPI release's requires-python, as PyPI has it",
             "type": "string"
           },
           "version": {
