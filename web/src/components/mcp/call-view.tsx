@@ -94,7 +94,7 @@ export function CallSentence({
           ) : (
             "Studio’s"
           )}{" "}
-          summary of <span className="font-mono break-all">{tool}</span>
+          summary of <span className="font-mono wrap-break-word">{tool}</span>
         </figcaption>
       </figure>
       {details && rest.count + propertyCount(rest.details.schema) > 0
@@ -215,7 +215,7 @@ function SentenceValue({
     <span data-arg={path} title={hint}>
       <strong
         className={cn(
-          "font-semibold break-all",
+          "font-semibold wrap-break-word",
           mono && "font-mono tabular-nums"
         )}
       >
