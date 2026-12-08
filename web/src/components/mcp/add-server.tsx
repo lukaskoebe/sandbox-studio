@@ -26,6 +26,12 @@ import {
   fromDraft,
   type CompanionDraft,
 } from "@/components/mcp/companions"
+import {
+  SettingsGroup,
+  extrasBody,
+  extrasProblem,
+  type ExtraDraft,
+} from "@/components/mcp/extras"
 import { refreshMcp } from "@/components/mcp/tools"
 import { refreshDecisions } from "@/components/approval-decision"
 import { textareaClass } from "@/components/memory-dialogs"
@@ -62,7 +68,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { errorMessage, fetchClient } from "@/lib/api/client"
-import type { McpParsed, McpSource, McpTemplate } from "@/lib/mcp"
+import type { McpField, McpParsed, McpSource, McpTemplate } from "@/lib/mcp"
 
 const example = `{
   "mcpServers": {
@@ -171,6 +177,8 @@ function AddServerForm({
   const [placeholders, setPlaceholders] = useState<Record<string, string>>({})
   // A package's companion programs, in the form's advanced part.
   const [companions, setCompanions] = useState<CompanionDraft[]>([])
+  // Variables or headers the server.json doesn't declare, which the user adds.
+  const [extras, setExtras] = useState<ExtraDraft[]>([])
   const [assignment, setAssignment] = useState<Assignment>(
     start?.sandboxId
       ? { all: false, ids: [start.sandboxId] }
@@ -194,7 +202,19 @@ function AddServerForm({
     ),
   ]
   const given = new Set((r ?? pkg)?.given ?? [])
-  const fields = ((r ?? pkg)?.fields ?? []).filter((f) => !given.has(f.name))
+  const declared = (r ?? pkg)?.fields ?? []
+  const fields = declared.filter((f) => !given.has(f.name))
+  // A package's environment variables, or a remote's headers, group with the extra ones.
+  const kind = pkg ? "env" : "header"
+  const grouped = fields.filter((f) => f.in === kind)
+  const others = fields.filter((f) => f.in !== kind)
+  const extraPart = extrasBody(extras)
+  const extraGap = extrasProblem(
+    extras,
+    declared.filter((f) => f.in === kind).map((f) => f.name)
+  )
+  // A registry entry that declares nothing: its docs may name what it needs.
+  const undeclared = !!source && "registry" in source && declared.length === 0
   const noHosts = pkg ? hostless(placeholders) : []
   const companionGap = pkg ? companionMissing(companions) : undefined
   const missing = fields.filter(
@@ -208,6 +228,39 @@ function AddServerForm({
     source && "template" in source
       ? templates.data?.find((t) => t.id === source.template)
       : undefined
+
+  const fieldInput = (f: McpField) => (
+    <Fragment key={`${way}-${f.name}`}>
+      <McpFieldInput
+        id={`mcp-field-${f.name}`}
+        field={f}
+        value={values[f.name] ?? ""}
+        onValue={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))}
+        secretId={secretIds[f.name]}
+        onSecretId={(id) => setSecretIds((cur) => ({ ...cur, [f.name]: id }))}
+        secrets={secrets}
+        kept={
+          pkg && f.secret
+            ? "Kept in Studio's vault. Computers never see it."
+            : undefined
+        }
+      />
+      {pkg && f.secret && (
+        <PlaceholderMode
+          field={f}
+          hosts={placeholders[f.name]}
+          onHosts={(h) =>
+            setPlaceholders((cur) => {
+              const next = { ...cur }
+              if (h === undefined) delete next[f.name]
+              else next[f.name] = h
+              return next
+            })
+          }
+        />
+      )}
+    </Fragment>
+  )
 
   const read = async (from: McpSource) => {
     setBusy(true)
@@ -230,6 +283,7 @@ function AddServerForm({
     setWay(firstWay(data))
     setPlaceholders({})
     setCompanions([])
+    setExtras([])
     setTitle(data.title)
     setSlug(data.slug)
     setValues({})
@@ -272,15 +326,18 @@ function AddServerForm({
           ...source,
           remote: pkg ? undefined : remote,
           package: pkgIndex,
-          placeholders: pkg ? placeholderBody(placeholders) : undefined,
+          placeholders: pkg
+            ? { ...placeholderBody(placeholders), ...extraPart.placeholders }
+            : undefined,
           companions:
             pkg && companions.length > 0
               ? companions.map(fromDraft)
               : undefined,
+          extras: extraPart.extras,
           title: title.trim() || undefined,
           slug: slug.trim() || undefined,
-          values: typed,
-          secretIds: chosen,
+          values: { ...typed, ...extraPart.values },
+          secretIds: { ...chosen, ...extraPart.secretIds },
           assignAll: assignment.all,
           sandboxIds: assignment.all ? undefined : assignment.ids,
         },
@@ -481,6 +538,7 @@ function AddServerForm({
               setValues({})
               setSecretIds({})
               setPlaceholders({})
+              setExtras([])
             }}
             items={Object.fromEntries(ways.map((w) => [w.value, w.label]))}
           >
@@ -550,45 +608,35 @@ function AddServerForm({
           </FieldDescription>
         </Field>
       </div>
-      {fields.map((f) => (
-        <Fragment key={`${way}-${f.name}`}>
-          <McpFieldInput
-            id={`mcp-field-${f.name}`}
-            field={f}
-            value={values[f.name] ?? ""}
-            onValue={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))}
-            secretId={secretIds[f.name]}
-            onSecretId={(id) =>
-              setSecretIds((cur) => ({ ...cur, [f.name]: id }))
-            }
-            secrets={secrets}
-            kept={
-              pkg && f.secret
-                ? "Kept in Studio's vault. Computers never see it."
-                : undefined
-            }
-          />
-          {pkg && f.secret && (
-            <PlaceholderMode
-              field={f}
-              hosts={placeholders[f.name]}
-              onHosts={(h) =>
-                setPlaceholders((cur) => {
-                  const next = { ...cur }
-                  if (h === undefined) delete next[f.name]
-                  else next[f.name] = h
-                  return next
-                })
-              }
-            />
-          )}
-        </Fragment>
-      ))}
-      {r && fields.length === 0 && given.size === 0 && (
+      {others.map(fieldInput)}
+      {r && fields.length === 0 && given.size === 0 && !undeclared && (
         <p className="text-xs text-muted-foreground">
           This server takes no key. If it wants a sign-in, Studio sets it up
           waiting for one, and you sign in on its page.
         </p>
+      )}
+      {(r || pkg) && (
+        <SettingsGroup
+          kind={kind}
+          drafts={extras}
+          onDrafts={setExtras}
+          secrets={secrets}
+          pkg={!!pkg}
+          idPrefix="mcp-extra"
+          hint={
+            undeclared &&
+            (pkg
+              ? "This server's registry entry declares no settings. If its docs name environment variables (such as an URL or token), add them below."
+              : "This server's registry entry declares no settings. If it wants a sign-in, Studio sets it up waiting for one. If its docs name headers (such as a token), add them below.")
+          }
+          note={
+            pkg
+              ? "The server's process gets them when it starts. A secret is kept in Studio's vault and never shown again."
+              : "Studio sends them with every request to the server, and computers never see them. A secret is kept in Studio's vault and never shown again."
+          }
+        >
+          {grouped.map(fieldInput)}
+        </SettingsGroup>
       )}
       {given.size > 0 && (
         <p className="text-xs text-muted-foreground">
@@ -652,14 +700,15 @@ function AddServerForm({
             missing.length > 0 ||
             noHosts.length > 0 ||
             !slug.trim() ||
-            !!companionGap
+            !!companionGap ||
+            !!extraGap
           }
           title={
             missing.length > 0
               ? `Fill in ${missing.map((f) => f.name).join(", ")}`
               : noHosts.length > 0
                 ? `Name the hosts for ${noHosts.join(", ")}`
-                : companionGap
+                : (companionGap ?? extraGap)
           }
         >
           {busy && <Spinner />}

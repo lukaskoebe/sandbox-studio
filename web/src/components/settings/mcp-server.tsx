@@ -24,6 +24,12 @@ import {
   useFieldSecrets,
 } from "@/components/mcp/fields"
 import {
+  SettingsGroup,
+  extrasBody,
+  extrasOf,
+  extrasProblem,
+} from "@/components/mcp/extras"
+import {
   InstallLog,
   PackageCommand,
   PlaceholderMode,
@@ -357,10 +363,6 @@ function ServerActions({ env, server }: { env: string; server: McpServer }) {
 }
 
 /**
- * The title and the fields the server takes. Saving new values or another secret has Studio
- * connect with them first, and it changes nothing if that fails.
- */
-/**
  * What the Setup form starts from. It starts over when that changes, as after a save, and not
  * on every other update of the server, such as its tools or its install, which would drop what
  * was typed.
@@ -370,13 +372,23 @@ function setupKey(m: McpServer) {
     m.title,
     (m.fields ?? []).map((f) => [f.name, f.value, f.secretId]),
     m.placeholderHosts,
+    m.extras,
   ])
 }
 
+/**
+ * The title and the fields the server takes, with a package's environment variables or a
+ * remote's headers in a group of their own, where the user adds ones its server.json doesn't
+ * declare. Saving new values or another secret has a remote server connect with them first,
+ * and it changes nothing if that fails; a package server's processes start again with them.
+ */
 function Setup({ env, server: m }: { env: string; server: McpServer }) {
   const queryClient = useQueryClient()
   const secrets = useFieldSecrets(env)
-  const fields = m.fields ?? []
+  // The server.json's fields; the extra settings' come with them, as env:<NAME> or header:<Name>.
+  const fields = (m.fields ?? []).filter((f) => !f.name.includes(":"))
+  const pkg = !!m.install
+  const kind = pkg ? "env" : "header"
   const [title, setTitle] = useState(m.title)
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -390,6 +402,7 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
         .map((f) => [f.name, f.secretId ?? newValue])
     )
   )
+  const [extras, setExtras] = useState(() => extrasOf(m))
   // A package's secret fields in placeholder mode: the hosts, as typed, by field.
   const saved: Record<string, string | undefined> = Object.fromEntries(
     Object.entries(m.placeholderHosts).map(([f, hs]) => [
@@ -400,7 +413,7 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
   const [placeholders, setPlaceholders] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       Object.entries(saved).flatMap(([f, h]) =>
-        h === undefined ? [] : [[f, h]]
+        h === undefined || f.includes(":") ? [] : [[f, h]]
       )
     )
   )
@@ -412,7 +425,6 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
       })
     },
   })
-  const pkg = !!m.install
   // A field that changed mode or hosts: its hosts, or none for the real value again.
   const changedPlaceholders = Object.fromEntries(
     fields.flatMap((f) => {
@@ -427,32 +439,83 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
     })
   )
   const noHosts = pkg ? hostless(placeholders) : []
+  const extraPart = extrasBody(extras, m)
+  const extraGap = extrasProblem(
+    extras,
+    fields.filter((f) => f.in === kind).map((f) => f.name)
+  )
   const body = {
     title: title.trim() !== m.title ? title.trim() : undefined,
-    values: Object.fromEntries(
-      fields.flatMap((f) => {
-        const v = values[f.name] ?? ""
-        if (f.secret)
-          return secretIds[f.name] === newValue && v ? [[f.name, v]] : []
-        return v !== (f.value ?? "") ? [[f.name, v]] : []
-      })
-    ),
-    secretIds: Object.fromEntries(
-      fields.flatMap((f) =>
-        f.secret &&
-        secretIds[f.name] !== newValue &&
-        secretIds[f.name] !== f.secretId
-          ? [[f.name, secretIds[f.name]]]
-          : []
-      )
-    ),
-    placeholders: pkg ? changedPlaceholders : undefined,
+    values: {
+      ...Object.fromEntries(
+        fields.flatMap((f) => {
+          const v = values[f.name] ?? ""
+          if (f.secret)
+            return secretIds[f.name] === newValue && v ? [[f.name, v]] : []
+          return v !== (f.value ?? "") ? [[f.name, v]] : []
+        })
+      ),
+      ...extraPart.values,
+    },
+    secretIds: {
+      ...Object.fromEntries(
+        fields.flatMap((f) =>
+          f.secret &&
+          secretIds[f.name] !== newValue &&
+          secretIds[f.name] !== f.secretId
+            ? [[f.name, secretIds[f.name]]]
+            : []
+        )
+      ),
+      ...extraPart.secretIds,
+    },
+    placeholders: pkg
+      ? { ...changedPlaceholders, ...extraPart.placeholders }
+      : undefined,
+    extras: extraPart.extras,
   }
   const dirty =
     body.title !== undefined ||
     Object.keys(body.values).length > 0 ||
     Object.keys(body.secretIds).length > 0 ||
-    Object.keys(changedPlaceholders).length > 0
+    Object.keys(changedPlaceholders).length > 0 ||
+    extraPart.dirty
+  const fieldInput = (f: (typeof fields)[number]) => (
+    <Fragment key={f.name}>
+      <McpFieldInput
+        id={`mcp-edit-${f.name}`}
+        field={f}
+        value={values[f.name] ?? ""}
+        onValue={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))}
+        secretId={secretIds[f.name]}
+        onSecretId={(sid) => setSecretIds((cur) => ({ ...cur, [f.name]: sid }))}
+        secrets={secrets}
+        current={f.secretId}
+        kept={
+          pkg && f.secret
+            ? "Kept in Studio's vault. Computers never see it."
+            : undefined
+        }
+      />
+      {pkg && f.secret && (
+        <PlaceholderMode
+          field={f}
+          hosts={placeholders[f.name]}
+          onHosts={(h) =>
+            setPlaceholders((cur) => {
+              const next = { ...cur }
+              if (h === undefined) delete next[f.name]
+              else next[f.name] = h
+              return next
+            })
+          }
+        />
+      )}
+    </Fragment>
+  )
+  const problem = noHosts.length
+    ? `Name the hosts for ${noHosts.join(", ")}`
+    : extraGap
   return (
     <section aria-label="Setup" className="grid gap-2">
       <SectionHeader title="Setup" icon={GearSixIcon} />
@@ -477,41 +540,29 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
             onChange={(e) => setTitle(e.target.value)}
           />
         </Field>
-        {fields.map((f) => (
-          <Fragment key={f.name}>
-            <McpFieldInput
-              id={`mcp-edit-${f.name}`}
-              field={f}
-              value={values[f.name] ?? ""}
-              onValue={(v) => setValues((cur) => ({ ...cur, [f.name]: v }))}
-              secretId={secretIds[f.name]}
-              onSecretId={(sid) =>
-                setSecretIds((cur) => ({ ...cur, [f.name]: sid }))
-              }
-              secrets={secrets}
-              current={f.secretId}
-              kept={
-                pkg && f.secret
-                  ? "Kept in Studio's vault. Computers never see it."
-                  : undefined
-              }
-            />
-            {pkg && f.secret && (
-              <PlaceholderMode
-                field={f}
-                hosts={placeholders[f.name]}
-                onHosts={(h) =>
-                  setPlaceholders((cur) => {
-                    const next = { ...cur }
-                    if (h === undefined) delete next[f.name]
-                    else next[f.name] = h
-                    return next
-                  })
-                }
-              />
-            )}
-          </Fragment>
-        ))}
+        {fields.filter((f) => f.in !== kind).map(fieldInput)}
+        <SettingsGroup
+          kind={kind}
+          drafts={extras}
+          onDrafts={setExtras}
+          secrets={secrets}
+          pkg={pkg}
+          idPrefix="mcp-edit-extra"
+          hint={
+            m.source === "registry" &&
+            fields.length === 0 &&
+            (pkg
+              ? "This server's registry entry declares no settings. If its docs name environment variables (such as an URL or token), add them below."
+              : "This server's registry entry declares no settings. If its docs name headers (such as a token), add them below.")
+          }
+          note={
+            pkg
+              ? "A change restarts the server's processes: each starts again with it at its next call. A secret is kept in Studio's vault and never shown again."
+              : "Studio sends them with every request to the server, and computers never see them. A secret is kept in Studio's vault and never shown again."
+          }
+        >
+          {fields.filter((f) => f.in === kind).map(fieldInput)}
+        </SettingsGroup>
         {save.isError && (
           <p className="text-xs text-destructive" role="alert">
             {errorMessage(save.error)}
@@ -521,12 +572,8 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
           <Button
             type="submit"
             size="sm"
-            disabled={!dirty || save.isPending || noHosts.length > 0}
-            title={
-              noHosts.length > 0
-                ? `Name the hosts for ${noHosts.join(", ")}`
-                : undefined
-            }
+            disabled={!dirty || save.isPending || !!problem}
+            title={problem}
           >
             {save.isPending && <Spinner />}
             {save.isPending ? (pkg ? "Saving…" : "Connecting…") : "Save"}
