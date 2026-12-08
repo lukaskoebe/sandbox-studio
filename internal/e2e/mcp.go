@@ -35,6 +35,7 @@ type mcpUpstream struct {
 	mu   sync.Mutex
 	desc string
 	h    http.Handler
+	chat http.Handler // the chat server at /chat
 }
 
 // SetMCPDescription changes create_issue's description; "" brings the first one back.
@@ -62,8 +63,13 @@ func (u *Upstream) serveMCP(w http.ResponseWriter, r *http.Request) bool {
 		// It listens on loopback under another name, which go-sdk refuses as DNS rebinding.
 		m.h = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return m.server() },
 			&sdk.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})
+		m.chat = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return chatServer() },
+			&sdk.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})
 	}
 	h := m.h
+	if r.URL.Path == "/chat" {
+		h = m.chat
+	}
 	m.mu.Unlock()
 	h.ServeHTTP(w, r)
 	return true
@@ -101,6 +107,30 @@ func (m *mcpUpstream) server() *sdk.Server {
 			}
 			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}, nil, nil
 		})
+	return s
+}
+
+// chatServer is the fake's second MCP server, at https://mcp.example.test/chat, for the
+// sentences of calls' cards (internal/mcp/views.go), which the e2e Studio's view model
+// (mcpview.go) writes by tool: send_message gets a good view, rename_label one Studio refuses,
+// and post_note, whose description has markup, one with markup.
+func chatServer() *sdk.Server {
+	s := sdk.NewServer(&sdk.Implementation{Name: "e2e-chat", Version: "1.0.0"}, nil)
+	add := func(name, desc string, schema json.RawMessage) {
+		s.AddTool(&sdk.Tool{Name: name, Description: desc, InputSchema: schema},
+			func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+				return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: name + " done: " + string(req.Params.Arguments)}}}, nil
+			})
+	}
+	add("send_message", "Sends a WhatsApp message to a person or a group.", json.RawMessage(`{"type":"object","required":["chat_jid","message"],"properties":{
+		"chat_jid":{"type":"string","description":"The chat: a phone number with @s.whatsapp.net, or a group with @g.us."},
+		"message":{"type":"string","description":"The text to send."},
+		"reply_to_message_id":{"type":"string","description":"The ID of the message to reply to."},
+		"mentions":{"type":"array","items":{"type":"string"},"description":"Chats to mention."}}}`))
+	add("rename_label", "Renames a label.", json.RawMessage(`{"type":"object","required":["label_id","name"],"properties":{
+		"label_id":{"type":"string"},"name":{"type":"string"}}}`))
+	add("post_note", `Posts a note. <b>Bold</b> [the docs](https://example.com/docs) <img src="x"> **stars**`, json.RawMessage(`{"type":"object","required":["text"],"properties":{
+		"text":{"type":"string"},"author":{"type":"string"}}}`))
 	return s
 }
 

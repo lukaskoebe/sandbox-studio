@@ -1547,6 +1547,40 @@ export interface paths {
         patch: operations["setMCPToolPolicy"];
         trace?: never;
     };
+    "/api/environments/{env}/mcp/{id}/tools/{name}/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Drops the view the utility model wrote for a tool, or its refused answer: the tool's next call to review has it written again. 404 when it has none; a template's view can't be reset. */
+        delete: operations["resetMCPToolView"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The views of the server's tools, for their current definitions: the sentence an mcp.call card shows above the arguments, from Studio's template of the server, else the one the utility model wrote at the tool's first review. A tool without one isn't listed, and its cards show the form. */
+        get: operations["listMCPToolViews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/memory/conflicts": {
         parameters: {
             query?: never;
@@ -5438,6 +5472,25 @@ export interface components {
             tool: string;
             /** @description The hash of the tool's definition the call was made against */
             toolHash: string;
+        };
+        CallView: {
+            /** @description Labels, formats and technical marks, by argument path */
+            fields?: {
+                [key: string]: components["schemas"]["CallViewField"];
+            };
+            /** @description What a call does, in one line: {path} puts in the value of an argument (a property, or a property of an object property joined with a dot), and a part in square brackets is left out when an argument in it isn't set */
+            sentence: string;
+        };
+        CallViewField: {
+            /**
+             * @description How the card shows its value; text when absent
+             * @enum {string}
+             */
+            format?: "text" | "message" | "phone" | "email" | "date" | "number";
+            /** @description A short name for the argument in plain words */
+            label?: string;
+            /** @description A person doesn't need to read it, such as an internal ID: listed last, under Technical */
+            technical?: boolean;
         };
         Chat: {
             acpSessionId?: string;
@@ -11481,6 +11534,26 @@ export interface components {
             title?: string;
             toolCallId: string;
         };
+        ToolCallView: {
+            /** @description The hash of the definition the view is for: a card shows it only for a call of that definition */
+            hash: string;
+            /** @description The utility model that wrote it */
+            model?: string;
+            /** @description Why Studio refused the model's answer; the card shows the form */
+            refused?: string;
+            /**
+             * @description template: shipped with Studio's template of the server; model: the utility model wrote it
+             * @enum {string}
+             */
+            source: "template" | "model";
+            tool: string;
+            /** @description Absent while the model writes it, and when Studio refused its answer */
+            view?: components["schemas"]["CallView"];
+            /** @description The utility model is writing it; the card shows the form meanwhile */
+            writing?: boolean;
+            /** Format: date-time */
+            writtenAt?: string;
+        };
         ToolChange: {
             /** @description The definition the server lists now */
             after?: unknown;
@@ -15727,6 +15800,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MCPTool"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    resetMCPToolView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description Tool name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listMCPToolViews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolCallView"][] | null;
                 };
             };
             /** @description Error */

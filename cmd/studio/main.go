@@ -777,6 +777,11 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		}
 		return agentmem.DefaultUtility(p, key)
 	}
+	// The utility model writes the sentences of MCP calls' cards too, within memory's daily budget.
+	mcpServers.ViewModel = func(ctx context.Context, envID, system, user string, maxTokens int) (string, string, error) {
+		resp, m, err := agentMem.Call(ctx, envID, viewUtility(agentMem.Utility), agentmem.Request{System: system, User: user, MaxTokens: maxTokens})
+		return resp.Text, m.Model, err
+	}
 	// Extraction and dreams start once they know the utility models.
 	go agentMem.Run(ctx)
 	go agentMem.RunDreams(ctx) // nightly, after enough new facts, and interrupted runs

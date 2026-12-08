@@ -89,5 +89,9 @@ func MCPTemplates() []mcp.Template {
 		  "remotes":[{"type":"streamable-http","url":"https://mcp.example.test/mcp",
 		    "headers":[{"name":"X-Api-Key","value":"{API_KEY}","isRequired":true,"isSecret":true,
 		      "variables":{"API_KEY":{"description":"The tracker's API key","isRequired":true,"isSecret":true}}}]}]}`),
+		// The sentence create_issue's cards show (internal/mcp/views.go).
+		Views: map[string]json.RawMessage{"create_issue": json.RawMessage(`{"sentence":"Create an issue {title}[ due {due}][ for {assignee.name}]",
+		  "fields":{"title":{"label":"Title"},"due":{"label":"Due","format":"date"},"body":{"label":"Description","format":"message"},
+		    "project_id":{"label":"Project","technical":true}}}`)},
 	})}
 }

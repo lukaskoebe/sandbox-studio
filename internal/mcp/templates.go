@@ -24,7 +24,9 @@ type Template struct {
 	SignIn      bool     `json:"signIn,omitempty" doc:"The server takes no key: the user signs in to its provider with OAuth on its page in Studio"`
 	// Server is the server.json the setup starts from.
 	Server json.RawMessage `json:"-"`
-	URL    string          `json:"url" doc:"Where Studio reaches it"`
+	// Views are the views of its tools' calls Studio ships, by tool (views.go).
+	Views map[string]json.RawMessage `json:"-"`
+	URL   string                     `json:"url" doc:"Where Studio reaches it"`
 }
 
 //go:embed templates.json
@@ -34,14 +36,15 @@ var templatesJSON []byte
 var builtinTemplates = func() []Template {
 	var raw []struct {
 		Template
-		Server json.RawMessage `json:"server"`
+		Server json.RawMessage            `json:"server"`
+		Views  map[string]json.RawMessage `json:"views"`
 	}
 	if err := json.Unmarshal(templatesJSON, &raw); err != nil {
 		panic("mcp: templates.json: " + err.Error())
 	}
 	out := make([]Template, len(raw))
 	for i, r := range raw {
-		r.Template.Server = r.Server
+		r.Template.Server, r.Template.Views = r.Server, r.Views
 		out[i] = NewTemplate(r.Template)
 	}
 	return out

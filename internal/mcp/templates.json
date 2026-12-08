@@ -57,6 +57,94 @@
           ]
         }
       ]
+    },
+    "views": {
+      "issue_write": {
+        "sentence": "In {owner}/{repo}, {method} issue[ #{issue_number}][: {title}]",
+        "fields": {
+          "method": {
+            "label": "Action"
+          },
+          "owner": {
+            "label": "Owner"
+          },
+          "repo": {
+            "label": "Repository"
+          },
+          "issue_number": {
+            "label": "Issue number",
+            "format": "number"
+          },
+          "title": {
+            "label": "Title"
+          },
+          "body": {
+            "label": "Description",
+            "format": "message"
+          }
+        }
+      },
+      "create_issue": {
+        "sentence": "Create an issue in {owner}/{repo}: {title}",
+        "fields": {
+          "owner": {
+            "label": "Owner"
+          },
+          "repo": {
+            "label": "Repository"
+          },
+          "title": {
+            "label": "Title"
+          },
+          "body": {
+            "label": "Description",
+            "format": "message"
+          }
+        }
+      },
+      "add_issue_comment": {
+        "sentence": "Comment on {owner}/{repo} #{issue_number}[: {body}]",
+        "fields": {
+          "owner": {
+            "label": "Owner"
+          },
+          "repo": {
+            "label": "Repository"
+          },
+          "issue_number": {
+            "label": "Issue or pull request",
+            "format": "number"
+          },
+          "body": {
+            "label": "Comment",
+            "format": "message"
+          }
+        }
+      },
+      "create_pull_request": {
+        "sentence": "Open a pull request in {owner}/{repo} to merge {head} into {base}: {title}",
+        "fields": {
+          "owner": {
+            "label": "Owner"
+          },
+          "repo": {
+            "label": "Repository"
+          },
+          "head": {
+            "label": "From branch"
+          },
+          "base": {
+            "label": "Into branch"
+          },
+          "title": {
+            "label": "Title"
+          },
+          "body": {
+            "label": "Description",
+            "format": "message"
+          }
+        }
+      }
     }
   },
   {
@@ -116,6 +204,35 @@
           ]
         }
       ]
+    },
+    "views": {
+      "create_issue": {
+        "sentence": "Create an issue for team {team}: {title}",
+        "fields": {
+          "team": {
+            "label": "Team"
+          },
+          "title": {
+            "label": "Title"
+          },
+          "description": {
+            "label": "Description",
+            "format": "message"
+          }
+        }
+      },
+      "create_comment": {
+        "sentence": "Comment on issue {issueId}: {body}",
+        "fields": {
+          "issueId": {
+            "label": "Issue"
+          },
+          "body": {
+            "label": "Comment",
+            "format": "message"
+          }
+        }
+      }
     }
   },
   {

@@ -110,6 +110,12 @@ func leadUtility(func(store.Provider, string) (agentmem.LLM, agentmem.UtilityMod
 	return e2e.LeadModel
 }
 
+// viewUtility is the e2e Studio's model for the sentences of MCP calls' cards: one that
+// answers from the tool's name without a connection (internal/e2e/mcpview.go).
+func viewUtility(func(store.Provider, string) (agentmem.LLM, agentmem.UtilityModel, error)) func(store.Provider, string) (agentmem.LLM, agentmem.UtilityModel, error) {
+	return e2e.ViewModel
+}
+
 // serveSSH has no VM to serve.
 func serveSSH(context.Context, string, runtime.SSHKeys) error {
 	return errors.New("the e2e build has no VMs to serve over SSH")

@@ -90,6 +90,9 @@ type Service struct {
 	// Windows runs the browsers of Studio's login windows (login_browser.go). Without it, a
 	// sign-in a program asks for opens in the user's own browser alone.
 	Windows LoginBrowsers
+	// ViewModel asks an environment's utility model for a tool's view (views.go) and returns
+	// its answer and the model's name; nil writes no views, and cards show the form.
+	ViewModel func(ctx context.Context, envID, system, user string, maxTokens int) (text, model string, err error)
 
 	mu       sync.Mutex
 	brokers  brokerState
@@ -111,6 +114,8 @@ type Service struct {
 	limits limitState
 	// watches is the watches in flight and the commands waiting for them (watch.go).
 	watches watchState
+	// views is the views the utility model is writing (views.go).
+	views viewState
 	// clock stands in for time.Now in tests.
 	clock func() time.Time
 	// limitsOf stands in for LimitsOf in tests, whose calls would run into the limits.

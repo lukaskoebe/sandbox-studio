@@ -1635,6 +1635,54 @@
         ],
         "type": "object"
       },
+      "CallView": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CallViewField"
+            },
+            "description": "Labels, formats and technical marks, by argument path",
+            "type": "object"
+          },
+          "sentence": {
+            "description": "What a call does, in one line: {path} puts in the value of an argument (a property, or a property of an object property joined with a dot), and a part in square brackets is left out when an argument in it isn't set",
+            "maxLength": 240,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sentence"
+        ],
+        "type": "object"
+      },
+      "CallViewField": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "description": "How the card shows its value; text when absent",
+            "enum": [
+              "text",
+              "message",
+              "phone",
+              "email",
+              "date",
+              "number"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "A short name for the argument in plain words",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "technical": {
+            "description": "A person doesn't need to read it, such as an internal ID: listed last, under Technical",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "Chat": {
         "additionalProperties": false,
         "properties": {
@@ -18581,6 +18629,52 @@
         ],
         "type": "object"
       },
+      "ToolCallView": {
+        "additionalProperties": false,
+        "properties": {
+          "hash": {
+            "description": "The hash of the definition the view is for: a card shows it only for a call of that definition",
+            "type": "string"
+          },
+          "model": {
+            "description": "The utility model that wrote it",
+            "type": "string"
+          },
+          "refused": {
+            "description": "Why Studio refused the model's answer; the card shows the form",
+            "type": "string"
+          },
+          "source": {
+            "description": "template: shipped with Studio's template of the server; model: the utility model wrote it",
+            "enum": [
+              "template",
+              "model"
+            ],
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "view": {
+            "$ref": "#/components/schemas/CallView",
+            "description": "Absent while the model writes it, and when Studio refused its answer"
+          },
+          "writing": {
+            "description": "The utility model is writing it; the card shows the form meanwhile",
+            "type": "boolean"
+          },
+          "writtenAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "hash",
+          "source"
+        ],
+        "type": "object"
+      },
       "ToolChange": {
         "additionalProperties": false,
         "properties": {
@@ -25949,6 +26043,123 @@
           "mcp"
         ],
         "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/tools/{name}/view": {
+      "delete": {
+        "description": "Drops the view the utility model wrote for a tool, or its refused answer: the tool's next call to review has it written again. 404 when it has none; a template's view can't be reset.",
+        "operationId": "resetMCPToolView",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tool name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "Tool name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/views": {
+      "get": {
+        "description": "The views of the server's tools, for their current definitions: the sentence an mcp.call card shows above the arguments, from Studio's template of the server, else the one the utility model wrote at the tool's first review. A tool without one isn't listed, and its cards show the form.",
+        "operationId": "listMCPToolViews",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ToolCallView"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/memory/conflicts": {

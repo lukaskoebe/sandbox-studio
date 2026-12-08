@@ -106,6 +106,9 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 	if err != nil {
 		return nil, nil, "", err
 	}
+	// The tool's first review has the utility model write its sentence, in the background: the
+	// card shows the form until it is there (views.go).
+	s.writeViewSoon(ctx, sb.EnvironmentID, m, t)
 	a, created, err := s.Store.RequestExactApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindCall,
 		Subject: subject, Payload: raw})
 	if err != nil {

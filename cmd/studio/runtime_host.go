@@ -360,6 +360,12 @@ func leadUtility(u func(store.Provider, string) (agentmem.LLM, agentmem.UtilityM
 	return u
 }
 
+// viewUtility is the model that writes the sentences of MCP calls' cards: the environment's
+// utility model, as memory calls it.
+func viewUtility(u func(store.Provider, string) (agentmem.LLM, agentmem.UtilityModel, error)) func(store.Provider, string) (agentmem.LLM, agentmem.UtilityModel, error) {
+	return u
+}
+
 func serveSSH(ctx context.Context, vm string, keys runtime.SSHKeys) error {
 	return runtime.ServeSSH(ctx, vm, keys)
 }
