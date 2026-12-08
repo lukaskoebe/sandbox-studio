@@ -26,7 +26,7 @@ var tierLists = map[remote.Tier][]string{
 		// environments, computers and their files
 		"getHealth", "listEnvironments", "listSandboxes", "getSandbox", "getSandboxDisks", "getSandboxUsage", "getSandboxLineage", "getLineageTree",
 		"getSandboxImport", "getSandboxTools", "getSandboxMCP", "listDisksToMove", "getNestedVirt", "listPorts", "listFiles", "readFile", "downloadFile",
-		"indexFiles", "fileSpace", "gitStatus", "gitDiff", "getTurnChanges", "getPushCommit", "getPushPullRequest", "getReviewHead", "listCheckpoints",
+		"indexFiles", "fileSpace", "gitStatus", "gitDiff", "gitBlob", "getTurnChanges", "getPushCommit", "getPushBlob", "getPushPullRequest", "getReviewHead", "listCheckpoints",
 		"getCheckpointSchedule", "listSessions", "sessionLines", "listTerminals", "listEnvironmentTerminals", "getHarnessRelease", "listMerges", "getMerge",
 		// templates and builds
 		"listTemplates", "getTemplate", "getTemplateSpecVocabulary", "listBuildJobs", "getBuildJob", "getBuildJobLog",

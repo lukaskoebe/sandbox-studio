@@ -133,6 +133,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerPushPullRequest(api)
 	s.registerPushAgain(api)
 	s.registerCommitDiff(api)
+	s.registerDiffBlobs(api)
 	s.registerSessionLines(api)
 	s.registerTransfers(api)
 	s.registerMerges(api)

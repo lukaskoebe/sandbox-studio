@@ -5194,6 +5194,18 @@
         ],
         "type": "object"
       },
+      "FileVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "type": "object"
+      },
       "Forge": {
         "additionalProperties": false,
         "properties": {
@@ -19322,6 +19334,72 @@
         "x-studio-tier": "read"
       }
     },
+    "/api/environments/{env}/approvals/{id}/blobs/{oid}": {
+      "get": {
+        "description": "One version of a file that the push's diff, or the diff of one of the commits it lists, names by object ID in an index line, whole, for the diff to show the lines between its hunks. 404 for other objects and when Studio no longer keeps the push's repository; 422 for files larger than its diffs show or not text.",
+        "operationId": "getPushBlob",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Approval ID of a git push",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Approval ID of a git push",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The version's object ID, as an index line of the push's diff or of one of its commits names it",
+            "in": "path",
+            "name": "oid",
+            "required": true,
+            "schema": {
+              "description": "The version's object ID, as an index line of the push's diff or of one of its commits names it",
+              "pattern": "^[0-9a-f]{40}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileVersion"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One version of a file a push changes",
+        "tags": [
+          "git"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
     "/api/environments/{env}/approvals/{id}/commits/{sha}": {
       "get": {
         "description": "The changes of one commit the push's review lists, from its first parent. 404 when the review doesn't list it or Studio no longer keeps it.",
@@ -29772,6 +29850,95 @@
             "description": "Error"
           }
         },
+        "tags": [
+          "chats"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/sandboxes/{id}/git/blob": {
+      "get": {
+        "description": "One version of a file that a change's diff (gitDiff) names by object ID in its index line, whole, for the diff to show the lines between its hunks. Git has the committed and staged versions; the working tree's is read from the file while it still has that ID, else 422. 422 for files larger than 1 MiB or not text. A sandbox whose agent is from an older Studio answers 409.",
+        "operationId": "gitBlob",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Sandbox ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The repository, relative to /workspace; empty for /workspace itself",
+            "explode": false,
+            "in": "query",
+            "name": "repo",
+            "schema": {
+              "description": "The repository, relative to /workspace; empty for /workspace itself",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The version's object ID, as the diff's index line names it",
+            "explode": false,
+            "in": "query",
+            "name": "oid",
+            "required": true,
+            "schema": {
+              "description": "The version's object ID, as the diff's index line names it",
+              "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file, relative to the repository: the working tree's version of a change not staged is read from it while it still has that ID",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "The file, relative to the repository: the working tree's version of a change not staged is read from it while it still has that ID",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileVersion"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One version of a changed file",
         "tags": [
           "chats"
         ],

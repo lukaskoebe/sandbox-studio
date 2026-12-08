@@ -27,36 +27,19 @@ type CommitDiff struct {
 // mirror of it.
 func (s *Service) CommitDiff(ctx context.Context, envID, approvalID, sha string) (CommitDiff, error) {
 	s.httpClient()
-	a, err := s.Store.Approval(ctx, envID, approvalID)
+	rv, err := s.reviewOf(ctx, envID, approvalID)
 	if err != nil {
-		return CommitDiff{}, err
-	}
-	if a.Kind != KindPush {
-		return CommitDiff{}, ErrNotReview
-	}
-	var rv PushReview
-	if err := json.Unmarshal(a.Payload, &rv); err != nil {
 		return CommitDiff{}, err
 	}
 	i := slices.IndexFunc(rv.Commits, func(c Commit) bool { return c.SHA == sha })
 	if i < 0 {
 		return CommitDiff{}, fmt.Errorf("the push has no commit %s: %w", sha, store.ErrNotFound)
 	}
-	p, err := s.Store.GitPushByApproval(ctx, envID, approvalID)
+	r, t, unlock, err := s.openPush(ctx, envID, approvalID)
 	if err != nil {
 		return CommitDiff{}, err
 	}
-	t := target{sb: store.Sandbox{ID: p.SandboxID, EnvironmentID: envID}, forge: store.Forge{ID: p.ForgeID}, owner: p.Owner, repo: p.Repo}
-	path := s.stagingPath(t)
-	unlock := s.lock(path)
 	defer unlock()
-	r, err := git.PlainOpen(path)
-	if errors.Is(err, git.ErrRepositoryNotExists) {
-		return CommitDiff{}, fmt.Errorf("the push's repository is no longer kept: %w", store.ErrNotFound)
-	}
-	if err != nil {
-		return CommitDiff{}, err
-	}
 	c, err := r.CommitObject(plumbing.NewHash(sha))
 	if errors.Is(err, plumbing.ErrObjectNotFound) {
 		return CommitDiff{}, fmt.Errorf("the commit is no longer kept: %w", store.ErrNotFound)
@@ -80,7 +63,7 @@ func (s *Service) CommitDiff(ctx context.Context, envID, approvalID, sha string)
 	}
 	// Without its forge or the forge's credential, the diff shows what the repository has.
 	var rm *remote
-	if f, err := s.Store.Forge(ctx, envID, p.ForgeID); err == nil {
+	if f, err := s.Store.Forge(ctx, envID, t.forge.ID); err == nil {
 		t.forge = f
 		if token, err := s.token(ctx, f); err == nil {
 			rm, _ = s.remote(t, token)
@@ -88,4 +71,39 @@ func (s *Service) CommitDiff(ctx context.Context, envID, approvalID, sha string)
 	}
 	d, err := s.treeDiff(ctx, r, rm, from, to)
 	return CommitDiff{Commit: rv.Commits[i], TreeDiff: d}, err
+}
+
+// reviewOf is the review of push approvalID.
+func (s *Service) reviewOf(ctx context.Context, envID, approvalID string) (PushReview, error) {
+	var rv PushReview
+	a, err := s.Store.Approval(ctx, envID, approvalID)
+	if err != nil {
+		return rv, err
+	}
+	if a.Kind != KindPush {
+		return rv, ErrNotReview
+	}
+	err = json.Unmarshal(a.Payload, &rv)
+	return rv, err
+}
+
+// openPush opens the staging repository of push approvalID, locked until unlock.
+func (s *Service) openPush(ctx context.Context, envID, approvalID string) (*git.Repository, target, func(), error) {
+	p, err := s.Store.GitPushByApproval(ctx, envID, approvalID)
+	if err != nil {
+		return nil, target{}, nil, err
+	}
+	t := target{sb: store.Sandbox{ID: p.SandboxID, EnvironmentID: envID}, forge: store.Forge{ID: p.ForgeID}, owner: p.Owner, repo: p.Repo}
+	path := s.stagingPath(t)
+	unlock := s.lock(path)
+	r, err := git.PlainOpen(path)
+	if errors.Is(err, git.ErrRepositoryNotExists) {
+		unlock()
+		return nil, t, nil, fmt.Errorf("the push's repository is no longer kept: %w", store.ErrNotFound)
+	}
+	if err != nil {
+		unlock()
+		return nil, t, nil, err
+	}
+	return r, t, unlock, nil
 }

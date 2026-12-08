@@ -111,6 +111,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/approvals/{id}/blobs/{oid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One version of a file a push changes
+         * @description One version of a file that the push's diff, or the diff of one of the commits it lists, names by object ID in an index line, whole, for the diff to show the lines between its hunks. 404 for other objects and when Studio no longer keeps the push's repository; 422 for files larger than its diffs show or not text.
+         */
+        get: operations["getPushBlob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/approvals/{id}/commits/{sha}": {
         parameters: {
             query?: never;
@@ -2608,6 +2628,26 @@ export interface paths {
         };
         /** @description The git repositories of the sandbox's workspace as git sees them: each one's branch, how far it is ahead of and behind its upstream, and what is staged, not staged and untracked in it with the lines added and removed. Read-only. At most 50 repositories and 1,000 changes each. */
         get: operations["gitStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/sandboxes/{id}/git/blob": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One version of a changed file
+         * @description One version of a file that a change's diff (gitDiff) names by object ID in its index line, whole, for the diff to show the lines between its hunks. Git has the committed and staged versions; the working tree's is read from the file while it still has that ID, else 422. 422 for files larger than 1 MiB or not text. A sandbox whose agent is from an older Studio answers 409.
+         */
+        get: operations["gitBlob"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6618,6 +6658,9 @@ export interface components {
         };
         FileTemplate: {
             spec: string;
+        };
+        FileVersion: {
+            content: string;
         };
         Forge: {
             /** @description The user dismissed the suggestion to use a Studio key instead */
@@ -11740,6 +11783,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getPushBlob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Approval ID of a git push */
+                id: string;
+                /** @description The version's object ID, as an index line of the push's diff or of one of its commits names it */
+                oid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileVersion"];
                 };
             };
             /** @description Error */
@@ -18146,6 +18225,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GitStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    gitBlob: {
+        parameters: {
+            query: {
+                /** @description The repository, relative to /workspace; empty for /workspace itself */
+                repo?: string;
+                /** @description The version's object ID, as the diff's index line names it */
+                oid: string;
+                /** @description The file, relative to the repository: the working tree's version of a change not staged is read from it while it still has that ID */
+                path?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Sandbox ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileVersion"];
                 };
             };
             /** @description Error */
