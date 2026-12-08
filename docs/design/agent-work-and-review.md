@@ -180,7 +180,9 @@ Agents may write `studio:` links: `[the rule](studio:network/rule?host=github.co
   parameters are never passed through: several routes prefill forms from them.
 - Rendered as a chip whose label Studio writes from the destination ("Network · github.com"),
   so the agent's text can't mislabel it.
-- Agents get the list from `studio links`. Effort: small.
+- Agents get the list from `studio links`. Built 2026-12-08 ([chat](chat-mode.md#links-into-studio)):
+  a teammate or computer is found by its ID or by its name in lower case with dashes; the
+  managed instructions name the command.
 
 ## 7. Suggested changes
 

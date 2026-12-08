@@ -364,9 +364,10 @@ func TestInstructionsNameTheSandboxes(t *testing.T) {
 // offer unless told they can; 6600 since detached servers, which agents otherwise start as their
 // tool's background commands, which end with the session; 6900 since soul changes, which agents
 // can't propose unless told the command exists, nor tell from a memory without the guidance;
-// 7100 since studio mcp, as agents loop over MCP tools in their context unless told they can script them.
+// 7100 since studio mcp, as agents loop over MCP tools in their context unless told they can script them;
+// 7250 since studio: links, which agents can't guess the chat turns into buttons.
 func TestInstructionsStayShort(t *testing.T) {
-	const max = 7100
+	const max = 7250
 	p := teammate
 	p.Soul = ""
 	if n := len(instructions(p, Sandbox{Name: "api"}).Content); n > max {

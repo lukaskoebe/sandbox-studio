@@ -9,6 +9,7 @@ import {
 import { BroadcastIcon, FileMdIcon } from "@phosphor-icons/react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
+import { StudioLink } from "@/components/chat/studio-link"
 import { $api } from "@/lib/api/client"
 import { openPreviewTab, parseSandboxLocalLink } from "@/lib/previews"
 import { cn } from "@/lib/utils"
@@ -53,8 +54,9 @@ export const Pictures = createContext<
  * A small markdown renderer for agent messages: headings, paragraphs, lists, quotes, code
  * blocks, tables, rules, and inline code, bold, italics, links and pictures. It builds React elements and
  * never HTML, so agent text can't inject markup. Anything it doesn't know stays plain text.
- * Links to localhost:<port> open the sandbox's preview inside a PreviewSandbox, and the
- * Markdown files it names, such as `docs/plan.md`, open in its Files.
+ * Links to localhost:<port> open the sandbox's preview inside a PreviewSandbox, the
+ * Markdown files it names, such as `docs/plan.md`, open in its Files, and `studio:` links
+ * become chips inside StudioLinks (studio-link.tsx).
  *
  * A chat renders again on every event its stream sends, so a message parses only when its own
  * text changes, and the message being written parses behind what the user does, a frame late
@@ -404,6 +406,12 @@ function inline(text: string): ReactNode[] {
       out.push(<strong key={k}>{inline(m[3] ?? m[4] ?? "")}</strong>)
     } else if (m[5] !== undefined || m[6] !== undefined) {
       out.push(<em key={k}>{inline(m[5] ?? m[6] ?? "")}</em>)
+    } else if (m[7] !== undefined && /^studio:/i.test(m[8] ?? "")) {
+      out.push(
+        <StudioLink key={k} href={m[8] ?? ""}>
+          {inline(m[7])}
+        </StudioLink>
+      )
     } else if (m[7] !== undefined) {
       const local = parseSandboxLocalLink(m[8] ?? "")
       const file = local ? undefined : markdownFile(m[8] ?? "")

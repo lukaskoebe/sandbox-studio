@@ -560,3 +560,15 @@ func TestCLICommentWaitsThroughApprovalStatus(t *testing.T) {
 		t.Fatalf("asked %v", got)
 	}
 }
+
+// TestCLILinks: `studio links` prints the places a message can link to, without asking Studio.
+func TestCLILinks(t *testing.T) {
+	f := &fakeCaller{}
+	r := runCLI(t, f, "", nil, "links")
+	if r.code != ExitOK || !strings.Contains(r.stdout, "studio:network/rule?host=<host>") || len(f.calls) != 0 {
+		t.Fatalf("links: code %d, calls %d, out %q", r.code, len(f.calls), r.stdout)
+	}
+	if h := runCLI(t, f, "", nil, "--help"); !strings.Contains(h.stdout, "studio links") {
+		t.Fatalf("help doesn't name studio links: %q", h.stdout)
+	}
+}

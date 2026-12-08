@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Agents can link to places in Studio.** A teammate can point you at the network rules for a
+  host, an MCP server, a computer's Files or a teammate's settings with a `studio:` link
+  (`studio links` lists them). It shows as a button labelled with where it goes, whatever the
+  agent wrote around it, and only in the agent's own messages.
 - **A chat open in two tabs, or chats open in several, now update in every tab.** Each tab held a
   connection to Studio for its changes and one more for each chat it showed, and a browser
   keeps only six to Studio for all its tabs: a few tabs used them up, and the next tab's chat

@@ -191,6 +191,10 @@ func RunCLI(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 	if args[0] == "call" {
 		return runCall(ctx, c, args[1:], env)
 	}
+	if args[0] == "links" {
+		fmt.Fprintln(env.Stdout, linksHelp)
+		return ExitOK
+	}
 	if args[0] == "mcp" {
 		return runMCP(ctx, c, args[1:], env)
 	}
@@ -1031,6 +1035,7 @@ Commands:
 		fmt.Fprintf(w, "  %-*s  %s\n", width, usageLine(c), firstSentence(c.tool.Description))
 	}
 	fmt.Fprintln(w, "\n~/forge holds the pull requests of this sandbox's repositories as files; ~/memory holds your memory.")
+	fmt.Fprintln(w, "`studio links` lists the studio: links a message can use to point the user at a place in Studio.")
 }
 
 // groupCommands is the commands whose first word is group, as "browser".

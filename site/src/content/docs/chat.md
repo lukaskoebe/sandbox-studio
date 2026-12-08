@@ -86,6 +86,10 @@ A teammate can show you a picture in its message, such as a screenshot of a page
 
 A Markdown file your teammate names in its message, such as `docs/plan.md` or `/workspace/app/NOTES.md`, is a link: select it to open the file in **Files**, beside the chat. A path that isn't in `/workspace` itself, as when the teammate names a file from inside a repository there, opens the workspace file whose path ends in it.
 
+## Links to places in Studio
+
+Your teammate can point you at a place in Studio, such as the network rules for a host, an MCP server, a computer's Files or a teammate's settings. Such a link shows as a small button labelled with where it goes, such as **Network · github.com**, whatever words your teammate wrote around it. Select it to open that page; a link only opens a page and never changes anything.
+
 ## Undo a change
 
 Each finished request that changed files shows **Changed N files** and **Undo** below it. Undo puts the files in the computer's `/workspace` back to how they were before that message.

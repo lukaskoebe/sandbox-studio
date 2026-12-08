@@ -142,6 +142,12 @@ Asking again, as after a timeout, doesn't make a second card:
 - `soul propose` with the same text and reason from the same sandbox answers with the card
   that waits; a different proposal of the teammate replaces it.
 
+## Links into Studio
+
+`studio links` prints the `studio:` addresses a message can link to (`internal/agentcall/links.go`),
+without asking Studio. The web UI turns them into chips ([chat](design/chat-mode.md#links-into-studio));
+the two lists must stay in step.
+
 ## MCP servers
 
 `studio mcp` runs the tools of the [MCP servers Studio owns](mcp.md) that the computer has, as

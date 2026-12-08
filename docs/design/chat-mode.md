@@ -691,6 +691,28 @@ is in `/workspace`. The managed instructions ([harnesses](../harnesses.md)) and 
   won't load, stay a chip with the name and size.
 - **TUI.** `[picture: alt] (src)`, dim.
 
+### Links into Studio
+
+An agent points the user at a place in Studio with a Markdown link whose address starts with
+`studio:`, such as `[the rule](studio:network/rule?host=github.com)`. `studio links` in the
+computer lists the places (`internal/agentcall/links.go`), and the managed instructions name
+the command.
+
+- **Grammar.** `web/src/lib/studio-links.ts` reads a fixed set: the network rules (for a
+  host), its requests and connections, the MCP servers or one by slug, secrets, memory, a
+  computer and a tab of its screen, a teammate and a profile view, a review, a settings
+  section, activity. Only those parts are read; the route's search is built from them, so the
+  agent's own query never reaches a route that prefills a form from its search. Anything else
+  stays the link's text.
+- **Label.** The chip (`studio-link.tsx`) says where it goes, from the place and Studio's own
+  name for it ("Network · github.com", "Atlas · Settings"); the agent's link text isn't shown,
+  so it can't say a link goes somewhere it doesn't. A computer or teammate is found by its ID
+  or by its name in lower case with spaces as dashes; one that isn't in the environment shows
+  greyed, not as a link.
+- **Where.** Only in an agent's own message (the `StudioLinks` context, which `AgentText`
+  provides). Tool output, watch results, Lead's messages, memory and tasks show the text.
+- A link opens a page and changes nothing; the TUI shows the text.
+
 ## 6. Stages
 
 Each stage ends green on the rules' checks (`go vet`, `go test`, `make api`, `tsc`, lint,

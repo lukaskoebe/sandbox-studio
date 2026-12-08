@@ -28,6 +28,7 @@ import { MentionedText } from "@/components/chat/mention-picker"
 import { PermissionCard } from "@/components/chat/permission-card"
 import { PlanCard } from "@/components/chat/plan-card"
 import { QuestionCard } from "@/components/chat/question-card"
+import { StudioLinks } from "@/components/chat/studio-link"
 import { ToolCallCard, toolPicture } from "@/components/chat/tool-call-card"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import {
@@ -167,9 +168,11 @@ function AgentText({
     [env, chatId, item.id, live]
   )
   return (
-    <Pictures.Provider value={pictures}>
-      <Markdown text={text} />
-    </Pictures.Provider>
+    <StudioLinks.Provider value={env}>
+      <Pictures.Provider value={pictures}>
+        <Markdown text={text} />
+      </Pictures.Provider>
+    </StudioLinks.Provider>
   )
 }
 
