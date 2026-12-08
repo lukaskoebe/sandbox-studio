@@ -380,6 +380,17 @@ export function DiffFrameText({
 
 const noComments: LineComment[] = []
 
+/**
+ * Fetches one version of a diff's file, whole, by the object ID the diff's index line names for
+ * that side, so the diff can show the lines between its hunks. path is the file's name on that
+ * side. It rejects with what to tell the reader.
+ */
+export type LoadFileVersion = (
+  oid: string,
+  side: "old" | "new",
+  path: string
+) => Promise<string>
+
 /** A unified diff with comments under its lines; the view and its highlighter load when first shown. */
 export function UnifiedDiff({
   diff,
@@ -396,6 +407,7 @@ export function UnifiedDiff({
   viewed,
   onViewed,
   keys,
+  loadFile,
   ref,
 }: {
   diff: string
@@ -420,6 +432,9 @@ export function UnifiedDiff({
   onViewed?: (progress: ViewedProgress) => void
   /** Whether it takes the review's keys (reviewKeys) while it shows. */
   keys?: boolean
+  /** Where its files' versions come from, to show the lines between hunks; without it they
+   * stay hidden. */
+  loadFile?: LoadFileVersion
   /** For a list of comments that jumps to them. */
   ref?: Ref<DiffViewHandle>
 }) {
@@ -450,6 +465,7 @@ export function UnifiedDiff({
           viewed={viewed}
           onViewed={onViewed}
           keys={keys}
+          loadFile={loadFile}
           ref={ref}
         />
       </Suspense>

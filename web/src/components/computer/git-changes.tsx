@@ -6,11 +6,11 @@ import {
   FolderOpenIcon,
   GitBranchIcon,
 } from "@phosphor-icons/react"
-import { UnifiedDiff } from "@/components/review-feedback"
+import { UnifiedDiff, type LoadFileVersion } from "@/components/review-feedback"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
-import { $api, errorMessage } from "@/lib/api/client"
+import { $api, errorMessage, fetchClient } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
 import { cn } from "@/lib/utils"
 
@@ -475,6 +475,25 @@ function ChangeDiff({
     // The file may change while it is open, as git status is asked again.
     { retry: false, refetchInterval: gitShownInterval }
   )
+  // The lines between hunks come from the versions the diff names: git keeps the committed and
+  // staged ones, and the guest reads the working tree's from the file while it is unchanged.
+  const loadFile: LoadFileVersion = async (oid, side) => {
+    const { data, error } = await fetchClient.GET(
+      "/api/environments/{env}/sandboxes/{id}/git/blob",
+      {
+        params: {
+          path: { env, id: sandboxId },
+          query: {
+            oid,
+            ...(repo && { repo }),
+            ...(side === "new" && { path: c.path }),
+          },
+        },
+      }
+    )
+    if (error) throw new Error(errorMessage(error))
+    return data.content
+  }
   const note = (text: string) => <p className="text-muted-foreground">{text}</p>
   if (diff.isPending) return <Spinner />
   if (diff.isError)
@@ -483,7 +502,11 @@ function ChangeDiff({
   if (!diff.data.diff.trim()) return note("No lines changed.")
   return (
     <div className="grid min-w-0 gap-1.5">
-      <UnifiedDiff diff={diff.data.diff} layouts />
+      <UnifiedDiff
+        diff={diff.data.diff}
+        layouts
+        loadFile={diff.data.truncated ? undefined : loadFile}
+      />
       {diff.data.truncated &&
         note("The rest of this diff is too long to show.")}
     </div>

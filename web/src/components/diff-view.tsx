@@ -14,6 +14,7 @@ import {
   type CodeView as CodeViewInstance,
   type CodeViewDiffItem,
   type DiffLineAnnotation,
+  type FileDiffLoadedFiles,
   type FileDiffMetadata,
   type SelectedLineRange,
 } from "@pierre/diffs"
@@ -26,6 +27,7 @@ import {
 import { getOrCreateWorkerPoolSingleton } from "@pierre/diffs/worker"
 import DiffsWorker from "@pierre/diffs/worker/worker-portable.js?worker"
 import { ChatCircleTextIcon, XIcon } from "@phosphor-icons/react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -45,6 +47,7 @@ import {
   reviewKeys,
   type DiffLine,
   type LineComment,
+  type LoadFileVersion,
   type ViewedProgress,
 } from "@/components/review-feedback"
 import { plural } from "@/lib/approval-kinds"
@@ -271,6 +274,217 @@ function counts(f: FileDiffMetadata) {
   return { added, removed }
 }
 
+/** How many unchanged lines one click shows between hunks; Expand all shows the rest. */
+const expansionLines = 20
+
+/** A whole git object ID: SHA-1's 40 hex digits, or SHA-256's 64. */
+const objectId = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+
+/**
+ * Whether the lines between a diff's hunks can be shown: every changed file names both its
+ * versions by whole object IDs, as a source that can fetch them writes its diffs (git diff
+ * --full-index in a computer, Studio's staging repository for a push). An added or deleted
+ * file shows whole already.
+ */
+function expandable(files: FileDiffMetadata[]) {
+  const changed = files.filter(
+    (f) =>
+      (f.type === "change" || f.type === "rename-changed") && f.hunks.length > 0
+  )
+  return (
+    changed.length > 0 &&
+    changed.every(
+      (f) =>
+        objectId.test(f.prevObjectId ?? "") &&
+        objectId.test(f.newObjectId ?? "")
+    )
+  )
+}
+
+/** A file's text in lines as the library splits it, each with its newline. */
+const fileLines = (text: string) => (text === "" ? [] : text.split(/(?<=\n)/))
+
+/** Where a hunk's side starts in its file, counted from 0. */
+const sideStart = (start: number, count: number) =>
+  start - (count === 0 ? 0 : 1)
+
+/**
+ * Whether two versions are the ones a file's patch was made from: each hunk's lines are where
+ * it says on both sides, and as many lines follow the last hunk on each. A file changed since
+ * the diff, or a patch cut short, would otherwise put the wrong lines into the hunks.
+ */
+function fits(f: FileDiffMetadata, old: string[], next: string[]) {
+  const same = (
+    file: string[],
+    patch: string[],
+    start: number,
+    count: number,
+    at: number
+  ) => {
+    const from = sideStart(start, count)
+    if (from + count > file.length) return false
+    for (let i = 0; i < count; i++)
+      if (file[from + i] !== patch[at + i]) return false
+    return true
+  }
+  for (const h of f.hunks) {
+    const { deletionStart: ds, deletionCount: dc } = h
+    const { additionStart: as, additionCount: ac } = h
+    if (
+      !same(old, f.deletionLines, ds, dc, h.deletionLineIndex) ||
+      !same(next, f.additionLines, as, ac, h.additionLineIndex)
+    )
+      return false
+  }
+  const last = f.hunks.at(-1)
+  if (!last) return true
+  const oldEnd = sideStart(last.deletionStart, last.deletionCount)
+  const newEnd = sideStart(last.additionStart, last.additionCount)
+  return (
+    old.length - oldEnd - last.deletionCount ===
+    next.length - newEnd - last.additionCount
+  )
+}
+
+/** Both versions of a changed file, checked against its patch. */
+async function loadVersions(
+  load: LoadFileVersion,
+  f: FileDiffMetadata
+): Promise<FileDiffLoadedFiles> {
+  const oldName = f.prevName ?? f.name
+  // A submodule's one line, the commit it is at, is all in the patch.
+  const [old, next] =
+    f.mode === "160000"
+      ? [f.deletionLines.join(""), f.additionLines.join("")]
+      : await Promise.all([
+          load(f.prevObjectId ?? "", "old", oldName),
+          load(f.newObjectId ?? "", "new", f.name),
+        ])
+  if (!fits(f, fileLines(old), fileLines(next)))
+    throw new Error(
+      "Its versions don't match this diff: the file may have changed since, or the diff was cut short."
+    )
+  return {
+    oldFile: { name: oldName, contents: old },
+    newFile: { name: f.name, contents: next },
+  }
+}
+
+/**
+ * The expand buttons between hunks as buttons: a name and a title saying what each shows, and a
+ * place in the tab order. The library draws them as bare elements with icons.
+ */
+function labelExpanders(root: ShadowRoot) {
+  for (const b of root.querySelectorAll<HTMLElement>("[data-expand-button]")) {
+    const text =
+      b.closest("[data-separator]")?.querySelector("[data-unmodified-lines]")
+        ?.textContent ?? ""
+    const n = Number(/^[\d,]+/.exec(text)?.[0].replaceAll(",", "") ?? NaN)
+    const known = !Number.isNaN(n)
+    const some = known ? Math.min(n, expansionLines) : expansionLines
+    const label = b.hasAttribute("data-expand-all-button")
+      ? known
+        ? `Expand all ${plural(n, "line")}`
+        : "Expand all lines"
+      : b.hasAttribute("data-expand-both")
+        ? known
+          ? `Expand ${plural(n, "line")}`
+          : "Expand the lines"
+        : // The up button's chevron points down: it shows the lines below the ones above.
+          `Expand ${plural(some, "line")} ${b.hasAttribute("data-expand-up") ? "down" : "up"}`
+    if (b.getAttribute("aria-label") === label) continue
+    b.setAttribute("aria-label", label)
+    b.title = label
+    b.tabIndex = 0
+  }
+}
+
+/** Shadow roots whose expand buttons answer Enter and Space. */
+const keyedRoots = new WeakSet<ShadowRoot>()
+
+/** The button a key expanded with, to focus again once the lines show and it is drawn anew. */
+const refocus = new WeakMap<ShadowRoot, { selector: string; until: number }>()
+
+/**
+ * Enter or Space on an expand button clicks it, Shift for all its lines as with the mouse, and
+ * the focus stays on the button in its place once the lines show.
+ */
+function keyExpanders(root: ShadowRoot) {
+  if (keyedRoots.has(root)) return
+  keyedRoots.add(root)
+  root.addEventListener("keydown", (e) => {
+    const ev = e as KeyboardEvent
+    if (ev.key !== "Enter" && ev.key !== " ") return
+    const b =
+      ev.target instanceof HTMLElement
+        ? ev.target.closest<HTMLElement>("[data-expand-button]")
+        : null
+    const sep = b?.closest<HTMLElement>("[data-expand-index]")
+    if (!b || !sep) return
+    ev.preventDefault()
+    const kind = [
+      "data-expand-all-button",
+      "data-expand-up",
+      "data-expand-down",
+      "data-expand-both",
+    ].find((a) => b.hasAttribute(a))
+    refocus.set(root, {
+      selector: `[data-expand-index="${sep.dataset.expandIndex}"] [${kind}]`,
+      until: performance.now() + 3000,
+    })
+    b.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        composed: true,
+        shiftKey: ev.shiftKey,
+      })
+    )
+  })
+}
+
+/** Puts the focus back on the button a key expanded with, once it is drawn again. */
+function focusAgain(root: ShadowRoot) {
+  const want = refocus.get(root)
+  if (!want) return
+  if (performance.now() > want.until) {
+    refocus.delete(root)
+    return
+  }
+  if (root.activeElement?.matches("[data-expand-button]")) return
+  const b = [...root.querySelectorAll<HTMLElement>(want.selector)].find(
+    (n) => n.getClientRects().length > 0
+  )
+  if (!b) return
+  refocus.delete(root)
+  b.focus({ preventScroll: true })
+}
+
+/** Expand all for a long gap, and a focus ring on the expand buttons: the library hides the one
+ * and draws none of the other. */
+const expanderCSS = `
+[data-expand-button]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+[data-separator=line-info] [data-separator-wrapper]:has([data-expand-all-button]) {
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+}
+[data-separator=line-info] [data-expand-button][data-expand-all-button] {
+  display: flex;
+  grid-row: 1 / -1;
+  grid-column: -2;
+  padding-inline: 1ch;
+  border-right: 0;
+  border-left: 2px solid var(--diffs-bg);
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  [data-separator=line-info] [data-separator-wrapper][data-separator-multi-button]:has([data-expand-all-button]) {
+    grid-template-columns: 34px 34px minmax(0, 1fr) auto;
+  }
+}
+`
+
 /** The lines a comment is being written on: the last, and the first of a range. */
 type Editing = { index: number; start?: number }
 
@@ -351,6 +565,12 @@ export type DiffViewProps = {
    * comments, v marks a file viewed and goes on, c comments on the line in focus, ? lists them.
    */
   keys?: boolean
+  /**
+   * Fetches a file's versions by the object IDs of the diff's index lines, which lets the
+   * reader expand the unchanged lines between hunks. Only a diff whose changed files all name
+   * whole IDs offers it.
+   */
+  loadFile?: LoadFileVersion
   ref?: Ref<DiffViewHandle>
 }
 
@@ -371,9 +591,12 @@ export default function DiffView({
   viewed,
   onViewed,
   keys,
+  loadFile,
   ref,
 }: DiffViewProps) {
-  const lines = parseDiff(diff)
+  // The same text keeps the same files: an expanded file is expanded in its file's object,
+  // which a new parse of the text would start over.
+  const lines = useMemo(() => parseDiff(diff), [diff])
   // A small diff, as in a card, stays a single column.
   const picked = useDiffStyle()
   const style = layouts ? picked : "unified"
@@ -543,6 +766,28 @@ export default function DiffView({
   }
   // The rows grow with the text size picked in Settings, as --diffs-line-height does.
   const scale = useTextSize() / 100
+  // The loader the view has stays the same while the caller's changes, so the view keeps its
+  // layout; it fetches with the caller's latest.
+  const loader = useRef(loadFile)
+  useEffect(() => {
+    loader.current = loadFile
+  })
+  const expanding = !!loadFile && expandable(files)
+  const loadDiffFiles = useMemo(
+    () => async (f: FileDiffMetadata) => {
+      const load = loader.current
+      if (!load) throw new Error("This diff can't show more lines.")
+      try {
+        return await loadVersions(load, f)
+      } catch (err) {
+        toast.error(`Couldn't show more of ${f.name}`, {
+          description: err instanceof Error ? err.message : String(err),
+        })
+        throw err
+      }
+    },
+    []
+  )
   const options = useMemo<CodeViewReactOptions<Note, undefined>>(
     () => ({
       theme: "studio",
@@ -551,6 +796,19 @@ export default function DiffView({
       lineDiffType: "word",
       tokenizeMaxLineLength: maxTokenLine,
       maxLineDiffLength: maxTokenLine,
+      // The lines between hunks expand from the files' versions, fetched on the first click.
+      loadDiffFiles: expanding ? loadDiffFiles : undefined,
+      expansionLineCount: expansionLines,
+      unsafeCSS: expanding ? expanderCSS : undefined,
+      onPostRender: expanding
+        ? (node: HTMLElement) => {
+            const root = linesRoot(node)
+            if (!root) return
+            labelExpanders(root)
+            keyExpanders(root)
+            focusAgain(root)
+          }
+        : undefined,
       stickyHeaders: true,
       // What the view reserves for what it hasn't drawn yet: rows reserved shorter than they
       // are drawn leave a gap at the bottom of a fast scroll until the real rows come in.
@@ -580,7 +838,17 @@ export default function DiffView({
             }
           : undefined,
     }),
-    [fill, style, commentable, selectable, indexes, comments, scale]
+    [
+      fill,
+      style,
+      commentable,
+      selectable,
+      indexes,
+      comments,
+      scale,
+      expanding,
+      loadDiffFiles,
+    ]
   )
 
   const set = (i: number, text?: string, start?: number) => {

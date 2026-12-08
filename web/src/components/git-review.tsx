@@ -74,12 +74,14 @@ import {
   useSendFeedback,
   type FeedbackTarget,
   type LineComment,
+  type LoadFileVersion,
   type ViewedProgress,
 } from "@/components/review-feedback"
 import {
   $api,
   errorMessage,
   errorStatus,
+  fetchClient,
   type Approval,
   type GitDetail,
 } from "@/lib/api/client"
@@ -91,6 +93,21 @@ import { DraftPictures } from "@/components/draft-pictures"
 import { useStepUpBlock } from "@/lib/remote"
 
 type Action = "allow" | "deny" | "dismiss"
+
+/**
+ * The versions of a push's files from Studio's staging repository, by the object IDs of its
+ * diffs, for them to show the lines between hunks.
+ */
+function pushFiles(env: string, approvalId: string): LoadFileVersion {
+  return async (oid) => {
+    const { data, error } = await fetchClient.GET(
+      "/api/environments/{env}/approvals/{id}/blobs/{oid}",
+      { params: { path: { env, id: approvalId, oid } } }
+    )
+    if (error) throw new Error(errorMessage(error))
+    return data.content
+  }
+}
 
 type Commit = NonNullable<
   NonNullable<NonNullable<GitDetail["review"]>["commits"]>
@@ -244,7 +261,14 @@ function CommitDiff({
         </p>
       </DiffFrameText>
     )
-  return <UnifiedDiff diff={q.data.diff} fill header={head} />
+  return (
+    <UnifiedDiff
+      diff={q.data.diff}
+      fill
+      header={head}
+      loadFile={pushFiles(env, approvalId)}
+    />
+  )
 }
 
 export function isGitApproval(a: Approval) {
@@ -1088,6 +1112,7 @@ function PushReview({
           )}
           onViewed={setProgress}
           keys
+          loadFile={pushFiles(approval.environmentId, approval.id)}
           ref={diffView}
         />
       </div>
