@@ -46,6 +46,18 @@ Studio refuses plain `http://`, a user name or password in the URL, and the head
 itself, such as `Host`. The slug comes from the name, and `studio` is taken: it is Studio's own
 MCP server in every harness.
 
+**Instances.** An environment may have any number of servers from the same source: two sites of
+one tracker, two workspaces of one chat (`internal/mcp/names.go`). Only the slug is unique (per
+environment, migration 078). When the suggested slug is taken, or is a name Studio keeps
+(`studio`, `studio mcp`'s subcommands), parse suggests the next free `<slug>-2`, `-3`, … within
+32 characters, with the title `<Title> (2)` when another server had the slug; a setup without a
+slug gets the same. A slug the user gives that is taken is refused (409). Everything else is
+keyed by the server's ID or slug, so each instance has its own secrets (`MCP_<SLUG>_<FIELD>`),
+broker VM, companions, network rules, tool policies, limits, watches and computers. The cards'
+details and the lists show the title with the slug, and a card's one-line summary has the
+title, numbered unless the user renamed it. A request card's matches list the instances the
+environment has, not the template or registry entry again.
+
 Before it stores a remote server, Studio connects with the values given and lists the tools. A
 server that refuses the credentials or can't be reached is refused with 422, and nothing is kept.
 A server that takes no header and answers 401 with OAuth metadata is the exception: it is kept
@@ -813,7 +825,7 @@ Under `/api/environments/{env}`:
 | Endpoint | Does |
 |---|---|
 | `GET /mcp`, `POST /mcp` | list; set up from `json`, `template` or `registry` with `values`, `secretIds`, `assignAll`, `sandboxIds`, and for a package `package` (which one), `placeholders` and `companions` |
-| `POST /mcp/parse` | reads a source for the form: the suggested slug, the remotes and packages with their fields, which fields the JSON already filled, a package's `command`, or why it can't be used (`unusable`). Echoes no value |
+| `POST /mcp/parse` | reads a source for the form: the suggested slug and title, the environment's next free ones ([Instances](#setting-a-server-up)), the remotes and packages with their fields, which fields the JSON already filled, a package's `command`, or why it can't be used (`unusable`). Echoes no value |
 | `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds`, `placeholders`, `companions` (the whole list), `scripting`, `limits` (`{reads, writes, day}`, 0 the default) and a package server's `stopIdleMinutes` ([Stop when idle for](#local-servers)). A server has `limitDefaults`, `scriptingDefaults` and `effectiveLimits`. A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts`, `installing`, `companions`, `companionStates` (each one's `state`, `code`, `error`, `restarts`, `started`, `next`, `program` and `sha256`) and `stopIdleMinutes`, and in `GET` alone `broker` (`state`, `processes`, `stopsAt`, `heldBy`) |
 | `POST /mcp/{id}/install` | reinstalls a package server: 202; 409 while an install runs, 422 for a remote server |
 | `POST /mcp/{id}/stop` | **Stop now**: stops a package server's broker VM with its processes: 204; 409 while an install runs, 422 for a remote server or while a companion in `keep` mode holds the VM up |

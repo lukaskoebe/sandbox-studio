@@ -347,7 +347,8 @@ func mustJSON(t *testing.T, v any) string {
 	return string(b)
 }
 
-// TestReservedSlugs refuses `studio mcp`'s subcommands as a new server's name.
+// TestReservedSlugs refuses `studio mcp`'s subcommands as a new server's name; one the JSON
+// only suggests becomes the next free name.
 func TestReservedSlugs(t *testing.T) {
 	up := newFakeUpstream(t, "new")
 	f := newFixture(t, up)
@@ -355,9 +356,13 @@ func TestReservedSlugs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, AssignAll: true}); err == nil ||
+	if _, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, Slug: "watch", AssignAll: true}); err == nil ||
 		!strings.Contains(err.Error(), "subcommand of `studio mcp`") {
 		t.Fatalf("a server named watch: %v", err)
+	}
+	m, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, AssignAll: true})
+	if err != nil || m.Slug != "watch-2" || m.Title != "watch" {
+		t.Fatalf("a server the JSON names watch: %s %q, %v", m.Slug, m.Title, err)
 	}
 }
 

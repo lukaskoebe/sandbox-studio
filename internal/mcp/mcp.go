@@ -271,7 +271,15 @@ type SecretStore interface {
 // review. A server that can't be reached isn't created.
 func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (store.MCPServer, error) {
 	if in.Slug == "" {
-		in.Slug = in.Parsed.Slug
+		// One more instance of a server the environment has gets the next free name (names.go).
+		slug, title, err := s.freeName(ctx, in.EnvironmentID, in.Parsed.Slug, in.Parsed.Title)
+		if err != nil {
+			return store.MCPServer{}, err
+		}
+		in.Slug = slug
+		if in.Title == "" {
+			in.Title = title
+		}
 	}
 	if !Slug.MatchString(in.Slug) {
 		return store.MCPServer{}, invalid("name %q: lower-case letters, digits and dashes, at most 32", in.Slug)

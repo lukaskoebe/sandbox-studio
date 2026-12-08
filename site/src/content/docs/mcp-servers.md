@@ -17,11 +17,13 @@ Open **Settings → MCP servers** and choose **Add server**. Start from one of t
 Then fill in what the server needs:
 
 - **Title:** what Studio calls it.
-- **Name:** what agents call it, in lower case, digits and dashes. `studio` is taken: it's Studio's own MCP server.
+- **Name:** what agents call it, in lower case, digits and dashes. `studio` is taken: it's Studio's own MCP server. Each server of an environment has its own name.
 - **Each field:** for a key, paste the value or pick one of the environment's secrets. A pasted value goes into the vault as a secret named `MCP_<NAME>_<FIELD>`, which no computer gets.
 - **Computers:** **All my computers, new ones too**, or the computers you tick.
 
 For a remote server, **Add server** connects with those values and lists the tools before it saves anything. A wrong key, or a server Studio can't reach, says so, and nothing is kept. A local server installs first (see [Local servers](#local-servers)).
+
+You can add the same server more than once, such as two sites of one tracker or two workspaces of one chat. The form then suggests the next free name and title, such as `jira-2` and "Jira (2)". Each one is a server of its own, with its own keys, VM, network access, tool settings and computers, and Studio names it by its title and name wherever it shows one.
 
 Studio connects to remote servers over HTTPS, with Streamable HTTP or the older SSE transport. A server that takes no key and asks for a sign-in instead is added waiting for one: its page opens with **Sign in**.
 

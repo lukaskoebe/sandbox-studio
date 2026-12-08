@@ -614,8 +614,9 @@ export function McpLoginDecision({ approval }: { approval: Approval }) {
       <p className="text-xs text-muted-foreground">
         {p.reason === "scope" ? (
           <>
-            A tool of <span className="text-foreground">{p.title}</span> needs
-            more access than the sign-in has
+            A tool of <span className="text-foreground">{p.title}</span>{" "}
+            <span className="font-mono">{p.mcp}</span> needs more access than
+            the sign-in has
             {p.scopes?.length ? (
               <>
                 : <span className="font-mono">{p.scopes.join(" ")}</span>
@@ -626,9 +627,9 @@ export function McpLoginDecision({ approval }: { approval: Approval }) {
         ) : (
           <>
             Studio's sign-in to{" "}
-            <span className="text-foreground">{p.title}</span> ran out or was
-            revoked. Its agents get an error naming Studio until you sign in
-            again.
+            <span className="text-foreground">{p.title}</span>{" "}
+            <span className="font-mono">{p.mcp}</span> ran out or was revoked.
+            Its agents get an error naming Studio until you sign in again.
           </>
         )}{" "}
         <Link
@@ -680,8 +681,9 @@ function BrokerLoginDecision({ approval }: { approval: Approval }) {
   return (
     <div className="grid gap-3">
       <p className="text-xs text-muted-foreground">
-        <span className="text-foreground">{p.title}</span> wants you to sign in
-        at <Ident>{b.host}</Ident>. Its program runs in a VM of its own, for{" "}
+        <span className="text-foreground">{p.title}</span>{" "}
+        <span className="font-mono">{p.mcp}</span> wants you to sign in at{" "}
+        <Ident>{b.host}</Ident>. Its program runs in a VM of its own, for{" "}
         <span className="text-foreground">{b.computerName ?? b.computer}</span>,
         and keeps the sign-in there; Studio holds no token.{" "}
         <Link

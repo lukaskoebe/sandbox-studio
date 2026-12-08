@@ -94,8 +94,26 @@ func TestMCPServers(t *testing.T) {
 	if rec := do(h, "DELETE", base+"/secrets/"+sec.ID, ""); rec.Code != http.StatusConflict {
 		t.Fatalf("deleting the key: %d %s", rec.Code, rec.Body)
 	}
-	if rec := do(h, "POST", base+"/mcp", `{"json":`+string(quoted)+`,"values":{"TRACKER_KEY":"key-1234"}}`); rec.Code != http.StatusConflict {
+	// The same server again is a second instance, with the next free name and a key of its own;
+	// a name given that the first has is refused.
+	if rec := do(h, "POST", base+"/mcp", `{"json":`+string(quoted)+`,"slug":"issue-tracker","values":{"TRACKER_KEY":"key-1234"}}`); rec.Code != http.StatusConflict {
 		t.Fatalf("a taken name: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(h, "POST", base+"/mcp/parse", `{"json":`+string(quoted)+`}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"slug":"issue-tracker-2"`) || !strings.Contains(rec.Body.String(), `"title":"Issue Tracker (2)"`) {
+		t.Fatalf("parsed again: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(h, "POST", base+"/mcp", `{"json":`+string(quoted)+`,"values":{"TRACKER_KEY":"key-1234"}}`)
+	var second MCPServerView
+	if rec.Code != 201 || json.Unmarshal(rec.Body.Bytes(), &second) != nil || second.Slug != "issue-tracker-2" || second.Title != "Issue Tracker (2)" ||
+		len(second.Fields) != 1 || second.Fields[0].SecretID == v.Fields[0].SecretID {
+		t.Fatalf("a second instance: %d %s", rec.Code, rec.Body)
+	}
+	if sec, err := s.Store.SecretByID(context.Background(), env.ID, second.Fields[0].SecretID); err != nil || sec.Name != "MCP_ISSUE_TRACKER_2_TRACKER_KEY" {
+		t.Fatalf("the second's secret %+v, %v", sec, err)
+	}
+	if rec := do(h, "DELETE", base+"/mcp/"+second.ID, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("deleting the second: %d %s", rec.Code, rec.Body)
 	}
 
 	rec = do(h, "PATCH", base+"/mcp/"+v.ID+"/tools/create_issue", `{"policy":"allow"}`)

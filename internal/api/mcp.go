@@ -242,7 +242,7 @@ func (s *Server) registerMCP(api huma.API) {
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "parseMCPServer", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/parse", Tags: tags,
-		Description: "Reads custom JSON, a template or a registry entry without storing anything: the name it suggests, the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed.",
+		Description: "Reads custom JSON, a template or a registry entry without storing anything: the name and title it suggests (the environment's next free ones, such as tracker-2 and \"Tracker (2)\", when it has a server by that name), the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed.",
 	}, func(ctx context.Context, in *parseIn) (*struct{ Body MCPParsed }, error) {
 		svc, err := s.mcpService()
 		if err != nil {
@@ -254,6 +254,10 @@ func (s *Server) registerMCP(api huma.API) {
 		p, _, err := s.mcpSource(ctx, svc, in.Body.MCPSourceIn)
 		if err != nil {
 			return nil, err
+		}
+		// A second instance of a server the environment has is suggested the next free name.
+		if err := svc.Suggest(ctx, in.Env, &p); err != nil {
+			return nil, apiError(err)
 		}
 		out := MCPParsed{Slug: p.Slug, Title: p.Title, Description: p.Server.Description, Remotes: []MCPRemote{}}
 		for _, r := range p.Server.Remotes {

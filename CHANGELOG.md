@@ -24,6 +24,11 @@
   Never), whether the VM runs, with how many processes, when it stops, and what holds it up,
   such as a companion set to Keep running. **Stop now** stops it at once; the next call starts
   it again.
+- **The same MCP server more than once.** Adding a server the environment has already, such
+  as a second site of a tracker, was refused because the name was taken. Add server now
+  suggests the next free name and title (`jira-2`, "Jira (2)"), and each instance keeps its own
+  keys, VM, network access, tools, limits and computers. Sign-in cards now show the server's
+  name beside its title, as the other cards do.
 - **A teammate's desk lists its threads as one list.** A card per thread, by day, was hard to
   read. The desk now opens with the cards that wait for you, then its threads as rows grouped
   by what needs you (Needs you, Working, Earlier), each with one line of where it stands and

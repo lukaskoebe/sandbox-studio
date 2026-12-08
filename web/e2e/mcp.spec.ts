@@ -349,3 +349,78 @@ test("an MCP server is set up from Custom JSON in Settings, and its cards are an
   ).toHaveCount(0)
   await api.json("PUT", "/api/e2e/mcp", { description: "" })
 })
+
+test("a second instance of a server gets the next free name and title, and its own key", async ({
+  page,
+  api,
+  env,
+}) => {
+  const base = `/api/environments/${env}/mcp`
+  const name = sandboxName("multi")
+  const json = JSON.stringify({
+    mcpServers: {
+      [name]: {
+        type: "http",
+        url: "https://mcp.example.test/mcp",
+        headers: { "X-Api-Key": "${TRACKER_KEY}" },
+      },
+    },
+  })
+  const first = (await api.json<{ id: string; slug: string; title: string }>(
+    "POST",
+    base,
+    { json, values: { TRACKER_KEY: "e2e-mcp-key" } }
+  ))!
+  expect(first.slug).toBe(name)
+
+  // Adding it again suggests name-2 and "Title (2)", in the API and the form.
+  const parsed = (await api.json<{ slug: string; title: string }>(
+    "POST",
+    `${base}/parse`,
+    { json }
+  ))!
+  expect(parsed).toMatchObject({
+    slug: `${name}-2`,
+    title: `${first.title} (2)`,
+  })
+  await page.goto(`/e/${env}/settings/mcp`)
+  await page.getByRole("button", { name: "Add server" }).first().click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("tab", { name: "Custom JSON" }).click()
+  await dialog.getByRole("textbox", { name: "Custom JSON" }).fill(json)
+  await dialog.getByRole("button", { name: "Next" }).click()
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(
+    `${name}-2`
+  )
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue(
+    `${first.title} (2)`
+  )
+  await dialog.getByLabel("TRACKER_KEY", { exact: true }).fill("e2e-mcp-key")
+  await dialog.getByRole("button", { name: "Add server" }).click()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/settings/mcp/[0-9a-z]+$`))
+  await expect(
+    page.getByRole("heading", { name: `${first.title} (2)` })
+  ).toBeVisible()
+  const secondId = page.url().split("/").pop()!
+
+  // Each keeps its key in a secret of its own, and the list tells them apart by name.
+  const secrets = (await api.json<{ name: string }[]>(
+    "GET",
+    `/api/environments/${env}/secrets`
+  ))!.map((s) => s.name)
+  const upper = name.toUpperCase().replace(/-/g, "_")
+  expect(secrets).toContain(`MCP_${upper}_TRACKER_KEY`)
+  expect(secrets).toContain(`MCP_${upper}_2_TRACKER_KEY`)
+  await page.getByRole("link", { name: "MCP servers" }).first().click()
+  await expect(
+    page.getByRole("row").filter({ hasText: `${name}-2` })
+  ).toContainText(`${first.title} (2)`)
+
+  // A name another server has is refused.
+  const taken = await api.request.post(base, {
+    data: { json, slug: name, values: { TRACKER_KEY: "e2e-mcp-key" } },
+  })
+  expect(taken.status()).toBe(409)
+  await api.json("DELETE", `${base}/${first.id}`)
+  await api.json("DELETE", `${base}/${secondId}`)
+})

@@ -22693,7 +22693,7 @@
     },
     "/api/environments/{env}/mcp/parse": {
       "post": {
-        "description": "Reads custom JSON, a template or a registry entry without storing anything: the name it suggests, the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed.",
+        "description": "Reads custom JSON, a template or a registry entry without storing anything: the name and title it suggests (the environment's next free ones, such as tracker-2 and \"Tracker (2)\", when it has a server by that name), the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed.",
         "operationId": "parseMCPServer",
         "parameters": [
           {
