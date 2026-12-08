@@ -759,6 +759,14 @@ function Calls({ env, server: m }: { env: string; server: McpServer }) {
                         {decidedByLabels[c.decidedBy]}
                         {c.ms > 0 && `, ${c.ms} ms`}
                       </span>
+                      {c.edited && (
+                        <Badge
+                          variant="outline"
+                          title="You changed its arguments on its card before it ran"
+                        >
+                          Edited
+                        </Badge>
+                      )}
                     </span>
                   </TableCell>
                 </TableRow>

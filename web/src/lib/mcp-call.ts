@@ -249,3 +249,19 @@ export function useMcpCall(tool: ToolLike) {
     .join(" · ")
   return { ...call, title, label }
 }
+
+/**
+ * What an edited call's answer says first: Studio's line for a call the user changed on its
+ * card before it ran (internal/mcp/edit.go editText), or `studio mcp`'s on stderr.
+ */
+const editedLine =
+  /(?:the user edited this call before it ran|the user edited the call in Studio before it ran) \(approval ([0-9a-z]+)\)/
+
+/** The approval of a call the user edited before it ran, from the texts of its answer. */
+export function editedCallApproval(texts: readonly (string | undefined)[]) {
+  for (const t of texts) {
+    const m = t ? editedLine.exec(t) : null
+    if (m) return m[1]
+  }
+  return undefined
+}

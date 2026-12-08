@@ -1,7 +1,55 @@
 import { Fragment, useState } from "react"
+import { useParams } from "@tanstack/react-router"
 import { CodeBlock } from "@/components/chat/markdown"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { $api } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
+
+/**
+ * The arguments of a call the user edited on its card before it ran, as a chat's tool card
+ * shows them: the ones it ran with, from its approval, and what the agent asked folded away.
+ * Until the approval is read, or if it can't be, the agent's arguments as args.
+ */
+export function EditedCallArgs({
+  approval,
+  args,
+  raw,
+}: {
+  approval: string
+  args: unknown
+  raw?: string
+}) {
+  const { env } = useParams({ strict: false })
+  const a = $api.useQuery(
+    "get",
+    "/api/environments/{env}/approvals/{id}",
+    { params: { path: { env: env ?? "", id: approval } } },
+    { enabled: !!env, staleTime: Infinity }
+  )
+  const c = a.data?.mcpCall
+  if (!c?.edited) return <McpCallArgs args={args} raw={raw} />
+  const n = c.changes?.length ?? 0
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+        <Badge variant="outline" className="border-(--st-waiting)">
+          Edited
+        </Badge>
+        You changed the call before it ran (
+        {n === 1 ? "1 change" : `${n} changes`}): these are the arguments it ran
+        with.
+      </p>
+      <McpCallArgs args={c.arguments} />
+      <details>
+        <summary className="cursor-pointer text-muted-foreground select-none">
+          As the agent asked
+        </summary>
+        <McpCallArgs args={c.asked} raw={raw} className="mt-1" />
+      </details>
+    </div>
+  )
+}
 
 /**
  * An MCP call's arguments as a list to read: each name with its value, text as text (a long
@@ -57,7 +105,7 @@ function isEmpty(v: unknown) {
 }
 
 /** One value: plain for a scalar, a list for a list or an object. */
-function ArgValue({ value }: { value: unknown }) {
+export function ArgValue({ value }: { value: unknown }) {
   if (typeof value === "string") return <ArgText text={value} />
   if (typeof value === "number" || typeof value === "boolean")
     return <span className="font-mono">{String(value)}</span>

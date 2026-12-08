@@ -343,6 +343,8 @@ const kinds: Record<string, ApprovalKind> = {
     title: "MCP call",
     summary: (a) => {
       const c = a.mcpCall
+      if (c?.draft)
+        return `${c.teammate || c.computer} drafted a call of ${c.tool} on ${c.title}`
       return c
         ? `${c.computer} wants to call ${c.tool} on ${c.title}`
         : a.subject
@@ -595,8 +597,11 @@ export function approvalDecision(a: Approval): string {
   }
   if (a.kind === "mcp.call") {
     const c = a.mcpCall
+    if (a.status === "denied" && c?.draft) return "Declined"
     if (a.status !== "approved") return decisionWords[a.status] ?? a.status
-    const word = c?.remembered ? "Always allowed" : "Allowed"
+    const word =
+      (c?.draft ? "Sent" : c?.remembered ? "Always allowed" : "Allowed") +
+      (c?.edited ? " with your edits" : "")
     if (c?.state === "running") return `${word} · running`
     if (c?.state === "failed" || resultFailed(c?.result))
       return `${word} · failed`

@@ -512,7 +512,8 @@ function RowActions({
         scope="environment"
       />
     )
-  if (a.kind === "mcp.call" && a.mcpCall) return <McpCallActions approval={a} />
+  if (a.kind === "mcp.call" && a.mcpCall)
+    return <McpCallActions approval={a} onOpen={onOpen} />
   if (
     (a.kind === "mcp.scripting" && a.mcpScripting) ||
     (a.kind === "mcp.limit" && a.mcpLimit)

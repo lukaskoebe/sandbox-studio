@@ -1,9 +1,18 @@
 import { useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { DotsThreeIcon, EyeSlashIcon } from "@phosphor-icons/react"
-import { useDecideApproval } from "@/components/approval-decision"
-import { McpCallArgs } from "@/components/mcp/call-args"
+import {
+  DotsThreeIcon,
+  EyeSlashIcon,
+  PencilSimpleIcon,
+} from "@phosphor-icons/react"
+import {
+  refreshDecisions,
+  useDecideApproval,
+} from "@/components/approval-decision"
+import { CodeBlock } from "@/components/chat/markdown"
+import { SchemaForm } from "@/components/schema-form"
 import {
   ReadOnlyBadge,
   ToolDescription,
@@ -26,7 +35,14 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
-import { $api, fetchClient, type Approval } from "@/lib/api/client"
+import {
+  $api,
+  errorMessage,
+  errorStatus,
+  fetchClient,
+  type Approval,
+} from "@/lib/api/client"
+import { checkValue, diffPatch, isRecord, type PatchOp } from "@/lib/json-patch"
 import {
   definitionDiff,
   oneLine,
@@ -72,10 +88,24 @@ async function followCall(env: string, id: string, label: string) {
   })
 }
 
-/** Decides an mcp.call card, and follows an allowed call to its end. */
+/**
+ * Decides an mcp.call card, and follows an allowed call to its end. sendEdited allows it with
+ * the user's changes, as a patch; the server checks them, and says what it refused in
+ * editError.
+ */
 function useDecideCall(approval: Approval) {
   const decide = useDecideApproval()
+  const queryClient = useQueryClient()
+  const allowEdited = $api.useMutation(
+    "post",
+    "/api/environments/{env}/approvals/{id}/allow-edited",
+    { onSettled: () => refreshDecisions(queryClient) }
+  )
   const p = approval.mcpCall
+  const path = { env: approval.environmentId, id: approval.id }
+  const follow = () => {
+    if (p) void followCall(approval.environmentId, approval.id, p.tool)
+  }
   const send = (
     action: "allow" | "deny" | "dismiss",
     more: { remember?: boolean; note?: string } = {}
@@ -84,27 +114,72 @@ function useDecideCall(approval: Approval) {
     // soon as the approvals event comes, which can be before the answer does.
     decide
       .mutateAsync({
-        params: { path: { env: approval.environmentId, id: approval.id } },
+        params: { path },
         body: { action, scope: "environment", ...more },
       })
       .then(
         () => {
-          if (action === "allow" && p)
-            void followCall(approval.environmentId, approval.id, p.tool)
+          if (action === "allow") follow()
         },
         // useDecideApproval says what went wrong.
         () => undefined
       )
+  const sendEdited = (patch: PatchOp[], note: string) =>
+    allowEdited
+      .mutateAsync({
+        params: { path },
+        body: { patch, note: note.trim() || undefined },
+      })
+      .then(follow, () => undefined)
   const busy = (action: string, remember = false) =>
     decide.isPending &&
     decide.variables.body.action === action &&
     !!decide.variables.body.remember === remember
-  return { send, busy, pending: decide.isPending }
+  // 409: decided meanwhile, which the refetch shows.
+  const editError =
+    allowEdited.error && errorStatus(allowEdited.error) !== 409
+      ? errorMessage(allowEdited.error)
+      : undefined
+  return {
+    send,
+    sendEdited,
+    busy,
+    sendingEdited: allowEdited.isPending,
+    editError,
+    pending: decide.isPending || allowEdited.isPending,
+  }
 }
 
-/** Deny and Allow on an mcp.call row, folded: each answers this call only. */
-export function McpCallActions({ approval }: { approval: Approval }) {
+/**
+ * Deny and Allow on an mcp.call row, folded: each answers this call only. A draft waits for
+ * the user to fill it in: Open shows its form.
+ */
+export function McpCallActions({
+  approval,
+  onOpen,
+}: {
+  approval: Approval
+  onOpen?: () => void
+}) {
   const { send, busy, pending } = useDecideCall(approval)
+  if (approval.mcpCall?.draft)
+    return (
+      <>
+        <Button
+          size="sm"
+          variant="outline"
+          title="Decline the draft: it doesn't run"
+          disabled={pending}
+          onClick={() => send("deny")}
+        >
+          {busy("deny") && <Spinner />}
+          Decline
+        </Button>
+        <Button size="sm" onClick={onOpen}>
+          Open
+        </Button>
+      </>
+    )
   return (
     <>
       <Button
@@ -130,6 +205,32 @@ export function McpCallActions({ approval }: { approval: Approval }) {
   )
 }
 
+/** The server's hints of what a tool does that a call's card names, each as a chip. */
+function HintBadges({ p }: { p: CallPayload }) {
+  return (
+    <>
+      {p.readOnly && <ReadOnlyBadge />}
+      {p.destructive && (
+        <Badge
+          variant="outline"
+          className="border-destructive/50 text-destructive"
+          title="The server marks this tool destructive: it may delete or overwrite data. It's the server's word: Studio can't check it."
+        >
+          Destructive
+        </Badge>
+      )}
+      {p.openWorld && (
+        <Badge
+          variant="outline"
+          title="The server marks this tool as reaching outside its own data, such as the web or other people. It's the server's word: Studio can't check it."
+        >
+          Open world
+        </Badge>
+      )}
+    </>
+  )
+}
+
 /** The server, the tool and the computer of a call, as label and value pairs. */
 function CallFacts({ p }: { p: CallPayload }) {
   return (
@@ -137,7 +238,7 @@ function CallFacts({ p }: { p: CallPayload }) {
       <dt className="text-muted-foreground">Tool</dt>
       <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span className="font-mono break-all">{p.tool}</span>
-        {p.readOnly && <ReadOnlyBadge />}
+        <HintBadges p={p} />
       </dd>
       <dt className="text-muted-foreground">Server</dt>
       <dd className="min-w-0">
@@ -151,18 +252,50 @@ function CallFacts({ p }: { p: CallPayload }) {
 }
 
 /**
- * Answers an mcp.call card: an agent calls a tool that is at review. It shows the tool, its
- * server and the computer, the tool's description, and the arguments as a list, with Raw for
- * them exactly as Allow sends them. Always allow this tool sets it to Allow from now on.
+ * Answers an mcp.call card: an agent calls a tool that is at review, or drafted a call for the
+ * user (studio mcp --draft). It shows the tool, its server and the computer, the tool's
+ * description, and the arguments as a form made from the tool's schema, with Raw for them
+ * exactly as Allow sends them. Always allow this tool sets it to Allow from now on.
+ *
+ * Edit turns the form editable; Allow with changes sends only what changed, which the server
+ * checks against the schema before the call runs, once. A draft opens editable, with Send and
+ * Decline. The agent hears what changed, with the note.
  */
 export function McpCallDecision({ approval }: { approval: Approval }) {
   const p = approval.mcpCall
-  const { send, busy, pending } = useDecideCall(approval)
+  const { send, sendEdited, busy, sendingEdited, editError, pending } =
+    useDecideCall(approval)
   const [note, setNote] = useState("")
+  const [editing, setEditing] = useState(!!p?.draft)
+  const [edited, setEdited] = useState<unknown>(() => p?.arguments ?? {})
+  const [editNote, setEditNote] = useState("")
+  const [raw, setRaw] = useState(false)
   if (!p) return null
+  const env = approval.environmentId
+  const draft = !!p.draft
+  const who = p.teammate || p.computer
   const description = p.description ?? ""
+  const asked = p.arguments ?? {}
+  const schema = isRecord(p.schema) ? p.schema : undefined
+  const shown = editing ? edited : asked
+  const patch = editing ? diffPatch(asked, edited) : []
+  const problems = editing ? checkValue(schema, edited) : []
+  const changed = patch.length > 0
+  const deny = draft ? "Decline" : "Deny"
   return (
     <div className="grid min-w-0 gap-2 text-xs">
+      {draft && (
+        <div
+          role="note"
+          className="grid gap-0.5 rounded-md border border-(--st-waiting) bg-muted/40 px-2 py-1.5"
+        >
+          <p className="font-medium">{who}&rsquo;s draft</p>
+          <p className="text-muted-foreground">
+            {who} drafted this call for you to fill in or change. Send runs it
+            as you leave it; {who} sees your edits and your note.
+          </p>
+        </div>
+      )}
       <CallFacts p={p} />
       {description && (
         <details className="group/description">
@@ -175,7 +308,75 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
           />
         </details>
       )}
-      <McpCallArgs args={p.arguments ?? {}} />
+      <section aria-label="Arguments" className="grid min-w-0 gap-1">
+        <div className="flex items-center gap-2">
+          <span className="text-muted-foreground">Arguments</span>
+          <Button
+            variant="ghost"
+            size="xs"
+            aria-pressed={raw}
+            title={raw ? "Show them as a form" : "Show them as JSON"}
+            onClick={() => setRaw(!raw)}
+          >
+            Raw
+          </Button>
+        </div>
+        {raw ? (
+          <CodeBlock
+            text={JSON.stringify(shown, null, 2)}
+            className="max-h-60 overflow-y-auto break-all whitespace-pre-wrap"
+          />
+        ) : (
+          <SchemaForm
+            label={`Arguments of ${p.tool}`}
+            schema={schema}
+            value={shown}
+            base={asked}
+            onChange={editing ? setEdited : undefined}
+            problems={problems}
+            source={p.title}
+            secretNote={
+              <>
+                Not editable here: it looks like a secret. Secrets go in{" "}
+                <Link
+                  to="/e/$env/secrets"
+                  params={{ env }}
+                  className="underline underline-offset-2"
+                >
+                  Secrets
+                </Link>
+                , where the server&rsquo;s settings use them.
+              </>
+            }
+          />
+        )}
+      </section>
+      {editing && changed && (
+        <textarea
+          aria-label="Note for the agent"
+          placeholder={
+            draft
+              ? "A note with your edits (optional)"
+              : "Why you changed it (optional)"
+          }
+          rows={2}
+          maxLength={4000}
+          value={editNote}
+          onChange={(e) => setEditNote(e.target.value)}
+          className={textareaClass}
+        />
+      )}
+      {editing && !draft && (
+        <p className="text-muted-foreground">
+          {who} hears what you changed. An edited call runs once: the
+          tool&rsquo;s policy stays as it is.
+        </p>
+      )}
+      {editError && (
+        <p role="alert" className="text-destructive">
+          {editError}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-1.5">
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -216,7 +417,7 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
             }
           >
             {busy("deny") && <Spinner />}
-            Deny…
+            {deny}…
           </PopoverTrigger>
           <PopoverContent align="end" className="grid w-80 max-w-[90vw] gap-2">
             <textarea
@@ -235,24 +436,74 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
               disabled={pending}
               onClick={() => send("deny", { note: note.trim() || undefined })}
             >
-              Deny the call
+              {draft ? "Decline the draft" : "Deny the call"}
             </Button>
           </PopoverContent>
         </Popover>
-        <Button
-          variant="outline"
-          size="sm"
-          title={`Agents call ${p.tool} without asking from now on`}
-          disabled={pending}
-          onClick={() => send("allow", { remember: true })}
-        >
-          {busy("allow", true) && <Spinner />}
-          Always allow this tool
-        </Button>
-        <Button size="sm" disabled={pending} onClick={() => send("allow")}>
-          {busy("allow") && <Spinner />}
-          Allow once
-        </Button>
+        {editing && !draft && (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={pending}
+            onClick={() => {
+              setEditing(false)
+              setEdited(asked)
+            }}
+          >
+            Cancel
+          </Button>
+        )}
+        {!editing && (
+          <Button
+            variant="outline"
+            size="sm"
+            title="Change the arguments before the call runs"
+            disabled={pending}
+            onClick={() => setEditing(true)}
+          >
+            <PencilSimpleIcon />
+            Edit
+          </Button>
+        )}
+        {!editing && (
+          <Button
+            variant="outline"
+            size="sm"
+            title={`Agents call ${p.tool} without asking from now on`}
+            disabled={pending}
+            onClick={() => send("allow", { remember: true })}
+          >
+            {busy("allow", true) && <Spinner />}
+            Always allow this tool
+          </Button>
+        )}
+        {!editing && (
+          <Button size="sm" disabled={pending} onClick={() => send("allow")}>
+            {busy("allow") && <Spinner />}
+            Allow once
+          </Button>
+        )}
+        {editing && (
+          <Button
+            size="sm"
+            title={
+              problems.length > 0
+                ? "Fix the fields marked first"
+                : draft
+                  ? `Run the call${changed ? " with your changes" : ""}`
+                  : changed
+                    ? "Run the call once, with your changes"
+                    : "Nothing changed yet"
+            }
+            disabled={pending || problems.length > 0 || (!draft && !changed)}
+            onClick={() =>
+              changed ? sendEdited(patch, editNote) : send("allow")
+            }
+          >
+            {(sendingEdited || busy("allow")) && <Spinner />}
+            {draft ? "Send" : "Allow with changes"}
+          </Button>
+        )}
       </div>
     </div>
   )

@@ -25,10 +25,10 @@ import { Spinner } from "@/components/ui/spinner"
 import { ChatPicture, chatPictureURL } from "@/components/chat/chat-picture"
 import { CodeBlock } from "@/components/chat/markdown"
 import { Tokens, useDiffTokens } from "@/components/code-view"
-import { McpCallArgs } from "@/components/mcp/call-args"
+import { EditedCallArgs, McpCallArgs } from "@/components/mcp/call-args"
 import type { components } from "@/lib/api/schema.gen"
 import type { ToolBody } from "@/lib/chats"
-import { useMcpCall } from "@/lib/mcp-call"
+import { editedCallApproval, useMcpCall } from "@/lib/mcp-call"
 import { diffSequences } from "@/lib/myers"
 import { cn } from "@/lib/utils"
 
@@ -126,6 +126,10 @@ export function ToolCallCard({
     () => (line ? diffCounts(content) : undefined),
     [line, content]
   )
+  // A call the user edited before it ran says so first in its answer.
+  const edited = mcp
+    ? editedCallApproval(content.map((c) => c.content?.text))
+    : undefined
   return (
     <Collapsible
       defaultOpen={defaultOpen && !!hasBody}
@@ -195,7 +199,16 @@ export function ToolCallCard({
         <ScrollArea className="min-h-0" viewportClassName="max-h-80">
           <div className="grid min-w-0 gap-2 p-2.5">
             {locations.length > 0 && <Locations list={locations} />}
-            {mcp && <McpCallArgs args={mcp.args} raw={mcp.command} />}
+            {mcp &&
+              (edited ? (
+                <EditedCallArgs
+                  approval={edited}
+                  args={mcp.args}
+                  raw={mcp.command}
+                />
+              ) : (
+                <McpCallArgs args={mcp.args} raw={mcp.command} />
+              ))}
             {content.map((c, i) => (
               <ToolContentView key={i} content={c} />
             ))}
