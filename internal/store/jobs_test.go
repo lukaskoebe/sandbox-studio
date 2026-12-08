@@ -84,7 +84,9 @@ func TestJobs(t *testing.T) {
 	if err != nil || byName.ID != "j4" {
 		t.Fatalf("by name = %+v, %v", byName, err)
 	}
-	s.EndJob(ctx, "j4", JobEnd{State: JobStopped, StoppedBy: JobByAgent, News: JobNewsNone, At: at.Add(11 * time.Minute)})
+	if _, err := s.EndJob(ctx, "j4", JobEnd{State: JobStopped, StoppedBy: JobByAgent, News: JobNewsNone, At: at.Add(11 * time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
 	byName, _ = s.SandboxJob(ctx, sb.ID, "test")
 	if byName.ID != "j4" {
 		t.Fatalf("newest by name = %+v", byName)

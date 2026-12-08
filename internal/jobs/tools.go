@@ -1,0 +1,192 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/chat"
+	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// The tools `studio job` calls, in the computer that calls them.
+
+func decode(params json.RawMessage, v any) error {
+	if len(params) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(params, v); err != nil {
+		return integrations.ToolError("bad arguments: %v", err)
+	}
+	return nil
+}
+
+// Info is a job as `studio job` shows it.
+func Info(j store.Job) agentproto.JobInfo {
+	i := agentproto.JobInfo{ID: j.ID, Name: j.Name, Command: j.Command, Dir: j.Dir, Port: j.Port, Quiet: j.Quiet, State: j.State,
+		StoppedBy: j.StoppedBy, EndReason: j.EndReason, Chat: j.ChatID, Started: j.StartedAt.Unix(), Log: agentproto.JobLogFile(j.Name)}
+	if j.State == store.JobExited {
+		code := j.ExitCode
+		i.Code = &code
+	}
+	if !j.EndedAt.IsZero() {
+		i.Ended = j.EndedAt.Unix()
+	}
+	return i
+}
+
+func (s *Service) toolStart(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
+	var p agentproto.JobStartParams
+	if err := decode(params, &p); err != nil {
+		return nil, err
+	}
+	if p.Port < 0 || p.Port > 65535 {
+		return nil, integrations.ToolError("%d is no port", p.Port)
+	}
+	j := store.Job{ID: store.NewID(), EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Command: p.Command, Dir: p.Dir, Port: p.Port, Quiet: p.Quiet,
+		TeammateID: sb.TeammateID}
+	if id := agentproto.CallerChat(ctx); id != "" {
+		if c, err := s.Store.Chat(ctx, sb.EnvironmentID, id); err == nil && c.SandboxID == sb.ID {
+			j.ChatID = c.ID
+			if c.TeammateID != "" {
+				j.TeammateID = c.TeammateID
+			}
+		}
+	}
+	j, err := s.launch(ctx, j, p.Name)
+	if err != nil {
+		return nil, err
+	}
+	return Info(j), nil
+}
+
+func (s *Service) toolList(ctx context.Context, sb store.Sandbox, _ json.RawMessage) (any, error) {
+	list, err := s.Store.Jobs(ctx, sb.EnvironmentID, store.JobFilter{SandboxID: sb.ID, Since: time.Now().Add(-recent)}, 100)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]agentproto.JobInfo, 0, len(list))
+	for _, j := range list {
+		out = append(out, Info(j))
+	}
+	return map[string]any{"jobs": out}, nil
+}
+
+// named is the computer's job called name, or with that ID.
+func (s *Service) named(ctx context.Context, sb store.Sandbox, name string) (store.Job, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return store.Job{}, integrations.ToolError("name a job: `studio job list` lists them")
+	}
+	j, err := s.Store.SandboxJob(ctx, sb.ID, name)
+	if errors.Is(err, store.ErrNotFound) {
+		return j, integrations.ToolError("this computer has no job %q: `studio job list` lists them", name)
+	}
+	return j, err
+}
+
+func (s *Service) toolLogs(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
+	var p agentproto.JobLogsParams
+	if err := decode(params, &p); err != nil {
+		return nil, err
+	}
+	j, err := s.named(ctx, sb, p.Name)
+	if err != nil {
+		return nil, err
+	}
+	l, err := s.Output(ctx, j, p.From, p.Max)
+	if err != nil {
+		return nil, err
+	}
+	return agentproto.JobLogs{JobLog: l, Job: Info(j)}, nil
+}
+
+func (s *Service) toolStop(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
+	var p agentproto.JobNameParams
+	if err := decode(params, &p); err != nil {
+		return nil, err
+	}
+	j, err := s.named(ctx, sb, p.Name)
+	if err != nil {
+		return nil, err
+	}
+	if !j.Running() {
+		return Info(j), nil
+	}
+	j, err = s.Stop(ctx, j, store.JobByAgent)
+	if err != nil {
+		return nil, err
+	}
+	return Info(j), nil
+}
+
+func (s *Service) toolRestart(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
+	var p agentproto.JobNameParams
+	if err := decode(params, &p); err != nil {
+		return nil, err
+	}
+	j, err := s.named(ctx, sb, p.Name)
+	if err != nil {
+		return nil, err
+	}
+	chatID := ""
+	if id := agentproto.CallerChat(ctx); id != "" {
+		if c, err := s.Store.Chat(ctx, sb.EnvironmentID, id); err == nil && c.SandboxID == sb.ID {
+			chatID = c.ID
+		}
+	}
+	next, err := s.Restart(ctx, j, store.JobByAgent, chatID)
+	if err != nil {
+		return nil, err
+	}
+	return Info(next), nil
+}
+
+// Output reads a job's output from its computer: from a byte offset, or its tail for a negative
+// one, at most max bytes (MaxJobLog for 0).
+func (s *Service) Output(ctx context.Context, j store.Job, from int64, max int) (agentproto.JobLog, error) {
+	if max <= 0 || max > agentproto.MaxJobLog {
+		max = agentproto.MaxJobLog
+	}
+	l, err := s.Guest.JobLog(ctx, j.SandboxID, agentproto.JobLogRequest{ID: j.ID, From: from, Max: max})
+	if err != nil {
+		if strings.Contains(err.Error(), "no job ") {
+			return agentproto.JobLog{}, integrations.ToolError("the computer's agent no longer keeps the output of %s; its log file may: %s", j.Name, agentproto.JobLogFile(j.Name))
+		}
+		return agentproto.JobLog{}, guestError(err)
+	}
+	l.Running = l.Running && j.Running()
+	return l, nil
+}
+
+// Work is a chat's background work: the jobs its agents started that run, and the background
+// tasks its harness reports.
+type Work struct {
+	Jobs  []store.Job        `json:"jobs" doc:"The chat's running jobs, oldest first, then the ones that ended in the last hour"`
+	Tasks []chat.HarnessTask `json:"tasks" doc:"The harness's own background tasks, while its agent runs"`
+}
+
+// Tasks lists a chat's harness's background tasks (chat.Service).
+type Tasks interface {
+	BackgroundTasks(chatID string) []chat.HarnessTask
+}
+
+// ChatWork is the background work of a chat.
+func (s *Service) ChatWork(ctx context.Context, c store.Chat, tasks Tasks) (Work, error) {
+	list, err := s.Store.Jobs(ctx, c.EnvironmentID, store.JobFilter{ChatID: c.ID, Since: time.Now().Add(-time.Hour)}, 50)
+	if err != nil {
+		return Work{}, err
+	}
+	w := Work{Jobs: list, Tasks: []chat.HarnessTask{}}
+	if w.Jobs == nil {
+		w.Jobs = []store.Job{}
+	}
+	if tasks != nil {
+		w.Tasks = tasks.BackgroundTasks(c.ID)
+	}
+	return w, nil
+}

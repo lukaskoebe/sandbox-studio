@@ -1,0 +1,554 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/chat"
+	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// fakeGuest runs jobs in its head: they run until a test ends them.
+type fakeGuest struct {
+	mu         sync.Mutex
+	jobs       map[string]*agentproto.JobState
+	order      []string
+	output     map[string]string
+	watchers   map[int]chan agentproto.JobStates
+	nextWatch  int
+	down       bool // not connected
+	exitAtOnce map[string]int
+}
+
+func newGuest() *fakeGuest {
+	return &fakeGuest{jobs: map[string]*agentproto.JobState{}, output: map[string]string{}, watchers: map[int]chan agentproto.JobStates{},
+		exitAtOnce: map[string]int{}}
+}
+
+func (g *fakeGuest) listLocked() agentproto.JobStates {
+	out := agentproto.JobStates{Clock: time.Now().Unix()}
+	for _, id := range g.order {
+		out.Jobs = append(out.Jobs, *g.jobs[id])
+	}
+	return out
+}
+
+func (g *fakeGuest) broadcastLocked() {
+	l := g.listLocked()
+	for _, ch := range g.watchers {
+		ch <- l
+	}
+}
+
+func (g *fakeGuest) StartJob(_ context.Context, _ string, req agentproto.JobStart) (agentproto.JobState, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.down {
+		return agentproto.JobState{}, agentchan.ErrNotConnected
+	}
+	if err := req.Check(); err != nil {
+		return agentproto.JobState{}, err
+	}
+	st := &agentproto.JobState{ID: req.ID, Name: req.Name, State: agentproto.JobRunning, Started: time.Now().Unix()}
+	if code, ok := g.exitAtOnce[req.Name]; ok {
+		st.State, st.Code, st.Ended = agentproto.JobExited, code, time.Now().Unix()
+	}
+	g.jobs[req.ID] = st
+	g.order = append(g.order, req.ID)
+	g.broadcastLocked()
+	return *st, nil
+}
+
+func (g *fakeGuest) StopJob(_ context.Context, _ string, id string) (agentproto.JobState, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.down {
+		return agentproto.JobState{}, agentchan.ErrNotConnected
+	}
+	st, ok := g.jobs[id]
+	if !ok {
+		return agentproto.JobState{}, fmt.Errorf("no job %s", id)
+	}
+	if st.State == agentproto.JobRunning {
+		st.State, st.Code, st.Signal, st.Stopped, st.Ended = agentproto.JobExited, -1, "SIGTERM", true, time.Now().Unix()
+		g.broadcastLocked()
+	}
+	return *st, nil
+}
+
+// exit ends a job by itself.
+func (g *fakeGuest) exit(id string, code int, output string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	st := g.jobs[id]
+	st.State, st.Code, st.Ended = agentproto.JobExited, code, time.Now().Unix()
+	g.output[id] = output
+	g.broadcastLocked()
+}
+
+// restart forgets every job, as a new guest agent does.
+func (g *fakeGuest) restart() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.jobs, g.order = map[string]*agentproto.JobState{}, nil
+}
+
+func (g *fakeGuest) JobLog(_ context.Context, _ string, req agentproto.JobLogRequest) (agentproto.JobLog, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	st, ok := g.jobs[req.ID]
+	if !ok {
+		return agentproto.JobLog{}, fmt.Errorf("no job %s", req.ID)
+	}
+	out := g.output[req.ID]
+	return agentproto.JobLog{Output: out, To: int64(len(out)), Running: st.State == agentproto.JobRunning}, nil
+}
+
+func (g *fakeGuest) WatchJobs(ctx context.Context, _ string, each func(agentproto.JobStates)) error {
+	g.mu.Lock()
+	if g.down {
+		g.mu.Unlock()
+		return agentchan.ErrNotConnected
+	}
+	ch := make(chan agentproto.JobStates, 64)
+	n := g.nextWatch
+	g.nextWatch++
+	g.watchers[n] = ch
+	ch <- g.listLocked()
+	g.mu.Unlock()
+	defer func() {
+		g.mu.Lock()
+		delete(g.watchers, n)
+		g.mu.Unlock()
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case l := <-ch:
+			each(l)
+		}
+	}
+}
+
+type news struct {
+	chat, text string
+	from       chat.FromJob
+}
+
+type fakeMessenger struct {
+	mu   sync.Mutex
+	sent []news
+	fail error
+}
+
+func (m *fakeMessenger) SendJobNews(_ context.Context, _, chatID, text string, from chat.FromJob) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail != nil {
+		return m.fail
+	}
+	m.sent = append(m.sent, news{chatID, text, from})
+	return nil
+}
+
+func (m *fakeMessenger) all() []news {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]news(nil), m.sent...)
+}
+
+type fakeMarkers struct {
+	mu   sync.Mutex
+	list []chat.JobMarker
+}
+
+func (f *fakeMarkers) AddJobMarker(_ context.Context, _, _ string, m chat.JobMarker) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.list = append(f.list, m)
+	return nil
+}
+
+func (f *fakeMarkers) all() []chat.JobMarker {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]chat.JobMarker(nil), f.list...)
+}
+
+type fixture struct {
+	s       *Service
+	g       *fakeGuest
+	m       *fakeMessenger
+	marks   *fakeMarkers
+	sb      store.Sandbox
+	chat    store.Chat
+	stopped map[string]bool
+	smu     sync.Mutex
+	cancel  context.CancelFunc
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	env, err := st.CreateEnvironment(ctx, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := st.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "dev", CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := st.CreateChat(ctx, store.Chat{EnvironmentID: env.ID, SandboxID: sb.ID, TeammateID: "t1", Harness: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{g: newGuest(), m: &fakeMessenger{}, marks: &fakeMarkers{}, sb: sb, chat: c, stopped: map[string]bool{}}
+	f.s = &Service{Store: st, Guest: f.g, Bus: &events.Bus{}, Chats: f.marks, Stopped: func(_ context.Context, _, id string) (bool, error) {
+		f.smu.Lock()
+		defer f.smu.Unlock()
+		return f.stopped[id], nil
+	}}
+	f.s.SetMessenger(f.m)
+	runCtx, cancel := context.WithCancel(ctx)
+	f.cancel = cancel
+	f.s.Start(runCtx)
+	t.Cleanup(func() { cancel(); f.s.Wait() })
+	return f
+}
+
+// start starts a job as the chat's agent does.
+func (f *fixture) start(t *testing.T, p agentproto.JobStartParams) (agentproto.JobInfo, error) {
+	t.Helper()
+	raw, _ := json.Marshal(p)
+	ctx := agentproto.WithCallerChat(context.Background(), f.chat.ID)
+	out, err := f.s.toolStart(ctx, f.sb, raw)
+	if err != nil {
+		return agentproto.JobInfo{}, err
+	}
+	return out.(agentproto.JobInfo), nil
+}
+
+func (f *fixture) job(t *testing.T, id string) store.Job {
+	t.Helper()
+	j, err := f.s.Store.Job(context.Background(), f.sb.EnvironmentID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return j
+}
+
+// eventually waits for ok.
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("waited for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestStartNamesAndRecords(t *testing.T) {
+	f := newFixture(t)
+	j, err := f.start(t, agentproto.JobStartParams{Command: []string{"npm", "run", "dev"}, Dir: "/workspace", Port: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Name != "npm" || j.State != "running" || j.Chat != f.chat.ID || j.Log != "/var/log/studio/jobs/npm.log" {
+		t.Fatalf("job %+v", j)
+	}
+	row := f.job(t, j.ID)
+	if row.ChatID != f.chat.ID || row.TeammateID != "t1" || row.Port != 3000 || row.Dir != "/workspace" {
+		t.Fatalf("row %+v", row)
+	}
+	// A second from the same program gets a name of its own; an asked-for name that runs is
+	// refused.
+	j2, err := f.start(t, agentproto.JobStartParams{Command: []string{"npm run test -- --watch"}})
+	if err != nil || j2.Name != "npm-2" {
+		t.Fatalf("second: %+v, %v", j2, err)
+	}
+	if _, err := f.start(t, agentproto.JobStartParams{Name: "npm", Command: []string{"x"}}); !integrations.IsToolError(err) || !strings.Contains(err.Error(), "runs already") {
+		t.Fatalf("a taken name: %v", err)
+	}
+	if _, err := f.start(t, agentproto.JobStartParams{Name: "a b", Command: []string{"x"}}); !integrations.IsToolError(err) {
+		t.Fatalf("a bad name: %v", err)
+	}
+	if _, err := f.start(t, agentproto.JobStartParams{Command: []string{"x"}, Dir: "rel"}); !integrations.IsToolError(err) {
+		t.Fatalf("a relative directory: %v", err)
+	}
+	// A computer whose agent isn't there: nothing recorded.
+	f.g.mu.Lock()
+	f.g.down = true
+	f.g.mu.Unlock()
+	if _, err := f.start(t, agentproto.JobStartParams{Name: "web", Command: []string{"x"}}); !integrations.IsToolError(err) || !strings.Contains(err.Error(), "isn't connected") {
+		t.Fatalf("no guest: %v", err)
+	}
+	list, _ := f.s.Store.Jobs(context.Background(), f.sb.EnvironmentID, store.JobFilter{SandboxID: f.sb.ID}, 10)
+	if len(list) != 2 {
+		t.Fatalf("%d jobs recorded", len(list))
+	}
+	// The list the agent reads.
+	out, err := f.s.toolList(context.Background(), f.sb, nil)
+	if err != nil || len(out.(map[string]any)["jobs"].([]agentproto.JobInfo)) != 2 {
+		t.Fatalf("list %v, %v", out, err)
+	}
+}
+
+func TestExitedJobTellsItsChat(t *testing.T) {
+	f := newFixture(t)
+	f.s.Connected(f.sb.ID)
+	j, err := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"npm", "run", "dev"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiet, err := f.start(t, agentproto.JobStartParams{Name: "watch", Command: []string{"tsc -w"}, Quiet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&b, "line %d\n", i)
+	}
+	b.WriteString("Error: listen EADDRINUSE :3000\n")
+	f.g.exit(j.ID, 1, b.String())
+	f.g.exit(quiet.ID, 2, "")
+	eventually(t, "the news", func() bool { return len(f.m.all()) == 1 })
+	n := f.m.all()[0]
+	if n.chat != f.chat.ID || n.from.ID != j.ID || n.from.Event != "exited" || n.from.Code != 1 {
+		t.Fatalf("news %+v", n)
+	}
+	if !strings.Contains(n.text, "Job `dev` exited with code 1") || !strings.Contains(n.text, "EADDRINUSE") || strings.Contains(n.text, "line 5\n") ||
+		!strings.Contains(n.text, "`studio job logs dev`") {
+		t.Fatalf("text %s", n.text)
+	}
+	eventually(t, "the news recorded", func() bool { return f.job(t, j.ID).News == store.JobNewsChat })
+	row := f.job(t, j.ID)
+	if row.State != store.JobExited || row.ExitCode != 1 || row.EndedAt.IsZero() {
+		t.Fatalf("row %+v", row)
+	}
+	// The quiet one leaves a line only.
+	eventually(t, "the quiet one's line", func() bool { return len(f.marks.all()) == 1 })
+	if m := f.marks.all()[0]; m.Name != "watch" || m.State != store.JobExited || m.Code != 2 {
+		t.Fatalf("marker %+v", m)
+	}
+	if row := f.job(t, quiet.ID); row.News != store.JobNewsNone {
+		t.Fatalf("quiet row %+v", row)
+	}
+}
+
+func TestStopAndRestart(t *testing.T) {
+	f := newFixture(t)
+	f.s.Connected(f.sb.ID)
+	j, err := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"npm", "run", "dev"}, Port: 3000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := f.job(t, j.ID)
+	stopped, err := f.s.Stop(context.Background(), row, store.JobByUser)
+	if err != nil || stopped.State != store.JobStopped || stopped.StoppedBy != store.JobByUser {
+		t.Fatalf("stopped %+v, %v", stopped, err)
+	}
+	eventually(t, "the line", func() bool { return len(f.marks.all()) == 1 })
+	if m := f.marks.all()[0]; m.State != store.JobStopped || m.StoppedBy != store.JobByUser {
+		t.Fatalf("marker %+v", m)
+	}
+	// The agent restarts it: a new job, under the same name, with the same command.
+	raw, _ := json.Marshal(agentproto.JobNameParams{Name: "dev"})
+	out, err := f.s.toolRestart(context.Background(), f.sb, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := out.(agentproto.JobInfo)
+	if next.ID == j.ID || next.Name != "dev" || next.State != "running" || next.Port != 3000 || next.Chat != f.chat.ID {
+		t.Fatalf("restarted %+v", next)
+	}
+	// The agent stops it: no news.
+	out, err = f.s.toolStop(context.Background(), f.sb, raw)
+	if err != nil || out.(agentproto.JobInfo).State != store.JobStopped || out.(agentproto.JobInfo).StoppedBy != store.JobByAgent {
+		t.Fatalf("stop %+v, %v", out, err)
+	}
+	// Stopping one that ended says how it ended.
+	out, err = f.s.toolStop(context.Background(), f.sb, raw)
+	if err != nil || out.(agentproto.JobInfo).State != store.JobStopped {
+		t.Fatalf("stop again %+v, %v", out, err)
+	}
+	raw, _ = json.Marshal(agentproto.JobNameParams{Name: "web"})
+	if _, err := f.s.toolStop(context.Background(), f.sb, raw); !integrations.IsToolError(err) {
+		t.Fatalf("an unknown job: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := f.m.all(); len(n) != 0 {
+		t.Fatalf("stops told the chat: %+v", n)
+	}
+}
+
+func TestExitAtOnce(t *testing.T) {
+	f := newFixture(t)
+	f.g.exitAtOnce["dev"] = 127
+	j, err := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"nope"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.State != store.JobExited || j.Code == nil || *j.Code != 127 {
+		t.Fatalf("job %+v", j)
+	}
+	// Its agent read it in the reply: a line, no news.
+	eventually(t, "the line", func() bool { return len(f.marks.all()) == 1 })
+	if f.job(t, j.ID).News != store.JobNewsNone {
+		t.Fatal("news for a job that exited at once")
+	}
+}
+
+func TestReconcile(t *testing.T) {
+	f := newFixture(t)
+	f.s.Connected(f.sb.ID)
+	a, _ := f.start(t, agentproto.JobStartParams{Name: "a", Command: []string{"a"}})
+	b, _ := f.start(t, agentproto.JobStartParams{Name: "b", Command: []string{"b"}})
+	// Studio goes; meanwhile a exits.
+	f.cancel()
+	f.s.Wait()
+	f.g.exit(a.ID, 0, "done\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	f.s.Start(ctx)
+	f.s.Connected(f.sb.ID)
+	eventually(t, "a's end", func() bool { return f.job(t, a.ID).State == store.JobExited })
+	eventually(t, "a's news", func() bool { return len(f.m.all()) == 1 })
+	if f.job(t, b.ID).State != store.JobRunning {
+		t.Fatal("b ended")
+	}
+	// The guest agent starts again, without its jobs: b is gone.
+	f.g.restart()
+	f.s.Connected(f.sb.ID)
+	eventually(t, "b gone", func() bool { return f.job(t, b.ID).State == store.JobEnded })
+	if row := f.job(t, b.ID); row.EndReason != store.JobEndGone {
+		t.Fatalf("b %+v", row)
+	}
+	eventually(t, "b's news", func() bool { return len(f.m.all()) == 2 })
+	if n := f.m.all()[1]; n.from.Event != "gone" || !strings.Contains(n.text, "no longer knew it") {
+		t.Fatalf("news %+v", n)
+	}
+	// A job the guest runs that Studio doesn't show stops.
+	f.g.mu.Lock()
+	f.g.jobs["stray"] = &agentproto.JobState{ID: "stray", Name: "stray", State: agentproto.JobRunning}
+	f.g.order = append(f.g.order, "stray")
+	f.g.broadcastLocked()
+	f.g.mu.Unlock()
+	eventually(t, "the stray job stopped", func() bool {
+		f.g.mu.Lock()
+		defer f.g.mu.Unlock()
+		return f.g.jobs["stray"].State == agentproto.JobExited
+	})
+}
+
+func TestComputerStops(t *testing.T) {
+	f := newFixture(t)
+	f.s.Connected(f.sb.ID)
+	j, _ := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"npm run dev"}})
+	f.smu.Lock()
+	f.stopped[f.sb.ID] = true
+	f.smu.Unlock()
+	f.s.Bus.Publish(events.Event{Topic: events.TopicSandboxes, EnvironmentID: f.sb.EnvironmentID, ID: f.sb.ID})
+	eventually(t, "the job's end", func() bool { return f.job(t, j.ID).State == store.JobEnded })
+	if row := f.job(t, j.ID); row.EndReason != store.JobEndComputer || row.News != store.JobNewsNone {
+		t.Fatalf("row %+v", row)
+	}
+	eventually(t, "the line", func() bool { return len(f.marks.all()) == 1 })
+	if len(f.m.all()) != 0 {
+		t.Fatal("a computer's stop told the chat")
+	}
+}
+
+func TestNewsOnHome(t *testing.T) {
+	f := newFixture(t)
+	f.s.Connected(f.sb.ID)
+	f.m.fail = errors.New("the chat is gone")
+	a, _ := f.start(t, agentproto.JobStartParams{Name: "a", Command: []string{"a"}})
+	f.g.exit(a.ID, 3, "boom\n")
+	ctx := context.Background()
+	eventually(t, "a card", func() bool { return f.job(t, a.ID).News == store.JobNewsHome })
+	// A job a terminal started has no chat: Home too, on the same card.
+	raw, _ := json.Marshal(agentproto.JobStartParams{Name: "b", Command: []string{"b"}})
+	out, err := f.s.toolStart(ctx, f.sb, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := out.(agentproto.JobInfo)
+	if b.Chat != "" {
+		t.Fatalf("a terminal's job has chat %s", b.Chat)
+	}
+	f.g.exit(b.ID, 0, "")
+	eventually(t, "b on the card", func() bool { return f.job(t, b.ID).News == store.JobNewsHome })
+	cards, err := f.s.Store.Approvals(ctx, f.sb.EnvironmentID, store.StatusPending, 10)
+	if err != nil || len(cards) != 1 || cards[0].Kind != KindEnded {
+		t.Fatalf("cards %+v, %v", cards, err)
+	}
+	n, err := ReadEnded(cards[0])
+	if err != nil || n.Name != "b" || n.Reason != "No chat started it." || len(n.Earlier) != 1 || n.Earlier[0].Name != "a" || n.Earlier[0].Tail != "boom" ||
+		!strings.Contains(n.Earlier[0].Reason, "the chat is gone") || n.Computer != "dev" {
+		t.Fatalf("news %+v", n)
+	}
+	// Seen.
+	if err := f.s.decideEnded(ctx, cards[0], integrations.Decision{Action: integrations.Dismiss}); err != nil {
+		t.Fatal(err)
+	}
+	if cards, _ := f.s.Store.Approvals(ctx, f.sb.EnvironmentID, store.StatusPending, 10); len(cards) != 0 {
+		t.Fatalf("cards after seen %+v", cards)
+	}
+}
+
+func TestNewsAfterRestart(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	j := store.Job{ID: "j1", EnvironmentID: f.sb.EnvironmentID, SandboxID: f.sb.ID, Name: "dev", Command: []string{"x"}, ChatID: f.chat.ID,
+		StartedAt: time.Now().Add(-time.Minute)}
+	if err := f.s.Store.CreateJob(ctx, j); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := f.s.Store.EndJob(ctx, "j1", store.JobEnd{State: store.JobExited, ExitCode: 1, At: time.Now()}); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	// The news of a job that ended before Studio stopped goes when it starts.
+	ctx2, cancel := context.WithCancel(ctx)
+	t.Cleanup(cancel)
+	f.s.Start(ctx2)
+	eventually(t, "the news", func() bool { return len(f.m.all()) == 1 })
+}
+
+func TestChatWork(t *testing.T) {
+	f := newFixture(t)
+	f.s.Connected(f.sb.ID)
+	a, _ := f.start(t, agentproto.JobStartParams{Name: "a", Command: []string{"a"}})
+	w, err := f.s.ChatWork(context.Background(), f.chat, tasks{{ID: "b1", Harness: "claude", Name: "npm test"}})
+	if err != nil || len(w.Jobs) != 1 || w.Jobs[0].ID != a.ID || len(w.Tasks) != 1 {
+		t.Fatalf("work %+v, %v", w, err)
+	}
+	f.g.mu.Lock()
+	f.g.output[a.ID] = "hello\n"
+	f.g.mu.Unlock()
+	l, err := f.s.Output(context.Background(), f.job(t, a.ID), -1, 0)
+	if err != nil || l.Output != "hello\n" || !l.Running {
+		t.Fatalf("log %+v, %v", l, err)
+	}
+}
+
+type tasks []chat.HarnessTask
+
+func (t tasks) BackgroundTasks(string) []chat.HarnessTask { return t }
