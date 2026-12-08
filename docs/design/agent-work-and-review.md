@@ -1,191 +1,229 @@
 # Agents' own schedules, background work, readable reviews and suggestions (plan)
 
-Status: plan, nothing built (2026-12-08). The small items of the same feedback round are being
-fixed directly; this covers the larger ones, each as one general mechanism rather than a fix
-per server, harness or page.
+Status: plan, approved to build on 2026-12-08 after a review by Fable, whose findings are folded
+in below. The small items of the same feedback round are fixed directly; this covers the larger
+ones, each as one general mechanism rather than a fix per server, harness or page.
 
 | # | Feedback | Section |
 |---|----------|---------|
-| 1 | Agents should be able to register recurring and long-running tasks | [Schedules agents propose](#1-schedules-agents-propose) |
-| 2 | Show the long-running tasks agents start in their harness | [Background work in view](#2-background-work-in-view) |
+| 1 | (found in review) cards that aren't questions hold up scheduled runs | [Which cards block](#1-which-cards-block-the-agent) |
+| 2 | Show the long-running tasks agents start in their harness | [Jobs](#2-jobs-background-work-in-view) |
 | 3 | A nicer review of MCP call parameters; UI per tool kind; prefill with the user | [Readable MCP calls](#3-readable-mcp-calls) |
-| 4 | Configuration changes through the agent, marked as suggestions; links into Studio | [Suggestions and links](#4-suggestions-and-links) |
-| 5 | The Teammate desk is hard to read with a card per thread | [The desk as one list](#5-the-desk-as-one-list) |
-| 6 | Expand the unchanged lines in a diff | [Unchanged lines](#6-unchanged-lines-in-diffs) |
-| 7 | What's left for dots | [Dots, what's left](#7-dots-whats-left) |
+| 4 | Expand the unchanged lines in a diff | [Unchanged lines](#4-unchanged-lines-in-diffs) |
+| 5 | Agents should be able to register recurring and long-running tasks | [Schedules and reminders](#5-schedules-and-reminders) |
+| 6 | Agents linking to places in Studio | [Links](#6-links-into-studio) |
+| 7 | Configuration changes through the agent, marked as suggestions | [Suggested changes](#7-suggested-changes) |
+| 8 | The Teammate desk is hard to read with a card per thread | [The desk](#8-the-desk-as-one-list) |
+| 9 | What's left for dots | [Dots](#9-dots-whats-left) |
 
-## 1. Schedules agents propose
+The sections are in build order.
 
-**What exists.** A task on a teammate's list can get a schedule from the user: once at a time,
-on some weekdays at a time, or every few hours in a window. Each run works in a chat of its own
-([scheduled-tasks.md](scheduled-tasks.md)). An agent can add tasks (`task_create`), but not
-schedule them. Since v0.37.0 an agent can start `studio mcp watch`, which polls a read tool and
-messages the chat when the answer changes. `studio wait` waits on checks and comments within a
-turn.
+## 1. Which cards block the agent
 
-**Proposal.** One schedule model, which agents can propose and the user approves:
+`PendingApprovals` (`internal/store/heartbeats.go`) counts every pending approval of a computer,
+and scheduled runs and check-ins wait while it isn't zero (`internal/heartbeat/runs.go`,
+`heartbeat.go`), up to 30 minutes, then skip. So an `mcp.watched` news card, which only tells
+the user something, holds up the teammate's schedule today. The new cards of this plan would do
+the same.
 
-- `task_create` and a new `task_schedule` take the same schedule the user sets today, plus an
-  end (a date, or a number of runs) and "only tell me when something changed" (the run's chat
-  is archived without a notification when the agent reports no news).
-- A one-off **wake-up** of the same chat: "come back to this at 15:00" (`studio wake --at 15:00
-  "check the CI run"`). It is a schedule with one run that continues the chat instead of
-  starting a new one.
-- A proposed schedule waits on a card ("Atlas wants to run *Check the nightly CI* every weekday
-  at 09:00 until 2027-01-31"), once per task. Approving it is the same as setting it by hand.
-- A budget per teammate caps what can be pending or active: 10 schedules and 24 runs a day by
-  default. A per-teammate switch, **Schedule without asking**, lets proposals within the budget
-  start at once; they still show on the card list, marked "set by Atlas", with Pause and Delete.
-- Runs reuse task runs: the same chat-of-its-own, the waiting when the teammate is busy, the
-  missed-run log and Run now.
+Each approval kind says whether it **blocks** the agent: it does when the agent waits on the
+answer (a network request, a push, an MCP call at Review), it doesn't when the card is news or a
+suggestion. The flag lives on the kind's registration (`integrations.ApprovalKind`). The pending
+count, notifications and the page title's count use only blocking kinds. Effort: small.
 
-**Long-running work** that isn't a schedule is covered by section 2 (work an agent starts in its
-harness) and by watches (waiting on an outside service). A third kind, a **service** that
-outlives the agent (a dev server, a queue worker), would be a process Studio starts in the
-computer and keeps running, with logs, Restart and Stop on the computer page, like companions
-in a broker. It's listed for completeness; I'd build it only if you miss it after 1 and 2.
+## 2. Jobs: background work in view
 
-**Effort:** medium. Store and runs exist; new are the proposal card, the budget, wake-ups that
-continue a chat, the end conditions and the tools.
+**What exists.** Studio's Claude subscription shim reports the commands and sub-agents Claude
+Code runs in the background (`background_tasks_changed`: id, type, description;
+`internal/claudeacp/claudeacp.go`). Studio keeps the agent running while one runs, in an
+in-memory map, and shows nothing. No other harness reports background work: `claude-agent-acp`
+(API-key Claude chats) is unchecked, and nothing shows Codex 2.1.1 or OpenCode 2.4.5 exposing
+it. Studio's own instructions tell agents to start servers with `setsid nohup`, which no harness
+lists. A chat's Stop does nothing when no turn runs, so an idle chat with background work can't
+be stopped and keeps one of a computer's four agent slots.
 
-## 2. Background work in view
+**Proposal: jobs the guest supervises,** for every harness.
 
-**What exists.** Claude Code reports the commands and sub-agents it runs in the background
-(`background_tasks_changed`: an id, a type, a description). Studio keeps the agent running while
-any of them runs, so they aren't cut off, but shows them nowhere. Other harnesses don't report
-theirs through ACP yet.
+- `studio job start [--name dev] [--port 3000] -- npm run dev` starts a process in the computer
+  under Studio's guest agent, detached from the chat's agent, with its output kept (a ring
+  buffer and a log file). `studio job list`, `logs <name>`, `stop <name>`, `restart <name>`.
+- Studio records each job: name, command, the chat and teammate that started it, started at,
+  state (running, exited with code, stopped by whom, ended because the computer stopped or
+  Studio restarted). A table, so it survives restarts; on start Studio asks the guest which jobs
+  still run.
+- A job that exits tells the chat that started it, as a watch does: a message, framed as
+  Studio's, waiting behind a running turn, starting the computer if needed. `--quiet` jobs don't.
+- Harness-reported tasks (Claude Code's, through the shim) show in the same list, marked as the
+  harness's, read only, with what Studio knows: description and since when. Their end shows as
+  "ended", not with an exit code, which the shim doesn't have.
+- The harness instructions switch from `setsid nohup` to `studio job start`.
+- **In the chat:** a strip above the composer, "2 running in the background", opening the list
+  with logs and Stop. A job's end leaves a small line in the chat.
+- **On the computer:** Details list all jobs of the computer, with their chat.
+- **End background work:** a chat action that shuts its agent down when no turn runs, ending
+  the harness's own background tasks with it; jobs have their own Stop.
+- A job is not a service manager: no restart policy, no boot start. That keeps it simple; a
+  "service" that outlives the computer's restart is out of scope.
 
-**Proposal.**
-
-- Studio keeps a chat's background tasks as a list: description, kind (command, agent, watch),
-  started at, and when it ended and how. Each harness adapter fills it: Claude Code from
-  `background_tasks_changed`; Codex and OpenCode from their own events where they have them
-  (to be checked per harness), and Studio's own watches.
-- **In the chat:** a strip above the composer, "2 running in the background", that opens the
-  list. A task that ends leaves a small line in the chat ("`npm run dev` ended, exit 1").
-- **On the desk and Home:** a thread with background work shows it in its row (a small badge),
-  so "idle" no longer hides a running server.
-- **On the computer:** the computer's Details list all background tasks of all its chats.
-- **Stop** where the harness can stop one (Claude Code has a control request for it); otherwise
-  only the chat's Stop, which ends the agent and with it its tasks.
-
-**Effort:** small to medium; the data already reaches Studio for Claude Code.
+**Effort:** medium. Guest process supervision exists for companions in brokers and can be
+shared.
 
 ## 3. Readable MCP calls
 
-**What exists.** A call waiting on review shows the tool's name and its arguments as JSON. The
-chat shows Claude's MCP calls as a generic tool and `studio mcp` as a command. A readable
-argument list (key, value, nested lists, a Raw toggle) is being built now for the chat and the
-review card; the stages below build on it.
+**What exists.** A call waiting on review shows the tool's name, "What the tool says it does"
+as plain text, and its arguments as JSON. An Allow runs exactly what was shown
+(`internal/mcp/gate.go`), and numbers stay exact on the server (`pin.go`). A readable argument
+list (key, value, nested lists, Raw) is being built now for the chat and the card.
 
-**Stage A, forms from the schema.** Every tool comes with a JSON Schema of its input, which
-Studio already stores (`mcp_tools.def`). From it Studio renders a form: a field per property
-with its title and description, enums as choices, booleans as switches, dates, long text as a
-text area, arrays as lists, objects as groups. A review card shows the call as that form, read
-only, with **Edit**: the user can change values before allowing it ("Allow with changes"), and
-the agent sees what changed in the result. No model is involved.
+**Stage A: a form from the schema, with edits and drafts.** Each tool's input schema is stored
+(`mcp_tools.def`).
 
-**Stage B, a view per tool.** A form still shows `chat_jid` and `reply_to_message_id`. A view
-says what the call does in a sentence, with the values in it: "Send a WhatsApp message to
-**Sam** (+1 555 0100): *See you at 6*". Studio has the environment's utility model write a view
-once per tool definition, as declarative data, never as HTML or code:
+- The card shows the call as a read-only form: a field per argument the agent set, with the
+  real key, the schema's title and description as plain text attributed to the server, enums
+  with their real values, booleans, dates, long text, arrays and objects as groups. `oneOf`,
+  `$ref` and deep nesting fall back to the key/value list. Arguments the agent didn't set aren't
+  shown as set, and defaults aren't filled in. `destructiveHint` and `openWorldHint` show as chips.
+- **Edit** turns it into a form; **Allow with changes** sends only a patch: the paths changed and
+  their new values (a JSON Patch subset), never the whole object, so untouched values (64-bit
+  IDs) can't be altered by the browser. The server applies the patch to the stored arguments,
+  validates the result against the pinned schema, re-checks the tool's policy and definition
+  hash, and stores both the asked and the run arguments. "Remember" isn't offered with an edit.
+- The agent learns what changed the way a soul edit does: `edited`, the changes and the user's
+  note, in `approval_status` and, for `studio mcp`, on stderr. The chat's tool card and the call
+  log show the arguments as run.
+- **Drafts:** `studio mcp <server> <tool> --draft --args '{...}'` raises the same card with a
+  draft flag, even for a tool at Allow. It opens as the form, marked "Atlas's draft", with
+  **Send** and **Decline**, and says that the agent will see the edits. CLI only: a harness
+  can't add a flag to `tools/call`.
+- Secret-like fields (`format: password`, `writeOnly`, names with key, token, secret or
+  password) aren't editable on the card and point to Secrets; an edited value equal to a stored
+  secret is refused. So a draft can't be used to make the user type a secret where the agent
+  reads it.
 
-- a sentence template with placeholders, labels for fields, which fields matter and which are
-  technical, and formats (phone number, email, date, Markdown, a person).
-- checked against a strict schema, rendered by Studio's own components. Every argument the
-  sentence doesn't show is listed under "Other details", never hidden, so a view can't make a
-  call look harmless. Raw stays one click away.
-- written again when the tool's definition changes (its hash), and editable or resettable by
-  the user. Tools of the same server share a style.
+**Stage B: a sentence per tool.** A form still shows `chat_jid` and `reply_to_message_id`. A view
+says what the call does in a sentence with the values in it: "Send a message to
+**15550100@s.whatsapp.net**: *See you at 6*".
 
-A view per call (written fresh for every review) would be slower, cost a model call per review,
-and could differ between two calls of the same tool, so I'd not do that.
+- A view is declarative data: a sentence template with placeholders, labels, which fields are
+  technical, and formats (phone, email, date, plain text). Checked against a strict schema,
+  rendered by Studio's components; no HTML, no links or images in values. It never resolves an
+  ID to a name, since that would be an unreviewed call.
+- The sentence always shows the tool's real name and, when a model wrote it, "AI-written". Every
+  argument the agent set that the sentence doesn't show is under "Other details", open.
+- Sources, first match wins: views shipped with Studio's templates (`templates.json`), then one
+  the utility model writes, then the form.
+- The model writes a view lazily, at a tool's first review, once per definition hash. No editor
+  in the first version; Reset drops a written view.
 
-**Stage C, filling in a call together.** An agent can draft a call instead of making it:
-`studio mcp jira create_issue --draft --args '{...}'`, or the same from its MCP client through
-the gateway. The chat shows the form, prefilled and marked "Atlas's draft". The user fills in
-or corrects fields and presses **Send** (the call runs, the result goes to the agent), or tells
-the agent what to change. This suits calls where the user knows things the agent doesn't, and
-non-technical users who'd rather fill in a form than read JSON.
+**Effort:** A medium, B medium.
 
-**Effort:** A small to medium, B medium, C medium.
+## 4. Unchanged lines in diffs
 
-## 4. Suggestions and links
+The diff component can expand the lines between hunks when it has both versions of a file.
+Diffs come from several places: a computer's working tree, a push review in Studio's staging
+repository (the computer may be off), turn snapshots, commits and merges. Each source gets a
+"file at a side" loader that fetches by the blob IDs in the patch's `index` line, so a file
+edited since doesn't misalign, with a size cap. "Show 20 more lines" and "Show all" between
+hunks. Effort: small to medium; it follows the scroll-flicker fix in the same component.
 
-**Links into Studio.** Agents may write `studio:` links, such as
-`[the rule for github.com](studio:network?q=github.com)` or `[Atlas's settings](studio:teammate/atlas/settings)`.
-Studio's Markdown resolves them against a fixed list of places (network, MCP servers and their
-tools, secrets by name, a computer and its tabs, a teammate and its tabs, settings sections, a
-review) in the current environment, and renders anything else as plain text. Agents learn the
-list from `studio links`. No outside addresses, no actions in a link: a link only opens a page.
+## 5. Schedules and reminders
 
-**Suggested changes.** One mechanism for every change an agent may suggest:
+**What exists.** A task can get a schedule from the user, at the host's local time; each run
+works in a chat of its own ([scheduled-tasks.md](scheduled-tasks.md)), at most 20 schedules per
+teammate. Agents add tasks (`task_create`) but can't schedule them. Watches (`studio mcp
+watch`, released in v0.37.0) poll a read tool and message the chat. And there is a way around
+any budget today: a backgrounded `sleep 3600 && ...` makes Claude Code start a turn by itself
+when it ends.
 
-- `studio suggest <kind> ...` (and an MCP tool of the same shape) records a suggestion: its
-  kind, the change, the agent's reason, the chat it came from.
-- Kinds are existing operations, added one by one: a network rule (add, change, delete), giving
-  this computer an MCP server, an MCP tool's policy, a teammate's model or harness, a schedule
-  (section 1). Asking for a secret and editing a soul already work this way and would move onto
-  it.
-- The card shows the change as before and after, marked as a suggestion (its own outline and the
-  word **Suggested**), with the agent's reason. **Apply** runs the same API call as the settings
-  page, with the user's session, so every existing check, tier and passkey step applies.
-  **Decline** can carry a reason back to the agent.
-- The settings page shows pending suggestions in place, too: a suggested rule appears in the
-  Network list, marked, with Apply and Decline.
-- Never: secret values, remote access, host folders and logins, commit signing, Studio's own
-  updates. A suggestion is never applied without the user, whatever the agent's rules.
+**Part 1: ends and quiet runs, for every schedule.**
 
-**Effort:** medium for the mechanism and the first kinds; small per kind after that.
+- A schedule gets an end: a date or a number of runs.
+- "Only tell me when something changed": Studio decides from facts, not the agent's word. A run
+  that raised a card, made a write call, pushed, or changed files is never quiet. A quiet run's
+  chat is marked quiet (new state) and doesn't notify; Activity counts quiet runs.
+- The task API's `PUT` keeps fields a client doesn't send, so the TUI and older pages don't drop
+  the new ones.
 
-## 5. The desk as one list
+**Part 2: reminders, on the watch machinery.** `studio remind --in 20m "check the deploy"` or
+`--at <RFC 3339 time>` wakes the same chat once: a timed watch, with its persistence, delivery
+(waits behind a running turn, starts the computer), caps and list. One pending reminder per
+chat, at least a minute ahead, at most 7 days. Studio echoes the resolved host time. The note
+reaches the agent as Studio's message ("Reminder you set at 14:05: check the deploy"), never as
+the user's. A chat that is deleted or handed to the terminal drops its reminders.
 
-**Today** the desk without a thread open is a timeline where each thread is a card with its last
-message, its state and what waits in it, between day dividers and smaller events. With many
-threads the cards' borders, previews and spacing make it hard to scan. Three directions,
-mocked up for you to pick from:
+**Part 3: schedules agents propose.** `task_create` and `task_schedule` take a schedule; the
+schedule waits in a `task.schedule` card until the user approves.
 
-- **A, an inbox.** One row per thread: state dot, title, one line of the last message, time,
-  unread mark. Grouped as *Needs you*, *Working*, *Earlier*. Approvals stay at the top as now.
-- **B, a running log.** No cards: one column of lines in time order, like a chat channel, each
-  line naming its thread. Good for following what happened; worse for finding a thread.
-- **C, two panes.** The list of A on the left, the selected thread's summary and last turns on
-  the right, without opening it.
+- The card shows the whole task text, the schedule in the host's time, the end (required for a
+  proposed schedule), the computer it runs on, and that the teammate can add notes to the task.
+- A proposed schedule is pinned to the proposing computer and ends with it, since its rules and
+  MCP servers are what the user approved.
+- An agent can't change a schedule the user set, except as a new proposal showing before and
+  after.
+- **Budget per teammate:** turns the agent starts without the user: schedule runs, reminders,
+  watch and job messages, and Claude Code's own unprompted turns, 48 a day by default. Past it,
+  they wait for a card "Atlas has used its 48 turns of the day" with Allow 24 more. The budget is
+  a step-up setting.
+- "Schedule without asking" is left for dots stage 1's rules, where it is one of the outcomes.
 
-My recommendation is A, with B's lines as the expanded view of a row.
+**Effort:** part 1 small, part 2 small, part 3 medium.
 
-## 6. Unchanged lines in diffs
+## 6. Links into Studio
 
-The diff library can expand the lines between hunks when it has both versions of the file. Studio
-sends only the patch today. Needed: an endpoint for a file at a revision (`git show <rev>:<path>`
-in the computer, size-capped), the diff's loader asking for both sides on the first expansion,
-and "Show 20 more lines" and "Show all" between hunks. Effort: small to medium; it waits for the
-scroll-flicker fix in the same component.
+Agents may write `studio:` links: `[the rule](studio:network/rule?host=github.com)`.
 
-## 7. Dots, what's left
+- Only in the agent's own message text; tool output, watch results, memory, tasks and Lead's day
+  render them as plain text.
+- A fixed grammar of places: the network list (filtered by host), an MCP server and its tools, a
+  secret by name, a computer and a tab, a teammate and a tab, a settings section, a review. Search
+  parameters are never passed through: several routes prefill forms from them.
+- Rendered as a chip whose label Studio writes from the destination ("Network · github.com"),
+  so the agent's text can't mislabel it.
+- Agents get the list from `studio links`. Effort: small.
 
-Built: MCP scripting and watches (the first piece of stage 1), remote access with passkeys, the
-phone. Left, from [dots-comparison.md](dots-comparison.md):
+## 7. Suggested changes
 
-- **Stage 1, a primary agent within your rules:** rules in plain words with four outcomes, one
-  reviewer for browser actions, MCP calls, messages and pushes, Lead dispatching within the
-  rules, and wake-ups and event triggers. Section 1 above is its wake-up half; section 4's
-  suggestions give the reviewer a place to send what it won't allow.
-- **Stage 2:** read-only research runs.
-- **Stage 3:** a laptop as a second computer.
-- **Stage 4:** notifications while no page is open, a messaging channel, voice, always on.
+Suggestions are approval kinds, `suggest.<operation>`, like a soul edit: the payload sits on the
+approval, and Allow calls the same server function as the settings page, in one transaction.
 
-Its open decisions are unchanged: which stages, notifications and channels, and the reviewer's
-model and cost.
+- Each kind has a strict typed payload (unknown fields refused), and its scope is the asking
+  computer or teammate. The card computes before and after when shown and refuses a change whose
+  base moved.
+- Its tier (who may decide it, on a phone, with a passkey) comes from the settings operation's
+  in `internal/api/tiers.go`. An operation in the Local tier can never be a kind, by a test.
+  Never as a kind either: secrets and their hosts and scopes, security levels, proxy rules,
+  remote access, host folders and logins, commit signing, updates, other teammates' settings, the
+  budget.
+- Caps and replacement as for soul edits: one pending per kind and subject, older ones replaced.
+- The card is marked **Suggested** with the agent's reason as the agent's words. Suggestions
+  don't block the agent (section 1) and don't notify the OS; the settings page they concern shows
+  a banner, "2 suggested changes", that opens them.
+- `studio suggest <kind> ...` makes one.
+- Kinds that have no flow today, first: a network rule (add, change, delete) for this computer,
+  and a tool's policy on an MCP server this computer has. Giving a computer an MCP server
+  (`mcp.connect`), soul edits and the hold-and-ask network card already exist; they get the
+  Suggested look, not a new flow.
 
-## Decisions for you
+**Effort:** medium for the mechanism and two kinds.
 
-1. **Agents' schedules:** approval per schedule with a per-teammate "Schedule without asking"
-   switch and a budget (recommended), or always without asking within the budget?
-2. **Services in computers** (section 1): build now, or wait until you miss them (recommended)?
-3. **Views per tool** (section 3, stage B): the utility model writes one per tool definition, a
-   small paid call each time a tool is new or changed. OK, or forms from the schema only?
-4. **First suggestion kinds** (section 4): network rules, MCP assignment and schedules first
-   (recommended)?
-5. **The desk:** A, B or C from the mockups?
-6. **Order:** 2 and 3A first (small, visible), then 1 and 4, then 3B and 3C (recommended).
+## 8. The desk as one list
+
+Today the desk is a timeline of a card per thread, with day dividers and smaller events. The
+sidebar already lists threads as rows, so the desk should add what the sidebar can't: grouped by
+what needs the user, with the waiting cards inline, one line of the last message, a thread's
+jobs and reminders as badges, and suggestions in their own group below *Needs you*. Mockups
+compare an inbox (A), a running log (B) and two panes (C); A is recommended. The desk is
+decided before section 2's badges and section 7's group land on it.
+
+## 9. Dots, what's left
+
+Built: MCP scripting and watches, remote access with passkeys, the phone. Left, from
+[dots-comparison.md](dots-comparison.md): stage 1's rules in plain words and one reviewer for
+browser actions, MCP calls, messages and pushes, Lead dispatching within the rules, and event
+triggers (section 5 gives it reminders, proposed schedules and a budget); stage 2's read-only
+runs; stage 3's laptop as a computer; stage 4's notifications, channels, voice and always-on.
+
+## Cut
+
+A soul migration onto suggestions, a view editor, a model or harness suggestion kind, a
+separate "service" kind (jobs cover it), and per-call views written fresh for each review.

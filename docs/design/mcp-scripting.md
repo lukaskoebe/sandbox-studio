@@ -1,6 +1,6 @@
 # MCP scripting, limits and watches (design)
 
-Status: built, 2026-12-07, unreleased. The owner approved the design on 2026-12-07 and then
+Status: built 2026-12-07, released in v0.37.0. The owner approved the design on 2026-12-07 and then
 allowed one new Go dependency for the watches' conditions (gojq, see
 [Conditions](#conditions)). Package `internal/mcp` (`limits.go`, `script.go`, `watch.go`,
 `watchjq.go`), the command in `internal/agentcall` (`mcpscript.go`, `mcpwatch.go`). The user
