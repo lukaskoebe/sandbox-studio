@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -84,14 +85,39 @@ func (m *mcpUpstream) server() *sdk.Server {
 			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "found 1 issue for " + in.Query}}}, nil, nil
 		})
 	type issue struct {
-		Title string `json:"title"`
+		Title    string   `json:"title"`
+		Priority string   `json:"priority"`
+		Labels   []string `json:"labels"`
 	}
-	sdk.AddTool(s, &sdk.Tool{Name: "create_issue", Description: desc},
+	open := true
+	sdk.AddTool(s, &sdk.Tool{Name: "create_issue", Description: desc, InputSchema: issueSchema, Annotations: &sdk.ToolAnnotations{OpenWorldHint: &open}},
 		func(_ context.Context, _ *sdk.CallToolRequest, in issue) (*sdk.CallToolResult, any, error) {
-			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "created issue: " + in.Title}}}, nil, nil
+			text := "created issue: " + in.Title
+			if in.Priority != "" {
+				text += " (" + in.Priority + ")"
+			}
+			if len(in.Labels) > 0 {
+				text += " [" + strings.Join(in.Labels, ", ") + "]"
+			}
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}, nil, nil
 		})
 	return s
 }
+
+// issueSchema is create_issue's input, with a field of each kind the card's form shows: the
+// title the tests call it with, long text, an enum, a list, a date, a switch, an object, a
+// number, and a field that looks like a secret.
+var issueSchema = json.RawMessage(`{"type":"object","required":["title"],"properties":{
+	"title":{"type":"string","title":"Title","description":"A one-line summary of the issue.","maxLength":200},
+	"body":{"type":"string","title":"Description","description":"What happened, in Markdown.","maxLength":20000},
+	"priority":{"type":"string","enum":["low","normal","high","urgent"],"description":"How soon someone should look at it."},
+	"labels":{"type":"array","items":{"type":"string"},"description":"Labels to put on the issue."},
+	"due":{"type":"string","format":"date","description":"When it is due."},
+	"notify":{"type":"boolean","description":"Email the project's watchers."},
+	"assignee":{"type":"object","description":"Who the issue goes to.","properties":{"name":{"type":"string"},"email":{"type":"string","format":"email"}}},
+	"project_id":{"type":"integer","description":"The project's ID."},
+	"api_token":{"type":"string","description":"A token for the tracker's API."}
+}}`)
 
 // MCPCall is a call the guest's agent made to an MCP server Studio owns, at
 // https://mcp.studio.internal/<slug>, through the gateway. A call with no tool lists the tools.

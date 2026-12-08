@@ -67,6 +67,23 @@ const calls = [
   },
   // A tool of the agent's own, named like no server.
   { title: "web_fetch", kind: "other", input: { url: "https://example.com" } },
+  // A call the user edited on its card before it ran, as Claude Code reports it.
+  {
+    title: "mcp__tracker__update_issue",
+    kind: "other",
+    input: { id: 42, title: "Fix login" },
+    content: [
+      {
+        type: "content",
+        content: {
+          type: "text",
+          text:
+            "Studio: the user edited this call before it ran (approval editedcall1).\n" +
+            '- /title: "Fix login" → "Fix sign-in on Safari"',
+        },
+      },
+    ],
+  },
 ]
 
 /** A chat whose one request made calls, each in its harness's form. */
@@ -123,6 +140,29 @@ async function chatWithCalls(page: Page, api: Api, env: string) {
   })
   await page.route(/\/api\/environments\/[^/]+\/mcp(\?.*)?$/, (route) =>
     route.fulfill({ json: [{ slug: "tracker", title: "Issue Tracker" }] })
+  )
+  await page.route(/\/approvals\/editedcall1$/, (route) =>
+    route.fulfill({
+      json: {
+        id: "editedcall1",
+        kind: "mcp.call",
+        status: "approved",
+        mcpCall: {
+          mcp: "m1",
+          slug: "tracker",
+          title: "Issue Tracker",
+          tool: "update_issue",
+          toolHash: "h",
+          sandboxId: id,
+          computer: "calls",
+          readOnly: false,
+          edited: true,
+          asked: { id: 42, title: "Fix login" },
+          arguments: { id: 42, title: "Fix sign-in on Safari" },
+          changes: [{ op: "replace", path: "/title" }],
+        },
+      },
+    })
   )
   await page.reload()
   await main
@@ -213,6 +253,16 @@ test("an agent's MCP calls name their server and tool, with their arguments as a
   ])
   await list.getByRole("button", { name: "Raw" }).click()
   await expect(list).toContainText("| head -20")
+
+  // A call the user edited shows the arguments it ran with, and what the agent asked folded.
+  const edited = await open("Issue Tracker · update_issue")
+  await expect(edited).toContainText("You changed the call before it ran")
+  await expect(edited.getByRole("definition").first()).toHaveText("42")
+  await expect(edited.getByRole("definition").nth(1)).toHaveText(
+    "Fix sign-in on Safari"
+  )
+  await edited.getByText("As the agent asked").click()
+  await expect(edited.getByRole("definition").nth(3)).toHaveText("Fix login")
 
   // An ask about a call names it the same way, folded and open.
   const asked = main.getByRole("button", {
