@@ -30,7 +30,9 @@ binary embeds (`//go:embed`) and serves at `/`.
   parser is its own chunk, loaded when a file of it first shows, and the tokens take the
   `tok-*` classes in `styles.css`. A tool card's diff over 600 lines highlights in a worker
   (`src/lib/highlight.worker.ts`), which sends its tokens back as numbers, and a line over 2000
-  characters stays plain. Toasts: sonner.
+  characters stays plain. Toasts: sonner (`src/components/ui/sonner.tsx`). A toast swipes away
+  up or sideways. Sonner fixes a swipe's direction at its first pixel, so a touch's moves reach
+  it only after 10 px: a thumb's swipe up starts a little sideways.
 - Diffs (the Changes panel, a review, a message's changes): `@pierre/diffs`, in
   `src/components/diff-view.tsx`, loaded when one first shows. It keeps only the rows in view, in
   a Shadow DOM, and highlights with Shiki in two workers that stay once started. Its theme's

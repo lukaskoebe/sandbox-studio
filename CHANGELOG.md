@@ -12,6 +12,9 @@
   fills the window, and on a small screen its text gets smaller till a QR code as large as
   WhatsApp's fits. Before, its dialog cut the code off. The **Log** maximizes too, unwrapped,
   so a code in it keeps its shape.
+- **Swipe a toast away on a phone.** A swipe up on a toast now sends it off, though the thumb
+  starts a little sideways, as it mostly does; before, such a swipe often did nothing. A swipe
+  sideways sends it off too.
 - **Agents can link to places in Studio.** A teammate can point you at the network rules for a
   host, an MCP server, a computer's Files or a teammate's settings with a `studio:` link
   (`studio links` lists them). It shows as a button labelled with where it goes, whatever the

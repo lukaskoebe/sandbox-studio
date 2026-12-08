@@ -89,6 +89,8 @@ A passkey belongs to the name the phone opens Studio by, such as `my-pc.fritz.bo
 
 While a Studio page is open on the phone, it notifies you of new approvals, as on the computer: allow notifications when Studio asks, or in **Settings → Notifications**. On an iPhone, add Studio to the Home Screen first: Safari notifies only for Home Screen apps. Studio doesn't send push notifications to a closed page, since those go through Apple's or Google's push service.
 
+The notes Studio shows on top of the page, such as **Copied** or how an allowed call went, leave by themselves after a few seconds. Swipe one up, or sideways, to send it off sooner.
+
 ### Devices and the log
 
 **Settings → Remote access** lists the paired devices, with when each was last seen and from where, and their passkeys. **Revoke** signs one out at once: its open pages stop, its next request fails, and its passkeys are removed. **Revoke all** signs every device out and turns remote access off.
