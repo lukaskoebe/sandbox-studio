@@ -184,6 +184,9 @@ func (s *Server) Run(ctx context.Context, app http.Handler, tier func(*http.Requ
 	}
 	s.mu.Unlock()
 	if err := s.load(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil // Studio stopped while it loaded: not an error, as below.
+		}
 		return err
 	}
 	s.apply(ctx)
