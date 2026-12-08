@@ -15,9 +15,23 @@
   a local forge).
 - Streaming endpoints are plain handlers outside huma (`api.go`, `exports.go`, `uploads.go`): SSE at
   `/api/events` for change notices (see [approvals](approvals.md#realtime-and-ui)) and at
-  `…/chats/{chat}/stream` for a chat; WebSockets (`coder/websocket`) for terminal attach and
-  the browser live view; sandbox export download and import upload; a file upload into a
-  sandbox's workspace (`uploads.go`, see [guest agent](guest-agent.md#uploads)).
+  `…/chats/{chat}/stream` for a chat, which the terminal UI follows; WebSockets
+  (`coder/websocket`) for the web UI's socket `/api/live` (below), terminal attach and the
+  browser live view; sandbox export download and import upload; a file upload into a sandbox's
+  workspace (`uploads.go`, see [guest agent](guest-agent.md#uploads)).
+- `/api/live` (`live.go`, `web/src/lib/live.ts`) is one socket per web UI tab for everything the
+  tab follows: the change notices of `/api/events`, and the chats it shows, each with the events
+  of its stream. Studio speaks HTTP/1.1, on loopback and over remote access, and there a browser
+  keeps six connections to it for all its tabs; a stream per tab and per open chat took them
+  all after a few tabs, and the next chat stopped updating while requests waited. Browsers pool
+  WebSockets apart from those six. The tab sends `{"type":"follow","sub":N,"env":…,"chat":…,"after":rev}`
+  and `{"type":"unfollow","sub":N}`, where `sub` is its own name for the follow; Studio sends
+  `{"type":"change","change":…}`, `{"type":"chat","sub":N,"event":…,"rev":…,"data":…}` with
+  the chat stream's `chat`, `turn`, `item` and `queue` events, and `{"type":"end","sub":N,
+  "status":…}` when the chat is deleted (404) or can't be read. Studio subscribes to the notices
+  before the socket opens, so the tab reads again what it read before the open. A tab follows
+  at most 32 chats; one that falls behind on the notices loses the socket and opens it again,
+  and then follows its chats again from their last revs.
 - The handler chain is `api.Guard(auth.Middleware(preview.Route(…, mux)))`; the embedded UI
   (`internal/webui`) is served at `/`.
 - The e2e build (`-tags e2e`) adds a control API under `/api/e2e/` for the fake runtime. It

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A chat open in two tabs, or chats open in several, now update in every tab.** Each tab held a
+  connection to Studio for its changes and one more for each chat it showed, and a browser
+  keeps only six to Studio for all its tabs: a few tabs used them up, and the next tab's chat
+  stopped updating while its requests waited. A tab now has one connection for all of it, a
+  WebSocket, which browsers don't count among the six.
 - **News no longer holds up scheduled runs and check-ins.** A run or check-in waited, and then
   skipped, while any card was pending on the teammate's computer, including cards the agent
   doesn't wait on: a watch's news, a report to send, a refused secret, a memory conflict. Those

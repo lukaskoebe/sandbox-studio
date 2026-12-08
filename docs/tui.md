@@ -328,10 +328,10 @@ composer ready; `esc` closes the composer and a second `esc` goes back. Its comp
 it from 120 columns, and `tab` shows it in the thread's place below.
 
 A chat loads its log (`GET .../chats/{chat}?last=40`), then follows its stream (`GET
-.../chats/{chat}/stream?after=<rev>`), the SSE the web follows. Each event carries a chat, turn
-or item row at a new rev; the TUI keeps the newest version of each row, so an event that
-arrives late changes nothing. A lost stream resumes from the last rev after 2 seconds, and a
-chat that is gone (404) says so.
+.../chats/{chat}/stream?after=<rev>`), whose events the web gets over its socket. Each event
+carries a chat, turn or item row at a new rev; the TUI keeps the newest version of each row,
+so an event that arrives late changes nothing. A lost stream resumes from the last rev after 2
+seconds, and a chat that is gone (404) says so.
 
 As on the web, the log is a page: every turn's header, and the items of the last 40 turns
 (no more than 500 items). The transcript starts with `↑ 12 earlier turns · scroll up to load

@@ -478,6 +478,8 @@ Each turn in `getChat` carries `changes` (the stored list) and `undoable`.
   state, title or session changes.
 - It first sends everything changed after `after`, in rev order, then live changes. A
   reconnect resumes from the last event ID. The stream ends when the chat is deleted.
+- The web UI follows its chats over its tab's one socket, `/api/live`, with the same events
+  ([API](../api.md#http-api)); the terminal UI follows this stream.
 - Streaming text is written at most every 250 ms per item, not once per chunk.
 - Chat list changes go to the existing bus as topic `chats`, so other tabs refetch.
 

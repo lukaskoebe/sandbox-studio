@@ -85,7 +85,8 @@ change it.
 
 - `internal/events` publishes change notices as SSE at `/api/events`, with topics such as
   `approvals`, `rules`, `secrets`, `builds`, `teammates`, `chats` and `tasks`. Events say what
-  changed; clients refetch. Slow subscribers are disconnected.
+  changed; clients refetch. Slow subscribers are disconnected. The web UI gets them over its
+  tab's socket, `/api/live` ([API](api.md#http-api)), with the chats it shows.
 - Every place lists pending approvals as the same rows (`NeedsYouList` in
   `web/src/components/needs-you.tsx`): Home, a teammate's home, Network and the top bar. A
   folded row answers without more choices: Deny and Allow for a network request (as the opened
@@ -135,9 +136,9 @@ change it.
 - New approvals raise a browser notification (Notification API) once the user allows it,
   whenever Studio's window is not in front, even while its tab is in view behind another app.
   Home asks once (dismissable), and Settings → Notifications has the button for later. The pending
-  approvals keep polling in a background tab, and the change stream reopens by itself after
-  Studio restarts. A chat's stream closes while its tab is hidden and resumes from its last
-  rev: over HTTP/1.1 the browser has six connections to Studio for all its tabs.
+  approvals keep polling in a background tab, and the tab's socket stays open there and opens
+  again by itself after Studio restarts. A tab stops following its chats while it is hidden, and
+  follows them again from their last revs when it is back.
 - A sandbox's held connections gather into one notification, "<sandbox> is waiting on a
   connection", over 3 seconds, and one held again after it gave up notifies again. Settings →
   General turns these off for the browser. In the app, a notification that names all its hosts

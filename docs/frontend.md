@@ -12,10 +12,13 @@ binary embeds (`//go:embed`) and serves at `/`.
 - Routing: `@tanstack/router-plugin` with `autoCodeSplitting`; the generated tree is
   `src/routeTree.gen.ts`.
 - Data: `openapi-fetch` and `openapi-react-query` over the types generated from Studio's
-  OpenAPI document (`src/lib/api`, see [API](api.md)). `src/hooks/use-events.ts` subscribes
-  to `/api/events` and invalidates the affected queries. Lineage views don't poll: every
-  sandbox start, stop, suspend, resume, rebase, checkpoint change and history change
-  publishes on the `sandboxes` topic. A VM that stops on its own publishes nothing, so its
+  OpenAPI document (`src/lib/api`, see [API](api.md)). `src/lib/live.ts` holds the tab's one
+  socket to Studio (`/api/live`): `src/hooks/use-events.ts` listens on it for change notices
+  and invalidates the affected queries, and `useChat` (`src/lib/chats.ts`) follows a chat's
+  events on it. A new live feed belongs on that socket, not in a stream of its own: over
+  HTTP/1.1 a browser has six connections to Studio for all its tabs. Lineage views don't
+  poll: every sandbox start, stop, suspend, resume, rebase, checkpoint change and history
+  change publishes on the `sandboxes` topic. A VM that stops on its own publishes nothing, so its
   lineage status updates at the next change or reload. Each new entry in a teammate's browser
   action log publishes on the `browser` topic, so the activity shows a step as it lands.
 - Terminals: xterm.js, attached to tmux in the guest (mouse on). A drag selects in tmux, which
