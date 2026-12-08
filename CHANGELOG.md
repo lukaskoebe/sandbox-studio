@@ -83,6 +83,26 @@
   skipped, while any card was pending on the teammate's computer, including cards the agent
   doesn't wait on: a watch's news, a report to send, a refused secret, a memory conflict. Those
   no longer count.
+- **Schedules can end, and their runs can stay quiet.** A task's schedule now ends on a day or
+  after a number of runs (**Ends** in its dialog), and the task list says how far it got ("3 of
+  5 runs"). **Only tell me when something changed** marks a run quiet when Studio saw it raise
+  no card, make no change through an MCP server, push nothing and change no files; a quiet
+  run's thread isn't unread, and the task list folds quiet runs into one line. Saving a task
+  from the TUI or an older page no longer drops fields it doesn't know.
+- **Teammates can propose schedules.** A teammate can now ask to run one of its tasks on a
+  schedule (`studio task create --repeat …`, `studio task schedule`). A card shows the whole
+  task, the schedule in this Studio's time, its end, which a proposed schedule must have, and
+  the computer it runs on; nothing runs until you allow it. The schedule stays on that computer
+  and ends with it, and a schedule you set changes only by a new proposal that shows it before
+  and after.
+- **Turns of the day.** What a teammate starts without you, scheduled runs, reminders, watch
+  messages and its agent's own turns, now counts toward 48 turns a day. Past them a card asks
+  for 24 more; until you answer, runs and reminders wait and watch news goes to Home. Change the
+  number under **Turns of the day** in the teammate's settings.
+- **Agents can set themselves a reminder.** `studio remind --in 20m "check the deploy"` has
+  Studio write the note back into the same chat once, at that time, as Studio's message rather
+  than yours, starting the computer if it is off. A chat has one reminder at a time; you see it
+  above the message box, on the computer's Details and in Activity, each with **Cancel**.
 - **An MCP server's own network rules can be edited.** The rules Studio made for a local
   server's VM showed as "Other computer" on the Network page and couldn't be saved. They now
   show the server's name, the scope filter has "MCP server" (and "Browser", for a teammate's

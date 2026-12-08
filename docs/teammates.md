@@ -276,10 +276,13 @@ list.
 
 - The teammate's tasks sheet (`?profile=tasks`) lists them, not-done first and oldest first, and adds, edits and
   finishes them: `GET` and `POST /api/environments/{env}/teammates/{id}/tasks`, and `PUT
-  .../tasks/{task}`, which replaces the title, details, due day, status, schedule and sandbox.
-- A teammate's own sandboxes get four tools on the `studio` MCP server: `tasks_list` (the
-  tasks not done, or all with `include_done`), `task_create`, `task_update_status` and
-  `task_add_note`, which appends to the details after a blank line and keeps them within 8 KiB.
+  .../tasks/{task}`, which changes the title, details, due day, status, schedule and sandbox
+  it sends and keeps the rest.
+- A teammate's own sandboxes get five tools on the `studio` MCP server: `tasks_list` (the
+  tasks not done, or all with `include_done`), `task_create`, `task_update_status`,
+  `task_add_note`, which appends to the details after a blank line and keeps them within 8 KiB,
+  and `task_schedule`. `task_create` and `task_schedule` propose a schedule
+  ([below](#schedules-the-teammate-proposes)).
   Calls act on the sandbox's owner teammate, whatever the arguments name. A sandbox without an
   owner, and a browser VM, has no tasks.
 - Task text is data. It reaches a prompt only inside `<studio-tasks>` tags, which the text
@@ -298,12 +301,21 @@ The user can give a task a schedule, in the Studio host's local time (`internal/
 | `hours` | `everyHours` (1–24), `fromHour`, `toHour` | every N hours from `fromHour`, while the hour is before `toHour`, as check-ins count their window |
 
 - `paused: true` keeps the schedule and stops the runs. `sandboxId` picks the sandbox the runs
-  go to; empty means the teammate's latest. A `PUT` without `schedule` removes it.
+  go to; empty means the teammate's latest. `removeSchedule: true` on a `PUT` removes it; a `PUT`
+  that sends a schedule without `until`, `runs` or `quiet` keeps theirs.
+- **An end.** `until` (YYYY-MM-DD) is the last day it runs, `runs` (1 to 1000) how many runs it
+  starts. `scheduleRuns` counts the runs since the schedule was set; past its end the task has
+  no `nextRunAt` and the list says "1 of 1 runs · ended".
+- **Quiet runs.** With `quiet: true` ("Only tell me when something changed") a run whose first
+  turn raised no card, made no MCP write call, pushed nothing and changed no files is marked
+  quiet (`quiet` on the chat and the run), from Studio's records, not the agent's word. Its chat
+  isn't unread and chat lists say "Quiet run"; the tasks sheet folds quiet runs into one line
+  and counts them. See [scheduled-tasks](design/scheduled-tasks.md#ends-and-quiet-runs).
 - The task's `nextRunAt` is computed when the schedule is saved and after each run; an edit
   that keeps the schedule keeps it. `lastRun` is the latest logged run.
-- At most 20 of a teammate's tasks that aren't done have a schedule. Only the user sets them:
-  the teammate's tools take no schedule, since every run calls a model on the user's key.
-  `tasks_list` shows each task's schedule and next run.
+- At most 20 of a teammate's tasks that aren't done have a schedule. The user sets them; the
+  teammate proposes them, since every run calls a model on the user's key. `tasks_list` shows
+  each task's schedule and next run.
 
 Each minute the scheduler that runs check-ins also runs the due tasks (`internal/heartbeat/runs.go`).
 A due run:
@@ -332,6 +344,40 @@ late. Older times are logged as missed ("Studio was not running"), at most 24 at
 A one-off task goes `in_progress` when its run starts. A repeating task keeps its status: the
 teammate's `task_update_status done` logs the current run done and leaves the task waiting
 for its next time. The user marking a repeating task done ends its schedule.
+
+### Schedules the teammate proposes
+
+`task_create` and `task_schedule` take a schedule (`studio task schedule <id> --repeat
+days --days weekdays --time 09:00 --runs 10 --reason "…"`). It waits in a `task.schedule` card on
+Home until the user answers: the card shows the whole task, the schedule in Studio's time, its
+end, the computer the runs go to, and that the teammate can add notes to the task. **Allow
+schedule** sets it, **Decline…** keeps the task as it was with an optional note.
+
+- A proposed schedule must end: `until`, `runs`, or `repeat once`.
+- It is pinned to the computer that proposed it (`scheduleBy: teammate`) and ends when that
+  computer is deleted.
+- A schedule the user set changes only by a new proposal, which shows it before and after.
+  Taking away its own schedule needs no card.
+- A new proposal for a task replaces its waiting card, at most 5 an hour; at most 5 of a
+  teammate's proposals wait at once.
+
+See [scheduled-tasks](design/scheduled-tasks.md#schedules-agents-propose).
+
+### Turns of the day
+
+A teammate's agent may start 48 turns a day without the user by default: scheduled runs,
+reminders (`studio remind`, [agent-cli](agent-cli.md#reminders)), MCP watch messages, job
+messages and its harness's own turns, such as Claude Code waking when a background task ends.
+The user's messages, Run now and check-ins don't count. Past the budget Studio raises one card a
+day, "Atlas has used its 48 turns of the day": **Allow 24 more**, or **Not today**. Until the user
+answers, runs wait (then are skipped), reminders wait, watch news goes to Home and the harness's
+own turns are stopped.
+
+The teammate's settings show the day's turns and set the budget (`GET`/`PUT
+.../teammates/{id}/turns`, `perDay` 0 to 1000, 0 for no limit); from a remote device that is a
+step-up action. See [scheduled-tasks](design/scheduled-tasks.md#turn-budget).
+
+### Run now and the run log
 
 `POST .../tasks/{task}/run` starts a run now (Run now in the tasks sheet). It makes the same
 checks but doesn't wait: a run that can't start is a 409 that says why, and isn't logged.

@@ -107,7 +107,8 @@ On a computer, the `studio` command runs Studio's tools for its teammate. Agents
 | --- | --- |
 | `studio info` | Says which computer this is, its teammate, the ports it serves with their preview links, and its network level and rules. |
 | `studio memory search`, `get`, `page`, `remember`, `share`, `correct`, `forget` | Searches and changes the teammate's [memory](../memory/); `~/memory` holds it as files. |
-| `studio task list`, `create`, `status`, `note` | Reads and changes the teammate's tasks. |
+| `studio task list`, `create`, `status`, `note`, `schedule` | Reads and changes the teammate's tasks. `studio task create` and `studio task schedule <id>` propose a schedule with `--repeat` and an end (`--until` or `--runs`), which waits for you to [allow it](../teammates-providers/#when-a-teammate-proposes-a-schedule). |
+| `studio remind --in 20m "<note>"` | Has Studio write the note into the same chat once, at that time (`--in`, or `--at 14:30`), starting the computer if it is off. The agent reads it as Studio's message, not yours. One reminder per chat, a minute to 7 days ahead; `--cancel` cancels it. You see it above the chat's message box, on the computer's Details and in Activity, with **Cancel**. |
 | `studio git pushes`, `git repos` | Lists the computer's pushes and what became of them, and the forges' repositories. |
 | `studio pr list`, `read`, `status`, `create`, `review`, `review-status`, `checks`, `comment` | Works with pull requests; see [Git review](../git-review/#pull-requests-on-the-computer). `~/forge` holds them as files, and `studio forge sync` writes it again. |
 | `studio browser …` | Drives the teammate's [browser](../browser/); `studio browser --help` lists its commands. |

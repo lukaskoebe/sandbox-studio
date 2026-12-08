@@ -21,6 +21,11 @@ Where the build differs from the text:
 - `GET .../teammates/{id}/task-runs` lists the latest 20 runs of all the teammate's tasks, for
   the Activity list.
 
+Built later (2026-12-08, [agent-work-and-review.md](agent-work-and-review.md#5-schedules-and-reminders)):
+[ends and quiet runs](#ends-and-quiet-runs), [schedules agents propose](#schedules-agents-propose),
+the [turn budget](#turn-budget) and [reminders](#reminders), below section 8. They change
+section 4 (the teammate proposes schedules now) and section 5 (a `PUT` keeps what it leaves out).
+
 A task on a teammate's list can get a schedule. At the scheduled time, the teammate works on
 that task in a chat of its own: once, on a date and time, or again and again (on some days at
 a time, or every few hours). Examples: "every weekday at 09:00, read the CI failures of the
@@ -104,11 +109,10 @@ are, and that they aren't its job.
 ## 4. Who may schedule
 
 - **The user** sets, pauses and removes schedules: on the Tasks tab, and via the API.
-- **The teammate can't.** In this version, `task_create` and the other tools take no schedule.
-  Every run calls a model on the user's key, so an agent that could schedule itself could
-  spend without limit. `tasks_list` shows each task's schedule and its next run, so the
-  teammate knows the plan.
-- **Later:** a teammate could propose a schedule as an approval, the way a memory share works.
+- **The teammate proposes.** Every run calls a model on the user's key, so an agent that
+  could schedule itself could spend without limit: its schedules wait on a card
+  ([below](#schedules-agents-propose)), and the [turn budget](#turn-budget) bounds the runs.
+  `tasks_list` shows each task's schedule and its next run, so the teammate knows the plan.
 
 **Bounds.**
 
@@ -123,8 +127,8 @@ are, and that they aren't its job.
   - `schedule` (the object above, or absent);
   - `sandboxId` (optional; empty means the latest sandbox);
   - read-only `nextRunAt` and `lastRun`: `{at, outcome, reason, chatId}`.
-- `POST` and `PUT .../tasks` take `schedule` and `sandboxId`. Omitting `schedule` on a `PUT`
-  removes it, since a `PUT` replaces the task's editable fields.
+- `POST` and `PUT .../tasks` take `schedule` and `sandboxId`. A `PUT` keeps the fields it
+  leaves out ([below](#ends-and-quiet-runs)); `removeSchedule: true` takes the schedule away.
 - `POST .../tasks/{task}/run` starts a run now, for "Run now". It obeys the same checks, but
   doesn't wait: busy is a 409 that says why.
 - `GET .../tasks/{task}/runs` returns the task's run log, newest first, at most 100 runs.
@@ -168,3 +172,119 @@ schedules are set in the web.
 - An e2e test of the web dialog: set a schedule, see the sentence and the next run, Run now.
 
 No test calls a model.
+
+## Ends and quiet runs
+
+Built 2026-12-08. Every schedule may have an end and may be quiet (`internal/tasks/schedule.go`,
+`internal/heartbeat/quiet.go`).
+
+- **An end.** `until` (YYYY-MM-DD) is the last day it runs; `runs` (1 to 1000) the number of
+  runs it starts. A `once` schedule ends by itself and keeps neither. `scheduleRuns` counts the
+  runs started since the schedule was set; `nextRunAt` is empty once the end is reached, and the
+  list says "3 of 5 runs · ended". The task stays, with its schedule, for the user to renew.
+- **Quiet runs** (`quiet: true`, "Only tell me when something changed"). Studio decides from its
+  own records, not the agent's word. The first turn of a scheduled run is quiet when it ended
+  normally (`end_turn`) and, between its start and end, the computer:
+  - raised no card, other than one the security level decided at once;
+  - made no MCP call that isn't a read (`readOnlyHint`), and wasn't refused;
+  - pushed nothing;
+  - changed no files: the turn's snapshot shows none, and a turn without one counts as changed.
+
+  A quiet run's chat gets `quiet: true` (`chats.quiet`, and `task_runs.quiet`). It is not
+  unread on the web and not news in the TUI; chat lists say "Quiet run" where they say
+  "Scheduled". A later turn in it, the user's or the agent's own, ends the quiet. Run now is never
+  quiet: the user asked for it. The tasks sheet folds a task's quiet runs in a row into one
+  line ("3 quiet runs of “Inbox”") and counts them under Activity ("2 runs were quiet").
+- **A `PUT` keeps what it leaves out.** A field the request doesn't send stays, and so do a
+  schedule's `until`, `runs` and `quiet` when the schedule it sends leaves them out, so the TUI
+  and older pages don't drop them. `removeSchedule: true` takes the schedule away. The web sends
+  the end and quiet with every schedule, empty to clear them.
+- Migration 092 adds `schedule_runs` to `teammate_tasks`, `quiet` to `chats` and `task_runs`.
+
+## Schedules agents propose
+
+Built 2026-12-08 (`internal/tasks/propose.go`). `task_create` and `task_schedule` take a
+schedule, flat so the `studio` command takes it as flags: `repeat`, `date`, `time`, `days`
+(`mon,wed`, `weekdays` or `daily`), `every_hours`, `from_hour`, `to_hour`, `until`, `runs`,
+`quiet`, and a `reason` for the card. `task_create` makes the task at once and proposes its
+schedule; `task_schedule` (`studio task schedule <id>`) proposes one for a task the teammate
+has, and with `--remove` proposes taking it away.
+
+- **A `task.schedule` card.** The schedule waits until the user answers. The card shows the
+  whole task text, the schedule in Studio's time, its end, whether its runs are quiet, the
+  computer the runs go to, the first run, and that the teammate can add notes to the task (each
+  run reads it as it is then). A change shows the schedule before and after. **Allow schedule**
+  sets it; **Decline…** keeps the task as it was, with an optional note the agent reads in
+  `approval_status`; Ignore closes it.
+- **It must end.** A proposed schedule has `until` or `runs`, or runs `once`; one without is a
+  tool error that says so.
+- **Pinned to its computer.** The runs go to the computer that proposed it, whose rules and MCP
+  servers the user approved with it (`scheduleBy: teammate`). Deleting that computer ends the
+  schedule, and its log says why (a trigger in migration 093). The tasks sheet says "Set by Atlas,
+  on api".
+- **The user's schedules change only by a proposal.** An agent changes no schedule itself; each
+  change is a new card showing before and after. Taking away a schedule the teammate set
+  needs no card: the agent may always give up its own runs.
+- **Bounds.** A new proposal for a task replaces its card while it waits, at most 5 an hour per
+  task; at most 5 proposals of a teammate wait at once; the reason is at most 500 characters.
+  The 20 scheduled tasks per teammate count at Allow. A teammate's call answers at once with
+  `awaiting approval` and the approval ID.
+- The user editing the times of a teammate's schedule makes it the user's; pausing it or making
+  it quiet keeps it the teammate's.
+- "Schedule without asking" is not built; it is one of the outcomes of the rules of dots stage
+  1 ([agent-work-and-review.md](agent-work-and-review.md#9-dots-whats-left)).
+
+## Turn budget
+
+Built 2026-12-08 (`internal/budget`). A teammate may start 48 turns a day without the user by
+default: scheduled runs, reminders, MCP watch messages, job messages, and its harness's own
+turns (Claude Code waking on a background task's end). The user's messages, Run now and
+check-ins don't count. The day is Studio's local date.
+
+- **One function.** Each sender calls `budget.Spender.Spend(ctx, sandbox, kind)` before it
+  starts the turn, with `kind` one of `schedule`, `reminder`, `watch`, `job`, `own`. The
+  `Verdict` is `OK` (the turn is counted), a `Card` to wait for, or `Refused`, each with a
+  `Reason` for logs, the agent and the user.
+- **Past the budget** Spend raises one `teammate.budget` card a day per teammate: "Atlas has
+  used its 48 turns of the day", with the turns of each kind. **Allow 24 more** adds 24 to that
+  day; **Not today** refuses the rest of the day. Closing the card refuses for an hour, then
+  asks again. A card of a day before closes as "Day ended"; once the user raises the budget in
+  settings, the next turn closes it as "Budget raised".
+- **What waits.** A scheduled run waits as for a busy teammate (up to 30 minutes, then it is
+  skipped with the reason); a reminder stays pending and retries; watch news goes to Home;
+  an own turn of the harness is stopped, as Stop does. Not today skips runs, fails reminders and
+  stops own turns.
+- **The setting.** `GET` and `PUT /api/environments/{env}/teammates/{id}/turns` (`perDay`, 0 to
+  1000, 0 for no limit) on the teammate's settings, with the day's count. Changing it is a
+  step-up action from a remote device (`internal/api/tiers.go`).
+- **Jobs** (section 2 of the plan) call `Spend(ctx, sandbox, budget.Job)` before a job's message
+  starts a turn; `cmd/studio/main.go` hands them the same `turns` service.
+- Migration 093 adds `turn_budget` to `teammates` and the `teammate_turn_days` table.
+
+## Reminders
+
+Built 2026-12-08 (`internal/reminders`). `studio remind --in 20m "check the deploy"` (or `--at
+14:30`, `--at <RFC 3339>`) wakes the same chat once, a timed watch:
+
+- **Bounds.** One pending reminder per chat: a new one replaces it, and the answer says which.
+  At least a minute ahead, at most 7 days; a note of at most 1000 characters. `--in` takes Go
+  durations with days before them (`20m`, `1h30m`, `3d`); `--at HH:MM` is the next such time.
+  The answer echoes the time in Studio's local time ("14:25 (CET)").
+- **Delivery.** Every 15 seconds Studio looks for due reminders. It counts a turn of the
+  [budget](#turn-budget), starts or resumes the computer, and writes the note into the chat
+  after a turn that runs, as Studio's message, never the user's: "Reminder you set at 14:05:
+  check the deploy". The agent reads a line before it that says the message is from Studio,
+  from its own `studio remind`. The chat shows it outlined, with "Studio, from the agent's
+  reminder" under it.
+- **Ends.** Sent; cancelled by the agent (`studio remind --cancel`) or the user (Cancel in the
+  chat, the computer's Details or Activity); replaced by a newer one; dropped when the chat is
+  handed to the terminal (a deleted chat takes its reminders with it); failed when the budget
+  was refused or Studio couldn't write into the chat. `studio remind` alone says what is set.
+- **Where it shows.** Above the chat's composer ("Reminder Atlas set: Studio writes it here at
+  14:25"), on the computer's Details (Reminders), and in Activity (`chat.reminder` records:
+  set, then what became of it). The TUI shows none yet.
+- **Not on the watches' table.** Reminders have their own (`chat_reminders`, migration 094):
+  a watch polls a tool, a reminder has only a time. They share the delivery: the chat's queue,
+  the computer started for it, Studio's framing.
+- `GET /api/environments/{env}/reminders` (`sandboxId`, `chatId`, `live`) lists them, pending
+  first, ended ones for a week; `POST .../reminders/{id}/cancel` cancels one.

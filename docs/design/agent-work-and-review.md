@@ -210,6 +210,28 @@ schedule waits in a `task.schedule` card until the user approves.
 
 **Effort:** part 1 small, part 2 small, part 3 medium.
 
+Built 2026-12-08 ([scheduled-tasks.md](scheduled-tasks.md#ends-and-quiet-runs), migrations 092
+to 094). Where the build differs:
+
+- Reminders have a table of their own (`chat_reminders`), not the watches': a watch polls a
+  tool, a reminder has only a time. They share the delivery (`internal/api/reminders.go`
+  follows the watch messenger), not `internal/mcp`'s code.
+- The budget is one call, `budget.Spender.Spend(ctx, sandbox, kind)`, made by scheduled runs
+  (`internal/heartbeat/runs.go`), reminders, watch news (`internal/api/mcpwatch.go`) and the
+  harness's own turns (`chat.Service.OnOwnTurn`, which Claude Code's turns after a background
+  task reach). Jobs call it with `budget.Job`.
+- Check-ins and Run now don't count: the user set or started them.
+- Past the budget a scheduled run waits as for a busy teammate, so 30 minutes at most, then is
+  skipped; a reminder stays pending; watch news goes to Home; an own turn is stopped, as Stop
+  does. Not today skips, fails and stops them.
+- Taking away a schedule the teammate set needs no card; taking away the user's is a proposal.
+- A proposal's card subject carries the task's short ID, so two tasks of one title each have a
+  card. A newer proposal for a task replaces its card, at most 5 an hour, and 5 of a
+  teammate's wait at once.
+- A reminder refused by Not today fails, with the reason, rather than waiting a day.
+- The TUI shows ends and quiet runs, but no reminders or proposals: its sessions list has no
+  watches either.
+
 ## 6. Links into Studio
 
 Agents may write `studio:` links: `[the rule](studio:network/rule?host=github.com)`.

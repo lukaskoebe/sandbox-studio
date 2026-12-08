@@ -32,7 +32,7 @@ Choose the caret beside the teammate's name in the bar at the top, then **Settin
 - **Profile**: Identity, Model (the provider, agent and models), Commits as, and Instructions.
 - **Knowledge**: [Memory](../memory/), with **Learn from its chats** and **Tidy every night**, and Tasks.
 - **Network**: New hosts (its [network level](../network/#security-levels)), **New rules cover** (whether a rule made on one of its requests starts with only the computer that asked, all its computers, or every computer in the environment), and Rules.
-- **Routine and access**: Check-ins, [Browser](../browser/), Secrets, and Copy to another environment.
+- **Routine and access**: Check-ins, [Turns of the day](#turns-of-the-day), [Browser](../browser/), Secrets, and Copy to another environment.
 
 Changes save as you make them: a field saves once you pause typing, and when you close the settings. A change that can't be saved yet, such as an empty name, says so, and closing asks first. **Delete Iris** is at the bottom. **← Iris** above the title, Esc, or the browser's back button returns to where you opened the settings from, such as a thread. ⌘K also finds each row by what it holds, such as *stealth*, *soul* or *check-ins*.
 
@@ -108,7 +108,19 @@ Check-ins are off until you turn them on in the teammate's settings. With check-
 
 A check-in that can't run is listed under **Check-ins and runs** in the teammate's tasks with the reason: the teammate has no computer, its provider has no key, approvals are waiting on its computer (news, such as a watch's, doesn't count), or its computer isn't ready.
 
-A task can also get a schedule of its own in its dialog: once at a day and time, on some weekdays at a time, or every few hours inside a window. At each time Studio starts a new chat for that task on the teammate's latest computer, or the one you pick, and the chat list marks it as scheduled. If the teammate is busy then, the run waits up to 30 minutes. Each run starts with a clean chat, so the teammate keeps what the next run should know in the task's notes. Check-ins leave scheduled tasks to their own runs. The task list shows each schedule and its next run, and **Run now** starts a run at once. Runs, including the skipped and missed ones, are listed under **Check-ins and runs**. Only you set schedules; the teammate can't.
+A task can also get a schedule of its own in its dialog: once at a day and time, on some weekdays at a time, or every few hours inside a window. At each time Studio starts a new chat for that task on the teammate's latest computer, or the one you pick, and the chat list marks it as scheduled. If the teammate is busy then, the run waits up to 30 minutes. Each run starts with a clean chat, so the teammate keeps what the next run should know in the task's notes. Check-ins leave scheduled tasks to their own runs. The task list shows each schedule and its next run, and **Run now** starts a run at once. Runs, including the skipped and missed ones, are listed under **Check-ins and runs**.
+
+A schedule can end: under **Ends**, pick **On a day** for its last day, or **After a number of runs**. The task list then says how far it got, such as *3 of 5 runs*, and *ended* once it is done; the task stays for you to schedule again.
+
+Turn on **Only tell me when something changed** for a schedule whose runs are often uneventful, such as an inbox sweep. Studio marks a run quiet when it raised no card, made no change through an MCP server, pushed nothing and changed no files, judged from what Studio saw rather than from what the teammate says. A quiet run's thread isn't marked unread and is labeled **Quiet run**, and the task list folds quiet runs into one line and counts them.
+
+### When a teammate proposes a schedule
+
+A teammate can propose a schedule for one of its tasks, for example when you ask it to check something every morning. Nothing runs until you agree: a card on Home says *Iris wants to run “Triage the queue” on a schedule*. **Review** shows the whole task, the schedule in this Studio's time, when it ends, the computer it runs on, and that Iris can add notes to the task, which each run reads. **Allow schedule** sets it; **Decline…** takes an optional note that Iris reads. A schedule Iris proposes always ends, by a day or a number of runs, and runs only on the computer that proposed it: deleting that computer ends it. Iris can't change a schedule you set; it can only propose a new one, and the card shows the schedule before and after.
+
+### Turns of the day
+
+Scheduled runs, reminders the teammate sets itself, messages from its watches and background jobs, and turns its agent starts on its own all start work without you. A teammate may start 48 such turns a day; your own messages, **Run now** and check-ins don't count. Past that, a card says *Iris has used its 48 turns of the day*: **Allow 24 more** lets it go on, **Not today** holds the rest until tomorrow. Until you answer, its runs and reminders wait. **Turns of the day** in its settings shows today's count and changes the number; 0 means no limit.
 
 ## Ownership and deletion
 

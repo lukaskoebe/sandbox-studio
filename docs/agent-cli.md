@@ -144,6 +144,40 @@ Asking again, as after a timeout, doesn't make a second card:
 - `soul propose` with the same text and reason from the same sandbox answers with the card
   that waits; a different proposal of the teammate replaces it.
 
+## Schedules and reminders
+
+- **`studio task create <title> [--repeat …]`** and **`studio task schedule <task-id>`**
+  propose a schedule for one of the teammate's tasks: `--repeat once --date 2026-10-24 --time
+  14:00`, `--repeat days --days weekdays --time 09:00` or `--repeat hours --every-hours 4
+  --from-hour 8 --to-hour 20`, in Studio's local time, with an end (`--until <YYYY-MM-DD>` or
+  `--runs <n>`, unless it runs once), `--quiet` for runs that only tell the user when they
+  changed something, and `--reason` for the card. Nothing changes until the user allows the
+  `task.schedule` card; the command answers at once with `awaiting approval` and the approval
+  ID, which `studio wait <id>` follows. `studio task schedule <task-id> --remove` takes a
+  schedule away: at once if the teammate set it, else on the card. See
+  [scheduled-tasks](design/scheduled-tasks.md#schedules-agents-propose).
+
+### Reminders
+
+`studio remind [--in 20m | --at 14:30 | --at <RFC 3339>] "<note>"` has Studio write the note
+into the same chat once, at that time, after a turn that runs, starting the computer if it is
+off. The agent reads it as Studio's message, never the user's: "Reminder you set at 14:05: check
+the deploy". The managed instructions suggest it in place of a `sleep` while waiting on
+something slow.
+
+- **When.** `--in` takes `90s`, `20m`, `1h30m` or `3d`; `--at` an RFC 3339 time, or `HH:MM` for
+  the next such time in Studio's local time. At least a minute ahead and at most 7 days; the
+  answer gives the time in Studio's local time (`"due": "14:25 (CET)"`).
+- **One per chat.** A new reminder replaces the pending one, and the answer names it
+  (`replaced`). `studio remind` alone says what is set; `studio remind --cancel` cancels it.
+- **Only from a chat Studio runs.** A call from a terminal, or a chat handed to the terminal,
+  is refused; handing a chat to the terminal drops its reminder.
+- **It is a turn of the day.** Past the teammate's [turns of the
+  day](teammates.md#turns-of-the-day) the reminder waits for the user's card; after Not today
+  it fails.
+- The user sees it above the chat's composer, on the computer's Details and in Activity, each
+  with Cancel. See [scheduled-tasks](design/scheduled-tasks.md#reminders).
+
 ## Links into Studio
 
 `studio links` prints the `studio:` addresses a message can link to (`internal/agentcall/links.go`),

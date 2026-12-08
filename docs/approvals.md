@@ -23,6 +23,9 @@ it allows, and an answer to the old card finds it gone (`Store.RequestExactAppro
 | `credential.issue` | `studio-agent credential` asking for credentials from a secret with a kind | `internal/credentials` ([network](network.md#credentials)) |
 | `studio.report` | an agent offering a report for Studio's developers (`report_issue`) | `internal/reports` ([reports](reports.md)) |
 | `teammate.soul` | a teammate's agent proposing a new soul for itself (`soul_propose`); a newer proposal of the teammate replaces the card | `internal/souls` ([teammates](teammates.md#soul-changes)) |
+| `task.schedule` | a teammate's agent proposing a schedule for one of its tasks, or taking one away (`task_create`, `task_schedule`); a newer proposal for the task replaces the card. It doesn't hold up runs (`NoWait`) | `internal/tasks` ([scheduled tasks](design/scheduled-tasks.md#schedules-agents-propose)) |
+| `teammate.budget` | a teammate's agent past its turns of the day, once a day; Allow gives 24 more, Deny is Not today. It doesn't hold up runs (`NoWait`) | `internal/budget` ([scheduled tasks](design/scheduled-tasks.md#turn-budget)) |
+| `chat.reminder` | a reminder an agent set (`studio remind`), and what became of it, recorded as decided for Activity | nobody: Studio records it ([scheduled tasks](design/scheduled-tasks.md#reminders)) |
 | `mcp.call`, `mcp.tools` | a call to an MCP server's tool at review; tools a server added, changed or removed | `internal/mcp` ([MCP servers](mcp.md)) |
 | `chat.permission` | a permission request from an ACP agent | `internal/chat` ([chat design](design/chat-mode.md)) |
 
@@ -47,7 +50,8 @@ its approval kinds with a decide function, and the API hands the decision to the
   ask for itself); the approval then has `once: true`. Git approvals take an optional `note`;
   `browser.action` takes `remember` to allow or deny the action on that origin from now on.
   `teammate.soul` takes `soul`, the soul as the user edited it, with allow (at most 16 KiB;
-  without it the proposal is saved), and `note` for the agent with deny.
+  without it the proposal is saved), and `note` for the agent with deny. `task.schedule`
+  takes `note` with deny too.
 - `POST /api/environments/{env}/approvals/{id}/revert` undoes a decision of the AI reviewer. Other
   decisions can't be reverted, and a reviewer's decision only once.
 
