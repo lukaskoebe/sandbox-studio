@@ -15,10 +15,11 @@ Each teammate is listed under **Teammates** in the sidebar, where a word says wh
 
 The teammate's page starts on its desk. The bar at the top says what it does after its name, such as *working on 2 chats* or *idle since 10:42*, and what keeps it from working, such as **No provider**. Below:
 
-- **Needs you**: what waits for you, as the same rows as on Home, each with its answer.
-- Its agents in terminals, and its browser while it browses, with **Watch**.
-- Its threads as cards by day, marked **New** while one has something you haven't seen, with what it learned and its tasks between them. A thread that waits for you says for what, such as *Asks to run make test*.
-- Its computers, each with **Terminal**, **Browser** and **Files**, and **Another computer**. A computer that is off says **Off** and has **Start** (**Resume** for a suspended one); its **Terminal** and **Files** start it too and open once it is up.
+- **Needs you**: what waits for you, as the same cards as on Home, each with its answer.
+- Its browser while it browses, with **Watch**.
+- Its threads as one list, newest first, grouped by what needs you: **Needs you**, **Working** (its agents in terminals too) and **Earlier**. Each row has the thread's title, one line of where it stands and when; a thread that waits for you says for what, such as *Asks to run make test*, and a dot marks one with something you haven't seen. The thread at work shows its last lines under its row, with **Open thread** and **Stop**. Up and Down move between the rows, and right-click opens the thread's menu.
+- Its computers, each with **Terminal**, **Browser** and **Files**, and **Another computer**. A computer that is off says **Off** and has **Start** (**Resume** for a suspended one); its **Terminal** and **Files** start it too and open once it is up. On a phone they are a line of names above the threads.
+- **Lately**: what it learned, with **Forget**, its tasks added and done, and its work in terminals, each in a short row.
 
 The box at the bottom sends a **Thread**, a message that starts a thread on the computer named under it; a **Task**, which goes on its task list and which it starts on right away; or **Teach**, a fact for its memory without a thread. The three sit side by side under the box, and the button says what happens: **Send**, **Add task** or **Remember**. After a Teach the box goes back to Thread. When the teammate offers more than one model, the box also picks the thread's model.
 

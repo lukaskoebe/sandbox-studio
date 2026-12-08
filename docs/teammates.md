@@ -245,18 +245,27 @@ The conversation opens on the teammate's home (`components/teammate/home.tsx`), 
 - its terminal sessions with a memory summary (docs/memory.md, "Session summaries"); chat
   sessions are already there as turns.
 
-The home groups them by day: each chat is a thread card (its title, a chip for a computer other
-than the one on the screen, the last answer, its requests and its state), and the rest are
-small events between them. Threads untouched for a while wait behind "Earlier threads". The
-pending approvals for the teammate close the home, a row each, and the top bar's approvals list
-leaves them out on this page. Opening a card opens the thread (`?thread=`), whose turn underway
-comes from the chat's own stream, so it updates live. The composer has three modes, side by
-side in its foot: **Thread** starts a chat on the computer the screen shows; **Task** adds a
-task (the first line is the title) and starts a chat that asks the teammate to work on it,
-with the attached files; **Teach** writes a fact to its memory as the user, without a chat,
-and refuses attached files, since a fact is text. The send button names what
-happens (Send, Add task, Remember), and after Teach the mode goes back to Thread. The name at the top opens its profile: its open tasks,
-what it knows, its computers and its settings, each also a sheet (`?profile=`).
+The home, the teammate's desk in the UI, is one list (`components/teammate/inbox.tsx`,
+[design](design/agent-work-and-review.md#8-the-desk-as-one-list)). The pending approvals for the
+teammate open it as cards under **Needs you** that decide in place, and the top bar's approvals
+list leaves them out on this page. Below, its threads are rows grouped by what needs the user
+(`deskGroup` in `lib/threads.ts`): **Needs you** (a request holds the thread up, and the row
+says what it asks), **Working** (a turn underway, or an agent in a terminal) and **Earlier**,
+newest first. A row has the thread's status, its title, one line of where it stands (the last
+paragraph of the answer, or the tool at work), the computer when the teammate has several, and
+the time; a mark says it has news. The thread the home follows, the newest at work, opens its
+last lines under its row with Open thread and Stop; its stream comes from the chat itself, so
+it updates live. Up and Down move between the rows, and a row's context menu is the sidebar's.
+Finished threads older than two weeks wait behind "N older threads". Beside the list, its
+computers as cards (a line of names on a narrow page) and **Lately**: the facts it learned, its
+tasks added and done, and its terminal sessions, two lines at most each. Opening a row opens
+the thread (`?thread=`). The composer has three modes, side by side in its foot: **Thread**
+starts a chat on the computer the screen shows; **Task** adds a task (the first line is the
+title) and starts a chat that asks the teammate to work on it, with the attached files;
+**Teach** writes a fact to its memory as the user, without a chat, and refuses attached files,
+since a fact is text. The send button names what happens (Send, Add task, Remember), and after
+Teach the mode goes back to Thread. The name at the top opens its profile: its open tasks, what
+it knows, its computers and its settings, each also a sheet (`?profile=`).
 
 ## Tasks
 

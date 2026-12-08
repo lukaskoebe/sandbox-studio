@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A teammate's desk lists its threads as one list.** A card per thread, by day, was hard to
+  read. The desk now opens with the cards that wait for you, then its threads as rows grouped
+  by what needs you (Needs you, Working, Earlier), each with one line of where it stands and
+  when; the thread at work shows its last lines under its row, with Open thread and Stop. What
+  it learned, its tasks and its work in terminals are short rows under Lately, beside the
+  computers. On a phone, the computers are a line of names above the threads.
 - **A login that ended says so.** When a browser's or the Studio app's login ends, its page now
   says **Your login ended** and why: Studio's update ended logins from before it, it ran out
   after 30 days, or it was signed out, as Sign out everywhere does. It says how to log in

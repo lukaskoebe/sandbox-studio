@@ -235,25 +235,31 @@ Double-click resets the split; the arrows move it, and past either end fold or e
 
 - Home: its status goes into the top bar's status slot (`<name> now`): working on N chats, else
   its presence word and since when, with what keeps it from working
-  (`hooks/use-teammate-presence.ts`); with nothing on the Now card it names a harness or
-  program in a terminal and links to it. Each thing shows once: **Needs you** lists what waits
-  for you as Home's rows (`NeedsYouList`; Review opens a push on Changes), and the **Now** card
-  is there only while its agents work in terminals (each with Open) or it browses. Below it
-  the threads as cards, newest day first (title, a chip for another computer, the last answer,
-  and what waits in it in words, "Asks to run make test", else the number of requests and its
-  state; New while it has changes this browser hasn't seen: `lib/chat-seen.ts`, revs in
-  localStorage), the small events between them (facts it
-  learned, with Forget; tasks; terminal work; check-ins). One composer starts a thread on the
-  computer on the screen (or another it picks), adds a task, or teaches a fact. Beside the
-  threads on a wide page, above them on a narrow one, its computers as stacked cards: state, a
-  fork's base, and Terminal, Browser and Files, each opening the desk on that tab; then a quiet
-  "+ Another computer". A computer that is off says Off and has a
-  green Start (Resume when suspended), and its Terminal and Files start it as they open; its
-  browser button waits until it runs. The composer's line says "off, it starts as you type".
-  The folded screen's rail has the same start as a power button (`FoldedStart`). A narrow
-  page shows the first two and All N computers.
-- The desk: the home in brief beside the open computer: what waits,
-  the threads with their state, its agents in terminals, its computers, and the composer.
+  (`hooks/use-teammate-presence.ts`); while the list and the Now card have none of its work it
+  names a harness or program in a terminal and links to it. Each thing shows once: **Needs
+  you** lists what waits for you as Home's cards (`NeedsYouList`; Review opens a push on
+  Changes), and the **Now** card is there only while it browses. Below it the threads as one list (`teammate/inbox.tsx`,
+  `ThreadInbox`), grouped by what needs you (`deskGroup` in `lib/threads.ts`): Needs you,
+  Working (its agents in terminals as rows too) and Earlier, newest first. A row has the
+  thread's dot, its title, one line (what waits in it in words, "Asks to run make test", the
+  tool at work, or the last paragraph of prose in the answer), the computer when there are
+  several, the time, and a mark while it has changes this browser hasn't seen
+  (`lib/chat-seen.ts`, revs in localStorage). On a wide list a row is one line, on a narrow one
+  two. The thread the home follows, the newest at work with nothing waiting, opens its last
+  lines under its row with Open thread and Stop. Up and Down move between rows; right-click
+  opens the sidebar's thread menu. A row takes badges (`RowBadge`, for jobs and reminders) and
+  the page a list of card groups (`CardGroup`, for Suggested below Needs you); nothing fills
+  them yet. **Lately** has the rest, two lines at most each: facts it learned, with Forget;
+  tasks; terminal work. One composer starts a thread on the computer on the screen (or another it picks), adds
+  a task, or teaches a fact. Beside the threads on a wide page its computers as stacked cards:
+  state, a fork's base, and Terminal, Browser and Files, each opening the desk on that tab; then
+  a quiet "+ Another computer". A computer that is off says Off and has a green Start (Resume
+  when suspended), and its Terminal and Files start it as they open; its browser button waits
+  until it runs. The composer's line says "off, it starts as you type". The folded screen's
+  rail has the same start as a power button (`FoldedStart`). A narrow page has them as a line
+  of names above the threads, each opening the computer, and Lately below.
+- The desk: the home in brief beside the open computer: what waits, the threads as the same
+  list in two-line rows (the first 8, then All N threads), its computers, and the composer.
   Expand gives the home the page again, Fold leaves the computer the page.
 - A thread: Back to the teammate, its title and state, and ⋯ to continue it in the agent's
   terminal or delete it; then the chat and its composer. Its changes and terminal show on the

@@ -218,6 +218,25 @@ jobs and reminders as badges, and suggestions in their own group below *Needs yo
 compare an inbox (A), a running log (B) and two panes (C); A is recommended. The desk is
 decided before section 2's badges and section 7's group land on it.
 
+Built 2026-12-08 as A ([teammates](../teammates.md#the-conversation), `teammate/inbox.tsx`):
+the waiting cards first, then the threads in Needs you, Working and Earlier, the thread at work
+open on its last lines with Open thread and Stop. Differences from the mockup:
+
+- A waiting row says what it asks in the cards' words ("Asks to run make test"), as the thread
+  cards did, rather than "Waits on Network access: …".
+- A row names its computer only when the teammate has more than one.
+- What the sidebar can't show and the mockup left out, the facts learned, tasks added and done
+  and terminal sessions, is a **Lately** list of short rows under the computers (below the
+  threads on a narrow page). Agents in terminals are rows under Working; the Now card stays for
+  the browser alone.
+- The last lines open on a wide list only; a phone has the rows alone.
+- Finished threads older than two weeks wait behind "N older threads" at the list's foot.
+- The desk beside an open computer has the same list in two-line rows, the first 8, then All N
+  threads.
+- Left for later: section 7's group goes in the page's list of card groups (`CardGroup` in
+  `home.tsx`), section 2's and 5's badges in a row's `badges` (`RowBadge` in `inbox.tsx`), and
+  a thread whose jobs run can move to Working in `deskGroup` (`lib/threads.ts`).
+
 ## 9. Dots, what's left
 
 Built: MCP scripting and watches, remote access with passkeys, the phone. Left, from
