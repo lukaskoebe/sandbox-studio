@@ -175,6 +175,7 @@ test("a template's sentence shows the call's values, the rest under Other detail
     "Studio’s card sentence:"
   )
   await expect(row.getByRole("button", { name: /Reset/ })).toHaveCount(0)
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
 })
 
 test("the utility model writes a tool's sentence at its first review; Reset drops it", async ({
@@ -248,6 +249,7 @@ test("the utility model writes a tool's sentence at its first review; Reset drop
     "Send a message to 15550100@s.whatsapp.net: “On my way”"
   )
   await api.dismissApprovals()
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
 })
 
 test("a view Studio refuses leaves the form; markup is only ever text", async ({
@@ -306,4 +308,5 @@ test("a view Studio refuses leaves the form; markup is only ever text", async ({
     "<i>Note</i> (text)"
   )
   await api.dismissApprovals()
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
 })
