@@ -514,6 +514,51 @@ func (r *Runtime) Control() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, g.State())
 	})
+	// A job ends by itself, or writes more (jobs.go).
+	mux.HandleFunc("POST /api/e2e/sandboxes/{id}/jobs/{name}", func(w http.ResponseWriter, req *http.Request) {
+		g, ok := r.Guest(req.PathValue("id"))
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		var body struct {
+			Output string `json:"output"`
+			Exit   *int   `json:"exit"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 64<<10)).Decode(&body); err != nil {
+			http.Error(w, "want {output, exit}", http.StatusBadRequest)
+			return
+		}
+		var err error
+		if body.Exit != nil {
+			err = g.ExitJob(req.PathValue("name"), *body.Exit, body.Output)
+		} else {
+			err = g.WriteJob(req.PathValue("name"), body.Output)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	// A chat's scripted agent sends a session update on its own, such as a background task's.
+	mux.HandleFunc("POST /api/e2e/sandboxes/{id}/acp/{chat}/update", func(w http.ResponseWriter, req *http.Request) {
+		g, ok := r.Guest(req.PathValue("id"))
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(req.Body, 64<<10))
+		if err != nil || !json.Valid(raw) {
+			http.Error(w, "want a session update", http.StatusBadRequest)
+			return
+		}
+		if err := g.NotifyACP(req.PathValue("chat"), raw); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/ports", func(w http.ResponseWriter, req *http.Request) {
 		g, ok := r.Guest(req.PathValue("id"))
 		if !ok {

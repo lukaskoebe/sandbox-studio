@@ -80,6 +80,9 @@ type Guest struct {
 	browser  *browserVM // the browser of this boot, once Studio sent a browser stream
 	acp      []*acpProcess
 	noImages bool // the chat agents it starts can't take images
+	// jobs are the agents' jobs of this boot, and jobWatches wake their watch streams (jobs.go).
+	jobs       []*fakeJob
+	jobWatches []chan struct{}
 }
 
 type session struct {
@@ -108,7 +111,7 @@ func (g *Guest) boot(socket string, egress runtime.Egress) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	stop := make(chan struct{})
-	g.stop, g.egress, g.sessions, g.browser = stop, egress, map[string]*session{}, nil
+	g.stop, g.egress, g.sessions, g.browser, g.jobs = stop, egress, map[string]*session{}, nil, nil
 	go g.run(socket, stop)
 }
 
@@ -308,6 +311,14 @@ func (g *Guest) handle(st net.Conn) {
 		err = g.serveCompanionLog(st, br)
 	case agentproto.KindMCPCompanionTerm:
 		err = g.serveCompanionTerm(st, br)
+	case agentproto.KindJobStart:
+		err = g.serveJobStart(st, br)
+	case agentproto.KindJobStop:
+		err = g.serveJobStop(st, br)
+	case agentproto.KindJobLog:
+		err = g.serveJobLog(st, br)
+	case agentproto.KindJobWatch:
+		err = g.serveJobWatch(st, br)
 	case agentproto.KindFiles:
 		var req agentproto.FilesRequest
 		if err = agentproto.ReadJSONLine(br, &req); err == nil {
