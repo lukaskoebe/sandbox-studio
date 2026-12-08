@@ -96,9 +96,9 @@
   and ends with it, and a schedule you set changes only by a new proposal that shows it before
   and after.
 - **Turns of the day.** What a teammate starts without you, scheduled runs, reminders, watch
-  messages and its agent's own turns, now counts toward 48 turns a day. Past them a card asks
-  for 24 more; until you answer, runs and reminders wait and watch news goes to Home. Change the
-  number under **Turns of the day** in the teammate's settings.
+  and job messages and its agent's own turns, now counts toward 48 turns a day. Past them a
+  card asks for 24 more; until you answer, runs and reminders wait and watch and job news goes
+  to Home. Change the number under **Turns of the day** in the teammate's settings.
 - **Agents can set themselves a reminder.** `studio remind --in 20m "check the deploy"` has
   Studio write the note back into the same chat once, at that time, as Studio's message rather
   than yours, starting the computer if it is off. A chat has one reminder at a time; you see it

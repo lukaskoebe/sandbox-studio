@@ -370,8 +370,8 @@ reminders (`studio remind`, [agent-cli](agent-cli.md#reminders)), MCP watch mess
 messages and its harness's own turns, such as Claude Code waking when a background task ends.
 The user's messages, Run now and check-ins don't count. Past the budget Studio raises one card a
 day, "Atlas has used its 48 turns of the day": **Allow 24 more**, or **Not today**. Until the user
-answers, runs wait (then are skipped), reminders wait, watch news goes to Home and the harness's
-own turns are stopped.
+answers, runs wait (then are skipped), reminders wait, watch and job news go to Home and the
+harness's own turns are stopped.
 
 The teammate's settings show the day's turns and set the budget (`GET`/`PUT
 .../teammates/{id}/turns`, `perDay` 0 to 1000, 0 for no limit); from a remote device that is a

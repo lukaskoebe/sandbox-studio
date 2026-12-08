@@ -251,14 +251,15 @@ check-ins don't count. The day is Studio's local date.
   asks again. A card of a day before closes as "Day ended"; once the user raises the budget in
   settings, the next turn closes it as "Budget raised".
 - **What waits.** A scheduled run waits as for a busy teammate (up to 30 minutes, then it is
-  skipped with the reason); a reminder stays pending and retries; watch news goes to Home;
-  an own turn of the harness is stopped, as Stop does. Not today skips runs, fails reminders and
+  skipped with the reason); a reminder stays pending and retries; watch and job news go to
+  Home; an own turn of the harness is stopped, as Stop does. Not today skips runs, fails reminders and
   stops own turns.
 - **The setting.** `GET` and `PUT /api/environments/{env}/teammates/{id}/turns` (`perDay`, 0 to
   1000, 0 for no limit) on the teammate's settings, with the day's count. Changing it is a
   step-up action from a remote device (`internal/api/tiers.go`).
-- **Jobs** (section 2 of the plan) call `Spend(ctx, sandbox, budget.Job)` before a job's message
-  starts a turn; `cmd/studio/main.go` hands them the same `turns` service.
+- **Jobs** spend a `job` turn when a job's end is written into its chat
+  (`internal/api/jobs.go`, as watch news does in `mcpwatch.go`); past the budget the news goes
+  to Home.
 - Migration 093 adds `turn_budget` to `teammates` and the `teammate_turn_days` table.
 
 ## Reminders

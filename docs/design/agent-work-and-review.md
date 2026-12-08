@@ -219,11 +219,12 @@ to 094). Where the build differs:
 - The budget is one call, `budget.Spender.Spend(ctx, sandbox, kind)`, made by scheduled runs
   (`internal/heartbeat/runs.go`), reminders, watch news (`internal/api/mcpwatch.go`) and the
   harness's own turns (`chat.Service.OnOwnTurn`, which Claude Code's turns after a background
-  task reach). Jobs call it with `budget.Job`.
+  task reach). Jobs spend `budget.Job` when a job's end is written into its chat
+  (`internal/api/jobs.go`).
 - Check-ins and Run now don't count: the user set or started them.
 - Past the budget a scheduled run waits as for a busy teammate, so 30 minutes at most, then is
-  skipped; a reminder stays pending; watch news goes to Home; an own turn is stopped, as Stop
-  does. Not today skips, fails and stops them.
+  skipped; a reminder stays pending; watch and job news go to Home; an own turn is stopped, as
+  Stop does. Not today skips, fails and stops them.
 - Taking away a schedule the teammate set needs no card; taking away the user's is a proposal.
 - A proposal's card subject carries the task's short ID, so two tasks of one title each have a
   card. A newer proposal for a task replaces its card, at most 5 an hour, and 5 of a

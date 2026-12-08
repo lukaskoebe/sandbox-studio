@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
@@ -32,6 +33,11 @@ func (m jobMessenger) SendJobNews(ctx context.Context, env, chatID, text string,
 	}
 	if c.State == store.ChatTerminal {
 		return errors.New("the thread runs in a terminal, so Studio can't write in it")
+	}
+	// The news starts a turn without the user: it counts toward the teammate's turns of the
+	// day, and past them goes to Home instead, as a watch's does.
+	if err := m.lead.s.spend(ctx, env, c.SandboxID, budget.Job); err != nil {
+		return err
 	}
 	if err := m.lead.ready(ctx, env, c.SandboxID); err != nil {
 		return err
