@@ -794,6 +794,68 @@ needs Scripting as any `studio mcp` call does; only the CLI makes one, so the ha
 client can't. Its subject ends in `/draft`, so a draft and a call to review with the same
 arguments are two cards.
 
+### A sentence per call
+
+A tool can have a **view**: a sentence that says what a call does with the call's values in it,
+"Send a message to **15550100@s.whatsapp.net**: *“See you at 6”*", which the card shows above
+the arguments (`internal/mcp/views.go`, `web/src/components/mcp/call-view.tsx`). Under it is the
+tool's real name, as "AI-written summary of `send_message`" or "Studio's summary of
+`create_issue`". The arguments the sentence doesn't show whole are under **Other details**,
+open: so a sentence can't hide one. **All arguments** shows the whole form instead, **Raw** the
+JSON, and **Edit** works as without a view, with the sentence following the edit.
+
+A view is data, not markup:
+
+```json
+{"sentence": "Create an issue {title}[ due {due}][ for {assignee.name}]",
+ "fields": {"due": {"label": "Due", "format": "date"},
+            "project_id": {"label": "Project", "technical": true}}}
+```
+
+- **`sentence`**: one line of plain words. `{path}` puts in an argument's value: a property of
+  the input schema, or of an object property joined with a dot, three deep at most. A part in
+  `[ ]` is left out when an argument in it isn't set. At least one placeholder, at most 8, and
+  240 characters.
+- **`fields`**, by argument path, each optional: `label` (40 characters, shown when the value is
+  pointed at and when it isn't set), `format` (`text`, the default; `message`, free text,
+  quoted, a long one cut with Show all; `phone`, `email` and `number`, as they are, in mono;
+  `date`, in the reader's words, with the value itself when it has a time) and `technical` (an
+  argument a person needn't read: it goes last under Other details, as **Technical**).
+
+Studio checks a view before it is used, every time: strict JSON, no unknown key, at most 8 KB
+and 64 fields, every path one the tool's schema declares (not into a list), no line break,
+control or format character, and no link (`://`, `www.`, `mailto:`, `javascript:`, `data:`) in
+the sentence or a label. The card treats it as text all the same: the sentence's words, the
+labels and the values are never markup, links or images. A view never looks anything up, such
+as an ID's name, since that would be a call nobody reviewed. A value the sentence can't show
+whole (an object, or a list of objects) shows as "[label, below]" and is under Other details;
+a placeholder deeper than the top level, such as `{assignee.name}`, leaves its whole argument
+there too.
+
+**Where a view comes from**, the first that fits:
+
+1. **Studio's templates.** `templates.json` carries `views` by tool, for a server set up from
+   that template or from a registry entry with the same `server.json` name. Studio ships views
+   for GitHub's `issue_write`, `create_issue`, `add_issue_comment` and `create_pull_request`,
+   and Linear's `create_issue` and `create_comment`. One that names an argument the server's
+   tool doesn't have is skipped.
+2. **The utility model.** A tool's first review has the environment's utility model (the one
+   memory uses: [memory](memory.md)) write one, in the background: the card shows the form at
+   once and the sentence when it is there (the write publishes `mcp`, and the card asks
+   again). The prompt has only the tool's name, its description (4,000 characters at most) and
+   its input schema, as JSON in a `<tool>` block it is told is untrusted: never a call's
+   arguments or anything of the user's. The write counts against memory's daily budget and
+   calls, in its usage; with no teammate whose provider has a utility model, or past the
+   budget, nothing is written. The view is stored per server and tool with the definition's
+   hash (`mcp_tool_views`, migration 099), so it is written once per definition. A call that
+   fails stores nothing and the next review asks again; an answer that fails the checks is
+   kept as refused, with why, and isn't asked for again until Reset or a new definition.
+3. **None**: the form, as before.
+
+The server's **Tools** list shows each tool's sentence, who wrote it, or why Studio refused the
+model's; **Reset** drops what the model wrote (or refused), and the tool's next review writes it
+again. There is no editor.
+
 ## Limits
 
 Every call a computer makes to a server passes rate limits first, per computer and server,
@@ -961,6 +1023,7 @@ Under `/api/environments/{env}`:
 | `GET /mcp/{id}/tools`, `PATCH /mcp/{id}/tools/{name}` | the pinned tools, with `definition`, `before` and `treatAsRead`; `{policy}`, `{treatAsRead}` or both |
 | `POST /mcp/{id}/test` | connects and lists the tools; `changed` says the list differed |
 | `GET /mcp/{id}/calls` | the call log, newest first |
+| `GET /mcp/{id}/views`, `DELETE /mcp/{id}/tools/{name}/view` | the tools' [views](#a-sentence-per-call), each with the definition's `hash`, `source` (`template` or `model`), `view`, `model`, `refused` or `writing`; Reset drops a written view (404 if none), at the tier of a tool's policy |
 | `GET /mcp/watches?sandboxId=&mcpId=&live=&limit=` | the agents' [watches](#scripting-and-watches): the live ones first, then the newest, with the server's slug and title, the computer's name, and for an ended one its `cause` |
 | `POST /mcp/watches/{id}/stop` | stops a live watch; answers it |
 | `POST /mcp/{id}/login` | starts a sign-in: `{attempt, url, mode, redirectUri}` and the `studio_mcp_login` cookie; 422 with why it can't |
@@ -997,6 +1060,14 @@ upstream serves an MCP server at `https://mcp.example.test/mcp`, and the fake gu
 `mcp.studio.internal` through the gateway (`POST /api/e2e/sandboxes/{id}/mcp`);
 `web/e2e/mcp.spec.ts` goes through setup, the locks, an allowed tool and the gate, then through
 the UI: Custom JSON, the form, a call allowed on its card, and a changed tool's diff card.
+Views: `views_test.go` checks the strict parsing and every shipped template view, and that a
+review writes a view once per definition, keeps a refused one, retries a failed call and
+writes none without a model; `internal/agentmem/call_test.go` checks the budget. In the e2e
+build the fake upstream serves a second server at `https://mcp.example.test/chat`, and a fake
+utility model (`internal/e2e/mcpview.go`) writes a good view for its `send_message`, one
+Studio refuses for `rename_label` and one full of markup for `post_note`;
+`web/e2e/mcp-views.spec.ts` checks a template's sentence and Other details, an AI-written one
+arriving on an open card, Reset, the form after a refusal, and markup shown as text.
 
 For local servers, `internal/mcp/package_test.go` checks parsing, command lines and pins, and
 `broker_test.go` runs installs and processes against a fake broker and guest: install hosts,

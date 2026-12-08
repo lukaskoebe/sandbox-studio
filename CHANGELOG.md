@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **An MCP call's card says what the call does in a sentence.** "Send a message to
+  **15550100@s.whatsapp.net**: *“See you at 6”*" shows above the arguments, with the tool's
+  real name under it, and everything the sentence leaves out under **Other details**, open.
+  Studio ships sentences for GitHub's and Linear's tools; for other tools the utility model
+  writes one at the tool's first review, from its name, description and schema only, once per
+  definition and within memory's daily budget, marked **AI-written**. Studio checks each one and
+  shows the form when it doesn't pass; **Reset** on the server's tool list drops a written one.
 - **A teammate can suggest a change to its settings, and you apply or decline it.** `studio
   suggest` offers a network rule for its computer or itself (add, change or delete), or Allow
   or Review for a tool of one of its MCP servers. The card is marked **Suggested**, with the

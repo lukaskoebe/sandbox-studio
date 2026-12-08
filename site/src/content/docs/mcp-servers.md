@@ -146,6 +146,12 @@ A call to a tool at **Review** shows an **MCP call** card on Home. It names the 
 
 A field that looks like a password, key or token can't be changed on the card: a server's credentials go in its settings and in **Secrets**, not into a call the agent reads. Studio also refuses a change that types in one of your secrets.
 
+### A sentence for each call
+
+For many tools the card first says what the call does in a sentence with the call's values in it, such as "Send a message to **15550100@s.whatsapp.net**: *“See you at 6”*". Under it is the tool's real name, and **AI-written** when Studio's AI wrote the sentence. Everything the agent set that the sentence doesn't show is under **Other details**, open, so nothing is hidden; **All arguments** shows the whole form again.
+
+Studio ships sentences for some tools of its templates, such as GitHub's and Linear's. For other tools, your teammates' utility model (the small model memory uses) writes one the first time a call of the tool waits for you, from the tool's name, description and schema only: never from a call's values or anything of yours. It counts against memory's daily budget, and without a utility model no sentences are written. The card shows the form until the sentence is there. Studio checks each sentence (no links, no markup, only arguments the tool has) and shows the form when one doesn't pass. A sentence never looks anything up, so an ID shows as the ID. On the server's page each tool says whose sentence it has; **Reset** drops one the AI wrote, and the next call writes it again.
+
 Studio holds the call for 30 seconds. After that the agent hears that the call waits for you, and gets the result with `studio wait` once you allow it ([Command line](../cli/)). A toast says how an allowed call went, **Activity** keeps each card with its outcome, and the server's **Recent calls** marks the ones you edited.
 
 ### Drafts

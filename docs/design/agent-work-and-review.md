@@ -172,6 +172,35 @@ says what the call does in a sentence with the values in it: "Send a message to
 - The model writes a view lazily, at a tool's first review, once per definition hash. No editor
   in the first version; Reset drops a written view.
 
+**Stage B built** (2026-12-08); see [mcp.md](../mcp.md#a-sentence-per-call) for what it does.
+Where it differs from the proposal above:
+
+- **One more format**, `message` (free text, quoted, cut with Show all), next to `text`,
+  `phone`, `email`, `date` and `number`. A part in `[ ]` is left out when an argument in it isn't
+  set, so one sentence fits calls with and without optional arguments.
+- **Its own route, not the card.** The view isn't put into the `mcp.call` payload: the card
+  reads `GET .../mcp/{id}/views` and takes the entry whose definition hash is its own, so a
+  view written in the background never rewrites an approval that may have been decided
+  meanwhile. Writing publishes `mcp`, which the card already refetches on. Reset is
+  `DELETE .../mcp/{id}/tools/{name}/view`, tier StepUp like a tool's policy.
+- **The budget is memory's.** The write goes through `agentmem.Service.Call`: the environment's
+  utility model (`EnvironmentUtility`), memory's daily budget of cost and calls, counted in its
+  usage. No new model plumbing; the e2e build swaps in a fake model (`internal/e2e/mcpview.go`).
+- **Refused answers are kept.** An answer that fails the checks is stored as refused, with why,
+  so the model isn't asked again for that definition until Reset; a call that fails stores
+  nothing and the next review retries. The tool list shows both.
+- **Where "Other details" draws the line.** Only top-level arguments shown whole by a
+  placeholder leave it: `{assignee.name}` leaves all of `assignee` there, and a value that is an
+  object or a list of objects shows as "[label, below]". Labels show on hover and for an unset
+  value, not as Other details' field names, which stay the real keys.
+- **Templates.** No messaging template exists, so the shipped views are GitHub's
+  (`issue_write`, `create_issue`, `add_issue_comment`, `create_pull_request`) and Linear's
+  (`create_issue`, `create_comment`). They apply to servers set up from the template or from a
+  registry entry with the same `server.json` name, and only when they fit the tool's schema.
+- **The card.** The sentence sits in a box under Arguments, captioned "AI-written summary of
+  `tool`" or "Studio's summary of `tool`"; **All arguments** brings back the whole form, and
+  Edit shows the whole form with the sentence following the edit.
+
 **Effort:** A medium, B medium.
 
 ## 4. Unchanged lines in diffs
