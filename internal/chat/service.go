@@ -457,6 +457,9 @@ type Prompt struct {
 	Job *FromJob
 	// Reminder is set on the agent's own reminder, which Studio sends.
 	Reminder *FromReminder
+	// Suggestion is set on the user's note declining the agent's suggested change, which
+	// Studio sends.
+	Suggestion *FromSuggestion
 	// chats is the conversations of the chats it mentions, as the agent gets them
 	// (chatMentions).
 	chats []acp.ContentBlock
@@ -501,7 +504,7 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 		var atts []Attachment
 		if blocks, atts, err = l.prompt(p); err == nil {
 			var t store.ChatTurn
-			user := UserBody{Text: p.Text, Attachments: atts, Mentions: p.Mentions, Lead: p.Lead, Watch: p.Watch, Job: p.Job, Reminder: p.Reminder}
+			user := UserBody{Text: p.Text, Attachments: atts, Mentions: p.Mentions, Lead: p.Lead, Watch: p.Watch, Job: p.Job, Reminder: p.Reminder, Suggestion: p.Suggestion}
 			s.keepAttached(&user, p.Attachments)
 			if t, err = l.start(ctx, c, user, blocks, launch.ModelName); err == nil {
 				return t, nil
@@ -1712,6 +1715,9 @@ func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []
 		}
 		if user.Reminder != nil {
 			blocks = append([]acp.ContentBlock{{Type: "text", Text: reminderNote(user.Reminder)}}, blocks...)
+		}
+		if user.Suggestion != nil {
+			blocks = append([]acp.ContentBlock{{Type: "text", Text: suggestionNote(user.Suggestion)}}, blocks...)
 		}
 		sent = s
 	}

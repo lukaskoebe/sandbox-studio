@@ -55,6 +55,9 @@ type UserBody struct {
 	// Reminder is set on a reminder the chat's agent set with `studio remind`, which Studio
 	// writes at its time.
 	Reminder *FromReminder `json:"reminder,omitempty"`
+	// Suggestion is set on the user's note declining a change the chat's agent suggested with
+	// `studio suggest`, which Studio writes into the chat.
+	Suggestion *FromSuggestion `json:"suggestion,omitempty"`
 	// kept are the attached pictures Studio copied into its chat-images folder for the thread,
 	// recorded once the message is (Service.keepAttached).
 	kept []store.ChatImage
