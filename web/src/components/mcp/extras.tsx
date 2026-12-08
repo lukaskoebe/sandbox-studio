@@ -287,7 +287,8 @@ function ExtraRow({
       aria-label={name || `New ${w.one}`}
       className="grid min-w-0 gap-2 border-l-2 pl-3"
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_7rem_auto] gap-2">
+      {/* On a phone the name has a row of its own, with Remove; Value or Secret goes below. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_7rem_auto]">
         <Input
           id={`${id}-name`}
           aria-label={`${w.one === "variable" ? "Variable" : "Header"} name`}
@@ -321,7 +322,10 @@ function ExtraRow({
           }
           items={holds}
         >
-          <SelectTrigger aria-label={`What ${label} holds`} className="w-full">
+          <SelectTrigger
+            aria-label={`What ${label} holds`}
+            className="order-last col-span-2 w-full sm:order-none sm:col-span-1"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -355,7 +359,13 @@ function ExtraRow({
           onChange={(e) => onChange({ value: e.target.value })}
         />
       ) : (
-        <div className="grid gap-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+        <div
+          className={
+            d.source === newValue
+              ? "grid gap-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]"
+              : "grid gap-2 sm:max-w-md"
+          }
+        >
           <Select
             value={d.source}
             onValueChange={(v) => v && onChange({ source: v })}

@@ -551,6 +551,7 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
           hint={
             m.source === "registry" &&
             fields.length === 0 &&
+            !m.extras?.length &&
             (pkg
               ? "This server's registry entry declares no settings. If its docs name environment variables (such as an URL or token), add them below."
               : "This server's registry entry declares no settings. If its docs name headers (such as a token), add them below.")
