@@ -8382,6 +8382,120 @@
         ],
         "type": "object"
       },
+      "LinkDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "description": "The values it takes, which the setup form asks for",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "from": {
+            "description": "Where Studio read it: server.json, a document of the repository, or npm or PyPI",
+            "type": "string"
+          },
+          "json": {
+            "description": "Custom JSON: a server.json, or an mcpServers entry",
+            "type": "string"
+          },
+          "label": {
+            "description": "The heading the document puts above it, such as Using a bot token",
+            "type": "string"
+          },
+          "notes": {
+            "description": "What Studio changed, such as a version it pinned",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "What it runs or reaches: a command line or a URL",
+            "type": "string"
+          }
+        },
+        "required": [
+          "json",
+          "title",
+          "from",
+          "fields",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "LinkLookup": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "drafts": {
+            "description": "Custom JSON for parseMCPServer and createMCPServer, each package pinned to an exact version, best first",
+            "items": {
+              "$ref": "#/components/schemas/LinkDraft"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "What was looked up, such as github.com/owner/repo or npm some-mcp 1.2.3",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Configurations the source shows that Studio can't set up, and why",
+            "items": {
+              "$ref": "#/components/schemas/LinkSkipped"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "The source code's address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "drafts",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "LinkSkipped": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "from",
+          "why"
+        ],
+        "type": "object"
+      },
       "LintFinding": {
         "additionalProperties": false,
         "properties": {
@@ -10846,6 +10960,34 @@
           "author",
           "state",
           "when"
+        ],
+        "type": "object"
+      },
+      "PackageHit": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "version": {
+            "description": "Its latest release",
+            "type": "string"
+          },
+          "weeklyDownloads": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package",
+          "version",
+          "weeklyDownloads"
         ],
         "type": "object"
       },
@@ -34273,6 +34415,106 @@
         },
         "tags": [
           "system"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/mcp/lookup": {
+      "get": {
+        "description": "Reads what a link or a package name points at, from Studio's side, for a server no registry lists: a repository's server.json, the npm or PyPI package it publishes, and the mcpServers entries of its README (or of the documents it links to). Each becomes a draft of Custom JSON, every package pinned to an exact version, for parseMCPServer; what Studio can't set up comes back as skipped, with why. Studio runs nothing it reads. 422 when the link isn't one Studio reads or points at nothing; 502 when GitHub, npm or PyPI fails.",
+        "operationId": "lookupMCPLink",
+        "parameters": [
+          {
+            "description": "A GitHub repository's link (or owner/repo), an npm package's link or name (npm:name, name@1.2.3), or a PyPI project's (pypi:name, name==1.2.3)",
+            "explode": false,
+            "in": "query",
+            "name": "link",
+            "required": true,
+            "schema": {
+              "description": "A GitHub repository's link (or owner/repo), an npm package's link or name (npm:name, name@1.2.3), or a PyPI project's (pypi:name, name==1.2.3)",
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkLookup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/mcp/packages": {
+      "get": {
+        "description": "Searches npm for packages with the keyword mcp, from Studio's side, for servers the MCP Registry doesn't list; answers are kept for a few minutes. Give one to lookupMCPLink as npm:name. 502 when npm fails.",
+        "operationId": "searchMCPPackages",
+        "parameters": [
+          {
+            "description": "Words of a package's name or description",
+            "explode": false,
+            "in": "query",
+            "name": "search",
+            "required": true,
+            "schema": {
+              "description": "Words of a package's name or description",
+              "maxLength": 100,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PackageHit"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
         ],
         "x-studio-tier": "read"
       }

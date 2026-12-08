@@ -151,4 +151,58 @@ func (s *Server) registerMCPCatalog(api huma.API) {
 		}
 		return &struct{ Body MCPRegistryPage }{out}, nil
 	})
+
+	type lookupIn struct {
+		Link string `query:"link" minLength:"1" maxLength:"500" required:"true" doc:"A GitHub repository's link (or owner/repo), an npm package's link or name (npm:name, name@1.2.3), or a PyPI project's (pypi:name, name==1.2.3)"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "lookupMCPLink", Method: http.MethodGet, Path: "/api/mcp/lookup", Tags: tags,
+		Description: "Reads what a link or a package name points at, from Studio's side, for a server no registry lists: a repository's server.json, " +
+			"the npm or PyPI package it publishes, and the mcpServers entries of its README (or of the documents it links to). " +
+			"Each becomes a draft of Custom JSON, every package pinned to an exact version, for parseMCPServer; what Studio can't set up comes back as skipped, with why. " +
+			"Studio runs nothing it reads. 422 when the link isn't one Studio reads or points at nothing; 502 when GitHub, npm or PyPI fails.",
+	}, func(ctx context.Context, in *lookupIn) (*struct{ Body mcp.LinkLookup }, error) {
+		svc, err := s.mcpService()
+		if err != nil {
+			return nil, err
+		}
+		if svc.Index == nil {
+			return nil, huma.Error501NotImplemented("this Studio doesn't look packages up")
+		}
+		l, err := svc.Index.Lookup(ctx, in.Link)
+		if err != nil {
+			return nil, indexError(err)
+		}
+		return &struct{ Body mcp.LinkLookup }{l}, nil
+	})
+
+	type packagesIn struct {
+		Search string `query:"search" minLength:"3" maxLength:"100" required:"true" doc:"Words of a package's name or description"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "searchMCPPackages", Method: http.MethodGet, Path: "/api/mcp/packages", Tags: tags,
+		Description: "Searches npm for packages with the keyword mcp, from Studio's side, for servers the MCP Registry doesn't list; answers are kept for a few minutes. " +
+			"Give one to lookupMCPLink as npm:name. 502 when npm fails.",
+	}, func(ctx context.Context, in *packagesIn) (*struct{ Body []mcp.PackageHit }, error) {
+		svc, err := s.mcpService()
+		if err != nil {
+			return nil, err
+		}
+		if svc.Index == nil {
+			return nil, huma.Error501NotImplemented("this Studio doesn't search npm")
+		}
+		hits, err := svc.Index.SearchPackages(ctx, in.Search)
+		if err != nil {
+			return nil, indexError(err)
+		}
+		return &struct{ Body []mcp.PackageHit }{hits}, nil
+	})
+}
+
+// indexError maps GitHub, npm or PyPI failing to 502, on top of mcpError.
+func indexError(err error) error {
+	if errors.Is(err, mcp.ErrIndex) {
+		return huma.Error502BadGateway(err.Error())
+	}
+	return mcpError(err)
 }

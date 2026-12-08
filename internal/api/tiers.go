@@ -42,7 +42,7 @@ var tierLists = map[remote.Tier][]string{
 		"getMemoryUsage", "lintMemory",
 		// providers, secrets (names only), MCP servers and forges
 		"listProviders", "listProviderKinds", "listSecrets", "listSecretKinds", "listMCPServers", "getMCPServer", "getMCPServerLog", "listMCPTools",
-		"listMCPCalls", "listMCPWatches", "listMCPTemplates", "searchMCPRegistry", "listForges", "listForgeRepositories",
+		"listMCPCalls", "listMCPWatches", "listMCPTemplates", "searchMCPRegistry", "lookupMCPLink", "searchMCPPackages", "listForges", "listForgeRepositories",
 		// the browser
 		"getBrowser", "getBrowserCursor", "getBrowserElement", "listBrowserActions", "listBrowserDownloads", "listBrowserPatterns",
 		// settings and system, as shown

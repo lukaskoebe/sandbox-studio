@@ -93,6 +93,52 @@ side (`mcp.Registry`), through the public dialer:
 - Setting one up reads the entry again and keeps its server.json, without the remotes Studio
   can't reach. An entry with only OCI images, or nothing Studio can use, is refused for now.
 
+### Adding a server by its link
+
+Many servers are in no registry: they are an npm package or a PyPI project, and a README that
+shows an `mcpServers` entry. The Registry tab's search box also takes a link or a package's
+name, and Studio drafts Custom JSON of what it finds there (`mcp.Index.Lookup`,
+`internal/mcp/link.go`). One mechanism for all of them, with no list of known servers:
+
+- **What it takes**: a GitHub repository's link or `owner/repo` (also `tree/<ref>/<dir>` for a
+  directory of a monorepo, `blob/<ref>/<doc>.md` for one document), an npm package's link or
+  name (`npm:name`, `@scope/name`, `name@1.2.3`), or a PyPI project's (`pypi:name`,
+  `name==1.2.3`, `pypi.org/project/name`). A bare name is looked up on both.
+- **A repository**: its `server.json`, drafted as it is; the package its `package.json` or
+  `pyproject.toml` (`[project]` or `[tool.poetry]`) names, when npm or PyPI says that package
+  comes from this repository (anyone can publish a name, so a package from another repository
+  is skipped, saying so); and the `mcpServers` entries of its README's JSON code blocks. When
+  the README has none, up to four documents of the repository it links to are read: servers
+  often show their config in `docs/`.
+- **A package**: its release, then the README of the repository it names, keeping the entries
+  that run this package. With none, the package runs alone: `npx -y pkg@version`, or
+  `uvx pkg==version` (`uvx --from pkg==version script` for a repository's one console script).
+- **Entries**: `{"mcpServers": {...}}`, VS Code's `{"servers": {...}}` and `{"mcp": {"servers":
+  ...}}`, named entries alone, or one entry; `//` comment lines and trailing commas are forgiven.
+  The heading or bold line above a block labels its draft ("Option 1: a user token"). An `npx` or
+  `uvx` entry gets its package pinned to an exact version: the one looked up, else the
+  registry's latest (`@latest`, a range or no version are noted). A remote (`url`, or
+  `serverUrl`) must be https. An example's literal values, such as `"xoxp-..."`, become fields
+  the form asks for (`${NAME}`), never values; VS Code's `${input:name}` becomes `${NAME}`.
+- **Skipped, with why**: `docker`/`podman` (Studio doesn't run images), `mcp-remote` (add the
+  remote itself), other commands (`node`, `python`, `uv run` from a checkout), and what Custom
+  JSON refuses. A package lookup leaves out the entries of other packages silently.
+
+Picking a draft reads it as pasted Custom JSON (`Set up`), or opens it in the Custom JSON tab
+to change it first (`Edit JSON`). `GET /api/mcp/lookup?link=` answers `{name, description,
+source, drafts: [{json, title, label, from, fields, notes}], skipped: [{title, label, from,
+why}]}`; 422 for a link Studio doesn't read or one that points at nothing, 502 when GitHub,
+npm or PyPI fails.
+
+When the registry has no match, or on **Not listed? Search npm**, the tab searches npm for
+packages with the keyword `mcp` (`GET /api/mcp/packages?search=`, ten, with their weekly
+downloads), each with **Look up**; PyPI has no search, so a name is looked up on both. All of
+it is read from Studio's side through the public dialer, read-only and without a login: npm's
+registry, PyPI's JSON API and `raw.githubusercontent.com` (no GitHub API, so no rate limit to
+share), 15 seconds a request, 30 for a lookup, 1 MiB a file (8 MiB for a PyPI project's JSON),
+kept 5 minutes. Studio parses what it reads and runs none of it; the package only runs in its
+broker VM after the user adds the server.
+
 ## Reaching it
 
 `mcp.studio.internal` is a [virtual host](network.md#gateway-pipeline) of the `mcp`
@@ -762,8 +808,9 @@ Under `/api/environments/{env}`:
 | `GET /sandboxes/{id}/mcp` | the computer's servers, the hash of the set, `restartNeeded` and `stale` |
 
 Templates and the registry are the same for every environment: `GET /api/mcp/templates` and
-`GET /api/mcp/registry?search=&cursor=`. The sign-in's callback is `GET /oauth/mcp/callback`, on
-Studio's own listener.
+`GET /api/mcp/registry?search=&cursor=`, with `GET /api/mcp/lookup?link=` and
+`GET /api/mcp/packages?search=` for servers it doesn't list. The sign-in's callback is
+`GET /oauth/mcp/callback`, on Studio's own listener.
 
 Without a configured service the endpoints answer 501. Changes publish `events.TopicMCP`
 (`mcp`), with the server as `ID`. Cards are on `TopicApprovals`, and `ApprovalView` carries

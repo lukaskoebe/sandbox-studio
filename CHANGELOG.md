@@ -8,6 +8,13 @@
   Python that fits, during the install, into the server's own directory. One that no Python
   fits says so in Add server, before anything installs ("… needs Python >=3.16"). uv is now
   0.13.13, and the install no longer waits on mise looking up uv's versions.
+- **Servers in no registry, by their link.** Add server's Registry search now also takes a
+  link to a server's GitHub repository, npm package or PyPI project, or its package's name.
+  Studio reads the repository's `server.json`, the package it publishes and the `mcpServers`
+  examples in its README (or the docs the README links to), and offers each as a draft, its
+  package pinned to an exact version and the example's values as fields you fill in. **Set up**
+  goes on as Custom JSON does; **Edit JSON** opens the draft there first. When the registry has
+  no match, the tab searches npm for packages tagged `mcp`.
 - **A teammate's desk lists its threads as one list.** A card per thread, by day, was hard to
   read. The desk now opens with the cards that wait for you, then its threads as rows grouped
   by what needs you (Needs you, Working, Earlier), each with one line of where it stands and

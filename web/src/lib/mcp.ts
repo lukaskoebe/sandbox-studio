@@ -20,6 +20,11 @@ export type CallPayload = NonNullable<Approval["mcpCall"]>
 export type McpTemplate = components["schemas"]["MCPTemplate"]
 /** A server of the MCP Registry, at its latest version. */
 export type McpRegistryServer = components["schemas"]["MCPRegistryServer"]
+/** What a link or a package name points at, with the Custom JSON Studio drafted of it. */
+export type McpLinkLookup = components["schemas"]["LinkLookup"]
+export type McpLinkDraft = components["schemas"]["LinkDraft"]
+/** An npm package with the keyword mcp, for a server the registry doesn't list. */
+export type McpPackageHit = components["schemas"]["PackageHit"]
 /** An agent asking for an MCP server its computer doesn't have (mcp.connect). */
 export type ConnectPayload = NonNullable<Approval["mcpConnect"]>
 export type ConnectMatch = NonNullable<ConnectPayload["matches"]>[number]

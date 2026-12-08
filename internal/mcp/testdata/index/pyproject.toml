@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = 'notes-mcp'   # the distribution
+version = "0.4.2"
+description = "Notes over MCP"
+requires-python = ">=3.11"
+dependencies = [
+  "mcp>=1.0",
+  "httpx",
+]
+
+[project.scripts]
+notes-mcp-server = "notes_mcp.server:main"
+
+[tool.hatch.build]
+name = "not-this-one"

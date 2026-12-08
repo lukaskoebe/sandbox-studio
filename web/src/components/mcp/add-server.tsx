@@ -392,6 +392,11 @@ function AddServerForm({
             <RegistrySearch
               initial={start?.search}
               onPick={(s) => void read(s)}
+              onEdit={(draft) => {
+                setJson(draft)
+                setTab("json")
+                setError(undefined)
+              }}
               busy={busy ? picking : undefined}
             />
           </TabsContent>

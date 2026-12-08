@@ -3828,6 +3828,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Reads what a link or a package name points at, from Studio's side, for a server no registry lists: a repository's server.json, the npm or PyPI package it publishes, and the mcpServers entries of its README (or of the documents it links to). Each becomes a draft of Custom JSON, every package pinned to an exact version, for parseMCPServer; what Studio can't set up comes back as skipped, with why. Studio runs nothing it reads. 422 when the link isn't one Studio reads or points at nothing; 502 when GitHub, npm or PyPI fails. */
+        get: operations["lookupMCPLink"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Searches npm for packages with the keyword mcp, from Studio's side, for servers the MCP Registry doesn't list; answers are kept for a few minutes. Give one to lookupMCPLink as npm:name. 502 when npm fails. */
+        get: operations["searchMCPPackages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mcp/registry": {
         parameters: {
             query?: never;
@@ -7572,6 +7606,37 @@ export interface components {
             /** @description The display name of that template; empty for none, or once the template is gone */
             templateName?: string;
         };
+        LinkDraft: {
+            /** @description The values it takes, which the setup form asks for */
+            fields: string[] | null;
+            /** @description Where Studio read it: server.json, a document of the repository, or npm or PyPI */
+            from: string;
+            /** @description Custom JSON: a server.json, or an mcpServers entry */
+            json: string;
+            /** @description The heading the document puts above it, such as Using a bot token */
+            label?: string;
+            /** @description What Studio changed, such as a version it pinned */
+            notes: string[] | null;
+            /** @description What it runs or reaches: a command line or a URL */
+            title: string;
+        };
+        LinkLookup: {
+            description?: string;
+            /** @description Custom JSON for parseMCPServer and createMCPServer, each package pinned to an exact version, best first */
+            drafts: components["schemas"]["LinkDraft"][] | null;
+            /** @description What was looked up, such as github.com/owner/repo or npm some-mcp 1.2.3 */
+            name: string;
+            /** @description Configurations the source shows that Studio can't set up, and why */
+            skipped: components["schemas"]["LinkSkipped"][] | null;
+            /** @description The source code's address */
+            source?: string;
+        };
+        LinkSkipped: {
+            from: string;
+            label?: string;
+            title: string;
+            why: string;
+        };
         LintFinding: {
             /**
              * Format: int64
@@ -8437,6 +8502,15 @@ export interface components {
             state: string;
             /** Format: date-time */
             when: string;
+        };
+        PackageHit: {
+            description?: string;
+            package: string;
+            repository?: string;
+            /** @description Its latest release */
+            version: string;
+            /** Format: int64 */
+            weeklyDownloads: number;
         };
         Page: {
             /** @description A core page, loaded into every session of the scope */
@@ -20778,6 +20852,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    lookupMCPLink: {
+        parameters: {
+            query: {
+                /** @description A GitHub repository's link (or owner/repo), an npm package's link or name (npm:name, name@1.2.3), or a PyPI project's (pypi:name, name==1.2.3) */
+                link: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkLookup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    searchMCPPackages: {
+        parameters: {
+            query: {
+                /** @description Words of a package's name or description */
+                search: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageHit"][] | null;
                 };
             };
             /** @description Error */

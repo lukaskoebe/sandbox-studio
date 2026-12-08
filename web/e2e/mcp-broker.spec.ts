@@ -384,3 +384,57 @@ test("a PyPI package that needs a newer Python gets one from uv, and one no Pyth
     dialog.getByRole("button", { name: "Add server" })
   ).toBeDisabled()
 })
+
+test("a server no registry lists is found on npm or by its link, and drafted from what its repository says", async ({
+  page,
+  env,
+}) => {
+  await page.goto(`/e/${env}/settings/mcp`)
+  await page.getByRole("button", { name: "Add server" }).first().click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("tab", { name: "Registry" }).click()
+  const search = dialog.getByLabel("Search the MCP Registry")
+  await search.fill("chat")
+  // The fake registry has no chat server; npm's search finds one (internal/e2e/index.go).
+  await expect(dialog).toContainText(
+    "The registry has no server whose name holds “chat”."
+  )
+  await dialog.getByRole("button", { name: "Look up chat-mcp-server" }).click()
+  // Its README links to a document whose mcpServers entry runs it @latest: pinned, and the
+  // example's token a field to fill in, not a value.
+  const found = dialog.getByRole("region", { name: "Looked up" })
+  await expect(found).toContainText("npm chat-mcp-server 1.0.0")
+  await expect(found).toContainText("Option 1: a user token")
+  await expect(found).toContainText(
+    "npx -y chat-mcp-server@1.0.0 --transport stdio"
+  )
+  await expect(found).toContainText("From docs/usage.md · takes CHAT_TOKEN")
+  await expect(found).toContainText(
+    "Pinned chat-mcp-server to 1.0.0: the example runs latest."
+  )
+  await expect(found).not.toContainText("docker")
+  await found.getByRole("button", { name: "Set up", exact: true }).click()
+  await expect(dialog).toContainText("npm install --prefix /opt/mcp/chat ")
+  await expect(dialog.getByLabel("CHAT_TOKEN", { exact: true })).toHaveValue("")
+
+  // A GitHub link: its server.json, opened in Custom JSON to change first.
+  await dialog.getByRole("button", { name: "Back" }).click()
+  await dialog.getByRole("tab", { name: "Registry" }).click()
+  await search.fill("https://github.com/example/weather")
+  await expect(found).toContainText("github.com/example/weather")
+  await expect(found).toContainText("From server.json · takes WEATHER_KEY")
+  await found.getByRole("button", { name: "Edit JSON" }).click()
+  await expect(
+    dialog.getByRole("textbox", { name: "Custom JSON" })
+  ).toHaveValue(/@example\/weather-mcp/)
+  await dialog.getByRole("button", { name: "Next" }).click()
+  await expect(dialog).toContainText("npm install --prefix /opt/mcp/weather ")
+
+  // A link Studio doesn't read says which it does.
+  await dialog.getByRole("button", { name: "Back" }).click()
+  await dialog.getByRole("tab", { name: "Registry" }).click()
+  await search.fill("https://git.example.test/team/tool")
+  await expect(found).toContainText(
+    "Studio reads links to github.com, npmjs.com and pypi.org"
+  )
+})

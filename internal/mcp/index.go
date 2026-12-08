@@ -24,9 +24,9 @@ import (
 // reads public APIs, with a timeout and a size limit, and keeps answers for a few minutes.
 // What it reads is data: Studio parses it, and runs none of it on the host.
 type Index struct {
-	// NPMURL, PyPIURL, GitHubAPI and GitHubRaw are where Studio reads; empty are the public
-	// ones: registry.npmjs.org, pypi.org, api.github.com and raw.githubusercontent.com.
-	NPMURL, PyPIURL, GitHubAPI, GitHubRaw string
+	// NPMURL, PyPIURL and GitHubRaw are where Studio reads; empty are the public ones:
+	// registry.npmjs.org, pypi.org and raw.githubusercontent.com.
+	NPMURL, PyPIURL, GitHubRaw string
 	// HTTPClient reaches them; nil dials public addresses only.
 	HTTPClient *http.Client
 	// Now is the clock; nil is time.Now.
