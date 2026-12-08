@@ -57,7 +57,7 @@ var tierLists = map[remote.Tier][]string{
 		"createChat", "sendPrompt", "queuePrompt", "unqueuePrompt", "cancelChat", "answerQuestion", "setChatModel", "returnToChat",
 		"openChatInTerminal", "renameChat", "undoTurn", "deleteChat",
 		// approvals and reviews: decideApproval refuses a device what isn't steering (deviceMayDecide)
-		"decideApproval", "sendReviewFeedback",
+		"decideApproval", "allowEditedMCPCall", "sendReviewFeedback",
 		// MCP watches agents started
 		"stopMCPWatch",
 		// reminders agents set
