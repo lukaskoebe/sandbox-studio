@@ -141,7 +141,8 @@ func usable(m store.MCPServer) error {
 }
 
 // callForAgent passes a call through the gate: an allowed tool's call goes upstream at once,
-// a tool at review raises an mcp.call card first, and an off or unknown tool is refused.
+// a tool at review raises an mcp.call card first, and an off or unknown tool is refused. A
+// call the user edited before it ran answers with what they changed first.
 func (s *Service) callForAgent(ctx context.Context, sb store.Sandbox, slug string, p *sdk.CallToolParamsRaw) (*sdk.CallToolResult, error) {
 	m, err := s.assigned(ctx, sb, slug)
 	if err != nil {
@@ -153,9 +154,9 @@ func (s *Service) callForAgent(ctx context.Context, sb store.Sandbox, slug strin
 	if err := checkArgs(p.Arguments); err != nil {
 		return nil, err
 	}
-	res, g, err := s.gateCall(ctx, sb, m, p.Name, p.Arguments)
+	res, edit, g, err := s.gateCall(ctx, sb, m, p.Name, p.Arguments, false)
 	if err != nil || g == nil {
-		return res, err
+		return withEdit(res, edit), err
 	}
 	if g.kind == gateWaiting && g.message == "" {
 		return textResult(fmt.Sprintf("Queued for review (approval %s): the user decides on Studio's Home whether this call of %s runs. "+
@@ -178,39 +179,46 @@ func checkArgs(args json.RawMessage) error {
 // gateCall passes a computer's call of a server's tool through Studio's limits and the gate,
 // whatever its path, and makes it: the harness's MCP client (callForAgent), `studio mcp`
 // (script.go), or a watch. It returns the server's answer, or Studio's refusal as an error
-// result, or the call stopped: by a limit, or waiting for the user (gated; a call queued for
-// review has no message). An off tool is refused before the limits, as it costs nothing; a
-// limited call never raises a card.
-func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPServer, name string, args json.RawMessage) (*sdk.CallToolResult, *gated, error) {
+// result, with the user's edit of the call if they made one; or the call stopped: by a limit,
+// or waiting for the user (gated; a call queued for review has no message). An off tool is
+// refused before the limits, as it costs nothing; a limited call never raises a card. A draft
+// (`studio mcp --draft`) goes through the limits as a call does, then waits for the user to
+// send it, whatever the tool's policy.
+func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPServer, name string, args json.RawMessage, draft bool) (*sdk.CallToolResult, *CallEdit, *gated, error) {
 	// A second try when a new session found the tool changed after the gate passed it.
 	for try := 0; ; try++ {
 		t, err := s.Store.MCPTool(ctx, m.ID, name)
 		if errors.Is(err, store.ErrNotFound) || err == nil && t.State == store.MCPToolRemoved {
-			return nil, nil, invalidParams("%s has no tool %q", m.Slug, name)
+			return nil, nil, nil, invalidParams("%s has no tool %q", m.Slug, name)
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if t.Policy == store.MCPOff {
 			s.logCall(m, sb, t.Name, args, "policy", "off", 0)
-			return errorResult(fmt.Sprintf("The user turned %s off in Studio, so it can't be called.", t.Name)), nil, nil
+			return errorResult(fmt.Sprintf("The user turned %s off in Studio, so it can't be called.", t.Name)), nil, nil, nil
 		}
 		if try == 0 {
 			g, err := s.checkLimits(ctx, sb, m, t)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			if g != nil {
 				s.logLimited(m, sb, t.Name, args)
-				return nil, g, nil
+				return nil, nil, g, nil
 			}
 		}
-		if t.Policy == store.MCPReview {
-			res, queued, err := s.review(ctx, sb, m, t, args)
+		if t.Policy == store.MCPReview || draft {
+			res, edit, queued, err := s.review(ctx, sb, m, t, args, draft)
 			if queued != "" {
-				return nil, &gated{kind: gateWaiting, approval: queued}, nil
+				g := &gated{kind: gateWaiting, approval: queued}
+				if draft {
+					g.message = fmt.Sprintf("Your draft of %s waits on Studio's Home (approval %s) for the user to fill in and send. "+
+						"`studio wait %s` prints the result once it has run, with what they changed; don't make the call again.", t.Name, queued, queued)
+				}
+				return nil, nil, g, nil
 			}
-			return res, nil, err
+			return res, edit, nil, err
 		}
 		start := time.Now()
 		res, err := s.callUpstream(ctx, m, sb.ID, t.Name, t.Hash, args)
@@ -219,14 +227,14 @@ func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPSer
 		}
 		if err != nil {
 			s.logCall(m, sb, t.Name, args, "policy", "error", time.Since(start))
-			return nil, nil, s.upstreamError(m, err)
+			return nil, nil, nil, s.upstreamError(m, err)
 		}
 		status := "ok"
 		if res.IsError {
 			status = "error"
 		}
 		s.logCall(m, sb, t.Name, args, "policy", status, time.Since(start))
-		return res, nil, nil
+		return res, nil, nil, nil
 	}
 }
 

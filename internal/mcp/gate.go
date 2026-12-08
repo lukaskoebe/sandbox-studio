@@ -42,14 +42,22 @@ type CallPayload struct {
 	ToolHash    string          `json:"toolHash" doc:"The hash of the tool's definition the call was made against"`
 	Description string          `json:"description,omitempty" doc:"The tool's description, in full"`
 	ReadOnly    bool            `json:"readOnly,omitempty" doc:"The server marks the tool read-only (readOnlyHint), a hint only"`
-	Arguments   json.RawMessage `json:"arguments" doc:"The call's arguments, canonical JSON: what an Allow runs, exactly"`
+	Destructive bool            `json:"destructive,omitempty" doc:"The server marks the tool destructive (destructiveHint: true), a hint only"`
+	OpenWorld   bool            `json:"openWorld,omitempty" doc:"The server marks the tool as reaching outside its own data (openWorldHint: true), a hint only"`
+	Schema      json.RawMessage `json:"schema,omitempty" doc:"The tool's input schema, as pinned when the call was made: what the card's form is made from and an edit is checked against"`
+	Arguments   json.RawMessage `json:"arguments" doc:"The call's arguments, canonical JSON: what an Allow runs, exactly. Once the user edited them, what the call ran with"`
 	SandboxID   string          `json:"sandboxId"`
 	Computer    string          `json:"computer" doc:"The computer whose agent made the call"`
+	Teammate    string          `json:"teammate,omitempty" doc:"The teammate the computer belongs to"`
+	Draft       bool            `json:"draft,omitempty" doc:"The agent drafted the call for the user to fill in or change, then send (studio mcp --draft); it waits for them even for a tool at Allow"`
 	State       string          `json:"state,omitempty" enum:"running,done,failed,denied,dismissed" doc:"Empty while it waits"`
 	Result      json.RawMessage `json:"result,omitempty" doc:"The server's answer, once it ran: an MCP CallToolResult"`
 	Error       string          `json:"error,omitempty" doc:"Why the allowed call failed"`
-	Note        string          `json:"note,omitempty" doc:"The user's note on denying it"`
+	Note        string          `json:"note,omitempty" doc:"The user's note: on denying the call, or with their edit"`
 	Remembered  bool            `json:"remembered,omitempty" doc:"The user allowed the tool from now on"`
+	Edited      bool            `json:"edited,omitempty" doc:"The user changed the arguments before allowing the call: arguments are what it ran with, asked what the agent gave"`
+	Asked       json.RawMessage `json:"asked,omitempty" doc:"The arguments as the agent gave them, when the user edited them"`
+	Changes     []ArgChange     `json:"changes,omitempty" doc:"What the user changed, in order"`
 }
 
 // argsHash is the SHA-256 of a call's canonical arguments, and those arguments.
@@ -66,26 +74,42 @@ func argsHash(args json.RawMessage) (string, json.RawMessage, error) {
 }
 
 // review raises an mcp.call card for a call and holds it for up to Hold. Decided in time,
-// the agent gets what became of it; otherwise queued is the card's ID, which the agent waits
-// on for the result.
-func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServer, t store.MCPTool, args json.RawMessage) (_ *sdk.CallToolResult, queued string, _ error) {
+// the agent gets what became of it, with the user's edit if they made one; otherwise queued is
+// the card's ID, which the agent waits on for the result. A draft's card asks the user to fill
+// the call in and send it, whatever the tool's policy.
+func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServer, t store.MCPTool, args json.RawMessage, draft bool) (_ *sdk.CallToolResult, _ *CallEdit, queued string, _ error) {
 	hash, canon, err := argsHash(args)
 	if err != nil {
-		return nil, "", invalidParams("the arguments aren't JSON: %v", err)
+		return nil, nil, "", invalidParams("the arguments aren't JSON: %v", err)
 	}
 	var def struct {
-		Description string `json:"description"`
+		Description string          `json:"description"`
+		InputSchema json.RawMessage `json:"inputSchema"`
+		Annotations *struct {
+			DestructiveHint *bool `json:"destructiveHint"`
+			OpenWorldHint   *bool `json:"openWorldHint"`
+		} `json:"annotations"`
 	}
 	_ = json.Unmarshal(t.Def, &def)
-	raw, err := json.Marshal(CallPayload{MCPID: m.ID, Slug: m.Slug, Title: m.Title, Tool: t.Name, ToolHash: t.Hash, Description: def.Description,
-		ReadOnly: readOnly(t.Def), Arguments: canon, SandboxID: sb.ID, Computer: sb.Name})
+	p := CallPayload{MCPID: m.ID, Slug: m.Slug, Title: m.Title, Tool: t.Name, ToolHash: t.Hash, Description: def.Description,
+		ReadOnly: readOnly(t.Def), Schema: def.InputSchema, Arguments: canon, SandboxID: sb.ID, Computer: sb.Name, Draft: draft}
+	if h := def.Annotations; h != nil {
+		p.Destructive = h.DestructiveHint != nil && *h.DestructiveHint
+		p.OpenWorld = h.OpenWorldHint != nil && *h.OpenWorldHint
+	}
+	subject := m.Slug + "/" + t.Name + "/" + hash[:16]
+	if draft {
+		p.Teammate = s.teammateName(ctx, sb)
+		subject += "/draft"
+	}
+	raw, err := json.Marshal(p)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	a, created, err := s.Store.RequestExactApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindCall,
-		Subject: m.Slug + "/" + t.Name + "/" + hash[:16], Payload: raw})
+		Subject: subject, Payload: raw})
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	if created {
 		s.publishApproval(sb.EnvironmentID, a.ID, sb.ID)
@@ -95,17 +119,17 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 	hold := time.NewTimer(s.hold())
 	defer hold.Stop()
 	for {
-		if res, ok := s.callOutcome(ctx, sb.EnvironmentID, a.ID); ok {
-			return res, "", nil
+		if res, edit, ok := s.callOutcome(ctx, sb.EnvironmentID, a.ID); ok {
+			return res, edit, "", nil
 		}
 		select {
 		case <-done:
 			done = s.watch(a.ID) // it may still be running: look, then wait again
 			defer s.unwatch(a.ID, done)
 		case <-hold.C:
-			return nil, a.ID, nil
+			return nil, nil, a.ID, nil
 		case <-ctx.Done():
-			return nil, "", ctx.Err()
+			return nil, nil, "", ctx.Err()
 		}
 	}
 }
@@ -118,38 +142,41 @@ func (s *Service) hold() time.Duration {
 }
 
 // callOutcome is what a held call answers once its card is settled: the server's result, or
-// an error result saying the user denied it or the call failed. ok is false while it waits or
-// runs.
-func (s *Service) callOutcome(ctx context.Context, envID, id string) (*sdk.CallToolResult, bool) {
+// an error result saying the user denied it or the call failed, and the user's edit of the
+// call if they made one. ok is false while it waits or runs.
+func (s *Service) callOutcome(ctx context.Context, envID, id string) (*sdk.CallToolResult, *CallEdit, bool) {
 	a, err := s.Store.Approval(ctx, envID, id)
 	if err != nil {
-		return errorResult("Studio lost the approval of this call: make it again."), true
+		return errorResult("Studio lost the approval of this call: make it again."), nil, true
 	}
 	var p CallPayload
 	if err := json.Unmarshal(a.Payload, &p); err != nil {
-		return errorResult("Studio can't read the approval of this call: make it again."), true
+		return errorResult("Studio can't read the approval of this call: make it again."), nil, true
 	}
 	switch {
 	case a.Status == store.StatusPending:
-		return nil, false
+		return nil, nil, false
 	case p.State == CallDone:
 		var res sdk.CallToolResult
 		if err := json.Unmarshal(p.Result, &res); err != nil {
-			return errorResult("The call ran, but Studio can't read its result."), true
+			return errorResult("The call ran, but Studio can't read its result."), p.edit(a.ID), true
 		}
-		return &res, true
+		return &res, p.edit(a.ID), true
 	case p.State == CallFailed:
-		return errorResult("The user allowed the call, but it failed: " + p.Error), true
+		return errorResult("The user allowed the call, but it failed: " + p.Error), p.edit(a.ID), true
 	case a.Status == store.StatusDenied:
 		msg := "The user denied this call in Studio."
+		if p.Draft {
+			msg = "The user declined your draft of this call in Studio."
+		}
 		if p.Note != "" {
 			msg += " Their note: " + p.Note
 		}
-		return errorResult(msg), true
+		return errorResult(msg), nil, true
 	case a.Status == store.StatusDismissed:
-		return errorResult("The call's card was closed without an answer, or the tool changed since: make the call again if it is still needed."), true
+		return errorResult("The call's card was closed without an answer, or the tool changed since: make the call again if it is still needed."), nil, true
 	}
-	return nil, false // allowed, still running
+	return nil, nil, false // allowed, still running
 }
 
 // watch returns a channel closed when the approval's call is settled.
@@ -192,7 +219,9 @@ func (s *Service) settled(id string) {
 
 // decideCall settles an mcp.call card. Allow runs exactly the call on the card, on the
 // computer's session, and keeps the result for the agent (held, or through `studio wait`);
-// remember also allows the tool from now on. Deny answers the agent with the note.
+// remember also allows the tool from now on. With an ArgsPatch, the call runs as the user
+// edited it (editCall), once: neither an edit nor a draft is remembered. Deny answers the
+// agent with the note.
 func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) error {
 	var p CallPayload
 	if err := json.Unmarshal(a.Payload, &p); err != nil {
@@ -201,6 +230,15 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 	var status string
 	switch d.Action {
 	case Allow:
+		edit := len(d.ArgsPatch) > 0 && string(d.ArgsPatch) != "null"
+		if d.Remember && (p.Draft || edit) {
+			return fmt.Errorf("%w: an edited call or a draft runs once; a tool's policy is set on its server's page", ErrAction)
+		}
+		if edit {
+			if err := s.editCall(ctx, a.EnvironmentID, &p, d.ArgsPatch, d.Note); err != nil {
+				return err
+			}
+		}
 		status, p.State, p.Remembered = store.StatusApproved, CallRunning, d.Remember
 	case Deny:
 		status, p.State, p.Note = store.StatusDenied, CallDenied, strings.TrimSpace(d.Note)
@@ -289,46 +327,62 @@ func (s *Service) runCall(ctx context.Context, envID string, p CallPayload) (*sd
 }
 
 // callResult is what approval_status and `studio wait` say of a decided mcp.call: the
-// server's answer, or why the call failed. settled is false while it runs.
+// server's answer, or why the call failed, and as of a soul edit, what the user changed
+// first. settled is false while it runs.
 func (s *Service) callResult(_ context.Context, a store.Approval) (map[string]any, bool, error) {
 	var p CallPayload
 	if err := json.Unmarshal(a.Payload, &p); err != nil {
 		return nil, true, err
 	}
+	out, settled := map[string]any{"status": p.State}, true
 	switch p.State {
 	case "":
 		return nil, false, nil
 	case CallRunning:
 		if time.Since(a.UpdatedAt) > callTimeout+connectTimeout+time.Minute {
 			// Studio stopped while the call ran.
-			return map[string]any{"status": CallFailed, "error": "Studio stopped while the call ran; it may or may not have reached the server"}, true, nil
+			out = map[string]any{"status": CallFailed, "error": "Studio stopped while the call ran; it may or may not have reached the server"}
+		} else {
+			settled = false
 		}
-		return map[string]any{"status": CallRunning}, false, nil
 	case CallDone:
 		var res any
 		_ = json.Unmarshal(p.Result, &res)
-		out := map[string]any{"status": CallDone, "result": res}
+		out["result"] = res
 		if r, ok := res.(map[string]any); ok && r["isError"] == true {
 			out["status"] = CallFailed
 		}
-		return out, true, nil
 	case CallFailed:
-		return map[string]any{"status": CallFailed, "error": p.Error}, true, nil
+		out["error"] = p.Error
 	case CallDenied:
-		out := map[string]any{"status": CallDenied}
+		if p.Draft {
+			out["message"] = "The user declined your draft: it didn't run."
+		}
 		if p.Note != "" {
 			out["note"] = p.Note
 		}
-		return out, true, nil
 	}
-	return map[string]any{"status": p.State}, true, nil
+	if p.Draft {
+		out["draft"] = true
+	}
+	switch {
+	case p.Edited:
+		out["edited"], out["changes"], out["arguments"] = true, p.Changes, p.Arguments
+		out["message"] = "The user edited your call before it ran: changes says what they changed, arguments what it ran with."
+		if p.Note != "" {
+			out["note"] = p.Note
+		}
+	case p.Draft && a.Status == store.StatusApproved:
+		out["message"] = "The user sent your draft as you wrote it."
+	}
+	return out, settled, nil
 }
 
 // recordCall adds a call to the server's log.
 func (s *Service) recordCall(ctx context.Context, p CallPayload, a store.Approval, by, status string, took time.Duration) {
 	hash, _, _ := argsHash(p.Arguments)
 	if err := s.Store.AddMCPCall(ctx, store.MCPCall{MCPID: p.MCPID, SandboxID: p.SandboxID, Tool: p.Tool, ArgsHash: hash, DecidedBy: by,
-		Status: status, ApprovalID: a.ID, Ms: took.Milliseconds()}); err != nil {
+		Status: status, ApprovalID: a.ID, Ms: took.Milliseconds(), Edited: p.Edited}); err != nil {
 		s.log().Debug("logging an MCP call", "mcp", p.Slug, "err", err)
 	}
 }

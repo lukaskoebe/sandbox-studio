@@ -54,6 +54,9 @@ type Decision struct {
 	Soul *string
 	// MCPID, for an mcp.connect approved with allow, is the MCP server to give the computer.
 	MCPID string
+	// ArgsPatch, for an mcp.call approved with allow, is the user's edit of its arguments: a
+	// JSON Patch (mcp.PatchOp) of what changed. Nil runs the call as the agent made it.
+	ArgsPatch json.RawMessage
 }
 
 // CommentEdit is a comment on a pull request's conversation as the user posts it.

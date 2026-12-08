@@ -286,6 +286,7 @@ type ScriptAnswer struct {
 	Approval   string              `json:"approval,omitempty"`
 	RetryAfter int                 `json:"retryAfter,omitempty" doc:"Seconds until a limited call may go"`
 	Message    string              `json:"message,omitempty"`
+	Edited     *CallEdit           `json:"edited,omitempty" doc:"What the user changed before the call ran, when they edited it"`
 }
 
 // toolErr is a refusal of Studio's as the agent reads it.
@@ -356,12 +357,14 @@ func (s *Service) scriptTools(ctx context.Context, sb store.Sandbox, params json
 	return map[string]any{"server": v, "tools": out}, nil
 }
 
-// scriptCall is mcp_call: one call of a tool, as `studio mcp <server> <tool>` makes it.
+// scriptCall is mcp_call: one call of a tool, as `studio mcp <server> <tool>` makes it; with
+// draft, the agent's draft of it, which waits for the user to fill in and send.
 func (s *Service) scriptCall(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
 	var in struct {
 		Server    string          `json:"server"`
 		Tool      string          `json:"tool"`
 		Arguments json.RawMessage `json:"arguments"`
+		Draft     bool            `json:"draft"`
 	}
 	if err := json.Unmarshal(params, &in); err != nil {
 		return nil, integrations.ToolError("invalid arguments: %v", err)
@@ -388,14 +391,14 @@ func (s *Service) scriptCall(ctx context.Context, sb store.Sandbox, params json.
 			return nil, err
 		}
 	}
-	res, g, err := s.gateCall(ctx, sb, m, t.Name, in.Arguments)
+	res, edit, g, err := s.gateCall(ctx, sb, m, t.Name, in.Arguments, in.Draft)
 	if err != nil {
 		return nil, toolErr(err)
 	}
 	if g != nil {
 		return scriptAnswer(g, t.Name)
 	}
-	return ScriptAnswer{Status: "done", Result: res}, nil
+	return ScriptAnswer{Status: "done", Result: res, Edited: edit}, nil
 }
 
 // scriptTarget is the server and tool a command names, refused as Studio would refuse a call.

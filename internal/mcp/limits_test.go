@@ -215,7 +215,7 @@ func TestDailyCap(t *testing.T) {
 	again := &Service{Store: f.st, Vault: f.vault, HTTPClient: up.srv.Client(), clock: clock.now}
 	t.Cleanup(again.Close)
 	m, _ = f.st.MCPServer(f.ctx, m.EnvironmentID, m.ID)
-	if _, g, err := again.gateCall(f.ctx, f.sb, m, "echo", json.RawMessage(`{"text":"x"}`)); err != nil || g == nil || g.approval != card.ID {
+	if _, _, g, err := again.gateCall(f.ctx, f.sb, m, "echo", json.RawMessage(`{"text":"x"}`), false); err != nil || g == nil || g.approval != card.ID {
 		t.Fatalf("after a restart: %+v, %v", g, err)
 	}
 	f.decide(KindLimit, card, Decision{Action: Allow})
