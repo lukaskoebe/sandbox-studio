@@ -5021,6 +5021,8 @@ export interface components {
             /** @enum {string} */
             status: "pending" | "approved" | "denied" | "dismissed";
             subject: string;
+            /** @description A change to Studio's settings an agent suggests with studio suggest, with the setting now while it waits, and what became of it */
+            suggestion?: components["schemas"]["SuggestedChange"];
             /** @description A teammate proposes a schedule for one of its tasks, or taking one away, and what became of it */
             taskSchedule?: components["schemas"]["ScheduleProposal"];
             teammate?: components["schemas"]["ApprovalTeammate"];
@@ -6959,6 +6961,12 @@ export interface components {
              * @description When the agent set it
              */
             setAt: string;
+        };
+        FromSuggestion: {
+            /** @description The suggestion's approval */
+            id: string;
+            /** @description What the agent suggested, such as Allow api.example.com:443 for web-app */
+            title: string;
         };
         FromWatch: {
             /**
@@ -10966,6 +10974,74 @@ export interface components {
             /** @description Template specification in YAML */
             source: string;
         };
+        SuggestedChange: {
+            base: string;
+            /** @description The rule changed or deleted, as it was when suggested */
+            before?: components["schemas"]["SuggestedRule"];
+            /** @description The chat the agent suggested it in, where a declining note goes */
+            chatId?: string;
+            chatTitle?: string;
+            key: string;
+            /** @description The user's note on declining it */
+            note?: string;
+            /** @description The setting now, while the suggestion waits */
+            now?: components["schemas"]["SuggestionNow"];
+            /** @description Why, in the agent's words */
+            reason: string;
+            /** @description The rule after the change; absent for a delete */
+            rule?: components["schemas"]["SuggestedRule"];
+            /** @description The rule applying it added or changed */
+            ruleId?: string;
+            sandboxId: string;
+            sandboxName: string;
+            /**
+             * @description Empty while it waits
+             * @enum {string}
+             */
+            state?: "applied" | "declined" | "dismissed" | "replaced";
+            teammateId?: string;
+            teammateName?: string;
+            /** @description The change in a line, such as Allow api.example.com:443 for web-app */
+            title: string;
+            tool?: components["schemas"]["SuggestedPolicy"];
+        };
+        SuggestedPolicy: {
+            /**
+             * @description The tool's policy when suggested
+             * @enum {string}
+             */
+            before: "allow" | "review" | "off";
+            mcpId: string;
+            /**
+             * @description The policy suggested
+             * @enum {string}
+             */
+            policy: "allow" | "review";
+            /** @description The server's slug */
+            server: string;
+            /** @description The server's title */
+            title: string;
+            tool: string;
+        };
+        SuggestedRule: {
+            /** @enum {string} */
+            action: "allow" | "proxy" | "caddy" | "deny";
+            browserOnly?: boolean;
+            /** Format: date-time */
+            expiresAt?: string;
+            host: string;
+            id?: string;
+            method?: string;
+            note?: string;
+            pathPrefix?: string;
+            /** @description Empty: any port */
+            ports: number[] | null;
+            /**
+             * @description The asking computer, its teammate's computers, or the environment
+             * @enum {string}
+             */
+            scope: "computer" | "teammate" | "environment";
+        };
         Suggestion: {
             /** Format: date-time */
             createdAt: string;
@@ -10977,6 +11053,22 @@ export interface components {
             reason: string;
             /** @enum {string} */
             status: "open" | "accepted" | "dismissed";
+        };
+        SuggestionNow: {
+            /**
+             * @description For a rule: the security level that decides the computer's connections no rule covers
+             * @enum {string}
+             */
+            level?: "locked" | "guarded" | "assisted" | "open";
+            /**
+             * @description For a tool: its policy now
+             * @enum {string}
+             */
+            policy?: "allow" | "review" | "off";
+            /** @description For a rule: the rules for its host that apply to the computer now */
+            rules?: components["schemas"]["SuggestedRule"][] | null;
+            /** @description Why Apply would refuse the suggestion: what it was suggested against changed since */
+            stale?: string;
         };
         TakeoverInBody: {
             /** @description true: the user drives and agent calls to the session pause; false: hand back to the agents */
@@ -11665,6 +11757,7 @@ export interface components {
             lead?: components["schemas"]["FromLead"];
             mentions?: components["schemas"]["Mention"][] | null;
             reminder?: components["schemas"]["FromReminder"];
+            suggestion?: components["schemas"]["FromSuggestion"];
             text: string;
             watch?: components["schemas"]["FromWatch"];
         };

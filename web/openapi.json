@@ -463,6 +463,10 @@
           "subject": {
             "type": "string"
           },
+          "suggestion": {
+            "$ref": "#/components/schemas/SuggestedChange",
+            "description": "A change to Studio's settings an agent suggests with studio suggest, with the setting now while it waits, and what became of it"
+          },
           "taskSchedule": {
             "$ref": "#/components/schemas/ScheduleProposal",
             "description": "A teammate proposes a schedule for one of its tasks, or taking one away, and what became of it"
@@ -5805,6 +5809,24 @@
         "required": [
           "id",
           "setAt"
+        ],
+        "type": "object"
+      },
+      "FromSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The suggestion's approval",
+            "type": "string"
+          },
+          "title": {
+            "description": "What the agent suggested, such as Allow api.example.com:443 for web-app",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
         ],
         "type": "object"
       },
@@ -17107,6 +17129,194 @@
         ],
         "type": "object"
       },
+      "SuggestedChange": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "before": {
+            "$ref": "#/components/schemas/SuggestedRule",
+            "description": "The rule changed or deleted, as it was when suggested"
+          },
+          "chatId": {
+            "description": "The chat the agent suggested it in, where a declining note goes",
+            "type": "string"
+          },
+          "chatTitle": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "note": {
+            "description": "The user's note on declining it",
+            "type": "string"
+          },
+          "now": {
+            "$ref": "#/components/schemas/SuggestionNow",
+            "description": "The setting now, while the suggestion waits"
+          },
+          "reason": {
+            "description": "Why, in the agent's words",
+            "type": "string"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/SuggestedRule",
+            "description": "The rule after the change; absent for a delete"
+          },
+          "ruleId": {
+            "description": "The rule applying it added or changed",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "sandboxName": {
+            "type": "string"
+          },
+          "state": {
+            "description": "Empty while it waits",
+            "enum": [
+              "applied",
+              "declined",
+              "dismissed",
+              "replaced"
+            ],
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          },
+          "teammateName": {
+            "type": "string"
+          },
+          "title": {
+            "description": "The change in a line, such as Allow api.example.com:443 for web-app",
+            "type": "string"
+          },
+          "tool": {
+            "$ref": "#/components/schemas/SuggestedPolicy"
+          }
+        },
+        "required": [
+          "sandboxId",
+          "sandboxName",
+          "key",
+          "title",
+          "reason",
+          "base"
+        ],
+        "type": "object"
+      },
+      "SuggestedPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "description": "The tool's policy when suggested",
+            "enum": [
+              "allow",
+              "review",
+              "off"
+            ],
+            "type": "string"
+          },
+          "mcpId": {
+            "type": "string"
+          },
+          "policy": {
+            "description": "The policy suggested",
+            "enum": [
+              "allow",
+              "review"
+            ],
+            "type": "string"
+          },
+          "server": {
+            "description": "The server's slug",
+            "type": "string"
+          },
+          "title": {
+            "description": "The server's title",
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mcpId",
+          "server",
+          "title",
+          "tool",
+          "before",
+          "policy"
+        ],
+        "type": "object"
+      },
+      "SuggestedRule": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "allow",
+              "proxy",
+              "caddy",
+              "deny"
+            ],
+            "type": "string"
+          },
+          "browserOnly": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "pathPrefix": {
+            "type": "string"
+          },
+          "ports": {
+            "description": "Empty: any port",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "scope": {
+            "description": "The asking computer, its teammate's computers, or the environment",
+            "enum": [
+              "computer",
+              "teammate",
+              "environment"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "ports",
+          "action",
+          "scope"
+        ],
+        "type": "object"
+      },
       "Suggestion": {
         "additionalProperties": false,
         "properties": {
@@ -17148,6 +17358,45 @@
           "fact",
           "createdAt"
         ],
+        "type": "object"
+      },
+      "SuggestionNow": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "description": "For a rule: the security level that decides the computer's connections no rule covers",
+            "enum": [
+              "locked",
+              "guarded",
+              "assisted",
+              "open"
+            ],
+            "type": "string"
+          },
+          "policy": {
+            "description": "For a tool: its policy now",
+            "enum": [
+              "allow",
+              "review",
+              "off"
+            ],
+            "type": "string"
+          },
+          "rules": {
+            "description": "For a rule: the rules for its host that apply to the computer now",
+            "items": {
+              "$ref": "#/components/schemas/SuggestedRule"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "stale": {
+            "description": "Why Apply would refuse the suggestion: what it was suggested against changed since",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "TakeoverInBody": {
@@ -19034,6 +19283,9 @@
           },
           "reminder": {
             "$ref": "#/components/schemas/FromReminder"
+          },
+          "suggestion": {
+            "$ref": "#/components/schemas/FromSuggestion"
           },
           "text": {
             "type": "string"
