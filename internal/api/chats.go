@@ -670,12 +670,6 @@ type ChatTerminal struct {
 
 // --- streaming ------------------------------------------------------------------------
 
-// streamChat sends a chat's changes as server-sent events: every turn and item changed
-// after the rev in ?after= or Last-Event-ID, then live changes. Events are `chat`
-// (store.Chat, first and whenever its state, title or session changes), `turn`
-// (chat.Turn), `item` (chat.Item) and `queue` ([]chat.QueuedPrompt, first and whenever the
-// prompts waiting for the running turn change); each carries a rev as the event ID, so a
-// reconnect resumes where it left off. The stream ends when the chat is deleted.
 // chatImage serves a picture an agent's message shows (?src= as the message writes it), copied
 // out of its sandbox, or one attached to the user's message (?src=attachment:<index>), kept as
 // it was sent (chat/images.go). One that can't be shown is a 404 whose text says why.
@@ -713,13 +707,19 @@ func (s *Server) chatImage(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
+// streamChat sends a chat's changes as server-sent events: every turn and item changed
+// after the rev in ?after= or Last-Event-ID, then live changes. Events are `chat`
+// (store.Chat, first and whenever its state, title or session changes), `turn`
+// (chat.Turn), `item` (chat.Item) and `queue` ([]chat.QueuedPrompt, first and whenever the
+// prompts waiting for the running turn change); each carries a rev as the event ID, so a
+// reconnect resumes where it left off. The stream ends when the chat is deleted. The web UI
+// follows its chats over its socket instead (live.go), with the same events.
 func (s *Server) streamChat(w http.ResponseWriter, r *http.Request) {
 	chats, err := s.chats()
 	if err != nil {
 		http.Error(w, "chats are not available", http.StatusServiceUnavailable)
 		return
 	}
-	envID, chatID := r.PathValue("env"), r.PathValue("chat")
 	var after int64
 	if v := r.URL.Query().Get("after"); v != "" {
 		after, err = strconv.ParseInt(v, 10, 64)
@@ -731,9 +731,7 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	wake, stop := chats.Watch(chatID)
-	defer stop()
-	c, turns, items, err := s.Store.ChatChanges(ctx, envID, chatID, after)
+	feed, err := s.openChatFeed(ctx, chats, r.PathValue("env"), r.PathValue("chat"), after)
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "no such chat", http.StatusNotFound)
 		return
@@ -741,6 +739,7 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	defer feed.close()
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
@@ -749,30 +748,8 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, "retry: 2000\n\n")
 	ping := time.NewTicker(20 * time.Second)
 	defer ping.Stop()
-	var sent *store.Chat // a copy: c is overwritten by each read
-	var queue []chat.QueuedPrompt
 	for {
-		// Turns and items in rev order, so the last ID sent is a safe place to resume;
-		// the chat comes last, since its rev covers everything read with it.
-		for len(turns) > 0 || len(items) > 0 {
-			if len(items) == 0 || (len(turns) > 0 && turns[0].Rev <= items[0].Rev) {
-				writeEvent(w, "turn", turns[0].Rev, chat.TurnView(turns[0]))
-				turns = turns[1:]
-			} else {
-				writeEvent(w, "item", items[0].Rev, chat.ItemView(items[0]))
-				items = items[1:]
-			}
-		}
-		if sent == nil || c.State != sent.State || c.Title != sent.Title || c.ACPSessionID != sent.ACPSessionID {
-			writeEvent(w, "chat", c.Rev, c)
-			last := c
-			sent = &last
-		}
-		after = max(after, c.Rev)
-		if q := chats.Queued(chatID); queue == nil || !slices.EqualFunc(q, queue, sameQueued) {
-			writeEvent(w, "queue", after, q)
-			queue = q
-		}
+		feed.emit(func(event string, rev int64, v any) { writeEvent(w, event, rev, v) })
 		if rc.Flush() != nil {
 			return
 		}
@@ -786,13 +763,80 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request) {
 				if rc.Flush() != nil {
 					return
 				}
-			case <-wake:
+			case <-feed.wake:
 				break wait
 			}
 		}
-		if c, turns, items, err = s.Store.ChatChanges(ctx, envID, chatID, after); err != nil {
+		if feed.read(ctx) != nil {
 			return
 		}
+	}
+}
+
+// chatFeed reads a chat's changes for a stream of its events: everything after a rev, then
+// what each change of the chat brings. streamChat sends them as SSE, and the UI's socket
+// beside the other chats its tab follows (live.go).
+type chatFeed struct {
+	store   *store.Store
+	chats   *chat.Service
+	env, id string
+	// wake receives after each change of the chat; stop ends the watch.
+	wake <-chan struct{}
+	stop func()
+	// after is the rev the next read starts after.
+	after int64
+	// What the last read found, until emit hands it over.
+	c     store.Chat
+	turns []store.ChatTurn
+	items []store.ChatItem
+	sent  *store.Chat // a copy: c is overwritten by each read
+	queue []chat.QueuedPrompt
+}
+
+// openChatFeed watches the chat, then reads what changed after after, so that no change falls
+// between the two. A chat that doesn't exist is store.ErrNotFound.
+func (s *Server) openChatFeed(ctx context.Context, chats *chat.Service, envID, chatID string, after int64) (*chatFeed, error) {
+	wake, stop := chats.Watch(chatID)
+	f := &chatFeed{store: s.Store, chats: chats, env: envID, id: chatID, wake: wake, stop: stop, after: after}
+	if err := f.read(ctx); err != nil {
+		stop()
+		return nil, err
+	}
+	return f, nil
+}
+
+func (f *chatFeed) close() { f.stop() }
+
+// read reads what changed since the last read; a deleted chat is store.ErrNotFound.
+func (f *chatFeed) read(ctx context.Context) error {
+	var err error
+	f.c, f.turns, f.items, err = f.store.ChatChanges(ctx, f.env, f.id, f.after)
+	return err
+}
+
+// emit hands what the last read found to send: turns and items in rev order, so the last rev
+// sent is a safe place to resume; then the chat, when it is new to the stream or its state,
+// title or session changed, since its rev covers everything read with it; then the waiting
+// prompts, which aren't part of the log, when they changed.
+func (f *chatFeed) emit(send func(event string, rev int64, v any)) {
+	for len(f.turns) > 0 || len(f.items) > 0 {
+		if len(f.items) == 0 || (len(f.turns) > 0 && f.turns[0].Rev <= f.items[0].Rev) {
+			send("turn", f.turns[0].Rev, chat.TurnView(f.turns[0]))
+			f.turns = f.turns[1:]
+		} else {
+			send("item", f.items[0].Rev, chat.ItemView(f.items[0]))
+			f.items = f.items[1:]
+		}
+	}
+	c := f.c
+	if f.sent == nil || c.State != f.sent.State || c.Title != f.sent.Title || c.ACPSessionID != f.sent.ACPSessionID {
+		send("chat", c.Rev, c)
+		f.sent = &c
+	}
+	f.after = max(f.after, c.Rev)
+	if q := f.chats.Queued(f.id); f.queue == nil || !slices.EqualFunc(q, f.queue, sameQueued) {
+		send("queue", f.after, q)
+		f.queue = q
 	}
 }
 

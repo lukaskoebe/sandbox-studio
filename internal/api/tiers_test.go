@@ -120,6 +120,7 @@ func TestRouteTiers(t *testing.T) {
 		{"GET", "/api/environments", remote.Read},
 		{"HEAD", "/api/environments", remote.Read},
 		{"GET", "/api/events", remote.Read},
+		{"GET", "/api/live", remote.Read},
 		{"GET", "/api/environments/e/secrets/s/value", remote.Local},
 		{"PUT", "/api/environments/e/host-ports", remote.Local},
 		{"POST", "/api/environments/e/rules", remote.StepUp},

@@ -160,7 +160,8 @@ var plainTiers = map[string]remote.Tier{
 	"GET /api/environments/{env}/teammates/{teammate}/browser/live":                    remote.Steer,
 	"GET /api/environments/{env}/teammates/{teammate}/browser/frame":                   remote.Read,
 	"GET /api/environments/{env}/teammates/{teammate}/browser/actions/{id}/screenshot": remote.Read,
-	"/": remote.Read, // the web UI's files
+	"GET /api/live": remote.Read, // the web UI's socket
+	"/":             remote.Read, // the web UI's files
 }
 
 // TierOf returns the tier of an operation; one without a tier is local only.
