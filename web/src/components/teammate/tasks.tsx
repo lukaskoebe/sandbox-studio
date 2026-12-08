@@ -260,7 +260,7 @@ export function TeammateTasks({
                       {task.lastRun && (
                         <span>
                           Last run {runTime(task.lastRun.at)},{" "}
-                          {task.lastRun.outcome}
+                          {task.lastRun.quiet ? "quiet" : task.lastRun.outcome}
                         </span>
                       )}
                     </span>

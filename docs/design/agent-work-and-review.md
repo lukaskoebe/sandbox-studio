@@ -221,6 +221,8 @@ to 094). Where the build differs:
   harness's own turns (`chat.Service.OnOwnTurn`, which Claude Code's turns after a background
   task reach). Jobs spend `budget.Job` when a job's end is written into its chat
   (`internal/api/jobs.go`).
+- Quiet runs are counted in the teammate's Check-ins and runs, where runs in a row fold into
+  "3 quiet runs of …", not on the Activity page, which lists decisions.
 - Check-ins and Run now don't count: the user set or started them.
 - Past the budget a scheduled run waits as for a busy teammate, so 30 minutes at most, then is
   skipped; a reminder stays pending; watch and job news go to Home; an own turn is stopped, as

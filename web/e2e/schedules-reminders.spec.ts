@@ -155,6 +155,7 @@ test("a schedule ends after its runs, and a run that did nothing is marked quiet
     .toBe(true)
   await page.reload()
   await expect(page.getByText(`Ran “${title}”, quiet`)).toBeVisible()
+  await expect(row).toContainText(/Last run .*, quiet/)
 })
 
 test("a teammate's proposed schedule waits on a card: Decline keeps none, Allow sets it, pinned to its computer", async ({
