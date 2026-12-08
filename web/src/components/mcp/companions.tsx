@@ -614,7 +614,7 @@ export function CompanionFields({
                 <FieldDescription>
                   {d.mode === "keep"
                     ? "Studio keeps the server's VM running for it."
-                    : "It stops when the server's VM stops after 10 idle minutes."}
+                    : "It stops when the server's VM stops, after its Stop when idle for."}
                 </FieldDescription>
               </Field>
             </div>
