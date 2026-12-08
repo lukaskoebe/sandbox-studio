@@ -101,6 +101,16 @@ type Rule struct {
 	CreatedAt     time.Time  `json:"createdAt"`
 	// Unreachable is filled in by the API, never stored.
 	Unreachable string `json:"unreachable,omitempty" doc:"Read-only: why no sandbox can make the connections the rule allows, such as an address of this computer; empty when it can or Studio can't tell"`
+	// Helper is filled in by the API, never stored.
+	Helper *RuleHelper `json:"helper,omitempty" doc:"Read-only: set when sandboxId names one of Studio's own VMs rather than a computer: an MCP server's broker VM or a teammate's browser VM"`
+}
+
+// RuleHelper says which of Studio's own VMs a rule's sandbox is.
+type RuleHelper struct {
+	Kind        string `json:"kind" enum:"mcp-server,browser"`
+	Name        string `json:"name" doc:"The MCP server's title, or the name of the teammate whose browser it is"`
+	MCPServerID string `json:"mcpServerId,omitempty" doc:"The MCP server, for kind mcp-server"`
+	TeammateID  string `json:"teammateId,omitempty" doc:"The browser's teammate, for kind browser"`
 }
 
 // RuleConfig holds the settings of proxy and caddy rules.

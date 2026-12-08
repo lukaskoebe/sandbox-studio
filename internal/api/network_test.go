@@ -502,3 +502,71 @@ func TestDecideOnceCreatesNoRule(t *testing.T) {
 		t.Fatalf("a once decision created rules: %+v", rules)
 	}
 }
+
+// TestRulesForHelperVMs: a rule may name an MCP server's broker VM or a teammate's browser VM,
+// which aren't computers, and says which one it is; no other VM of Studio's own.
+func TestRulesForHelperVMs(t *testing.T) {
+	ctx := context.Background()
+	h, s := newTestServer(t)
+	env := newEnvironment(t, s, "work")
+	rules := testOrigin + "/api/environments/" + env.ID + "/rules"
+
+	srv, err := s.Store.CreateMCPServer(ctx, store.MCPServer{EnvironmentID: env.ID, Slug: "chat", Title: "Chat bridge", Source: "custom",
+		ServerJSON: json.RawMessage(`{}`), Target: "package:0", Auth: "none", Status: "ready"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker, err := s.Store.CreateBrokerSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "mcp-chat", CPUs: 1}, srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := do(h, "POST", rules, `{"host":"web.example.com","ports":[443],"action":"allow","sandboxId":"`+broker.ID+`"}`)
+	created := decode[store.Rule](t, rec)
+	want := store.RuleHelper{Kind: "mcp-server", Name: "Chat bridge", MCPServerID: srv.ID}
+	if rec.Code != http.StatusCreated || created.SandboxID != broker.ID || created.Helper == nil || *created.Helper != want {
+		t.Fatalf("create for the MCP server's VM: %d %+v", rec.Code, created)
+	}
+	rec = do(h, "PUT", rules+"/"+created.ID, `{"host":"web.example.com","ports":[443],"action":"allow","note":"login","sandboxId":"`+broker.ID+`"}`)
+	if got := decode[store.Rule](t, rec); rec.Code != http.StatusOK || got.Note != "login" || got.Helper == nil || *got.Helper != want {
+		t.Fatalf("edit the MCP server's rule: %d %+v", rec.Code, got)
+	}
+	if rec := do(h, "POST", rules, `{"host":"web.example.com","action":"allow","browserOnly":true,"sandboxId":"`+broker.ID+`"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("browser-only rule for an MCP server's VM: %d %s", rec.Code, rec.Body)
+	}
+
+	anthropic := createProvider(t, h, env, `{"name":"anthropic","kind":"anthropic_api","apiKey":"`+providerKey+`"}`)
+	rec = do(h, "POST", testOrigin+"/api/environments/"+env.ID+"/teammates", `{"name":"Ada","harness":"claude","providerId":"`+anthropic.ID+`","model":"m"}`)
+	ada := decode[store.Teammate](t, rec)
+	browserVM, err := s.Store.CreateBrowserSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, TeammateID: ada.ID, Name: "browser-ada", CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = do(h, "POST", rules, `{"host":"docs.example.com","action":"allow","sandboxId":"`+browserVM.ID+`"}`)
+	if got := decode[store.Rule](t, rec); rec.Code != http.StatusCreated || got.Helper == nil || *got.Helper != (store.RuleHelper{Kind: "browser", Name: "Ada", TeammateID: ada.ID}) {
+		t.Fatalf("create for the browser VM: %d %+v", rec.Code, got)
+	}
+
+	computer := newSandbox(t, s, env, "dev")
+	rec = do(h, "POST", rules, `{"host":"api.example.com","action":"allow","sandboxId":"`+computer.ID+`"}`)
+	if got := decode[store.Rule](t, rec); rec.Code != http.StatusCreated || got.Helper != nil {
+		t.Fatalf("a computer's rule names no helper: %d %+v", rec.Code, got)
+	}
+	utility, err := s.Store.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "utility", CPUs: 1, Kind: "claude-utility"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(h, "POST", rules, `{"host":"api.example.com","action":"allow","sandboxId":"`+utility.ID+`"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a rule for another VM of Studio's own: %d %s", rec.Code, rec.Body)
+	}
+
+	list := decode[[]store.Rule](t, do(h, "GET", rules, ""))
+	helpers := map[string]string{}
+	for _, r := range list {
+		if r.Helper != nil {
+			helpers[r.Host] = r.Helper.Kind + " " + r.Helper.Name
+		}
+	}
+	if len(list) != 3 || helpers["web.example.com"] != "mcp-server Chat bridge" || helpers["docs.example.com"] != "browser Ada" || len(helpers) != 2 {
+		t.Fatalf("list: %+v", list)
+	}
+}

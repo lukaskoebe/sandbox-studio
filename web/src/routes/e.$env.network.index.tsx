@@ -6,12 +6,14 @@ import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
   ArrowsLeftRightIcon,
+  BrowserIcon,
   CheckIcon,
   CubeIcon,
   FileCodeIcon,
   GlobeHemisphereWestIcon,
   ListChecksIcon,
   PencilSimpleIcon,
+  PlugsIcon,
   PlusIcon,
   ProhibitIcon,
   QuestionIcon,
@@ -234,6 +236,8 @@ function RulesTab() {
                     environment: "Environment",
                     teammate: "Teammate",
                     sandbox: "Computer",
+                    mcp: "MCP server",
+                    browser: "Browser",
                   }}
                   onChange={(v) =>
                     setFilter({ scope: ruleScopes.find((s) => s === v) })
@@ -611,7 +615,10 @@ function RuleAction({ rule }: { rule: Rule }) {
   )
 }
 
-/** Where a rule applies: the whole environment, a teammate's computers, or one computer. */
+/**
+ * Where a rule applies: the whole environment, a teammate's computers, one computer, or one of
+ * Studio's own VMs: an MCP server's or a teammate's browser.
+ */
 function RuleScope({
   rule,
   sandbox,
@@ -621,6 +628,24 @@ function RuleScope({
   sandbox?: string
   teammate?: { name: string; avatar?: string }
 }) {
+  if (rule.helper) {
+    const mcp = rule.helper.kind === "mcp-server"
+    const HelperIcon = mcp ? PlugsIcon : BrowserIcon
+    return (
+      <span
+        className="inline-flex min-w-0 items-center gap-1.5"
+        title={mcp ? "An MCP server's own VM" : "A teammate's browser"}
+      >
+        <HelperIcon
+          className="size-3.5 shrink-0 text-muted-foreground"
+          aria-hidden
+        />
+        <span className="truncate">
+          {mcp ? rule.helper.name : `${rule.helper.name}'s browser`}
+        </span>
+      </span>
+    )
+  }
   if (rule.sandboxId)
     return (
       <span

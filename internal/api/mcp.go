@@ -28,6 +28,8 @@ type MCPServerView struct {
 	Login      *mcp.LoginState `json:"login,omitempty" doc:"Studio's OAuth sign-in to the server, for auth oauth; never a token"`
 	// BrokerLogin is a package server's own sign-in, which its program keeps in its broker VM.
 	BrokerLogin *mcp.BrokerLoginState `json:"brokerLogin,omitempty" doc:"A package server's own sign-in: its program keeps the tokens in its broker VM, and Studio knows when and where the user signed in"`
+	// BrokerSandboxID is MCPServer.BrokerID, which the store keeps out of JSON.
+	BrokerSandboxID string `json:"brokerSandboxId,omitempty" doc:"A package server's broker VM, once Studio made it. Network rules for the server's own connections name it as their sandboxId"`
 	// CompanionStates say how each of companions stands, in its order.
 	CompanionStates []mcp.CompanionStatus `json:"companionStates" doc:"How each companion program stands, in the order of companions"`
 	// LimitDefaults are the limits of the server's scripting state, which a limit of 0 takes.
@@ -104,7 +106,7 @@ func (s *Server) mcpService() (*mcp.Service, error) {
 }
 
 func (s *Server) mcpView(ctx context.Context, m store.MCPServer) (MCPServerView, error) {
-	v := MCPServerView{MCPServer: m, Endpoint: mcp.URL(m.Slug), URL: mcp.DisplayURL(m), Fields: []MCPFieldView{}, SandboxIDs: []string{},
+	v := MCPServerView{MCPServer: m, BrokerSandboxID: m.BrokerID, Endpoint: mcp.URL(m.Slug), URL: mcp.DisplayURL(m), Fields: []MCPFieldView{}, SandboxIDs: []string{},
 		CompanionStates: []mcp.CompanionStatus{}, LimitDefaults: mcp.DefaultLimits(m.Scripting), ScriptingDefaults: mcp.DefaultLimits(true),
 		EffectiveLimits: mcp.LimitsOf(m)}
 	if v.Companions == nil {

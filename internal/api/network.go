@@ -479,6 +479,16 @@ func (s *Server) ruleFrom(ctx context.Context, env string, in RuleInput) (store.
 	if in.SandboxID != "" {
 		_, err := s.publicSandbox(ctx, env, in.SandboxID)
 		if errors.Is(err, store.ErrNotFound) {
+			// One of Studio's own VMs may have rules of its own too: an MCP server's or a browser.
+			var helper *store.RuleHelper
+			if helper, err = s.ruleHelper(ctx, env, in.SandboxID); err == nil && helper == nil {
+				err = store.ErrNotFound
+			}
+			if err == nil && helper.Kind == ruleHelperMCP && in.BrowserOnly {
+				return store.Rule{}, huma.Error422UnprocessableEntity("an MCP server's VM has no browser: a browser-only rule can't be scoped to it")
+			}
+		}
+		if errors.Is(err, store.ErrNotFound) {
 			return store.Rule{}, huma.Error422UnprocessableEntity(fmt.Sprintf("sandbox %s is not in this environment", in.SandboxID))
 		}
 		if err != nil {
@@ -682,8 +692,17 @@ func (s *Server) registerNetwork(api huma.API) {
 			return nil, err
 		}
 		list, err := s.Store.Rules(ctx, in.Env)
+		helpers := map[string]*store.RuleHelper{} // by sandbox ID: rules share their VMs
 		for i := range list {
 			list[i] = s.withReach(ctx, list[i])
+			if id := list[i].SandboxID; id != "" {
+				h, seen := helpers[id]
+				if !seen {
+					h, _ = s.ruleHelper(ctx, in.Env, id)
+					helpers[id] = h
+				}
+				list[i].Helper = h
+			}
 		}
 		return &struct{ Body []store.Rule }{list}, apiError(err)
 	})
@@ -717,7 +736,7 @@ func (s *Server) registerNetwork(api huma.API) {
 		if err := s.Policy.Settle(ctx, in.Env); err != nil {
 			return nil, apiError(err)
 		}
-		return &struct{ Body store.Rule }{s.withReach(ctx, r)}, nil
+		return &struct{ Body store.Rule }{s.withHelper(ctx, s.withReach(ctx, r))}, nil
 	})
 
 	type updateRuleIn struct {
@@ -743,7 +762,7 @@ func (s *Server) registerNetwork(api huma.API) {
 		if err := s.Policy.Settle(ctx, in.Env); err != nil {
 			return nil, apiError(err)
 		}
-		return &struct{ Body store.Rule }{s.withReach(ctx, r)}, nil
+		return &struct{ Body store.Rule }{s.withHelper(ctx, s.withReach(ctx, r))}, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -941,6 +960,48 @@ type reviewerView struct {
 }
 
 // withReach fills in r.Unreachable.
+// The kinds of RuleHelper.
+const (
+	ruleHelperMCP     = "mcp-server"
+	ruleHelperBrowser = "browser"
+)
+
+// ruleHelper describes the sandbox sandboxID of environment env when it is one of Studio's own
+// VMs that a rule may name: an MCP server's broker VM or a teammate's browser VM. It is nil for
+// any other sandbox, and the error is store.ErrNotFound for none.
+func (s *Server) ruleHelper(ctx context.Context, env, sandboxID string) (*store.RuleHelper, error) {
+	sb, err := s.Store.Sandbox(ctx, env, sandboxID)
+	if err != nil {
+		return nil, err
+	}
+	switch sb.Kind {
+	case store.SandboxKindMCPBroker:
+		m, err := s.Store.BrokerServer(ctx, env, sb.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return &store.RuleHelper{Kind: ruleHelperMCP, Name: sb.Name}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &store.RuleHelper{Kind: ruleHelperMCP, Name: m.Title, MCPServerID: m.ID}, nil
+	case store.SandboxKindBrowser:
+		h := &store.RuleHelper{Kind: ruleHelperBrowser, Name: sb.Name, TeammateID: sb.TeammateID}
+		if t, err := s.Store.Teammate(ctx, env, sb.TeammateID); err == nil {
+			h.Name = t.Name
+		}
+		return h, nil
+	}
+	return nil, nil
+}
+
+// withHelper fills in r's Helper.
+func (s *Server) withHelper(ctx context.Context, r store.Rule) store.Rule {
+	if r.SandboxID != "" {
+		r.Helper, _ = s.ruleHelper(ctx, r.EnvironmentID, r.SandboxID)
+	}
+	return r
+}
+
 func (s *Server) withReach(ctx context.Context, r store.Rule) store.Rule {
 	if s.Reach != nil {
 		r.Unreachable = s.Reach.Unreachable(ctx, r)

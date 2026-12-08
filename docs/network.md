@@ -246,7 +246,9 @@ private hosts list and this computer's ports are edited under Settings → Ports
   its switch. The rules' search and scope, action, origin and unused
   filters are URL search params (`q`, `scope`, `action`, `origin`, `unused=1`), so a filtered
   view can be shared. The filters sit on top of the rules' card. Each rule shows its action as
-  a word with a mark, its scope with the computer's, teammate's or environment's mark, and its
+  a word with a mark, its scope with the computer's, teammate's or environment's mark (or, for
+  a rule of one of Studio's own VMs, the MCP server's title or "<teammate>'s browser"; the scope
+  filter offers both as "MCP server" and "Browser"), and its
   age, followed by how it came to be unless it was written by hand ("approved", "by the
   reviewer"); an unused rule has an "unused" chip, and a rule without a note offers Add note on
   hover. Delete unused removes the unused rules the filters show, after a confirmation. Rules are

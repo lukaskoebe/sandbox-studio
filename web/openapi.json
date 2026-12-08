@@ -9462,6 +9462,10 @@
             "$ref": "#/components/schemas/BrokerLoginState",
             "description": "A package server's own sign-in: its program keeps the tokens in its broker VM, and Studio knows when and where the user signed in"
           },
+          "brokerSandboxId": {
+            "description": "A package server's broker VM, once Studio made it. Network rules for the server's own connections name it as their sandboxId",
+            "type": "string"
+          },
           "command": {
             "$ref": "#/components/schemas/Command",
             "description": "What Studio installs and runs for a package server; absent for a remote one"
@@ -13948,6 +13952,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "helper": {
+            "$ref": "#/components/schemas/RuleHelper",
+            "description": "Read-only: set when sandboxId names one of Studio's own VMs rather than a computer: an MCP server's broker VM or a teammate's browser VM"
+          },
           "hits": {
             "description": "Connections the rule decided, as of the last write, which happens about once a minute",
             "format": "int64",
@@ -14087,6 +14095,35 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "RuleHelper": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "mcp-server",
+              "browser"
+            ],
+            "type": "string"
+          },
+          "mcpServerId": {
+            "description": "The MCP server, for kind mcp-server",
+            "type": "string"
+          },
+          "name": {
+            "description": "The MCP server's title, or the name of the teammate whose browser it is",
+            "type": "string"
+          },
+          "teammateId": {
+            "description": "The browser's teammate, for kind browser",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
         "type": "object"
       },
       "RuleInput": {

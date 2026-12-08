@@ -7946,6 +7946,8 @@ export interface components {
             auth: "none" | "header" | "oauth";
             /** @description A package server's own sign-in: its program keeps the tokens in its broker VM, and Studio knows when and where the user signed in */
             brokerLogin?: components["schemas"]["BrokerLoginState"];
+            /** @description A package server's broker VM, once Studio made it. Network rules for the server's own connections name it as their sandboxId */
+            brokerSandboxId?: string;
             /** @description What Studio installs and runs for a package server; absent for a remote one */
             command?: components["schemas"]["Command"];
             /** @description How each companion program stands, in the order of companions */
@@ -9538,6 +9540,8 @@ export interface components {
              * @description When the rule stops matching; empty means it never expires
              */
             expiresAt?: string;
+            /** @description Read-only: set when sandboxId names one of Studio's own VMs rather than a computer: an MCP server's broker VM or a teammate's browser VM */
+            helper?: components["schemas"]["RuleHelper"];
             /**
              * Format: int64
              * @description Connections the rule decided, as of the last write, which happens about once a minute
@@ -9594,6 +9598,16 @@ export interface components {
             sni?: string;
             /** @description proxy rules only: a host or host:port to send the requests to instead of the rule's host. The port defaults to the connection's. Secrets go only to the upstream they are bound to. */
             upstream?: string;
+        };
+        RuleHelper: {
+            /** @enum {string} */
+            kind: "mcp-server" | "browser";
+            /** @description The MCP server, for kind mcp-server */
+            mcpServerId?: string;
+            /** @description The MCP server's title, or the name of the teammate whose browser it is */
+            name: string;
+            /** @description The browser's teammate, for kind browser */
+            teammateId?: string;
         };
         RuleInput: {
             /**

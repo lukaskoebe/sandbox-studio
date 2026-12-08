@@ -1,6 +1,12 @@
 import type { Rule } from "@/lib/api/client"
 
-export const ruleScopes = ["environment", "teammate", "sandbox"] as const
+export const ruleScopes = [
+  "environment",
+  "teammate",
+  "sandbox",
+  "mcp",
+  "browser",
+] as const
 export type RuleScope = (typeof ruleScopes)[number]
 
 export const ruleActions = ["allow", "proxy", "caddy", "deny"] as const
@@ -75,6 +81,9 @@ export function registrableDomain(host: string): string {
 
 /** The scope a rule applies to: one sandbox, one teammate's sandboxes, or the environment. */
 export function ruleScope(rule: Rule): RuleScope {
+  // A rule for one of Studio's own VMs, not a computer, says which one.
+  if (rule.helper?.kind === "mcp-server") return "mcp"
+  if (rule.helper?.kind === "browser") return "browser"
   if (rule.sandboxId) return "sandbox"
   return rule.teammateId ? "teammate" : "environment"
 }

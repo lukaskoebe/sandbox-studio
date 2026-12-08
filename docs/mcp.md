@@ -260,6 +260,11 @@ allows computers, not brokers: otherwise a server, and a secret it holds, could 
 the user allowed them (`brokerRules` in internal/policy). A host no rule covers raises the usual
 `network` card, which names "<title> MCP server". The rule it makes is the broker's alone, whatever
 scope the decision names: one for the environment would let every computer reach the host. Deleting the server deletes the broker, with its disks and rules.
+The broker's rules are on the Network page under the server's title (scope filter "MCP server"),
+and they are edited there like any rule; the rule dialog lists each server that has a broker as
+a scope. The API names the broker in `MCPServerView.brokerSandboxId`, a rule for it by its
+`sandboxId`, and fills in the rule's read-only `helper` with the server (a teammate's browser VM
+gets one too). A rule for a broker can't be browser-only.
 
 **In Settings** (`web/src/components/mcp/package.tsx`). Add server takes a package from any of its
 three tabs. With several usable packages, or a remote and packages, the form asks which one; a

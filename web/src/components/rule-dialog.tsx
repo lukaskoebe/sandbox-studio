@@ -200,6 +200,29 @@ function RuleForm({
     params: { path: { env } },
   })
   const teammateList = teammates.data ?? []
+  const mcpServers = $api.useQuery("get", "/api/environments/{env}/mcp", {
+    params: { path: { env } },
+  })
+  // Studio's own VMs that have rules of their own: each MCP server's, and the one the rule names
+  // already, such as a teammate's browser. Their values are VM IDs, as a computer's are.
+  const helperScopes = new Map<string, string>(
+    (mcpServers.data ?? []).flatMap((m) =>
+      m.brokerSandboxId
+        ? [[m.brokerSandboxId, `MCP server ${m.title}`] as const]
+        : []
+    )
+  )
+  if (rule?.sandboxId && rule.helper && !helperScopes.has(rule.sandboxId))
+    helperScopes.set(
+      rule.sandboxId,
+      rule.helper.kind === "mcp-server"
+        ? `MCP server ${rule.helper.name}`
+        : `${rule.helper.name}'s browser`
+    )
+  // An MCP server's VM has no browser, so a rule for it can't be limited to one.
+  const mcpScope =
+    (mcpServers.data ?? []).some((m) => m.brokerSandboxId === scope) ||
+    (rule?.helper?.kind === "mcp-server" && rule.sandboxId === scope)
   const [browserOnly, setBrowserOnly] = useState(rule?.browserOnly ?? false)
   const [note, setNote] = useState(rule?.note ?? "")
   const [formError, setFormError] = useState<string>()
@@ -280,7 +303,7 @@ function RuleForm({
       teammateId: scope.startsWith("teammate:")
         ? scope.slice("teammate:".length)
         : undefined,
-      browserOnly: browserOnly || undefined,
+      browserOnly: (browserOnly && !mcpScope) || undefined,
       // The form doesn't show a rule's method and path; an allow or deny rule keeps them.
       ...(action === "allow" || action === "deny"
         ? { method: rule?.method, pathPrefix: rule?.pathPrefix }
@@ -496,6 +519,7 @@ function RuleForm({
           items={{
             environment: "Environment",
             ...Object.fromEntries(sandboxes.map((sb) => [sb.id, sb.name])),
+            ...Object.fromEntries(helperScopes),
             ...Object.fromEntries(
               teammateList.map((p) => [
                 `teammate:${p.id}`,
@@ -514,6 +538,11 @@ function RuleForm({
                 {sb.name}
               </SelectItem>
             ))}
+            {[...helperScopes].map(([id, label]) => (
+              <SelectItem key={id} value={id}>
+                {label}
+              </SelectItem>
+            ))}
             {teammateList.map((p) => (
               <SelectItem key={p.id} value={`teammate:${p.id}`}>
                 Teammate {p.name}
@@ -527,22 +556,29 @@ function RuleForm({
           </FieldDescription>
         )}
       </Field>
-      <Field>
-        <label className="flex items-center gap-2 text-xs">
-          <Checkbox
-            checked={browserOnly}
-            onCheckedChange={(v) => {
-              setBrowserOnly(v)
-              clearFormError()
-            }}
-          />
-          Only in the browser
-        </label>
+      {mcpScope ? (
         <FieldDescription>
-          Covers what the browsers load, not the computers&apos; own
-          connections.
+          An MCP server&apos;s rules cover its own VM&apos;s connections, and
+          only its own: no other rule allows them.
         </FieldDescription>
-      </Field>
+      ) : (
+        <Field>
+          <label className="flex items-center gap-2 text-xs">
+            <Checkbox
+              checked={browserOnly}
+              onCheckedChange={(v) => {
+                setBrowserOnly(v)
+                clearFormError()
+              }}
+            />
+            Only in the browser
+          </label>
+          <FieldDescription>
+            Covers what the browsers load, not the computers&apos; own
+            connections.
+          </FieldDescription>
+        </Field>
+      )}
       <Field>
         <FieldLabel htmlFor="rule-note">Note</FieldLabel>
         <Input

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **An MCP server's own network rules can be edited.** The rules Studio made for a local
+  server's VM showed as "Other computer" on the Network page and couldn't be saved. They now
+  show the server's name, the scope filter has "MCP server" (and "Browser", for a teammate's
+  browser), and the rule dialog can scope a new rule to a server.
 - **A computer whose VM hangs while it shuts down no longer stays stuck.** msb sometimes never
   powers a VM off after its guest has stopped (it shows it as draining), and the stop, the
   next start and a rebase of that computer all failed with "graceful stop … timed out". Studio
