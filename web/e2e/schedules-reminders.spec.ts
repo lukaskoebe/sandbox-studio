@@ -1,0 +1,378 @@
+import type { Page } from "@playwright/test"
+import {
+  addTeammate,
+  approvals,
+  expect,
+  openRow,
+  sandboxName,
+  test,
+  type Api,
+} from "./fixtures"
+
+// Schedules and reminders (docs/design/scheduled-tasks.md): a schedule's end and its quiet
+// runs, schedules teammates propose on a card, the teammate's turns of the day, and the
+// reminders agents set with `studio remind`. The e2e Studio looks for due runs and reminders
+// every second, and POST /api/e2e/environments/{env}/due/{kind}/{id} makes one due now. The
+// agents' calls come from the fake guest as the studio command makes them.
+
+type Task = {
+  id: string
+  title: string
+  schedule?: { runs?: number; quiet?: boolean; repeat: string }
+  scheduleRuns?: number
+  scheduleBy?: string
+  nextRunAt?: string
+  sandboxId?: string
+}
+
+type Reminder = {
+  id: string
+  state: string
+  note: string
+  reason?: string
+}
+
+async function call<T>(
+  api: Api,
+  sb: string,
+  method: string,
+  params: Record<string, unknown>,
+  chat = ""
+) {
+  const res = (await api.json<{ result?: T; error?: string }>(
+    "POST",
+    `/api/e2e/sandboxes/${sb}/calls`,
+    { method, params, wait: true, chat }
+  ))!
+  expect(res.error).toBeUndefined()
+  return res.result!
+}
+
+async function due(api: Api, env: string, kind: string, id: string) {
+  await api.json("POST", `/api/e2e/environments/${env}/due/${kind}/${id}`)
+}
+
+async function tasksOf(api: Api, env: string, teammate: string) {
+  return (await api.json<Task[]>(
+    "GET",
+    `/api/environments/${env}/teammates/${teammate}/tasks`
+  ))!
+}
+
+/** A teammate with a computer whose fake guest is up, and a chat on it with one turn done. */
+async function teammateWithChat(
+  page: Page,
+  api: Api,
+  env: string,
+  prefix: string
+) {
+  const name = `${prefix} ${sandboxName("")}`
+  const teammate = await addTeammate(api, env, name)
+  const sb = await api.createSandbox(
+    sandboxName(prefix.toLowerCase()),
+    teammate
+  )
+  await api.guestReady(sb)
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/quiet`, { on: true })
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${sb}/chats`
+  ))!
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const main = page.getByRole("main")
+  await main.getByRole("textbox", { name: "Message" }).fill("Ship the fix")
+  await main.getByRole("button", { name: "Send" }).click()
+  await expect(main).toContainText("Nothing new since the last run.")
+  return { name, teammate, sb, chat: chat.id, main }
+}
+
+test("a schedule ends after its runs, and a run that did nothing is marked quiet", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = `Runner ${sandboxName("")}`
+  const teammate = await addTeammate(api, env, name)
+  const sb = await api.createSandbox(sandboxName("runs"), teammate)
+  await api.guestReady(sb)
+  // The agent answers in a line and runs nothing: Studio sees no card, call, push or change.
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/quiet`, { on: true })
+  const title = `Inbox sweep ${sandboxName("")}`
+
+  await page.goto(`/e/${env}/teammates/${teammate}?profile=tasks`)
+  await page.getByRole("button", { name: "Add task", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: /^(New|Edit) task$/ })
+  await dialog.getByLabel("Title").fill(title)
+  await dialog.getByLabel("Schedule").click()
+  await page.getByRole("option", { name: "Days" }).click()
+  await dialog.getByLabel("Time").fill("09:30")
+  await dialog.getByLabel("Ends").click()
+  await page.getByRole("option", { name: "After a number of runs" }).click()
+  await dialog.getByLabel("Runs").fill("1")
+  await dialog.getByText("Only tell me when something changed").click()
+  await dialog.getByRole("button", { name: "Add task", exact: true }).click()
+  await expect(dialog).toBeHidden()
+
+  // The task's row, not its runs' rows below.
+  const row = page
+    .getByRole("listitem")
+    .filter({ hasText: title })
+    .filter({ hasText: "⟳" })
+  await expect(row).toContainText("0 of 1 runs · quiet · next ")
+  const task = (await tasksOf(api, env, teammate)).find(
+    (t) => t.title === title
+  )!
+  expect(task.schedule).toMatchObject({ runs: 1, quiet: true })
+  expect(task.scheduleBy).toBe("user")
+
+  await due(api, env, "task", task.id)
+  await expect
+    .poll(
+      async () =>
+        (await tasksOf(api, env, teammate)).find((t) => t.id === task.id)
+          ?.scheduleRuns,
+      { timeout: 20_000 }
+    )
+    .toBe(1)
+  // Its one run made, the schedule ended.
+  await expect(row).toContainText("1 of 1 runs · quiet · ended")
+  expect(
+    (await tasksOf(api, env, teammate)).find((t) => t.id === task.id)?.nextRunAt
+  ).toBeUndefined()
+
+  // The run raised no card and changed nothing: Studio marks it quiet.
+  await expect
+    .poll(
+      async () =>
+        (
+          await api.json<{ taskId: string; quiet?: boolean }[]>(
+            "GET",
+            `/api/environments/${env}/teammates/${teammate}/task-runs`
+          )
+        )?.find((r) => r.taskId === task.id)?.quiet,
+      { timeout: 20_000 }
+    )
+    .toBe(true)
+  await page.reload()
+  await expect(page.getByText(`Ran “${title}”, quiet`)).toBeVisible()
+})
+
+test("a teammate's proposed schedule waits on a card: Decline keeps none, Allow sets it, pinned to its computer", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const name = `Planner ${sandboxName("")}`
+  const teammate = await addTeammate(api, env, name)
+  const sb = await api.createSandbox(sandboxName("plans"), teammate)
+  await api.guestReady(sb)
+  const title = `Triage the queue ${sandboxName("")}`
+
+  await page.goto(`/e/${env}`)
+  const created = await call<{ status: string; task: { id: string } }>(
+    api,
+    sb,
+    "task_create",
+    {
+      title,
+      details: "Label new issues and close duplicates.",
+      repeat: "days",
+      days: "weekdays",
+      time: "09:00",
+      runs: 10,
+      reason: "New issues pile up overnight.",
+    }
+  )
+  expect(created.status).toBe("awaiting approval")
+  const taskId = created.task.id
+  // Nothing is scheduled yet.
+  let task = (await tasksOf(api, env, teammate)).find((t) => t.id === taskId)!
+  expect(task.schedule).toBeUndefined()
+
+  const card = () =>
+    approvals(page)
+      .getByTestId("approval-card")
+      .filter({ hasText: `${name} wants to run “${title}” on a schedule` })
+  await openRow(card())
+  await expect(card()).toContainText("New issues pile up overnight.")
+  await expect(card()).toContainText("Label new issues and close duplicates.")
+  await expect(card()).toContainText("Every weekday at 09:00")
+  await expect(card()).toContainText("10 runs")
+  await expect(card()).toContainText("can add notes to it")
+  await card().getByRole("button", { name: "Decline…" }).click()
+  await page
+    .getByRole("textbox", { name: `Note for ${name}` })
+    .fill("Mornings are busy.")
+  await page.getByRole("button", { name: "Decline the schedule" }).click()
+  await expect(card()).toHaveCount(0)
+  task = (await tasksOf(api, env, teammate)).find((t) => t.id === taskId)!
+  expect(task.schedule).toBeUndefined()
+
+  // Asked again, the user allows it.
+  const again = await call<{ status: string }>(api, sb, "task_schedule", {
+    task_id: taskId,
+    repeat: "days",
+    days: "weekdays",
+    time: "14:00",
+    runs: 5,
+    reason: "Afternoons, then.",
+  })
+  expect(again.status).toBe("awaiting approval")
+  await openRow(card())
+  await expect(card()).toContainText("Afternoons, then.")
+  await card().getByRole("button", { name: "Allow schedule" }).click()
+  await expect(card()).toHaveCount(0)
+  await expect
+    .poll(async () => {
+      const t = (await tasksOf(api, env, teammate)).find((x) => x.id === taskId)
+      return [t?.schedule?.runs, t?.scheduleBy, t?.sandboxId]
+    })
+    .toEqual([5, "teammate", sb])
+
+  await page.goto(`/e/${env}/teammates/${teammate}?profile=tasks`)
+  const row = page
+    .getByRole("listitem")
+    .filter({ hasText: title })
+    .filter({ hasText: "⟳" })
+  await expect(row).toContainText("0 of 5 runs")
+  await expect(row).toContainText(`Set by ${name}, on `)
+})
+
+test("past its turns of the day a teammate's reminder waits for a card, and Allow lets it through", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const { name, teammate, sb, chat, main } = await teammateWithChat(
+    page,
+    api,
+    env,
+    "Budget"
+  )
+  // One turn a day without the user.
+  await api.json(
+    "PUT",
+    `/api/environments/${env}/teammates/${teammate}/turns`,
+    {
+      perDay: 1,
+    }
+  )
+  const remind = async (note: string) =>
+    (
+      await call<{ reminder: string }>(
+        api,
+        sb,
+        "remind",
+        { note, in: "20m" },
+        chat
+      )
+    ).reminder
+  const reminder = async (id: string) =>
+    (
+      await api.json<Reminder[]>(
+        "GET",
+        `/api/environments/${env}/reminders?chatId=${chat}`
+      )
+    )?.find((r) => r.id === id)
+
+  // The first reminder spends the day's one turn.
+  const first = await remind("check the build")
+  await due(api, env, "reminder", first)
+  await expect
+    .poll(async () => (await reminder(first))?.state, { timeout: 20_000 })
+    .toBe("sent")
+  await expect(main).toContainText("Reminder you set at")
+
+  // The second waits for the card.
+  const second = await remind("check it again")
+  await due(api, env, "reminder", second)
+  await page.goto(`/e/${env}`)
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${name} has used its 1 turn of the day` })
+  await expect(card).toBeVisible({ timeout: 20_000 })
+  expect((await reminder(second))?.state).toBe("pending")
+  expect((await reminder(second))?.reason).toContain("1 turn of the day")
+  await card.getByRole("button", { name: "Allow 24 more" }).click()
+  await expect(card).toHaveCount(0)
+  await expect
+    .poll(async () => (await reminder(second))?.state, { timeout: 20_000 })
+    .toBe("sent")
+
+  // The teammate's settings show the day's turns.
+  const turns = (await api.json<{ used: number; extra: number }>(
+    "GET",
+    `/api/environments/${env}/teammates/${teammate}/turns`
+  ))!
+  expect(turns).toMatchObject({ used: 2, extra: 24 })
+})
+
+test("a reminder shows in its chat, on its computer and in Activity, and comes back as Studio's message; Cancel drops one", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { sb, chat, main } = await teammateWithChat(page, api, env, "Reminder")
+  const note = `check the deploy ${sandboxName("")}`
+  const set = await call<{ reminder: string; due: string; message: string }>(
+    api,
+    sb,
+    "remind",
+    { note, in: "20m" },
+    chat
+  )
+  // The answer echoes the time in Studio's local time.
+  expect(set.due).toMatch(
+    /^\d\d:\d\d \(.+\)$|^\w{3} \d+ \w{3} \d\d:\d\d \(.+\)$/
+  )
+  expect(set.message).toContain("Studio writes")
+
+  // A chat has one reminder, shown above its composer, with Cancel.
+  const banner = main.getByRole("region", { name: "Reminder", exact: true })
+  await expect(banner).toContainText(note)
+  await expect(banner).toContainText("Studio writes it here at")
+
+  // The computer's Details list it.
+  await page.goto(`/e/${env}/sandboxes/${sb}?tab=details`)
+  const card = page.getByRole("region", { name: "Reminders", exact: true })
+  await expect(card).toContainText(note)
+  await expect(
+    card.getByRole("button", { name: /^Cancel the reminder of / })
+  ).toBeVisible()
+
+  // Its time comes: Studio writes the note into the chat as its own message.
+  await due(api, env, "reminder", set.reminder)
+  await page.goto(`/e/${env}/chats/${chat}`)
+  await expect(page.getByTestId("sent-message").last()).toContainText(
+    new RegExp(`Reminder you set at \\d\\d:\\d\\d: ${note}`),
+    { timeout: 20_000 }
+  )
+  await expect(main).toContainText("Studio, from the agent's reminder")
+  await expect(banner).toHaveCount(0)
+  // The agent is told it is Studio's message, not the user's.
+  await expect
+    .poll(async () => {
+      const agents = (await api.guest(sb)).acp.filter((a) => a.chat === chat)
+      return JSON.stringify(agents.at(-1)?.prompts.at(-1) ?? "")
+    })
+    .toContain("This message is from Studio, not the user")
+
+  // Another, cancelled from the chat.
+  const other = `look at the logs ${sandboxName("")}`
+  await call(api, sb, "remind", { note: other, in: "1h" }, chat)
+  await expect(banner).toContainText(other)
+  await banner.getByRole("button", { name: /^Cancel the reminder of / }).click()
+  await expect(banner).toHaveCount(0)
+
+  // Activity has them: set, sent, and the one cancelled by the user.
+  await page.goto(`/e/${env}/activity`)
+  const rows = page.getByRole("row")
+  await expect(
+    rows.filter({ hasText: other }).filter({ hasText: "Cancelled by you" })
+  ).toBeVisible()
+  await expect(
+    rows.filter({ hasText: note }).filter({ hasText: "Told the chat" })
+  ).toBeVisible()
+})

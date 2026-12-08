@@ -1,7 +1,8 @@
 import {
+  AlarmIcon,
   BrainIcon,
-  ChatCircleDotsIcon,
   CalendarDotsIcon,
+  ChatCircleDotsIcon,
   ChatCircleTextIcon,
   ChecksIcon,
   CodeIcon,
@@ -29,6 +30,7 @@ import {
 import type { Approval } from "@/lib/api/client"
 import type { Area } from "@/lib/accents"
 import { resultFailed, thousands } from "@/lib/mcp"
+import { dated } from "@/lib/time"
 
 /**
  * How an approval kind is described wherever an approval shows up: the stack's cards, its
@@ -322,6 +324,20 @@ const kinds: Record<string, ApprovalKind> = {
     icon: HourglassMediumIcon,
     area: "chat",
   },
+  // What became of a reminder an agent set with `studio remind`, in Activity; never a card.
+  "chat.reminder": {
+    title: "Reminder",
+    summary: (a) => {
+      const r = a.chatReminder
+      if (!r) return a.subject
+      const who = r.teammate ?? r.computer
+      return r.event === "set"
+        ? `${who} set a reminder for ${dated(r.dueAt, Date.parse(r.setAt))}`
+        : `${reminderEvents[r.event]}: the reminder of ${dated(r.dueAt, Date.parse(r.setAt))}`
+    },
+    icon: AlarmIcon,
+    area: "chat",
+  },
   // A call to a tool of an MCP server Studio owns, which the tool's policy sends to the user.
   "mcp.call": {
     title: "MCP call",
@@ -507,6 +523,14 @@ const watchEvents: Record<
   stopped: "Watch stopped",
 }
 
+const reminderEvents: Record<string, string> = {
+  set: "Set",
+  sent: "Sent",
+  cancelled: "Cancelled",
+  dropped: "Dropped",
+  failed: "Failed",
+}
+
 export function approvalSource(a: Approval): string | undefined {
   return (
     a.network?.sandboxName ??
@@ -534,6 +558,7 @@ export function approvalSource(a: Approval): string | undefined {
     a.mcpWatch?.computer ??
     a.taskSchedule?.sandboxName ??
     a.turnBudget?.teammateName ??
+    a.chatReminder?.computer ??
     a.leadPlan?.lead
   )
 }
@@ -613,6 +638,15 @@ export function approvalDecision(a: Approval): string {
     if (p?.state === "expired") return "Day ended"
     if (p?.state === "raised") return "Budget raised"
     return "Dismissed"
+  }
+  if (a.kind === "chat.reminder") {
+    const r = a.chatReminder
+    if (r?.event === "set") return "Set"
+    if (r?.event === "sent") return "Told the chat"
+    if (r?.cancelled === "user") return "Cancelled by you"
+    if (r?.cancelled === "agent") return "Cancelled by the agent"
+    if (r?.cancelled === "replaced") return "Replaced by a newer one"
+    return r ? reminderEvents[r.event] : "Noted"
   }
   if (a.kind === "mcp.watch") {
     if (a.status === "approved") return "Watching"

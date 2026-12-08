@@ -42,7 +42,7 @@ var tierLists = map[remote.Tier][]string{
 		"getMemoryUsage", "lintMemory",
 		// providers, secrets (names only), MCP servers and forges
 		"listProviders", "listProviderKinds", "listSecrets", "listSecretKinds", "listMCPServers", "getMCPServer", "getMCPServerLog", "listMCPTools",
-		"listMCPCalls", "listMCPWatches", "getChatBackground", "listJobs", "getJobLog", "listMCPTemplates", "searchMCPRegistry", "lookupMCPLink", "searchMCPPackages",
+		"listMCPCalls", "listMCPWatches", "listReminders", "getChatBackground", "listJobs", "getJobLog", "listMCPTemplates", "searchMCPRegistry", "lookupMCPLink", "searchMCPPackages",
 		"listForges", "listForgeRepositories",
 		// the browser
 		"getBrowser", "getBrowserCursor", "getBrowserElement", "listBrowserActions", "listBrowserDownloads", "listBrowserPatterns",
@@ -60,6 +60,8 @@ var tierLists = map[remote.Tier][]string{
 		"decideApproval", "sendReviewFeedback",
 		// MCP watches agents started
 		"stopMCPWatch",
+		// reminders agents set
+		"cancelReminder",
 		// a local MCP server's VM, as a computer's
 		"stopMCPBroker",
 		// jobs and a chat's background work

@@ -32,6 +32,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
+	"github.com/lukaskoebe/sandbox-studio/internal/reminders"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/secretcheck"
@@ -110,6 +111,8 @@ type ApprovalView struct {
 	TaskSchedule *tasks.ScheduleProposal `json:"taskSchedule,omitempty" doc:"A teammate proposes a schedule for one of its tasks, or taking one away, and what became of it"`
 	// TurnBudget is set for teammate.budget approvals.
 	TurnBudget *budget.TurnCard `json:"turnBudget,omitempty" doc:"A teammate used its turns of the day and asks for more, and what became of it"`
+	// ChatReminder is set for chat.reminder records.
+	ChatReminder *reminders.Record `json:"chatReminder,omitempty" doc:"A reminder an agent set with studio remind, and what became of it"`
 }
 
 func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalView {
@@ -222,6 +225,8 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.TaskSchedule, _ = tasks.ReadProposal(a)
 	case budget.Kind:
 		v.TurnBudget, _ = budget.ReadCard(a)
+	case reminders.Kind:
+		v.ChatReminder, _ = reminders.ReadRecord(a)
 	}
 	if policy.IsNetworkKind(a.Kind) {
 		v.Teammate = s.approvalOwner(ctx, a)

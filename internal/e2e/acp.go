@@ -32,6 +32,8 @@ const (
 	ACPLinks = " Its registry is allowed by [this](studio:network/rule?host=registry.npmjs.org); [the rest](studio:settings/nowhere) is elsewhere."
 	// ACPPicture shows a screenshot from the computer, as a reviewer does.
 	ACPPicture = "\n\n![The checkout page after the change](/home/agent/shots/checkout.png)"
+	// ACPQuiet is the whole answer of an agent of a quiet guest (PUT /api/e2e/sandboxes/{id}/quiet).
+	ACPQuiet = "Nothing new since the last run."
 	// ACPContextUsed is how many tokens each turn adds to the agent's context of ACPContextSize.
 	ACPContextUsed = 52_000
 	ACPContextSize = 200_000
@@ -79,6 +81,20 @@ func acpTurns(n int) []acptest.Turn {
 	return turns
 }
 
+// acpQuietTurns is the script of a quiet guest's agents: each prompt gets one line, and the
+// agent runs nothing.
+func acpQuietTurns(n int) []acptest.Turn {
+	b, err := json.Marshal(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": ACPQuiet}})
+	if err != nil {
+		panic(err)
+	}
+	turns := make([]acptest.Turn, n)
+	for i := range turns {
+		turns[i] = acptest.Turn{Steps: []acptest.Step{{Pause: 300 * time.Millisecond}, {Update: b}}}
+	}
+	return turns
+}
+
 // ACPAgent is what the control API reports about one chat's scripted agent.
 type ACPAgent struct {
 	Chat     string            `json:"chat"`
@@ -112,6 +128,9 @@ func (g *Guest) serveACP(st net.Conn, br *bufio.Reader) error {
 	g.mu.Lock()
 	if g.noImages {
 		a.Init = acpInitWithoutImages
+	}
+	if g.quiet {
+		a.Turns = acpQuietTurns(20)
 	}
 	g.acp = append(g.acp, &acpProcess{start: req, agent: a})
 	g.mu.Unlock()

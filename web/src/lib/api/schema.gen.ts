@@ -2174,6 +2174,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The reminders agents set with `studio remind`, pending ones first, soonest first, then the ones that ended in the last week, newest first. */
+        get: operations["listReminders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/reminders/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Cancels a pending reminder; one that ended stays as it is. Its agent isn't told; `studio remind` shows none set. */
+        post: operations["cancelReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/reviewer": {
         parameters: {
             query?: never;
@@ -4900,6 +4934,8 @@ export interface components {
             browserShow?: components["schemas"]["ShowPayload"];
             /** @description A chat's agent asks to run a tool */
             chatPermission?: components["schemas"]["PermissionPayload"];
+            /** @description A reminder an agent set with studio remind, and what became of it */
+            chatReminder?: components["schemas"]["Record"];
             /** Format: date-time */
             createdAt: string;
             /** @description A sandbox's tool asks for credentials made from a secret with a kind */
@@ -6864,6 +6900,14 @@ export interface components {
             /** @description The plan's title */
             plan: string;
             planId: string;
+        };
+        FromReminder: {
+            id: string;
+            /**
+             * Format: date-time
+             * @description When the agent set it
+             */
+            setAt: string;
         };
         FromWatch: {
             /**
@@ -9558,6 +9602,28 @@ export interface components {
             /** @description A ready template in the same environment; empty or absent for the default image, the base new sandboxes get, keeping the sandbox's resources */
             templateId?: string;
         };
+        Record: {
+            /**
+             * @description Who cancelled it
+             * @enum {string}
+             */
+            cancelled?: "user" | "agent" | "replaced";
+            /** @description The chat's title */
+            chat: string;
+            chatId: string;
+            computer: string;
+            /** Format: date-time */
+            dueAt: string;
+            /** @enum {string} */
+            event: "set" | "sent" | "cancelled" | "dropped" | "failed";
+            id: string;
+            note: string;
+            /** @description Why it ended, when it wasn't sent */
+            reason?: string;
+            /** Format: date-time */
+            setAt: string;
+            teammate?: string;
+        };
         RecordingState: {
             /**
              * Format: int64
@@ -9610,6 +9676,34 @@ export interface components {
             secretId: string;
             teammateId?: string;
             teammateName?: string;
+        };
+        Reminder: {
+            /** @description The chat's title */
+            chat: string;
+            chatId: string;
+            /** @description The chat's computer */
+            computer: string;
+            /**
+             * Format: date-time
+             * @description When the agent set it
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When Studio writes it into the chat
+             */
+            dueAt: string;
+            /** Format: date-time */
+            endedAt?: string;
+            environmentId: string;
+            id: string;
+            /** @description The agent's note, which comes back to it */
+            note: string;
+            /** @description Why it ended, or why a pending one waits past its time */
+            reason?: string;
+            sandboxId: string;
+            /** @enum {string} */
+            state: "pending" | "sent" | "cancelled" | "dropped" | "failed";
         };
         RemoteLogEntry: {
             /**
@@ -11485,6 +11579,7 @@ export interface components {
             job?: components["schemas"]["FromJob"];
             lead?: components["schemas"]["FromLead"];
             mentions?: components["schemas"]["Mention"][] | null;
+            reminder?: components["schemas"]["FromReminder"];
             text: string;
             watch?: components["schemas"]["FromWatch"];
         };
@@ -17081,6 +17176,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProviderView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listReminders: {
+        parameters: {
+            query?: {
+                /** @description Only this computer's */
+                sandboxId?: string;
+                /** @description Only this chat's */
+                chatId?: string;
+                /** @description Only the ones still to come */
+                live?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reminder"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    cancelReminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Reminder ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reminder"];
                 };
             };
             /** @description Error */

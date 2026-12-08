@@ -390,6 +390,12 @@ const mcpHold = 0
 // mcpConnectHold is how long request_mcp waits for the user; 0 is mcpHold.
 const mcpConnectHold = 0
 
+// heartbeatEvery is how often the check-ins and scheduled runs are looked at; 0 is a minute.
+const heartbeatEvery = 0
+
+// reminderEvery is how often due reminders are looked for; 0 is 15 s.
+const reminderEvery = 0
+
 // mcpRegistry searches the official MCP Registry, public addresses only.
 func mcpRegistry() *mcp.Registry { return &mcp.Registry{} }
 

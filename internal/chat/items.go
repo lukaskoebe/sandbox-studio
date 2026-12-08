@@ -52,6 +52,9 @@ type UserBody struct {
 	// Job is set on the news of a job the chat's agent started with `studio job start`, which
 	// Studio sends when it exits.
 	Job *FromJob `json:"job,omitempty"`
+	// Reminder is set on a reminder the chat's agent set with `studio remind`, which Studio
+	// writes at its time.
+	Reminder *FromReminder `json:"reminder,omitempty"`
 	// kept are the attached pictures Studio copied into its chat-images folder for the thread,
 	// recorded once the message is (Service.keepAttached).
 	kept []store.ChatImage

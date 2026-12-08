@@ -1,4 +1,5 @@
 import {
+  AlarmIcon,
   ArrowCounterClockwiseIcon,
   ArrowsInSimpleIcon,
   CaretRightIcon,
@@ -183,15 +184,17 @@ function AgentText({
 
 function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
   if (!item.user) return null
-  const { lead, watch, job } = item.user
+  const { lead, watch, job, reminder } = item.user
   const files = sentFiles(item, ctx)
-  if (!lead && !watch && !job) return <UserBubble u={item.user} files={files} />
+  if (!lead && !watch && !job && !reminder)
+    return <UserBubble u={item.user} files={files} />
   return (
     <div className="grid justify-items-end gap-1">
       <SentBubble text={item.user.text} files={files} />
       {lead && <FromLead env={ctx.env} lead={lead} />}
       {watch && <FromWatch watch={watch} />}
       {job && <FromJob env={ctx.env} job={job} />}
+      {reminder && <FromReminder />}
     </div>
   )
 }
@@ -262,6 +265,19 @@ function FromJob({
         job={{ id: job.id, name: job.name }}
         className="h-auto px-0.5 py-0"
       />
+    </span>
+  )
+}
+
+/**
+ * Who sent a reminder: Studio, for the note the chat's agent left for itself with `studio
+ * remind` (docs/agent-cli.md#reminders). The agent is told the same.
+ */
+function FromReminder() {
+  return (
+    <span className="flex items-center gap-1 text-meta text-muted-foreground">
+      <AlarmIcon className="size-3" aria-hidden />
+      <span>Studio, from the agent's reminder</span>
     </span>
   )
 }

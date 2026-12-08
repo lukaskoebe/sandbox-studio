@@ -41,6 +41,11 @@ var Recorded func(sandboxID string, x gateway.Exchange) bool
 // has (POST /api/e2e/chats/{id}/turns). Studio sets it.
 var SeedChat func(ctx context.Context, chatID string, count int) error
 
+// Due makes a task's next run (kind "task") or a pending reminder ("reminder") due now (POST
+// /api/e2e/environments/{env}/due/{kind}/{id}); Studio looks every second in the e2e build.
+// Studio sets it.
+var Due func(ctx context.Context, envID, kind, id string) error
+
 // SetBase records the base image a sandbox runs and the release it came with, as an older
 // Studio would have (PUT /api/e2e/sandboxes/{id}/base). Studio sets it.
 var SetBase func(ctx context.Context, sandboxID, image, version string) error
@@ -71,6 +76,10 @@ var MoveRemoteWifi func(ctx context.Context, away bool)
 //	                                    session, which it creates if needed
 //	PUT  /api/e2e/sandboxes/{id}/images   {"on": false}: the chat agents it starts from now on
 //	                                    take no images
+//	PUT  /api/e2e/sandboxes/{id}/quiet    {"on": true}: the chat agents it starts from now on
+//	                                    answer each prompt in a line, without a tool call
+//	POST /api/e2e/environments/{env}/due/{kind}/{id} a task's next run (task) or a pending
+//	                                    reminder (reminder) comes due now
 //	POST /api/e2e/sandboxes/{id}/calls    {"method": "browser_click", "params": {"ref": "e4"}, "wait": false,
 //	                                    "chat": ""}: a call to Studio from the sandbox, as
 //	                                    `studio-agent mcp` makes for a tool; chat names the chat
@@ -180,6 +189,13 @@ func (r *Runtime) Control() http.Handler {
 			return
 		}
 		if err := SeedChat(req.Context(), req.PathValue("id"), body.Count); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/e2e/environments/{env}/due/{kind}/{id}", func(w http.ResponseWriter, req *http.Request) {
+		if err := Due(req.Context(), req.PathValue("env"), req.PathValue("kind"), req.PathValue("id")); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -636,6 +652,22 @@ func (r *Runtime) Control() http.Handler {
 			return
 		}
 		g.SetImages(body.On)
+		writeJSON(w, http.StatusOK, g.State())
+	})
+	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/quiet", func(w http.ResponseWriter, req *http.Request) {
+		g, ok := r.Guest(req.PathValue("id"))
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		var body struct {
+			On bool `json:"on"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "want {on}", http.StatusBadRequest)
+			return
+		}
+		g.SetQuiet(body.On)
 		writeJSON(w, http.StatusOK, g.State())
 	})
 	return mux

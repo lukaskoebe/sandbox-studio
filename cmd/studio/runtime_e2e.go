@@ -150,6 +150,13 @@ const mcpHold = 5 * time.Second
 // waits.
 const mcpConnectHold = 30 * time.Second
 
+// heartbeatEvery and reminderEvery are short, so a run or a reminder a test made due
+// (POST /api/e2e/environments/{env}/due/...) starts within a second.
+const (
+	heartbeatEvery = time.Second
+	reminderEvery  = time.Second
+)
+
 // mcpRegistry searches the fake upstream's registry. It follows forgeClient.
 // mcpIndex reads the fake upstream's npm, PyPI and GitHub (internal/e2e/index.go). It follows
 // forgeClient.
@@ -234,6 +241,16 @@ func registerControl(mux *http.ServeMux, st *store.Store, engine *policy.Engine,
 			return err
 		}
 		return st.SetSandboxBase(ctx, sb.EnvironmentID, sb.ID, image, version)
+	}
+	e2e.Due = func(ctx context.Context, envID, kind, id string) error {
+		now := time.Now()
+		switch kind {
+		case "task":
+			return st.SetTaskNextRun(ctx, envID, id, &now)
+		case "reminder":
+			return st.SetReminderDue(ctx, envID, id, now)
+		}
+		return fmt.Errorf("nothing of kind %q comes due", kind)
 	}
 	fakeRuntime.Upstream = fakeUpstream
 	mux.Handle(e2e.ControlPrefix, fakeRuntime.Control())

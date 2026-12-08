@@ -302,6 +302,10 @@
             "$ref": "#/components/schemas/PermissionPayload",
             "description": "A chat's agent asks to run a tool"
           },
+          "chatReminder": {
+            "$ref": "#/components/schemas/Record",
+            "description": "A reminder an agent set with studio remind, and what became of it"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -5682,6 +5686,24 @@
           "planId",
           "plan",
           "approvedAt"
+        ],
+        "type": "object"
+      },
+      "FromReminder": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "setAt": {
+            "description": "When the agent set it",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "setAt"
         ],
         "type": "object"
       },
@@ -13441,6 +13463,72 @@
         },
         "type": "object"
       },
+      "Record": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelled": {
+            "description": "Who cancelled it",
+            "enum": [
+              "user",
+              "agent",
+              "replaced"
+            ],
+            "type": "string"
+          },
+          "chat": {
+            "description": "The chat's title",
+            "type": "string"
+          },
+          "chatId": {
+            "type": "string"
+          },
+          "computer": {
+            "type": "string"
+          },
+          "dueAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "event": {
+            "enum": [
+              "set",
+              "sent",
+              "cancelled",
+              "dropped",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it ended, when it wasn't sent",
+            "type": "string"
+          },
+          "setAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "teammate": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "note",
+          "chatId",
+          "chat",
+          "computer",
+          "setAt",
+          "dueAt"
+        ],
+        "type": "object"
+      },
       "RecordingState": {
         "additionalProperties": false,
         "properties": {
@@ -13575,6 +13663,76 @@
           "host",
           "sandboxId",
           "sandboxName"
+        ],
+        "type": "object"
+      },
+      "Reminder": {
+        "additionalProperties": false,
+        "properties": {
+          "chat": {
+            "description": "The chat's title",
+            "type": "string"
+          },
+          "chatId": {
+            "type": "string"
+          },
+          "computer": {
+            "description": "The chat's computer",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "When the agent set it",
+            "format": "date-time",
+            "type": "string"
+          },
+          "dueAt": {
+            "description": "When Studio writes it into the chat",
+            "format": "date-time",
+            "type": "string"
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "environmentId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "description": "The agent's note, which comes back to it",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it ended, or why a pending one waits past its time",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "sent",
+              "cancelled",
+              "dropped",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "environmentId",
+          "sandboxId",
+          "chatId",
+          "note",
+          "createdAt",
+          "dueAt",
+          "state",
+          "chat",
+          "computer"
         ],
         "type": "object"
       },
@@ -18675,6 +18833,9 @@
               "array",
               "null"
             ]
+          },
+          "reminder": {
+            "$ref": "#/components/schemas/FromReminder"
           },
           "text": {
             "type": "string"
@@ -27951,6 +28112,152 @@
           "providers"
         ],
         "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/reminders": {
+      "get": {
+        "description": "The reminders agents set with `studio remind`, pending ones first, soonest first, then the ones that ended in the last week, newest first.",
+        "operationId": "listReminders",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this computer's",
+            "explode": false,
+            "in": "query",
+            "name": "sandboxId",
+            "schema": {
+              "description": "Only this computer's",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this chat's",
+            "explode": false,
+            "in": "query",
+            "name": "chatId",
+            "schema": {
+              "description": "Only this chat's",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the ones still to come",
+            "explode": false,
+            "in": "query",
+            "name": "live",
+            "schema": {
+              "description": "Only the ones still to come",
+              "type": "boolean"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Reminder"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "chats"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/reminders/{id}/cancel": {
+      "post": {
+        "description": "Cancels a pending reminder; one that ended stays as it is. Its agent isn't told; `studio remind` shows none set.",
+        "operationId": "cancelReminder",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Reminder ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Reminder ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reminder"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "chats"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/reviewer": {

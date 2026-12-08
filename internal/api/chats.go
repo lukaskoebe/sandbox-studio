@@ -335,6 +335,9 @@ func (s *Server) registerChats(api huma.API) {
 		if errors.As(err, &he) {
 			return nil, huma.Error409Conflict(he.Error())
 		}
+		if err == nil {
+			s.dropReminders(ctx, in.Env, in.Chat) // Studio can't write into a chat in the terminal
+		}
 		return &struct{ Body ChatTerminal }{ChatTerminal{Session: name}}, apiError(err)
 	})
 

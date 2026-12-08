@@ -80,6 +80,8 @@ type Service struct {
 	Budget budget.Spender
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// Every is how often Run ticks; 0 is Tick.
+	Every time.Duration
 
 	mu     sync.Mutex
 	busy   map[string]bool     // teammates whose check-in or task run is being decided
@@ -104,7 +106,11 @@ func (s *Service) now() time.Time {
 // Run ticks until ctx ends: every Tick it checks the schedules, beats the due check-ins and
 // runs the due tasks.
 func (s *Service) Run(ctx context.Context) {
-	t := time.NewTicker(Tick)
+	every := s.Every
+	if every <= 0 {
+		every = Tick
+	}
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		s.Tick(ctx)

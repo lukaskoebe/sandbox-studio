@@ -34,6 +34,7 @@ import { foldSteps, type Entry } from "@/components/chat/step-runs"
 import { ToolCallCard, toolPicture } from "@/components/chat/tool-call-card"
 import { QueuedPrompts } from "@/components/chat/queued-prompts"
 import { TurnFooter } from "@/components/chat/turn-footer"
+import { ChatReminder } from "@/components/reminders"
 import {
   SandboxStateBanner,
   useWakeOnType,
@@ -721,6 +722,7 @@ function ChatComposer({
         waking={wake.waking}
       />
       <BackgroundWork env={env} chat={chat} computer={sandbox.data?.name} />
+      <ChatReminder env={env} chatId={chat.id} teammateName={teammateName} />
       <QueuedPrompts
         env={env}
         chatId={chat.id}

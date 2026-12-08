@@ -346,6 +346,9 @@ const (
 	// MethodTaskSchedule proposes a schedule for one of the agent's tasks, which the user
 	// approves first (docs/design/scheduled-tasks.md#schedules-agents-propose).
 	MethodTaskSchedule = "task_schedule"
+	// MethodRemind sets, cancels or shows the reminder of the agent's chat
+	// (docs/design/scheduled-tasks.md#reminders).
+	MethodRemind = "remind"
 
 	// MethodSandboxInfo is the sandbox describing itself: its ports and its network policy.
 	MethodSandboxInfo = "sandbox_info"

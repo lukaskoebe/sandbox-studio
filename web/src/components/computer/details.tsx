@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react"
 import {
+  AlarmIcon,
   ClockCounterClockwiseIcon,
   CpuIcon,
   EyeIcon,
@@ -22,6 +23,7 @@ import { DiskUsageList } from "@/components/computer/disk-usage"
 import { ComputerTools } from "@/components/computer/tools"
 import { ComputerJobs } from "@/components/jobs"
 import { ComputerWatches } from "@/components/mcp/watches"
+import { ComputerReminders } from "@/components/reminders"
 import { canCopyDisks, phase, phaseDot } from "@/components/status-badge"
 import { StatusDot } from "@/components/status-dot"
 import { sizeLabel } from "@/components/resize-sandbox-dialog"
@@ -391,6 +393,13 @@ export function ComputerDetails({
               </Card>
             )}
           </ComputerWatches>
+          <ComputerReminders env={env} sandboxId={sb.id}>
+            {(list) => (
+              <Card label="Reminders" icon={AlarmIcon}>
+                {list}
+              </Card>
+            )}
+          </ComputerReminders>
           {!building && (
             <Card
               label="Checkpoints"

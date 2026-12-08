@@ -9,6 +9,11 @@ import { GitOutcome } from "@/components/git-review"
 import { Ident } from "@/components/ident"
 import { KindChip } from "@/components/kind-chip"
 import { WatchDetails } from "@/components/mcp/watches"
+import {
+  ReminderDetails,
+  ReminderRecordActions,
+  useReminders,
+} from "@/components/reminders"
 import { ColumnPage } from "@/components/column-page"
 import { EmptyState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
@@ -70,6 +75,8 @@ function ActivitySettings() {
     params: { path: { env } },
   })
   const notes = new Map((rules.data ?? []).map((r) => [r.id, r.note]))
+  // A reminder's "set" row has Cancel while the reminder is still to come.
+  const reminders = useReminders(env, { live: true })
   const revert = $api.useMutation(
     "post",
     "/api/environments/{env}/approvals/{id}/revert",
@@ -179,6 +186,13 @@ function ActivitySettings() {
                           Revert
                         </Button>
                       )}
+                      {a.chatReminder && (
+                        <ReminderRecordActions
+                          env={env}
+                          approval={a}
+                          pending={reminders.data ?? []}
+                        />
+                      )}
                     </span>
                   </TableCell>
                   <TableCell className="max-w-72 text-muted-foreground">
@@ -200,6 +214,8 @@ function ActivitySettings() {
                       </div>
                     ) : a.mcpWatch ? (
                       <WatchDetails approval={a} />
+                    ) : a.chatReminder ? (
+                      <ReminderDetails approval={a} />
                     ) : (
                       <Details
                         text={

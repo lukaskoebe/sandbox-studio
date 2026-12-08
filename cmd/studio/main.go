@@ -65,6 +65,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/preview"
+	"github.com/lukaskoebe/sandbox-studio/internal/reminders"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
@@ -644,6 +645,9 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// (docs/design/scheduled-tasks.md#turn-budget). Jobs call turns.Spend with budget.Job.
 	turns := &budget.Service{Store: st, Bus: bus, Log: log}
 	integs = append(integs, turns) // settles teammate.budget approvals
+	// Reminders agents set with `studio remind` wake their chats once, at their time.
+	rem := &reminders.Service{Store: st, Bus: bus, Log: log, Budget: turns, Every: reminderEvery}
+	integs = append(integs, rem) // serves remind
 	// The host's sleeps, told to an agent whose tool call ran across one (a timeout after
 	// the wake is the sleep's, not the command's).
 	hostSleeps := &hostsleep.Watcher{Log: log}
@@ -677,7 +681,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// end interrupted before anything new starts.
 	// Heartbeats mark the quiet runs of scheduled tasks as their turns end (TurnEnded uses only the
 	// store, bus and log); the rest of the service is set up below.
-	beats := &heartbeat.Service{Store: st, Bus: bus, Log: log, Budget: turns}
+	beats := &heartbeat.Service{Store: st, Bus: bus, Log: log, Budget: turns, Every: heartbeatEvery}
 	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled,
 		OnTaskDone: mgr.TaskDone, OnTurnEnd: beats.TurnEnded, OnOwnTurn: turns.OwnTurn, OnAgent: mcpServers.ChatAgent,
 		OnTerminal: mcpServers.SessionStarted, Images: filepath.Join(p.Data, "chat-images")}
@@ -778,7 +782,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, Log: log, Addr: addr,
 		Integrations: integs, Git: gitRemote, System: system, Browser: brw, Chats: chats, Login: logins, Reach: gw, HostGit: api.HostGitIdentity,
 		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess,
-		Budget: turns}
+		Budget: turns, Reminders: rem}
 	// Heartbeats give teammates with open tasks their check-ins, and run scheduled tasks at their
 	// times, until ctx ends (docs/teammates.md).
 	beats.Sandboxes, beats.Chats, beats.Plan, beats.NoWait = mgr, chats, apiServer.ChatLaunch, integs.NoWaitKinds()
@@ -801,6 +805,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	for _, id := range hub.ConnectedIDs() { // the guests that connected before it started
 		jobSvc.Connected(id)
 	}
+	rem.SetMessenger(apiServer.ReminderMessenger())
 	apiServer.Integrations = integs
 	go apiServer.Lead.Run(ctx)
 	mgr.SetHarnessConfig(apiServer.HarnessConfig)

@@ -56,6 +56,20 @@ var TaskScheduleTool = Tool{agentproto.MethodTaskSchedule,
 		return props
 	}())}
 
+// RemindTool sets a reminder: Studio writes the note into this chat once, at its time.
+var RemindTool = Tool{agentproto.MethodRemind,
+	"Remind yourself, in this chat, once: Studio writes the note into it at that time, as its own message (\"Reminder you set at 14:05: " +
+		"check the deploy\"), after a turn that runs then, starting the computer if it is off. Use it instead of sleeping to wait for " +
+		"something slow. Give in (20m, 2h, 1h30m, 3d) or at (RFC 3339, or HH:MM for the next such time in Studio's local time): at least a " +
+		"minute ahead, at most 7 days. A chat has one reminder: a new one replaces it. With cancel, drops it; with neither, says what is set. " +
+		"The answer gives the time in Studio's local time. A chat handed to the terminal or deleted drops its reminder.",
+	obj(nil, map[string]any{
+		"note":   str("What to remind yourself of, as you'd say it to yourself later", "maxLength", 1000),
+		"in":     str("How long from now: 20m, 2h, 1h30m, 3d", "maxLength", 16),
+		"at":     str("When: RFC 3339 (2026-10-19T14:30:00+02:00), or HH:MM in Studio's local time", "maxLength", 40),
+		"cancel": map[string]any{"type": "boolean", "description": "Drop this chat's reminder instead"},
+	})}
+
 func init() {
-	Tools = append(Tools, TaskScheduleTool)
+	Tools = append(Tools, TaskScheduleTool, RemindTool)
 }

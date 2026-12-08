@@ -34,6 +34,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/preview"
+	"github.com/lukaskoebe/sandbox-studio/internal/reminders"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
@@ -85,6 +86,9 @@ type Server struct {
 	// spend them, and the teammate's settings show and set them; nil counts none, and the
 	// turn budget endpoints answer 503.
 	Budget *budget.Service
+	// Reminders keeps the reminders agents set with `studio remind` (internal/reminders); nil
+	// answers 503 to Cancel.
+	Reminders *reminders.Service
 	// ModelsClient lists the models of OpenAI-compatible endpoints; nil dials public addresses
 	// only.
 	ModelsClient *http.Client
@@ -160,6 +164,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerProviderModels(api)
 	s.registerTasks(api)
 	s.registerTurns(api)
+	s.registerReminders(api)
 	s.registerTimeline(api)
 	s.registerLogins(api)
 	s.registerSessions(api)

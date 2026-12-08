@@ -60,7 +60,7 @@ const (
 	Raised    = "raised"
 )
 
-// Card is what a teammate.budget card shows.
+// TurnCard is what a teammate.budget card shows.
 type TurnCard struct {
 	TeammateID   string         `json:"teammateId"`
 	TeammateName string         `json:"teammateName"`
@@ -171,8 +171,8 @@ func (s *Service) Spend(ctx context.Context, sb store.Sandbox, kind string) (Ver
 			return Verdict{OK: true}, nil
 		}
 		if d.Refused {
-			return Verdict{Refused: true, Reason: fmt.Sprintf("%s has used its %d turns of the day, and the user said not today: "+
-				"it starts no more turns on its own until tomorrow", s.name(ctx, sb), d.Turns)}, nil
+			return Verdict{Refused: true, Reason: Subject(s.name(ctx, sb), d.Turns) + ", and the user said not today: " +
+				"it starts no more turns on its own until tomorrow"}, nil
 		}
 		if d.ApprovalID == "" {
 			break
@@ -183,8 +183,8 @@ func (s *Service) Spend(ctx context.Context, sb store.Sandbox, kind string) (Ver
 			return s.waiting(ctx, sb, d, a.ID), nil
 		case err == nil && a.Status == store.StatusDismissed && now.Sub(a.UpdatedAt) < notNowFor:
 			if c, err := ReadCard(a); err == nil && c.State == Dismissed {
-				return Verdict{Refused: true, Reason: fmt.Sprintf("%s has used its %d turns of the day, and the user closed the card "+
-					"asking for more; Studio asks again at %s", s.name(ctx, sb), d.Turns, a.UpdatedAt.Add(notNowFor).In(time.Local).Format("15:04"))}, nil
+				return Verdict{Refused: true, Reason: fmt.Sprintf("%s, and the user closed the card asking for more; Studio asks again at %s",
+					Subject(s.name(ctx, sb), d.Turns), a.UpdatedAt.Add(notNowFor).In(time.Local).Format("15:04"))}, nil
 			}
 		}
 		if try > 0 {
@@ -249,8 +249,7 @@ func Subject(name string, used int) string {
 }
 
 func (s *Service) waiting(ctx context.Context, sb store.Sandbox, d store.TurnDay, id string) Verdict {
-	return Verdict{Card: id, Reason: fmt.Sprintf("%s has used its %d turns of the day, and the card that asks the user for more waits for an answer",
-		s.name(ctx, sb), d.Turns)}
+	return Verdict{Card: id, Reason: Subject(s.name(ctx, sb), d.Turns) + ", and the card that asks the user for more waits for an answer"}
 }
 
 // name is the teammate's name, for a verdict's words.

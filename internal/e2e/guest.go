@@ -80,6 +80,7 @@ type Guest struct {
 	browser  *browserVM // the browser of this boot, once Studio sent a browser stream
 	acp      []*acpProcess
 	noImages bool // the chat agents it starts can't take images
+	quiet    bool // the chat agents it starts answer in a line, without a tool call
 	// jobs are the agents' jobs of this boot, and jobWatches wake their watch streams (jobs.go).
 	jobs       []*fakeJob
 	jobWatches []chan struct{}
@@ -346,6 +347,20 @@ func (g *Guest) handle(st net.Conn) {
 			} else {
 				err = agentproto.WriteJSONLine(st, g.runTmux(req))
 			}
+		}
+	case agentproto.KindSnapshot:
+		// A quiet guest's agents change no files, and its snapshots say so, so a scheduled run
+		// on it can be quiet. The others take none: Studio counts their turns as changes.
+		g.mu.Lock()
+		quiet := g.quiet
+		g.mu.Unlock()
+		if !quiet {
+			err = agentproto.WriteJSONLine(st, agentproto.Error{Error: "the e2e guest does not support " + h.Kind + " streams"})
+			break
+		}
+		var req agentproto.SnapshotRequest
+		if err = agentproto.ReadJSONLineLimit(br, &req, 1<<20); err == nil {
+			err = agentproto.WriteJSONLine(st, agentproto.SnapshotReply{})
 		}
 	default:
 		err = agentproto.WriteJSONLine(st, agentproto.Error{Error: "the e2e guest does not support " + h.Kind + " streams"})
@@ -713,6 +728,14 @@ func (g *Guest) SetImages(on bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.noImages = !on
+}
+
+// SetQuiet says whether the chat agents the guest starts from now on answer each prompt in a
+// line, without a tool call: a scheduled run that does nothing the user must see.
+func (g *Guest) SetQuiet(on bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.quiet = on
 }
 
 // SetPorts replaces the ports the guest reports as listening.
