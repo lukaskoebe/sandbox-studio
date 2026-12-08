@@ -1248,6 +1248,14 @@ test("a review's lines move with the scroll across its files, both ways", async 
   await page.goto(`/e/${env}/git/reviews/${review}`)
   const main = page.getByRole("main")
   await expect(main.locator("[data-line]").first()).toBeVisible()
+  expect(await scrollJumps(page)).toEqual([])
+})
+
+/**
+ * Scrolls the review's diff to its end and back with the wheel, and says where a line on screen
+ * didn't move just as far as the view scrolled.
+ */
+async function scrollJumps(page: Page) {
   const scroller = page.locator("main .diff-view > *").first()
 
   /** Where each drawn line is and how far the view is scrolled, once a frame drew them. */
@@ -1294,7 +1302,201 @@ test("a review's lines move with the scroll across its files, both ways", async 
     }
     expect(done()).toBe(true)
   }
-  expect(jumps).toEqual([])
+  return jumps
+}
+
+/**
+ * A file of 60 numbered lines, e.g. "alpha 07", with the lines given changed: for diffs whose
+ * hunks are far apart.
+ */
+function numbered(name: string, changed: number[] = []) {
+  return Array.from({ length: 60 }, (_, i) => {
+    const n = `${name} ${String(i + 1).padStart(2, "0")}`
+    return changed.includes(i + 1) ? `${n}, changed\n` : `${n}\n`
+  }).join("")
+}
+
+/**
+ * Pushes files to main and allows the push, then pushes changes to them on a branch: a review
+ * of changed files, whose diffs name the versions Studio keeps.
+ */
+async function reviewOfChanges(
+  { page, api, env }: { page: Page; api: Api; env: string },
+  name: string,
+  base: { file: string; content: string }[],
+  changes: { file: string; content: string; message: string }[]
+) {
+  await api.dismissApprovals()
+  const forge = await forgeWithRepo(api, env)
+  const id = await api.createSandbox(sandboxName(name))
+  await api.guestReady(id)
+  const added = base.map((f) => ({ ...f, message: `Add ${f.file}` }))
+  const first = await api.push(id, {
+    url: forge.url,
+    earlier: added.slice(0, -1),
+    ...added.at(-1)!,
+  })
+  expect(first.error, first.output).toBeUndefined()
+  const [held] =
+    (await api.json<{ id: string }[]>(
+      "GET",
+      "/api/approvals?status=pending"
+    )) ?? []
+  await api.json(
+    "POST",
+    `/api/environments/${env}/approvals/${held.id}/decide`,
+    {
+      action: "allow",
+    }
+  )
+  await expect
+    .poll(async () =>
+      (await api.upstream(forge.repo)).some(
+        (b) => b.name === "main" && b.subject === added.at(-1)!.message
+      )
+    )
+    .toBe(true)
+  const pushed = await api.push(id, {
+    url: forge.url,
+    branch: "fix/expand",
+    from: "main",
+    earlier: changes.slice(0, -1),
+    ...changes.at(-1)!,
+  })
+  expect(pushed.error, pushed.output).toBeUndefined()
+  await page.goto(`/e/${env}`)
+  await approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: "team/app" })
+    .getByRole("button", { name: "Review" })
+    .click()
+  return page.getByTestId("git-review")
+}
+
+/** Clicks an expand button from the middle of the view, clear of the file's sticky header. */
+async function expand(button: Locator, modifiers?: "Shift"[]) {
+  await button.evaluate((el) => el.scrollIntoView({ block: "center" }))
+  await button.click({ modifiers })
+}
+
+// A push's diffs name the versions of its files by whole object IDs, and Studio's copy of the
+// push has them: the lines between hunks show from there, in the whole diff and a commit's.
+test("a push's diff and its commits' expand the unchanged lines between hunks", async ({
+  page,
+  api,
+  env,
+}) => {
+  const pane = await reviewOfChanges(
+    { page, api, env },
+    "expand",
+    [{ file: "a.txt", content: numbered("alpha") }],
+    [
+      {
+        file: "a.txt",
+        content: numbered("alpha", [5]),
+        message: "Change alpha 05",
+      },
+      {
+        file: "a.txt",
+        content: numbered("alpha", [5, 50]),
+        message: "Change alpha 50",
+      },
+    ]
+  )
+  const line = (text: string) =>
+    pane.locator("[data-line]:visible").filter({ hasText: text })
+  const gap = (n: number) =>
+    pane
+      .locator("[data-separator]")
+      .filter({ hasText: `${n} unmodified lines` })
+      .filter({ has: page.locator("[data-expand-button]:visible") })
+  await expect(line("alpha 05, changed")).toBeVisible()
+  await expect(line("alpha 50, changed")).toBeVisible()
+  await expect(line("alpha 30")).toHaveCount(0)
+
+  // Expand all shows every line between the two hunks.
+  await expand(gap(38).getByRole("button", { name: "Expand all 38 lines" }))
+  await expect(line("alpha 09")).toBeVisible()
+  await expect(line("alpha 10")).toBeVisible()
+  await expect(gap(38)).toHaveCount(0)
+  // Comments go on the diff's own lines, not on those shown around them.
+  await commentOn(pane, line("alpha 10"))
+  await expect(
+    page.getByText("Comments go on the diff's own lines")
+  ).toBeVisible()
+  await expect(pane.getByRole("textbox", { name: /^Comment on/ })).toHaveCount(
+    0
+  )
+
+  // A commit's own diff expands from the versions before and after it.
+  await pane.getByRole("combobox", { name: "Commits" }).click()
+  await page.getByRole("option", { name: /Change alpha 50/ }).click()
+  const commit = pane.getByRole("region", { name: /^Commit / })
+  await expect(commit).toContainText("Change alpha 50")
+  await expect(line("alpha 50, changed")).toBeVisible()
+  await expect(line("alpha 30")).toHaveCount(0)
+  await expand(gap(46).getByRole("button", { name: "Expand 20 lines up" }))
+  await expect(line("alpha 30")).toBeVisible()
+  await expect(line("alpha 27")).toBeVisible()
+  await expect(line("alpha 26")).toHaveCount(0)
+  // Shift shows all of them, as with the line count.
+  await expand(gap(26).getByRole("button", { name: "Expand 20 lines up" }), [
+    "Shift",
+  ])
+  await expect(line("alpha 05, changed")).toBeVisible()
+  await expect(line("alpha 01")).toBeVisible()
+  await expect(gap(26)).toHaveCount(0)
+})
+
+// Lines shown between hunks keep the view's heights right: scrolling past them and across files
+// moves every line just as far as the view.
+test("a review's lines move with the scroll across its files after expanding", async ({
+  page,
+  api,
+  env,
+}) => {
+  const parts = [...Array(4).keys()].map((f) => `part${f}`)
+  await reviewOfChanges(
+    { page, api, env },
+    "expandscroll",
+    parts.map((p) => ({ file: `${p}.txt`, content: numbered(p) })),
+    parts.map((p) => ({
+      file: `${p}.txt`,
+      content: numbered(p, [5, 50]),
+      message: `Change ${p}`,
+    }))
+  )
+  const review = new URL(page.url()).searchParams.get("review")
+  await page.goto(`/e/${env}/git/reviews/${review}`)
+  const main = page.getByRole("main")
+  const line = (text: string) =>
+    main.locator("[data-line]:visible").filter({ hasText: text })
+  const gap = main
+    .locator("[data-separator]")
+    .filter({ hasText: "38 unmodified lines" })
+    .filter({ has: page.locator("[data-expand-button]:visible") })
+  await expect(line("part0 05, changed")).toBeVisible()
+  await expand(gap.first().getByRole("button", { name: "Expand all 38 lines" }))
+  await expect(line("part0 09")).toBeVisible()
+  // The next file's gap, drawn once the view scrolls near it.
+  await main.locator(".diff-view > *").first().hover()
+  await expect(async () => {
+    await page.mouse.wheel(0, 400)
+    await expect(line("part1 05, changed")).toBeVisible({ timeout: 500 })
+  }).toPass()
+  await expand(
+    gap.first().getByRole("button", { name: "Expand 20 lines down" })
+  )
+  await expect(line("part1 09")).toBeVisible()
+  // What's left of the gap, below the lines shown, once the view draws that far.
+  const rest = main
+    .locator("[data-separator]")
+    .filter({ hasText: "18 unmodified lines" })
+  await expect(async () => {
+    await page.mouse.wheel(0, 200)
+    await expect(rest).not.toHaveCount(0, { timeout: 500 })
+  }).toPass()
+  expect(await scrollJumps(page)).toEqual([])
 })
 
 // The push's diff is one scroll frame with its head above the first file, and a commit picked in

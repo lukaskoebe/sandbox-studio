@@ -50,6 +50,7 @@ var gitRepo = agentproto.GitRepo{
 		{Path: "web/src/checkout/coupon.test.ts", Area: agentproto.GitStaged, Status: "added", Added: 3},
 		{Path: "main.go", Area: agentproto.GitUnstaged, Status: "modified", Added: 1, Removed: 1},
 		{Path: "docs/old.md", Area: agentproto.GitUnstaged, Status: "deleted", Removed: 2},
+		cartChange,
 		{Path: "notes.txt", Area: agentproto.GitUntracked, Status: "added"},
 	},
 }
@@ -94,6 +95,7 @@ deleted file mode 100644
 -# Old
 -Gone.
 `,
+	"unstaged web/src/checkout/cart.ts": cartDiff,
 	"untracked notes.txt": `diff --git a/notes.txt b/notes.txt
 new file mode 100644
 --- /dev/null
@@ -226,6 +228,8 @@ func browseIn(req agentproto.FilesRequest) (agentproto.FilesReply, error) {
 			}
 		}
 		return agentproto.FilesReply{}, errors.New("no such change")
+	case agentproto.FilesGitBlob:
+		return gitBlob(req)
 	case agentproto.FilesSpace:
 		return agentproto.FilesReply{Free: 20 << 30}, nil
 	case agentproto.FilesRead:

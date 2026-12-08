@@ -13,7 +13,7 @@ test("Changes shows git's view of the computer, and a change opens its diff and 
   const screen = page.getByRole("region", { name: `${name}'s screen` })
   const tab = screen.getByRole("tab", { name: /^Changes/ })
   // The tab counts the changed files.
-  await expect(tab).toHaveAccessibleName("Changes, 5 changed")
+  await expect(tab).toHaveAccessibleName("Changes, 6 changed")
   await tab.click()
 
   const repo = screen.getByRole("region", { name: "Repository workspace" })
@@ -31,6 +31,7 @@ test("Changes shows git's view of the computer, and a change opens its diff and 
   await expect(area("Not staged").getByRole("listitem")).toHaveText([
     /main\.go/,
     /old\.md\s*−2/,
+    /cart\.ts\s*\+3 −2/,
   ])
   await expect(area("Untracked").getByRole("listitem")).toHaveText([
     /notes\.txt/,
@@ -48,7 +49,7 @@ test("Changes shows git's view of the computer, and a change opens its diff and 
   const fold = repo.getByRole("button", { name: /^workspace/ })
   await fold.click()
   await expect(fold).toHaveAttribute("aria-expanded", "false")
-  await expect(fold).toContainText("5 files")
+  await expect(fold).toContainText("6 files")
   await expect(area("Staged")).toBeHidden()
   await fold.click()
   await expect(area("Staged")).toBeVisible()
@@ -114,6 +115,131 @@ test("Changes shows git's view of the computer, and a change opens its diff and 
   await screen.getByRole("button", { name: "Changes", exact: true }).click()
   await expect(repo).toBeVisible()
   await expect(shown("web/src/checkout/coupon.test.ts")).toBeHidden()
+})
+
+// cart.ts's diff names both its versions by whole object IDs, as the guest's git diff does, and
+// the lines between its hunks come from them: the index's version and the working tree's.
+test("A change's diff expands the unchanged lines between its hunks", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = sandboxName("expand")
+  const id = await api.createSandbox(name)
+  await api.guestReady(id)
+  await page.goto(`/e/${env}/sandboxes/${id}?tab=changes`)
+  const screen = page.getByRole("region", { name: `${name}'s screen` })
+  const shown = (path: string) =>
+    screen.getByRole("region", { name: `The change to ${path}` })
+  const notStaged = screen.getByRole("list", {
+    name: "Not staged",
+    exact: true,
+  })
+
+  // A diff without the IDs, as an older guest's, has nothing to expand with.
+  await notStaged.getByRole("button", { name: /main\.go/ }).click()
+  await expect(shown("main.go")).toContainText("hello, shop")
+  await expect(
+    shown("main.go").getByRole("button", { name: /^Expand/ })
+  ).toHaveCount(0)
+
+  await notStaged.getByRole("button", { name: /cart\.ts/ }).click()
+  const cart = shown("web/src/checkout/cart.ts")
+  const line = (text: string) =>
+    cart.locator("[data-line]:visible").filter({ hasText: text })
+  // A gap between hunks, by what it says: the one of its copies whose buttons show.
+  const gap = (n: number | string) =>
+    cart
+      .locator("[data-separator]")
+      .filter({ hasText: typeof n === "number" ? `${n} unmodified lines` : n })
+      .filter({ has: page.locator("[data-expand-button]:visible") })
+  await expect(line("a quantity under 1 adds none")).toBeVisible()
+  await expect(gap(18)).toBeVisible()
+  await expect(gap(46)).toBeVisible()
+  await expect(gap("More unchanged context may be available")).toBeVisible()
+  await expect(line("export function removeItem")).toHaveCount(0)
+  const all = cart.getByRole("button", { name: "Expand all 46 lines" })
+  await expect(all).toBeVisible()
+  // Split has no Expand all, which would cover the gap's text there: Shift-click does it.
+  const layout = cart.getByRole("group", { name: "Diff layout" })
+  await layout.getByRole("button", { name: "Split" }).click()
+  await expect(cart.locator("pre[data-diff-type]")).toHaveAttribute(
+    "data-diff-type",
+    "split"
+  )
+  await expect(gap(46)).toBeVisible()
+  await expect(all).toBeHidden()
+  await layout.getByRole("button", { name: "Stacked" }).click()
+  await expect(all).toBeVisible()
+
+  // The versions are fetched on the first click; one that fails says why, and the next tries
+  // again, showing the lines of both.
+  await page.route(/\/git\/blob\?/, (route) =>
+    route.fulfill({
+      status: 422,
+      contentType: "application/problem+json",
+      body: JSON.stringify({
+        title: "Unprocessable Entity",
+        detail: "the sandbox's user can't read the file",
+      }),
+    })
+  )
+  const top = gap(18).getByRole("button", { name: "Expand 18 lines up" })
+  await top.click()
+  await expect(
+    page.getByText("Couldn't show more of web/src/checkout/cart.ts")
+  ).toBeVisible()
+  await expect(
+    page.getByText("the sandbox's user can't read the file")
+  ).toBeVisible()
+  const first = line('import type { Coupon } from "./coupon"')
+  await expect(first).toHaveCount(0)
+  await page.unroute(/\/git\/blob\?/)
+  const fetched: string[] = []
+  page.on("request", (r) => {
+    if (r.url().includes("/git/blob?")) fetched.push(r.url())
+  })
+  await top.click()
+  await expect(first).toBeVisible()
+  await expect(gap(18)).toHaveCount(0)
+
+  // Down shows the twenty lines below the hunk above, up the twenty above the hunk below.
+  await gap(46).getByRole("button", { name: "Expand 20 lines down" }).click()
+  await expect(line("export function removeItem")).toBeVisible()
+  await expect(line("export function itemCount")).toBeVisible()
+  await expect(gap(26)).toBeVisible()
+  await expect(line("export function withCoupon")).toHaveCount(0)
+  await gap(26).getByRole("button", { name: "Expand 20 lines up" }).click()
+  await expect(line("export function withCoupon")).toBeVisible()
+  await expect(line("export function itemOf")).toBeVisible()
+  await expect(line("export function isEmpty")).toHaveCount(0)
+  // Expand all shows the rest, from the keyboard too.
+  await gap(6)
+    .first()
+    .getByRole("button", { name: "Expand all 6 lines" })
+    .focus()
+  await page.keyboard.press("Enter")
+  await expect(line("export function isEmpty")).toBeVisible()
+  await expect(line("export function hasItem")).toBeVisible()
+  await expect(gap(26)).toHaveCount(0)
+
+  // The last lines of the file, below the last hunk: Studio knows how many once it has them.
+  // The view draws the rows near where it shows, so it goes there first.
+  await line("export function isEmpty").hover()
+  await page.mouse.wheel(0, 3000)
+  await gap(6).getByRole("button", { name: "Expand 6 lines down" }).click()
+  await expect(line("function total(items: Item[])")).toBeVisible()
+  await expect(cart.locator("[data-separator]")).toHaveCount(0)
+  // Both versions came once: the index's and the working tree's, which names its file.
+  expect(fetched).toHaveLength(2)
+  expect(fetched.filter((u) => u.includes("path="))).toHaveLength(1)
+
+  // The diff asked again, the same, stays expanded.
+  await page.waitForResponse((r) => r.url().includes("/git/diff?"), {
+    timeout: 15_000,
+  })
+  await expect(line("function total(items: Item[])")).toBeVisible()
+  await expect(cart.locator("[data-separator]")).toHaveCount(0)
 })
 
 test("A part of Studio that fails to load says so in its place, and the rest stays", async ({
