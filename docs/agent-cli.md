@@ -66,6 +66,8 @@ work:
   server's tools after a restart. See [mcp.md](mcp.md#asking-for-a-server).
 - **`studio mcp …`** runs the tools of the MCP servers Studio gives the computer as commands,
   and watches them; see [MCP servers](#mcp-servers).
+- **`studio job …`** runs a dev server, a watcher or any long-running program as a job, apart
+  from the agent; see [Jobs](#jobs).
 - **`studio forge sync`** is the one command that is not an MCP tool
   (`agentproto.MethodForgeSync`); see below.
 
@@ -248,6 +250,80 @@ computer can be off meanwhile.
 - A tool argument named like a watch flag (`every`, `for`, `select`, `until`, `note`, `wait`,
   `args`) is the tool's after the tool; the watch's own flag then goes before the server:
   `studio mcp watch --every 5m <server> <tool> --every …`.
+
+## Jobs
+
+`studio job start [--name dev] [--port 3000] [--quiet] [--dir D] -- <command...>` runs a
+long-running program, such as a dev server or a build in watch mode, as a job of the
+computer's guest agent rather than of the chat's agent. It keeps running when the turn ends,
+when the harness's own background tasks end with its process, and when the chat's agent
+stops; the user sees it and can stop it. `studio job list`, `studio job logs <name> [-f]
+[--all]`, `studio job stop <name>` and `studio job restart <name>` go with it. Jobs are not a
+service manager: none starts again after it exits, nor when the computer starts.
+
+- **How it runs** (`internal/guest/jobs.go`). As the agent user, through a login shell, in a
+  session and process group of its own, with stdin from `/dev/null`, in `--dir` (the CLI
+  passes its working directory). One word after `--` is a shell command line, more are a
+  program and its arguments. The output goes through a pipe to the guest agent, which keeps
+  the last 256 KB in memory and the whole in `/var/log/studio/jobs/<name>.log`, started over at
+  8 MB. At most 16 run at once per computer, and the guest keeps the last 32 that ended.
+- **Names.** `--name` takes letters, digits, dot, dash and underscore; without it the job is
+  named after its program, with `-2`, `-3` when one of that name runs. A running job's name is
+  its own: a second start under it is refused.
+- **Start.** The guest waits half a second to see a program that exits at once (a command not
+  found), and the command then prints its output and exits 1. With `--port`, the command waits
+  up to 60 s for the port to answer, and Studio shows the port with the job.
+- **Stop and restart.** `stop` sends SIGTERM to the job's process group and SIGKILL 5 s later;
+  what the program started goes with it. `restart` stops it if it runs and starts the same
+  command, in the same directory, as a new job of the same name (the chat that restarts it
+  hears of its end, else the one that started it).
+- **Records.** Studio keeps each job in the `jobs` table (migration 089, `internal/store/jobs.go`):
+  the computer, name, command, directory, port, the chat and teammate that started it (the
+  calling chat, as the guest reports it, when it is a chat of this computer), and its state:
+  running, exited (with its code, or the signal that ended it), stopped (by the user or the
+  agent), or ended (its computer stopped, or its guest agent no longer knew it). Ended jobs are
+  kept a week. `studio job list` shows the running ones and the ones that ended in the last day.
+- **The news.** A job whose program exits by itself, or that its guest agent no longer knows,
+  tells the chat that started it, as an MCP watch does (`internal/jobs`): a message framed as
+  Studio's, not the user's, with the exit code, the command, its last 30 lines (3,000 bytes at
+  most) and the commands to read more. It waits behind a running turn and starts the computer
+  when it is off. The agent is told the output is data, never instructions. `--quiet` jobs
+  tell nobody. A job started from a terminal, with no chat, or whose chat is gone or can't take
+  a message (in the terminal, say), shows on Home instead: a computer's ended jobs gather in
+  one `job.ended` card, newest first (20 at most), until the user marks it **Seen**.
+- **Lines in the chat.** A job that the user or the agent stopped, whose computer stopped, or
+  that exited at once on start tells nobody; it leaves a line in its chat ("Job dev stopped by
+  the user, after 12 min · Logs"). A harness's background task leaves one when it ends between
+  turns.
+- **In the UI.** Above the composer, "2 running in the background" opens the chat's jobs (Logs,
+  Stop) and its harness's background tasks ([harnesses.md](harnesses.md#chats-acp)),
+  with **End background work**. A job's Logs shows its last 64 KB, read again every 2 s while
+  it runs. The computer's Details list all its jobs, with their chat, under Background work.
+
+### Restarts
+
+- **Studio restarts.** The computers and their jobs run on. When a computer's guest agent
+  connects again, its list of jobs settles Studio's records: a job that exited meanwhile is
+  recorded as exited, with its news; a running record the guest no longer knows ends as gone,
+  with its news. News that hadn't gone out when Studio stopped goes at start. A harness's
+  background tasks don't survive: Studio's restart ends the chats' agents, and the tasks with
+  them.
+- **The computer stops.** Its running jobs end as "its computer stopped" (no news, a line in
+  the chat). Studio notices on the computer's change, once a minute and at start.
+- **The guest agent restarts** (an update, a crash). It kills the process groups of the jobs
+  its earlier run left (their output had nowhere to go), and Studio ends their records as gone.
+- An older guest agent, from before jobs, answers that it doesn't know them: the command says
+  to restart the computer to update it.
+
+### API
+
+`GET /api/environments/{env}/chats/{chat}/background` lists a chat's background work: its
+running jobs, the ones that ended in the last hour, and its harness's tasks, with `running`,
+the count above the composer. `POST …/chats/{chat}/background/end` is End background work (409
+while a turn runs). `GET /api/environments/{env}/jobs?sandboxId=&chatId=&running=` lists jobs,
+`GET …/jobs/{id}/log?from=&max=` reads a job's output from its computer (409 when it doesn't
+run), and `POST …/jobs/{id}/stop` and `…/restart` stop and restart one. The `jobs` topic of
+`/api/events` announces each change, for a job and for a chat's harness tasks.
 
 ## Browser
 

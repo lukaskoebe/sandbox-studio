@@ -69,6 +69,17 @@ When something in Studio or a computer confuses or misleads your teammate, such 
 - Read the title and text, and change them if you like. **Open on GitHub…** opens a new issue on Sandbox Studio's GitHub repository with them filled in, in your browser; you send it there under your own GitHub account, or close the tab. The issue is public.
 - **Don't send** drops the report. Nothing is sent unless you send it on GitHub.
 
+## Background work
+
+Your teammate starts a dev server, a watcher or anything else that must keep running after its reply as a **job**: Studio runs it in the computer apart from the agent, keeps its output, and shows it to you. While something runs, a line above the message box says so, such as **2 running in the background**; choose **Show** to see what:
+
+- A job shows its name, its command, since when it runs and its port. **Logs** shows what it printed, as it prints it, and **Stop** ends it, with everything it started.
+- Claude Code's own background tasks, such as a sub-agent or a command it moved to the background, show too, marked **Claude Code's** and **Read only**: Claude Code runs them, and they end with the agent.
+- **End background work** shuts the agent down while it isn't working, which ends Claude Code's tasks and frees its place on the computer; **Stop** next to the message box does nothing then. Jobs keep running. Your next message starts the agent again.
+- **All on** followed by the computer's name opens its **Details**, which list every job of the computer.
+
+When a job exits by itself, Studio tells your teammate in the chat, with the exit code and its last lines, and it carries on; you see that message on your side, marked as Studio's. A job you or your teammate stopped, or whose computer stopped, leaves a short line in the chat with **Logs**. A job started from a terminal, or whose chat is gone, shows on Home instead, until you choose **Seen**. Jobs don't start again by themselves: not after they exit, and not when the computer starts.
+
 ## Context and compacting
 
 Once your teammate has answered, a small ring beside the message box shows how full its context is: how much of this thread it keeps in mind. When the context runs full, your teammate summarizes the conversation on its own to make room. To choose when, select the ring and **Compact now**; this sends `/compact` to the agent, which summarizes the thread so far. Compacting waits while your teammate works.

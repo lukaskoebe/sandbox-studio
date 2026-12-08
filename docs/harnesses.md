@@ -306,7 +306,18 @@ Studio stops a chat's agent after 30 minutes without a turn, and when a fifth ch
 sandbox needs one it stops the agent that sat idle longest. An agent that works, waits on
 the user, or runs something in the background (an async task of the `background` type, which
 Studio's Claude shim reports, as the task would end with the agent's process) is never
-stopped; with four of those, the fifth chat is told to wait. The next
+stopped; with four of those, the fifth chat is told to wait.
+
+The background tasks show above the chat's composer with its jobs
+([agent-cli.md](agent-cli.md#jobs)), marked as the harness's and read only: the harness's
+description and since when, which is all Studio knows. They are kept in memory: one that
+ends between turns leaves a line in the chat ("Claude Code's task "…" ended, after 40 s"),
+without an exit code, which the shim doesn't have; one that ends during a turn leaves none.
+**End background work** (`POST …/chats/{chat}/background/end`) shuts the chat's agent down
+while no turn runs, ending its tasks ("ended with the agent") and freeing its slot; a chat's
+Stop does nothing without a running turn. Jobs run on; they have their own Stop. The next
+message starts the agent again. No other harness reports background tasks, so the
+instructions tell agents to start servers as jobs instead. The next
 message to a stopped chat starts its agent again and resumes the session. A session the
 agent no longer finds ends the chat (orphaned), unless the agent never answered in it, as
 when its first message was stopped: then the chat starts a new one. "No longer finds" is

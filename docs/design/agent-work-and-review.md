@@ -34,6 +34,35 @@ are; suggestions (section 7) set their own. Built 2026-12-08.
 
 ## 2. Jobs: background work in view
 
+**Built** (2026-12-08); see [agent-cli.md](../agent-cli.md#jobs) for what it does. Where it
+differs from the proposal below:
+
+- **Who hears of an end.** Only a job whose program exits by itself, or that its guest agent no
+  longer knows (it or the computer restarted), sends news into its chat. A stop by the user or
+  the agent, a computer that stops, and a job that exits at once on start leave a line in the
+  chat instead, with Logs; the agent that started it learns of the last from the command
+  itself. News with no chat to go to (a job started from a terminal, a chat that is gone or in
+  the terminal) waits on Home, a computer's in one `job.ended` card.
+- **"Studio restarted" is not an end.** Jobs run in the computer, so a Studio restart leaves
+  them running; on reconnect the guest's list settles the records (exited meanwhile, or gone).
+  A guest agent's restart does end them: it kills the process groups its earlier run left, and
+  their records end as gone.
+- **Restart** makes a new job record under the same name, rather than reusing the old one; the
+  chat that restarts it hears of its end.
+- **Harness tasks** stay in memory, as before; they end with the agent, and a Studio restart
+  ends the agents. One that ends between turns leaves a line ("ended", no exit code); one that
+  ends mid-turn leaves none, as the turn shows its work. End background work ends them with
+  "ended with the agent".
+- **`--port`** makes `studio job start` wait up to 60 s for the port to answer, so the agent
+  doesn't poll a server that isn't up yet.
+- **Sharing with companions.** The job supervisor (`internal/guest/jobs.go`) shares with MCP
+  companions the wait for a program's exit that doesn't reap it (so its process group can be
+  killed while its PID is its own) and the output tail. Its log file, its state watch for
+  Studio and its PID records, which let a restarted guest agent end the jobs of its earlier
+  run, are its own; companions restart by policy, jobs never do.
+- The strip lists jobs and harness tasks only; watches and reminders, drawn in the mockup, stay
+  where they are.
+
 **What exists.** Studio's Claude subscription shim reports the commands and sub-agents Claude
 Code runs in the background (`background_tasks_changed`: id, type, description;
 `internal/claudeacp/claudeacp.go`). Studio keeps the agent running while one runs, in an

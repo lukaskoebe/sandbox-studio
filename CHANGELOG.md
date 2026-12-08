@@ -63,6 +63,17 @@
   keeps only six to Studio for all its tabs: a few tabs used them up, and the next tab's chat
   stopped updating while its requests waited. A tab now has one connection for all of it, a
   WebSocket, which browsers don't count among the six.
+- **Background work in view.** Agents now start dev servers, watchers and other long-running
+  programs as jobs, `studio job start --name dev --port 3000 -- npm run dev`, which Studio runs
+  in the computer apart from the agent and keeps the output of. Above a chat's message box,
+  **2 running in the background** opens what runs: its jobs, with **Logs** and **Stop**, and
+  Claude Code's own background tasks, read only. A job that exits by itself tells the chat
+  that started it; one that's stopped leaves a line in the chat. The computer's **Details**
+  list all its jobs under **Background work**. `studio job list`, `logs`, `stop` and `restart`
+  go with it. Jobs don't start again by themselves.
+- **End background work.** A chat whose agent sat idle with Claude Code's background tasks
+  couldn't be stopped, and kept one of the computer's four agent places. **End background
+  work**, in the list above the message box, shuts that agent down; jobs keep running.
 - **News no longer holds up scheduled runs and check-ins.** A run or check-in waited, and then
   skipped, while any card was pending on the teammate's computer, including cards the agent
   doesn't wait on: a watch's news, a report to send, a refused secret, a memory conflict. Those

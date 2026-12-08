@@ -266,6 +266,13 @@ turn ends with `stopReason: cancelled`, and a "Stopped" `Marker` closes it. If t
 hasn't answered within 10 s, Studio closes the ACP stream (killing the process) and marks
 the turn `interrupted`.
 
+**Background work.** Stop does nothing without a running turn, so an idle agent whose
+harness runs background tasks can't be stopped with it. **End background work** above the
+composer shuts it down then, ending the tasks; the agent's jobs run on
+([agent-cli.md](../agent-cli.md#jobs)). A job's end, and a harness task's that ends between
+turns, is a `marker` of the `job` kind on the chat's last turn, with what ended and how; a
+job's news is a user item with `job` set (who sent it), as a watch's is.
+
 **Resuming and reconnecting.**
 
 - **When the ACP process starts.** It starts on demand: when the chat page opens or a
