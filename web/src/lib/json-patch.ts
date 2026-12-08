@@ -241,8 +241,7 @@ export function checkValue(
       if (typeof r === "string" && !Object.hasOwn(value, r))
         out.push({ path: pointer([...at, r]), message: "Needed" })
     for (const [k, v] of Object.entries(value))
-      if (isRecord(props[k]))
-        out.push(...checkValue(props[k], v, [...at, k]))
+      if (isRecord(props[k])) out.push(...checkValue(props[k], v, [...at, k]))
   }
   if (Array.isArray(value)) {
     if (typeof schema.minItems === "number" && value.length < schema.minItems)
