@@ -136,11 +136,15 @@ var commandNames = map[string]struct {
 	agentproto.MethodBrowserViewport:            {"browser viewport", []string{"size"}},
 	agentproto.MethodBrowserDownloadToWorkspace: {"browser download-to-workspace", []string{"name"}},
 	agentproto.MethodBrowserRequestControl:      {"browser request-control", []string{"reason"}},
+	agentproto.MethodSuggestRuleAdd:             {"suggest rule-add", []string{"host"}},
+	agentproto.MethodSuggestRuleChange:          {"suggest rule-change", []string{"host"}},
+	agentproto.MethodSuggestRuleDelete:          {"suggest rule-delete", []string{"host"}},
+	agentproto.MethodSuggestToolPolicy:          {"suggest tool-policy", []string{"server", "tool"}},
 }
 
 // commandTools are the tools the command runs: the MCP tools, the browser's, and its own.
 func commandTools() []Tool {
-	return slices.Concat(Tools, BrowserTools, []Tool{ForgeSyncCall})
+	return slices.Concat(Tools, BrowserTools, []Tool{ForgeSyncCall}, SuggestTools)
 }
 
 // ForgeSyncCall asks Studio to fetch ~/forge again now. It is the command's only, and stays out
