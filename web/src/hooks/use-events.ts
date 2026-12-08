@@ -1,5 +1,6 @@
 import { useEffect } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { listen, stopLive } from "@/lib/live"
 import { studioQuit } from "@/lib/power"
 
 /** The API queries each change topic makes stale. */
@@ -100,9 +101,6 @@ const stale: Record<string, string[]> = {
   ],
 }
 
-/** The longest wait between two tries to reopen the stream. */
-const maxBackoff = 30_000
-
 /**
  * Reads each query that is still on its first read again once that read lands. Invalidating
  * leaves a first read under way to finish rather than start it over (React Query restarts only
@@ -132,74 +130,39 @@ function rereadFirstReads(queryClient: QueryClient): () => void {
 }
 
 /**
- * Keeps the API queries current from the server's change stream. Events say what changed,
- * so the affected queries refetch.
- *
- * EventSource retries a dropped connection by itself, but gives up for good after an answer
- * that isn't the stream, such as a 502 while Studio restarts. Then the stream is opened again
- * with a growing wait, and at once when the network or the tab comes back.
+ * Keeps the API queries current from the server's change notices, which come over the tab's
+ * socket (lib/live.ts). Notices say what changed, so the affected queries refetch. The socket
+ * stays open while the tab is hidden, for the notifications.
  */
 export function useEvents() {
   const queryClient = useQueryClient()
   useEffect(() => {
-    let source: EventSource | undefined
-    let retry: ReturnType<typeof setTimeout> | undefined
-    let backoff = 1000
-    let closed = false
     let stopRereads = () => {}
-
-    const connect = () => {
-      clearTimeout(retry)
-      retry = undefined
-      source?.close()
-      source = new EventSource("/api/events")
-      source.onopen = () => {
-        backoff = 1000
-        // Studio listens for this stream's changes from here on. What was read before, or is
-        // still being read, may have missed one in between: at the start a page's first
-        // queries race the stream, and a later open follows an error. Those read again.
+    const stop = listen({
+      open: () => {
+        // Studio sends this tab the changes from here on. What was read before, or is still
+        // being read, may have missed one in between: at the start a page's first queries
+        // race the socket, and a later open follows a drop. Those read again.
         void queryClient.invalidateQueries()
         stopRereads()
         stopRereads = rereadFirstReads(queryClient)
-      }
-      source.onmessage = (msg: MessageEvent<string>) => {
-        const change = JSON.parse(msg.data) as { topic: string; id?: string }
+      },
+      change: (change) => {
         // Studio is quitting, from wherever it was told to: the page says so, and the app
         // closes with it.
         if (change.topic === "studio" && change.id === "quit") {
-          closed = true
-          source?.close()
+          stopLive()
           studioQuit()
           return
         }
         for (const path of stale[change.topic] ?? []) {
-          queryClient.invalidateQueries({ queryKey: ["get", path] })
+          void queryClient.invalidateQueries({ queryKey: ["get", path] })
         }
-      }
-      source.onerror = () => {
-        if (closed || source?.readyState !== EventSource.CLOSED) return
-        retry = setTimeout(connect, backoff)
-        backoff = Math.min(backoff * 2, maxBackoff)
-      }
-    }
-    // Back online or in view again: a stream that gave up opens now, not after its wait.
-    const wake = () => {
-      if (document.visibilityState !== "visible") return
-      if (source?.readyState === EventSource.CLOSED) {
-        backoff = 1000
-        connect()
-      }
-    }
-    connect()
-    window.addEventListener("online", wake)
-    document.addEventListener("visibilitychange", wake)
+      },
+    })
     return () => {
-      closed = true
-      clearTimeout(retry)
       stopRereads()
-      source?.close()
-      window.removeEventListener("online", wake)
-      document.removeEventListener("visibilitychange", wake)
+      stop()
     }
   }, [queryClient])
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef } from "react"
 import { errorMessage, fetchClient } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
 import { markChatSeen } from "@/lib/chat-seen"
+import { followChat } from "@/lib/live"
 
 export type Chat = components["schemas"]["Chat"]
 export type ChatItem = components["schemas"]["Item"]
@@ -156,14 +157,13 @@ function reduce(s: State, a: Action): State {
 }
 
 /**
- * A chat kept current from its stream: getChat for the log, then the SSE stream from the
- * log's rev. Every event carries its rev; after a disconnect the stream reopens from the
- * last one, so nothing is missed and nothing is applied twice out of order. Without a chat
- * id there is nothing to follow, so the log stays empty.
+ * A chat kept current from its stream: getChat for the log, then its events from the log's
+ * rev, over the tab's socket (lib/live.ts). Every event carries its rev; after a disconnect
+ * the chat is followed again from the last one, so nothing is missed and nothing is applied
+ * twice out of order. Without a chat id there is nothing to follow, so the log stays empty.
  *
- * The stream closes while the tab is hidden and reopens from the rev when it is back: over
- * HTTP/1.1 the browser has six connections to Studio for all its tabs, and streams held open
- * by tabs in the background leave every other request waiting.
+ * The chat isn't followed while the tab is hidden, and is followed again from the rev when the
+ * tab is back.
  */
 export function useChat(env: string, chatId: string | undefined) {
   const [kept, dispatch] = useReducer(reduce, chatId, (of) => ({
@@ -180,47 +180,52 @@ export function useChat(env: string, chatId: string | undefined) {
     if (!chatId) return
     // An object, so the async callbacks see the cleanup's write.
     const done = { closed: false }
-    let source: EventSource | undefined
+    let unfollow: (() => void) | undefined
     let retry: ReturnType<typeof setTimeout> | undefined
     let rev = 0
+    let live = false
+    const setLive = (on: boolean) => {
+      if (live === on) return
+      live = on
+      dispatch({ type: "live", live: on })
+    }
 
     const connect = () => {
-      if (done.closed) return
-      source?.close()
-      source = undefined
+      if (done.closed || unfollow) return
       if (document.visibilityState === "hidden") return
-      source = new EventSource(
-        `/api/environments/${encodeURIComponent(env)}/chats/${encodeURIComponent(chatId)}/stream?after=${rev}`
-      )
-      source.onopen = () => dispatch({ type: "live", live: true })
-      const on = (name: "chat" | "turn" | "item") =>
-        source?.addEventListener(name, (e: MessageEvent<string>) => {
-          const id = Number(e.lastEventId)
-          if (Number.isFinite(id)) rev = Math.max(rev, id)
-          const data: unknown = JSON.parse(e.data)
-          if (name === "chat") dispatch({ type: name, chat: data as Chat, rev })
-          if (name === "turn")
-            dispatch({ type: name, turn: data as ChatTurn, rev })
-          if (name === "item")
-            dispatch({ type: name, item: data as ChatItem, rev })
-        })
-      on("chat")
-      on("turn")
-      on("item")
-      // The queue is whole each time, and not part of the log, so it moves no rev.
-      source.addEventListener("queue", (e: MessageEvent<string>) =>
-        dispatch({
-          type: "queue",
-          queued: (JSON.parse(e.data) as QueuedPrompt[] | null) ?? [],
-        })
-      )
-      // EventSource would retry with the URL's original ?after=, so reconnect by hand
-      // from the last rev; a deleted chat answers 404, which load reports.
-      source.onerror = () => {
-        source?.close()
-        dispatch({ type: "live", live: false })
-        if (!done.closed) retry = setTimeout(reload, 2000)
-      }
+      unfollow = followChat(env, chatId, {
+        after: () => rev,
+        event: (e) => {
+          setLive(true)
+          // The queue is whole each time, and not part of the log, so it moves no rev.
+          if (e.event === "queue") {
+            dispatch({
+              type: "queue",
+              queued: (e.data as QueuedPrompt[] | null) ?? [],
+            })
+            return
+          }
+          rev = Math.max(rev, e.rev)
+          if (e.event === "chat")
+            dispatch({ type: "chat", chat: e.data as Chat, rev })
+          if (e.event === "turn")
+            dispatch({ type: "turn", turn: e.data as ChatTurn, rev })
+          if (e.event === "item")
+            dispatch({ type: "item", item: e.data as ChatItem, rev })
+        },
+        // The socket follows the chat again from the rev once it is back.
+        lost: () => setLive(false),
+        // A deleted chat ends with a 404, which load reports.
+        end: () => {
+          unfollow = undefined
+          setLive(false)
+          if (!done.closed) retry = setTimeout(reload, 2000)
+        },
+      })
+    }
+    const disconnect = () => {
+      unfollow?.()
+      unfollow = undefined
     }
 
     const load = async () => {
@@ -262,16 +267,15 @@ export function useChat(env: string, chatId: string | undefined) {
         retry = setTimeout(reload, 5000)
       })
     }
-    // Hidden: close the stream. Back in view: reopen it from the rev, or load the log if it
+    // Hidden: stop following. Back in view: follow again from the rev, or load the log if it
     // never loaded. A retry already waiting does either by itself.
     const visibility = () => {
       if (done.closed) return
       if (document.visibilityState === "hidden") {
-        source?.close()
-        source = undefined
+        disconnect()
         return
       }
-      if (source || retry !== undefined) return
+      if (unfollow || retry !== undefined) return
       if (rev === 0) reload()
       else connect()
     }
@@ -280,7 +284,7 @@ export function useChat(env: string, chatId: string | undefined) {
     return () => {
       done.closed = true
       clearTimeout(retry)
-      source?.close()
+      disconnect()
       document.removeEventListener("visibilitychange", visibility)
     }
   }, [env, chatId])

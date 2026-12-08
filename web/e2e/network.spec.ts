@@ -52,8 +52,8 @@ test("a held connection asks; Allow adds a rule and clears the card in every tab
 })
 
 // The race a page opening as a request is held can lose: its first read of the approvals
-// answers from before the approval, the approval's event goes out before the page's stream
-// opens, and that read is still under way when the stream opens and has everything read again.
+// answers from before the approval, the approval's event goes out before the page's socket
+// opens, and that read is still under way when the socket opens and has everything read again.
 test("a page opened as a connection is held shows its approval at once", async ({
   page,
   api,
@@ -79,9 +79,10 @@ test("a page opened as a connection is held shows its approval at once", async (
   })
   let open!: () => void
   const opened = new Promise<void>((resolve) => (open = resolve))
-  await page.route("**/api/events", async (route) => {
+  // The tab's socket carries the change notices (lib/live.ts); it opens once Studio's does.
+  await page.routeWebSocket("**/api/live", async (ws) => {
     await opened
-    await route.continue()
+    ws.connectToServer()
   })
 
   await page.goto(`/e/${env}/secrets`)
@@ -92,7 +93,7 @@ test("a page opened as a connection is held shows its approval at once", async (
       JSON.stringify(await api.json("GET", "/api/approvals?status=pending"))
     )
     .toContain(host)
-  // The stream opens and the page reads again what it has read, its environments among them.
+  // The socket opens and the page reads again what it has read, its environments among them.
   const reread = page.waitForRequest((r) =>
     r.url().endsWith("/api/environments")
   )
