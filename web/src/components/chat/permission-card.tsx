@@ -2,7 +2,12 @@ import { useEffect, useState } from "react"
 import { useDecideApproval } from "@/components/approval-decision"
 import { CodeBlock } from "@/components/chat/markdown"
 import { clockLabel } from "@/components/chat/step-runs"
-import { Diff, Locations, toolKind } from "@/components/chat/tool-call-card"
+import {
+  Diff,
+  Locations,
+  mcpKind,
+  toolKind,
+} from "@/components/chat/tool-call-card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -10,6 +15,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
 import { useClaimApprovals } from "@/lib/approval-claims"
 import type { ChatItem, PermissionOption } from "@/lib/chats"
+import { useMcpCall } from "@/lib/mcp-call"
 import { cn } from "@/lib/utils"
 
 type Action = "allow" | "deny" | "dismiss"
@@ -172,9 +178,14 @@ export function PermissionCard({
   const pending = item.status === "pending"
   useClaimApprovals([pending ? item.approvalId : undefined])
   const now = useNow(pending)
+  const mcp = useMcpCall({
+    title: p?.toolCall.title,
+    kind: p?.toolCall.kind,
+    input: p?.toolCall.rawInput,
+  })
   if (!p) return null
   const tc = p.toolCall
-  const kind = toolKind(tc.kind)
+  const kind = mcp ? mcpKind : toolKind(tc.kind)
   const diffs = (tc.content ?? []).filter((c) => c.type === "diff")
   const chosen = p.options?.find((o) => o.optionId === p.outcome)
   const outcome =
@@ -194,8 +205,11 @@ export function PermissionCard({
           className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
           aria-label={kind.label}
         />
-        <p className="min-w-0 flex-1 font-medium wrap-break-word">
-          {tc.title || kind.label}
+        <p
+          className="min-w-0 flex-1 font-medium wrap-break-word"
+          title={mcp ? tc.title : undefined}
+        >
+          {mcp?.label ?? (tc.title || kind.label)}
         </p>
         {pending ? (
           <span

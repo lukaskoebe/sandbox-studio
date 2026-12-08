@@ -15,6 +15,12 @@
 - **Swipe a toast away on a phone.** A swipe up on a toast now sends it off, though the thumb
   starts a little sideways, as it mostly does; before, such a swipe often did nothing. A swipe
   sideways sends it off too.
+- **MCP calls in a chat say which server and tool.** An agent's call to an MCP server now reads
+  as **Issue Tracker · create_issue** with a plug icon, from Claude Code, Codex or OpenCode, and
+  also when the agent ran it as a `studio mcp` command; a `studio mcp watch` reads as **Watch ·
+  …**. Before, it showed the harness's tool name or just the command. Its line opens to the
+  arguments as a list, long text cut with **Show all**, and **Raw** for the JSON. An **MCP
+  call** card on Home lists its arguments the same way.
 - **Agents can link to places in Studio.** A teammate can point you at the network rules for a
   host, an MCP server, a computer's Files or a teammate's settings with a `studio:` link
   (`studio links` lists them). It shows as a button labelled with where it goes, whatever the

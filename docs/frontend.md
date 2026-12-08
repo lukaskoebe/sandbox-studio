@@ -397,7 +397,10 @@ per run in the log by its first item's ID. What stays outside: the agent's messa
 markers, an ask that waits, a run that is a single thought (which folds already), and a failed
 tool call that ended a finished turn with no message after it, shown open. **Show every step**
 in Settings → General (`/api/system/chat-steps`, Studio-wide, `lib/chat-steps-setting.ts`) turns
-the folding off.
+the folding off. A tool call to an MCP server, in any harness's form or as a `studio mcp`
+command (`lib/mcp-call.ts`, [mcp.md](mcp.md#in-a-chat)), is titled `<server> · <tool>` with a plug
+icon, on its line, on a permission card and on that card's line once answered, and opens to its
+arguments as a list (`mcp/call-args.tsx`, which the `mcp.call` approval card uses too).
 
 A chat's composer's `@` list has the environment's other chats too (`rankChats` in
 `lib/mentions.ts`, after the files, not a heartbeat's and none for a query with `/` or `:`).

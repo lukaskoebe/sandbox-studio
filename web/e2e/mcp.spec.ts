@@ -271,6 +271,14 @@ test("an MCP server is set up from Custom JSON in Settings, and its cards are an
     .getByTestId("approval-card")
     .filter({ hasText: `${name} wants to call create_issue on Issue tracker` })
   await openRow(card)
+  // The arguments as a list, and under Raw as sent.
+  await expect(
+    card
+      .getByRole("term")
+      .filter({ hasText: /^title$/ })
+      .locator("xpath=following-sibling::dd[1]")
+  ).toHaveText("Fix login")
+  await card.getByRole("button", { name: "Raw" }).click()
   await expect(card).toContainText('"title": "Fix login"')
   await card.getByText("What the tool says it does").click()
   await expect(card).toContainText("Creates an issue in the tracker.")

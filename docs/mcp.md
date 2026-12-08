@@ -693,6 +693,30 @@ the set of servers each chat agent and harness session started with, in memory.
 `GET /sandboxes/{id}/mcp` says whether one of them started with another set (`restartNeeded`)
 and which (`stale`), for a **Restart to apply** chip.
 
+## In a chat
+
+A chat shows an agent's call to an MCP server as `<server> · <tool>` with a plug icon, and its
+arguments as a list, whichever harness made it (`web/src/lib/mcp-call.ts`). The server is named
+by its title from `GET /mcp`, `studio` as Studio. The agents report the calls each their own way:
+
+| Harness | Title | Kind | Arguments |
+|---|---|---|---|
+| Claude Code | `mcp__<server>__<tool>`; Studio's own through its plugin `mcp__plugin_studio_studio__<tool>` | `other` | the raw input |
+| Codex | `Tool: <server>/<tool>` | none | the raw input's `arguments` |
+| OpenCode | `<server>_<tool>` | `other` | the raw input |
+| `studio mcp` | the command | `execute` | the command's flags, `--args` merged under them |
+
+OpenCode's name alone is a plain tool's too, so it counts only for a server the environment has,
+or `studio`, the longest slug first. A `studio mcp` command counts in any shell line: the first
+segment that runs it, after `bash -lc` or variables. Its own words (`watches`, `request`,
+`help`, `watch stop`) are no call. `studio mcp watch` reads as `Watch · <server> · <tool>`, its
+own flags (`--every`, `--until` and the rest) not among the arguments. **Raw** shows a command as
+it ran, and other calls' arguments as JSON.
+
+The `mcp.call` card on Home shows the arguments the same way
+(`web/src/components/mcp/call-args.tsx`), with **Raw** for them exactly as Allow sends them.
+Text longer than 280 characters or four lines is cut to four, with **Show all**.
+
 ## API and events
 
 Under `/api/environments/{env}`:

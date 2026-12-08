@@ -27,6 +27,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import type { ChatItem, ChatTurn } from "@/lib/chats"
+import { useMcpCall } from "@/lib/mcp-call"
 import { cn } from "@/lib/utils"
 
 /** The most file chips a row shows; the rest are counted. */
@@ -223,21 +224,14 @@ function Step({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
     )
   if (item.kind === "thought" && item.text)
     return <ThoughtLine text={item.text.text} live={ctx.live} />
-  if (item.kind === "permission" && item.permission) {
-    const tc = item.permission.toolCall
+  if (item.kind === "permission" && item.permission)
     return (
-      <SettledAsk
-        icon={ShieldCheckIcon}
-        text={`${allowed[item.status ?? ""] ?? item.status} · ${tc.title || "a step"}`}
-      >
-        <PermissionCard
-          env={ctx.env}
-          item={item}
-          teammateName={ctx.teammateName}
-        />
-      </SettledAsk>
+      <SettledPermission
+        item={item}
+        toolCall={item.permission.toolCall}
+        ctx={ctx}
+      />
     )
-  }
   if (item.kind === "question" && item.question)
     return (
       <SettledAsk
@@ -253,6 +247,35 @@ function Step({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
       </SettledAsk>
     )
   return <ChatItemView item={item} ctx={ctx} />
+}
+
+/** A permission you settled as a line: how, and the step it asked about, opening to its card. */
+function SettledPermission({
+  item,
+  toolCall: tc,
+  ctx,
+}: {
+  item: ChatItem
+  toolCall: NonNullable<ChatItem["permission"]>["toolCall"]
+  ctx: ItemContext
+}) {
+  const mcp = useMcpCall({
+    title: tc.title,
+    kind: tc.kind,
+    input: tc.rawInput,
+  })
+  return (
+    <SettledAsk
+      icon={ShieldCheckIcon}
+      text={`${allowed[item.status ?? ""] ?? item.status} · ${mcp?.label ?? (tc.title || "a step")}`}
+    >
+      <PermissionCard
+        env={ctx.env}
+        item={item}
+        teammateName={ctx.teammateName}
+      />
+    </SettledAsk>
+  )
 }
 
 /** A thought as a step's line: what it is, opening to the text. */

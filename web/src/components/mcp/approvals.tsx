@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { DotsThreeIcon, EyeSlashIcon } from "@phosphor-icons/react"
 import { useDecideApproval } from "@/components/approval-decision"
-import { CodeBlock } from "@/components/chat/markdown"
+import { McpCallArgs } from "@/components/mcp/call-args"
 import {
   ReadOnlyBadge,
   ToolDescription,
@@ -152,8 +152,8 @@ function CallFacts({ p }: { p: CallPayload }) {
 
 /**
  * Answers an mcp.call card: an agent calls a tool that is at review. It shows the tool, its
- * server and the computer, the tool's description, and the arguments exactly as Allow sends
- * them. Always allow this tool sets it to Allow from now on.
+ * server and the computer, the tool's description, and the arguments as a list, with Raw for
+ * them exactly as Allow sends them. Always allow this tool sets it to Allow from now on.
  */
 export function McpCallDecision({ approval }: { approval: Approval }) {
   const p = approval.mcpCall
@@ -175,13 +175,7 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
           />
         </details>
       )}
-      <div className="grid min-w-0 gap-1">
-        <span className="text-muted-foreground">Arguments</span>
-        <CodeBlock
-          text={JSON.stringify(p.arguments ?? {}, null, 2)}
-          className="max-h-60 overflow-y-auto break-all whitespace-pre-wrap"
-        />
-      </div>
+      <McpCallArgs args={p.arguments ?? {}} />
       <div className="flex flex-wrap items-center gap-1.5">
         <DropdownMenu>
           <DropdownMenuTrigger

@@ -107,7 +107,7 @@ A tool the server marks **Read-only** starts at **Allow**; every other tool star
 
 ## Calls that wait for you
 
-A call to a tool at **Review** shows an **MCP call** card on Home. It names the computer, the server and the tool, with what the tool says it does and the exact arguments.
+A call to a tool at **Review** shows an **MCP call** card on Home. It names the computer, the server and the tool, with what the tool says it does and the arguments as a list; **Raw** shows them exactly as Allow sends them.
 
 - **Allow once** makes that call.
 - **Always allow this tool** makes it and sets the tool to **Allow**.

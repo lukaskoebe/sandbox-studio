@@ -7,6 +7,7 @@ import {
   GlobeIcon,
   MagnifyingGlassIcon,
   PencilSimpleIcon,
+  PlugsIcon,
   SwapIcon,
   TerminalWindowIcon,
   TrashIcon,
@@ -24,8 +25,10 @@ import { Spinner } from "@/components/ui/spinner"
 import { ChatPicture, chatPictureURL } from "@/components/chat/chat-picture"
 import { CodeBlock } from "@/components/chat/markdown"
 import { Tokens, useDiffTokens } from "@/components/code-view"
+import { McpCallArgs } from "@/components/mcp/call-args"
 import type { components } from "@/lib/api/schema.gen"
 import type { ToolBody } from "@/lib/chats"
+import { useMcpCall } from "@/lib/mcp-call"
 import { diffSequences } from "@/lib/myers"
 import { cn } from "@/lib/utils"
 
@@ -73,6 +76,9 @@ export function toolKind(kind?: string) {
   return toolKinds[kind ?? ""] ?? toolKinds.other
 }
 
+/** A call to an MCP server, whatever kind the agent gave it (lib/mcp-call.ts). */
+export const mcpKind = { icon: PlugsIcon, label: "MCP call" }
+
 const statuses: Record<
   NonNullable<ToolBody["status"]>,
   {
@@ -91,7 +97,8 @@ const statuses: Record<
  * A tool call: kind icon, title and status, with the details (changes, output, files)
  * folded away. A running call's status keeps updating in place. `line` draws it as one quiet
  * line, as inside a fold of steps, where a finished call needs no badge: a failed one says so
- * in red, and an edit says how many lines it added and removed.
+ * in red, and an edit says how many lines it added and removed. A call to an MCP server
+ * reads as "<server> · <tool>", however the agent made it, with its arguments as a list.
  */
 export function ToolCallCard({
   tool,
@@ -108,11 +115,13 @@ export function ToolCallCard({
   /** Where Studio's copy of the picture a read showed the agent is (toolPicture). */
   picture?: string
 }) {
-  const kind = toolKind(tool.kind)
+  const mcp = useMcpCall(tool)
+  const kind = mcp ? mcpKind : toolKind(tool.kind)
   const status = statuses[tool.status ?? "pending"]
   const content = tool.content ?? []
   const locations = tool.locations ?? []
-  const hasBody = content.length > 0 || locations.length > 0 || tool.truncated
+  const hasBody =
+    !!mcp || content.length > 0 || locations.length > 0 || tool.truncated
   const counts = useMemo(
     () => (line ? diffCounts(content) : undefined),
     [line, content]
@@ -147,7 +156,7 @@ export function ToolCallCard({
           )}
           title={tool.title}
         >
-          {tool.title || kind.label}
+          {mcp?.label ?? (tool.title || kind.label)}
         </span>
         {counts && (counts.added > 0 || counts.removed > 0) && (
           <span className="flex shrink-0 gap-1 text-caption">
@@ -186,6 +195,7 @@ export function ToolCallCard({
         <ScrollArea className="min-h-0" viewportClassName="max-h-80">
           <div className="grid min-w-0 gap-2 p-2.5">
             {locations.length > 0 && <Locations list={locations} />}
+            {mcp && <McpCallArgs args={mcp.args} raw={mcp.command} />}
             {content.map((c, i) => (
               <ToolContentView key={i} content={c} />
             ))}
