@@ -190,6 +190,22 @@ func TestABusyRunWaitsThenRuns(t *testing.T) {
 	}
 }
 
+// TestNewsDoesNotHoldARun: a card the agent waits on no answer to, such as a watch's news,
+// doesn't hold up a scheduled run.
+func TestNewsDoesNotHoldARun(t *testing.T) {
+	f := newFixture(t)
+	f.svc.NoWait = []string{"mcp.watched"}
+	sb := f.sandbox(runtime.StatusRunning, true)
+	if _, _, err := f.st.RequestApproval(context.Background(), store.Approval{EnvironmentID: f.env.ID, SandboxID: sb.ID,
+		Kind: "mcp.watched", Subject: "news", Payload: []byte("{}")}); err != nil {
+		t.Fatal(err)
+	}
+	task := f.due(f.scheduled("CI triage", daily, f.now))
+	if runs := f.runs(task); len(runs) != 1 || runs[0].Outcome != store.RunStarted {
+		t.Fatalf("runs with only news pending: %+v", runs)
+	}
+}
+
 func TestABusyRunIsSkippedAfterTheWait(t *testing.T) {
 	f := newFixture(t)
 	sb := f.sandbox(runtime.StatusRunning, true)

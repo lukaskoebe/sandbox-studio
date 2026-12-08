@@ -131,7 +131,7 @@ func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 		{Kind: KindScripting, Decide: s.decideScripting, Outcome: s.scriptingResult},
 		{Kind: KindLimit, Decide: s.decideLimit, Outcome: s.limitResult},
 		{Kind: KindWatch, Decide: s.decideWatch, Outcome: s.watchResult},
-		{Kind: KindWatched, Decide: s.decideWatched, Outcome: s.watchResult},
+		{Kind: KindWatched, Decide: s.decideWatched, Outcome: s.watchResult, NoWait: true},
 	}
 }
 

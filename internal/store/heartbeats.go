@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -122,11 +123,19 @@ func (s *Store) RunningHeartbeats(ctx context.Context, envID, teammateID string)
 	return n, err
 }
 
-// PendingApprovals counts the approvals of a sandbox that wait for a decision.
-func (s *Store) PendingApprovals(ctx context.Context, envID, sandboxID string) (int, error) {
+// PendingApprovals counts the approvals of a sandbox that wait for a decision, leaving out
+// those of the kinds in except.
+func (s *Store) PendingApprovals(ctx context.Context, envID, sandboxID string, except ...string) (int, error) {
+	q := "SELECT COUNT(*) FROM approvals WHERE environment_id = ? AND sandbox_id = ? AND status = 'pending'"
+	args := []any{envID, sandboxID}
+	if len(except) > 0 {
+		q += " AND kind NOT IN (?" + strings.Repeat(", ?", len(except)-1) + ")"
+		for _, k := range except {
+			args = append(args, k)
+		}
+	}
 	var n int
-	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM approvals WHERE environment_id = ? AND sandbox_id = ? AND status = 'pending'",
-		envID, sandboxID).Scan(&n)
+	err := s.db.QueryRowContext(ctx, q, args...).Scan(&n)
 	return n, err
 }
 

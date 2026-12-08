@@ -16,7 +16,7 @@ func (s *Service) ID() string                    { return "memory" }
 func (s *Service) Routes() []gateway.VirtualHost { return nil }
 
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: ApprovalKind, Decide: s.decide}, {Kind: ConflictApprovalKind, Decide: s.decideConflict}}
+	return []integrations.ApprovalKind{{Kind: ApprovalKind, Decide: s.decide, NoWait: true}, {Kind: ConflictApprovalKind, Decide: s.decideConflict, NoWait: true}}
 }
 
 // Tools and Jobs: memory's tools are answered by HandleCall, which the hub routes to by

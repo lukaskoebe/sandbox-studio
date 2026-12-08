@@ -214,4 +214,15 @@ func TestTeammateSandboxAndPendingApprovals(t *testing.T) {
 	if n, err := s.PendingApprovals(ctx, work.ID, older.ID); err != nil || n != 0 {
 		t.Fatalf("another sandbox's approvals: %d (%v)", n, err)
 	}
+	// Kinds the agent waits on no answer to are left out when asked.
+	if _, _, err := s.RequestApproval(ctx, Approval{EnvironmentID: work.ID, SandboxID: newer.ID, Kind: "mcp.watched",
+		Subject: "news", Payload: json.RawMessage("{}")}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.PendingApprovals(ctx, work.ID, newer.ID); err != nil || n != 3 {
+		t.Fatalf("all pending approvals: %d (%v)", n, err)
+	}
+	if n, err := s.PendingApprovals(ctx, work.ID, newer.ID, "mcp.watched", "studio.report"); err != nil || n != 2 {
+		t.Fatalf("pending approvals but news: %d (%v)", n, err)
+	}
 }

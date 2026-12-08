@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **News no longer holds up scheduled runs and check-ins.** A run or check-in waited, and then
+  skipped, while any card was pending on the teammate's computer, including cards the agent
+  doesn't wait on: a watch's news, a report to send, a refused secret, a memory conflict. Those
+  no longer count.
 - **An MCP server's own network rules can be edited.** The rules Studio made for a local
   server's VM showed as "Other computer" on the Network page and couldn't be saved. They now
   show the server's name, the scope filter has "MCP server" (and "Browser", for a teammate's

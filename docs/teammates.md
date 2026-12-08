@@ -302,7 +302,9 @@ A due run:
 - makes a check-in's checks: a sandbox, a provider with its key, a VM, which it starts or
   resumes and waits up to 90 seconds for. A run that can't start is skipped and logged with why;
 - waits while the teammate is busy: a turn running in the sandbox, approvals waiting there, or
-  the task's previous run still running. It tries again every minute for up to 30 minutes, then
+  the task's previous run still running. Cards the agent waits on no answer to don't count:
+  a watch's news, a report to send, a refused secret, memory to share or a memory conflict
+  (`NoWait` on the approval kind). It tries again every minute for up to 30 minutes, then
   is skipped and logged with why;
 - otherwise starts a new chat, titled after the task and the time ("CI triage · Mon 20 Oct
   09:00"), with the fixed message "Scheduled run of your task below. Do it now, then report

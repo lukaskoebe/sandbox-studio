@@ -761,7 +761,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess}
 	// Heartbeats give teammates with open tasks their check-ins, and run scheduled tasks at their
 	// times, until ctx ends (docs/teammates.md).
-	beats := &heartbeat.Service{Store: st, Sandboxes: mgr, Chats: chats, Plan: apiServer.ChatLaunch, Bus: bus, Log: log}
+	beats := &heartbeat.Service{Store: st, Sandboxes: mgr, Chats: chats, Plan: apiServer.ChatLaunch, Bus: bus, Log: log,
+		NoWait: integs.NoWaitKinds()}
 	apiServer.TaskRuns = beats
 	go beats.Run(ctx)
 	// Lead writes each environment's day at its time, from what Studio records (docs/lead.md).

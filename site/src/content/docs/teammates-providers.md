@@ -105,7 +105,7 @@ The teammate's tasks, under **Tasks** in its settings (or ⌘K, *Iris's tasks*),
 
 Check-ins are off until you turn them on in the teammate's settings. With check-ins on, Studio gives the teammate a chat turn every few hours, during the hours you pick, whenever it has open tasks. The turn runs on the teammate's most recent computer, and its thread is marked **Check-in**. If that computer is stopped, Studio starts it for the check-in, and it keeps running afterwards.
 
-A check-in that can't run is listed under **Check-ins and runs** in the teammate's tasks with the reason: the teammate has no computer, its provider has no key, approvals are waiting on its computer, or its computer isn't ready.
+A check-in that can't run is listed under **Check-ins and runs** in the teammate's tasks with the reason: the teammate has no computer, its provider has no key, approvals are waiting on its computer (news, such as a watch's, doesn't count), or its computer isn't ready.
 
 A task can also get a schedule of its own in its dialog: once at a day and time, on some weekdays at a time, or every few hours inside a window. At each time Studio starts a new chat for that task on the teammate's latest computer, or the one you pick, and the chat list marks it as scheduled. If the teammate is busy then, the run waits up to 30 minutes. Each run starts with a clean chat, so the teammate keeps what the next run should know in the task's notes. Check-ins leave scheduled tasks to their own runs. The task list shows each schedule and its next run, and **Run now** starts a run at once. Runs, including the skipped and missed ones, are listed under **Check-ins and runs**. Only you set schedules; the teammate can't.
 

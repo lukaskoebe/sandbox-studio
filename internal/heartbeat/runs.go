@@ -202,7 +202,7 @@ func (s *Service) startRun(ctx context.Context, tm store.Teammate, t store.Task,
 	if slices.ContainsFunc(chats, func(c store.Chat) bool { return c.State == store.ChatRunning }) {
 		return busy("a turn is running in sandbox %s", sb.Name), nil
 	}
-	if n, err := s.Store.PendingApprovals(ctx, env, sb.ID); err != nil {
+	if n, err := s.Store.PendingApprovals(ctx, env, sb.ID, s.NoWait...); err != nil {
 		return verdict{}, err
 	} else if n > 0 {
 		return busy("%d approvals in sandbox %s wait for a decision", n, sb.Name), nil

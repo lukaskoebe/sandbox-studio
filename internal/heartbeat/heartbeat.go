@@ -70,6 +70,9 @@ type Service struct {
 	Plan func(ctx context.Context, sb store.Sandbox) (chat.Launch, error)
 	Bus  *events.Bus
 	Log  *slog.Logger
+	// NoWait are the approval kinds the agent waits on no answer to: a card of one doesn't
+	// hold up a check-in or a run (integrations.Set.NoWaitKinds).
+	NoWait []string
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 
@@ -247,7 +250,7 @@ func (s *Service) decide(ctx context.Context, t store.Teammate) (verdict, error)
 	if slices.ContainsFunc(chats, func(c store.Chat) bool { return c.State == store.ChatRunning }) {
 		return quiet, nil
 	}
-	if n, err := s.Store.PendingApprovals(ctx, env, sb.ID); err != nil {
+	if n, err := s.Store.PendingApprovals(ctx, env, sb.ID, s.NoWait...); err != nil {
 		return verdict{}, err
 	} else if n > 0 {
 		return skip("%d approvals in sandbox %s wait for a decision", n, sb.Name), nil

@@ -28,8 +28,9 @@ the same.
 
 Each approval kind says whether it **blocks** the agent: it does when the agent waits on the
 answer (a network request, a push, an MCP call at Review), it doesn't when the card is news or a
-suggestion. The flag lives on the kind's registration (`integrations.ApprovalKind`). The pending
-count, notifications and the page title's count use only blocking kinds. Effort: small.
+suggestion. The flag lives on the kind's registration (`integrations.ApprovalKind.NoWait`), and
+the count that holds up runs and check-ins leaves those kinds out. Notifications stay as they
+are; suggestions (section 7) set their own. Built 2026-12-08.
 
 ## 2. Jobs: background work in view
 

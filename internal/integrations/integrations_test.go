@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,13 +19,24 @@ import (
 type fakeIntegration struct {
 	tools []Tool
 	jobs  []Job
+	kinds []ApprovalKind
 }
 
 func (f fakeIntegration) ID() string                    { return "fake" }
 func (f fakeIntegration) Routes() []gateway.VirtualHost { return nil }
-func (f fakeIntegration) ApprovalKinds() []ApprovalKind { return nil }
+func (f fakeIntegration) ApprovalKinds() []ApprovalKind { return f.kinds }
 func (f fakeIntegration) Tools() []Tool                 { return f.tools }
 func (f fakeIntegration) Jobs() []Job                   { return f.jobs }
+
+func TestNoWaitKinds(t *testing.T) {
+	set := Set{
+		fakeIntegration{kinds: []ApprovalKind{{Kind: "a.ask"}, {Kind: "a.news", NoWait: true}}},
+		fakeIntegration{kinds: []ApprovalKind{{Kind: "b.report", NoWait: true}}},
+	}
+	if got := set.NoWaitKinds(); !slices.Equal(got, []string{"a.news", "b.report"}) {
+		t.Fatalf("NoWaitKinds: %v", got)
+	}
+}
 
 func TestToolIsFoundByItsCallName(t *testing.T) {
 	var got string

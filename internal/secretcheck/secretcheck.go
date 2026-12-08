@@ -67,7 +67,7 @@ func (s *Service) Routes() []gateway.VirtualHost { return nil }
 func (s *Service) Tools() []integrations.Tool    { return nil }
 func (s *Service) Jobs() []integrations.Job      { return nil }
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide}}
+	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, NoWait: true}}
 }
 
 func (s *Service) now() time.Time {
