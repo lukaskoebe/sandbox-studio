@@ -100,6 +100,12 @@ const (
 	// FilesGitRemotes lists the repositories of /workspace with their branch and their remotes
 	// through GitHost, without status: what ~/forge is about (docs/agent-cli.md#forge).
 	FilesGitRemotes = "git-remotes"
+	// FilesGitBlob is one version of a file a FilesGitDiff named in its index line, so a diff
+	// can show the lines it leaves out: Path is the repository and Blob the object ID. The
+	// working tree's side isn't an object git keeps: File names the file, which is read when
+	// it still hashes to Blob. A text file of at most MaxReadBytes comes as Data; otherwise
+	// TooLarge or Binary. A guest from before it answers "unknown files op".
+	FilesGitBlob = "git-blob"
 	// FilesSpace is the free space of the disk holding the folder Path of /workspace
 	// (FilesReply.Free), which an upload asks before it sends a file there.
 	FilesSpace = "space"
@@ -118,6 +124,21 @@ const (
 	MaxGitChanges = 1000      // of one repository
 	MaxGitDiff    = 512 << 10 // bytes of one diff
 )
+
+// IsObjectID reports whether s is a whole git object ID in lower-case hex: SHA-1's 40
+// digits or SHA-256's 64. Nothing else names an object to git without also naming refs,
+// paths or revisions.
+func IsObjectID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
 
 // GitRepo is a repository of /workspace as git status sees it.
 type GitRepo struct {
@@ -177,6 +198,9 @@ type FilesRequest struct {
 	File string `json:"file,omitempty"`
 	From string `json:"from,omitempty"`
 	Area string `json:"area,omitempty"`
+	// Blob is a FilesGitBlob's object ID, whole (IsObjectID), and File the file it may be in
+	// the working tree.
+	Blob string `json:"blob,omitempty"`
 	// Offset and Limit are a FilesReadRange's part of the file.
 	Offset int64 `json:"offset,omitempty"`
 	Limit  int64 `json:"limit,omitempty"`

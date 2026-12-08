@@ -43,6 +43,12 @@ func (a *Agent) files(st net.Conn, br *bufio.Reader) error {
 			return replyError(st, err)
 		}
 		return agentproto.WriteJSONLine(st, reply)
+	case agentproto.FilesGitBlob:
+		reply, err := gitBlob(context.Background(), Workdir, [2]int{int(a.user.uid), int(a.user.gid)}, req, a.git)
+		if err != nil {
+			return replyError(st, err)
+		}
+		return agentproto.WriteJSONLine(st, reply)
 	}
 	dir := Workdir
 	switch req.Root {

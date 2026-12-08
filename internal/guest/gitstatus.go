@@ -299,7 +299,8 @@ func gitDiff(ctx context.Context, workspace string, req agentproto.FilesRequest,
 		}
 		paths = []string{from, file}
 	}
-	args := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames"}
+	// Whole object IDs in the index line, for FilesGitBlob to read the versions by.
+	args := []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--full-index"}
 	switch req.Area {
 	case agentproto.GitStaged:
 		args = append(args, "--cached")
