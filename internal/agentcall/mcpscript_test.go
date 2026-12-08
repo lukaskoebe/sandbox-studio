@@ -276,6 +276,56 @@ func TestMCPOutcomes(t *testing.T) {
 	}
 }
 
+// TestMCPDraftAndEdit sends --draft, and says on stderr what the user changed before the call
+// ran, whether it answered at once or after --wait.
+func TestMCPDraftAndEdit(t *testing.T) {
+	const edited = `{"approval":"a1","changes":[{"op":"replace","path":"/summary","before":"Fix login","after":"Fix sign-in"}],` +
+		`"arguments":{"summary":"Fix sign-in"},"note":"Shorter"}`
+	var sent map[string]any
+	f := mcpCaller(func(_ int, p map[string]any) (any, error) {
+		sent = p
+		return json.RawMessage(`{"status":"done","result":{"content":[{"type":"text","text":"created AT-2"}]},"edited":` + edited + `}`), nil
+	})
+	r := runCLI(t, f, "", nil, "mcp", "jira", "create_issue", "--summary", "Fix login", "--draft")
+	if r.code != ExitOK || r.stdout != "created AT-2\n" || sent["draft"] != true {
+		t.Fatalf("draft: code %d, stdout %q, sent %v", r.code, r.stdout, sent)
+	}
+	for _, want := range []string{"the user edited the call in Studio before it ran (approval a1)", `/summary: "Fix login" → "Fix sign-in"`, "their note: Shorter"} {
+		if !strings.Contains(r.stderr, want) {
+			t.Fatalf("stderr %q lacks %q", r.stderr, want)
+		}
+	}
+	// Without --draft, no draft flag.
+	r = runCLI(t, f, "", nil, "mcp", "jira", "create_issue", "--summary", "x")
+	if _, ok := sent["draft"]; ok || r.code != ExitOK {
+		t.Fatalf("plain call sent %v", sent)
+	}
+
+	// --wait: the call ran on the user's Allow, as edited.
+	status := `{"approval":"a1","kind":"mcp.call","status":"approved","settled":true,"result":{"status":"done","draft":true,"edited":true,` +
+		`"changes":[{"op":"add","path":"/labels","after":["auth"]}],"note":"Tagged it","result":{"content":[{"type":"text","text":"created AT-3"}]}}}`
+	waiting := func(status string) *fakeCaller {
+		inner := mcpCaller(func(int, map[string]any) (any, error) {
+			return json.RawMessage(`{"status":"awaiting approval","approval":"a1","message":"Your draft of create_issue waits"}`), nil
+		})
+		return &fakeCaller{reply: func(method string, raw json.RawMessage) (any, error) {
+			if method == agentproto.MethodApprovalStatus {
+				return json.RawMessage(status), nil
+			}
+			return inner.reply(method, raw)
+		}}
+	}
+	r = runCLI(t, waiting(status), "", nil, "mcp", "jira", "create_issue", "--summary", "x", "--draft", "--wait")
+	if r.code != ExitOK || r.stdout != "created AT-3\n" || !strings.Contains(r.stderr, `/labels: added ["auth"]`) || !strings.Contains(r.stderr, "their note: Tagged it") {
+		t.Fatalf("--wait: code %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	}
+	declined := `{"approval":"a1","kind":"mcp.call","status":"denied","settled":true,"result":{"status":"denied","draft":true,"note":"Not today"}}`
+	r = runCLI(t, waiting(declined), "", nil, "mcp", "jira", "create_issue", "--summary", "x", "--draft", "--wait")
+	if r.code != ExitFailed || !strings.Contains(r.stderr, "the user declined the draft: Not today") {
+		t.Fatalf("declined: code %d, stderr %q", r.code, r.stderr)
+	}
+}
+
 // TestMCPSubcommandsReserved keeps the subcommands in the list Studio refuses as servers' names.
 func TestMCPSubcommandsReserved(t *testing.T) {
 	for _, w := range []string{"request", "help"} {

@@ -21,7 +21,8 @@ var SandboxInfoTool = Tool{agentproto.MethodSandboxInfo,
 var ApprovalStatusTool = Tool{agentproto.MethodApprovalStatus,
 	"What became of something you asked the user to approve, by the approval ID an answer with \"awaiting approval\" " +
 		"gave: its status (pending, approved, denied, dismissed), whether it is settled, and once it is, the result " +
-		"(the pull request opened, the review or comment posted, the push pushed, or failed with the forge's answer). " +
+		"(the pull request opened, the review or comment posted, the push pushed, or failed with the forge's answer; for an MCP call, " +
+		"the server's answer, and edited with the changes and note when the user changed the call before it ran). " +
 		"While a push waits, its result holds the reviewer's comments so far, if any. " +
 		"Don't ask it in a loop: `studio wait <id>` waits for you, and returns early when the reviewer comments on a push that waits.",
 	obj([]string{"approval"}, map[string]any{

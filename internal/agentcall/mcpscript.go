@@ -39,6 +39,8 @@ var MCPCallCall = Tool{agentproto.MethodMCPCall,
 		"server":    str("The server's name", "maxLength", 32),
 		"tool":      str("The tool's name", "maxLength", 200),
 		"arguments": map[string]any{"type": "object", "description": "The tool's arguments"},
+		"draft": map[string]any{"type": "boolean", "description": "Raise the call as a draft for the user to fill in or change, then send: " +
+			"it waits for them whatever the tool's policy, and the answer says what they changed"},
 	})}
 
 // scriptTools are `studio mcp`'s own tools, which `studio call` takes too.
@@ -58,6 +60,7 @@ var mcpHelpLines = [][2]string{
 	{"mcp", "The MCP servers Studio gives this computer, with Scripting on or off."},
 	{"mcp <server>", "A server's tools: read or write, policy, what each does."},
 	{"mcp <server> <tool> [--flags]", "Call a tool; its flags come from its schema (--help), --args '{...}' or - gives nested arguments."},
+	{"mcp <server> <tool> --draft ...", "Draft a call for the user to fill in or change and send; you hear what they changed."},
 	{"mcp watch <server> <tool> [--flags]", "Have Studio call a read tool every so often and wake you when its answer changes."},
 	{"mcp watches", "This computer's watches; `mcp watch stop <id>` stops one."},
 	{"mcp request <name>", "Ask the user for an MCP server you don't have."},
@@ -77,10 +80,14 @@ Studio, as your MCP client's do: the same limits, the same Allow/Review/Off poli
   studio mcp request <name> --reason ...  ask the user for a server you don't have
   studio mcp --server <name> ...          a server whose name is one of these subcommands
 
-A call's own flags: --args, --json (print the whole result as JSON; --raw is the same) and
---wait (wait for the user's decision, then call). After the tool, a tool's argument of the same
-name wins; before the server they are always the command's: studio mcp --json <server> <tool>.
--h and --help always show the help.
+A call's own flags: --args, --json (print the whole result as JSON; --raw is the same),
+--wait (wait for the user's decision, then call) and --draft (raise the call as a draft on the
+user's Home, even for a tool at Allow: they fill it in or change it, then send it or decline).
+After the tool, a tool's argument of the same name wins; before the server they are always the
+command's: studio mcp --json <server> <tool>. -h and --help always show the help.
+
+The user may edit a call on its card before allowing it, or a draft before sending it. The call
+then runs with their changes: stderr says what they changed and their note, before the result.
 
 A call needs the server's Scripting switch on; without it, Studio asks the user once ("wants to
 script") and exits 75. Listing needs nothing. Output: the tool's structuredContent as JSON, else
@@ -388,13 +395,15 @@ func stringsOf(list []any) []string {
 // mcpOpts are a tool command's own flags.
 type mcpOpts struct {
 	wait, raw bool
+	// draft is --draft: the call waits for the user to fill it in and send it.
+	draft bool
 	// args is --args: the tool's arguments as a JSON object, or - to read them from stdin.
 	args    string
 	argsSet bool
 }
 
 // callFlags are a call's own flags after the tool, where the tool has no argument of the name.
-var callFlags = []string{"args", "json", "raw", "wait"}
+var callFlags = []string{"args", "draft", "json", "raw", "wait"}
 
 // ownFlag is one of a command's own flags, for a tool's help.
 type ownFlag struct {
@@ -407,6 +416,7 @@ var callFlagHelp = []ownFlag{
 	{[]string{"args"}, "--args '{...}'", "the arguments as JSON, - reads them from stdin; a flag wins over it"},
 	{[]string{"json", "raw"}, "--json, --raw", "print the whole result as JSON"},
 	{[]string{"wait"}, "--wait", "wait for the user's decision, then call"},
+	{[]string{"draft"}, "--draft", "raise it as a draft for the user to fill in or change, then send"},
 }
 
 // set reads one of a call's own flags: name without its dashes, value and hasValue its
@@ -416,6 +426,8 @@ func (o *mcpOpts) set(name, value string, hasValue bool, next func() (string, er
 	switch name {
 	case "wait":
 		o.wait, err = boolFlag(name, value, hasValue)
+	case "draft":
+		o.draft, err = boolFlag(name, value, hasValue)
 	case "raw", "json":
 		o.raw, err = boolFlag(name, value, hasValue)
 	case "args":
@@ -622,6 +634,9 @@ func printMCPToolHelp(w io.Writer, words string, t mcpToolDef, own []ownFlag, be
 // exits 75, or with --wait waits for the answer and then makes it.
 func callMCPTool(ctx context.Context, c Caller, server, tool string, params map[string]any, opts mcpOpts, env CLIEnv) int {
 	args := map[string]any{"server": server, "tool": tool, "arguments": params}
+	if opts.draft {
+		args["draft"] = true
+	}
 	for round := 0; ; round++ {
 		raw, err := call(ctx, c, agentproto.MethodMCPCall, args)
 		if err != nil {
@@ -634,6 +649,11 @@ func callMCPTool(ctx context.Context, c Caller, server, tool string, params map[
 			Approval   string          `json:"approval"`
 			RetryAfter int             `json:"retryAfter"`
 			Message    string          `json:"message"`
+			Edited     *struct {
+				Approval string                 `json:"approval"`
+				Changes  []agentproto.ArgChange `json:"changes"`
+				Note     string                 `json:"note"`
+			} `json:"edited"`
 		}
 		if err := json.Unmarshal(raw, &ans); err != nil {
 			fmt.Fprintf(env.Stderr, "studio mcp: %v\n", err)
@@ -656,20 +676,29 @@ func callMCPTool(ctx context.Context, c Caller, server, tool string, params map[
 			if st.Kind == "mcp.call" {
 				// The call ran on the user's Allow: its result is the answer.
 				var res struct {
-					Status string          `json:"status"`
-					Result json.RawMessage `json:"result"`
-					Error  string          `json:"error"`
-					Note   string          `json:"note"`
+					Status  string                 `json:"status"`
+					Result  json.RawMessage        `json:"result"`
+					Error   string                 `json:"error"`
+					Note    string                 `json:"note"`
+					Draft   bool                   `json:"draft"`
+					Edited  bool                   `json:"edited"`
+					Changes []agentproto.ArgChange `json:"changes"`
 				}
 				_ = json.Unmarshal(st.Result, &res)
+				if res.Edited {
+					printEdit(env, ans.Approval, res.Changes, res.Note)
+				}
 				if len(res.Result) > 0 {
 					return printToolResult(res.Result, opts, env)
 				}
 				msg := "the user denied the call"
+				if res.Draft {
+					msg = "the user declined the draft"
+				}
 				switch {
 				case res.Error != "":
 					msg = "the call failed: " + res.Error
-				case res.Note != "":
+				case res.Note != "" && !res.Edited:
 					msg += ": " + res.Note
 				case st.Status == "dismissed":
 					msg = "the call's card was closed without an answer"
@@ -690,7 +719,22 @@ func callMCPTool(ctx context.Context, c Caller, server, tool string, params map[
 			}
 			continue // allowed: make the call
 		}
+		if e := ans.Edited; e != nil {
+			printEdit(env, e.Approval, e.Changes, e.Note)
+		}
 		return printToolResult(ans.Result, opts, env)
+	}
+}
+
+// printEdit says on stderr what the user changed in a call before it ran, and their note, as
+// a soul edit's approval_status does.
+func printEdit(env CLIEnv, approval string, changes []agentproto.ArgChange, note string) {
+	fmt.Fprintf(env.Stderr, "studio mcp: the user edited the call in Studio before it ran (approval %s):\n", approval)
+	for _, c := range changes {
+		fmt.Fprintf(env.Stderr, "  %s\n", c)
+	}
+	if note != "" {
+		fmt.Fprintf(env.Stderr, "studio mcp: their note: %s\n", note)
 	}
 }
 
