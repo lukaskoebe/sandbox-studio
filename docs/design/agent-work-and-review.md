@@ -108,6 +108,33 @@ list (key, value, nested lists, Raw) is being built now for the chat and the car
 **Stage A: a form from the schema, with edits and drafts.** Each tool's input schema is stored
 (`mcp_tools.def`).
 
+**Stage A built** (2026-12-08); see [mcp.md](../mcp.md#the-cards-form) for what it does. Where
+it differs from the proposal below:
+
+- **Its own route.** Allow with changes is `POST .../approvals/{id}/allow-edited` (patch and
+  note, tier Steer like `decideApproval`, the same passkey step-up for a paired device), so
+  the shared decide body didn't change. The Go side is `internal/mcp/edit.go`; validation uses
+  `github.com/google/jsonschema-go`, now a direct requirement.
+- **What a patch may do.** `replace`, `add` and `remove` only; a path must exist (an `add` may
+  only add an argument the schema declares, or an item into a list), and a secret-like
+  field, or a value holding a secret-like key, is refused server-side too, not only locked in
+  the form. A value holding a stored secret of 8 characters or more is refused as well as one
+  equal to it.
+- **Order.** Studio stores definitions as Go re-marshals them, so properties come sorted by key;
+  the form shows the required arguments first, in the order of `required` (a list, which keeps
+  the server's order), then the rest.
+- **Chips** show only on an explicit `true`, not on the MCP spec's defaults (`destructiveHint`
+  and `openWorldHint` default to true, which would mark every unmarked tool).
+- **The call log** keeps no arguments still: it hashes the arguments as run and marks the call
+  **Edited** (migration 095). The chat's tool card finds an edited call by the line Studio
+  puts first in its answer and shows the arguments as run from the approval, those asked
+  folded.
+- **A draft folded** has **Decline** and **Open**. Its subject ends in `/draft`, so it never
+  shares a card with a call to review. A draft sent unedited tells the agent so.
+- **Reuse.** The form is `web/src/components/schema-form.tsx` (`SchemaForm`: schema, value,
+  base, `onChange`, `editable(path)`, problems), with `diffPatch` and `checkValue` in
+  `web/src/lib/json-patch.ts`, for section 7's cards.
+
 - The card shows the call as a read-only form: a field per argument the agent set, with the
   real key, the schema's title and description as plain text attributed to the server, enums
   with their real values, booleans, dates, long text, arrays and objects as groups. `oneOf`,

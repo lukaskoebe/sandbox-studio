@@ -114,13 +114,20 @@ Some servers mark none of their tools **Read-only**, and some tools are in betwe
 
 ## Calls that wait for you
 
-A call to a tool at **Review** shows an **MCP call** card on Home. It names the computer, the server and the tool, with what the tool says it does and the arguments as a list; **Raw** shows them exactly as Allow sends them.
+A call to a tool at **Review** shows an **MCP call** card on Home. It names the computer, the server and the tool, with what the tool says it does, and the arguments as a form: each argument the agent set, under its real name, with the server's own words for it, choices as their real values, dates in words, and lists and groups inside. Arguments the agent didn't set are listed as **Not set**; Studio fills in no defaults. **Destructive** and **Open world** chips show when the server marks the tool so. **Raw** shows the arguments exactly as Allow sends them.
 
 - **Allow once** makes that call.
 - **Always allow this tool** makes it and sets the tool to **Allow**.
+- **Edit** lets you change the arguments first; **Allow with changes** then makes the call once, as you left it, with an optional note. Studio checks your changes against the tool's own rules before the call runs, and the agent hears what you changed.
 - **Deny…** refuses it, with a note the agent reads.
 
-Studio holds the call for 30 seconds. After that the agent hears that the call waits for you, and gets the result with `studio wait` once you allow it ([Command line](../cli/)). A toast says how an allowed call went, and **Activity** keeps each card with its outcome.
+A field that looks like a password, key or token can't be changed on the card: a server's credentials go in its settings and in **Secrets**, not into a call the agent reads. Studio also refuses a change that types in one of your secrets.
+
+Studio holds the call for 30 seconds. After that the agent hears that the call waits for you, and gets the result with `studio wait` once you allow it ([Command line](../cli/)). A toast says how an allowed call went, **Activity** keeps each card with its outcome, and the server's **Recent calls** marks the ones you edited.
+
+### Drafts
+
+An agent can also draft a call for you to fill in: `studio mcp <server> <tool> --draft`. Its card on Home is marked as the teammate's draft and opens as the form, ready to change. **Send** makes the call as you leave it, once, even for a tool at **Allow**; **Decline** doesn't. The agent sees your edits and your note.
 
 ## Limits
 

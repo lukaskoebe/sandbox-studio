@@ -667,8 +667,70 @@ changed after the call was made doesn't run: the agent is told to make the call 
 the new definition.
 
 Every call goes into the server's call log (`GET /mcp/{id}/calls`): the computer, the tool, a
-hash of the arguments (never the arguments), who decided and how it went. The log keeps 7 days,
-at most 5,000 calls per server (job `mcp-prune`).
+hash of the arguments it ran with (never the arguments), whether the user edited it (`edited`,
+migration 095), who decided and how it went. The log keeps 7 days, at most 5,000 calls per
+server (job `mcp-prune`).
+
+### The card's form
+
+The card shows the arguments as a form made from the tool's stored `inputSchema` (the card
+carries it, `schema`, with the definition's hash): one field per argument the agent set, under
+its real key, with the schema's `title` and `description` as plain text that the card says are
+the server's own words. Enums show their real values, booleans as yes or no, a `format: date`
+string as the date in words, long text as a text box, and arrays and objects as groups three
+deep. `oneOf`, `anyOf`, `allOf`, `$ref` and anything deeper show as the plain key and value
+list. Arguments the agent didn't set are named under **Not set**, never shown as set, and no
+default is filled in. The required ones come first, in the schema's order of them (the
+properties come sorted by key), then the rest. The server's `destructiveHint` and
+`openWorldHint` show as chips, only when the server sets them to true. **Raw** shows the
+arguments as JSON, exactly as they run.
+
+The form is `components/schema-form.tsx` (`SchemaForm`: a schema, a value, what it was, an
+optional `onChange` and `editable(path)`), with the patch and the check in `lib/json-patch.ts`,
+for other cards to reuse.
+
+### Editing a call
+
+**Edit** turns the form's fields into controls; **Allow with changes** runs the call once, as
+edited. Always allow isn't offered with an edit: an edited call runs once and the tool's policy
+stays as it is. A note box comes up once something changed.
+
+- **Only a patch.** The browser sends `POST .../approvals/{id}/allow-edited` with a JSON Patch
+  subset, `replace`, `add` and `remove` at the paths the form changed, and the note; never the
+  whole object. Untouched values, such as a 64-bit ID JavaScript would round, go back as they
+  came. The route's tier is Steer, as deciding a card is, and a paired device needs the same
+  passkey step-up as an Allow.
+- **Checked by Studio.** It applies the patch to the stored arguments (numbers stay exact),
+  validates the result against the pinned schema (`github.com/google/jsonschema-go`), checks the
+  tool is still on and its definition hash is still the card's, and only then runs the call. A
+  path the arguments don't have, an `add` of an argument the schema doesn't declare, a result
+  the schema refuses or a changed tool answers 422 with the reason, and the card stays.
+- **Kept.** The card keeps both: `asked`, the arguments as the agent made them, and
+  `arguments`, as they ran, with `changes` (path, before and after) and the note.
+- **Secrets.** A field whose schema says `format: password` or `writeOnly`, or whose name has
+  `key`, `token`, `secret` or `password` in it, isn't editable on the card, and points to
+  Secrets: a server's credentials belong in its settings, not in a call the agent reads. An
+  edited value equal to, or holding, a stored secret's value is refused (422, naming the secret,
+  never its value); the values are compared in the host only.
+- **The agent hears it.** Held, the call's answer starts with "the user edited this call before
+  it ran (approval `<id>`)", the changes, the note and the arguments it ran with, then the
+  server's answer. Queued, `approval_status` (and `studio wait`) says `edited: true`, with
+  `changes`, `arguments` and `note`; `studio mcp --wait` prints the changes on stderr, as
+  `studio mcp: the user edited the call in Studio before it ran (approval <id>):`, one line per
+  change. The chat's tool card shows the arguments it ran with, marked edited, and those the
+  agent asked folded; the call log marks it **Edited**.
+
+### Drafts
+
+`studio mcp <server> <tool> --draft --args '{…}'` ([agent command](agent-cli.md#mcp-servers))
+raises the same card with `draft: true`, even for a tool at `allow`: the agent writes what it
+can and the user fills in the rest. The card opens as the editable form, marked
+"`<teammate>`'s draft", says the agent sees the edits, and has **Send** and **Decline**; folded,
+**Decline** and **Open**. Send runs it once as the user left it, with or without changes.
+Decline tells the agent the draft didn't run. A draft goes through the [limits](#limits) and
+needs Scripting as any `studio mcp` call does; only the CLI makes one, so the harness's MCP
+client can't. Its subject ends in `/draft`, so a draft and a call to review with the same
+arguments are two cards.
 
 ## Limits
 
@@ -859,7 +921,9 @@ Without a configured service the endpoints answer 501. Changes publish `events.T
 sign-in), `mcpScripting` (`mcp.ScriptingPayload`), `mcpLimit` (`mcp.LimitPayload`, for
 `mcp.limit` and `mcp.limited`) or `mcpWatch` (`mcp.WatchPayload`, for `mcp.watch` and
 `mcp.watched`). They are decided with the decide endpoint: `allow`, `deny` with a `note`, or `dismiss`,
-with `remember` on `mcp.call` and `mcpId` on `mcp.connect`. An `mcp.login` card only takes `dismiss`: a sign-in closes it.
+with `remember` on `mcp.call` and `mcpId` on `mcp.connect`. An `mcp.call` is also allowed with the
+user's changes by `POST /approvals/{id}/allow-edited` (`{patch, note}`, [Editing a
+call](#editing-a-call)). An `mcp.login` card only takes `dismiss`: a sign-in closes it.
 
 ## Tests
 

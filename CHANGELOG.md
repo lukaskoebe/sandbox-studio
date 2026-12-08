@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **An MCP call's card reads as a form, and you can change a call before it runs.** The
+  arguments show as fields made from the tool's own schema: the server's words for each, choices,
+  dates, lists and groups, with what the agent didn't set named as not set and chips for tools
+  the server marks destructive or open world. **Edit** then **Allow with changes** runs the call
+  once as you left it; Studio checks the changes against the tool's schema first, and the agent
+  hears what you changed and your note. Fields that look like keys or passwords stay locked, and
+  a change that types in one of your secrets is refused. An agent can also draft a call for you
+  to fill in, `studio mcp <server> <tool> --draft`, which opens as the form with **Send** and
+  **Decline**.
 - **Diffs show the unchanged lines around a change.** In a push's review, a commit's diff and a
   repository's file on the Changes tab, the bars between changes expand 20 lines at a time, or
   all of them with Shift-click or Expand all, also from the keyboard. Studio fetches the file's

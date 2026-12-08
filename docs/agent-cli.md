@@ -222,6 +222,17 @@ is [design/mcp-scripting.md](design/mcp-scripting.md).
 - **Waiting.** A tool at Review holds 30 seconds, then exits 75 with the approval ID; `--wait`
   waits and prints the result, as `studio wait <id>` does. At the daily cap the call exits 75
   too, while the user's `mcp.limit` card waits.
+- **Edits.** The user may change a call's arguments on its card before it runs
+  ([editing a call](mcp.md#editing-a-call)). The command then says so on stderr, `studio mcp:
+  the user edited the call in Studio before it ran (approval <id>):`, then a line per change
+  (`/title: "Fix login" → "Fix sign-in"`) and `studio mcp: their note: …`, and prints the
+  result as usual. `approval_status` says `edited: true`, with `changes`, `arguments` and
+  `note`.
+- **Drafts.** `--draft` raises the call as a draft for the user to fill in or change, then
+  send, even for a tool at Allow: `studio mcp atlas create_issue --draft --args '{"title":
+  "Dark mode"}' --wait`. It waits like a call at Review (exit 75 after 30 seconds, or `--wait`),
+  says what the user changed as above, and exits 1 with "the user declined the draft" if they
+  decline it. It counts against the limits and needs Scripting as any call does.
 - **Limits.** Past a per-minute limit the call exits 9 at once: "Studio's limit: 30 reads a
   minute to jira from this computer. Try again in 12 s." If the user closed the daily cap's card
   without an answer, the computer's calls to the server are refused for an hour (exit 1), and
