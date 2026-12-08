@@ -32,6 +32,26 @@ export const statusLabels: Record<ThreadStatus, string> = {
   ended: "ended",
 }
 
+/**
+ * The groups of the teammate's desk, in order (docs/design/agent-work-and-review.md, section 8):
+ * the threads an ask holds up, the ones at work, the rest.
+ */
+export const deskGroups = ["needs", "working", "earlier"] as const
+export type DeskGroup = (typeof deskGroups)[number]
+
+export const deskGroupLabels: Record<DeskGroup, string> = {
+  needs: "Needs you",
+  working: "Working",
+  earlier: "Earlier",
+}
+
+/** The desk's group for a thread in this state: a chat in the terminal counts as at work. */
+export function deskGroup(status: ThreadStatus): DeskGroup {
+  if (status === "waiting") return "needs"
+  if (status === "working" || status === "terminal") return "working"
+  return "earlier"
+}
+
 /** A teammate's agent in a terminal of one of its computers, with no chat behind it. */
 export type AgentTerminal = Terminal & { sandboxId: string }
 

@@ -1,7 +1,6 @@
-import { useRef, useState, type ComponentProps, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ThreadDot } from "@/components/thread-status"
 import { toast } from "sonner"
 import {
   BrainIcon,
@@ -10,7 +9,6 @@ import {
   ChatCircleDotsIcon,
   ChatCircleIcon,
   CheckCircleIcon,
-  ClockIcon,
   FolderIcon,
   ListChecksIcon,
   PlusIcon,
@@ -31,12 +29,10 @@ import { StatusDot } from "@/components/status-dot"
 import { NeedsYouList, useApprovalReview } from "@/components/needs-you"
 import { BrowsingCard, useBrowsing } from "@/components/browser-browsing"
 import { isGitApproval } from "@/components/git-review"
-import { ChatContextMenu } from "@/components/chat/chat-actions"
 import { ComposerDock } from "@/components/chat/chat-thread"
 import { Composer, type Prompt } from "@/components/chat/composer"
 import { handFirstMessage } from "@/lib/first-message"
 import { ModelPicker } from "@/components/chat/model-picker"
-import { usePendingApprovals } from "@/hooks/use-pending-approvals"
 import {
   activityDetail,
   presenceLabels,
@@ -65,24 +61,16 @@ import {
 } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
 import { useClaimApprovals } from "@/lib/approval-claims"
-import { approvalKind, isBrowserAsk } from "@/lib/approval-kinds"
-import { hasNews, useChatsSeen } from "@/lib/chat-seen"
-import { chatTitle, useChat, type Chat } from "@/lib/chats"
+import { isBrowserAsk } from "@/lib/approval-kinds"
+import { useChat, type Chat } from "@/lib/chats"
 import type { ScreenTab } from "@/lib/computer"
-import {
-  agentTerminals,
-  chatApprovals,
-  chatStatus,
-  statusLabels,
-  type AgentTerminal,
-  type ThreadStatus,
-} from "@/lib/threads"
+import { agentTerminals, chatApprovals, chatStatus } from "@/lib/threads"
 import { cn } from "@/lib/utils"
 import { useNewThreadFocus } from "@/lib/new-thread"
 import { clock } from "@/lib/time"
+import { ago, ThreadInbox, type Turn } from "@/components/teammate/inbox"
 
 type Event = components["schemas"]["TeammateEvent"]
-type Turn = components["schemas"]["TeammateTurn"]
 type Mode = "message" | "task" | "teach"
 
 const modes: Record<
@@ -113,28 +101,6 @@ export function time(iso: string) {
   return clock(iso)
 }
 
-function dayLabel(d: Date, now = new Date()) {
-  const day = (x: Date) =>
-    new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
-  const diff = Math.round((day(now) - day(d)) / 86400000)
-  if (diff === 0) return "Today"
-  if (diff === 1) return "Yesterday"
-  if (diff < 7) return d.toLocaleDateString(undefined, { weekday: "long" })
-  return d.toLocaleDateString(undefined, { month: "long", day: "numeric" })
-}
-
-/** How long ago, as short as a card's corner wants it: now, 12m, 5h, Mon, Oct 3. */
-function ago(iso: string, now = Date.now()) {
-  const minutes = Math.floor((now - Date.parse(iso)) / 60000)
-  if (minutes < 1) return "now"
-  if (minutes < 60) return `${minutes}m`
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`
-  const d = new Date(iso)
-  if (minutes < 7 * 24 * 60)
-    return d.toLocaleDateString(undefined, { weekday: "short" })
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
-}
-
 /** The approvals that wait on this teammate: its computers', its chats', its memory's. */
 export function teammateApprovals(
   list: Approval[],
@@ -154,7 +120,7 @@ export function teammateApprovals(
   )
 }
 
-/** Threads untouched for longer than this wait behind "Earlier threads". */
+/** Threads untouched for longer than this wait behind "N older threads". */
 const recentDays = 14
 
 type HomeProps = {
@@ -184,14 +150,15 @@ type HomeProps = {
 }
 
 /**
- * The teammate's home (docs/design/teammate-computer.md): with the page to itself, its threads
- * by day beside its computers; on the desk, the same in brief, as a panel beside the computer.
+ * The teammate's home (docs/design/teammate-computer.md): with the page to itself, what waits
+ * for you and its threads as one list beside its computers; on the desk, the same in brief, as a
+ * panel beside the computer.
  */
 export function TeammateHome(props: HomeProps) {
   return props.compact ? <DeskHome {...props} /> : <FullHome {...props} />
 }
 
-/** The teammate's agents working in terminals of its computers with no chat behind them. */
+/** The teammate's agents working in terminals of its computers with no chat behind it. */
 function useAgentTerminals(env: string, computers: Sandbox[]) {
   const terminals = $api.useQuery("get", "/api/environments/{env}/terminals", {
     params: { path: { env } },
@@ -199,12 +166,40 @@ function useAgentTerminals(env: string, computers: Sandbox[]) {
   return agentTerminals(terminals.data, new Set(computers.map((c) => c.id)))
 }
 
+/** The teammate's timeline of the last two weeks, and each thread's requests in it. */
+function useTimeline(env: string, id: string, running: boolean) {
+  const timeline = $api.useQuery(
+    "get",
+    "/api/environments/{env}/teammates/{id}/timeline",
+    { params: { path: { env, id } } },
+    { refetchInterval: running ? 4000 : 30000 }
+  )
+  const events = timeline.data ?? []
+  const turns = new Map<string, Turn[]>()
+  for (const e of events) {
+    if (!e.turn) continue
+    turns.set(e.turn.chatId, [...(turns.get(e.turn.chatId) ?? []), e.turn])
+  }
+  return { timeline, events, turns }
+}
+
 /**
- * The home with the page to itself (docs/design/teammate-computer.md). It opens with what the
- * teammate does now: what waits for you and what runs. Below are its threads as
- * cards by day, newest first, with what it learned and its tasks between them, and its
- * computers, each one click from its terminal, browser and files: beside the threads on a wide
- * page, above them on a narrow one. The composer at the bottom starts a new thread.
+ * What waits for you above the threads, a box of cards each, in order: Needs you; section 7 of
+ * docs/design/agent-work-and-review.md puts Suggested below it.
+ */
+type CardGroup = {
+  key: string
+  label: string
+  approvals: Approval[]
+}
+
+/**
+ * The home with the page to itself (docs/design/teammate-computer.md, and section 8 of
+ * docs/design/agent-work-and-review.md). It opens with what waits for you, as cards that decide
+ * in place, and what the teammate's browser does. Below are its threads as one list grouped by
+ * what needs you (ThreadInbox), its computers each one click from its terminal, browser and
+ * files, and what else it did lately: beside the threads on a wide page, the computers in a line
+ * above them and the rest below on a narrow one. The composer at the bottom starts a new thread.
  */
 function FullHome({
   env,
@@ -222,102 +217,46 @@ function FullHome({
   onOpenComputer,
 }: HomeProps) {
   const id = teammate.id
-  const running = chats.find((c) => c.state === "running")
-  const timeline = $api.useQuery(
-    "get",
-    "/api/environments/{env}/teammates/{id}/timeline",
-    { params: { path: { env, id } } },
-    { refetchInterval: running ? 4000 : 30000 }
-  )
-  const live = useChat(env, running?.id)
+  // The thread at work the home follows as it streams: the latest to change of those that
+  // nothing holds up.
+  const running = chats
+    .filter((c) => c.state === "running")
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const followed = running.find((c) => chatApprovals(c, waiting).length === 0)
+  const { timeline, events, turns } = useTimeline(env, id, running.length > 0)
+  const live = useChat(env, followed?.id)
   const browsing = useBrowsing(env, id).now
   const browserWaiting = waiting.some((a) => isBrowserAsk(a, id))
   const shownWaiting = watching
     ? waiting.filter((a) => !isBrowserAsk(a, id))
     : waiting
+  const cardGroups: CardGroup[] = [
+    { key: "needs", label: "Needs you", approvals: shownWaiting },
+  ]
   const [older, setOlder] = useState(false)
-  const seen = useChatsSeen()
 
-  const events = timeline.data ?? []
-  const turns = new Map<string, Turn[]>()
-  for (const e of events) {
-    if (!e.turn) continue
-    turns.set(e.turn.chatId, [...(turns.get(e.turn.chatId) ?? []), e.turn])
-  }
+  // Threads that run or wait always show; finished ones of the last two weeks, or with none
+  // the last few, until "N older threads".
   const cutoff = Date.now() - recentDays * 86400000
-  const sorted = [...chats].sort((a, b) =>
-    a.updatedAt.localeCompare(b.updatedAt)
-  )
-  const recent = sorted.filter((c) => Date.parse(c.updatedAt) >= cutoff)
-  // With nothing recent, the last few threads still show.
-  const shown = older ? sorted : recent.length > 0 ? recent : sorted.slice(-5)
-  const hidden = sorted.length - shown.length
+  const done = (c: Chat) =>
+    c.state !== "running" &&
+    c.state !== "terminal" &&
+    chatApprovals(c, waiting).length === 0
+  const finished = chats
+    .filter(done)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const recent = finished.filter((c) => Date.parse(c.updatedAt) >= cutoff)
+  const shownDone = older
+    ? finished
+    : recent.length > 0
+      ? recent
+      : finished.slice(0, 5)
+  const shown = [...chats.filter((c) => !done(c)), ...shownDone]
+  const hidden = chats.length - shown.length
 
-  type Entry = { at: string; key: string; node: ReactNode }
-  const entries: Entry[] = [
-    ...shown.map((chat) => ({
-      at: chat.updatedAt,
-      key: `chat-${chat.id}`,
-      node: (
-        <ThreadCard
-          chat={chat}
-          asks={chatApprovals(chat, waiting)}
-          turns={turns.get(chat.id) ?? []}
-          computer={
-            computers.length > 1
-              ? computers.find((s) => s.id === chat.sandboxId)?.name
-              : undefined
-          }
-          live={
-            chat.id === running?.id && live.chat?.id === chat.id
-              ? live
-              : undefined
-          }
-          news={hasNews(chat, seen)}
-          onOpen={() => onThread(chat)}
-        />
-      ),
-    })),
-    ...events.flatMap((e) =>
-      e.turn
-        ? []
-        : [
-            {
-              at: e.at,
-              key: `${e.kind}-${e.fact?.id ?? e.task?.id ?? e.session?.id}-${e.task?.event ?? ""}`,
-              node: (
-                <SmallEvent
-                  env={env}
-                  event={e}
-                  onTasks={() => onProfile("tasks")}
-                />
-              ),
-            },
-          ]
-    ),
-  ].sort((a, b) => b.at.localeCompare(a.at))
-
-  const rows: ReactNode[] = []
-  let day = ""
-  for (const e of entries) {
-    const d = new Date(e.at)
-    if (d.toDateString() !== day) {
-      day = d.toDateString()
-      rows.push(<DayDivider key={`day-${e.at}`} label={dayLabel(d)} />)
-    }
-    rows.push(<div key={e.key}>{e.node}</div>)
-  }
-  const empty = timeline.data && chats.length === 0 && events.length === 0
   const inTerminals = useAgentTerminals(env, computers)
-  const cards = (
-    <ComputerCards
-      env={env}
-      teammate={teammate}
-      computers={computers}
-      loaded={loaded}
-      onOpen={onOpenComputer}
-    />
-  )
+  const empty = timeline.data && chats.length === 0 && inTerminals.length === 0
+  const count = chats.length + inTerminals.length
 
   return (
     <div className="@container flex min-h-0 flex-1 flex-col">
@@ -329,30 +268,44 @@ function FullHome({
             chats={chats}
             quiet={inTerminals.length > 0 || !!browsing}
           />
-          {shownWaiting.length > 0 && (
-            <Waiting approvals={shownWaiting} onReview={onReview} />
+          {cardGroups.map(
+            (g) =>
+              g.approvals.length > 0 && (
+                <Waiting key={g.key} group={g} onReview={onReview} />
+              )
           )}
-          <NowCard
-            teammate={teammate}
-            env={env}
-            computers={computers}
-            terminals={inTerminals}
-            browsing={!!browsing}
-            browserWaiting={browserWaiting}
-            watching={watching}
-            onWatch={onWatch}
-            onOpenComputer={onOpenComputer}
-          />
-          <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,1fr)_17rem] @4xl:gap-6">
+          {browsing && (
+            <section
+              aria-label="Now"
+              className="rounded-(--radius) border border-l-3 border-l-(--st-running) bg-card px-3.5 py-3 shadow-xs"
+            >
+              <BrowsingCard
+                env={env}
+                teammate={teammate.id}
+                name={teammate.name}
+                waiting={browserWaiting}
+                watching={watching}
+                onWatch={onWatch}
+                className="ml-0"
+              />
+            </section>
+          )}
+          <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,1fr)_17rem] @4xl:grid-rows-[auto_1fr] @4xl:gap-x-6">
             <aside
               aria-label={`${teammate.name}'s computers`}
               className="min-w-0 @4xl:col-start-2 @4xl:row-start-1"
             >
-              {cards}
+              <ComputerCards
+                env={env}
+                teammate={teammate}
+                computers={computers}
+                loaded={loaded}
+                onOpen={onOpenComputer}
+              />
             </aside>
             <section
               aria-label={`Threads with ${teammate.name}`}
-              className="grid min-w-0 gap-2.5 @4xl:col-start-1 @4xl:row-start-1"
+              className="grid min-w-0 gap-2 @4xl:col-start-1 @4xl:row-span-2 @4xl:row-start-1"
             >
               {timeline.isPending && <Spinner className="mx-auto my-6" />}
               {timeline.error && (
@@ -373,18 +326,48 @@ function FullHome({
                   </p>
                 </div>
               )}
-              {rows}
-              {hidden > 0 && (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="justify-self-center text-muted-foreground"
-                  onClick={() => setOlder(true)}
-                >
-                  {hidden} earlier {hidden === 1 ? "thread" : "threads"}
-                </Button>
+              {count > 0 && (
+                <>
+                  <h2 className="flex items-baseline gap-2 px-1 section-label text-muted-foreground">
+                    Threads · {count}
+                    <span className="ml-auto font-sans text-caption tracking-normal normal-case">
+                      Newest first
+                    </span>
+                  </h2>
+                  <ThreadInbox
+                    env={env}
+                    teammate={teammate}
+                    chats={shown}
+                    hidden={hidden}
+                    terminals={inTerminals}
+                    computers={computers}
+                    waiting={waiting}
+                    turns={turns}
+                    live={live}
+                    lines
+                    onThread={onThread}
+                    onOpenComputer={onOpenComputer}
+                    more={
+                      hidden > 0 && (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          className="text-muted-foreground"
+                          onClick={() => setOlder(true)}
+                        >
+                          {hidden} older {hidden === 1 ? "thread" : "threads"}
+                        </Button>
+                      )
+                    }
+                  />
+                </>
               )}
             </section>
+            <Lately
+              env={env}
+              events={events}
+              onTasks={() => onProfile("tasks")}
+            />
           </div>
         </div>
       </div>
@@ -402,8 +385,9 @@ function FullHome({
 /**
  * What the teammate does, in the top bar after its name: working on its chats, its agent at
  * work in a terminal, idle since when, or offline, and what keeps it from working. What waits
- * for you is Needs you's to say and the threads at work are the cards below; while the Now
- * card lists its agents in terminals or its browser, the line leaves those to it.
+ * for you is Needs you's to say and the threads at work, its agents in terminals among them, are
+ * the list's; while the list has an agent in a terminal or the Now card its browser, the line
+ * leaves those to them.
  */
 function HomeStatus({
   env,
@@ -488,100 +472,9 @@ function HomeStatus({
 }
 
 /**
- * What goes on outside the teammate's threads, under Needs you: its agents in terminals and its
- * browser. Its threads at work are the cards below, and its status is in the top bar.
- */
-function NowCard({
-  env,
-  teammate,
-  computers,
-  terminals,
-  browsing,
-  browserWaiting,
-  watching,
-  onWatch,
-  onOpenComputer,
-}: {
-  env: string
-  teammate: Teammate
-  computers: Sandbox[]
-  terminals: AgentTerminal[]
-  browsing: boolean
-  browserWaiting: boolean
-  watching: boolean
-  onWatch: () => void
-  onOpenComputer: (c: Sandbox, tab?: ScreenTab, term?: string) => void
-}) {
-  const rows = terminals.flatMap((t) => {
-    const c = computers.find((x) => x.id === t.sandboxId)
-    if (!c) return []
-    return [
-      <NowRow
-        key={`${t.sandboxId}-${t.name}`}
-        lead={<ThreadDot status="terminal" />}
-        title={t.title || `${teammate.name} in a terminal`}
-        meta={`${t.state === "working" ? "working" : "in the terminal"} on ${c.name}`}
-        onOpen={() => onOpenComputer(c, "terminal", t.name)}
-      />,
-    ]
-  })
-  if (rows.length === 0 && !browsing) return null
-  return (
-    <section
-      aria-label="Now"
-      className="grid gap-2 rounded-xl border border-l-3 border-l-(--st-running) bg-card px-3.5 py-3 shadow-xs"
-    >
-      {rows}
-      {browsing && (
-        <BrowsingCard
-          env={env}
-          teammate={teammate.id}
-          name={teammate.name}
-          waiting={browserWaiting}
-          watching={watching}
-          onWatch={onWatch}
-          className="ml-0"
-        />
-      )}
-    </section>
-  )
-}
-
-/** One thing that runs, on the Now card: its thread, or its agent in a terminal. */
-function NowRow({
-  lead,
-  title,
-  meta,
-  onOpen,
-}: {
-  lead: ReactNode
-  title: string
-  meta: string
-  onOpen: () => void
-}) {
-  return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      <span className="flex w-3.5 shrink-0 justify-center">{lead}</span>
-      <span className="min-w-0 flex-1 truncate text-sm">{title}</span>
-      <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">
-        {meta}
-      </span>
-      <Button
-        size="xs"
-        variant="outline"
-        aria-label={`Open ${title}`}
-        onClick={onOpen}
-      >
-        Open
-      </Button>
-    </div>
-  )
-}
-
-/**
- * The teammate's computers, as cards with what happens on each and one click into its
- * terminal, browser or files; or, while it has none, the offer to give it one. On a narrow page
- * the first two show, then "All N computers".
+ * The teammate's computers: on a wide page as cards with their state and one click into the
+ * terminal, browser or files; on a narrow one in a line of their names, each opening its
+ * screen. While it has none, the offer to give it one.
  */
 function ComputerCards({
   env,
@@ -597,7 +490,6 @@ function ComputerCards({
   onOpen: (c: Sandbox, tab?: ScreenTab) => void
 }) {
   const [giving, setGiving] = useState(false)
-  const [all, setAll] = useState(false)
   const give = (
     <CreateSandboxDialog
       env={env}
@@ -611,7 +503,7 @@ function ComputerCards({
     return (
       <section
         aria-label={`${teammate.name}'s computer`}
-        className="grid justify-items-start gap-2 rounded-xl border border-dashed px-3.5 py-3"
+        className="grid justify-items-start gap-2 rounded-(--radius) border border-dashed px-3.5 py-3"
       >
         <p className="text-sm font-medium">
           {teammate.name} has no computer yet
@@ -627,48 +519,64 @@ function ComputerCards({
       </section>
     )
   const byName = new Map(computers.map((c) => [c.id, c.name]))
-  return (
-    <div className="grid gap-2">
-      <span className="section-label text-muted-foreground">Computers</span>
-      {computers.map((c, i) => (
-        <ComputerCard
-          key={c.id}
-          env={env}
-          computer={c}
-          forkOf={c.forkOf ? byName.get(c.forkOf) : undefined}
-          className={cn(i >= foldedCards && !all && "hidden @4xl:grid")}
-          onOpen={(tab) => onOpen(c, tab)}
-        />
-      ))}
-      {computers.length > foldedCards && !all && (
-        <Button
-          size="xs"
-          variant="ghost"
-          className="justify-self-start text-muted-foreground @4xl:hidden"
-          onClick={() => setAll(true)}
-        >
-          All {computers.length} computers
-        </Button>
+  const another = (className: string, label?: ReactNode) => (
+    <button
+      type="button"
+      aria-label={`Give ${teammate.name} another computer`}
+      onClick={() => setGiving(true)}
+      className={cn(
+        "flex items-center gap-1.5 justify-self-start rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40",
+        className
       )}
-      <button
-        type="button"
-        aria-label={`Give ${teammate.name} another computer`}
-        onClick={() => setGiving(true)}
-        className="flex items-center gap-1.5 justify-self-start rounded-sm px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
-      >
-        <PlusIcon className="size-3.5" />
-        Another computer
-      </button>
+    >
+      <PlusIcon className="size-3.5" />
+      {label}
+    </button>
+  )
+  return (
+    <>
+      <div className="hidden gap-2 @4xl:grid">
+        <span className="section-label text-muted-foreground">Computers</span>
+        {computers.map((c) => (
+          <ComputerCard
+            key={c.id}
+            env={env}
+            computer={c}
+            forkOf={c.forkOf ? byName.get(c.forkOf) : undefined}
+            onOpen={(tab) => onOpen(c, tab)}
+          />
+        ))}
+        {another("px-1", "Another computer")}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 px-1 @4xl:hidden">
+        <span className="mr-1 section-label text-muted-foreground @max-xl:hidden">
+          Computers
+        </span>
+        {computers.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            aria-label={`Open ${c.name}`}
+            onClick={() => onOpen(c)}
+            className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md border bg-card px-2 font-mono text-caption outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/40"
+          >
+            <StatusDot {...phaseDot(phase(c))} compact />
+            <span className="truncate">{c.name}</span>
+          </button>
+        ))}
+        {another("size-7 justify-center")}
+      </div>
       {give}
-    </div>
+    </>
   )
 }
 
 /**
  * One of the teammate's computers: its state, and one click into its terminal, browser or
- * files. What runs on it is its threads' to say, on their cards. One that is off leads with Start (Resume when suspended), and its
- * Terminal and Files start it too, then open on the glass while it boots. Browser steps aside
- * until it runs, to keep the card to three buttons; the screen's own tab still opens it.
+ * files. What runs on it is its threads' to say, on their rows. One that is off leads with
+ * Start (Resume when suspended), and its Terminal and Files start it too, then open on the
+ * glass while it boots. Browser steps aside until it runs, to keep the card to three buttons;
+ * the screen's own tab still opens it.
  */
 function ComputerCard({
   env,
@@ -777,16 +685,13 @@ function ComputerCard({
   )
 }
 
-/** How many computer cards a narrow home shows before "All N computers". */
-const foldedCards = 2
-
 /** How many threads the desk lists before "All threads". */
 const deskThreads = 8
 
 /**
  * The home on the desk, narrowed to a panel beside the open computer: what waits, the threads
- * and the computers in brief, and the composer. Expand gives it the page again; Fold leaves the
- * computer the page.
+ * as the home's list in brief and the computers, and the composer. Expand gives it the page
+ * again; Fold leaves the computer the page.
  */
 function DeskHome({
   env,
@@ -801,16 +706,19 @@ function DeskHome({
   onOpenComputer,
   onExpand,
 }: HomeProps) {
-  const pending = usePendingApprovals()
-  const asks = (pending.data ?? []).filter((a) => a.environmentId === env)
   const shownWaiting = watching
     ? waiting.filter((a) => !isBrowserAsk(a, teammate.id))
     : waiting
+  const cardGroups: CardGroup[] = [
+    { key: "needs", label: "Needs you", approvals: shownWaiting },
+  ]
   const inTerminals = useAgentTerminals(env, computers)
+  const running = chats.some((c) => c.state === "running")
+  const { turns } = useTimeline(env, teammate.id, running)
   const sorted = [...chats].sort((a, b) =>
     b.updatedAt.localeCompare(a.updatedAt)
   )
-  const status = (c: Chat) => chatStatus(c, chatApprovals(c, asks).length)
+  const status = (c: Chat) => chatStatus(c, chatApprovals(c, waiting).length)
   const live = sorted.filter(
     (c) => status(c) !== "done" && status(c) !== "ended"
   )
@@ -820,8 +728,6 @@ function DeskHome({
       .filter((c) => !live.includes(c))
       .slice(0, Math.max(0, deskThreads - live.length)),
   ]
-  const computerName = (id: string) =>
-    computers.length > 1 ? computers.find((c) => c.id === id)?.name : undefined
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-1 pr-1.5 pl-3">
@@ -830,60 +736,45 @@ function DeskHome({
         </h2>
       </header>
       <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-3 pb-3">
-        {shownWaiting.length > 0 && (
-          <Waiting approvals={shownWaiting} onReview={onReview} />
+        {cardGroups.map(
+          (g) =>
+            g.approvals.length > 0 && (
+              <Waiting key={g.key} group={g} onReview={onReview} />
+            )
         )}
-        <section aria-label="Threads" className="grid gap-1">
+        <section aria-label="Threads" className="grid gap-2">
           <span className="px-1 section-label text-muted-foreground">
             Threads
           </span>
-          {inTerminals.map((t) => {
-            const c = computers.find((x) => x.id === t.sandboxId)
-            return (
-              c && (
-                <DeskRow
-                  key={`${t.sandboxId}-${t.name}`}
-                  status="terminal"
-                  title={t.title || `${teammate.name} in a terminal`}
-                  meta={t.state === "working" ? "working" : "in the terminal"}
-                  where={computerName(c.id)}
-                  onClick={() => onOpenComputer(c, "terminal", t.name)}
-                />
-              )
-            )
-          })}
-          {listed.map((c) => (
-            <ChatContextMenu
-              key={c.id}
-              env={env}
-              chat={c}
-              onTerminal={(term) => {
-                const sb = computers.find((x) => x.id === c.sandboxId)
-                if (sb) onOpenComputer(sb, "terminal", term)
-              }}
-            >
-              <DeskRow
-                status={status(c)}
-                title={chatTitle(c)}
-                meta={statusLabels[status(c)]}
-                where={computerName(c.sandboxId)}
-                onClick={() => onThread(c)}
-              />
-            </ChatContextMenu>
-          ))}
-          {chats.length === 0 && inTerminals.length === 0 && (
+          {chats.length === 0 && inTerminals.length === 0 ? (
             <p className="px-1 text-xs text-muted-foreground">
               No threads yet. Ask {teammate.name} something below.
             </p>
-          )}
-          {chats.length > listed.length && (
-            <button
-              type="button"
-              onClick={onExpand}
-              className="justify-self-start px-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-            >
-              All {chats.length} threads
-            </button>
+          ) : (
+            <ThreadInbox
+              env={env}
+              teammate={teammate}
+              chats={listed}
+              hidden={chats.length - listed.length}
+              terminals={inTerminals}
+              computers={computers}
+              waiting={waiting}
+              turns={turns}
+              onThread={onThread}
+              onOpenComputer={onOpenComputer}
+              more={
+                chats.length > listed.length && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="text-muted-foreground"
+                    onClick={onExpand}
+                  >
+                    All {chats.length} threads
+                  </Button>
+                )
+              }
+            />
           )}
         </section>
         <section aria-label="Computers" className="grid gap-px">
@@ -927,282 +818,61 @@ function DeskHome({
   )
 }
 
-/** A row of the desk; the rest of its props go to its button, such as a context menu's trigger. */
-function DeskRow({
-  status,
-  title,
-  meta,
-  where,
-  onClick,
-  ...props
+/** How many of its other doings Lately shows before "N more". */
+const latelyShown = 5
+
+/**
+ * What the teammate did besides its threads, newest first, a row each: facts it learned, with
+ * Forget, tasks added and done, and its work in terminals.
+ */
+function Lately({
+  env,
+  events,
+  onTasks,
 }: {
-  status: ThreadStatus
-  title: string
-  meta: string
-  where?: string
-  onClick: () => void
-} & Omit<ComponentProps<"button">, "title" | "onClick">) {
-  return (
-    <button
-      type="button"
-      {...props}
-      onClick={onClick}
-      className="flex min-w-0 items-center gap-2.5 rounded-lg border bg-card px-2.5 py-2 text-left text-sm outline-none hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring/40"
-    >
-      <span className="flex w-3.5 shrink-0 justify-center">
-        <ThreadDot status={status} />
-      </span>
-      <span className="min-w-0 flex-1 truncate">{title}</span>
-      {where && (
-        <span className="shrink-0 font-mono text-caption text-muted-foreground max-lg:hidden">
-          {where}
-        </span>
-      )}
-      <span
-        className={cn(
-          "shrink-0 text-caption text-muted-foreground",
-          status === "waiting" && "text-(--st-waiting-fg)"
-        )}
-      >
-        {meta}
-      </span>
-    </button>
-  )
-}
-
-function DayDivider({ label }: { label: string }) {
-  return (
-    <div className="flex items-center gap-3 pt-3 pb-0.5 section-label text-muted-foreground">
-      <span className="h-px flex-1 bg-border" />
-      {label}
-      <span className="h-px flex-1 bg-border" />
-    </div>
-  )
-}
-
-/** Markdown down to one plain paragraph, its `code` kept: a card's preview of an answer. */
-function Preview({ text }: { text: string }) {
-  const para =
-    text
-      .replace(/```[\s\S]*?(```|$)/g, " ")
-      .split(/\n\s*\n/)
-      .map((p) => p.trim())
-      .find((p) => p && !/^[-*_]{3,}$/.test(p)) ?? ""
-  const plain = para
-    .replace(/^#+\s*/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/(\*\*|__)(.+?)\1/g, "$2")
-    .replace(/\s+/g, " ")
-  return (
-    <>
-      {plain.split("`").map((part, i) =>
-        i % 2 === 1 ? (
-          <code
-            key={i}
-            className="rounded-sm border bg-muted px-1 font-mono text-xs"
-          >
-            {part}
-          </code>
-        ) : (
-          part
-        )
-      )}
-    </>
-  )
-}
-
-/** One thread in brief: its title, where it runs, the last answer and how it stands. */
-function ThreadCard({
-  chat,
-  asks,
-  turns,
-  computer,
-  live,
-  news,
-  onOpen,
-}: {
-  chat: Chat
-  /** What waits for you in it. */
-  asks: Approval[]
-  /** Its requests in the last two weeks, oldest first. */
-  turns: Turn[]
-  /** The computer it runs on, named when the teammate has more than one. */
-  computer?: string
-  live?: ReturnType<typeof useChat>
-  /** It changed since this browser last looked. */
-  news: boolean
-  onOpen: () => void
+  env: string
+  events: Event[]
+  onTasks: () => void
 }) {
-  const last = turns.at(-1)
-  const tool = live
-    ? [...live.items].reverse().find((i) => i.kind === "tool")?.tool?.title
-    : undefined
-  const said =
-    (live
-      ? [...live.items]
-          .reverse()
-          .find((i) => i.kind === "agent" && i.text?.text)?.text?.text
-      : undefined) ??
-    last?.answer ??
-    last?.prompt
-  const kind = chat.heartbeat
-    ? { icon: ClockIcon, label: "Check-in" }
-    : chat.taskId
-      ? { icon: ClockIcon, label: "Scheduled" }
-      : undefined
-  const K = kind?.icon ?? ChatCircleIcon
-  const marker = last?.marker
-    ? (last.markerText ??
-      {
-        stopped: "Stopped",
-        interrupted: "Interrupted",
-        error: "Something went wrong",
-        limit: "Hit a limit",
-      }[last.marker])
-    : undefined
-
+  const [all, setAll] = useState(false)
+  const list = events
+    .filter((e) => !e.turn)
+    .sort((a, b) => b.at.localeCompare(a.at))
+  if (list.length === 0) return null
+  const shown = all ? list : list.slice(0, latelyShown)
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="@container/card grid w-full gap-1.5 rounded-xl border bg-card px-3.5 py-3 text-left shadow-xs transition-[border-color,box-shadow] outline-none hover:border-foreground/20 hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring/40"
+    <section
+      aria-label="Lately"
+      className="grid min-w-0 gap-1 @4xl:col-start-2 @4xl:row-start-2"
     >
-      <span className="flex min-w-0 items-center gap-2">
-        <K
-          className={cn(
-            "size-4 shrink-0 text-muted-foreground",
-            news && "text-primary"
-          )}
-          weight={news ? "fill" : "regular"}
-        />
-        {kind && (
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {kind.label} ·
-          </span>
-        )}
-        <span className="min-w-0 truncate text-sm font-medium">
-          {chatTitle(chat)}
-        </span>
-        {computer && (
-          <span className="shrink-0 rounded-full border px-2 font-mono text-caption text-muted-foreground @max-[26rem]/card:hidden">
-            on {computer}
-          </span>
-        )}
-        {news && (
-          <span
-            title="New since you last looked"
-            className="ml-auto shrink-0 rounded-full bg-primary/10 px-1.5 text-meta leading-4 font-medium text-primary"
-          >
-            New
-          </span>
-        )}
-        <span
-          className={cn(
-            "shrink-0 text-xs text-muted-foreground",
-            news ? "pl-0.5" : "ml-auto pl-2"
-          )}
+      <h2 className="px-1 section-label text-muted-foreground">
+        Lately · {list.length}
+      </h2>
+      <div className="grid">
+        {shown.map((e) => (
+          <SmallEvent
+            key={`${e.kind}-${e.fact?.id ?? e.task?.id ?? e.session?.id}-${e.task?.event ?? ""}`}
+            env={env}
+            event={e}
+            onTasks={onTasks}
+          />
+        ))}
+      </div>
+      {list.length > shown.length && (
+        <Button
+          variant="ghost"
+          size="xs"
+          className="justify-self-start text-muted-foreground"
+          onClick={() => setAll(true)}
         >
-          {ago(chat.updatedAt)}
-        </span>
-      </span>
-      {said && (
-        <span className="line-clamp-2 text-xs/relaxed">
-          <Preview text={said} />
-        </span>
+          {list.length - shown.length} more
+        </Button>
       )}
-      <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
-        {asks.length > 0 ? (
-          <>
-            <span className="size-1.5 shrink-0 rounded-full bg-(--st-waiting)" />
-            <span className="min-w-0 truncate font-medium text-(--st-waiting-fg)">
-              {askWords(asks[0])}
-              {asks.length > 1 && ` · ${asks.length - 1} more`}
-            </span>
-          </>
-        ) : (
-          <ThreadState chat={chat} turns={turns} tool={tool} marker={marker} />
-        )}
-
-        {/* A narrow card leaves the title line to the title. */}
-        {computer && (
-          <span className="hidden min-w-0 truncate @max-[26rem]/card:inline">
-            · on <span className="font-mono">{computer}</span>
-          </span>
-        )}
-      </span>
-    </button>
+    </section>
   )
 }
 
-const askVerbs: Record<string, string> = {
-  execute: "run",
-  edit: "edit",
-  delete: "delete",
-  move: "move",
-  fetch: "fetch",
-  read: "read",
-  search: "search",
-}
-
-/** What a thread waits for, in words: "Asks to run make test", or "Git push: fix → team/app". */
-export function askWords(a: Approval) {
-  const p = a.chatPermission
-  if (!p) {
-    const k = approvalKind(a)
-    return `${k.title}: ${k.summary(a)}`
-  }
-  const verb = askVerbs[p.toolKind ?? ""]
-  const t = p.title.trim()
-  if (verb && t.toLowerCase().startsWith(`${verb} `))
-    return `Asks to ${verb}${t.slice(verb.length)}`
-  return verb ? `Asks to ${verb} ${t}` : `Asks before going on: ${t}`
-}
-
-/** A thread card's foot while nothing waits: its messages, and whether it works or how it ended. */
-function ThreadState({
-  chat,
-  turns,
-  tool,
-  marker,
-}: {
-  chat: Chat
-  turns: Turn[]
-  tool?: string
-  marker?: string
-}) {
-  const running = chat.state === "running"
-  return (
-    <>
-      {turns.length > 0 && (
-        <>
-          <span className="shrink-0">
-            {turns.length} {turns.length === 1 ? "message" : "messages"}
-          </span>
-          <span aria-hidden>·</span>
-        </>
-      )}
-      {running ? (
-        <>
-          <span className="size-1.5 shrink-0 rounded-full bg-(--st-running)" />
-          <span className="min-w-0 shimmer truncate">
-            {tool ? `${tool}…` : "Working"}
-          </span>
-        </>
-      ) : marker ? (
-        <span className="text-destructive">{marker}</span>
-      ) : chat.state === "terminal" ? (
-        <span>In the terminal</span>
-      ) : chat.state === "orphaned" ? (
-        <span>Ended</span>
-      ) : (
-        <span>Done</span>
-      )}
-    </>
-  )
-}
-
-/** What happened between threads: a fact learned, a task added or done, terminal work. */
+/** What happened besides the threads: a fact learned, a task added or done, terminal work. */
 function SmallEvent({
   env,
   event: e,
@@ -1215,18 +885,23 @@ function SmallEvent({
   if (e.fact) return <Learned env={env} at={e.at} fact={e.fact} />
   if (e.task) {
     const done = e.task.event === "done"
+    const words = done
+      ? "Finished a task: "
+      : e.task.createdBy === "teammate"
+        ? "Added a task for itself: "
+        : "Task added: "
     return (
-      <Row icon={done ? CheckCircleIcon : ListChecksIcon} at={e.at}>
+      <Row
+        icon={done ? CheckCircleIcon : ListChecksIcon}
+        at={e.at}
+        title={`${words}${e.task.title}`}
+      >
         <button
           type="button"
           onClick={onTasks}
           className="text-left hover:text-foreground"
         >
-          {done
-            ? "Finished a task: "
-            : e.task.createdBy === "teammate"
-              ? "Added a task for itself: "
-              : "Task added: "}
+          {words}
           <span className="font-medium text-foreground">{e.task.title}</span>
         </button>
       </Row>
@@ -1234,16 +909,18 @@ function SmallEvent({
   }
   if (e.session)
     return (
-      <Row icon={TerminalWindowIcon} at={e.at}>
+      <Row icon={TerminalWindowIcon} at={e.at} title={e.session.summary}>
         {e.session.summary}
       </Row>
     )
   return null
 }
 
+/** One row of Lately: its icon, its words cut to two lines (the whole in its title), when. */
 function Row({
   icon: I,
   at,
+  title,
   className,
   iconClassName,
   children,
@@ -1251,6 +928,7 @@ function Row({
 }: {
   icon: Icon
   at: string
+  title: string
   className?: string
   iconClassName?: string
   children: ReactNode
@@ -1258,15 +936,16 @@ function Row({
 }) {
   return (
     <div
+      title={title}
       className={cn(
-        "group/row flex min-w-0 items-start gap-2.5 px-3.5 py-1 text-xs/relaxed text-muted-foreground",
+        "group/row flex min-w-0 items-start gap-2 rounded-sm px-1 py-1 text-xs text-muted-foreground hover:bg-muted/40",
         className
       )}
     >
-      <I className={cn("mt-[3px] size-3.5 shrink-0", iconClassName)} />
-      <span className="min-w-0 flex-1 wrap-anywhere">{children}</span>
+      <I className={cn("mt-px size-3.5 shrink-0", iconClassName)} />
+      <span className="line-clamp-2 min-w-0 flex-1">{children}</span>
       {action}
-      <span className="shrink-0 pt-px font-mono text-meta">{time(at)}</span>
+      <span className="shrink-0 font-mono text-meta leading-4">{ago(at)}</span>
     </div>
   )
 }
@@ -1301,10 +980,18 @@ function Learned({
     ])
       void queryClient.invalidateQueries({ queryKey: ["get", path] })
   }
+  const words = `${
+    forgotten
+      ? "Forgot that "
+      : fact.tier === "user"
+        ? "Learned from you that "
+        : "Learned that "
+  }${fact.text.charAt(0).toLowerCase() + fact.text.slice(1)}`
   return (
     <Row
       icon={SparkleIcon}
       at={at}
+      title={words}
       iconClassName="text-(--acc-memory)"
       className={cn(forgotten && "opacity-60")}
       action={
@@ -1321,36 +1008,31 @@ function Learned({
         )
       }
     >
-      <span className={cn(forgotten && "line-through")}>
-        {forgotten
-          ? "Forgot that "
-          : fact.tier === "user"
-            ? "Learned from you that "
-            : "Learned that "}
-        {fact.text.charAt(0).toLowerCase() + fact.text.slice(1)}
-      </span>
+      <span className={cn(forgotten && "line-through")}>{words}</span>
     </Row>
   )
 }
 
 /**
- * What waits for you on this teammate, as the Needs you rows of every page
+ * What waits for you on this teammate in one of its groups, as the Needs you rows of every page
  * (components/needs-you.tsx): a push opens on the screen's Changes, a memory conflict in a sheet,
- * and anything else answers in its row or opens there with all its choices.
+ * and anything else answers in its row or opens there with all its choices. A row from a thread
+ * names it.
  */
 function Waiting({
-  approvals,
+  group,
   onReview,
 }: {
-  approvals: Approval[]
+  group: CardGroup
   onReview: (a: Approval) => void
 }) {
+  const { approvals } = group
   useClaimApprovals(approvals.map((a) => a.id))
   const { sheet, review } = useApprovalReview()
   return (
-    <section aria-label="Needs you" className="grid gap-2">
+    <section aria-label={group.label} className="grid gap-2">
       <h2 className="px-1 section-label text-muted-foreground">
-        Needs you · {approvals.length}
+        {group.label} · {approvals.length}
       </h2>
       <NeedsYouList
         approvals={approvals}

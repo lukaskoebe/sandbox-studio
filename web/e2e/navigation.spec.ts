@@ -214,7 +214,8 @@ test("teaching a teammate puts the fact on its home, where it can be forgotten",
   )
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible()
 
-  const home = page.getByLabel(`Threads with ${name}`)
+  // Not a thread: the home lists it under Lately.
+  const home = page.getByRole("region", { name: "Lately" })
   const learned = home.getByText(
     "Learned from you that the staging database needs the VPN"
   )

@@ -644,7 +644,7 @@ test("a chat says when its sandbox is suspended or stopped, and starts it", asyn
 })
 
 // Each thing shows once on the home: the status in the top bar, what waits under Needs you and
-// in words on its thread's card, and the computer card only the computer.
+// in words on its thread's row, and the computer card only the computer.
 test("a teammate's home says each thing once while a thread waits", async ({
   page,
   api,
@@ -679,9 +679,8 @@ test("a teammate's home says each thing once while a thread waits", async ({
   await expect(needs.getByRole("heading")).toHaveText("Needs you · 1")
   // The row says what Allow runs.
   await expect(needs.getByTestId("approval-card")).toContainText("make test")
-  const thread = main
-    .getByRole("region", { name: `Threads with ${name}` })
-    .getByRole("button", { name: /Please run the tests/ })
+  const threads = main.getByRole("region", { name: `Threads with ${name}` })
+  const thread = threads.getByRole("button", { name: /Please run the tests/ })
   await expect(thread).toContainText("Asks to run make test")
   await expect(thread).not.toContainText("Working")
   const computers = main.getByRole("complementary", {
@@ -694,9 +693,10 @@ test("a teammate's home says each thing once while a thread waits", async ({
     computers.getByRole("button", { name: `Give ${name} another computer` })
   ).toHaveText("Another computer")
 
-  // Answered in its row, the thread's card and Needs you let it go.
+  // Answered in its row, Needs you lets it go and the thread's row has its last line.
   await needs.getByRole("button", { name: "Allow", exact: true }).click()
-  await expect(thread).toContainText("Done", { timeout: 20_000 })
+  await expect(thread).toContainText("The app runs at", { timeout: 20_000 })
+  await expect(thread).not.toContainText("Asks to run")
   await expect(needs).toHaveCount(0)
 })
 
