@@ -491,6 +491,17 @@ push that still waits.
   or split, old beside new. The switch above the diff is remembered per browser
   (`studio.diff.style` in `localStorage`, `web/src/lib/diff-style.ts`); short diffs, like a
   chat's tool calls, stay stacked.
+- **Unchanged lines.** Between a push's hunks, in its diff and a commit's, and in a change on
+  the screen's Changes tab, the unchanged lines expand 20 at a time, or all of them with Shift
+  or, stacked, Expand all. The versions are fetched on the first click by the object IDs of the diff's
+  `index` lines: a push's from the staging repository (`GET …/approvals/{id}/blobs/{oid}`, only
+  the versions the review's diff or one of its commits' diffs names, text up to the review's
+  1 MiB), a change's from the computer's git (`GET …/sandboxes/{id}/git/blob`; the guest's diff
+  runs with `--full-index`, and the working tree's side, which git doesn't keep, is the file
+  itself while it still hashes to that ID). A file changed since its diff says so rather than
+  showing the wrong lines. A forge's pull request, whose diff comes from its API without whole
+  IDs, a chat's changes, from the guest's own snapshots, and an older guest's diffs don't
+  expand. The expanded lines take no comments.
 - **Line comments.** A line of the review's diff takes a comment from the button on its number
   while the pointer is over it, or from a click or tap on the number. A comment covers several
   lines when you drag over their numbers (or press the button and drag), or click one and

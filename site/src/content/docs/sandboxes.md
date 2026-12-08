@@ -54,7 +54,7 @@ To copy files into the computer, drop them on the folder shown, or choose **Uplo
 - **Repositories**: each repository's branch, with the files that are staged, not staged and untracked.
 - **This thread**: the files each request of the open thread created, changed or deleted, which you can [undo](../chat/#undo-a-change).
 
-A file opens its diff, **Stacked** or **Split**, with **Open in Files**.
+A file opens its diff, **Stacked** or **Split**, with **Open in Files**. In a repository's file, the bars between changes show the unchanged lines around them, 20 at a time, or all with Shift-click, or **Expand all** in Stacked.
 
 ![The Changes tab: a repository's staged, unstaged and untracked files beside a diff](../../assets/screenshots/changes.jpg)
 

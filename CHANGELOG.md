@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Diffs show the unchanged lines around a change.** In a push's review, a commit's diff and a
+  repository's file on the Changes tab, the bars between changes expand 20 lines at a time, or
+  all of them with Shift-click or Expand all, also from the keyboard. Studio fetches the file's
+  versions the diff names on the first click, so a file changed since says so rather than
+  showing the wrong lines. A forge's pull request and a chat's changes don't expand yet.
 - **Python packages that need a newer Python install.** A local MCP server from PyPI whose
   release needs another Python than the image's 3.13, such as one that needs 3.14, used to fail
   its install. Studio now reads the release's requirement from PyPI and has uv download a

@@ -156,6 +156,18 @@ repository (the computer may be off), turn snapshots, commits and merges. Each s
 edited since doesn't misalign, with a size cap. "Show 20 more lines" and "Show all" between
 hunks. Effort: small to medium; it follows the scroll-flicker fix in the same component.
 
+Built 2026-12-08 ([git review](../git-review.md#review-feedback), [frontend](../frontend.md)),
+with two loaders: a computer's working tree (the guest's `git-blob` op, `git diff
+--full-index`, the working tree's side read from the file while it still hashes to its ID) and
+a push review with its commits (Studio's staging repository, only the versions its diffs
+name). Turn snapshots don't expand: the guest's own diff has no `index` line and its snapshots
+keep files by SHA-256 of their own. Nor do a forge's pull request reviews (the forge's diff has
+abbreviated IDs or, on GitLab, none, and fetching would need the forge), an MCP definition's
+diff or a tool call's edit in a chat. The library's buttons, labelled and keyboard-reachable,
+and its Expand all button made visible in the stacked view (Shift-click in split), rather
+than "Show 20 more lines" text; the trailing "More unchanged context may be available" shows
+until the first load says how many. Expanded lines take no line comments.
+
 ## 5. Schedules and reminders
 
 **What exists.** A task can get a schedule from the user, at the host's local time; each run

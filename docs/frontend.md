@@ -53,6 +53,20 @@ binary embeds (`//go:embed`) and serves at `/`.
   range use the library's line selection; the comment button, which lies over the numbers,
   drags a range itself, finding the line under the pointer in the diff's shadow root. `parseDiff` in
   `review-feedback.tsx` stays free of the library, since a comment's quote needs only the lines.
+  The unchanged lines between hunks expand where the diff's source can fetch a file's versions:
+  the caller passes `loadFile` (`LoadFileVersion`, by the object IDs of the patch's `index`
+  lines), and DiffView offers it only when every changed file names whole IDs, so an older
+  guest's abbreviated ones show no buttons. The library calls `loadDiffFiles` on the first
+  click and shows 20 lines a click (`expansionLines`); DiffView checks that the versions put the
+  patch's lines where its hunks say before handing them over, and a failure toasts and lets the
+  next click try again. `lines` is memoized on the text, since an expansion lives in its file's
+  object. The library draws the buttons as bare `div`s: `onPostRender` names them ("Expand 20
+  lines down"), puts them in the tab order and makes Enter and Space click them, and
+  `unsafeCSS` shows the Expand all button it hides (stacked only: in split the gap text runs
+  under it) and a focus ring. Expanded lines take no comments, as they aren't lines of the
+  patch; a try says so in a toast. The Changes tab loads from the guest (`gitBlob`) and a push review and its commits from Studio's copy of the push
+  (`getPushBlob`); a forge's pull request, a chat's changes and an MCP definition's diff don't
+  expand.
 - Errors: a part that fails shows `ErrorNotice` (`src/components/error-boundary.tsx`) in its
   place and the rest of Studio stays. Each screen tab and each diff has its own
   `ErrorBoundary`, and a route that fails shows `RouteError` (the router's
