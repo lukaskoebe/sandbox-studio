@@ -182,8 +182,11 @@ function kindOf(
   }
   const type = schemaType(schema) ?? typeOfValue(value)
   if (value !== undefined && typeOfValue(value) !== type) {
-    // A whole number where the schema says number is one.
-    if (!(type === "number" && typeof value === "number")) return "plain"
+    const numeric = type === "number" || type === "integer"
+    // A whole number where the schema says number is one; text where it says a number is
+    // what is being typed, which the check marks, and which stays in its field to be fixed.
+    if (!(numeric && ["number", "string"].includes(typeof value)))
+      return "plain"
   }
   switch (type) {
     case "string": {

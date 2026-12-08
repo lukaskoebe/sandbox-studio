@@ -368,7 +368,7 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
       )}
       {editing && !draft && (
         <p className="text-muted-foreground">
-          {who} hears what you changed. An edited call runs once: the
+          The agent hears what you changed. An edited call runs once: the
           tool&rsquo;s policy stays as it is.
         </p>
       )}
