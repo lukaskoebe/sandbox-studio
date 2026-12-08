@@ -82,7 +82,7 @@ Some local servers only work with a program of their own running beside them: a 
 - **Ready port:** a port on `127.0.0.1` the program listens on once it's ready. The server's program waits for it before it starts.
 - **Runs:** **With the server** stops when the server's VM stops after 10 idle minutes. **Keep running** keeps the VM up for it, and Studio starts it again after a restart.
 
-The install downloads and checks the program. Each companion on the server's page shows whether it's running, how often it restarted and since when, with **Restart** and a **Log**. **Open terminal** shows the program's own screen and passes your keys to it: scan the QR code it shows, or type the pairing code it asks for. It's never a shell; when the program exits, the terminal says so, and Studio starts it again. A changed download needs **Reinstall** before it runs. **Settings → MCP servers** says when a companion isn't running.
+The install downloads and checks the program. Each companion on the server's page shows whether it's running, how often it restarted and since when, with **Restart** and a **Log**. **Open terminal** shows the program's own screen and passes your keys to it: scan the QR code it shows, or type the pairing code it asks for. **Maximize** it to see a whole QR code; on a phone the text gets smaller to fit it. The **Log** maximizes too. It's never a shell; when the program exits, the terminal says so, and Studio starts it again. A changed download needs **Reinstall** before it runs. **Settings → MCP servers** says when a companion isn't running.
 
 ## When an agent asks for a server
 

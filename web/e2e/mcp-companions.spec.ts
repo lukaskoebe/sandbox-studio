@@ -1,4 +1,5 @@
 import { expect, sandboxName, terminal, test, type Api } from "./fixtures"
+import type { Locator } from "@playwright/test"
 
 // Companion programs of a local MCP server (docs/mcp.md#companion-programs), through the API,
 // the server's page and the broker's fake guest (internal/e2e/companion.go). The install
@@ -193,8 +194,61 @@ test("a local MCP server's companion programs install pinned, run, and take keys
   // Restart starts it again at once; the log keeps its output.
   await indexerRow.getByRole("button", { name: "Restart" }).click()
   await expect(indexerRow).toContainText("1 restart")
-  await bridgeRow.getByRole("button", { name: "Log" }).click()
+  await bridgeRow.getByRole("button", { name: "Log", exact: true }).click()
   await expect(bridgeRow).toContainText("linked: pair-1234")
+
+  // A QR code a bridge draws shows whole once the terminal is maximized, on a laptop's
+  // screen and on a phone's, and so does the log's.
+  await bridgeRow.getByRole("button", { name: "Open terminal" }).click()
+  await expect(term.rows).toContainText("linked: pair-1234")
+  await dialog.getByRole("button", { name: "Maximize" }).click()
+  await expect(dialog.getByRole("button", { name: "Restore" })).toBeVisible()
+  await expect(term.rows).toContainText("linked: pair-1234")
+  await dialog.locator(".xterm").click()
+  await page.keyboard.type("qr")
+  await page.keyboard.press("Enter")
+  await expectWholeQR(term.rows)
+  expect((await dialog.boundingBox())!.width).toBe(page.viewportSize()!.width)
+  const laptop = page.viewportSize()!
+  await page.setViewportSize({ width: 412, height: 915 })
+  await expectWholeQR(term.rows)
+  await page.setViewportSize(laptop)
+  await dialog.getByRole("button", { name: "Restore" }).click()
+  await expect(dialog.getByRole("button", { name: "Maximize" })).toBeVisible()
+  await dialog.getByRole("button", { name: "Close" }).click()
+
+  await bridgeRow.getByRole("button", { name: "Log", exact: true }).click()
+  await bridgeRow.getByRole("button", { name: "Log", exact: true }).click()
+  await bridgeRow.getByRole("button", { name: "Maximize the log" }).click()
+  const logScreen = page.getByRole("dialog").getByLabel("Log")
+  await expect(logScreen).toContainText("█".repeat(64))
+  for (const size of [laptop, { width: 412, height: 915 }]) {
+    await page.setViewportSize(size)
+    // Unwrapped, and the code fits the screen whole, without scrolling sideways; the
+    // install's longer lines may.
+    await expect
+      .poll(() =>
+        logScreen.evaluate((el) => {
+          const text = el.firstChild
+          const edge = "█".repeat(64)
+          const start = el.textContent.indexOf(edge)
+          if (!text || start < 0) return [false, false, 0]
+          const code = document.createRange()
+          code.setStart(text, start)
+          code.setEnd(text, el.textContent.lastIndexOf(edge) + 64)
+          const box = code.getBoundingClientRect()
+          const screen = el.getBoundingClientRect()
+          return [
+            box.right <= screen.right,
+            box.height <= screen.height,
+            el.textContent.split("\n").filter((l) => l.startsWith("█")).length,
+          ]
+        })
+      )
+      .toEqual([true, true, 33])
+  }
+  await page.setViewportSize(laptop)
+  await page.keyboard.press("Escape")
 
   await page.goto(`/e/${env}/settings/mcp`)
   const row = page.getByRole("row").filter({ hasText: slug })
@@ -203,6 +257,17 @@ test("a local MCP server's companion programs install pinned, run, and take keys
 
   await api.json("DELETE", `${base}/${created.id}`)
 })
+
+/**
+ * Whether all of the fake bridge's QR code shows in the terminal: its 33 rows at once, each
+ * of its 64 columns on one row (internal/e2e fakeQR).
+ */
+async function expectWholeQR(rows: Locator) {
+  const qrRows = rows.locator("> div").filter({ hasText: /^[█▀▄ ]{64}\s*$/ })
+  await expect(qrRows).toHaveCount(33)
+  await expect(qrRows.first()).toHaveText(/^█{64}\s*$/)
+  await expect(qrRows.last()).toHaveText(/^█{64}\s*$/)
+}
 
 test("a companion's new download waits for a reinstall, which pins it, and a wrong checksum fails the install", async ({
   page,

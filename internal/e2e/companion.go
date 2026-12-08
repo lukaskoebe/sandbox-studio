@@ -31,8 +31,9 @@ import (
 //
 // A companion runs a scripted program on a fake terminal in place of the real one. It prints
 // a banner; with a ready port it waits a second before it answers. It echoes what is typed and
-// answers each line with "linked: <line>". The line quit exits it with code 3, and the guest
-// starts it again a second later, as the real guest does after its backoff.
+// answers each line with "linked: <line>". The line qr prints a QR code, and quit exits it
+// with code 3, and the guest starts it again a second later, as the real guest does after its
+// backoff.
 
 // CompanionProc is a companion a broker's fake guest runs.
 type CompanionProc struct {
@@ -248,6 +249,25 @@ func (g *Guest) exitCompanionLocked(c *CompanionProc, code int, delay time.Durat
 	})
 }
 
+// fakeQR is what a bridge prints to be paired: a QR code in half blocks, as WhatsApp's are,
+// 64 columns by 33 rows, framed in full blocks so that a test sees whether all of it shows.
+func fakeQR() string {
+	const cols, rows = 64, 33
+	blocks := []string{"█", "▀", "▄", " "}
+	var b strings.Builder
+	for r := range rows {
+		for col := range cols {
+			if r == 0 || r == rows-1 || col == 0 || col == cols-1 {
+				b.WriteString("█")
+			} else {
+				b.WriteString(blocks[(r*7+col*13+r*col)%4])
+			}
+		}
+		b.WriteString("\r\n")
+	}
+	return b.String()
+}
+
 // typeCompanionLocked passes keys to c's program.
 func (g *Guest) typeCompanionLocked(c *CompanionProc, p []byte) {
 	if c.State != agentproto.CompanionRunning && c.State != agentproto.CompanionWaiting {
@@ -263,6 +283,10 @@ func (g *Guest) typeCompanionLocked(c *CompanionProc, p []byte) {
 			if line == "quit" {
 				g.exitCompanionLocked(c, 3, companionRestart)
 				return
+			}
+			if line == "qr" {
+				g.emitLocked(c, fakeQR())
+				continue
 			}
 			g.emitLocked(c, "linked: "+line+"\r\n")
 		case b == 0x7f || b == 0x08:

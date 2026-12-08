@@ -8,6 +8,10 @@
   again: **Log in again** in the app, `studio login-url` in a browser. Before, it greeted you
   as on a first visit, and its Retry said Studio wasn't connected yet. A phone whose pairing
   ended says that too.
+- **A companion's QR code shows whole.** A companion program's terminal has **Maximize**: it
+  fills the window, and on a small screen its text gets smaller till a QR code as large as
+  WhatsApp's fits. Before, its dialog cut the code off. The **Log** maximizes too, unwrapped,
+  so a code in it keeps its shape.
 - **Agents can link to places in Studio.** A teammate can point you at the network rules for a
   host, an MCP server, a computer's Files or a teammate's settings with a `studio:` link
   (`studio links` lists them). It shows as a button labelled with where it goes, whatever the

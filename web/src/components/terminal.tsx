@@ -138,6 +138,12 @@ function applyControlKey(data: string): string | null {
 /** How long after the user's own input a program in the terminal may write the clipboard. */
 const clipboardWriteWindowMs = 2000
 
+/** A terminal's size in character cells. */
+export type TerminalSize = { cols: number; rows: number }
+
+/** How small minSize may make the terminal's text, in pixels. */
+const minFontSize = 6
+
 /**
  * The terminal's side of OSC 52. tmux copies a mouse selection with an empty clipboard name
  * ("52;;…"), which xterm treats as the clipboard, so every name copies. A write goes through
@@ -179,6 +185,7 @@ export function Terminal({
   onExit,
   onPasteFile,
   onLink,
+  minSize,
   className,
 }: {
   url: string
@@ -195,6 +202,11 @@ export function Terminal({
    * system browser. A sandbox's terminal opens its localhost links as previews.
    */
   onLink?: (uri: string) => boolean
+  /**
+   * The columns and rows that must fit, as for a QR code a program draws in block characters:
+   * where the box is too small for them at the usual size, the text gets smaller.
+   */
+  minSize?: TerminalSize
   className?: string
 }) {
   const container = useRef<HTMLDivElement>(null)
@@ -211,6 +223,32 @@ export function Terminal({
   const fontSize = Math.round((13 * useTextSize()) / 100)
   const fontSizeRef = useRef(fontSize)
   fontSizeRef.current = fontSize
+  const minSizeRef = useRef(minSize)
+  minSizeRef.current = minSize
+  // Fits the terminal to its box, at the page's text size, or smaller where minSize needs it.
+  const refit = useCallback(() => {
+    const term = termRef.current
+    const fit = fitRef.current
+    if (!term || !fit) return
+    const base = fontSizeRef.current
+    const min = minSizeRef.current
+    if (term.options.fontSize !== base) term.options.fontSize = base
+    const short = () => {
+      const d = fit.proposeDimensions()
+      return d && min && (d.cols < min.cols || d.rows < min.rows) ? d : null
+    }
+    const d = short()
+    if (d && min) {
+      // A first guess from the ratio, then a pixel less until it fits: cells round.
+      let size = Math.max(
+        minFontSize,
+        Math.floor(base * Math.min(d.cols / min.cols, d.rows / min.rows))
+      )
+      term.options.fontSize = size
+      while (size > minFontSize && short()) term.options.fontSize = --size
+    }
+    fit.fit()
+  }, [])
   const [connected, setConnected] = useState(false)
   const [ctrlArmed, setCtrlArmed] = useState(false)
   const connectedRef = useRef(false)
@@ -533,7 +571,7 @@ export function Terminal({
     let started = false
     const observer = new ResizeObserver(() => {
       if (el.offsetWidth === 0 || el.offsetHeight === 0) return
-      fit.fit()
+      refit()
       if (!started) {
         started = true
         connect()
@@ -572,7 +610,7 @@ export function Terminal({
       ws?.close()
       term.dispose()
     }
-  }, [consumeCtrl, copySelection, pasteFiles, showCopied, url])
+  }, [consumeCtrl, copySelection, pasteFiles, refit, showCopied, url])
 
   useEffect(() => {
     suspendedRef.current = suspended
@@ -587,12 +625,11 @@ export function Terminal({
     if (termRef.current) termRef.current.options.theme = palette
   }, [palette])
 
+  const minCols = minSize?.cols
+  const minRows = minSize?.rows
   useEffect(() => {
-    if (!termRef.current || termRef.current.options.fontSize === fontSize)
-      return
-    termRef.current.options.fontSize = fontSize
-    fitRef.current?.fit()
-  }, [fontSize])
+    if (container.current?.offsetWidth) refit()
+  }, [fontSize, minCols, minRows, refit])
 
   useEffect(() => {
     if (!active) {
@@ -601,7 +638,7 @@ export function Terminal({
       return
     }
     webglRef.current?.()
-    fitRef.current?.fit()
+    refit()
     // A box being typed in elsewhere on the page, such as the chat's, keeps the keys. Another
     // terminal's input doesn't: switching sessions by key leaves it focused, and the keys
     // follow to the session switched to.

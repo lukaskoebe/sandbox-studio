@@ -472,6 +472,12 @@ that a program asks for.
 - An open terminal keeps the broker busy, so the broker doesn't stop as idle.
 - Opening a terminal never starts the broker. When the companion is stopped, the page starts it
   first.
+- **Maximize** fills the window with it, so a QR code shows whole. Maximized, the terminal is
+  at least 66 columns by 34 rows (WhatsApp's code with its margin): where that doesn't fit at
+  the user's font size, as on a phone, the font gets smaller till it does
+  (`Terminal`'s `minSize`).
+- The **Log** has a maximize button too: it shows the log unwrapped, at a text size that fits
+  66 columns and 34 rows, and reads it again every few seconds.
 
 **In Settings** (`web/src/components/mcp/companions.tsx`).
 
@@ -516,9 +522,9 @@ To set it up:
      `WHATSAPP_ENCRYPT_DB=false` under Environment.
 3. **Add server.** The install downloads the bridge from github.com and the storage host it
    redirects to. It checks the bridge against the `.sha256` file and starts it.
-4. **Link the phone.** Click **Open terminal** on the bridge. Scan the QR code it shows with
-   WhatsApp on the phone (Settings → Linked devices → Link a device), or follow its prompt for a
-   pairing code.
+4. **Link the phone.** Click **Open terminal** on the bridge, and **Maximize** to see the whole
+   QR code. Scan it with WhatsApp on the phone (Settings → Linked devices → Link a device), or
+   follow its prompt for a pairing code.
 5. **Test** the server.
 
 The release has no `linux-arm64` bridge. On an arm64 host the download fails with a 404, and the

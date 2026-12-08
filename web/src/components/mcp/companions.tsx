@@ -1,9 +1,11 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
   ArrowClockwiseIcon,
   CaretRightIcon,
+  CornersInIcon,
+  CornersOutIcon,
   PencilSimpleIcon,
   PlusIcon,
   TerminalWindowIcon,
@@ -14,7 +16,7 @@ import { newValue, useFieldSecrets } from "@/components/mcp/fields"
 import { refreshMcp } from "@/components/mcp/tools"
 import { SectionHeader } from "@/components/section-header"
 import { StatusDot, type Status } from "@/components/status-dot"
-import { Terminal } from "@/components/terminal"
+import { Terminal, type TerminalSize } from "@/components/terminal"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,7 +58,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { $api, errorMessage } from "@/lib/api/client"
 import type { McpCompanion, McpCompanionStatus, McpServer } from "@/lib/mcp"
-import { formatAge } from "@/lib/utils"
+import { cn, formatAge } from "@/lib/utils"
 
 /** How many companion programs a server has at most (agentproto.MaxCompanions). */
 export const maxCompanions = 4
@@ -946,52 +948,110 @@ function CompanionTerminal({
 }) {
   const [closed, setClosed] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [maximized, setMaximized] = useState(false)
+  const body = (
+    <>
+      <DialogHeader className="pr-14">
+        <DialogTitle>
+          <span className="font-mono">{name}</span> of {m.title}
+        </DialogTitle>
+        <DialogDescription>
+          The program's own screen in its VM. What you type goes to it, as for a
+          code it asks for. There is no shell here. Maximize it to see all of a
+          QR code.
+        </DialogDescription>
+      </DialogHeader>
+      <div
+        className={cn(
+          "overflow-hidden rounded-md ring-1 ring-foreground/10",
+          maximized ? "min-h-0 flex-1" : "h-96"
+        )}
+      >
+        {open && (
+          <Terminal
+            key={attempt}
+            url={`/api/environments/${env}/mcp/${m.id}/companions/${name}/terminal`}
+            active
+            onExit={() => setClosed(true)}
+            minSize={maximized ? qrSize : undefined}
+            className="h-full"
+          />
+        )}
+      </div>
+      {closed && (
+        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+          <span>The terminal closed.</span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setClosed(false)
+              setAttempt((a) => a + 1)
+            }}
+          >
+            Open again
+          </Button>
+        </div>
+      )}
+    </>
+  )
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => {
         onOpenChange(o)
-        if (!o) setClosed(false)
+        if (!o) {
+          setClosed(false)
+          setMaximized(false)
+        }
       }}
     >
-      <DialogContent className="sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>
-            <span className="font-mono">{name}</span> of {m.title}
-          </DialogTitle>
-          <DialogDescription>
-            The program's own screen in its VM. What you type goes to it, as for
-            a code it asks for. There is no shell here.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="h-96 overflow-hidden rounded-md ring-1 ring-foreground/10">
-          {open && (
-            <Terminal
-              key={attempt}
-              url={`/api/environments/${env}/mcp/${m.id}/companions/${name}/terminal`}
-              active
-              onExit={() => setClosed(true)}
-              className="h-full"
-            />
-          )}
-        </div>
-        {closed && (
-          <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-            <span>The terminal closed.</span>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setClosed(false)
-                setAttempt((a) => a + 1)
-              }}
-            >
-              Open again
-            </Button>
-          </div>
+      <DialogContent
+        bare={maximized}
+        className={maximized ? fullWindow : "sm:max-w-3xl"}
+      >
+        {maximized ? (
+          <div className="flex h-full flex-col gap-4 p-4">{body}</div>
+        ) : (
+          body
         )}
+        <MaximizeButton maximized={maximized} onChange={setMaximized} />
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * What a QR code needs to show whole, as a bridge draws it in half blocks: WhatsApp's pairing
+ * code is a QR code of up to 57 modules, 65 columns and 33 rows with its quiet zone. A
+ * maximized terminal or log makes its text smaller to fit this much.
+ */
+const qrSize: TerminalSize = { cols: 66, rows: 34 }
+
+/** A dialog that fills the window. */
+const fullWindow =
+  "top-0 left-0 h-dvh w-full max-w-none translate-x-0 translate-y-0 rounded-none sm:max-w-none"
+
+/** Switches a dialog between its own size and the whole window, beside its Close button. */
+function MaximizeButton({
+  maximized,
+  onChange,
+}: {
+  maximized: boolean
+  onChange: (maximized: boolean) => void
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="absolute top-2 right-9"
+      aria-pressed={maximized}
+      title={maximized ? "Restore" : "Maximize"}
+      onClick={() => onChange(!maximized)}
+    >
+      {maximized ? <CornersInIcon /> : <CornersOutIcon />}
+      <span className="sr-only">{maximized ? "Restore" : "Maximize"}</span>
+    </Button>
   )
 }
 
@@ -1006,12 +1066,15 @@ function CompanionLog({
   name: string
 }) {
   const [open, setOpen] = useState(false)
+  const [maximized, setMaximized] = useState(false)
+  // Maximized, it reads the log again every few seconds: a code a program shows may change.
   const log = $api.useQuery(
     "get",
     "/api/environments/{env}/mcp/{id}/companions/{name}/log",
     { params: { path: { env, id: m.id, name } } },
-    { enabled: open }
+    { enabled: open || maximized, refetchInterval: maximized ? 3000 : false }
   )
+  const output = log.data?.output
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger className="group inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
@@ -1025,17 +1088,113 @@ function CompanionLog({
           <p className="text-muted-foreground" role="alert">
             Could not read the log: {errorMessage(log.error)}
           </p>
-        ) : log.data.output ? (
-          <pre className="max-h-64 overflow-auto rounded-md bg-muted/50 px-2.5 py-2 font-mono text-xs/relaxed whitespace-pre-wrap">
-            {log.data.output}
-          </pre>
+        ) : output ? (
+          <div className="relative">
+            <pre className="max-h-64 overflow-auto rounded-md bg-muted/50 px-2.5 py-2 pr-9 font-mono text-xs/relaxed whitespace-pre-wrap">
+              {output}
+            </pre>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="absolute top-1 right-1"
+              title="Maximize the log"
+              onClick={() => setMaximized(true)}
+            >
+              <CornersOutIcon />
+              <span className="sr-only">Maximize the log</span>
+            </Button>
+          </div>
         ) : (
           <p className="text-muted-foreground">
             No output. It shows here while the server's VM runs.
           </p>
         )}
       </CollapsibleContent>
+      <Dialog open={maximized} onOpenChange={setMaximized}>
+        <DialogContent bare className={fullWindow}>
+          <div className="flex h-full flex-col gap-4 p-4">
+            <DialogHeader className="pr-8">
+              <DialogTitle>
+                Log of <span className="font-mono">{name}</span>
+              </DialogTitle>
+              <DialogDescription>
+                Its output so far, read again every few seconds.
+              </DialogDescription>
+            </DialogHeader>
+            <LogScreen output={output ?? ""} />
+          </div>
+        </DialogContent>
+      </Dialog>
     </Collapsible>
+  )
+}
+
+/** The maximized log's text size, in px: the page's at most. */
+const logFont = { max: 13, min: 5 }
+
+/**
+ * A log as a terminal would show it: lines unwrapped, rows touching, and text small enough
+ * that a QR code drawn in block characters fits whole (qrSize). It keeps to the end, where a
+ * new code shows.
+ */
+function LogScreen({ output }: { output: string }) {
+  const ref = useRef<HTMLPreElement>(null)
+  const probe = useRef<HTMLSpanElement>(null)
+  const [fontSize, setFontSize] = useState(logFont.max)
+  useEffect(() => {
+    const el = ref.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [output])
+  // The text is as large as the page's, or smaller till a row of qrSize, as the browser draws
+  // it, fits the screen's width and qrSize's rows its height. A cell's width is measured, not
+  // reckoned: some systems round it to whole pixels.
+  useEffect(() => {
+    const el = ref.current
+    const row = probe.current
+    if (!el || !row) return
+    const fit = () => {
+      const style = getComputedStyle(el)
+      const width =
+        el.clientWidth -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight)
+      const height =
+        el.clientHeight -
+        parseFloat(style.paddingTop) -
+        parseFloat(style.paddingBottom)
+      const fits = (size: number) => {
+        row.style.fontSize = `${size}px`
+        const box = row.getBoundingClientRect()
+        return box.width <= width && box.height * qrSize.rows <= height
+      }
+      let size = logFont.max
+      while (size > logFont.min && !fits(size)) size -= 0.5
+      setFontSize(size)
+    }
+    const observer = new ResizeObserver(fit)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  // At JetBrains Mono's own line height block characters fill their cells, so the rows of a
+  // QR code touch without a gap or an overlap.
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <span
+        ref={probe}
+        aria-hidden
+        className="pointer-events-none invisible absolute top-0 left-0 font-mono leading-normal whitespace-pre"
+      >
+        {"█".repeat(qrSize.cols)}
+      </span>
+      <pre
+        ref={ref}
+        aria-label="Log"
+        className="min-h-0 flex-1 overflow-auto rounded-md bg-muted/50 p-2 font-mono leading-normal whitespace-pre"
+        style={{ fontSize }}
+      >
+        {output}
+      </pre>
+    </div>
   )
 }
 
