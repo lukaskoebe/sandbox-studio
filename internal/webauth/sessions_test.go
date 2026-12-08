@@ -3,6 +3,7 @@ package webauth
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -259,5 +260,70 @@ func TestOldestSessionGoesPastTheLimit(t *testing.T) {
 	}
 	if st.count() != maxSessions || len(a.Sessions("")) != maxSessions {
 		t.Fatalf("sessions kept: store %d, memory %d, want %d", st.count(), len(a.Sessions("")), maxSessions)
+	}
+}
+
+// The login page tells a browser that never logged in from one whose login ended, and why:
+// /api/auth/status and the API's 401s say it as ended.
+func TestEndedSaysWhyALoginEnded(t *testing.T) {
+	a := testAuth(t)
+	host := "localhost:7878"
+	ask := func(path string, cookie *http.Cookie) (int, string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "http://"+host+path, nil)
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		a.Middleware(downstream()).ServeHTTP(rec, req)
+		var body struct {
+			Authenticated bool   `json:"authenticated"`
+			Ended         string `json:"ended"`
+		}
+		if rec.Code != http.StatusNoContent {
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("%s: %q (%v)", path, rec.Body.String(), err)
+			}
+		}
+		return rec.Code, body.Ended
+	}
+
+	payload := cookiePayload("session", host, a.now().Add(sessionLifetime).Unix())
+	old := &http.Cookie{Name: SessionCookie, Value: base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString(mac(testKey, "cookie/session/v1", payload))}
+	loggedOut := login(t, a)
+	if _, err := a.SignOutEverywhere(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	expiring := login(t, a)
+	live := login(t, a)
+	for name, c := range map[string]struct {
+		cookie *http.Cookie
+		want   string
+	}{
+		"no cookie":                       {nil, ""},
+		"an empty cookie":                 {&http.Cookie{Name: SessionCookie, Value: ""}, ""},
+		"an older Studio's signed cookie": {old, EndedUpdate},
+		"a signed-out session":            {loggedOut, EndedSignedOut},
+		"a cookie that names no session":  {&http.Cookie{Name: SessionCookie, Value: "nothing.here"}, EndedSignedOut},
+	} {
+		for _, path := range []string{"/api/auth/status", "/api/health"} {
+			if _, got := ask(path, c.cookie); got != c.want {
+				t.Errorf("%s on %s: ended = %q, want %q", name, path, got, c.want)
+			}
+		}
+	}
+	if code, got := ask("/api/health", live); code != http.StatusNoContent || got != "" {
+		t.Fatalf("a live session = %d, ended %q", code, got)
+	}
+
+	later := a.now().Add(sessionLifetime)
+	a.now = func() time.Time { return later }
+	if _, got := ask("/api/auth/status", expiring); got != EndedExpired {
+		t.Errorf("an expired session: ended = %q, want %q", got, EndedExpired)
+	}
+	// Its ID with another secret is no proof that it was this browser's.
+	id, _, _ := strings.Cut(expiring.Value, ".")
+	if _, got := ask("/api/auth/status", &http.Cookie{Name: SessionCookie, Value: id + ".AAAA"}); got != EndedSignedOut {
+		t.Errorf("an expired session's ID with a wrong secret: ended = %q", got)
 	}
 }

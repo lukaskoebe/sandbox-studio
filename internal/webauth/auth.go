@@ -279,7 +279,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 				// Ending the session ends the request, an event stream or a terminal too.
 				tracked, done, ok := a.track(r, host)
 				if !ok {
-					writeAuthRequired(w)
+					writeAuthRequired(w, a.endedReason(r, host))
 					return
 				}
 				defer done()
@@ -351,12 +351,18 @@ func (a *Auth) serveAuthEndpoint(w http.ResponseWriter, r *http.Request, host st
 			return true
 		}
 		// remote and tier tell the web UI it runs on the host, where every control works; the
-		// remote listener answers its own status (internal/remote).
+		// remote listener answers its own status (internal/remote). ended says why a browser
+		// that had logged in no longer is, so that its login page doesn't greet it as new.
+		authenticated, ended := a.validSession(r, host), ""
+		if !authenticated {
+			ended = a.endedReason(r, host)
+		}
 		writeJSON(w, http.StatusOK, struct {
 			Authenticated bool   `json:"authenticated"`
 			Remote        bool   `json:"remote"`
 			Tier          string `json:"tier"`
-		}{Authenticated: a.validSession(r, host), Tier: "local"})
+			Ended         string `json:"ended,omitempty"`
+		}{Authenticated: authenticated, Tier: "local", Ended: ended})
 		return true
 	case "/api/auth/exchange":
 		if r.Method != http.MethodPost {
@@ -391,7 +397,7 @@ func (a *Auth) serveAuthEndpoint(w http.ResponseWriter, r *http.Request, host st
 			return true
 		}
 		if !ended {
-			writeAuthRequired(w)
+			writeAuthRequired(w, a.endedReason(r, host))
 			return true
 		}
 		http.SetCookie(w, &http.Cookie{
@@ -433,7 +439,7 @@ func (a *Auth) exchange(w http.ResponseWriter, r *http.Request, host string) {
 		return
 	}
 	if !a.consume(input.Token, loginTicket, "") {
-		writeAuthRequired(w)
+		writeAuthRequired(w, "")
 		return
 	}
 	value, expires, err := a.newSession(r.Context(), host, r.UserAgent())
@@ -450,7 +456,7 @@ func (a *Auth) exchange(w http.ResponseWriter, r *http.Request, host string) {
 
 func (a *Auth) launch(w http.ResponseWriter, r *http.Request) {
 	if !hasControlToken(r.Header.Get("Authorization"), ControlToken(a.key)) {
-		writeAuthRequired(w)
+		writeAuthRequired(w, "")
 		return
 	}
 	token := a.IssueLogin()
@@ -470,7 +476,7 @@ func (a *Auth) quit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !hasControlToken(r.Header.Get("Authorization"), ControlToken(a.key)) {
-		writeAuthRequired(w)
+		writeAuthRequired(w, "")
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -621,12 +627,24 @@ func cookiePayload(kind, host string, expires int64) []byte {
 	return []byte("v1." + kind + "." + strconv.FormatInt(expires, 10) + "." + encodedHost)
 }
 
-func writeAuthRequired(w http.ResponseWriter) {
+// writeAuthRequired answers 401. ended is why the request's login ended (endedReason), empty
+// for a request that never had one.
+func writeAuthRequired(w http.ResponseWriter, ended string) {
+	detail := "Open a Studio launch link to connect."
+	switch ended {
+	case EndedUpdate:
+		detail = "Studio's update ended the logins from before it. Open a new login link: run studio login-url on the host."
+	case EndedExpired:
+		detail = "This login ran out after 30 days. Open a new login link: run studio login-url on the host."
+	case EndedSignedOut:
+		detail = "This login ended. Open a new login link: run studio login-url on the host."
+	}
 	writeJSON(w, http.StatusUnauthorized, struct {
 		Status int    `json:"status"`
 		Title  string `json:"title"`
 		Detail string `json:"detail"`
-	}{http.StatusUnauthorized, "Authentication required", "Open a Studio launch link to connect."})
+		Ended  string `json:"ended,omitempty"`
+	}{http.StatusUnauthorized, "Authentication required", detail, ended})
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

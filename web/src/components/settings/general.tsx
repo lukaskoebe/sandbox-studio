@@ -803,10 +803,10 @@ function SessionsSection() {
     {
       onSuccess: () => {
         setOpen(false)
+        // The login page says how to log in again (auth-gate.tsx).
         window.dispatchEvent(
           new CustomEvent("studio-auth-expired", {
-            detail:
-              "You signed out everywhere. Open a new login link to come back: run studio login-url on this computer, or open the Studio app.",
+            detail: "You signed out everywhere, this browser too.",
           })
         )
       },

@@ -60,6 +60,11 @@ adds a second listener with a chain of its own ([below](#remote-access)).
   and `POST /api/system/sessions/sign-out-everywhere` (Settings → General) deletes every row,
   the caller's too, and ends their event streams and terminals; both are local only. Cookies
   from before sessions were rows (signed with the install key) are refused.
+- A request without a session says why when it carries a session cookie, so the login gate
+  can tell a browser whose login ended from one that never logged in: `/api/auth/status` and
+  the API's 401 have `ended`: `update` (a signed cookie of an older Studio), `expired` or
+  `signed-out` (it names no session: logged out, Sign out everywhere). Without a cookie there
+  is none; the web app then remembers in local storage that it had logged in.
 - The login ticket shows in `studio.log` (mode 0600) and in the browser command's arguments,
   where another local user could see it; it works once, for ten minutes.
 - The web app's login gate polls `/api/auth/status` every three seconds while its tab is

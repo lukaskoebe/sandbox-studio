@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A login that ended says so.** When a browser's or the Studio app's login ends, its page now
+  says **Your login ended** and why: Studio's update ended logins from before it, it ran out
+  after 30 days, or it was signed out, as Sign out everywhere does. It says how to log in
+  again: **Log in again** in the app, `studio login-url` in a browser. Before, it greeted you
+  as on a first visit, and its Retry said Studio wasn't connected yet. A phone whose pairing
+  ended says that too.
 - **Agents can link to places in Studio.** A teammate can point you at the network rules for a
   host, an MCP server, a computer's Files or a teammate's settings with a `studio:` link
   (`studio links` lists them). It shows as a button labelled with where it goes, whatever the

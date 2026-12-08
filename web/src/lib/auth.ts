@@ -2,6 +2,8 @@ import { remoteStateOf, setRemoteState } from "./remote"
 
 export type AuthBootstrapResult = {
   authenticated: boolean
+  /** Why this browser's login ended; none when it never had one. */
+  ended?: LoginEnded
   error?: string
   /** Studio didn't answer, as while it restarts. */
   unreachable?: boolean
@@ -89,7 +91,7 @@ export function bootstrapAuth(): Promise<AuthBootstrapResult> {
     }
 
     try {
-      return { authenticated: await readAuthStatus(), error: exchangeError }
+      return { ...(await readLoginState()), error: exchangeError }
     } catch (error) {
       return {
         authenticated: false,
@@ -131,7 +133,50 @@ export async function exchangeToken(token: string): Promise<void> {
   }
 }
 
+/**
+ * Why this browser's login ended, when it had one: Studio's update ended the logins from
+ * before it, the login ran out after 30 days, or it was signed out (internal/webauth
+ * endedReason). "gone" is a browser that logged in here before and now sends no login at all,
+ * as once the browser drops a login that ran out, or on a paired device whose pairing ended.
+ */
+export type LoginEnded = "update" | "expired" | "signed-out" | "gone"
+
+export type LoginState = { authenticated: boolean; ended?: LoginEnded }
+
+// Set once this browser has logged in, so that its login page later says the login ended
+// rather than greet it as new. Per origin: the host's and the remote listener's are apart.
+const loggedInKey = "studio-logged-in"
+
+function rememberLogin(on: boolean) {
+  try {
+    if (on) window.localStorage.setItem(loggedInKey, "1")
+    else window.localStorage.removeItem(loggedInKey)
+  } catch {
+    // Storage may be off, as in some private windows; the server's answer still counts.
+  }
+}
+
+function hadLogin() {
+  try {
+    return window.localStorage.getItem(loggedInKey) === "1"
+  } catch {
+    return false
+  }
+}
+
+/** Forgets that this browser had logged in, after it chose to sign out. */
+export function forgetLogin() {
+  rememberLogin(false)
+}
+
+const endedReasons: readonly string[] = ["update", "expired", "signed-out"]
+
 export async function readAuthStatus(): Promise<boolean> {
+  return (await readLoginState()).authenticated
+}
+
+/** Whether this browser is logged in to Studio, and if not, why its login ended. */
+export async function readLoginState(): Promise<LoginState> {
   let response: Response
   try {
     response = await fetch("/api/auth/status", {
@@ -173,7 +218,19 @@ export async function readAuthStatus(): Promise<boolean> {
 
   // A paired phone on the remote listener, or the host itself (lib/remote.ts).
   setRemoteState(remoteStateOf(result))
-  return (result as { authenticated: boolean }).authenticated
+  const { authenticated, ended, signIn } = result as {
+    authenticated: boolean
+    ended?: unknown
+    signIn?: unknown
+  }
+  if (authenticated) {
+    rememberLogin(true)
+    return { authenticated }
+  }
+  if (typeof ended === "string" && endedReasons.includes(ended))
+    return { authenticated, ended: ended as LoginEnded }
+  // A device whose passkey signs it in again has its own page (remote-pair.tsx).
+  return { authenticated, ended: hadLogin() && !signIn ? "gone" : undefined }
 }
 
 export function tokenFromLoginInput(value: string): string {

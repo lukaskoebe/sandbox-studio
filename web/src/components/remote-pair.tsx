@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { readAuthStatus } from "@/lib/auth"
+import { forgetLogin, readAuthStatus } from "@/lib/auth"
 import { passkeysAvailable, runPasskey } from "@/lib/passkey"
 import { holdAuthGate, useRemote } from "@/lib/remote"
 
@@ -178,6 +178,7 @@ export function SignInPage() {
   async function pairAgain() {
     setBusy(true)
     // Ends the old pairing, so the page shows pairing afresh.
+    forgetLogin()
     await fetch("/api/auth/logout", {
       method: "POST",
       credentials: "same-origin",
@@ -532,10 +533,10 @@ export function PairPage({ expired }: { expired?: boolean }) {
   return (
     <Screen title="Pair this device">
       <p className="text-sm text-muted-foreground">
-        {expired
-          ? "This device was signed out or revoked. Pair it again: open Settings → Remote access → Add a device on the computer running Studio."
-          : secret
-            ? "Name this device, then confirm on the computer running Studio."
+        {secret
+          ? "Name this device, then confirm on the computer running Studio."
+          : expired
+            ? "This device's pairing ended: it was signed out, revoked or unused too long. Pair it again: open Settings → Remote access → Add a device on the computer running Studio."
             : "On the computer running Studio, open Settings → Remote access → Add a device, and type the code it shows."}
       </p>
       <form className="space-y-4" onSubmit={submit}>

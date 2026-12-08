@@ -20,14 +20,24 @@ import {
   exchangeToken,
   KeychainLockedError,
   readAuthStatus,
+  readLoginState,
   retryKeychain,
   tokenFromLoginInput,
   UnreachableError,
   type AuthBootstrapResult,
   type KeychainWait,
+  type LoginEnded,
 } from "@/lib/auth"
 import { inApp, loginAgain } from "@/lib/desktop"
 import { authGateHeld, useRemote } from "@/lib/remote"
+
+/** Why a login ended, as the login page says it. */
+const endedWhy: Record<LoginEnded, string> = {
+  update: "Studio was updated, and the update ended the logins from before it.",
+  expired: "Logins last 30 days, and this one ran out.",
+  "signed-out": "It was signed out, as Sign out everywhere does.",
+  gone: "Logins last 30 days, or until they're signed out.",
+}
 
 export function AuthGate({
   bootstrap,
@@ -50,6 +60,10 @@ export function AuthGate({
   // On the remote listener a phone pairs instead (docs/design/remote-access.md).
   const remote = useRemote().remote
 
+  // Why this browser's login ended, for one that had logged in: the page then says so rather
+  // than greet it as new. Null for a browser that never logged in.
+  const [ended, setEnded] = useState<string | null>(null)
+
   useEffect(() => {
     let mounted = true
     bootstrap.then((result) => {
@@ -57,6 +71,7 @@ export function AuthGate({
       unreachable.current = !!result.unreachable
       setAuthenticated(result.authenticated)
       setKeychain(result.keychain ?? null)
+      setEnded(result.ended ? endedWhy[result.ended] : null)
       setError(
         result.authenticated || result.keychain ? null : (result.error ?? null)
       )
@@ -68,10 +83,15 @@ export function AuthGate({
   }, [bootstrap])
 
   // Why the session ended, when the page knows: Sign out everywhere says so with the event.
-  // The 401s of requests still under way then don't replace it.
+  // The 401s of requests still under way then don't replace it. Otherwise the page asks
+  // Studio why, once per login.
   const endedBecause = useRef<string | null>(null)
+  const askedWhy = useRef(false)
   useEffect(() => {
-    if (authenticated) endedBecause.current = null
+    if (!authenticated) return
+    endedBecause.current = null
+    askedWhy.current = false
+    setEnded(null)
   }, [authenticated])
 
   useEffect(() => {
@@ -82,9 +102,16 @@ export function AuthGate({
       queryClient.clear()
       setAuthenticated(false)
       setLoading(false)
-      setError(
-        endedBecause.current ??
-          "Your Studio login ended. Connect again with a fresh launch link or token."
+      setError(null)
+      setEnded(endedBecause.current ?? endedWhy.gone)
+      if (endedBecause.current || askedWhy.current) return
+      askedWhy.current = true
+      readLoginState().then(
+        (state) => {
+          if (state.ended && !endedBecause.current)
+            setEnded(endedWhy[state.ended])
+        },
+        () => {}
       )
     }
     window.addEventListener("studio-auth-expired", onExpired)
@@ -179,12 +206,17 @@ export function AuthGate({
     setError(null)
     setBusy(true)
     try {
-      if (await readAuthStatus()) {
+      const state = await readLoginState()
+      if (state.authenticated) {
         setValue("")
         setAuthenticated(true)
+      } else if (state.ended || ended) {
+        if (state.ended && !endedBecause.current)
+          setEnded(endedWhy[state.ended])
+        setError("This browser is still logged out.")
       } else {
         setError(
-          "Studio is not connected yet. Paste a launch link or token to connect."
+          "This browser isn't logged in to Studio yet. Open a launch link, or paste it here."
         )
       }
     } catch (cause) {
@@ -205,7 +237,8 @@ export function AuthGate({
 
   if (authenticated) return children
 
-  if (remote && !loading) return <RemoteGate expired={expired.current} />
+  if (remote && !loading)
+    return <RemoteGate expired={expired.current || ended !== null} />
 
   if (keychain)
     return (
@@ -247,16 +280,32 @@ export function AuthGate({
   return (
     <main className="flex min-h-svh items-center justify-center bg-background p-6 text-foreground">
       <section className="w-full max-w-sm space-y-5 rounded-lg border bg-card p-6 shadow-sm">
-        <div className="space-y-2">
-          <h1 className="font-heading text-lg font-semibold">
-            Connect to Studio
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Open the launch link printed by Studio, or run{" "}
-            <code>studio login-url</code> on the host to get a fresh link. For
-            the LAN UI, paste the full launch link here.
-          </p>
-        </div>
+        {ended && !loading ? (
+          <div className="space-y-2">
+            <h1 className="font-heading text-lg font-semibold">
+              Your login ended
+            </h1>
+            <p className="text-sm text-muted-foreground">{ended}</p>
+            {!inApp && (
+              <p className="text-sm text-muted-foreground">
+                To log in again, run <code>studio login-url</code> on the
+                computer running Studio and open the link it prints, or paste it
+                below.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <h1 className="font-heading text-lg font-semibold">
+              Connect to Studio
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Open the launch link printed by Studio, or run{" "}
+              <code>studio login-url</code> on the host to get a fresh link. For
+              the LAN UI, paste the full launch link here.
+            </p>
+          </div>
+        )}
 
         {loading ? (
           <div

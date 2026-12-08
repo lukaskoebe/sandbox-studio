@@ -206,6 +206,8 @@ test("a phone pairs with the code, follows and approves, and a revoke ends it", 
     await expect(
       phone.getByRole("heading", { name: "Pair this device" })
     ).toBeVisible()
+    // It was paired before, so the page says the pairing ended, not how to start.
+    await expect(phone.getByText("This device's pairing ended")).toBeVisible()
   } finally {
     await phoneBrowser.close()
     // Revoke all turns remote access off again, for the worker's other tests.

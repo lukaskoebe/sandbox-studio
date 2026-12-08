@@ -163,6 +163,43 @@ func (a *Auth) validSession(r *http.Request, host string) bool {
 	return a.sessionLocked(r, host) != nil
 }
 
+// Why a request's login ended, for the web UI's login page (auth-gate.tsx): /api/auth/status
+// and the 401s say it as ended.
+const (
+	// EndedUpdate: a session cookie signed by a Studio from before the sessions table, which
+	// the update to it signed out once.
+	EndedUpdate = "update"
+	// EndedExpired: the cookie's session ran out after its 30 days.
+	EndedExpired = "expired"
+	// EndedSignedOut: the cookie names no session Studio has: it logged out, Sign out
+	// everywhere ended it, or it ran out and is gone.
+	EndedSignedOut = "signed-out"
+)
+
+// endedReason says why r, which has no session good for host, has none: one of the Ended
+// values, or empty without a session cookie, as from a browser that never logged in. A
+// browser drops the cookie once it expires, so that one looks new to Studio.
+func (a *Auth) endedReason(r *http.Request, host string) string {
+	value, ok := singleCookie(r, SessionCookie)
+	if !ok || value == "" {
+		return ""
+	}
+	if a.validCookie(r, SessionCookie, "session", host) {
+		return EndedUpdate
+	}
+	id, secret, _ := strings.Cut(value, ".")
+	a.smu.Lock()
+	s := a.sessions[id]
+	a.smu.Unlock()
+	if s != nil && secret != "" && len(value) <= maxSessionValue {
+		sum := sha256.Sum256([]byte(secret))
+		if subtle.ConstantTimeCompare(sum[:], s.SecretHash) == 1 && !a.now().Before(s.ExpiresAt) {
+			return EndedExpired
+		}
+	}
+	return EndedSignedOut
+}
+
 // track finds r's session for host and registers r as under way with it, so that ending the
 // session ends r. It returns the request to serve, with the session in its context, and the
 // function that ends the tracking; ok is false without a session.

@@ -71,6 +71,20 @@ test("app: when its login ended, the login screen asks the app for a new one", a
     await page.getByRole("button", { name: "Log in again" }).click()
     expect(await posted()).toContain("studio:login")
 
+    // An app whose login ended, as when an update signed it out, says so, and the way back
+    // is the same button rather than a command to run.
+    await app.addCookies([
+      { name: "studio_session", value: "gone.secret", url: studio.url },
+    ])
+    await page.reload()
+    await expect(
+      page.getByRole("heading", { name: "Your login ended" })
+    ).toBeVisible()
+    await expect(
+      page.getByRole("button", { name: "Log in again" })
+    ).toBeVisible()
+    await expect(page.getByText("To log in again, run")).toHaveCount(0)
+
     // A browser has no app to ask.
     const browserPage = await plain.newPage()
     await browserPage.goto(studio.url)

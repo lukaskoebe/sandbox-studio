@@ -585,7 +585,8 @@ Built on 2026-12-07, beside the client half above.
   mean trusting a cookie that can't be revoked, possibly a copy (finding 1's sniffed
   `dev:lan` cookie), and giving it a revocable row with a fresh 30 days. Refusing costs one
   new login per browser: the desktop app logs in by itself, and `studio login-url` makes a
-  link. The page shows the usual "Your Studio login ended". So Sign out everywhere has nothing
+  link. The page says "Your login ended", and that the update ended it (`ended: "update"` on
+  `/api/auth/status`, for a cookie with the old signature). So Sign out everywhere has nothing
   stateless left to end.
 - **Not ended by it:** preview cookies (signed, 8 hours, per preview host), which a session
   hands out, and the control token, which belongs to the install key. Changing the install key

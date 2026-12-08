@@ -61,19 +61,27 @@ test("logging out ends a copied cookie, and Sign out everywhere ends every brows
     await expect(dialog).toContainText("Paired devices stay paired.")
     await dialog.getByRole("button", { name: "Sign out everywhere" }).click()
     await expect(
-      page.getByRole("heading", { name: "Connect to Studio" })
+      page.getByRole("heading", { name: "Your login ended" })
     ).toBeVisible()
-    await expect(page.getByText("You signed out everywhere.")).toBeVisible()
-    // The other browser too, and a copy of a cookie.
+    await expect(
+      page.getByText("You signed out everywhere, this browser too.")
+    ).toBeVisible()
+    // The other browser too, which is told why, and a copy of a cookie.
     await other.reload()
     await expect(
-      other.getByRole("heading", { name: "Connect to Studio" })
+      other.getByRole("heading", { name: "Your login ended" })
     ).toBeVisible()
-    expect(
-      (
-        await plain.get("/api/environments", withCookie(firstCookie.value))
-      ).status()
-    ).toBe(401)
+    await expect(
+      other.getByText("It was signed out, as Sign out everywhere does.")
+    ).toBeVisible()
+    const copied = await plain.get(
+      "/api/environments",
+      withCookie(firstCookie.value)
+    )
+    expect(copied.status()).toBe(401)
+    expect(((await copied.json()) as { ended?: string }).ended).toBe(
+      "signed-out"
+    )
 
     // A new login link brings this browser back, with a new session.
     await page.goto("about:blank")
@@ -87,6 +95,97 @@ test("logging out ends a copied cookie, and Sign out everywhere ends every brows
     await second.close()
     await plain.dispose()
     await cli.dispose()
+    await studio.stop()
+  }
+})
+
+// A browser that never logged in is greeted; one whose login ended is told so, and why
+// (internal/webauth endedReason), with the way back in.
+test("the login page tells a browser that never logged in from one whose login ended", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(90_000)
+  const studio = await startStudio(studioPort(testInfo.parallelIndex * 2 + 1))
+  const ctx = await browser.newContext({ baseURL: studio.url })
+  const status = "**/api/auth/status"
+  const gone = [
+    { name: "studio_session", value: "gone.secret", url: studio.url },
+  ]
+  try {
+    const page = await ctx.newPage()
+    await page.goto("/")
+    await expect(
+      page.getByRole("heading", { name: "Connect to Studio" })
+    ).toBeVisible()
+    await page.getByRole("button", { name: "Retry status" }).click()
+    await expect(
+      page.getByText("This browser isn't logged in to Studio yet.")
+    ).toBeVisible()
+
+    // Logged in once, then its cookie went, as when the browser drops one that ran out.
+    const env = await logInTo(studio, ctx)
+    await page.goto(`/e/${env}`)
+    await expect(
+      page.getByRole("heading", { name: "Home", level: 1 })
+    ).toBeVisible()
+    await ctx.clearCookies()
+    await page.reload()
+    await expect(
+      page.getByRole("heading", { name: "Your login ended" })
+    ).toBeVisible()
+    await expect(
+      page.getByText("Logins last 30 days, or until they're signed out.")
+    ).toBeVisible()
+    await expect(page.getByText("To log in again, run")).toContainText(
+      "studio login-url"
+    )
+
+    // A cookie that names no session: it was signed out.
+    await ctx.addCookies(gone)
+    await page.reload()
+    await expect(
+      page.getByText("It was signed out, as Sign out everywhere does.")
+    ).toBeVisible()
+    await page.getByRole("button", { name: "Retry status" }).click()
+    await expect(
+      page.getByText("This browser is still logged out.")
+    ).toBeVisible()
+
+    // A login from before sessions were kept in a table, which Studio recognizes by its
+    // signature (internal/webauth): the page only needs its answer.
+    await page.route(status, (route) =>
+      route.fulfill({
+        json: { authenticated: false, tier: "local", ended: "update" },
+      })
+    )
+    await page.reload()
+    await expect(
+      page.getByText(
+        "Studio was updated, and the update ended the logins from before it."
+      )
+    ).toBeVisible()
+    await page.unroute(status)
+
+    // While a page is open, a 401 shows the same, once Studio says why.
+    await ctx.clearCookies()
+    await logInTo(studio, ctx)
+    await page.goto(`/e/${env}`)
+    await expect(
+      page.getByRole("heading", { name: "Home", level: 1 })
+    ).toBeVisible()
+    await ctx.clearCookies()
+    await ctx.addCookies(gone)
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("studio-auth-expired"))
+    )
+    await expect(
+      page.getByRole("heading", { name: "Your login ended" })
+    ).toBeVisible()
+    await expect(
+      page.getByText("It was signed out, as Sign out everywhere does.")
+    ).toBeVisible()
+  } finally {
+    await ctx.close()
     await studio.stop()
   }
 })

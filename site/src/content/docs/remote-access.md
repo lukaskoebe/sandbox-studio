@@ -31,6 +31,8 @@ For the terminal UI, you don't need a tunnel: `ssh -t you@studio-computer studio
 
 Each login link gives that browser a session for 30 days. **Settings → General → Browser sessions** lists them, on the computer running Studio. **Sign out everywhere** ends every one, the browser you're in too: each needs a new login link then, from `studio login-url` or the Studio app. Paired phones stay paired; revoke them in **Settings → Remote access**.
 
+When a browser's session ends, its page says **Your login ended** and why: it ran out, it was signed out, or an update of Studio ended it. In the Studio app, choose **Log in again**; in a browser, run `studio login-url` on the computer running Studio and open the link. A phone whose pairing ended says so too, and pairs again.
+
 ## From a phone
 
 Remote access is off until you turn it on, and only the computer running Studio can turn it on, add devices or change its settings. A paired phone can read everything Studio shows except secret values, chat, answer questions, approve network requests for an exact host, and start and stop computers. With a [passkey](#passkeys), it can also push, change rules and settings, write secrets and delete, after a quick check. Without one, those stay on the computer running Studio; the phone shows them greyed out, with the reason. Secret values, the remote access settings, Ports and LAN, and quitting Studio always stay on the computer.
