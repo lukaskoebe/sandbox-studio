@@ -25,11 +25,39 @@ import {
   heartbeatSentence,
   runLabel,
   runTime,
+  scheduleEnd,
   scheduleSentence,
   taskStatusLabels,
   type Task,
 } from "@/lib/tasks"
 import { formatAge } from "@/lib/utils"
+
+type ActivityRow = {
+  key: string
+  at: string
+  text: string
+  chatId?: string
+  /** A quiet run's task. */
+  quiet?: string
+}
+
+/**
+ * Folds quiet runs of one task in a row, newest first, into one line that counts them: "3
+ * quiet runs of “Inbox”", opening the newest.
+ */
+function foldQuiet(rows: ActivityRow[], titles: Map<string, string>) {
+  const out: (ActivityRow & { count?: number })[] = []
+  for (const r of rows) {
+    const prev = out.at(-1)
+    if (r.quiet && prev?.quiet === r.quiet) {
+      prev.count = (prev.count ?? 1) + 1
+      prev.text = `${prev.count} quiet runs of “${titles.get(r.quiet) ?? "a task"}”`
+      continue
+    }
+    out.push({ ...r })
+  }
+  return out
+}
 
 /**
  * A teammate's tasks and what ran them: check-ins that started a chat or were skipped, and the
@@ -107,37 +135,35 @@ export function TeammateTasks({
   )
 
   /**
-   * Ticking a task marks it done; unticking reopens it. The task's other fields stay; done
-   * ends a repeating schedule.
+   * Ticking a task marks it done; unticking reopens it. The task's other fields stay, as a PUT
+   * keeps what it leaves out; done ends a repeating schedule.
    */
   const setDone = (task: Task, done: boolean) =>
     update.mutate({
       params: { path: { env, id, task: task.id } },
-      body: {
-        title: task.title,
-        details: task.details,
-        due: task.due,
-        status: done ? "done" : "open",
-        schedule: task.schedule,
-        sandboxId: task.sandboxId,
-      },
+      body: { title: task.title, status: done ? "done" : "open" },
     })
 
   const titles = new Map(list.map((t) => [t.id, t.title]))
-  const activity = [
-    ...(beats.data ?? []).map((b) => ({
-      key: b.id,
-      at: b.at,
-      text: beatLabel(b),
-      chatId: b.chatId,
-    })),
-    ...(runs.data ?? []).map((r) => ({
-      key: r.id,
-      at: r.at,
-      text: runLabel(r, titles.get(r.taskId) ?? "a task"),
-      chatId: r.chatId,
-    })),
-  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  const quietRuns = (runs.data ?? []).filter((r) => r.quiet).length
+  const activity = foldQuiet(
+    [
+      ...(beats.data ?? []).map((b) => ({
+        key: b.id,
+        at: b.at,
+        text: beatLabel(b),
+        chatId: b.chatId,
+      })),
+      ...(runs.data ?? []).map((r) => ({
+        key: r.id,
+        at: r.at,
+        text: runLabel(r, titles.get(r.taskId) ?? "a task"),
+        chatId: r.chatId,
+        quiet: r.quiet ? r.taskId : undefined,
+      })),
+    ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+    titles
+  )
 
   return (
     <div className="max-w-3xl space-y-8">
@@ -210,11 +236,15 @@ export function TeammateTasks({
                     <span className="mt-0.5 flex flex-wrap gap-x-2 text-caption text-muted-foreground">
                       <span>
                         ⟳ {scheduleSentence(task.schedule)}
+                        {scheduleEnd(task.schedule, task.scheduleRuns ?? 0)}
+                        {task.schedule.quiet && " · quiet"}
                         {task.schedule.paused
                           ? " · paused"
                           : task.nextRunAt
                             ? ` · next ${runTime(task.nextRunAt)}`
-                            : " · no run left"}
+                            : task.schedule.repeat === "once"
+                              ? " · no run left"
+                              : " · ended"}
                       </span>
                       {task.lastRun && (
                         <span>
@@ -279,6 +309,15 @@ export function TeammateTasks({
           )}{" "}
           Only check-ins that started a chat or were skipped are listed, with
           the runs of scheduled tasks.
+          {quietRuns > 0 && (
+            <>
+              {" "}
+              {quietRuns === 1
+                ? "One run was quiet"
+                : `${quietRuns} runs were quiet`}
+              : they changed nothing, so they weren&apos;t news.
+            </>
+          )}
         </p>
         {beats.isPending || runs.isPending ? (
           <Spinner className="mx-auto block" />

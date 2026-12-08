@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -13,6 +14,9 @@ import (
 // MaxScheduled bounds a teammate's tasks with a schedule that are not done. Every run calls a
 // model on the user's key.
 const MaxScheduled = 20
+
+// MaxRuns bounds the runs a schedule may end after.
+const MaxRuns = 1000
 
 // ErrCannotRun refuses a run that can't start now, such as Run now while the teammate is busy.
 // The error says why.
@@ -63,16 +67,31 @@ func CheckSchedule(s store.TaskSchedule) error {
 	default:
 		return fmt.Errorf("%w: a schedule repeats once, on days or every few hours", teammates.ErrInvalid)
 	}
+	if s.Until != "" {
+		if _, err := time.Parse(time.DateOnly, s.Until); err != nil || len(s.Until) != len(time.DateOnly) {
+			return fmt.Errorf("%w: the last day must be YYYY-MM-DD", teammates.ErrInvalid)
+		}
+	}
+	if s.Runs < 0 || s.Runs > MaxRuns {
+		return fmt.Errorf("%w: a schedule ends after 1 to %d runs, or 0 for no limit", teammates.ErrInvalid, MaxRuns)
+	}
 	return nil
+}
+
+// Ends reports whether a schedule ends by itself: it runs once, or has a last day or a number
+// of runs. A schedule a teammate proposes must.
+func Ends(s store.TaskSchedule) bool {
+	return s.Repeat == store.RepeatOnce || s.Until != "" || s.Runs > 0
 }
 
 // normalizeSchedule keeps only the fields s's repeat uses, and its days once each, in the
 // week's order.
 func normalizeSchedule(s store.TaskSchedule) store.TaskSchedule {
-	out := store.TaskSchedule{Repeat: s.Repeat, Paused: s.Paused}
+	out := store.TaskSchedule{Repeat: s.Repeat, Paused: s.Paused, Until: strings.TrimSpace(s.Until), Runs: s.Runs, Quiet: s.Quiet}
 	switch s.Repeat {
 	case store.RepeatOnce:
 		out.Date, out.Time = s.Date, s.Time
+		out.Until, out.Runs = "", 0 // it ends by itself
 	case store.RepeatDays:
 		out.Time = s.Time
 		for _, d := range weekdays {
@@ -92,9 +111,18 @@ func normalizeSchedule(s store.TaskSchedule) store.TaskSchedule {
 }
 
 // Next returns the first run of s after after, in after's location: the scheduler passes the
-// host's local time. It is zero when there is none: s is paused, or runs once at a time that
-// has passed. A time that doesn't exist on a day the clocks go forward runs when it would have.
+// host's local time. It is zero when there is none: s is paused, runs once at a time that has
+// passed, or its last day has passed. A time that doesn't exist on a day the clocks go forward
+// runs when it would have. Next doesn't know how many runs s made: NextRun does.
 func Next(s store.TaskSchedule, after time.Time) time.Time {
+	at := next(s, after)
+	if !at.IsZero() && s.Until != "" && at.Format(time.DateOnly) > s.Until {
+		return time.Time{}
+	}
+	return at
+}
+
+func next(s store.TaskSchedule, after time.Time) time.Time {
 	if s.Paused {
 		return time.Time{}
 	}
@@ -136,9 +164,10 @@ func Next(s store.TaskSchedule, after time.Time) time.Time {
 	return time.Time{}
 }
 
-// NextRun is Next as a task keeps it: nil for none.
-func NextRun(s *store.TaskSchedule, after time.Time) *time.Time {
-	if s == nil {
+// NextRun is Next as a task keeps it, for a schedule that started runs runs: nil for none, and
+// nil once it made the runs it ends after.
+func NextRun(s *store.TaskSchedule, runs int, after time.Time) *time.Time {
+	if s == nil || s.Runs > 0 && runs >= s.Runs {
 		return nil
 	}
 	at := Next(*s, after)

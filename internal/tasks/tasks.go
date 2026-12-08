@@ -25,9 +25,59 @@ type TaskInput struct {
 	Details  string              `json:"details,omitempty" maxLength:"8192" doc:"Markdown, at most 8 KiB"`
 	Due      string              `json:"due,omitempty" maxLength:"10" doc:"A day, YYYY-MM-DD"`
 	Status   string              `json:"status,omitempty" enum:"open,in_progress,done"`
-	Schedule *store.TaskSchedule `json:"schedule,omitempty" doc:"When the task runs in a chat of its own; absent for none, so a PUT without it removes it"`
+	Schedule *store.TaskSchedule `json:"schedule,omitempty" doc:"When the task runs in a chat of its own; absent for none. A PUT without it keeps the schedule"`
 	// SandboxID is where the runs go; empty for the teammate's latest sandbox.
 	SandboxID string `json:"sandboxId,omitempty" doc:"The sandbox the runs go to; empty for the teammate's latest"`
+	// RemoveSchedule, on a PUT, takes the schedule away, which leaving it out no longer does.
+	RemoveSchedule bool `json:"removeSchedule,omitempty" doc:"PUT: removes the schedule"`
+}
+
+// Merge is a PUT's input with the fields the request left out taken from the task as it is,
+// so a client that doesn't know a field, such as the TUI or a page loaded before it existed,
+// doesn't drop it. sent holds the request's fields by name. Of a schedule, the fields older
+// clients send are its own; the end and quiet, which they don't know, are kept when left out.
+func Merge(old store.Task, in TaskInput, sent map[string]json.RawMessage) TaskInput {
+	has := func(m map[string]json.RawMessage, k string) bool {
+		_, ok := m[k]
+		return ok
+	}
+	if !has(sent, "title") {
+		in.Title = old.Title
+	}
+	if !has(sent, "details") {
+		in.Details = old.Details
+	}
+	if !has(sent, "due") {
+		in.Due = old.Due
+	}
+	if !has(sent, "status") {
+		in.Status = old.Status
+	}
+	if !has(sent, "sandboxId") {
+		in.SandboxID = old.SandboxID
+	}
+	switch {
+	case in.RemoveSchedule:
+		in.Schedule, in.SandboxID = nil, ""
+	case !has(sent, "schedule"):
+		if old.Schedule != nil {
+			kept := *old.Schedule
+			in.Schedule = &kept
+		}
+	case old.Schedule != nil && in.Schedule != nil:
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(sent["schedule"], &fields)
+		if !has(fields, "until") {
+			in.Schedule.Until = old.Schedule.Until
+		}
+		if !has(fields, "runs") {
+			in.Schedule.Runs = old.Schedule.Runs
+		}
+		if !has(fields, "quiet") {
+			in.Schedule.Quiet = old.Schedule.Quiet
+		}
+	}
+	return in
 }
 
 // Service keeps the task lists of an environment's teammates.
@@ -161,9 +211,13 @@ func (s *Service) SetStatus(ctx context.Context, envID, teammateID, id, status s
 }
 
 // schedule sets t's schedule, sandbox and next run from in. old is the task before, nil for a
-// new one: an unchanged schedule keeps its next run, so a run that is due or waiting stays.
+// new one: an unchanged schedule keeps its next run, so a run that is due or waiting stays,
+// and a changed one keeps its count of runs. A new schedule counts from none.
 func (s *Service) schedule(ctx context.Context, t *store.Task, in TaskInput, old *store.Task) error {
 	t.Schedule, t.SandboxID, t.NextRunAt = in.Schedule, in.SandboxID, nil
+	if old == nil || old.Schedule == nil || t.Schedule == nil {
+		t.ScheduleRuns = 0
+	}
 	if in.SandboxID != "" {
 		sb, err := s.Store.Sandbox(ctx, t.EnvironmentID, in.SandboxID)
 		if errors.Is(err, store.ErrNotFound) || err == nil && (sb.TeammateID != t.TeammateID || sb.BuildJobID != "" || sb.Kind != "") {
@@ -190,12 +244,23 @@ func (s *Service) schedule(ctx context.Context, t *store.Task, in TaskInput, old
 			return fmt.Errorf("%w: a teammate has at most %d scheduled tasks", teammates.ErrInvalid, MaxScheduled)
 		}
 	}
-	if old != nil && old.Status != store.TaskDone && reflect.DeepEqual(old.Schedule, t.Schedule) {
+	if old != nil && old.Status != store.TaskDone && sameTimes(old.Schedule, t.Schedule) {
 		t.NextRunAt = old.NextRunAt
 		return nil
 	}
-	t.NextRunAt = NextRun(t.Schedule, s.now().In(time.Local))
+	t.NextRunAt = NextRun(t.Schedule, t.ScheduleRuns, s.now().In(time.Local))
 	return nil
+}
+
+// sameTimes reports whether two schedules run at the same times: they differ at most in
+// whether the runs are quiet.
+func sameTimes(a, b *store.TaskSchedule) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	x, y := *a, *b
+	x.Quiet, y.Quiet = false, false
+	return reflect.DeepEqual(x, y)
 }
 
 // AddNote appends a note to the details of a task of a teammate, after a blank line. The

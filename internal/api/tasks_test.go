@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -151,9 +152,24 @@ func TestTaskScheduleAPI(t *testing.T) {
 		t.Fatalf("runs of an unknown task: %d %s", rec.Code, rec.Body)
 	}
 
-	// A PUT without a schedule removes it.
-	rec = do(h, "PUT", base+"/tasks/"+task.ID, `{"title":"CI triage","status":"open"}`)
+	// A PUT keeps what it leaves out, and a schedule's end and quiet when the schedule sent
+	// leaves them out, as the TUI and older pages do.
+	rec = do(h, "PUT", base+"/tasks/"+task.ID, `{"title":"CI triage","details":"Scope first.","schedule":{"repeat":"days","days":["mon"],"time":"09:00","runs":4,"quiet":true}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("end: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(h, "PUT", base+"/tasks/"+task.ID, `{"title":"CI triage","schedule":{"repeat":"days","days":["fri"],"time":"09:00"}}`)
 	var edited store.Task
+	if err := json.Unmarshal(rec.Body.Bytes(), &edited); rec.Code != http.StatusOK || err != nil || edited.Details != "Scope first." ||
+		edited.Status != store.TaskOpen || edited.Schedule == nil || edited.Schedule.Days[0] != "fri" || edited.Schedule.Runs != 4 || !edited.Schedule.Quiet {
+		t.Fatalf("kept: %d %s (%v)", rec.Code, rec.Body, err)
+	}
+	if rec := do(h, "PUT", base+"/tasks/"+task.ID, `{"title":"CI triage"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"quiet":true`) {
+		t.Fatalf("no schedule sent: %d %s", rec.Code, rec.Body)
+	}
+	// removeSchedule removes it.
+	rec = do(h, "PUT", base+"/tasks/"+task.ID, `{"title":"CI triage","status":"open","removeSchedule":true}`)
+	edited = store.Task{}
 	if err := json.Unmarshal(rec.Body.Bytes(), &edited); rec.Code != http.StatusOK || err != nil || edited.Schedule != nil || edited.NextRunAt != nil {
 		t.Fatalf("unscheduled: %d %s (%v)", rec.Code, rec.Body, err)
 	}

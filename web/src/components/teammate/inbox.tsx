@@ -215,7 +215,9 @@ export function ThreadInbox({
                 chat.heartbeat
                   ? "Check-in"
                   : chat.taskId
-                    ? "Scheduled"
+                    ? chat.quiet
+                      ? "Quiet run"
+                      : "Scheduled"
                     : undefined
               }
               line={

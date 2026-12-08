@@ -86,10 +86,20 @@ func (m *app) readingTask(t store.Task, w, h int) []string {
 		if t.Schedule.Repeats() {
 			when += styleDim.Render(" · repeats")
 		}
+		if s := t.Schedule; s != nil && s.Runs > 0 {
+			when += styleDim.Render(fmt.Sprintf(" · %d of %d runs", t.ScheduleRuns, s.Runs))
+		}
+		if s := t.Schedule; s != nil && s.Until != "" {
+			when += styleDim.Render(" · until " + s.Until)
+		}
 		lines = append(lines, label("NEXT RUN")+when)
 	}
 	if r := t.LastRun; r != nil {
-		lines = append(lines, label("LAST RUN")+fmt.Sprintf("%s ago", shortAge(m.now.Sub(r.At)))+styleDim.Render(" · "+r.Outcome))
+		outcome := r.Outcome
+		if r.Quiet {
+			outcome += ", quiet"
+		}
+		lines = append(lines, label("LAST RUN")+fmt.Sprintf("%s ago", shortAge(m.now.Sub(r.At)))+styleDim.Render(" · "+outcome))
 	}
 	lines = append(lines, "", styleDim.Render(clip("enter shows "+firstNonEmpty(who, "the teammate")+"; the web's teammate page edits the schedule.", w)))
 	return lines[:min(len(lines), h)]

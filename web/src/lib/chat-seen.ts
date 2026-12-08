@@ -76,9 +76,13 @@ export function markChatSeen(id: string, rev: number) {
   for (const l of listeners) l()
 }
 
-/** Whether a chat has changes this browser hasn't seen, now that its agent is done. */
+/**
+ * Whether a chat has changes this browser hasn't seen, now that its agent is done. A quiet
+ * scheduled run has none.
+ */
 export function hasNews(c: Chat, seen: Seen) {
-  if (c.state === "running") return false
+  // A quiet scheduled run changed nothing: its schedule only tells when something did.
+  if (c.state === "running" || c.quiet) return false
   const rev = seen.revs[c.id]
   // Chats are timed to the second, so one from the second of the first visit is new too.
   if (rev === undefined)

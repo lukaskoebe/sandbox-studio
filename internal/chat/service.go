@@ -128,6 +128,10 @@ type Service struct {
 	// OnTaskDone, when set, is told that a turn ended that changed the sandbox's files, or may
 	// have. A checkpoint schedule that runs after every task takes one then.
 	OnTaskDone func(sandboxID string)
+	// OnTurnEnd, when set, is told that a turn of a chat ended, before the chat is idle again,
+	// and whether it changed the sandbox's files or may have. A quiet scheduled run is marked
+	// then (heartbeat.Service.TurnEnded).
+	OnTurnEnd func(c store.Chat, t store.ChatTurn, changed bool)
 	// OnAgent, when set, is told that a chat's agent started or stopped. A harness reads its
 	// MCP config when it starts, so one that started before the computer's MCP servers
 	// changed needs a restart to get them (mcp.Service.Started).
@@ -1905,11 +1909,16 @@ func (l *live) end(r *run, resp acp.PromptResponse, err error) {
 		close(r.done)
 		return // deleted
 	}
-	if _, err := l.s.Store.EndChatTurn(ctx, l.chatID, r.turn.ID, reason, raw); err != nil && !errors.Is(err, store.ErrNotFound) {
-		l.s.log().Warn("chat: end turn", "chat", l.chatID, "err", err)
+	ended, eerr := l.s.Store.EndChatTurn(ctx, l.chatID, r.turn.ID, reason, raw)
+	if eerr != nil && !errors.Is(eerr, store.ErrNotFound) {
+		l.s.log().Warn("chat: end turn", "chat", l.chatID, "err", eerr)
 	}
-	if l.s.changes(ctx, c, r.turn) && l.s.OnTaskDone != nil {
+	changed := l.s.changes(ctx, c, r.turn)
+	if changed && l.s.OnTaskDone != nil {
 		l.s.OnTaskDone(c.SandboxID)
+	}
+	if l.s.OnTurnEnd != nil && eerr == nil {
+		l.s.OnTurnEnd(c, ended, changed)
 	}
 	l.s.retitle(c, title)
 	l.s.unlock(c, store.ChatRunning)

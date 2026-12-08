@@ -32,6 +32,7 @@ import { $api, errorMessage, errorStatus } from "@/lib/api/client"
 import {
   hourLabel,
   maxTaskDetailsBytes,
+  scheduleEnd,
   scheduleSentence,
   taskStatusLabels,
   weekdays,
@@ -62,11 +63,25 @@ const toHours = Object.fromEntries(
 /** The sandbox picker's value for the teammate's latest sandbox. */
 const latest = "latest"
 
-/** Tomorrow as YYYY-MM-DD in local time: where a new one-off schedule starts. */
-function tomorrow() {
+/** How a repeating schedule ends: never, after its last day, or after a number of runs. */
+type Ends = "never" | "until" | "runs"
+
+const endsLabels: Record<Ends, string> = {
+  never: "Never",
+  until: "On a day",
+  runs: "After a number of runs",
+}
+
+/** The day in days' time as YYYY-MM-DD in local time: 1 is tomorrow. */
+function inDays(days: number) {
   const d = new Date()
-  d.setDate(d.getDate() + 1)
+  d.setDate(d.getDate() + days)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+}
+
+/** Tomorrow: where a new one-off schedule starts. */
+function tomorrow() {
+  return inDays(1)
 }
 
 /** Adds a task to a teammate's list, or edits one. */
@@ -134,6 +149,12 @@ function TaskForm({
   const [fromHour, setFromHour] = useState(current?.fromHour ?? 8)
   const [toHour, setToHour] = useState(current?.toHour ?? 20)
   const [paused, setPaused] = useState(current?.paused ?? false)
+  const [ends, setEnds] = useState<Ends>(
+    current?.runs ? "runs" : current?.until ? "until" : "never"
+  )
+  const [until, setUntil] = useState(current?.until ?? inDays(30))
+  const [runs, setRuns] = useState(current?.runs ?? 10)
+  const [quiet, setQuiet] = useState(current?.quiet ?? false)
   const [sandboxId, setSandboxId] = useState(task?.sandboxId || latest)
   const [formError, setFormError] = useState<string>()
   const sandboxes = $api.useQuery("get", "/api/environments/{env}/sandboxes", {
@@ -147,19 +168,27 @@ function TaskForm({
     ...Object.fromEntries(owned.map((s) => [s.id, s.name])),
   }
 
+  // The end and quiet go with every schedule, empty to clear them: a PUT keeps what it
+  // leaves out of a schedule's end and quiet.
+  const end = {
+    until: repeat !== "once" && ends === "until" ? until : "",
+    runs: repeat !== "once" && ends === "runs" ? runs : 0,
+    quiet,
+  }
   const schedule: TaskSchedule | undefined =
     repeat === "off"
       ? undefined
       : repeat === "once"
-        ? { repeat, date, time, paused: paused || undefined }
+        ? { repeat, date, time, paused: paused || undefined, ...end }
         : repeat === "days"
-          ? { repeat, days, time, paused: paused || undefined }
+          ? { repeat, days, time, paused: paused || undefined, ...end }
           : {
               repeat,
               everyHours,
               fromHour,
               toHour,
               paused: paused || undefined,
+              ...end,
             }
   const scheduleError =
     repeat === "once" && (!date || !time)
@@ -171,7 +200,13 @@ function TaskForm({
           ? "Runs are every 1 to 24 hours."
           : repeat === "hours" && fromHour >= toHour
             ? "The window must end after it starts."
-            : undefined
+            : repeat !== "once" && ends === "until" && !until
+              ? "Choose the last day."
+              : repeat !== "once" &&
+                  ends === "runs" &&
+                  (!Number.isInteger(runs) || runs < 1 || runs > 1000)
+                ? "A schedule ends after 1 to 1,000 runs."
+                : undefined
 
   const titleChars = Array.from(title.trim()).length
   const detailsBytes = new TextEncoder().encode(details).length
@@ -209,17 +244,22 @@ function TaskForm({
   const submit = () => {
     if (!valid || saving) return
     setFormError(undefined)
+    // Every field is sent, empty to clear it: a PUT keeps what it leaves out.
     const body = {
       title: title.trim(),
-      details: details.trim() || undefined,
-      due: due || undefined,
+      details: details.trim(),
+      due,
       schedule,
-      sandboxId: schedule && sandboxId !== latest ? sandboxId : undefined,
+      sandboxId: schedule && sandboxId !== latest ? sandboxId : "",
     }
     if (task)
       update.mutate({
         params: { path: { env, id: teammateId, task: task.id } },
-        body: { ...body, status },
+        body: {
+          ...body,
+          status,
+          removeSchedule: !schedule && !!task.schedule ? true : undefined,
+        },
       })
     else create.mutate({ params: { path: { env, id: teammateId } }, body })
   }
@@ -443,10 +483,80 @@ function TaskForm({
             <FieldError>{scheduleError}</FieldError>
           ) : (
             <FieldDescription>
-              {scheduleSentence(schedule)}, in this Studio&apos;s local time.
-              Each run is a new chat.
+              {scheduleSentence(schedule)}
+              {scheduleEnd(schedule)}, in this Studio&apos;s local time. Each
+              run is a new chat.
             </FieldDescription>
           )}
+          {repeat !== "once" && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="task-ends">Ends</FieldLabel>
+                <Select
+                  value={ends}
+                  onValueChange={(v) => {
+                    if (v) setEnds(v)
+                  }}
+                  items={endsLabels}
+                >
+                  <SelectTrigger id="task-ends" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(endsLabels) as Ends[]).map((e) => (
+                      <SelectItem key={e} value={e}>
+                        {endsLabels[e]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              {ends === "until" && (
+                <Field>
+                  <FieldLabel htmlFor="task-until">Last day</FieldLabel>
+                  <Input
+                    id="task-until"
+                    type="date"
+                    value={until}
+                    onChange={(e) => setUntil(e.target.value)}
+                  />
+                </Field>
+              )}
+              {ends === "runs" && (
+                <Field>
+                  <FieldLabel htmlFor="task-runs">Runs</FieldLabel>
+                  <Input
+                    id="task-runs"
+                    type="number"
+                    min={1}
+                    max={1000}
+                    value={Number.isNaN(runs) ? "" : runs}
+                    onChange={(e) => setRuns(Number(e.target.value))}
+                  />
+                  {task?.scheduleRuns ? (
+                    <FieldDescription>
+                      {task.scheduleRuns} ran so far.
+                    </FieldDescription>
+                  ) : null}
+                </Field>
+              )}
+            </div>
+          )}
+          <label className="flex items-start gap-2 text-xs">
+            <Switch
+              className="mt-0.5"
+              checked={quiet}
+              onCheckedChange={setQuiet}
+            />
+            <span className="grid gap-0.5">
+              <span>Only tell me when something changed</span>
+              <span className="text-muted-foreground">
+                A run that raised no card, made no write call, pushed nothing
+                and changed no files is marked quiet and isn&apos;t news. Studio
+                decides from what it saw, not from what the agent says.
+              </span>
+            </span>
+          </label>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="task-sandbox">Computer</FieldLabel>

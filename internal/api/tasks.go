@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -58,13 +59,27 @@ func (s *Server) registerTasks(api huma.API) {
 		ID   string `path:"id" doc:"Teammate ID"`
 		Task string `path:"task" doc:"Task ID"`
 		Body tasks.TaskInput
+		// RawBody tells the fields the request sent from the ones it left out.
+		RawBody []byte
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "updateTeammateTask", Method: http.MethodPut, Path: "/api/environments/{env}/teammates/{id}/tasks/{task}", Tags: []string{"teammates"},
-		Description: "Replaces the task's title, details, due day, status, schedule and sandbox: a request without a schedule removes it. " +
+		Description: "Changes the task's title, details, due day, status, schedule and sandbox. A field the request leaves out stays as it is, " +
+			"and so do a schedule's until, runs and quiet; removeSchedule takes the schedule away. " +
 			"Status done marks the task finished, and ends a repeating schedule.",
 	}, func(ctx context.Context, in *updateTaskIn) (*struct{ Body store.Task }, error) {
-		t, err := s.tasks().Update(ctx, in.Env, in.ID, in.Task, in.Body)
+		old, err := s.Store.Task(ctx, in.Env, in.Task)
+		if err == nil && old.TeammateID != in.ID {
+			err = store.ErrNotFound
+		}
+		if err != nil {
+			return nil, apiError(err)
+		}
+		var sent map[string]json.RawMessage
+		if err := json.Unmarshal(in.RawBody, &sent); err != nil {
+			return nil, huma.Error400BadRequest("the body is not a JSON object")
+		}
+		t, err := s.tasks().Update(ctx, in.Env, in.ID, in.Task, tasks.Merge(old, in.Body, sent))
 		return &struct{ Body store.Task }{t}, apiError(err)
 	})
 

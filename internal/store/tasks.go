@@ -42,6 +42,9 @@ type Task struct {
 	SandboxID string        `json:"sandboxId,omitempty" doc:"The sandbox the runs go to; empty for the teammate's latest"`
 	NextRunAt *time.Time    `json:"nextRunAt,omitempty" doc:"When the schedule runs the task next; absent while it is paused or has no time left"`
 	LastRun   *TaskRun      `json:"lastRun,omitempty" doc:"The latest logged run"`
+	// ScheduleRuns counts the runs the schedule started, for one that ends after a number of
+	// runs. Run now doesn't count.
+	ScheduleRuns int `json:"scheduleRuns,omitempty" doc:"The runs the schedule started so far; Run now doesn't count"`
 }
 
 // Schedule repeats.
@@ -62,6 +65,11 @@ type TaskSchedule struct {
 	FromHour   int      `json:"fromHour,omitempty" minimum:"0" maximum:"23" doc:"hours: the local hour of the first run"`
 	ToHour     int      `json:"toHour,omitempty" minimum:"1" maximum:"24" doc:"hours: the local hour the runs stop before"`
 	Paused     bool     `json:"paused,omitempty" doc:"Keeps the schedule and stops the runs"`
+	// Until and Runs end the schedule: after its last run on that day, or after that many
+	// runs. Quiet runs tell the user only when they changed something.
+	Until string `json:"until,omitempty" doc:"The last day it runs, YYYY-MM-DD; empty for no last day"`
+	Runs  int    `json:"runs,omitempty" minimum:"0" maximum:"1000" doc:"How many runs it starts before it ends; 0 for no limit"`
+	Quiet bool   `json:"quiet,omitempty" doc:"Only tell the user when something changed: a run that raised no card, made no write call, pushed nothing and changed no files is marked quiet and isn't news"`
 }
 
 // Repeats reports whether the schedule runs more than once.
@@ -86,9 +94,10 @@ type TaskRun struct {
 	Outcome       string     `json:"outcome" enum:"started,done,skipped,missed" doc:"done: the teammate marked the run's work done"`
 	Reason        string     `json:"reason,omitempty" doc:"Why the run was skipped or missed"`
 	ChatID        string     `json:"chatId,omitempty" doc:"The chat the run started"`
+	Quiet         bool       `json:"quiet,omitempty" doc:"The run of a quiet schedule changed nothing: no card, write call, push or file change"`
 }
 
-const taskCols = "id, environment_id, teammate_id, title, details, status, due, created_by, created_at, updated_at, IFNULL(schedule, ''), IFNULL(sandbox_id, ''), next_run_at"
+const taskCols = "id, environment_id, teammate_id, title, details, status, due, created_by, created_at, updated_at, IFNULL(schedule, ''), IFNULL(sandbox_id, ''), next_run_at, schedule_runs"
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
@@ -96,7 +105,7 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var schedule string
 	var next sql.NullInt64
 	err := row.Scan(&t.ID, &t.EnvironmentID, &t.TeammateID, &t.Title, &t.Details, &t.Status, &t.Due, &t.CreatedBy, &created, &updated,
-		&schedule, &t.SandboxID, &next)
+		&schedule, &t.SandboxID, &next, &t.ScheduleRuns)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -221,16 +230,16 @@ func (s *Store) ScheduledTasks(ctx context.Context, envID, teammateID, except st
 	return n, err
 }
 
-// UpdateTask replaces the title, details, due, status, schedule, sandbox and next run of a
-// task of its teammate.
+// UpdateTask replaces the title, details, due, status, schedule, sandbox, next run and run
+// count of a task of its teammate.
 func (s *Store) UpdateTask(ctx context.Context, t Task) (Task, error) {
 	schedule, sandbox, next, err := scheduleArgs(t)
 	if err != nil {
 		return t, err
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE teammate_tasks SET title = ?, details = ?, due = ?, status = ?, schedule = ?, sandbox_id = ?,
-		next_run_at = ?, updated_at = ? WHERE environment_id = ? AND teammate_id = ? AND id = ?`,
-		t.Title, t.Details, t.Due, t.Status, schedule, sandbox, next, now(), t.EnvironmentID, t.TeammateID, t.ID)
+		next_run_at = ?, schedule_runs = ?, updated_at = ? WHERE environment_id = ? AND teammate_id = ? AND id = ?`,
+		t.Title, t.Details, t.Due, t.Status, schedule, sandbox, next, t.ScheduleRuns, now(), t.EnvironmentID, t.TeammateID, t.ID)
 	if err != nil {
 		return t, err
 	}
@@ -300,6 +309,22 @@ func (s *Store) MoveTaskNextRun(ctx context.Context, envID, id string, from time
 	return n > 0, err
 }
 
+// ClaimTaskRun moves a task's schedule from its run at from to next, or to none with nil, and
+// counts the run, as the run starts. False means it wasn't at from any more.
+func (s *Store) ClaimTaskRun(ctx context.Context, envID, id string, from time.Time, next *time.Time) (bool, error) {
+	var at any
+	if next != nil {
+		at = next.Unix()
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE teammate_tasks SET next_run_at = ?, schedule_runs = schedule_runs + 1
+		WHERE environment_id = ? AND id = ? AND next_run_at = ?`, at, envID, id, from.Unix())
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // StartTask marks an open task in progress, as its run starts. Other states stay.
 func (s *Store) StartTask(ctx context.Context, envID, id string) error {
 	_, err := s.db.ExecContext(ctx, "UPDATE teammate_tasks SET status = ?, updated_at = ? WHERE environment_id = ? AND id = ? AND status = ?",
@@ -353,6 +378,49 @@ func (s *Store) PruneTaskRuns(ctx context.Context, before time.Time, keep int) e
 	return err
 }
 
+// TaskRunOfChat returns the logged run that started a chat.
+func (s *Store) TaskRunOfChat(ctx context.Context, envID, chatID string) (TaskRun, error) {
+	r, err := scanTaskRun(s.db.QueryRowContext(ctx, "SELECT "+taskRunCols+" FROM task_runs r WHERE r.environment_id = ? AND r.chat_id = ?",
+		envID, chatID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, ErrNotFound
+	}
+	return r, err
+}
+
+// RunFacts are what a turn did that the user must see, from Studio's own records: the cards
+// it raised, its MCP calls to tools that don't only read, and its pushes.
+type RunFacts struct {
+	Cards, Writes, Pushes int
+}
+
+// Any reports whether there is anything to see.
+func (f RunFacts) Any() bool { return f.Cards+f.Writes+f.Pushes > 0 }
+
+// RunFacts counts what happened in a sandbox from from through to: the approvals raised there
+// that waited for the user (not the ones decided without asking), the calls of its agents to
+// MCP tools that don't say they only read, and the pushes it asked for. They count for any
+// chat of the sandbox, so a run is told apart from the user's work only by its time.
+func (s *Store) RunFacts(ctx context.Context, envID, sandboxID string, from, to time.Time) (RunFacts, error) {
+	var f RunFacts
+	a, b := from.Unix(), to.Unix()
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM approvals WHERE environment_id = ? AND sandbox_id = ? AND (
+		(created_at BETWEEN ? AND ? AND (decided_at IS NULL OR decided_at != created_at)) OR (status = 'pending' AND updated_at BETWEEN ? AND ?))`,
+		envID, sandboxID, a, b, a, b).Scan(&f.Cards)
+	if err != nil {
+		return f, err
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mcp_calls c LEFT JOIN mcp_tools t ON t.mcp_id = c.mcp_id AND t.name = c.tool
+		WHERE c.sandbox_id = ? AND c.at BETWEEN ? AND ? AND c.status NOT IN ('denied', 'off', 'limited')
+		AND IFNULL(json_extract(t.def, '$.annotations.readOnlyHint'), 0) != 1`, sandboxID, a, b).Scan(&f.Writes)
+	if err != nil {
+		return f, err
+	}
+	err = s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM git_pushes WHERE environment_id = ? AND sandbox_id = ? AND created_at BETWEEN ? AND ?",
+		envID, sandboxID, a, b).Scan(&f.Pushes)
+	return f, err
+}
+
 // RunningTaskChats counts the chats of a task's runs that are running a turn.
 func (s *Store) RunningTaskChats(ctx context.Context, envID, taskID string) (int, error) {
 	var n int
@@ -361,12 +429,12 @@ func (s *Store) RunningTaskChats(ctx context.Context, envID, taskID string) (int
 	return n, err
 }
 
-const taskRunCols = "r.id, r.environment_id, r.teammate_id, r.task_id, r.due_at, r.at, r.outcome, r.reason, IFNULL(r.chat_id, '')"
+const taskRunCols = "r.id, r.environment_id, r.teammate_id, r.task_id, r.due_at, r.at, r.outcome, r.reason, IFNULL(r.chat_id, ''), r.quiet"
 
 func scanTaskRun(row interface{ Scan(...any) error }) (TaskRun, error) {
 	var r TaskRun
 	var due, at int64
-	if err := row.Scan(&r.ID, &r.EnvironmentID, &r.TeammateID, &r.TaskID, &due, &at, &r.Outcome, &r.Reason, &r.ChatID); err != nil {
+	if err := row.Scan(&r.ID, &r.EnvironmentID, &r.TeammateID, &r.TaskID, &due, &at, &r.Outcome, &r.Reason, &r.ChatID, &r.Quiet); err != nil {
 		return r, err
 	}
 	if due != 0 {

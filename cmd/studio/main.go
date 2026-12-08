@@ -669,8 +669,12 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	}
 	// Chats drive the teammates' harnesses over ACP. Turns that ran when Studio stopped
 	// end interrupted before anything new starts.
+	// Heartbeats mark the quiet runs of scheduled tasks as their turns end (TurnEnded uses only the
+	// store, bus and log); the rest of the service is set up below.
+	beats := &heartbeat.Service{Store: st, Bus: bus, Log: log}
 	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled,
-		OnTaskDone: mgr.TaskDone, OnAgent: mcpServers.ChatAgent, OnTerminal: mcpServers.SessionStarted, Images: filepath.Join(p.Data, "chat-images")}
+		OnTaskDone: mgr.TaskDone, OnTurnEnd: beats.TurnEnded, OnAgent: mcpServers.ChatAgent, OnTerminal: mcpServers.SessionStarted,
+		Images: filepath.Join(p.Data, "chat-images")}
 	if err := chats.Recover(ctx); err != nil {
 		return fmt.Errorf("chats: %w", err)
 	}
@@ -770,8 +774,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess}
 	// Heartbeats give teammates with open tasks their check-ins, and run scheduled tasks at their
 	// times, until ctx ends (docs/teammates.md).
-	beats := &heartbeat.Service{Store: st, Sandboxes: mgr, Chats: chats, Plan: apiServer.ChatLaunch, Bus: bus, Log: log,
-		NoWait: integs.NoWaitKinds()}
+	beats.Sandboxes, beats.Chats, beats.Plan, beats.NoWait = mgr, chats, apiServer.ChatLaunch, integs.NoWaitKinds()
 	apiServer.TaskRuns = beats
 	go beats.Run(ctx)
 	// Lead writes each environment's day at its time, from what Studio records (docs/lead.md).

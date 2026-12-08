@@ -221,7 +221,8 @@ func (m *app) sessionsRead(msg sessionsLoaded) {
 			delete(s.done, x.id())
 			continue
 		}
-		if s.working[x.id()] && !m.onShow(x.id()) { // the pane shows its end
+		// The pane shows its end; a quiet scheduled run changed nothing, so it isn't news.
+		if s.working[x.id()] && !m.onShow(x.id()) && (x.kind != sessionChat || !x.chat.Quiet) {
 			if s.done == nil {
 				s.done = map[string]bool{}
 			}

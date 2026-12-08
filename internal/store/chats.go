@@ -47,6 +47,9 @@ type Chat struct {
 	Model string `json:"model,omitempty" doc:"The model the chat runs on from its next message; empty is the teammate's default"`
 	// TitleSet marks a title the user gave the chat, which the agent's titles don't replace.
 	TitleSet bool `json:"titleSet,omitempty" doc:"The user named the chat; the agent's titles no longer replace it"`
+	// Quiet marks the chat of a scheduled run that changed nothing the user must see, of a
+	// schedule that only tells the user when something changed (scheduled-tasks.md).
+	Quiet bool `json:"quiet,omitempty" doc:"A quiet scheduled run: it raised no card, made no write call, pushed nothing and changed no files, so it isn't news"`
 }
 
 // ChatTurn is one prompt and everything the agent did for it.
@@ -81,12 +84,12 @@ type ChatItem struct {
 	Rev        int64           `json:"rev"`
 }
 
-const chatCols = "id, environment_id, sandbox_id, teammate_id, harness, acp_session_id, title, state, rev, created_at, updated_at, heartbeat, task_id, model, title_set"
+const chatCols = "id, environment_id, sandbox_id, teammate_id, harness, acp_session_id, title, state, rev, created_at, updated_at, heartbeat, task_id, model, title_set, quiet"
 
 func scanChat(row interface{ Scan(...any) error }) (Chat, error) {
 	var c Chat
 	var created, updated int64
-	err := row.Scan(&c.ID, &c.EnvironmentID, &c.SandboxID, &c.TeammateID, &c.Harness, &c.ACPSessionID, &c.Title, &c.State, &c.Rev, &created, &updated, &c.Heartbeat, &c.TaskID, &c.Model, &c.TitleSet)
+	err := row.Scan(&c.ID, &c.EnvironmentID, &c.SandboxID, &c.TeammateID, &c.Harness, &c.ACPSessionID, &c.Title, &c.State, &c.Rev, &created, &updated, &c.Heartbeat, &c.TaskID, &c.Model, &c.TitleSet, &c.Quiet)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -327,6 +330,17 @@ func (s *Store) RenameChat(ctx context.Context, envID, chatID, title string) (Ch
 func (s *Store) SetChatModel(ctx context.Context, chatID, model string) error {
 	return s.inChatTx(ctx, chatID, func(tx *sql.Tx, _ int64) error {
 		_, err := tx.ExecContext(ctx, "UPDATE chats SET model = ? WHERE id = ?", model, chatID)
+		return err
+	})
+}
+
+// SetChatQuiet marks a chat quiet, or not, with its scheduled run.
+func (s *Store) SetChatQuiet(ctx context.Context, chatID string, quiet bool) error {
+	return s.inChatTx(ctx, chatID, func(tx *sql.Tx, _ int64) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE chats SET quiet = ? WHERE id = ?", quiet, chatID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "UPDATE task_runs SET quiet = ? WHERE chat_id = ?", quiet, chatID)
 		return err
 	})
 }

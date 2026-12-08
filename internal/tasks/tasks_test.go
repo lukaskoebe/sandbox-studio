@@ -278,7 +278,7 @@ func TestTaskSchedulesFromTheTab(t *testing.T) {
 	if edited, err = f.svc.Update(ctx, f.env.ID, f.iris.ID, task.ID, TaskInput{Title: "CI triage", Status: store.TaskOpen, Schedule: &paused}); err != nil || edited.NextRunAt != nil || !edited.Schedule.Paused {
 		t.Fatalf("paused: %+v (%v)", edited, err)
 	}
-	// A PUT without a schedule removes it.
+	// Update without a schedule removes it (the API merges a PUT with the task first: Merge).
 	if edited, err = f.svc.Update(ctx, f.env.ID, f.iris.ID, task.ID, TaskInput{Title: "CI triage", Status: store.TaskOpen}); err != nil || edited.Schedule != nil || edited.NextRunAt != nil {
 		t.Fatalf("removed: %+v (%v)", edited, err)
 	}

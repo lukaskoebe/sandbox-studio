@@ -78,7 +78,7 @@ export function ChatTable({
                 )}
                 {c.taskId && (
                   <Badge variant="secondary" className="shrink-0">
-                    Scheduled
+                    {c.quiet ? "Quiet run" : "Scheduled"}
                   </Badge>
                 )}
               </span>

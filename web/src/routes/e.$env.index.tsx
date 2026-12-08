@@ -520,7 +520,9 @@ function Earlier({ env }: { env: string }) {
             {c.heartbeat
               ? "Check-in"
               : c.taskId
-                ? "Scheduled run"
+                ? c.quiet
+                  ? "Quiet run"
+                  : "Scheduled run"
                 : "Started chat"}
           </span>{" "}
           {c.title ? `“${c.title}”` : "New chat"}

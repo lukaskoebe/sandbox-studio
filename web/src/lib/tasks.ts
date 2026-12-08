@@ -90,13 +90,8 @@ function daysLabel(days: Weekday[]) {
  */
 export function scheduleSentence(s: TaskSchedule) {
   switch (s.repeat) {
-    case "once": {
-      const at = new Date(`${s.date}T${s.time}`)
-      const day = Number.isNaN(at.getTime())
-        ? `${s.date}`
-        : runTime(at).split(" ").slice(0, 3).join(" ")
-      return `Once, ${day} at ${s.time}`
-    }
+    case "once":
+      return `Once, ${dayLabel(s.date ?? "")} at ${s.time}`
     case "days":
       return `Every ${daysLabel(s.days ?? [])} at ${s.time}`
     case "hours": {
@@ -106,11 +101,35 @@ export function scheduleSentence(s: TaskSchedule) {
   }
 }
 
+/** A day, YYYY-MM-DD, as a schedule words it: "Fri 30 Oct". */
+export function dayLabel(day: string) {
+  const at = new Date(`${day}T12:00`)
+  return Number.isNaN(at.getTime())
+    ? day
+    : runTime(at).split(" ").slice(0, 3).join(" ")
+}
+
+/**
+ * How a repeating schedule ends, after its sentence: ", until Fri 30 Oct", ", 3 of 5 runs"
+ * (with runs, the runs it made), or nothing for one that doesn't.
+ */
+export function scheduleEnd(s: TaskSchedule, runs?: number) {
+  const parts = []
+  if (s.until) parts.push(`until ${dayLabel(s.until)}`)
+  if (s.runs)
+    parts.push(
+      runs === undefined
+        ? `${s.runs} ${s.runs === 1 ? "run" : "runs"}`
+        : `${runs} of ${s.runs} runs`
+    )
+  return parts.map((p) => `, ${p}`).join("")
+}
+
 /** A logged run as the activity list words it, after the task's title. */
 export function runLabel(r: TaskRun, title: string) {
   switch (r.outcome) {
     case "started":
-      return `Ran “${title}”`
+      return r.quiet ? `Ran “${title}”, quiet` : `Ran “${title}”`
     case "done":
       return `Ran “${title}”, done`
     case "skipped":

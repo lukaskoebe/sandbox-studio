@@ -3447,7 +3447,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Replaces the task's title, details, due day, status, schedule and sandbox: a request without a schedule removes it. Status done marks the task finished, and ends a repeating schedule. */
+        /** @description Changes the task's title, details, due day, status, schedule and sandbox. A field the request leaves out stays as it is, and so do a schedule's until, runs and quiet; removeSchedule takes the schedule away. Status done marks the task finished, and ends a repeating schedule. */
         put: operations["updateTeammateTask"];
         post?: never;
         delete?: never;
@@ -5340,6 +5340,8 @@ export interface components {
             id: string;
             /** @description The model the chat runs on from its next message; empty is the teammate's default */
             model?: string;
+            /** @description A quiet scheduled run: it raised no card, made no write call, pushed nothing and changed no files, so it isn't news */
+            quiet?: boolean;
             /**
              * Format: int64
              * @description The chat's change counter: every change to the chat, its turns or its items raises it
@@ -10756,6 +10758,11 @@ export interface components {
             /** @description The sandbox the runs go to; empty for the teammate's latest */
             sandboxId?: string;
             schedule?: components["schemas"]["TaskSchedule"];
+            /**
+             * Format: int64
+             * @description The runs the schedule started so far; Run now doesn't count
+             */
+            scheduleRuns?: number;
             /** @enum {string} */
             status: "open" | "in_progress" | "done";
             teammateId: string;
@@ -10768,9 +10775,11 @@ export interface components {
             details?: string;
             /** @description A day, YYYY-MM-DD */
             due?: string;
+            /** @description PUT: removes the schedule */
+            removeSchedule?: boolean;
             /** @description The sandbox the runs go to; empty for the teammate's latest */
             sandboxId?: string;
-            /** @description When the task runs in a chat of its own; absent for none, so a PUT without it removes it */
+            /** @description When the task runs in a chat of its own; absent for none. A PUT without it keeps the schedule */
             schedule?: components["schemas"]["TaskSchedule"];
             /** @enum {string} */
             status?: "open" | "in_progress" | "done";
@@ -10792,6 +10801,8 @@ export interface components {
              * @enum {string}
              */
             outcome: "started" | "done" | "skipped" | "missed";
+            /** @description The run of a quiet schedule changed nothing: no card, write call, push or file change */
+            quiet?: boolean;
             /** @description Why the run was skipped or missed */
             reason?: string;
             taskId: string;
@@ -10814,8 +10825,15 @@ export interface components {
             fromHour?: number;
             /** @description Keeps the schedule and stops the runs */
             paused?: boolean;
+            /** @description Only tell the user when something changed: a run that raised no card, made no write call, pushed nothing and changed no files is marked quiet and isn't news */
+            quiet?: boolean;
             /** @enum {string} */
             repeat: "once" | "days" | "hours";
+            /**
+             * Format: int64
+             * @description How many runs it starts before it ends; 0 for no limit
+             */
+            runs?: number;
             /** @description once and days: the local time, HH:MM */
             time?: string;
             /**
@@ -10823,6 +10841,8 @@ export interface components {
              * @description hours: the local hour the runs stop before
              */
             toHour?: number;
+            /** @description The last day it runs, YYYY-MM-DD; empty for no last day */
+            until?: string;
         };
         Teammate: {
             /**

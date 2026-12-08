@@ -82,7 +82,8 @@ func (s *Service) Due(ctx context.Context, t store.Task, now time.Time) error {
 			return err
 		}
 	}
-	at, next := *t.NextRunAt, tasks.NextRun(t.Schedule, now)
+	// A run that starts counts toward the runs the schedule ends after; one that doesn't, doesn't.
+	at, next, nextRan := *t.NextRunAt, tasks.NextRun(t.Schedule, t.ScheduleRuns, now), tasks.NextRun(t.Schedule, t.ScheduleRuns+1, now)
 	if due.IsZero() {
 		_, err := s.moved(ctx, t, at, next)
 		return err
@@ -97,7 +98,7 @@ func (s *Service) Due(ctx context.Context, t store.Task, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	v, err := s.startRun(ctx, tm, t, due, func() (bool, error) { return s.moved(ctx, t, at, next) })
+	v, err := s.startRun(ctx, tm, t, due, func() (bool, error) { return s.claimed(ctx, t, at, nextRan) })
 	if err != nil {
 		return err
 	}
@@ -248,6 +249,17 @@ func (s *Service) logRun(ctx context.Context, t store.Task, run store.TaskRun) (
 		err = s.Store.StartTask(ctx, t.EnvironmentID, t.ID)
 	}
 	return run, err
+}
+
+// claimed moves t's schedule from its run at from to next as a run starts, counts the run and
+// tells the Tasks tab. False means the schedule wasn't at from any more.
+func (s *Service) claimed(ctx context.Context, t store.Task, from time.Time, next *time.Time) (bool, error) {
+	ok, err := s.Store.ClaimTaskRun(ctx, t.EnvironmentID, t.ID, from, next)
+	if err != nil {
+		return false, err
+	}
+	s.publish(t.EnvironmentID)
+	return ok, nil
 }
 
 // moved moves t's schedule from its run at from to next and tells the Tasks tab. False means the
