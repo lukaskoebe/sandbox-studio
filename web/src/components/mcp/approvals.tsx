@@ -14,6 +14,11 @@ import {
 import { CodeBlock } from "@/components/chat/markdown"
 import { SchemaForm } from "@/components/schema-form"
 import {
+  CallSentence,
+  OtherDetails,
+  useCallView,
+} from "@/components/mcp/call-view"
+import {
   ReadOnlyBadge,
   ToolDescription,
   ToolPolicySwitch,
@@ -257,6 +262,10 @@ function CallFacts({ p }: { p: CallPayload }) {
  * description, and the arguments as a form made from the tool's schema, with Raw for them
  * exactly as Allow sends them. Always allow this tool sets it to Allow from now on.
  *
+ * When the tool has a view (docs/mcp.md#a-sentence-per-call), a sentence with the call's
+ * values says what it does above the arguments it leaves out, Other details; All arguments
+ * shows the whole form again, as Edit does, with the sentence following the edit.
+ *
  * Edit turns the form editable; Allow with changes sends only what changed, which the server
  * checks against the schema before the call runs, once. A draft opens editable, with Send and
  * Decline. The agent hears what changed, with the note.
@@ -270,8 +279,10 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
   const [edited, setEdited] = useState<unknown>(() => p?.arguments ?? {})
   const [editNote, setEditNote] = useState("")
   const [raw, setRaw] = useState(false)
-  if (!p) return null
+  const [all, setAll] = useState(false)
   const env = approval.environmentId
+  const tv = useCallView(env, p)
+  if (!p) return null
   const draft = !!p.draft
   const who = p.teammate || p.computer
   const description = p.description ?? ""
@@ -282,6 +293,21 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
   const problems = editing ? checkValue(schema, edited) : []
   const changed = patch.length > 0
   const deny = draft ? "Decline" : "Deny"
+  const view = tv?.view
+  const secretNote = (
+    <>
+      Not editable here: it looks like a secret. Secrets go in{" "}
+      <Link
+        to="/e/$env/secrets"
+        params={{ env }}
+        className="underline underline-offset-2"
+      >
+        Secrets
+      </Link>
+      , where the server&rsquo;s settings use them.
+    </>
+  )
+  const whole = !view || editing || all
   return (
     <div className="grid min-w-0 gap-2 text-xs">
       {draft && (
@@ -311,6 +337,21 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
       <section aria-label="Arguments" className="grid min-w-0 gap-1">
         <div className="flex items-center gap-2">
           <span className="text-muted-foreground">Arguments</span>
+          {view && !editing && !raw && (
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-pressed={all}
+              title={
+                all
+                  ? "Show the ones the sentence leaves out"
+                  : "Show every argument in the form"
+              }
+              onClick={() => setAll(!all)}
+            >
+              All arguments
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="xs"
@@ -321,34 +362,45 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
             Raw
           </Button>
         </div>
+        {tv?.view && !raw && (
+          <CallSentence
+            tv={tv}
+            view={tv.view}
+            tool={p.tool}
+            args={shown}
+            schema={schema}
+            details={
+              whole
+                ? undefined
+                : (rest) => (
+                    <OtherDetails
+                      rest={rest}
+                      tool={p.tool}
+                      source={p.title}
+                      secretNote={secretNote}
+                    />
+                  )
+            }
+          />
+        )}
         {raw ? (
           <CodeBlock
             text={JSON.stringify(shown, null, 2)}
             className="max-h-60 overflow-y-auto break-all whitespace-pre-wrap"
           />
         ) : (
-          <SchemaForm
-            label={`Arguments of ${p.tool}`}
-            schema={schema}
-            value={shown}
-            base={asked}
-            onChange={editing ? setEdited : undefined}
-            problems={problems}
-            source={p.title}
-            secretNote={
-              <>
-                Not editable here: it looks like a secret. Secrets go in{" "}
-                <Link
-                  to="/e/$env/secrets"
-                  params={{ env }}
-                  className="underline underline-offset-2"
-                >
-                  Secrets
-                </Link>
-                , where the server&rsquo;s settings use them.
-              </>
-            }
-          />
+          whole && (
+            <SchemaForm
+              label={`Arguments of ${p.tool}`}
+              schema={schema}
+              value={shown}
+              base={asked}
+              onChange={editing ? setEdited : undefined}
+              problems={problems}
+              source={p.title}
+              secretNote={secretNote}
+            />
+          )
         )}
       </section>
       {editing && changed && (

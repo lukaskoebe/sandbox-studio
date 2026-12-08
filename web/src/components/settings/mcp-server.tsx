@@ -48,6 +48,7 @@ import {
 import { Ident } from "@/components/ident"
 import { BrokerSignInSection } from "@/components/mcp/broker-sign-in"
 import { BrokerVmSection } from "@/components/mcp/broker-vm"
+import { ToolViewLine } from "@/components/mcp/call-view"
 import { CompanionsSection } from "@/components/mcp/companions"
 import { LimitsSection, ScriptingSection } from "@/components/mcp/scripting"
 import { ServerWatches } from "@/components/mcp/watches"
@@ -643,6 +644,9 @@ function Tools({ env, server: m }: { env: string; server: McpServer }) {
   const tools = $api.useQuery("get", "/api/environments/{env}/mcp/{id}/tools", {
     params: { path: { env, id: m.id } },
   })
+  const views = $api.useQuery("get", "/api/environments/{env}/mcp/{id}/views", {
+    params: { path: { env, id: m.id } },
+  })
   const setPolicy = useSetToolPolicy()
   const list = [...(tools.data ?? [])].sort(
     (a, b) =>
@@ -735,6 +739,13 @@ function Tools({ env, server: m }: { env: string; server: McpServer }) {
                     }
                   />
                 )}
+                <ToolViewLine
+                  env={env}
+                  mcpId={m.id}
+                  tv={views.data?.find(
+                    (v) => v.tool === t.name && v.hash === t.hash
+                  )}
+                />
               </li>
             )
           })}
