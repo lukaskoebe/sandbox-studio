@@ -277,7 +277,7 @@ service manager: none starts again after it exits, nor when the computer starts.
   what the program started goes with it. `restart` stops it if it runs and starts the same
   command, in the same directory, as a new job of the same name (the chat that restarts it
   hears of its end, else the one that started it).
-- **Records.** Studio keeps each job in the `jobs` table (migration 089, `internal/store/jobs.go`):
+- **Records.** Studio keeps each job in the `jobs` table (migration 091, `internal/store/jobs.go`):
   the computer, name, command, directory, port, the chat and teammate that started it (the
   calling chat, as the guest reports it, when it is a chat of this computer), and its state:
   running, exited (with its code, or the signal that ended it), stopped (by the user or the
