@@ -824,3 +824,20 @@ func TestViewWithoutDomains(t *testing.T) {
 		t.Errorf("cleanDomains: %#v, want an empty list", got)
 	}
 }
+
+// TestRunCanceledWhileLoading: Run returns nil when Studio stops while it still loads its
+// settings, as it does once it runs.
+func TestRunCanceledWhileLoading(t *testing.T) {
+	st, err := store.Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	s := New(st, plainSealer{}, nil, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	app, tier := testApp()
+	if err := s.Run(ctx, app, tier); err != nil {
+		t.Fatalf("Run after its context ended: %v, want nil", err)
+	}
+}
