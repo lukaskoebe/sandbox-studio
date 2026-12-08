@@ -366,7 +366,7 @@ var (
 func secretLike(name string) bool {
 	spaced := camelUpper.ReplaceAllString(camelLower.ReplaceAllString(name, "${1} ${2}"), "${1} ${2}")
 	words := strings.FieldsFunc(spaced, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9')
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9')
 	})
 	for _, w := range words {
 		w = strings.ToLower(w)
