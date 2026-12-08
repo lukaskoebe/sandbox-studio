@@ -123,6 +123,20 @@ registerCustomTheme("studio", async () => ({
 /** Longer lines stay plain: a regex on one could run for a long time. */
 const maxTokenLine = 2000
 
+/**
+ * The heights the view reserves for rows and file headers it hasn't drawn yet, at a text size.
+ * They must be what is drawn: a row is --diffs-line-height (styles.css, 20px at 100% in whole
+ * pixels), and a file header the library's least height, one such line and three 8px gaps. The
+ * library never measures a header: the space for the files above the drawn ones comes from these
+ * heights, while a drawn header takes its own, so a header reserved shorter than drawn moved
+ * every line on screen by the difference each time a file left the drawn range above or came
+ * back, a jump at every file or so while scrolling.
+ */
+function diffRowHeights(scale: number) {
+  const lineHeight = Math.round(20 * scale)
+  return { lineHeight, diffHeaderHeight: lineHeight + 24 }
+}
+
 /** The workers stay once started, so the next diff opens without starting them again. */
 const pool = () =>
   getOrCreateWorkerPoolSingleton({
@@ -538,14 +552,9 @@ export default function DiffView({
       tokenizeMaxLineLength: maxTokenLine,
       maxLineDiffLength: maxTokenLine,
       stickyHeaders: true,
-      // The heights the view reserves for what it hasn't drawn yet. They must match the styles
-      // (--diffs-line-height in styles.css, 20px lines and a 40px file header at 100%): rows
-      // reserved shorter than they are drawn leave a gap at the bottom of a fast scroll until
-      // the real rows come in.
-      itemMetrics: {
-        lineHeight: Math.round(20 * scale),
-        diffHeaderHeight: Math.round(40 * scale),
-      },
+      // What the view reserves for what it hasn't drawn yet: rows reserved shorter than they
+      // are drawn leave a gap at the bottom of a fast scroll until the real rows come in.
+      itemMetrics: diffRowHeights(scale),
       disableFileHeader: !fill,
       enableGutterUtility: commentable,
       // A click on a number, a drag over several or a shift-click selects them, and the
@@ -644,7 +653,7 @@ export default function DiffView({
   const cursor = useRef<number>(undefined)
   const focusLine = useRef<number>(undefined)
   const nav = useRef<{ file: number; at: number }>(undefined)
-  const headerHeight = fill ? Math.round(40 * scale) : 0
+  const headerHeight = fill ? diffRowHeights(scale).diffHeaderHeight : 0
   /** The file being read and how far into it: less than 0 above the first one. */
   const current = () => {
     const n = nav.current

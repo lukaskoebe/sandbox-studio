@@ -1223,6 +1223,80 @@ test("a review keeps its note, comments and place across another tab and a reloa
     .toEqual([])
 })
 
+// Every line moves just as far as the view scrolls, also where one file gives way to the next:
+// a file's header drawn taller than the view reserved for it jumped the lines on screen by the
+// difference each time a file went out of the drawn range above or came back.
+test("a review's lines move with the scroll across its files, both ways", async ({
+  page,
+  api,
+  env,
+}) => {
+  const diff = [...Array(6).keys()].map((f) => [
+    `diff --git a/src/part${f}.ts b/src/part${f}.ts`,
+    "new file mode 100644",
+    "--- /dev/null",
+    `+++ b/src/part${f}.ts`,
+    "@@ -0,0 +1,60 @@",
+    ...[...Array(60).keys()].map((i) => `+export const p${f}l${i} = ${i}`),
+  ])
+  await reviewWithDiff(
+    { page, api, env },
+    "scroll",
+    [...diff.flat(), ""].join("\n")
+  )
+  const review = new URL(page.url()).searchParams.get("review")
+  await page.goto(`/e/${env}/git/reviews/${review}`)
+  const main = page.getByRole("main")
+  await expect(main.locator("[data-line]").first()).toBeVisible()
+  const scroller = page.locator("main .diff-view > *").first()
+
+  /** Where each drawn line is and how far the view is scrolled, once a frame drew them. */
+  const look = () =>
+    scroller.evaluate(async (el) => {
+      await new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done))
+      )
+      const lines: Record<string, number> = {}
+      for (const host of el.querySelectorAll("*"))
+        for (const row of host.shadowRoot?.querySelectorAll("[data-line]") ??
+          [])
+          lines[row.textContent] = row.getBoundingClientRect().top
+      return {
+        top: el.scrollTop,
+        end: el.scrollHeight - el.clientHeight,
+        lines,
+      }
+    })
+  await scroller.hover()
+  const jumps: string[] = []
+  for (const step of [300, -300]) {
+    let was = await look()
+    const done = () => (step > 0 ? was.top >= was.end - 1 : was.top <= 0)
+    for (let i = 0; i < 200 && !done(); i++) {
+      await page.mouse.wheel(0, step)
+      let now = was
+      await expect
+        .poll(async () => (now = await look()).top, { intervals: [20] })
+        .not.toBe(was.top)
+      const moved = was.top - now.top
+      let shared = 0
+      for (const [text, y] of Object.entries(now.lines)) {
+        if (!(text in was.lines)) continue
+        shared++
+        const off = y - was.lines[text] - moved
+        if (Math.abs(off) > 0.5) {
+          jumps.push(`${Math.round(off)}px at ${now.top}`)
+          break
+        }
+      }
+      expect(shared).toBeGreaterThan(0)
+      was = now
+    }
+    expect(done()).toBe(true)
+  }
+  expect(jumps).toEqual([])
+})
+
 // The push's diff is one scroll frame with its head above the first file, and a commit picked in
 // the bar narrows it to that commit's own diff, keeping the whole one behind it.
 test("a push's commits narrow its diff to one of them", async ({

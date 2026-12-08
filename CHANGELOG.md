@@ -25,6 +25,8 @@
   now waits until the VM has been shutting down for 40 seconds with its disks quiet for 10,
   then forces it off and logs that. A VM still writing to its disks gets two more minutes,
   and is never forced while it writes.
+- **A diff no longer jumps a few pixels as you scroll from one file into the next,** in a
+  review or the Changes tab. It reserved 40 px for each file's header and drew it at 44.
 
 ## v0.37.0 — 2026-12-08
 

@@ -37,9 +37,13 @@ binary embeds (`//go:embed`) and serves at `/`.
   colours are `var(--code-*)`, so a change of style or scheme needs no new highlight, and the
   rest of the style reaches it through the `--diffs-*` variables on `diffs-container` in
   `styles.css`: code at 13px on 20px lines at 100%, in rem so the text size scales it, with the
-  rows DiffView reserves (`itemMetrics`) worked out from the same text size. A line over 2000
-  characters stays plain here too. A full-length diff of several
-  files lists them (`FileOverview`), beside it from a container width of 48rem. In a review
+  rows DiffView reserves (`itemMetrics`) worked out from the same text size, and a file's header
+  as one row and the library's three 8px gaps. What it reserves must be what is drawn: the
+  library places a file's lines by the reserved height of what's above them, so any difference
+  moves the lines on screen each time a file leaves the drawn range or comes back (the e2e's
+  "lines move with the scroll" checks it). A line over 2000 characters stays plain here too. A
+  full-length diff of several files lists them (`FileOverview`), beside it from a container width
+  of 48rem. In a review
   (`fill`) the diff is the pane's one scroll frame: it fills the pane, the review's head and
   facts come in as `header` (the library's `renderCodeViewHeader`) and scroll away above the
   first file, the overview is a column beside it or, narrower, part of that header, and a push's

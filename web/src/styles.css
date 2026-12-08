@@ -489,7 +489,7 @@ diffs-container {
   --diffs-font-family: var(--font-mono);
   --diffs-header-font-family: var(--control-font);
   /* Code reads at 13px on 20px lines at 100%, and grows with the text size; the rows in whole
-     pixels, as diff-view.tsx reserves for each one. */
+     pixels, as diff-view.tsx reserves for each one, and a file's header one row and 24px. */
   --diffs-font-size: 0.8125rem;
   --diffs-line-height: round(1.25rem, 1px);
   --diffs-bg: var(--background);
