@@ -241,6 +241,32 @@
         ],
         "type": "object"
       },
+      "AllowEditedInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "description": "A note for the agent, which it reads with the changes",
+            "maxLength": 8000,
+            "type": "string"
+          },
+          "patch": {
+            "description": "What the user changed, as JSON Patch operations (replace, add, remove) on the arguments the card shows. Only these paths change: values the patch doesn't name run as the agent gave them",
+            "items": {
+              "$ref": "#/components/schemas/PatchOp"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "patch"
+        ],
+        "type": "object"
+      },
       "ApprovalTeammate": {
         "additionalProperties": false,
         "properties": {
@@ -462,6 +488,34 @@
           "status",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ArgChange": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "description": "The value the call ran with; absent for a remove"
+          },
+          "before": {
+            "description": "The value the agent gave; absent for an add"
+          },
+          "op": {
+            "enum": [
+              "replace",
+              "add",
+              "remove"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "description": "A JSON Pointer into the arguments, as /title or /labels/1",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "path"
         ],
         "type": "object"
       },
@@ -1468,7 +1522,20 @@
         "additionalProperties": false,
         "properties": {
           "arguments": {
-            "description": "The call's arguments, canonical JSON: what an Allow runs, exactly"
+            "description": "The call's arguments, canonical JSON: what an Allow runs, exactly. Once the user edited them, what the call ran with"
+          },
+          "asked": {
+            "description": "The arguments as the agent gave them, when the user edited them"
+          },
+          "changes": {
+            "description": "What the user changed, in order",
+            "items": {
+              "$ref": "#/components/schemas/ArgChange"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "computer": {
             "description": "The computer whose agent made the call",
@@ -1477,6 +1544,18 @@
           "description": {
             "description": "The tool's description, in full",
             "type": "string"
+          },
+          "destructive": {
+            "description": "The server marks the tool destructive (destructiveHint: true), a hint only",
+            "type": "boolean"
+          },
+          "draft": {
+            "description": "The agent drafted the call for the user to fill in or change, then send (studio mcp --draft); it waits for them even for a tool at Allow",
+            "type": "boolean"
+          },
+          "edited": {
+            "description": "The user changed the arguments before allowing the call: arguments are what it ran with, asked what the agent gave",
+            "type": "boolean"
           },
           "error": {
             "description": "Why the allowed call failed",
@@ -1490,8 +1569,12 @@
             "type": "string"
           },
           "note": {
-            "description": "The user's note on denying it",
+            "description": "The user's note: on denying the call, or with their edit",
             "type": "string"
+          },
+          "openWorld": {
+            "description": "The server marks the tool as reaching outside its own data (openWorldHint: true), a hint only",
+            "type": "boolean"
           },
           "readOnly": {
             "description": "The server marks the tool read-only (readOnlyHint), a hint only",
@@ -1507,6 +1590,9 @@
           "sandboxId": {
             "type": "string"
           },
+          "schema": {
+            "description": "The tool's input schema, as pinned when the call was made: what the card's form is made from and an edit is checked against"
+          },
           "state": {
             "description": "Empty while it waits",
             "enum": [
@@ -1516,6 +1602,10 @@
               "denied",
               "dismissed"
             ],
+            "type": "string"
+          },
+          "teammate": {
+            "description": "The teammate the computer belongs to",
             "type": "string"
           },
           "title": {
@@ -9433,6 +9523,10 @@
             ],
             "type": "string"
           },
+          "edited": {
+            "description": "The user edited the call's arguments on its card before it ran; argsHash is of the arguments it ran with",
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -11944,6 +12038,32 @@
             "writeOnly": true
           }
         },
+        "type": "object"
+      },
+      "PatchOp": {
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "enum": [
+              "replace",
+              "add",
+              "remove"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "description": "A JSON Pointer into the arguments, as /title or /labels/0; /labels/- adds at a list's end",
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "value": {
+            "description": "The new value, for replace and add"
+          }
+        },
+        "required": [
+          "op",
+          "path"
+        ],
         "type": "object"
       },
       "Payload": {
@@ -19754,6 +19874,70 @@
           "approvals"
         ],
         "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/approvals/{id}/allow-edited": {
+      "post": {
+        "description": "Allows a waiting mcp.call, or sends a draft, with the user's changes to its arguments. The result must still fit the tool's input as pinned when the call was made, the tool must be unchanged and not off, and no value may be a secret's; secret-like fields can't be changed. The agent gets the changes and the note with the result. A tool's policy isn't changed by an edited call.",
+        "operationId": "allowEditedMCPCall",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Approval ID of an mcp.call",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Approval ID of an mcp.call",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllowEditedInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/approvals/{id}/blobs/{oid}": {

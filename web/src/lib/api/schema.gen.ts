@@ -111,6 +111,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/approvals/{id}/allow-edited": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Allows a waiting mcp.call, or sends a draft, with the user's changes to its arguments. The result must still fit the tool's input as pinned when the call was made, the tool must be unchanged and not off, and no value may be a secret's; secret-like fields can't be changed. The agent gets the changes and the note with the result. A tool's policy isn't changed by an edited call. */
+        post: operations["allowEditedMCPCall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/approvals/{id}/blobs/{oid}": {
         parameters: {
             query?: never;
@@ -4907,6 +4924,12 @@ export interface components {
             /** @description Why the agent can't be used */
             message?: string;
         };
+        AllowEditedInBody: {
+            /** @description A note for the agent, which it reads with the changes */
+            note?: string;
+            /** @description What the user changed, as JSON Patch operations (replace, add, remove) on the arguments the card shows. Only these paths change: values the patch doesn't name run as the agent gave them */
+            patch: components["schemas"]["PatchOp"][] | null;
+        };
         ApprovalTeammate: {
             /**
              * @description The scope the card preselects
@@ -5005,6 +5028,16 @@ export interface components {
             turnBudget?: components["schemas"]["TurnCard"];
             /** Format: date-time */
             updatedAt: string;
+        };
+        ArgChange: {
+            /** @description The value the call ran with; absent for a remove */
+            after?: unknown;
+            /** @description The value the agent gave; absent for an add */
+            before?: unknown;
+            /** @enum {string} */
+            op: "replace" | "add" | "remove";
+            /** @description A JSON Pointer into the arguments, as /title or /labels/1 */
+            path: string;
         };
         AskInBody: {
             question: string;
@@ -5358,19 +5391,31 @@ export interface components {
             suffix: string;
         };
         CallPayload: {
-            /** @description The call's arguments, canonical JSON: what an Allow runs, exactly */
+            /** @description The call's arguments, canonical JSON: what an Allow runs, exactly. Once the user edited them, what the call ran with */
             arguments: unknown;
+            /** @description The arguments as the agent gave them, when the user edited them */
+            asked?: unknown;
+            /** @description What the user changed, in order */
+            changes?: components["schemas"]["ArgChange"][] | null;
             /** @description The computer whose agent made the call */
             computer: string;
             /** @description The tool's description, in full */
             description?: string;
+            /** @description The server marks the tool destructive (destructiveHint: true), a hint only */
+            destructive?: boolean;
+            /** @description The agent drafted the call for the user to fill in or change, then send (studio mcp --draft); it waits for them even for a tool at Allow */
+            draft?: boolean;
+            /** @description The user changed the arguments before allowing the call: arguments are what it ran with, asked what the agent gave */
+            edited?: boolean;
             /** @description Why the allowed call failed */
             error?: string;
             /** @description The server's slug */
             mcp: string;
             mcpId: string;
-            /** @description The user's note on denying it */
+            /** @description The user's note: on denying the call, or with their edit */
             note?: string;
+            /** @description The server marks the tool as reaching outside its own data (openWorldHint: true), a hint only */
+            openWorld?: boolean;
             /** @description The server marks the tool read-only (readOnlyHint), a hint only */
             readOnly?: boolean;
             /** @description The user allowed the tool from now on */
@@ -5378,11 +5423,15 @@ export interface components {
             /** @description The server's answer, once it ran: an MCP CallToolResult */
             result?: unknown;
             sandboxId: string;
+            /** @description The tool's input schema, as pinned when the call was made: what the card's form is made from and an edit is checked against */
+            schema?: unknown;
             /**
              * @description Empty while it waits
              * @enum {string}
              */
             state?: "running" | "done" | "failed" | "denied" | "dismissed";
+            /** @description The teammate the computer belongs to */
+            teammate?: string;
             title: string;
             tool: string;
             /** @description The hash of the tool's definition the call was made against */
@@ -8199,6 +8248,8 @@ export interface components {
             count: number;
             /** @enum {string} */
             decidedBy: "policy" | "user" | "rule" | "limit" | "watch";
+            /** @description The user edited the call's arguments on its card before it ran; argsHash is of the arguments it ran with */
+            edited?: boolean;
             id: string;
             /** Format: int64 */
             ms: number;
@@ -9082,6 +9133,14 @@ export interface components {
             values?: {
                 [key: string]: string;
             };
+        };
+        PatchOp: {
+            /** @enum {string} */
+            op: "replace" | "add" | "remove";
+            /** @description A JSON Pointer into the arguments, as /title or /labels/0; /labels/- adds at a list's end */
+            path: string;
+            /** @description The new value, for replace and add */
+            value?: unknown;
         };
         Payload: {
             /** @description What the agent found, anonymized: the issue's text above its footer */
@@ -12020,6 +12079,44 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    allowEditedMCPCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Approval ID of an mcp.call */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllowEditedInBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

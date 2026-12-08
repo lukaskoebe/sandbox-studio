@@ -17,7 +17,7 @@ import (
 // the user's edit of the call's arguments as a patch, which the server checks against the
 // tool's pinned schema before the call runs. Deciding a call as it is stays decideApproval's.
 func (s *Server) registerMCPEdit(api huma.API, tags []string) {
-	type editIn struct {
+	type allowEditedIn struct {
 		Env  string `path:"env" doc:"Environment ID"`
 		ID   string `path:"id" doc:"Approval ID of an mcp.call"`
 		Body struct {
@@ -30,7 +30,7 @@ func (s *Server) registerMCPEdit(api huma.API, tags []string) {
 		Description: "Allows a waiting mcp.call, or sends a draft, with the user's changes to its arguments. The result must still fit the tool's input " +
 			"as pinned when the call was made, the tool must be unchanged and not off, and no value may be a secret's; secret-like fields can't be " +
 			"changed. The agent gets the changes and the note with the result. A tool's policy isn't changed by an edited call.",
-	}, func(ctx context.Context, in *editIn) (*struct{ Body ApprovalView }, error) {
+	}, func(ctx context.Context, in *allowEditedIn) (*struct{ Body ApprovalView }, error) {
 		a, err := s.approvalForDevice(ctx, in.Env, in.ID)
 		if err != nil {
 			return nil, err
