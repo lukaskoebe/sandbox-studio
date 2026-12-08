@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.37.0 — 2026-12-08
 
 - **Limits on MCP calls.** Studio now limits how often each computer calls each MCP server,
   however the call is made: by the agent's MCP client, a script, or any program on the
@@ -25,9 +25,11 @@
   page and the computer's Details list watches, with their arguments, why each one ended, and
   **Stop**. A computer runs at most 5 watches and starts at most 30 an hour. The conditions use
   [gojq](https://github.com/itchyny/gojq), a new dependency, one at a time in a separate
-  process that gets 256 MiB and a second, with no access to the environment, files or modules.
-  The memory is a hard limit on Linux and Windows; on macOS a watchdog ends the process, in
-  about 30 ms in tests.
+  process with no access to the environment, files or modules, which ends past 256 MiB or a
+  second. On Linux and Windows the system also holds it to 512 MiB; on macOS only Studio's
+  watchdog does, which ended the tests' worst cases in about 30 ms.
+- **Studio's messages in a chat** (a watch's news, and Lead's messages) have an outlined
+  bubble of their own, with Markdown rendered.
 
 ## v0.36.0 — 2026-12-07
 
