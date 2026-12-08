@@ -5,6 +5,7 @@ import {
   CompassIcon,
   EyeIcon,
   InfoIcon,
+  RobotIcon,
   StopCircleIcon,
   TerminalWindowIcon,
   WarningIcon,
@@ -30,6 +31,7 @@ import { PlanCard } from "@/components/chat/plan-card"
 import { QuestionCard } from "@/components/chat/question-card"
 import { StudioLinks } from "@/components/chat/studio-link"
 import { ToolCallCard, toolPicture } from "@/components/chat/tool-call-card"
+import { JobLogButton } from "@/components/jobs"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import {
   Collapsible,
@@ -54,6 +56,7 @@ const markers: Record<MarkerKind, { icon: Icon; text: string }> = {
   compaction: { icon: ArrowsInSimpleIcon, text: "Context compacted" },
   terminal: { icon: TerminalWindowIcon, text: "Continued in the terminal" },
   undo: { icon: ArrowCounterClockwiseIcon, text: "Changes undone" },
+  job: { icon: TerminalWindowIcon, text: "A job ended" },
 }
 
 export type ItemContext = {
@@ -124,6 +127,8 @@ export function ChatItemView({
       const m = item.marker
       if (!m) return null
       const kind = markers[m.kind]
+      if (m.kind === "job" && m.job)
+        return <JobEnded env={ctx.env} text={m.text} job={m.job} />
       return (
         <Marker
           variant="separator"
@@ -178,15 +183,86 @@ function AgentText({
 
 function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
   if (!item.user) return null
-  const { lead, watch } = item.user
+  const { lead, watch, job } = item.user
   const files = sentFiles(item, ctx)
-  if (!lead && !watch) return <UserBubble u={item.user} files={files} />
+  if (!lead && !watch && !job) return <UserBubble u={item.user} files={files} />
   return (
     <div className="grid justify-items-end gap-1">
       <SentBubble text={item.user.text} files={files} />
       {lead && <FromLead env={ctx.env} lead={lead} />}
       {watch && <FromWatch watch={watch} />}
+      {job && <FromJob env={ctx.env} job={job} />}
     </div>
+  )
+}
+
+/**
+ * The line a job's end leaves in its chat (docs/agent-cli.md#jobs), and a harness's
+ * background task's: what ended, how and after how long, with the job's Logs.
+ */
+function JobEnded({
+  env,
+  text,
+  job,
+}: {
+  env: string
+  text: string
+  job: NonNullable<NonNullable<ChatItem["marker"]>["job"]>
+}) {
+  const I = job.harness ? RobotIcon : TerminalWindowIcon
+  return (
+    <Marker variant="separator" data-testid="job-ended">
+      <MarkerIcon>
+        <I />
+      </MarkerIcon>
+      <MarkerContent>
+        {text}
+        {job.id && !job.harness && (
+          <>
+            {" · "}
+            <JobLogButton
+              env={env}
+              job={{ id: job.id, name: job.name }}
+              className="h-auto px-0.5 py-0 align-baseline text-xs underline underline-offset-3"
+            />
+          </>
+        )}
+      </MarkerContent>
+    </Marker>
+  )
+}
+
+/**
+ * Who sent a job's news: Studio, for the job the chat's agent started with `studio job start`,
+ * when it exited or its computer's agent no longer knew it (docs/agent-cli.md#jobs).
+ */
+function FromJob({
+  env,
+  job,
+}: {
+  env: string
+  job: NonNullable<NonNullable<ChatItem["user"]>["job"]>
+}) {
+  return (
+    <span className="flex items-center gap-1 text-meta text-muted-foreground">
+      <TerminalWindowIcon className="size-3" aria-hidden />
+      <span>
+        Studio, from the agent's job{" "}
+        <span className="font-mono">{job.name}</span>
+        {job.event === "gone"
+          ? ", which its computer no longer knew"
+          : job.code === 0
+            ? ", which exited"
+            : job.code === -1
+              ? ", which a signal ended"
+              : `, which exited with code ${job.code}`}
+      </span>
+      <JobLogButton
+        env={env}
+        job={{ id: job.id, name: job.name }}
+        className="h-auto px-0.5 py-0"
+      />
+    </span>
   )
 }
 

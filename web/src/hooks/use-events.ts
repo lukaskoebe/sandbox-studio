@@ -94,6 +94,12 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/teammates/{teammate}/browser",
     "/api/environments/{env}/teammates/{teammate}/browser/actions",
   ],
+  // A job started or ended, or a chat's harness reported its background tasks.
+  jobs: [
+    "/api/environments/{env}/chats/{chat}/background",
+    "/api/environments/{env}/jobs",
+    "/api/environments/{env}/jobs/{id}/log",
+  ],
   builds: [
     "/api/environments/{env}/builds",
     "/api/environments/{env}/builds/{id}",

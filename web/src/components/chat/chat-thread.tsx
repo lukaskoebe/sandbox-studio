@@ -19,6 +19,7 @@ import {
   SendingMessage,
   turnUsage,
 } from "@/components/chat/chat-items"
+import { BackgroundWork } from "@/components/chat/background-work"
 import { Composer, type Prompt } from "@/components/chat/composer"
 import { OpenWorkspaceFile, PreviewSandbox } from "@/components/chat/markdown"
 import { ModelPicker } from "@/components/chat/model-picker"
@@ -719,6 +720,7 @@ function ChatComposer({
         sandbox={sandbox.data}
         waking={wake.waking}
       />
+      <BackgroundWork env={env} chat={chat} computer={sandbox.data?.name} />
       <QueuedPrompts
         env={env}
         chatId={chat.id}

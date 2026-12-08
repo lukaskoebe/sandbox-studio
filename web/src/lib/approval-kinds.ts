@@ -20,6 +20,7 @@ import {
   SealCheckIcon,
   ShieldIcon,
   SparkleIcon,
+  TerminalWindowIcon,
   ToolboxIcon,
   type Icon,
 } from "@phosphor-icons/react"
@@ -407,6 +408,26 @@ const kinds: Record<string, ApprovalKind> = {
     icon: GaugeIcon,
     area: "network",
   },
+  // Jobs that ended with no chat to tell (docs/agent-cli.md#jobs), a computer's in one card.
+  "job.ended": {
+    title: "Job",
+    summary: (a) => {
+      const j = a.job
+      if (!j) return a.subject
+      const how =
+        j.event === "gone"
+          ? "is gone"
+          : j.signal
+            ? `ended by ${j.signal}`
+            : `exited with code ${j.code}`
+      const more = j.earlier?.length
+        ? `, and ${thousands(j.earlier.length)} more`
+        : ""
+      return `Job ${j.name} on ${j.computer} ${how}${more}`
+    },
+    icon: TerminalWindowIcon,
+    area: "chat",
+  },
 }
 
 kinds["network.request"] = kinds.network
@@ -569,6 +590,8 @@ export function approvalDecision(a: Approval): string {
         ? "To the command"
         : "On Home"
   }
+  if (a.kind === "job.ended")
+    return a.status === "pending" ? "Waiting for you" : "Seen"
   if (a.kind === "mcp.tools") {
     if (a.status === "approved") return "Noted"
     if (a.status === "denied") return "Turned off"

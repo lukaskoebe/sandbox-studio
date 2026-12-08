@@ -1,0 +1,163 @@
+import type { Page } from "@playwright/test"
+import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
+
+// Jobs (docs/agent-cli.md#jobs) come from the fake guest: `studio job start` calls it as the
+// agent's CLI does (POST /api/e2e/sandboxes/{id}/calls), and a started job writes a line or two
+// and runs until it is stopped or the test ends it (POST /api/e2e/sandboxes/{id}/jobs/{name}).
+// A harness's background tasks are session updates its agent sends on its own
+// (POST /api/e2e/sandboxes/{id}/acp/{chat}/update), as Studio's Claude shim does.
+
+const done = "The tests passed."
+
+/** A computer with a teammate, and a chat whose scripted agent has answered once. */
+async function chatWithATurn(page: Page, api: Api, env: string) {
+  await api.dismissApprovals()
+  const teammate = await addTeammate(
+    api,
+    env,
+    `Jobs ${Math.random().toString(36).slice(2, 6)}`
+  )
+  const name = sandboxName("jobs")
+  const id = await api.createSandbox(name, teammate)
+  await api.guestReady(id)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const main = page.getByRole("main")
+  await main.getByRole("textbox", { name: "Message" }).fill("Run the tests")
+  await main.getByRole("button", { name: "Send" }).click()
+  await main.getByRole("button", { name: "Allow once", exact: true }).click()
+  await expect(main).toContainText(done)
+  await expect(main.getByRole("button", { name: "Send" })).toBeVisible()
+  return { id, name, chat: chat.id, main }
+}
+
+async function startJob(
+  api: Api,
+  id: string,
+  chat: string,
+  params: Record<string, unknown>
+) {
+  const res = await api.json<{ result?: { name: string }; error?: string }>(
+    "POST",
+    `/api/e2e/sandboxes/${id}/calls`,
+    { method: "job_start", params, chat, wait: true }
+  )
+  expect(res?.error).toBeUndefined()
+  return res!.result!
+}
+
+test("a chat's jobs show above the composer, with logs and Stop, and their end in the chat", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { id, name, chat, main } = await chatWithATurn(page, api, env)
+  await startJob(api, id, chat, {
+    name: "dev",
+    command: ["npm run dev"],
+    port: 5173,
+  })
+  await startJob(api, id, chat, {
+    name: "typecheck",
+    command: ["npm", "run", "typecheck"],
+  })
+
+  const strip = main.getByRole("region", { name: "Background work" })
+  await expect(strip).toContainText("2 running in the background")
+  await expect(strip).toContainText("2 jobs")
+  await strip.getByRole("button", { name: /Show/ }).click()
+  const dev = strip.locator('[data-job="dev"]')
+  await expect(dev).toContainText("npm run dev")
+  await expect(dev).toContainText(/Job · since .+ · port 5173/)
+  await expect(strip.locator('[data-job="typecheck"]')).toContainText(
+    "npm run typecheck"
+  )
+  // No harness task, so nothing for End background work to end.
+  await expect(
+    strip.getByRole("button", { name: "End background work" })
+  ).toHaveCount(0)
+
+  // Logs: what it wrote, and more as it writes.
+  await dev.getByRole("button", { name: "Logs of the job dev" }).click()
+  const dialog = page.getByRole("dialog")
+  const log = dialog.getByTestId("job-log")
+  await expect(log).toContainText("Ready in 412 ms")
+  await api.json("POST", `/api/e2e/sandboxes/${id}/jobs/dev`, {
+    output: "GET /login 200\n",
+  })
+  await expect(log).toContainText("GET /login 200")
+  await dialog.getByRole("button", { name: "Close" }).click()
+
+  // Stop: the strip counts one, and the chat has a line.
+  await dev.getByRole("button", { name: "Stop the job dev" }).click()
+  await expect(strip).toContainText("1 running in the background")
+  const ended = main.getByTestId("job-ended")
+  await expect(ended).toContainText(/Job dev stopped by the user, after/)
+  // Its Logs read the stopped job's output.
+  await ended.getByRole("button", { name: "Logs of the job dev" }).click()
+  await expect(dialog.getByTestId("job-log")).toContainText("Stopping")
+  await expect(dialog).toContainText("Stopped")
+  await dialog.getByRole("button", { name: "Close" }).click()
+
+  // A job that exits tells its chat, as Studio's message, and the agent takes it up.
+  await api.json("POST", `/api/e2e/sandboxes/${id}/jobs/typecheck`, {
+    output: "src/app.ts:4: error: type mismatch\n",
+    exit: 2,
+  })
+  await expect(strip).toHaveCount(0)
+  const news = main.getByTestId("sent-message")
+  await expect(news).toContainText("typecheck")
+  await expect(news).toContainText("type mismatch")
+  await expect(
+    main.getByText(
+      "Studio, from the agent's job typecheck, which exited with code 2"
+    )
+  ).toBeVisible()
+
+  // The computer's Details list its jobs, with their chat.
+  await page.goto(`/e/${env}/sandboxes/${id}?tab=details`)
+  const card = page.getByRole("region", { name: "Background work" })
+  await expect(card).toContainText("No job runs now.")
+  await card.getByRole("button", { name: "2 ended this week" }).click()
+  await expect(card.locator('[data-job="typecheck"]')).toContainText("Exit 2")
+  await expect(card.locator('[data-job="dev"]')).toContainText(
+    "Stopped by you"
+  )
+  await expect(card.locator('[data-job="dev"]')).toContainText("in “")
+  expect(name).toBeTruthy()
+})
+
+test("a harness's background tasks are read only, and End background work ends them", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { id, chat, main } = await chatWithATurn(page, api, env)
+  await api.json("POST", `/api/e2e/sandboxes/${id}/acp/${chat}/update`, {
+    sessionUpdate: "async_task_spawned",
+    asyncTaskId: "bg-1",
+    taskType: "background",
+    name: "Search the codebase for retries",
+  })
+  await startJob(api, id, chat, { name: "dev", command: ["npm run dev"] })
+
+  const strip = main.getByRole("region", { name: "Background work" })
+  await expect(strip).toContainText("2 running in the background")
+  await strip.getByRole("button", { name: /Show/ }).click()
+  const task = strip.locator('[data-task="bg-1"]')
+  await expect(task).toContainText("Search the codebase for retries")
+  await expect(task).toContainText("Read only")
+  await expect(task.getByRole("button")).toHaveCount(0)
+
+  // It shuts the idle agent down: the task ends with it, the job runs on.
+  await strip.getByRole("button", { name: "End background work" }).click()
+  await expect(strip).toContainText("1 running in the background")
+  await expect(strip.locator('[data-task="bg-1"]')).toHaveCount(0)
+  await expect(main.getByTestId("job-ended")).toContainText(
+    /task “?"?Search the codebase for retries"?”? ended with the agent/
+  )
+  await expect(strip.locator('[data-job="dev"]')).toBeVisible()
+})

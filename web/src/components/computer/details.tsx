@@ -8,6 +8,7 @@ import {
   HardDriveIcon,
   MonitorIcon,
   PlugsConnectedIcon,
+  TerminalWindowIcon,
   WarningIcon,
   WrenchIcon,
   type Icon,
@@ -19,6 +20,7 @@ import {
 import { BaseMark } from "@/components/base-dialog"
 import { DiskUsageList } from "@/components/computer/disk-usage"
 import { ComputerTools } from "@/components/computer/tools"
+import { ComputerJobs } from "@/components/jobs"
 import { ComputerWatches } from "@/components/mcp/watches"
 import { canCopyDisks, phase, phaseDot } from "@/components/status-badge"
 import { StatusDot } from "@/components/status-dot"
@@ -375,6 +377,13 @@ export function ComputerDetails({
               <ComputerTools env={env} sandbox={sb} />
             </Card>
           )}
+          <ComputerJobs env={env} sandboxId={sb.id}>
+            {(list) => (
+              <Card label="Background work" icon={TerminalWindowIcon}>
+                {list}
+              </Card>
+            )}
+          </ComputerJobs>
           <ComputerWatches env={env} sandboxId={sb.id}>
             {(list) => (
               <Card label="MCP watches" icon={EyeIcon}>
