@@ -182,6 +182,7 @@ func TestWatchSlowChild(t *testing.T) {
 		t.Fatalf("a round whose child didn't start: %+v", got)
 	}
 	back()
+	jqSpawn = old // the next round's child gets the usual time, which a busy host may need
 	w.set("state", "done")
 	w.clock.add(30 * time.Second)
 	w.run()
