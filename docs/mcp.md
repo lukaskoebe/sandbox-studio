@@ -82,7 +82,7 @@ server.json.
 
 A registry entry often declares less than its server needs: one for a home automation server
 may declare no environment variables while its docs name a URL and a token. The user adds such
-settings to any server, whatever its source (`internal/mcp/extras.go`, migration 097):
+settings to any server, whatever its source (`internal/mcp/extras.go`, migration 096):
 
 - A package server takes **extra environment variables**, which each of its processes gets.
 - A remote server takes **extra headers**, which Studio's MCP client sends with every request to
@@ -847,7 +847,7 @@ there too.
    arguments or anything of the user's. The write counts against memory's daily budget and
    calls, in its usage; with no teammate whose provider has a utility model, or past the
    budget, nothing is written. The view is stored per server and tool with the definition's
-   hash (`mcp_tool_views`, migration 099), so it is written once per definition. A call that
+   hash (`mcp_tool_views`, migration 097), so it is written once per definition. A call that
    fails stores nothing and the next review asks again; an answer that fails the checks is
    kept as refused, with why, and isn't asked for again until Reset or a new definition.
 3. **None**: the form, as before.
