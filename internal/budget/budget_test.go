@@ -143,7 +143,12 @@ func TestAClosedCardHoldsTheTurnsAnHour(t *testing.T) {
 	if v := spend(t, s, sb, ScheduleRun); v.OK || !v.Refused || !strings.Contains(v.Reason, "asks again at") {
 		t.Fatalf("after closing the card: %+v", v)
 	}
+	closed := *now
 	*now = now.Add(notNowFor + time.Minute)
+	if Day(*now) != Day(closed) {
+		// Run late in the evening, the hour crossed midnight: the new day's one turn comes first.
+		spend(t, s, sb, ScheduleRun)
+	}
 	if again := spend(t, s, sb, ScheduleRun); again.OK || again.Card == "" || again.Card == v.Card {
 		t.Fatalf("an hour later: %+v, want a new card", again)
 	}
