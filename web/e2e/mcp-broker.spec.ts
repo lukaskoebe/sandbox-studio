@@ -462,7 +462,10 @@ test("a local server's page shows its VM, how long it may sit idle, and Stop now
   await page.goto(`/e/${env}/settings/mcp/${created.id}`)
   const vm = page.getByRole("region", { name: "VM" })
   await expect(vm).toContainText("Stopped")
-  await expect(vm).toContainText("Starts at the next call that needs it.")
+  await expect(vm.getByRole("term").nth(1)).toHaveText("Starts")
+  await expect(vm.getByRole("definition").nth(1)).toHaveText(
+    "At the next call that needs it."
+  )
   await expect(vm.getByRole("button", { name: "Stop now" })).toHaveCount(0)
 
   // A computer's call starts it.

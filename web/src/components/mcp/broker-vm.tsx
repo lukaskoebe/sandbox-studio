@@ -82,7 +82,7 @@ export function BrokerVmSection({
   const items = Object.fromEntries(choices.map(([v, l]) => [String(v), l]))
   const running = b.state === "running"
   const stops = !running
-    ? "Starts at the next call that needs it."
+    ? "At the next call that needs it."
     : b.heldBy
       ? heldLabels[b.heldBy]
       : minutes === -1
@@ -126,7 +126,9 @@ export function BrokerVmSection({
                 : "Running"
               : "Stopped"}
           </dd>
-          <dt className="text-muted-foreground">Stops</dt>
+          <dt className="text-muted-foreground">
+            {running ? "Stops" : "Starts"}
+          </dt>
           <dd>{stops}</dd>
         </dl>
         <Field>
