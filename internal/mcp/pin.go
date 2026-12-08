@@ -82,6 +82,12 @@ func readOnly(def json.RawMessage) bool {
 	return json.Unmarshal(def, &t) == nil && t.Annotations != nil && t.Annotations.ReadOnlyHint
 }
 
+// countsAsRead tells whether a tool's calls are reads: the server marks it read-only, or the
+// user treats it as a read. Agents may watch it, and its calls count against the reads' limit.
+func countsAsRead(t store.MCPTool) bool {
+	return t.TreatAsRead || readOnly(t.Def)
+}
+
 // SetupTools pins a new server's first list: a tool the server marks read-only starts
 // allowed, every other one at review. The user sees them all in full at setup.
 func SetupTools(listed []*sdk.Tool) ([]store.MCPTool, error) {

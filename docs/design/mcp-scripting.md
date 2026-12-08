@@ -43,7 +43,8 @@ never raises a review card (`checkLimits`, `limits.go`). The order is: the tool 
 an Off tool is refused (it doesn't count); the limits; Review; the upstream call. Watches pass
 the same check.
 
-- **Read or write.** A call is a read when the pinned tool says `readOnlyHint: true`, and a
+- **Read or write.** A call is a read when the pinned tool says `readOnlyHint: true`, or the
+  user turned on **Treat as read** for it (`mcp_tools.treat_as_read`), and a
   write otherwise. The hint is the server's word, as for the Allow default.
 - **Defaults.**
 

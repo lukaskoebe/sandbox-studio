@@ -467,3 +467,75 @@ test("a watch's news goes into the chat that started it, as Studio's message", a
   await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
   await api.dismissApprovals()
 })
+
+test("a tool the server doesn't mark read-only can be watched once the user treats it as a read", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const name = sandboxName("treated")
+  const slug = sandboxName("atlas")
+  const mcpId = await addTracker(api, env, slug, "Atlas sync")
+  await api.json("PATCH", `/api/environments/${env}/mcp/${mcpId}`, {
+    scripting: true,
+  })
+  const id = await api.createSandbox(name)
+  await api.guestReady(id)
+  const { start, call } = caller(api, id)
+  const watch = { server: slug, tool: "create_issue", arguments: {} }
+
+  // Not marked read-only, it can't be watched, and the answer says who can change that.
+  const n = await start("mcp_watch", watch)
+  let refused: Call | undefined
+  await expect
+    .poll(async () => {
+      refused = await api.json<Call>(
+        "GET",
+        `/api/e2e/sandboxes/${id}/calls/${n}`
+      )
+      return refused!.done
+    })
+    .toBe(true)
+  expect(refused!.error).toContain("Treat as read")
+
+  // Only the server's page has the switch, for the tools not marked read-only.
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  const tools = page.getByRole("region", { name: "Tools" })
+  const tool = tools.getByRole("listitem", { name: "create_issue" })
+  await expect(
+    tools
+      .getByRole("listitem", { name: "search" })
+      .getByRole("switch", { name: "Treat search as read" })
+  ).toHaveCount(0)
+  const toggle = tool.getByRole("switch", {
+    name: "Treat create_issue as read",
+  })
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  await expect(tool).toContainText(
+    "Keep this on only if calling it again and again changes nothing"
+  )
+
+  // At Review it still asks once for the whole watch.
+  const pending = await call<{ status: string; watch: Watch }>(
+    "mcp_watch",
+    watch
+  )
+  expect(pending.status).toBe("awaiting approval")
+
+  // Taking the word back ends it.
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  await expect
+    .poll(async () =>
+      (await api.json<Watch[]>(
+        "GET",
+        `/api/environments/${env}/mcp/watches?sandboxId=${id}`
+      ))!.map((w) => w.state)
+    )
+    .toEqual(["stopped"])
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
+  await api.dismissApprovals()
+})

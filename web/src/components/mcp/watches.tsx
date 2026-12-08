@@ -65,7 +65,7 @@ const causeWords: Record<Cause, (w: Named) => string> = {
   "tool-review": (w) => `${w.tool} went to Review`,
   "tool-changed": (w) => `${w.tool}'s definition changed`,
   "tool-gone": (w) => `${w.server} no longer lists ${w.tool}`,
-  "not-read": (w) => `${w.tool} no longer says it only reads`,
+  "not-read": (w) => `${w.tool} no longer counts as a read`,
   refused: () => "You said not now",
   dismissed: () => "You closed its card",
   unanswered: () => "Its card waited a day without an answer",

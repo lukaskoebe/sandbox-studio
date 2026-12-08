@@ -127,6 +127,31 @@ func TestLimitsReadsWrites(t *testing.T) {
 	}
 }
 
+// TestLimitsTreatAsRead: the calls of a tool the user treats as a read count against the
+// reads, not the writes.
+func TestLimitsTreatAsRead(t *testing.T) {
+	up := newFakeUpstream(t, "new")
+	f := newFixture(t, up)
+	newClock(f)
+	m := f.create(up)
+	if err := f.st.SetMCPToolPolicy(f.ctx, m.ID, "create_issue", store.MCPAllow); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetMCPToolTreatAsRead(f.ctx, m.ID, "create_issue", true); err != nil {
+		t.Fatal(err)
+	}
+	cs := f.connect("fake", "")
+	def := DefaultLimits(false)
+	for i := range def.ReadBurst {
+		if res := call(t, cs, "create_issue", map[string]any{"text": "x"}); res.IsError {
+			t.Fatalf("call %d, past the writes' burst of %d: %q", i+1, def.WriteBurst, text(res))
+		}
+	}
+	if res := call(t, cs, "echo", map[string]any{"text": "hi"}); !res.IsError || !strings.Contains(text(res), "reads a minute") {
+		t.Fatalf("a read after the reads' burst went to create_issue: %q", text(res))
+	}
+}
+
 // TestLimitsOwnAndScripting: a server's own numbers win, and Scripting raises the defaults.
 func TestLimitsOwnAndScripting(t *testing.T) {
 	up := newFakeUpstream(t, "new")

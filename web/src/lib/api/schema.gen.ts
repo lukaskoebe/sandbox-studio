@@ -1386,7 +1386,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description A changed tool's policy applies to its new definition: setting it is taking note of the change. */
+        /** @description Sets a tool's policy, whether it's treated as a read, or both. A changed tool's policy applies to its new definition: setting it is taking note of the change. */
         patch: operations["setMCPToolPolicy"];
         trace?: never;
     };
@@ -8124,6 +8124,8 @@ export interface components {
             seenAt: string;
             /** @enum {string} */
             state: "seen" | "changed" | "removed";
+            /** @description The user treats the tool as a read though the server doesn't mark it read-only: agents may watch it, and its calls count against the reads' limit. A new definition clears it */
+            treatAsRead: boolean;
         };
         MCPToolCounts: {
             /** Format: int64 */
@@ -10789,10 +10791,12 @@ export interface components {
         };
         ToolInBody: {
             /**
-             * @description allow: calls go through; review: each call raises an mcp.call card; off: agents don't see it
+             * @description allow: calls go through; review: each call raises an mcp.call card; off: agents don't see it. Omit it to keep the policy
              * @enum {string}
              */
-            policy: "allow" | "review" | "off";
+            policy?: "allow" | "review" | "off";
+            /** @description Treat the tool as a read though the server doesn't mark it read-only: agents may watch it, and its calls count against the reads' limit. Omit it to keep it */
+            treatAsRead?: boolean;
         };
         ToolsPayload: {
             /** @description Tools the server lists that it didn't before; they are listed at review */

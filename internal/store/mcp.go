@@ -160,6 +160,10 @@ type MCPTool struct {
 	State     string          `json:"state" enum:"seen,changed,removed"`
 	SeenAt    time.Time       `json:"seenAt"`
 	ChangedAt time.Time       `json:"changedAt"`
+	// TreatAsRead is the user's word that the tool only reads though the server doesn't mark
+	// it read-only: agents may watch it, and its calls count as reads. A new definition clears
+	// it.
+	TreatAsRead bool `json:"treatAsRead" doc:"The user treats the tool as a read though the server doesn't mark it read-only: agents may watch it, and its calls count against the reads' limit. A new definition clears it"`
 }
 
 // MCPCall is a tool call an agent made through Studio.
@@ -664,13 +668,13 @@ func (s *Store) MCPServersFor(ctx context.Context, sb Sandbox) ([]MCPServer, err
 		sb.EnvironmentID, sb.ID)
 }
 
-const mcpToolCols = "mcp_id, name, def, def_hash, prev_def, policy, state, seen_at, changed_at"
+const mcpToolCols = "mcp_id, name, def, def_hash, prev_def, policy, state, seen_at, changed_at, treat_as_read"
 
 func scanMCPTool(row interface{ Scan(...any) error }) (MCPTool, error) {
 	var t MCPTool
 	var def, prev string
 	var seen, changed int64
-	err := row.Scan(&t.MCPID, &t.Name, &def, &t.Hash, &prev, &t.Policy, &t.State, &seen, &changed)
+	err := row.Scan(&t.MCPID, &t.Name, &def, &t.Hash, &prev, &t.Policy, &t.State, &seen, &changed, &t.TreatAsRead)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -729,12 +733,27 @@ func putMCPToolTx(ctx context.Context, tx *sql.Tx, t MCPTool) error {
 	if t.ChangedAt.IsZero() {
 		changed = seen
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO mcp_tools (mcp_id, name, def, def_hash, prev_def, policy, state, seen_at, changed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	// The user's Treat as read is for the definition they saw: a new one clears it.
+	_, err := tx.ExecContext(ctx, `INSERT INTO mcp_tools (mcp_id, name, def, def_hash, prev_def, policy, state, seen_at, changed_at, treat_as_read)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (mcp_id, name) DO UPDATE SET def = excluded.def, def_hash = excluded.def_hash, prev_def = excluded.prev_def,
-			policy = excluded.policy, state = excluded.state, seen_at = excluded.seen_at, changed_at = excluded.changed_at`,
-		t.MCPID, t.Name, string(t.Def), t.Hash, string(t.PrevDef), t.Policy, t.State, seen, changed)
+			policy = excluded.policy, state = excluded.state, seen_at = excluded.seen_at, changed_at = excluded.changed_at,
+			treat_as_read = CASE WHEN mcp_tools.def_hash = excluded.def_hash THEN mcp_tools.treat_as_read ELSE 0 END`,
+		t.MCPID, t.Name, string(t.Def), t.Hash, string(t.PrevDef), t.Policy, t.State, seen, changed, t.TreatAsRead)
 	return err
+}
+
+// SetMCPToolTreatAsRead sets whether the user treats a tool as a read (MCPTool.TreatAsRead).
+// ErrNotFound if the server has no such tool.
+func (s *Store) SetMCPToolTreatAsRead(ctx context.Context, mcpID, name string, read bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE mcp_tools SET treat_as_read = ? WHERE mcp_id = ? AND name = ?`, read, mcpID, name)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // SetMCPToolPolicy sets one tool's policy. Setting it takes note of a change: a changed tool

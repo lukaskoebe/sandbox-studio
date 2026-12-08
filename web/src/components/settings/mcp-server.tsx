@@ -35,6 +35,7 @@ import {
   ReadOnlyBadge,
   ToolDescription,
   ToolPolicySwitch,
+  TreatAsReadSwitch,
   refreshMcp,
   useSetToolPolicy,
 } from "@/components/mcp/tools"
@@ -615,7 +616,12 @@ function Tools({ env, server: m }: { env: string; server: McpServer }) {
             const pending =
               setPolicy.isPending &&
               setPolicy.variables.params.path.name === t.name
-            const policy = pending ? setPolicy.variables.body.policy : t.policy
+            const policy =
+              (pending ? setPolicy.variables.body.policy : undefined) ??
+              t.policy
+            const treated =
+              (pending ? setPolicy.variables.body.treatAsRead : undefined) ??
+              t.treatAsRead
             return (
               <li
                 key={t.name}
@@ -658,6 +664,19 @@ function Tools({ env, server: m }: { env: string; server: McpServer }) {
                   />
                 )}
                 <ToolDescription text={toolDescription(t.def)} />
+                {t.state !== "removed" && !toolReadOnly(t.def) && (
+                  <TreatAsReadSwitch
+                    tool={t.name}
+                    checked={treated}
+                    disabled={pending}
+                    onChange={(next) =>
+                      setPolicy.mutate({
+                        params: { path: { env, id: m.id, name: t.name } },
+                        body: { treatAsRead: next },
+                      })
+                    }
+                  />
+                )}
               </li>
             )
           })}

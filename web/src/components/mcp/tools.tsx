@@ -1,6 +1,7 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
+import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { $api, errorMessage } from "@/lib/api/client"
 import { policyHints, policyLabels, type McpPolicy } from "@/lib/mcp"
@@ -23,7 +24,7 @@ export function refreshMcp(queryClient: QueryClient) {
     void queryClient.invalidateQueries({ queryKey: ["get", path] })
 }
 
-/** Sets a tool's policy: Allow, Review or Off. */
+/** Sets a tool's policy (Allow, Review or Off), whether it's treated as a read, or both. */
 export function useSetToolPolicy() {
   const queryClient = useQueryClient()
   return $api.useMutation(
@@ -88,6 +89,41 @@ export function ReadOnlyBadge() {
     >
       Read-only
     </Badge>
+  )
+}
+
+/**
+ * The user's word that a tool the server doesn't mark read-only only reads: agents may watch
+ * it, and its calls count as reads. Only the user sets it, here; a new definition clears it.
+ */
+export function TreatAsReadSwitch({
+  tool,
+  checked,
+  onChange,
+  disabled,
+}: {
+  tool: string
+  checked: boolean
+  onChange: (next: boolean) => void
+  disabled?: boolean
+}) {
+  return (
+    <div className="grid gap-1 text-xs">
+      <label className="flex w-fit items-center gap-2">
+        <Switch
+          aria-label={`Treat ${tool} as read`}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={onChange}
+        />
+        Treat as read
+      </label>
+      <p className="text-caption text-muted-foreground">
+        {checked
+          ? "Agents may watch it, so Studio may call it as often as every 30 seconds, and its calls count as reads. Keep this on only if calling it again and again changes nothing."
+          : "The server doesn't mark it read-only. If its calls only read, agents may watch it once you turn this on."}
+      </p>
+    </div>
   )
 }
 

@@ -204,9 +204,10 @@ computer can be off meanwhile.
 - **Durations.** `--every` and `--for` take `90s`, `2m`, `1h30m` or whole seconds. Under 30 s,
   0, or a fraction of a second is a usage mistake (exit 2); so is a `--for` past 24 h.
   `--wait=false` doesn't wait.
-- **Which tools.** Read tools only (`readOnlyHint`). At Allow it starts at once; at Review the
-  user answers one card for the whole watch, and the command exits 75 until then (`--wait`
-  waits). A Review watch's `--for` starts when the user allows it; a card left a day without
+- **Which tools.** Read tools only: those the server marks `readOnlyHint`, and those the user
+  treats as reads (**Treat as read** on the server's page). At Allow it starts at once; at
+  Review the user answers one card for the whole watch, and the command exits 75 until then
+  (`--wait` waits). A Review watch's `--for` starts when the user allows it; a card left a day without
   an answer ends it. After **Not now** the same watch is refused for an hour. Write and Off
   tools are refused.
 - **When it fires.** When the answer differs from the first call's. `--select` compares only
@@ -242,7 +243,7 @@ computer can be off meanwhile.
   - the user takes the server from the computer, turns the server off, turns its Scripting
     off, or deletes it or the computer;
   - the tool is turned Off or to Review, its definition changes, the server no longer lists
-    it, or it no longer says it only reads;
+    it, or it no longer counts as a read (the user turned Treat as read off);
   - its card, at Review, gets **Not now**, is closed, or waits a day without an answer.
 - A tool argument named like a watch flag (`every`, `for`, `select`, `until`, `note`, `wait`,
   `args`) is the tool's after the tool; the watch's own flag then goes before the server:

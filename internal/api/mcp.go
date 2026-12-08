@@ -496,19 +496,31 @@ func (s *Server) registerMCP(api huma.API) {
 		ID   string `path:"id" doc:"MCP server ID"`
 		Name string `path:"name" doc:"Tool name"`
 		Body struct {
-			Policy string `json:"policy" enum:"allow,review,off" doc:"allow: calls go through; review: each call raises an mcp.call card; off: agents don't see it"`
+			Policy string `json:"policy,omitempty" enum:"allow,review,off" doc:"allow: calls go through; review: each call raises an mcp.call card; off: agents don't see it. Omit it to keep the policy"`
+			// TreatAsRead is the user's only: agents reach no route of this API.
+			TreatAsRead *bool `json:"treatAsRead,omitempty" doc:"Treat the tool as a read though the server doesn't mark it read-only: agents may watch it, and its calls count against the reads' limit. Omit it to keep it"`
 		}
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "setMCPToolPolicy", Method: http.MethodPatch, Path: "/api/environments/{env}/mcp/{id}/tools/{name}", Tags: tags,
-		Description: "A changed tool's policy applies to its new definition: setting it is taking note of the change.",
+		Description: "Sets a tool's policy, whether it's treated as a read, or both. A changed tool's policy applies to its new definition: setting it is taking note of the change.",
 	}, func(ctx context.Context, in *toolIn) (*struct{ Body store.MCPTool }, error) {
+		if in.Body.Policy == "" && in.Body.TreatAsRead == nil {
+			return nil, huma.Error422UnprocessableEntity("give policy, treatAsRead or both")
+		}
 		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
 		if err != nil {
 			return nil, err
 		}
-		if err := s.Store.SetMCPToolPolicy(ctx, m.ID, in.Name, in.Body.Policy); err != nil {
-			return nil, apiError(err)
+		if in.Body.Policy != "" {
+			if err := s.Store.SetMCPToolPolicy(ctx, m.ID, in.Name, in.Body.Policy); err != nil {
+				return nil, apiError(err)
+			}
+		}
+		if in.Body.TreatAsRead != nil {
+			if err := s.Store.SetMCPToolTreatAsRead(ctx, m.ID, in.Name, *in.Body.TreatAsRead); err != nil {
+				return nil, apiError(err)
+			}
 		}
 		svc.Changed(in.Env, m.ID)
 		t, err := s.Store.MCPTool(ctx, m.ID, in.Name)

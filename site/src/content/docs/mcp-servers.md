@@ -106,6 +106,8 @@ A server's page lists its tools, each with its full description as the server wr
 
 A tool the server marks **Read-only** starts at **Allow**; every other tool starts at **Review**. The mark is the server's word only, so read what a tool does before you allow it.
 
+Some servers mark none of their tools **Read-only**, and some tools are in between. For a tool you know only reads, turn on **Treat as read** under it: agents may then watch it, and its calls count as reads. A watch may call it as often as every 30 seconds, so turn it on only for a tool that changes nothing however often it runs. Only you can set it, and a new definition of the tool turns it off again.
+
 ## Calls that wait for you
 
 A call to a tool at **Review** shows an **MCP call** card on Home. It names the computer, the server and the tool, with what the tool says it does and the arguments as a list; **Raw** shows them exactly as Allow sends them.
@@ -118,7 +120,7 @@ Studio holds the call for 30 seconds. After that the agent hears that the call w
 
 ## Limits
 
-Studio limits how often each computer calls each server, however the call is made: by the agent's MCP client, by a script, or by any program on the computer. A call of a **Read-only** tool is a read; every other call is a write.
+Studio limits how often each computer calls each server, however the call is made: by the agent's MCP client, by a script, or by any program on the computer. A call of a **Read-only** tool, or of one you **Treat as read**, is a read; every other call is a write.
 
 | | Scripting off | Scripting on |
 | --- | --- | --- |
@@ -138,12 +140,12 @@ While it's off, an agent that runs such a command asks you once with a **wants t
 
 The switch covers Studio's commands and watches. A program on the computer that calls the server's address itself isn't stopped by it: the limits hold it, as they hold the agent's MCP client.
 
-A **watch** has Studio call one of the server's **Read-only** tools every few minutes, for up to a day, and tell the agent when the answer changes, so it doesn't poll in a loop:
+A **watch** has Studio call one of the server's **Read-only** tools, or one you **Treat as read**, every few minutes, for up to a day, and tell the agent when the answer changes, so it doesn't poll in a loop:
 
 - A tool at **Allow** is watched at once. For a tool at **Review**, an **MCP watch** card shows the tool, its arguments, how often and how long, what fires it, and where its news will go: **Allow watch** covers all its calls, and its time starts then. Other tools can't be watched.
 - When it fires, Studio writes the news into the agent's chat as a message from Studio, its result as a code block, after the turn that runs, and starts the computer if it's off. A watch started from a terminal shows on Home instead, where a computer's news gathers in one card, newest first, with **Seen**.
 - Its calls count toward the limits. A computer has at most 5 watches at once and starts at most 30 an hour; an environment has at most 20.
-- **Watches** on the server's page, and **MCP watches** in a computer's Details, list them, with **Stop**: the tool's arguments, how often, when it ends and what fires it, and for one that ended why, or what it fired with. A watch waiting for you links to its card. A watch also ends when its time runs out, after three errors in a row, or when you turn Scripting or the server off, take the server from the computer, or set the tool to **Off** or **Review**. **Activity** keeps each one's start and end.
+- **Watches** on the server's page, and **MCP watches** in a computer's Details, list them, with **Stop**: the tool's arguments, how often, when it ends and what fires it, and for one that ended why, or what it fired with. A watch waiting for you links to its card. A watch also ends when its time runs out, after three errors in a row, or when you turn Scripting or the server off, take the server from the computer, or set the tool to **Off** or **Review**, or turn its **Treat as read** off. **Activity** keeps each one's start and end.
 
 ## When a server changes its tools
 

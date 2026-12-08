@@ -204,6 +204,14 @@ func TestMCPListsAndHelp(t *testing.T) {
 	if strings.Contains(r.stdout, "default: this repository") {
 		t.Fatalf("help: Studio's own conventions in an MCP tool's help: %q", r.stdout)
 	}
+	// A tool the user treats as a read says whose word it is.
+	treated := &fakeCaller{reply: func(string, json.RawMessage) (any, error) {
+		return json.RawMessage(`{"server":{"slug":"jira","title":"Jira","status":"ready","scripting":true,"tools":1},
+"tools":[{"name":"sync","description":"Syncs.","readOnly":true,"treatedAsRead":true,"policy":"allow","inputSchema":{"type":"object"}}]}`), nil
+	}}
+	if r := runCLI(t, treated, "", nil, "mcp", "jira", "sync", "--help"); !strings.Contains(r.stdout, "a read: the user treats it as one") {
+		t.Fatalf("help of a tool treated as read: %q", r.stdout)
+	}
 	if r := runCLI(t, f, "", nil, "mcp", "--help"); r.code != ExitOK || !strings.Contains(r.stdout, "Exit codes") {
 		t.Fatalf("mcp help: %q", r.stdout)
 	}

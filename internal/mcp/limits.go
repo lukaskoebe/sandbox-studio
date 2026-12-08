@@ -18,7 +18,7 @@ import (
 // passes them, whatever its path: the harness's MCP client, `studio mcp`, a watch, or any
 // program calling https://mcp.studio.internal/<slug>. They hold per computer and server, ahead
 // of the Allow/Review gate, so a limited call never raises a card. A call of a tool the server
-// marks read-only (readOnlyHint) is a read, any other a write.
+// marks read-only (readOnlyHint), or that the user treats as a read, is a read; any other a write.
 
 // Limits are the rate limits on one computer's calls to one server: reads and writes a
 // minute, each with a burst, and calls a day.
@@ -203,7 +203,7 @@ func (g *gated) retrySeconds() int {
 // call may go on to the gate.
 func (s *Service) checkLimits(ctx context.Context, sb store.Sandbox, m store.MCPServer, t store.MCPTool) (*gated, error) {
 	lim := s.limitsFor(m)
-	write := !readOnly(t.Def)
+	write := !countsAsRead(t)
 	rate, burst, name := lim.Reads, lim.ReadBurst, "reads"
 	if write {
 		rate, burst, name = lim.Writes, lim.WriteBurst, "writes"

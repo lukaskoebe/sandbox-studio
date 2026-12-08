@@ -94,6 +94,23 @@ func TestMCPServers(t *testing.T) {
 	if err := s.SetMCPToolPolicy(ctx, created.ID, "nope", MCPOff); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("an unknown tool: %v", err)
 	}
+	// Treat as read holds while the definition does: a new one clears it.
+	must(s.SetMCPToolTreatAsRead(ctx, created.ID, "echo", true))
+	tool, _ = s.MCPTool(ctx, created.ID, "echo")
+	tool.State = MCPToolSeen
+	tool.TreatAsRead = false // what the caller passes doesn't override the user's word
+	must(s.PutMCPTools(ctx, []MCPTool{tool}))
+	if tool, _ = s.MCPTool(ctx, created.ID, "echo"); !tool.TreatAsRead {
+		t.Fatalf("the same definition lost Treat as read: %+v", tool)
+	}
+	tool.Def, tool.Hash = json.RawMessage(`{"name":"echo","description":"newer"}`), "h3"
+	must(s.PutMCPTools(ctx, []MCPTool{tool}))
+	if tool, _ = s.MCPTool(ctx, created.ID, "echo"); tool.TreatAsRead {
+		t.Fatalf("a new definition kept Treat as read: %+v", tool)
+	}
+	if err := s.SetMCPToolTreatAsRead(ctx, created.ID, "nope", true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an unknown tool: %v", err)
+	}
 
 	// Calls are pruned by age and by count.
 	old := time.Now().Add(-8 * 24 * time.Hour)

@@ -604,6 +604,16 @@ policy:
 At setup, a tool the server marks read-only (`readOnlyHint`) starts at `allow`; every other
 starts at `review`. The hint is the server's word only, so the user can change either.
 
+**Treat as read** (`treatAsRead`, `mcp_tools.treat_as_read`, migration 089) is the user's word
+that a tool the server doesn't mark read-only only reads: some servers mark none of their tools,
+and some tools are in between, such as a sync that only refreshes a cache. Agents may then
+watch it, and its calls count against the reads' limit; its policy still holds, so a watch of
+it at Review asks once. Only the user sets it, on the server's page (`PATCH
+.../mcp/{id}/tools/{name}`, which agents can't reach), next to a warning that a watch calls the
+tool again and again. It belongs to the definition the user saw: a new definition clears it,
+and turning it off ends the tool's watches. `studio mcp <server>` lists such a tool as a read,
+and its help says it is the user's word.
+
 Studio lists the tools again on a test, on each new session, and every 15 minutes. A new or
 changed tool is listed to agents at once, at `review`, even one that was allowed, and raises an
 `mcp.tools` card with the definition before and after. The tool's state is `changed` until the
@@ -641,7 +651,8 @@ whatever its path: the harness's MCP client, [`studio mcp`](agent-cli.md#mcp-ser
 (`limits.go`, [design](design/mcp-scripting.md#limits)). They come after the Off check and
 before Review, so a limited call never raises a card.
 
-- A call of a tool the server marks `readOnlyHint` is a read; any other is a write.
+- A call of a tool the server marks `readOnlyHint`, or that the user treats as a read (below), is
+  a read; any other is a write.
 - Defaults, by the server's Scripting switch: off, 30 reads a minute (burst 10), 5 writes a
   minute (burst 5) and 1,000 calls a day; on, 120 (burst 30), 20 (burst 10) and 5,000. The
   server's **Limits** set each of the three numbers; empty is the default, which the hint
@@ -676,7 +687,8 @@ the design is [design/mcp-scripting.md](design/mcp-scripting.md).
 - **What it gates.** Studio tells a `studio mcp` call from the harness's calls because it comes
   through the call socket. A program that calls `https://mcp.studio.internal/<slug>` directly
   isn't stopped by the switch: the limits hold it.
-- **Watches.** `studio mcp watch` has Studio call a read tool on the host every 30 s or more,
+- **Watches.** `studio mcp watch` has Studio call a read tool (one the server marks
+  `readOnlyHint`, or that the user treats as a read) on the host every 30 s or more,
   for up to 24 h, until its answer changes or a jq condition holds (gojq, with no environment,
   modules or input, run in a child process of Studio's own binary that gets 256 MiB and 1 s:
   a hard limit on Linux and Windows, a watchdog on macOS, see

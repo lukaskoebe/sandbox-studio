@@ -9896,6 +9896,10 @@
               "removed"
             ],
             "type": "string"
+          },
+          "treatAsRead": {
+            "description": "The user treats the tool as a read though the server doesn't mark it read-only: agents may watch it, and its calls count against the reads' limit. A new definition clears it",
+            "type": "boolean"
           }
         },
         "required": [
@@ -9905,7 +9909,8 @@
           "policy",
           "state",
           "seenAt",
-          "changedAt"
+          "changedAt",
+          "treatAsRead"
         ],
         "type": "object"
       },
@@ -17400,18 +17405,19 @@
         "additionalProperties": false,
         "properties": {
           "policy": {
-            "description": "allow: calls go through; review: each call raises an mcp.call card; off: agents don't see it",
+            "description": "allow: calls go through; review: each call raises an mcp.call card; off: agents don't see it. Omit it to keep the policy",
             "enum": [
               "allow",
               "review",
               "off"
             ],
             "type": "string"
+          },
+          "treatAsRead": {
+            "description": "Treat the tool as a read though the server doesn't mark it read-only: agents may watch it, and its calls count against the reads' limit. Omit it to keep it",
+            "type": "boolean"
           }
         },
-        "required": [
-          "policy"
-        ],
         "type": "object"
       },
       "ToolsPayload": {
@@ -23993,7 +23999,7 @@
     },
     "/api/environments/{env}/mcp/{id}/tools/{name}": {
       "patch": {
-        "description": "A changed tool's policy applies to its new definition: setting it is taking note of the change.",
+        "description": "Sets a tool's policy, whether it's treated as a read, or both. A changed tool's policy applies to its new definition: setting it is taking note of the change.",
         "operationId": "setMCPToolPolicy",
         "parameters": [
           {

@@ -734,6 +734,35 @@ func TestWatchReview(t *testing.T) {
 	}
 }
 
+// TestWatchTreatAsRead: a tool the server doesn't mark read-only can be watched once the user
+// treats it as a read; at Review it still asks once. Taking the word back ends the watch.
+func TestWatchTreatAsRead(t *testing.T) {
+	w := newWatchFixture(t)
+	if _, err := w.start(w.sb, "", `{"server":"fake","tool":"create_issue"}`); err == nil || !strings.Contains(err.Error(), "Treat as read") {
+		t.Fatalf("a write tool: %v", err)
+	}
+	if err := w.st.SetMCPToolTreatAsRead(w.ctx, w.m.ID, "create_issue", true); err != nil {
+		t.Fatal(err)
+	}
+	ans, err := w.start(w.sb, "chat-1", `{"server":"fake","tool":"create_issue","arguments":{"text":"x"}}`)
+	if err != nil || ans.Status != "awaiting approval" || ans.Watch == nil {
+		t.Fatalf("treated as read, at Review: %+v, %v", ans, err)
+	}
+	w.decide(KindWatch, w.pending(KindWatch), Decision{Action: Allow})
+	w.run()
+	if got := w.watch(ans.Watch.ID); got.State != store.WatchActive || got.Calls != 1 {
+		t.Fatalf("allowed: %+v", got)
+	}
+	if err := w.st.SetMCPToolTreatAsRead(w.ctx, w.m.ID, "create_issue", false); err != nil {
+		t.Fatal(err)
+	}
+	w.svc.Changed(w.sb.EnvironmentID, w.m.ID)
+	w.svc.watches.wg.Wait()
+	if got := w.watch(ans.Watch.ID); got.State != store.WatchStopped || got.Cause != store.CauseNotRead {
+		t.Fatalf("no longer treated as read: %+v", got)
+	}
+}
+
 // TestWatchEnds: a watch ends when Scripting goes off, its computer loses the server, its tool
 // goes off or to Review, the server is deleted, or the computer is.
 func TestWatchEnds(t *testing.T) {

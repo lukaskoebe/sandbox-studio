@@ -342,9 +342,10 @@ func (s *Service) scriptWatch(ctx context.Context, sb store.Sandbox, params json
 	if err != nil {
 		return nil, err
 	}
-	if !readOnly(t.Def) {
+	if !countsAsRead(t) {
 		return nil, integrations.ToolError("Only read tools can be watched: %s doesn't say it only reads (readOnlyHint), so each of its calls "+
-			"could change something. Call it with `studio mcp %s %s` instead.", t.Name, m.Slug, t.Name)
+			"could change something. Call it with `studio mcp %s %s` instead. If its calls only read, the user can turn on Treat as read "+
+			"for it on the server's page in Studio.", t.Name, m.Slug, t.Name)
 	}
 	if !m.Scripting {
 		g, err := s.requestScripting(ctx, sb, m, "watch", t.Name)
@@ -1065,8 +1066,8 @@ func (s *Service) watchBlocked(ctx context.Context, sb store.Sandbox, m store.MC
 		return t, end(store.CauseToolOff, "the user turned %s off", t.Name), nil
 	case t.State == store.MCPToolChanged:
 		return t, end(store.CauseToolChanged, "%s's definition changed", t.Name), nil
-	case !readOnly(t.Def):
-		return t, end(store.CauseNotRead, "%s no longer says it only reads", t.Name), nil
+	case !countsAsRead(t):
+		return t, end(store.CauseNotRead, "%s no longer counts as a read: its server doesn't mark it read-only, and the user doesn't treat it as one", t.Name), nil
 	case t.Policy == store.MCPReview && w.ApprovalID == "":
 		return t, end(store.CauseToolReview, "the user put %s at Review: start the watch again to ask them", t.Name), nil
 	}

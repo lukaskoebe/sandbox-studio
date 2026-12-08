@@ -39,7 +39,7 @@ const (
 	CauseToolReview   = "tool-review"   // its tool went to Review
 	CauseToolChanged  = "tool-changed"  // its tool's definition changed
 	CauseToolGone     = "tool-gone"     // its server no longer lists its tool
-	CauseNotRead      = "not-read"      // its tool no longer says it only reads
+	CauseNotRead      = "not-read"      // its tool no longer counts as a read
 	CauseRefused      = "refused"       // the user said Not now to its card
 	CauseDismissed    = "dismissed"     // the user closed its card without an answer
 	CauseUnanswered   = "unanswered"    // its card waited too long

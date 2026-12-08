@@ -202,11 +202,12 @@ type mcpServer struct {
 
 // mcpToolDef is a tool as mcp_tools lists it.
 type mcpToolDef struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	ReadOnly    bool           `json:"readOnly"`
-	Policy      string         `json:"policy"`
-	InputSchema map[string]any `json:"inputSchema"`
+	Name          string         `json:"name"`
+	Description   string         `json:"description"`
+	ReadOnly      bool           `json:"readOnly"`
+	TreatedAsRead bool           `json:"treatedAsRead"`
+	Policy        string         `json:"policy"`
+	InputSchema   map[string]any `json:"inputSchema"`
 }
 
 func mcpServers(ctx context.Context, c Caller, asJSON bool, env CLIEnv) int {
@@ -570,6 +571,9 @@ func printMCPToolHelp(w io.Writer, words string, t mcpToolDef, own []ownFlag, be
 	kind := "a write: it may change something"
 	if t.ReadOnly {
 		kind = "a read: the server marks it read-only"
+		if t.TreatedAsRead {
+			kind = "a read: the user treats it as one"
+		}
 	}
 	fmt.Fprintf(w, "studio %s [--flags]   (%s; policy %s)\n\n%s\n", words, kind, t.Policy, strings.TrimSpace(t.Description))
 	props, _ := t.InputSchema["properties"].(map[string]any)

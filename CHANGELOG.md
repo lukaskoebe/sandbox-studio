@@ -15,6 +15,10 @@
   package pinned to an exact version and the example's values as fields you fill in. **Set up**
   goes on as Custom JSON does; **Edit JSON** opens the draft there first. When the registry has
   no match, the tab searches npm for packages tagged `mcp`.
+- **Treat as read.** A tool its server doesn't mark read-only can now be watched: turn on
+  **Treat as read** under it on the server's page, and its calls count as reads too. Only you
+  can set it; its policy still holds, so a watch of a tool at Review asks once, and a new
+  definition of the tool turns it off again.
 - **A teammate's desk lists its threads as one list.** A card per thread, by day, was hard to
   read. The desk now opens with the cards that wait for you, then its threads as rows grouped
   by what needs you (Needs you, Working, Earlier), each with one line of where it stands and

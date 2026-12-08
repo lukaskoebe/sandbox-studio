@@ -294,9 +294,10 @@ export function McpToolsDecision({ approval }: { approval: Approval }) {
   const row = (t: ToolChange, kind: "new" | "changed") => {
     const pending =
       setPolicy.isPending && setPolicy.variables.params.path.name === t.name
-    const policy = pending
-      ? setPolicy.variables.body.policy
-      : (policies.get(t.name) ?? "review")
+    const policy =
+      (pending ? setPolicy.variables.body.policy : undefined) ??
+      policies.get(t.name) ??
+      "review"
     return (
       <li
         key={t.name}
