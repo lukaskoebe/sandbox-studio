@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -185,6 +186,12 @@ func (s *Service) ChatWork(ctx context.Context, c store.Chat, tasks Tasks) (Work
 	if w.Jobs == nil {
 		w.Jobs = []store.Job{}
 	}
+	// The store lists the running ones newest first; the chat shows them in the order they began.
+	n := 0
+	for n < len(w.Jobs) && w.Jobs[n].Running() {
+		n++
+	}
+	slices.Reverse(w.Jobs[:n])
 	if tasks != nil {
 		w.Tasks = tasks.BackgroundTasks(c.ID)
 	}

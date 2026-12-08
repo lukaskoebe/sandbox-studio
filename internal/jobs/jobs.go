@@ -113,7 +113,7 @@ func (s *Service) getMessenger() Messenger {
 	return s.messenger
 }
 
-func (s *Service) ID() string                     { return "jobs" }
+func (s *Service) ID() string                    { return "jobs" }
 func (s *Service) Routes() []gateway.VirtualHost { return nil }
 
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
@@ -709,19 +709,19 @@ func newsText(j store.Job, tail string) string {
 
 // JobEnded is a job's end on Home: a card per computer, its latest job first.
 type JobEnded struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Command   string    `json:"command"`
-	SandboxID string    `json:"sandboxId"`
-	Computer  string    `json:"computer" doc:"The computer's name"`
-	Event     string    `json:"event" enum:"exited,gone" doc:"Its program exited, or its computer's agent no longer knew it"`
-	Code      int       `json:"code"`
-	Signal    string    `json:"signal,omitempty"`
-	StartedAt time.Time `json:"startedAt"`
-	EndedAt   time.Time `json:"endedAt"`
-	Tail      string    `json:"tail,omitempty" doc:"Its last lines of output"`
-	Reason    string    `json:"reason,omitempty" doc:"Why its news is on Home, not in a chat"`
-	Earlier   []JobEnded    `json:"earlier,omitempty" doc:"The computer's jobs that ended before, newest first"`
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Command   string     `json:"command"`
+	SandboxID string     `json:"sandboxId"`
+	Computer  string     `json:"computer" doc:"The computer's name"`
+	Event     string     `json:"event" enum:"exited,gone" doc:"Its program exited, or its computer's agent no longer knew it"`
+	Code      int        `json:"code"`
+	Signal    string     `json:"signal,omitempty"`
+	StartedAt time.Time  `json:"startedAt"`
+	EndedAt   time.Time  `json:"endedAt"`
+	Tail      string     `json:"tail,omitempty" doc:"Its last lines of output"`
+	Reason    string     `json:"reason,omitempty" doc:"Why its news is on Home, not in a chat"`
+	Earlier   []JobEnded `json:"earlier,omitempty" doc:"The computer's jobs that ended before, newest first"`
 }
 
 // ReadEnded decodes a job.ended card's payload.
