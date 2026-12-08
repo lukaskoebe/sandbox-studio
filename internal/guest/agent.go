@@ -69,6 +69,9 @@ type Agent struct {
 	companionOnce sync.Once
 	companionSet  *companions // an MCP broker's companion programs
 
+	jobOnce sync.Once
+	jobSet  *jobs // the jobs agents started with `studio job start`
+
 	snapOnce sync.Once
 	snap     *snapshots // the chats' turn snapshots
 
@@ -93,6 +96,8 @@ func New(log *slog.Logger) (*Agent, error) {
 
 // Run dials the host and serves sessions until ctx is done, reconnecting with backoff.
 func (a *Agent) Run(ctx context.Context) error {
+	// The jobs of an earlier run of the agent end now, whether or not Studio asks about jobs.
+	a.jobs()
 	go func() {
 		// serveCalls returns only errors, so err is set whenever it returns.
 		if err := a.serveCalls(ctx); ctx.Err() == nil {
@@ -263,6 +268,14 @@ func (a *Agent) handle(st net.Conn) {
 		err = a.companionLog(st, br)
 	case agentproto.KindMCPCompanionTerm:
 		err = a.companionTerm(st, br, h)
+	case agentproto.KindJobStart:
+		err = a.startJob(st, br)
+	case agentproto.KindJobStop:
+		err = a.stopJob(st, br)
+	case agentproto.KindJobLog:
+		err = a.jobLog(st, br)
+	case agentproto.KindJobWatch:
+		err = a.watchJobs(st, br)
 	default:
 		err = agentproto.WriteJSONLine(st, agentproto.Error{Error: "unknown stream kind " + strconv.Quote(h.Kind)})
 	}

@@ -32,6 +32,8 @@
 //     VMs): one request line, one reply line. KindMCPCompanionWatch: one request line, then a
 //     line on each change. KindMCPCompanionTerm: one request line, then frames as KindPTY's
 //     (see companion.go).
+//   - KindJobStart, KindJobStop, KindJobLog (host → guest): one request line, one reply line.
+//     KindJobWatch: one request line, then a line on each change (see jobs.go).
 package agentproto
 
 import (

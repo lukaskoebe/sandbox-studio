@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/creack/pty"
-	"golang.org/x/sys/unix"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 )
@@ -358,9 +357,7 @@ func (s *companions) runOnce(c *companion) (int, time.Duration, error) {
 
 	// The leader's exit is seen without reaping it, so that its group can be killed while
 	// its PID is still its own: what it left running goes with it.
-	var info unix.Siginfo
-	for unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil) == unix.EINTR {
-	}
+	waitLeader(pid)
 	close(exited)
 	s.mu.Lock()
 	_ = syscall.Kill(-pid, syscall.SIGKILL)
@@ -413,10 +410,7 @@ func (s *companions) probe(c *companion, run int, exited <-chan struct{}, every 
 // outputLocked keeps p in c's screen and hands it to its terminals. A terminal that lags too
 // far is dropped; it attaches again and gets the screen.
 func (s *companions) outputLocked(c *companion, p []byte) {
-	c.screen = append(c.screen, p...)
-	if over := len(c.screen) - companionScreen; over > 0 {
-		c.screen = append(c.screen[:0], c.screen[over:]...)
-	}
+	c.screen = appendTail(c.screen, p, companionScreen)
 	for v := range c.views {
 		select {
 		case v.out <- slices.Clone(p):
