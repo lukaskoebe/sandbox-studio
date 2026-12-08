@@ -133,6 +133,8 @@ A tool the server marks **Read-only** starts at **Allow**; every other tool star
 
 Some servers mark none of their tools **Read-only**, and some tools are in between. For a tool you know only reads, turn on **Treat as read** under it: agents may then watch it, and its calls count as reads. A watch may call it as often as every 30 seconds, so turn it on only for a tool that changes nothing however often it runs. Only you can set it, and a new definition of the tool turns it off again.
 
+A teammate can suggest **Allow** or **Review** for a tool of a server its computer has, with `studio suggest tool-policy`. The server's page shows a banner with the **suggested changes** above its tools, and Home and the teammate's home list them too, marked **Suggested** and without a notification. **Apply** sets the tool as its switch does, unless its setting or definition changed since; **Decline…** takes a note for the teammate. **Off** and **Treat as read** stay yours to set.
+
 ## Calls that wait for you
 
 A call to a tool at **Review** shows an **MCP call** card on Home. It names the computer, the server and the tool, with what the tool says it does, and the arguments as a form: each argument the agent set, under its real name, with the server's own words for it, choices as their real values, dates in words, and lists and groups inside. Arguments the agent didn't set are listed as **Not set**; Studio fills in no defaults. **Destructive** and **Open world** chips show when the server marks the tool so. **Raw** shows the arguments exactly as Allow sends them.

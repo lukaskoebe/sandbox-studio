@@ -696,6 +696,13 @@ tool again and again. It belongs to the definition the user saw: a new definitio
 and turning it off ends the tool's watches. `studio mcp <server>` lists such a tool as a read,
 and its help says it is the user's word.
 
+An agent can suggest Allow or Review for a tool of a server its computer has, with `studio
+suggest tool-policy <server> <tool> --policy allow|review --reason …` ([agent
+command](agent-cli.md#suggested-changes)). The server's Tools section shows a banner, "N
+suggested changes", with the policy before and after; Apply sets it as the policy switch does
+(`suggest.setMCPToolPolicy`), and refuses it when the tool's policy or definition changed since.
+Off, Treat as read and a tool that is `changed` stay the user's alone.
+
 Studio lists the tools again on a test, on each new session, and every 15 minutes. A new or
 changed tool is listed to agents at once, at `review`, even one that was allowed, and raises an
 `mcp.tools` card with the definition before and after. The tool's state is `changed` until the

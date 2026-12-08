@@ -302,6 +302,35 @@ approval, and Allow calls the same server function as the settings page, in one 
 
 **Effort:** medium for the mechanism and two kinds.
 
+**Built** 2026-12-08 ([agent-cli.md](../agent-cli.md#suggested-changes), `internal/suggest`,
+`web/src/components/suggestion.tsx`). Kinds `suggest.createRule`, `suggest.updateRule`,
+`suggest.deleteRule` and `suggest.setMCPToolPolicy`, named after the settings operations; Apply
+calls `api.changeRule` and `api.setToolPolicy`, which the Network page's and the server page's
+handlers now call too, and writes the rule or policy with the decision in one store transaction
+(`store.ApplySuggestion`). `TestSuggestionKinds` checks every kind against `tiers.go` and the
+never list; a phone decides them with a passkey (`deviceMayDecide`). Where it differs:
+
+- **Caps.** One waiting per kind and subject (for an add the host and scope, for a change or a
+  delete the rule, for a policy the tool), 5 an hour per kind and subject, and 5 waiting per
+  teammate.
+- **Decline.** The note goes into the chat the suggestion came from, as the user's message with
+  a line naming the suggestion, and `studio wait` answers `declined` with it. It spends no turn
+  of the day.
+- **The CLI** names a rule by its host and scope, with `--id` only when several rules share
+  them, so the agent needn't know IDs; `studio info` lists them.
+- **Not offered:** environment-scoped rules, the `*` host, proxy and Caddy rules, a tool's Off
+  and Treat as read, and a tool whose definition changed (`changed`). Applied rules keep origin
+  `manual`, as the dialog's.
+- **The Suggested look** goes on `mcp.connect` and soul edits (the chip in the list). The
+  hold-and-ask network card doesn't get it: it is a held connection that stops the agent, not the
+  agent's proposal.
+- **Where they show:** the desk's and the full home's second `CardGroup` ("Suggested", dashed,
+  "No notification; Atlas doesn't wait"), a Suggested section below Needs you on Home, and the
+  banner on the Network page's Rules and on an MCP server's Tools. `usePendingApprovals` leaves
+  them out, so they count in no badge, title or notification; `usePendingSuggestions` lists them.
+- **No chat card** and no new link kind: the agent links the place with `studio:network/rule` or
+  `studio:mcp/<slug>`. No migration.
+
 ## 8. The desk as one list
 
 Today the desk is a timeline of a card per thread, with day dividers and smaller events. The

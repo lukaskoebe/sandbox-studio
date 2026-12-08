@@ -86,6 +86,12 @@ An environment-wide deny always wins. Otherwise a computer's rules come first, t
 
 Proxy and Caddy rules handle HTTP and HTTPS requests inside Studio. Studio installs a per-environment certificate authority in each computer so it can intercept TLS for these rules. A host-bound secret also uses this path when Studio needs to replace its placeholder.
 
+## Rules a teammate suggests
+
+A teammate can suggest a rule for its computer or for itself, or a change to one of those rules or its deletion, with `studio suggest`. Nothing changes until you apply it, and the teammate doesn't wait for you: you get no notification, and the card is marked **Suggested**. It shows on the teammate's home, on Home, and above the rules on the **Network** page, where a banner counts the **suggested changes**. **Details** shows the rules for the host before and after, and the teammate's reason in its words.
+
+**Apply** adds, changes or deletes the rule as the rule dialog does. If the rules for the host changed since the teammate suggested it, Studio refuses it: decline it, and the teammate can suggest it again. **Decline…** takes a note, which the teammate reads in the thread it suggested the rule in. A teammate can't suggest a Proxy or Caddy rule, a rule for the whole environment, or one for every host.
+
 ## Use a secret in a proxy rule
 
 For a **Proxy** rule, enter a header value with a secret placeholder, for example `{secret.API_TOKEN}`. Studio replaces it only for HTTPS requests to a host that the secret is bound to. See [Secrets](../secrets/).

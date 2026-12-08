@@ -64,6 +64,8 @@ work:
   Studio, so no token passes through the agent. It waits up to 30 seconds and answers
   `connected` with the server's slug, or `declined` with the user's note; the agent sees the
   server's tools after a restart. See [mcp.md](mcp.md#asking-for-a-server).
+- **`studio suggest …`** offers the user a change to a setting of the computer, such as a
+  network rule, and returns at once; see [Suggested changes](#suggested-changes).
 - **`studio mcp …`** runs the tools of the MCP servers Studio gives the computer as commands,
   and watches them; see [MCP servers](#mcp-servers).
 - **`studio job …`** runs a dev server, a watcher or any long-running program as a job, apart
@@ -183,6 +185,44 @@ something slow.
 `studio links` prints the `studio:` addresses a message can link to (`internal/agentcall/links.go`),
 without asking Studio. The web UI turns them into chips ([chat](design/chat-mode.md#links-into-studio));
 the two lists must stay in step.
+
+## Suggested changes
+
+`studio suggest` offers the user a change to one of Studio's settings for the computer
+(`internal/suggest`, [design](design/agent-work-and-review.md#7-suggested-changes)). The command
+returns at once with `suggested` and the approval ID, exit 0: the agent doesn't wait, and the
+card doesn't notify. The user sees it marked **Suggested** on the teammate's home, on Home and
+on the settings page it concerns, with the setting before and after and `--reason` in the
+agent's words, and applies or declines it.
+
+- `studio suggest rule-add <host> [--ports 443 | 80,443 | any] [--action allow|deny]
+  [--method GET] [--path /api/*] [--for computer|teammate] [--note …] --reason …` adds a
+  network rule for this computer, or every computer of its teammate.
+- `studio suggest rule-change <host> [--for …] [--id <rule>] [--ports …] [--action …] [--method …]
+  [--path …] [--note …] --reason …` changes the computer's (or teammate's) rule for the host,
+  and `studio suggest rule-delete <host> [--for …] [--id <rule>] --reason …` deletes it. With
+  several rules for the host, `--id` names one; the error lists them.
+- `studio suggest tool-policy <server> <tool> --policy allow|review --reason …` sets a tool's
+  policy on an MCP server the computer has.
+
+What it can't touch: proxy rules, rules for the environment or for every host, a tool's Off and
+Treat as read, a tool whose change waits for the user, secrets, security levels, remote access,
+updates and the teammate's own settings. Those stay the user's, in Studio.
+
+- **Apply** takes the settings page's own step (the rule dialog's, the tool's policy switch's),
+  in one transaction with the decision. It refuses a suggestion whose base moved since: the
+  rules for the host that apply to the computer, or the tool's policy and definition. The card
+  says so, and the agent may suggest again.
+- **Decline** takes an optional note, which Studio writes into the chat the suggestion came
+  from as the user's message, starting the computer if it is off; it spends no turn of the
+  day. `studio wait <id>` says what became of a suggestion: `applied`, `declined` with the
+  note, `dismissed` or `replaced`.
+- **One per subject.** A new suggestion of the same kind for the same rule (the same host and
+  scope for an add) or tool replaces the waiting one; at most 5 wait per teammate, and 5 an
+  hour for one kind and subject.
+- **Who decides.** A suggestion's tier is its settings operation's (`internal/api/tiers.go`):
+  a paired phone applies a rule or a policy with a passkey. No local-only operation can be a
+  suggestion, by a test.
 
 ## MCP servers
 

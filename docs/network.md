@@ -145,6 +145,15 @@ Matching (`policy/match.go`):
 
 Only when no rule matches does a [security level](#security-levels) decide, and then the user.
 
+An agent can suggest a rule for its computer or its teammate, or a change to one or its
+deletion, with `studio suggest rule-add|rule-change|rule-delete` ([agent
+command](agent-cli.md#suggested-changes)). Nothing changes until the user applies it: the
+Rules section shows a banner, "N suggested changes", that opens the cards, with the rules for
+the host before and after. Apply goes through the rule dialog's own step
+(`api.changeRule`, `suggest.createRule`/`updateRule`/`deleteRule`) and makes a `manual` rule;
+it refuses a suggestion whose base, the rules for the host that apply to the computer, changed
+since. Proxy and Caddy rules, environment-scoped rules and the `*` host can't be suggested.
+
 ### Request rules
 
 An allow or deny rule can also name the requests it covers: `method` (`GET`, `HEAD`, `POST`,

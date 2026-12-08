@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A teammate can suggest a change to its settings, and you apply or decline it.** `studio
+  suggest` offers a network rule for its computer or itself (add, change or delete), or Allow
+  or Review for a tool of one of its MCP servers. The card is marked **Suggested**, with the
+  setting before and after and the teammate's reason in its words; it sends no notification and
+  the teammate doesn't wait. Suggestions show on the teammate's desk, on Home, and as a banner
+  on the Network page and the MCP server's page. **Apply** changes the setting as its page
+  does, and refuses one whose setting changed since; **Decline…** takes a note, which the
+  teammate reads in its thread. Secrets, security levels, proxy rules and the like stay yours.
 - **MCP servers take settings their registry entry doesn't declare.** A local server's setup
   form and page now list its environment variables with **Add variable**, and a remote
   server's list its headers with **Add header**: each a name and a Value, shown, or a Secret,
