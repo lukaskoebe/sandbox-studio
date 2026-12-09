@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -359,7 +360,7 @@ func TestEphemeralApprovals(t *testing.T) {
 		if p.Session != id || !strings.Contains(a.Subject, "(ephemeral session "+id+")") {
 			t.Errorf("approval %+v, subject %q", p, a.Subject)
 		}
-		decide(a, integrations.Decision{Action: integrations.Allow, Remember: true})
+		decide(a, integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}})
 	}()
 	f.mustCall(f.sbAda, agentproto.MethodBrowserClick, `{"session":"`+id+`","ref":"e4"}`)
 

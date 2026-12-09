@@ -118,7 +118,7 @@ func TestShellAnswersAnApprovalAndAttachesAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the decision", func() bool { _, ok := f.decision("ap1"); return ok })
-	if d, _ := f.decision("ap1"); d.Action != "allow_once" {
+	if d, _ := f.decision("ap1"); d.Action != "allow" || d.Lifetime != "once" {
 		t.Errorf("o decided %+v", d)
 	}
 	select {

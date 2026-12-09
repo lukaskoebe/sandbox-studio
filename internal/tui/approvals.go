@@ -240,19 +240,19 @@ func hostOf(a api.ApprovalView) string {
 
 // Decision is the body of a decide call. Ports nil means the default ports of the request, and
 // an empty list any port. Method and PathPrefix narrow a rule to a browser request, and
-// BrowserOnly keeps the sandboxes' own connections out of it. Remember makes a browser action's
-// or an agent permission's decision hold from now on.
+// BrowserOnly keeps the sandboxes' own connections out of it. Lifetime is how long the answer
+// holds, in the words every kind takes: once, session, always or a time such as 1h; empty is
+// the kind's usual one.
 type Decision struct {
-	Action      string     `json:"action"`
-	Host        string     `json:"host,omitempty"`
-	Ports       *[]int     `json:"ports,omitempty"`
-	Scope       string     `json:"scope,omitempty"`
-	Method      string     `json:"method,omitempty"`
-	PathPrefix  string     `json:"pathPrefix,omitempty"`
-	BrowserOnly bool       `json:"browserOnly,omitempty"`
-	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
-	Remember    bool       `json:"remember,omitempty"`
-	Note        string     `json:"note,omitempty"`
+	Action      string `json:"action"`
+	Host        string `json:"host,omitempty"`
+	Ports       *[]int `json:"ports,omitempty"`
+	Scope       string `json:"scope,omitempty"`
+	Method      string `json:"method,omitempty"`
+	PathPrefix  string `json:"pathPrefix,omitempty"`
+	BrowserOnly bool   `json:"browserOnly,omitempty"`
+	Lifetime    string `json:"lifetime,omitempty"`
+	Note        string `json:"note,omitempty"`
 	// PullRequest, for a push whose review offers one, opens it with the push or not.
 	PullRequest *PullRequestChoice `json:"pullRequest,omitempty"`
 	// Force approves a push that rewrites its branch.
@@ -286,6 +286,11 @@ func decisionFor(a api.ApprovalView, c choice, action string) Decision {
 		}
 	}
 	return d
+}
+
+// onceFor answers a's held connections and makes no rule.
+func onceFor(a api.ApprovalView, c choice, action string) Decision {
+	return Decision{Action: action, Lifetime: "once", Scope: scopeOf(a, c)}
 }
 
 // decide answers one approval, or every host of a group with the same decision, and reports it
@@ -363,17 +368,16 @@ func (m *app) cardKey(msg tea.KeyPressMsg, c card) tea.Cmd {
 		return m.decide(c, decisionFor(a, *ch, "deny"), "Denied", "")
 	case key.Matches(msg, keyHour):
 		d := decisionFor(a, *ch, "allow")
-		expires := time.Now().Add(time.Hour)
-		d.ExpiresAt = &expires
+		d.Lifetime = "1h" // Studio counts the hour
 		return m.decide(c, d, "Allowed", hostOf(a)+" for 1 hour")
 	case key.Matches(msg, keyOnce):
-		return m.decide(c, decisionFor(a, *ch, "allow_once"), "Allowed", hostOf(a)+" once")
+		return m.decide(c, onceFor(a, *ch, "allow"), "Allowed", hostOf(a)+" once")
 	case key.Matches(msg, keyOnceDeny):
-		return m.decide(c, decisionFor(a, *ch, "deny_once"), "Denied", hostOf(a)+" once")
+		return m.decide(c, onceFor(a, *ch, "deny"), "Denied", hostOf(a)+" once")
 	case key.Matches(msg, keyIgnore):
 		return m.decide(c, decisionFor(a, *ch, "dismiss"), "Ignored", "")
 	case key.Matches(msg, keySite) && a.Network != nil && a.Network.Navigation && a.Network.Site != "":
-		return m.decide(c, decisionFor(a, *ch, "allow_site"), "Allowed", "site "+a.Network.Site+" for this browser session")
+		return m.decide(c, Decision{Action: "allow", Lifetime: "session", Scope: scopeOf(a, *ch)}, "Allowed", "site "+a.Network.Site+" for this browser session")
 	}
 	return nil
 }

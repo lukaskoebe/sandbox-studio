@@ -9,6 +9,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -314,7 +315,7 @@ var stepUpKinds = map[string]bool{
 // usual scope, and allow browser clicks. After a passkey check it may also remember a
 // decision, allow other hosts, wildcards, other or any ports and wider rules, and allow the
 // step-up kinds. Anything else needs the host. ports nil means the request's default ports.
-func deviceMayDecide(ctx context.Context, a ApprovalView, action, host string, ports []int, scope string, remember bool) error {
+func deviceMayDecide(ctx context.Context, a ApprovalView, action string, lifetime approvals.Lifetime, host string, ports []int, scope string, remember bool) error {
 	switch action {
 	case "deny", "deny_once", "dismiss":
 		return nil
@@ -333,6 +334,9 @@ func deviceMayDecide(ctx context.Context, a ApprovalView, action, host string, p
 		switch action {
 		case "allow_once", "allow_site", "allow_session":
 			return nil
+		}
+		if lifetime.Kind == approvals.Once || lifetime.Kind == approvals.Session {
+			return nil // the same answers, in the lifetime's words: no rule is made
 		}
 		var asked policy.NetworkRequest
 		if a.Network != nil {

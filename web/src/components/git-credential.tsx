@@ -19,7 +19,7 @@ export function GitCredentialDecision({ approval }: { approval: Approval }) {
     try {
       await decide.mutateAsync({
         params: { path: { env: approval.environmentId, id: approval.id } },
-        body: { action, scope: "environment", remember: false },
+        body: { action, scope: "environment" },
       })
     } catch {
       return // the hook says why

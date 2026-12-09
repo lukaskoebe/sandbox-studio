@@ -11,6 +11,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -35,7 +36,7 @@ func TestRememberOnAnOldCard(t *testing.T) {
 	if r, err := f.svc.Test(f.ctx, m); err != nil || !r.Changed {
 		t.Fatalf("test: %+v %v", r, err)
 	}
-	f.decide(KindCall, card, Decision{Action: Allow, Remember: true})
+	f.decide(KindCall, card, Decision{Action: Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}})
 	f.outcome(card.ID)
 	tool, err := f.st.MCPTool(f.ctx, m.ID, "create_issue")
 	if err != nil {

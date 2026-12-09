@@ -15,6 +15,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -226,7 +227,7 @@ func TestIssueAlwaysWithRole(t *testing.T) {
 	h.secret(t, store.Secret{Name: "AWS_ROLE", Fields: map[string]string{"accessKeyId": "AKIAEXAMPLEKEY000", "roleArn": "arn:aws:iam::123456789012:role/dev"}}, "s")
 	go func() {
 		a := h.pending(t)
-		if err := h.svc.decide(h.ctx, a, integrations.Decision{Action: integrations.Allow, Remember: true}); err != nil {
+		if err := h.svc.decide(h.ctx, a, integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}}); err != nil {
 			t.Error(err)
 		}
 	}()

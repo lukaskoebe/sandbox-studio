@@ -225,12 +225,56 @@ test("an approval can allow a host for one hour, and the Rules tab counts the ru
   await expect(card).toBeVisible()
   // The arrow beside the row's Allow picks the hour, and answers at once.
   await card.getByRole("button", { name: "Other ways to allow" }).click()
+  const before = Date.now()
   await page.getByRole("menuitem", { name: "For 1 hour" }).click()
   await expect(card).toBeHidden()
 
   await page.goto(`/e/${env}/network`)
   await expect(page.getByRole("row").filter({ hasText: host })).toContainText(
     /expires in \d+ min/
+  )
+  // The card names the hour and Studio counts it: the rule ends an hour after the answer.
+  const rules = await api.json<{ host: string; expiresAt?: string }[]>(
+    "GET",
+    `/api/environments/${env}/rules`
+  )
+  const ends = Date.parse(rules?.find((r) => r.host === host)?.expiresAt ?? "")
+  expect(ends).toBeGreaterThan(before + 59 * 60_000)
+  expect(ends).toBeLessThan(Date.now() + 61 * 60_000)
+
+  // The same answer in the API's words, as a script or the command line gives it; a time the
+  // kind doesn't take is refused and leaves the request waiting.
+  const other = freshHost("halfhour")
+  await api.connect(id, other)
+  type Pending = { id: string; subject: string; lifetimes?: string[] }
+  let pending: Pending | undefined
+  await expect
+    .poll(async () => {
+      const list = await api.json<Pending[]>(
+        "GET",
+        `/api/environments/${env}/approvals?status=pending`
+      )
+      pending = list?.find((a) => a.subject.includes(other))
+      return pending
+    })
+    .toBeTruthy()
+  expect(pending!.lifetimes).toEqual(["once", "time", "always"])
+  const decide = `/api/environments/${env}/approvals/${pending!.id}/decide`
+  const refused = await page.request.post(decide, {
+    data: { action: "allow", lifetime: "session" },
+  })
+  expect(refused.status()).toBe(422)
+  const allowed = await page.request.post(decide, {
+    data: { action: "allow", lifetime: "30m", options: { ports: [] } },
+  })
+  expect(allowed.status()).toBe(200)
+  const after = await api.json<
+    { host: string; ports: number[]; expiresAt?: string }[]
+  >("GET", `/api/environments/${env}/rules`)
+  const half = after?.find((r) => r.host === other)
+  expect(half?.ports).toEqual([])
+  expect(Date.parse(half?.expiresAt ?? "")).toBeLessThan(
+    Date.now() + 31 * 60_000
   )
 })
 

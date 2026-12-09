@@ -386,6 +386,16 @@
             "$ref": "#/components/schemas/PlanPayload",
             "description": "The messages Lead sends to teammates once the user approves"
           },
+          "lifetimes": {
+            "description": "How long an answer to this approval can hold, as a decision's lifetime names it: once, session, always, and time for a time such as 1h. Absent: the kind keeps no answer",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "mcpCall": {
             "$ref": "#/components/schemas/CallPayload",
             "description": "An agent's call of a tool at review on an MCP server Studio owns, and what became of it"
@@ -2199,7 +2209,7 @@
         ],
         "type": "object"
       },
-      "CommentEditIn": {
+      "CommentEdit": {
         "additionalProperties": false,
         "properties": {
           "attribution": {
@@ -3546,11 +3556,11 @@
         ],
         "type": "object"
       },
-      "DecideInBody": {
+      "DecideBody": {
         "additionalProperties": false,
         "properties": {
           "action": {
-            "description": "For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server mcpId names and deny declines, with the note",
+            "description": "allow, deny, or dismiss, which only closes the request. What allow and deny do is the kind's: for network requests they make a rule, unless lifetime says once or session; for git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server its options name and deny declines, with the note. The older allow_once and deny_once are allow and deny with the lifetime once; allow_session is allow with the lifetime session for the hosts host covers; allow_site, for a browser navigation to a new site, allows the site for the browser session",
             "enum": [
               "allow",
               "deny",
@@ -3563,15 +3573,15 @@
             "type": "string"
           },
           "browserOnly": {
-            "description": "For network requests allowed or denied with a rule: the rule covers only the requests of the environment's browser VMs",
+            "description": "Network requests allowed or denied with a rule: the rule covers only the requests of the environment's browser VMs",
             "type": "boolean"
           },
           "comment": {
-            "$ref": "#/components/schemas/CommentEditIn",
+            "$ref": "#/components/schemas/CommentEdit",
             "description": "For git.comment approved with allow: the comment as edited, which Studio posts. Omitted posts it as it is"
           },
           "expiresAt": {
-            "description": "For network requests: when the rule created by allow or deny stops matching, which must be in the future. Empty means it never expires",
+            "description": "The older spelling of a lifetime for a time, for network requests: when the rule created by allow or deny stops matching, which must be in the future",
             "format": "date-time",
             "type": "string"
           },
@@ -3580,7 +3590,12 @@
             "type": "boolean"
           },
           "host": {
-            "description": "Host pattern the rule covers; empty means the requested host",
+            "description": "Network requests: the host pattern the rule covers; empty means the requested host",
+            "type": "string"
+          },
+          "lifetime": {
+            "description": "How long an allow or a deny holds: once (this request only, nothing is kept), session (until the run ends: the sandbox stops, or the browser's session), always (until someone removes it), or a time such as 1h or 30m, a minute at least and 30 days at most, which Studio counts from now. An approval's lifetimes lists what its kind takes. Omitted is the kind's usual one: always for a network request, until the sandbox stops for credential.issue, once for the others",
+            "maxLength": 32,
             "type": "string"
           },
           "mcpId": {
@@ -3589,7 +3604,7 @@
             "type": "string"
           },
           "method": {
-            "description": "For network requests allowed or denied with a rule: the request method the rule covers; empty covers any",
+            "description": "Network requests allowed or denied with a rule: the request method the rule covers; empty covers any",
             "type": "string"
           },
           "note": {
@@ -3597,12 +3612,17 @@
             "maxLength": 8000,
             "type": "string"
           },
+          "options": {
+            "additionalProperties": {},
+            "description": "The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling",
+            "type": "object"
+          },
           "pathPrefix": {
-            "description": "For network requests allowed or denied with a rule: a path prefix ending in *, such as /repos/*, that the rule covers; empty covers any path",
+            "description": "Network requests allowed or denied with a rule: a path prefix ending in *, such as /repos/*, that the rule covers; empty covers any path",
             "type": "string"
           },
           "ports": {
-            "description": "Ports the rule covers; omitted means the default ports for the request, empty means any port",
+            "description": "Network requests: the ports the rule covers; omitted means the default ports for the request, empty means any port",
             "items": {
               "format": "int64",
               "maximum": 65535,
@@ -3615,20 +3635,20 @@
             ]
           },
           "pullRequest": {
-            "$ref": "#/components/schemas/PullRequestStruct",
+            "$ref": "#/components/schemas/PullRequestChoice",
             "description": "For git.push approved with allow, when the review offers a pull request: whether to open it now. Omitted, the pull request waits for a git.pr approval. For git.pr approved with allow: its title and whether it names who pushed it"
           },
           "remember": {
-            "description": "For browser.action: allow (or deny) the action on the origin from now on. For credential.issue: allow it always, for every sandbox of the teammate. For mcp.call: allow the tool from now on",
+            "description": "The older spelling of the lifetime always, for browser.action, credential.issue, mcp.call and chat.permission",
             "type": "boolean"
           },
           "review": {
-            "$ref": "#/components/schemas/ReviewEditIn",
+            "$ref": "#/components/schemas/ReviewEdit",
             "description": "For git.review approved with allow: the review as edited, which Studio posts. Omitted posts the draft as it is"
           },
           "scope": {
             "default": "environment",
-            "description": "Whether the rule covers only the requesting sandbox, the sandboxes of its teammate, or the environment",
+            "description": "Whom a kept answer covers: only the requesting sandbox, the sandboxes of its teammate, or the environment. Kinds whose scope is fixed ignore it",
             "enum": [
               "sandbox",
               "teammate",
@@ -13221,6 +13241,28 @@
         ],
         "type": "object"
       },
+      "PullRequestChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "attribution": {
+            "description": "End the pull request's description with its attribution line, which names the teammate and sandbox the push came from",
+            "type": "boolean"
+          },
+          "open": {
+            "description": "Open the review's pull request along with the push; false pushes without one. A git.pr approval ignores it",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "The pull request's title; empty keeps the proposed one",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "open"
+        ],
+        "type": "object"
+      },
       "PullRequestInfo": {
         "additionalProperties": false,
         "properties": {
@@ -13333,28 +13375,6 @@
           "files",
           "reviews",
           "comments"
-        ],
-        "type": "object"
-      },
-      "PullRequestStruct": {
-        "additionalProperties": false,
-        "properties": {
-          "attribution": {
-            "description": "End the pull request's description with its attribution line, which names the teammate and sandbox the push came from",
-            "type": "boolean"
-          },
-          "open": {
-            "description": "Open the review's pull request along with the push; false pushes without one. A git.pr approval ignores it",
-            "type": "boolean"
-          },
-          "title": {
-            "description": "The pull request's title; empty keeps the proposed one",
-            "maxLength": 200,
-            "type": "string"
-          }
-        },
-        "required": [
-          "open"
         ],
         "type": "object"
       },
@@ -14855,7 +14875,44 @@
         ],
         "type": "object"
       },
-      "ReviewEditCommentIn": {
+      "ReviewEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "attribution": {
+            "description": "End the review with \"Review by \u003cteammate\u003e (agent)\"",
+            "type": "boolean"
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewEditComment"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "summary": {
+            "maxLength": 20000,
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "comment",
+              "approve",
+              "request_changes"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "summary",
+          "comments"
+        ],
+        "type": "object"
+      },
+      "ReviewEditComment": {
         "additionalProperties": false,
         "properties": {
           "body": {
@@ -14884,43 +14941,6 @@
           "path",
           "line",
           "body"
-        ],
-        "type": "object"
-      },
-      "ReviewEditIn": {
-        "additionalProperties": false,
-        "properties": {
-          "attribution": {
-            "description": "End the review with \"Review by \u003cteammate\u003e (agent)\"",
-            "type": "boolean"
-          },
-          "comments": {
-            "items": {
-              "$ref": "#/components/schemas/ReviewEditCommentIn"
-            },
-            "maxItems": 50,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "summary": {
-            "maxLength": 20000,
-            "type": "string"
-          },
-          "verdict": {
-            "enum": [
-              "comment",
-              "approve",
-              "request_changes"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "verdict",
-          "summary",
-          "comments"
         ],
         "type": "object"
       },
@@ -20527,6 +20547,7 @@
     },
     "/api/environments/{env}/approvals/{id}/decide": {
       "post": {
+        "description": "Answers an approval. Every kind takes the same body: an action, a lifetime from the approval's lifetimes, a scope, a note and the kind's own options.",
         "operationId": "decideApproval",
         "parameters": [
           {
@@ -20554,7 +20575,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DecideInBody"
+                "$ref": "#/components/schemas/DecideBody"
               }
             }
           },

@@ -29,8 +29,6 @@ import { stepUpBlocked } from "@/lib/remote"
 type DecideBody =
   paths["/api/environments/{env}/approvals/{id}/decide"]["post"]["requestBody"]["content"]["application/json"]
 
-const hour = 60 * 60 * 1000
-
 /** Forges whose git also answers over SSH on port 22, where an HTTPS forge does better. */
 const sshForgeHosts = new Set([
   "github.com",
@@ -211,11 +209,13 @@ export function decisionBody(
     choice.lifetime === "once" ||
     (choice.lifetime === "session" && action === "deny")
   )
-    return { action: `${action}_once`, scope }
+    return { action, lifetime: "once", scope }
+  // A navigation to a new site is allowed for its site, which Studio picks when no pattern
+  // is named; any other request for the hosts the pattern covers.
   if (choice.lifetime === "session")
     return a.network?.navigation && a.network.site
-      ? { action: "allow_site", scope }
-      : { action: "allow_session", host: choice.host, scope }
+      ? { action, lifetime: "session", scope }
+      : { action, lifetime: "session", host: choice.host, scope }
   return {
     action,
     scope,
@@ -227,9 +227,8 @@ export function decisionBody(
     ...(isBrowserRequest(a) && choice.reach !== "everywhere"
       ? { browserOnly: true }
       : {}),
-    ...(choice.lifetime === "hour"
-      ? { expiresAt: new Date(Date.now() + hour).toISOString() }
-      : {}),
+    // Studio counts the hour, so every client's hour is the same one.
+    ...(choice.lifetime === "hour" ? { lifetime: "1h" } : {}),
   }
 }
 

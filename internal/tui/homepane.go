@@ -608,7 +608,7 @@ func (m *app) bannerKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
 		return m.decide(c, decisionFor(a, *ch, "allow"), "Allowed", ""), true
 	case key.Matches(msg, keyOnce):
 		back()
-		return m.decide(c, decisionFor(a, *ch, "allow_once"), "Allowed", hostOf(a)+" once"), true
+		return m.decide(c, onceFor(a, *ch, "allow"), "Allowed", hostOf(a)+" once"), true
 	case key.Matches(msg, keyDeny):
 		back()
 		return m.decide(c, decisionFor(a, *ch, "deny"), "Denied", ""), true

@@ -27,13 +27,11 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/credentials"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
-	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/reminders"
-	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/secretcheck"
 	"github.com/lukaskoebe/sandbox-studio/internal/souls"
@@ -55,6 +53,8 @@ type ApprovalTeammate struct {
 type ApprovalView struct {
 	store.Approval
 	Network *policy.NetworkRequest `json:"network,omitempty"`
+	// Lifetimes are how long an answer to the approval can hold.
+	Lifetimes []string `json:"lifetimes,omitempty" doc:"How long an answer to this approval can hold, as a decision's lifetime names it: once, session, always, and time for a time such as 1h. Absent: the kind keeps no answer"`
 	// HeldUntil is set for a pending network approval while a connection waits on the answer.
 	HeldUntil *time.Time `json:"heldUntil,omitempty" doc:"When the last connection held for this approval gives up; absent when nothing holds it open, so an answer only helps the next attempt"`
 	// Teammate is set for network approvals from a sandbox that a teammate owns.
@@ -119,7 +119,7 @@ type ApprovalView struct {
 }
 
 func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalView {
-	v := ApprovalView{Approval: a}
+	v := ApprovalView{Approval: a, Lifetimes: s.lifetimesOf(a)}
 	switch a.Kind {
 	case policy.KindNetwork, policy.KindRequest:
 		var req policy.NetworkRequest
@@ -612,78 +612,7 @@ func (s *Server) registerNetwork(api huma.API) {
 		return &struct{ Body ApprovalView }{s.approvalView(ctx, a)}, nil
 	})
 
-	type decideIn struct {
-		Env  string `path:"env" doc:"Environment ID"`
-		ID   string `path:"id" doc:"Approval ID"`
-		Body struct {
-			Action      string     `json:"action" enum:"allow,deny,dismiss,allow_once,deny_once,allow_site,allow_session" doc:"For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server mcpId names and deny declines, with the note"`
-			Host        string     `json:"host,omitempty" doc:"Host pattern the rule covers; empty means the requested host"`
-			Ports       []int      `json:"ports,omitempty" minimum:"1" maximum:"65535" doc:"Ports the rule covers; omitted means the default ports for the request, empty means any port"`
-			Scope       string     `json:"scope,omitempty" enum:"sandbox,teammate,environment" default:"environment" doc:"Whether the rule covers only the requesting sandbox, the sandboxes of its teammate, or the environment"`
-			Note        string     `json:"note,omitempty" maxLength:"8000" doc:"For git approvals, mcp.call and mcp.connect: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when"`
-			Remember    bool       `json:"remember,omitempty" doc:"For browser.action: allow (or deny) the action on the origin from now on. For credential.issue: allow it always, for every sandbox of the teammate. For mcp.call: allow the tool from now on"`
-			Method      string     `json:"method,omitempty" doc:"For network requests allowed or denied with a rule: the request method the rule covers; empty covers any"`
-			PathPrefix  string     `json:"pathPrefix,omitempty" doc:"For network requests allowed or denied with a rule: a path prefix ending in *, such as /repos/*, that the rule covers; empty covers any path"`
-			ExpiresAt   *time.Time `json:"expiresAt,omitempty" doc:"For network requests: when the rule created by allow or deny stops matching, which must be in the future. Empty means it never expires"`
-			BrowserOnly bool       `json:"browserOnly,omitempty" doc:"For network requests allowed or denied with a rule: the rule covers only the requests of the environment's browser VMs"`
-			PullRequest *struct {
-				Open        bool   `json:"open" doc:"Open the review's pull request along with the push; false pushes without one. A git.pr approval ignores it"`
-				Title       string `json:"title,omitempty" maxLength:"200" doc:"The pull request's title; empty keeps the proposed one"`
-				Attribution bool   `json:"attribution,omitempty" doc:"End the pull request's description with its attribution line, which names the teammate and sandbox the push came from"`
-			} `json:"pullRequest,omitempty" doc:"For git.push approved with allow, when the review offers a pull request: whether to open it now. Omitted, the pull request waits for a git.pr approval. For git.pr approved with allow: its title and whether it names who pushed it"`
-			Force            bool           `json:"force,omitempty" doc:"For git.push approved with allow: approve a push whose review is forced, which rewrites the branch and drops commits. allow without it is refused for such a push"`
-			Review           *ReviewEditIn  `json:"review,omitempty" doc:"For git.review approved with allow: the review as edited, which Studio posts. Omitted posts the draft as it is"`
-			Comment          *CommentEditIn `json:"comment,omitempty" doc:"For git.comment approved with allow: the comment as edited, which Studio posts. Omitted posts it as it is"`
-			Soul             *string        `json:"soul,omitempty" maxLength:"16384" doc:"For teammate.soul approved with allow: the soul as edited, which Studio saves. Omitted saves the proposal as it is"`
-			UpdateCheckedOut *bool          `json:"updateCheckedOut,omitempty" doc:"For git.push approved with allow, when the review says checkedOut: update the working copy's files along with the branch, as git's receive.denyCurrentBranch=updateInstead does. Omitted, it does; false pushes as git would, which refuses"`
-			MCPID            string         `json:"mcpId,omitempty" maxLength:"64" doc:"For mcp.connect approved with allow: the MCP server to give the computer. Studio assigns it, and turns it on if it was off"`
-		}
-	}
-	huma.Register(api, huma.Operation{
-		OperationID: "decideApproval", Method: http.MethodPost, Path: "/api/environments/{env}/approvals/{id}/decide", Tags: []string{"approvals"},
-	}, func(ctx context.Context, in *decideIn) (*struct{ Body ApprovalView }, error) {
-		if _, ok := remote.DeviceFrom(ctx); ok {
-			a, err := s.approvalForDevice(ctx, in.Env, in.ID)
-			if err != nil {
-				return nil, err
-			}
-			if err := deviceMayDecide(ctx, a, in.Body.Action, in.Body.Host, in.Body.Ports, in.Body.Scope, in.Body.Remember); err != nil {
-				return nil, err
-			}
-		}
-		id := integrations.Decision{Action: in.Body.Action, Note: strings.TrimSpace(in.Body.Note), Remember: in.Body.Remember, Force: in.Body.Force,
-			UpdateCheckedOut: in.Body.UpdateCheckedOut}
-		if pr := in.Body.PullRequest; pr != nil {
-			id.PullRequest = &integrations.PullRequestChoice{Open: pr.Open, Title: pr.Title, Attribution: pr.Attribution}
-		}
-		if rv := in.Body.Review; rv != nil {
-			id.Review = &integrations.ReviewEdit{Verdict: rv.Verdict, Summary: rv.Summary, Attribution: rv.Attribution}
-			for _, c := range rv.Comments {
-				id.Review.Comments = append(id.Review.Comments, integrations.ReviewEditComment{Path: c.Path, Line: c.Line, Side: c.Side, Body: c.Body})
-			}
-		}
-		if c := in.Body.Comment; c != nil {
-			id.Comment = &integrations.CommentEdit{Body: c.Body, Attribution: c.Attribution}
-		}
-		id.Soul = in.Body.Soul
-		id.MCPID = in.Body.MCPID
-		if a, ok, err := s.decideIntegration(ctx, in.Env, in.ID, id); ok || err != nil {
-			if err != nil {
-				return nil, err
-			}
-			return &struct{ Body ApprovalView }{s.approvalView(ctx, a)}, nil
-		}
-		d := policy.Decision{Action: in.Body.Action, Host: in.Body.Host, Ports: in.Body.Ports, Scope: in.Body.Scope, Method: in.Body.Method, PathPrefix: in.Body.PathPrefix, BrowserOnly: in.Body.BrowserOnly,
-			Note: in.Body.Note}
-		if in.Body.ExpiresAt != nil {
-			d.ExpiresAt = *in.Body.ExpiresAt
-		}
-		a, err := s.Policy.Resolve(ctx, in.Env, in.ID, d)
-		if err != nil {
-			return nil, apiError(err)
-		}
-		return &struct{ Body ApprovalView }{s.approvalView(ctx, a)}, nil
-	})
+	s.registerDecide(api)
 
 	type revertIn struct {
 		Env string `path:"env" doc:"Environment ID"`
@@ -1107,29 +1036,6 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-}
-
-// CommentEditIn is a comment on a pull request's conversation as the user edited it before
-// posting.
-type CommentEditIn struct {
-	Body        string `json:"body" minLength:"1" maxLength:"20000"`
-	Attribution bool   `json:"attribution,omitempty" doc:"End the comment with a line saying the teammate wrote it"`
-}
-
-// ReviewEditIn is a pull request review as the user edited it before posting.
-type ReviewEditIn struct {
-	Verdict     string                `json:"verdict" enum:"comment,approve,request_changes"`
-	Summary     string                `json:"summary" maxLength:"20000"`
-	Comments    []ReviewEditCommentIn `json:"comments" maxItems:"50"`
-	Attribution bool                  `json:"attribution,omitempty" doc:"End the review with \"Review by <teammate> (agent)\""`
-}
-
-// ReviewEditCommentIn is one line comment of a ReviewEditIn.
-type ReviewEditCommentIn struct {
-	Path string `json:"path" maxLength:"500"`
-	Line int    `json:"line" minimum:"1"`
-	Side string `json:"side,omitempty" enum:"new,old" doc:"new (default): an added or kept line, numbered in the new file; old: a removed line"`
-	Body string `json:"body" maxLength:"5000"`
 }
 
 // approvalPicture serves the nth picture a waiting pull request, comment or review shows, as

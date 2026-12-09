@@ -236,9 +236,9 @@ func TestReviewDraftWaitsForApprovalAndPostsTheEdits(t *testing.T) {
 	}
 
 	// The user drops a comment, rewords the summary and keeps the attribution line.
-	edit := &integrations.ReviewEdit{Verdict: VerdictRequestChanges, Summary: "Check the final total.", Attribution: true,
-		Comments: []integrations.ReviewEditComment{{Path: "web/coupon.ts", Line: 21, Body: "Use finalTotal(cart)"}}}
-	if err := svc.decideReview(ctx, a, integrations.Decision{Action: integrations.Allow, Review: edit}); err != nil {
+	edit := &ReviewEdit{Verdict: VerdictRequestChanges, Summary: "Check the final total.", Attribution: true,
+		Comments: []ReviewEditComment{{Path: "web/coupon.ts", Line: 21, Body: "Use finalTotal(cart)"}}}
+	if err := svc.decideReview(ctx, a, integrations.Decision{Action: integrations.Allow, Options: integrations.Options(ReviewOptions{Review: edit})}); err != nil {
 		t.Fatal(err)
 	}
 	if len(ff.posted) != 1 {

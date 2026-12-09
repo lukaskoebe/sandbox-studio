@@ -194,27 +194,39 @@ func (s *Service) waits() *approvals.Waiters {
 
 // decideCall settles an mcp.call card. Allow runs exactly the call on the card, on the
 // computer's session, and keeps the result for the agent (held, or through `studio wait`);
-// remember also allows the tool from now on. With an ArgsPatch, the call runs as the user
+// with the lifetime always the tool is allowed from now on too. With an ArgsPatch, the call runs as the user
 // edited it (editCall), once: neither an edit nor a draft is remembered. Deny answers the
 // agent with the note.
+// CallOptions are an mcp.call decision's own.
+type CallOptions struct {
+	// ArgsPatch is the user's edit of the call's arguments: what changed, as JSON Patch. Empty
+	// runs the call as the agent made it.
+	ArgsPatch []PatchOp `json:"argsPatch,omitempty" maxItems:"200" doc:"What the user changed, as JSON Patch operations on the arguments the card shows. An edited call runs once: it takes no lifetime but once"`
+}
+
 func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) error {
 	var p CallPayload
 	if err := json.Unmarshal(a.Payload, &p); err != nil {
 		return fmt.Errorf("mcp.call card: %w", err)
 	}
+	var o CallOptions
+	if err := d.Read(&o); err != nil {
+		return err
+	}
+	remember := d.Always()
 	var status string
 	switch d.Action {
 	case Allow:
-		edit := len(d.ArgsPatch) > 0 && string(d.ArgsPatch) != "null"
-		if d.Remember && (p.Draft || edit) {
+		edit := len(o.ArgsPatch) > 0
+		if remember && (p.Draft || edit) {
 			return fmt.Errorf("%w: an edited call or a draft runs once; a tool's policy is set on its server's page", ErrAction)
 		}
 		if edit {
-			if err := s.editCall(ctx, a.EnvironmentID, &p, d.ArgsPatch, d.Note); err != nil {
+			if err := s.editCall(ctx, a.EnvironmentID, &p, o.ArgsPatch, d.Note); err != nil {
 				return err
 			}
 		}
-		status, p.State, p.Remembered = store.StatusApproved, CallRunning, d.Remember
+		status, p.State, p.Remembered = store.StatusApproved, CallRunning, remember
 	case Deny:
 		status, p.State, p.Note = store.StatusDenied, CallDenied, strings.TrimSpace(d.Note)
 	case Dismiss:
@@ -235,7 +247,7 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 		s.waits().Changed(a.ID)
 		return nil
 	}
-	if d.Remember {
+	if remember {
 		// Only the definition the card showed: a tool that changed since stays at review, and
 		// its own card decides it. syncMu keeps a comparison from changing it meanwhile.
 		s.syncMu.Lock()

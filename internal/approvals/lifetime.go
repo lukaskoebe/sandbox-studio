@@ -13,6 +13,9 @@ const (
 	Once    = "once"    // this request only: nothing is kept
 	Session = "session" // until the run ends: the computer stops, or the browser's session
 	Always  = "always"  // until someone removes it
+	// Timed is the class of an answer for a time, in a kind's list of lifetimes. A decision
+	// writes the time itself, such as 1h.
+	Timed = "time"
 )
 
 // MaxFor is the longest time an answer for a time holds.
@@ -54,6 +57,15 @@ func (l Lifetime) IsZero() bool { return l.Kind == "" && l.For == 0 }
 func (l Lifetime) String() string {
 	if l.For > 0 {
 		return l.For.String()
+	}
+	return l.Kind
+}
+
+// Class is the lifetime's entry in a kind's list: Once, Session, Always or Timed. Empty for
+// the zero Lifetime.
+func (l Lifetime) Class() string {
+	if l.For > 0 {
+		return Timed
 	}
 	return l.Kind
 }

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -565,6 +566,54 @@ type Decision struct {
 	BrowserOnly bool
 	// Note is why the rule was made. Empty gets one that says where it came from (RuleNote).
 	Note string
+	// Lifetime is how long an allow or a deny holds, in the words every kind of approval
+	// shares: once answers the held connections without a rule, a time makes a rule that
+	// expires then, session allows it in the browser until that stops, always makes a rule.
+	// Zero is always, unless ExpiresAt or the action (allow_once and the like) says otherwise.
+	Lifetime approvals.Lifetime
+}
+
+// Lifetimes are how long an answer to a network approval can hold: for the session only when
+// a browser asked.
+func Lifetimes(a store.Approval) []string {
+	if _, ok := browserRequest(a); ok {
+		return []string{approvals.Once, approvals.Session, approvals.Timed, approvals.Always}
+	}
+	return []string{approvals.Once, approvals.Timed, approvals.Always}
+}
+
+// lifetimed spells a decision's Lifetime out in the engine's own terms: the action that
+// answers once or for the session, or the time a rule expires.
+func (d Decision) lifetimed(a store.Approval, now time.Time) (Decision, error) {
+	l := d.Lifetime
+	if l.IsZero() || d.Action == "dismiss" {
+		return d, nil
+	}
+	d.Lifetime = approvals.Lifetime{}
+	if d.Action != store.ActionAllow && d.Action != store.ActionDeny {
+		return d, fmt.Errorf("%w: %s says how long it holds itself; use allow or deny with a lifetime", approvals.ErrLifetime, d.Action)
+	}
+	if !d.ExpiresAt.IsZero() {
+		return d, fmt.Errorf("%w: give a lifetime or expiresAt, not both", approvals.ErrLifetime)
+	}
+	switch l.Class() {
+	case approvals.Once:
+		d.Action += "_once"
+	case approvals.Session:
+		if d.Action != store.ActionAllow {
+			return d, fmt.Errorf("%w: only allow holds for a browser's session; deny once or with a rule", approvals.ErrLifetime)
+		}
+		// A navigation to a new site is allowed for its site, as its card offers; any other
+		// request of a browser, or one with a pattern of its own, for the hosts it names.
+		if req, ok := browserRequest(a); ok && req.Navigation && req.Site != "" && d.Host == "" {
+			d.Action = ActionAllowSite
+		} else {
+			d.Action = ActionAllowSession
+		}
+	case approvals.Timed:
+		d.ExpiresAt = now.Add(l.For)
+	}
+	return d, nil
 }
 
 // MaxNote is the longest note a rule keeps, in characters.
@@ -602,6 +651,9 @@ func (e *Engine) Resolve(ctx context.Context, envID, id string, d Decision) (sto
 	}
 	if a.Status != store.StatusPending {
 		return a, ErrDecided
+	}
+	if d, err = d.lifetimed(a, e.now()); err != nil {
+		return a, err
 	}
 	if d.Action == "dismiss" {
 		if err := e.Store.DecideApproval(ctx, envID, id, store.StatusDismissed, ""); err != nil {

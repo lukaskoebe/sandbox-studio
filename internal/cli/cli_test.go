@@ -98,17 +98,20 @@ func (f *fakeStudio) handler(t *testing.T) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 		case "GET /api/approvals":
 			reply(w, []api.ApprovalView{{
-				Approval: store.Approval{ID: "ap1", EnvironmentID: envID, SandboxID: sbID, Kind: "network", Subject: "registry.npmjs.org:443", Status: "pending", CreatedAt: time.Now()},
-				Network:  &policyRequest,
-				Teammate: &api.ApprovalTeammate{ID: "tm1", Name: "Finn", ApprovalScope: "teammate"},
+				Approval:  store.Approval{ID: "ap1", EnvironmentID: envID, SandboxID: sbID, Kind: "network", Subject: "registry.npmjs.org:443", Status: "pending", CreatedAt: time.Now()},
+				Network:   &policyRequest,
+				Teammate:  &api.ApprovalTeammate{ID: "tm1", Name: "Finn", ApprovalScope: "teammate"},
+				Lifetimes: []string{"once", "time", "always"},
 			}, {
-				Approval: store.Approval{ID: "ap2", EnvironmentID: envID, SandboxID: sbID, Kind: "network.request", Subject: "cdn.example.com:443 example.com", Status: "pending", CreatedAt: time.Now()},
-				Network:  &browserRequest,
-				Teammate: &api.ApprovalTeammate{ID: "tm1", Name: "Finn", ApprovalScope: "teammate"},
+				Approval:  store.Approval{ID: "ap2", EnvironmentID: envID, SandboxID: sbID, Kind: "network.request", Subject: "cdn.example.com:443 example.com", Status: "pending", CreatedAt: time.Now()},
+				Network:   &browserRequest,
+				Teammate:  &api.ApprovalTeammate{ID: "tm1", Name: "Finn", ApprovalScope: "teammate"},
+				Lifetimes: []string{"once", "session", "time", "always"},
 			}, {
-				Approval: store.Approval{ID: "ap3", EnvironmentID: envID, SandboxID: sbID, Kind: "network.request", Subject: "api.github.com:443", Status: "pending", CreatedAt: time.Now()},
-				Network:  &writeRequest,
-				Teammate: &api.ApprovalTeammate{ID: "tm1", Name: "Finn", ApprovalScope: "teammate"},
+				Approval:  store.Approval{ID: "ap3", EnvironmentID: envID, SandboxID: sbID, Kind: "network.request", Subject: "api.github.com:443", Status: "pending", CreatedAt: time.Now()},
+				Network:   &writeRequest,
+				Teammate:  &api.ApprovalTeammate{ID: "tm1", Name: "Finn", ApprovalScope: "teammate"},
+				Lifetimes: []string{"once", "time", "always"},
 			}, {
 				Approval: store.Approval{ID: "ap4", EnvironmentID: envID, SandboxID: sbID, Kind: "git.push", Subject: "acme/api feature", Status: "pending", CreatedAt: time.Now()},
 				Git: &gitreview.GitDetail{Review: &gitreview.PushReview{
@@ -375,8 +378,24 @@ func TestApproveDecidesWithTheTeammatesScope(t *testing.T) {
 		t.Fatalf("decide body %v", got)
 	}
 	f.run(t, "", false, "deny", "ap1", "--once")
-	if got := f.bodies[decide]; !jsonEqual(got, map[string]any{"action": "deny_once"}) {
+	if got := f.bodies[decide]; !jsonEqual(got, map[string]any{"action": "deny", "lifetime": "once"}) {
 		t.Fatalf("deny --once body %v", got)
+	}
+	// A rule for a time: Studio counts it, so the body names the time and not when it ends.
+	f.run(t, "", false, "approve", "--for", "1h", "ap1")
+	if got := f.bodies[decide]; !jsonEqual(got, map[string]any{"action": "allow", "scope": "teammate", "lifetime": "1h"}) {
+		t.Fatalf("approve --for 1h body %v", got)
+	}
+	for _, c := range [][]string{
+		{"approve", "--for", "session", "ap1"},      // only a browser has a session
+		{"approve", "--for", "tomorrow", "ap1"},     // not a lifetime
+		{"approve", "--once", "--for", "1h", "ap1"}, // said twice
+		{"approve", "--once", "ap4"},                // a push keeps no answer
+		{"deny", "--for", "session", "ap2"},         // a session is allowed, not denied
+	} {
+		if status, _, errOut := f.run(t, "", false, c...); status != ExitUsage {
+			t.Fatalf("%v: %d %s", c, status, errOut)
+		}
 	}
 	f.run(t, "", false, "approve", "--scope", "sandbox", "ap1")
 	if got := f.bodies[decide]; !jsonEqual(got, map[string]any{"action": "allow", "scope": "sandbox"}) {
@@ -407,8 +426,12 @@ func TestApproveBrowserRequestCoversTheBrowsers(t *testing.T) {
 		t.Fatalf("deny --scope body %v", got)
 	}
 	f.run(t, "", false, "approve", "--once", "ap2")
-	if got := f.bodies[decide]; !jsonEqual(got, map[string]any{"action": "allow_once"}) {
+	if got := f.bodies[decide]; !jsonEqual(got, map[string]any{"action": "allow", "lifetime": "once"}) {
 		t.Fatalf("approve --once body %v", got)
+	}
+	f.run(t, "", false, "approve", "--for", "session", "ap2")
+	if got := f.bodies[decide]; !jsonEqual(got, map[string]any{"action": "allow", "lifetime": "session"}) {
+		t.Fatalf("approve --for session body %v", got)
 	}
 	if status, _, errOut := f.run(t, "", false, "approve", "--sandboxes", "ap1"); status != ExitUsage || !strings.Contains(errOut, "--sandboxes") {
 		t.Fatalf("approve --sandboxes of a sandbox's request: %d %s", status, errOut)
@@ -432,7 +455,7 @@ func TestApproveWriteIsNotABrowserRequest(t *testing.T) {
 		t.Fatalf("deny --scope body %v", got)
 	}
 	f.run(t, "", false, "approve", "--once", "ap3")
-	if got := f.bodies[decide]; !jsonEqual(got, map[string]any{"action": "allow_once"}) {
+	if got := f.bodies[decide]; !jsonEqual(got, map[string]any{"action": "allow", "lifetime": "once"}) {
 		t.Fatalf("approve --once body %v", got)
 	}
 	if status, _, errOut := f.run(t, "", false, "approve", "--sandboxes", "ap3"); status != ExitUsage || !strings.Contains(errOut, "--sandboxes") {

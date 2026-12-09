@@ -803,7 +803,7 @@ func TestPushOpensItsPullRequestWhenChosen(t *testing.T) {
 		t.Fatalf("push = %+v", d.Push)
 	}
 	k, _ := integrations.Set{h.svc}.Kind(KindPush)
-	if err := k.Decide(h.ctx, a, integrations.Decision{Action: integrations.Allow, PullRequest: &integrations.PullRequestChoice{Open: true, Title: " Better title "}}); err != nil {
+	if err := k.Decide(h.ctx, a, integrations.Decision{Action: integrations.Allow, Options: integrations.Options(PushOptions{PullRequest: &PullRequestChoice{Open: true, Title: " Better title "}})}); err != nil {
 		t.Fatal(err)
 	}
 	if len(h.approvals(t, KindPR, "")) != 0 {
@@ -875,7 +875,7 @@ func TestPushWithoutItsPullRequestCanOpenItLater(t *testing.T) {
 		t.Fatalf("opening the pull request of a pending push: %v", err)
 	}
 	k, _ := integrations.Set{h.svc}.Kind(KindPush)
-	if err := k.Decide(h.ctx, a, integrations.Decision{Action: integrations.Allow, PullRequest: &integrations.PullRequestChoice{}}); err != nil {
+	if err := k.Decide(h.ctx, a, integrations.Decision{Action: integrations.Allow, Options: integrations.Options(PushOptions{PullRequest: &PullRequestChoice{}})}); err != nil {
 		t.Fatal(err)
 	}
 	if len(h.approvals(t, KindPR, "")) != 0 || len(h.forge.pulls) != 0 || h.forge.head(t, "feature").IsZero() {
@@ -1215,7 +1215,7 @@ func TestRewrittenBranchIsReviewedAndNeedsForce(t *testing.T) {
 	if h.forge.head(t, "topic") != a2 {
 		t.Fatal("allow without force changed the forge")
 	}
-	if err := k.Decide(h.ctx, a, integrations.Decision{Action: integrations.Allow, Force: true}); err != nil {
+	if err := k.Decide(h.ctx, a, integrations.Decision{Action: integrations.Allow, Options: integrations.Options(PushOptions{Force: true})}); err != nil {
 		t.Fatal(err)
 	}
 	if h.forge.head(t, "topic") != b1 {

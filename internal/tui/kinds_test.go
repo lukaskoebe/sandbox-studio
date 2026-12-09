@@ -135,12 +135,12 @@ func TestKindDecisionBodies(t *testing.T) {
 		remember bool
 		want     string
 	}{
-		{list[0], "allow", true, `{"action":"allow","scope":"teammate","remember":true}`},
+		{list[0], "allow", true, `{"action":"allow","scope":"teammate","lifetime":"always"}`},
 		{list[0], "dismiss", true, `{"action":"dismiss","scope":"teammate"}`},
 		{list[1], "allow", true, `{"action":"allow","scope":"teammate"}`},
 		{list[2], "deny", false, `{"action":"deny","scope":"environment"}`},
 		{list[3], "dismiss", false, `{"action":"dismiss","scope":"environment"}`},
-		{list[4], "allow", true, `{"action":"allow","scope":"environment","remember":true}`},
+		{list[4], "allow", true, `{"action":"allow","scope":"environment","lifetime":"always"}`},
 		{list[4], "dismiss", true, `{"action":"dismiss","scope":"environment"}`},
 	}
 	for _, c := range cases {
@@ -181,7 +181,7 @@ func TestKindKeysDecideOnTheirCards(t *testing.T) {
 		notice string
 	}{
 		{"browser action, always", 0, []string{"r", "y"}, "/api/environments/env1/approvals/ba/decide",
-			`{"action":"allow","scope":"teammate","remember":true}`, "Allowed the click on https://shop.example."},
+			`{"action":"allow","scope":"teammate","lifetime":"always"}`, "Allowed the click on https://shop.example."},
 		{"browser action, ignored", 0, []string{"i"}, "/api/environments/env1/approvals/ba/decide",
 			`{"action":"dismiss","scope":"teammate"}`, "Ignored the click on https://shop.example."},
 		{"credential fill", 1, []string{"y"}, "/api/environments/env1/approvals/bc/decide",
@@ -197,7 +197,7 @@ func TestKindKeysDecideOnTheirCards(t *testing.T) {
 		{"conflict later", 3, []string{"i"}, "/api/environments/env1/approvals/mc/decide",
 			`{"action":"dismiss","scope":"environment"}`, "Put off the conflict; it stays open on the memory page."},
 		{"permission always", 4, []string{"2"}, "/api/environments/env1/approvals/cp/decide",
-			`{"action":"allow","scope":"environment","remember":true}`, "Chose “Always allow” for npm test."},
+			`{"action":"allow","scope":"environment","lifetime":"always"}`, "Chose “Always allow” for npm test."},
 		{"permission rejected", 4, []string{"3"}, "/api/environments/env1/approvals/cp/decide",
 			`{"action":"deny","scope":"environment"}`, "Chose “Reject” for npm test."},
 		{"permission ignored", 4, []string{"i"}, "/api/environments/env1/approvals/cp/decide",

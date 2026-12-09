@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/acp"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
@@ -129,7 +130,7 @@ type ask struct {
 func (s *Service) ID() string                    { return "chat" }
 func (s *Service) Routes() []gateway.VirtualHost { return nil }
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: ApprovalKind, Decide: s.decide}}
+	return []integrations.ApprovalKind{{Kind: ApprovalKind, Decide: s.decide, Lifetimes: []string{approvals.Once, approvals.Always}}}
 }
 
 // Tools and Jobs: the chat service serves no MCP tools and runs no integration job.
@@ -315,7 +316,7 @@ func chooseOption(options []acp.PermissionOption, d integrations.Decision) strin
 	case integrations.Dismiss:
 		return ""
 	case integrations.Allow:
-		if d.Remember {
+		if d.Always() {
 			if id := optionOfKind(options, acp.AllowAlways); id != "" {
 				return id
 			}
@@ -324,7 +325,7 @@ func chooseOption(options []acp.PermissionOption, d integrations.Decision) strin
 		// An unremembered Allow must never become persistent by fallback.
 		return optionOfKind(options, acp.AllowOnce)
 	case integrations.Deny:
-		if d.Remember {
+		if d.Always() {
 			if id := optionOfKind(options, acp.RejectAlways); id != "" {
 				return id
 			}

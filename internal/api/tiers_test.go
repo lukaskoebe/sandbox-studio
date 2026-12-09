@@ -16,6 +16,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/suggest"
@@ -250,7 +251,7 @@ func TestDeviceMayDecide(t *testing.T) {
 	for _, c := range cases {
 		for _, cx := range contexts {
 			want := c.steer || (cx.check && c.stepUp)
-			err := deviceMayDecide(cx.ctx, c.a, c.action, c.host, c.ports, c.scope, c.remember)
+			err := deviceMayDecide(cx.ctx, c.a, c.action, approvals.Lifetime{}, c.host, c.ports, c.scope, c.remember)
 			if (err == nil) != want {
 				t.Errorf("%s, %s: err = %v, want ok %v", c.name, cx.name, err, want)
 				continue
@@ -259,6 +260,31 @@ func TestDeviceMayDecide(t *testing.T) {
 			if err != nil && c.stepUp && (!errors.As(err, &em) || em.Type != cx.typ || em.Status != 403) {
 				t.Errorf("%s, %s: err = %#v, want a 403 of type %q", c.name, cx.name, err, cx.typ)
 			}
+		}
+	}
+}
+
+// TestDeviceDecidesWithALifetime: a lifetime changes nothing about what a device may do. Once
+// and session make no rule, as the older actions that say so, and a rule for a time is a rule.
+func TestDeviceDecidesWithALifetime(t *testing.T) {
+	a := ApprovalView{Network: &policy.NetworkRequest{Host: "api.example.com", Port: 443}, Teammate: &ApprovalTeammate{ApprovalScope: "teammate"}}
+	a.Kind = "network.request"
+	device := remote.WithDevice(context.Background(), remote.Device{})
+	for _, c := range []struct {
+		name     string
+		lifetime approvals.Lifetime
+		host     string
+		ok       bool
+	}{
+		{"once, any pattern", approvals.Lifetime{Kind: approvals.Once}, "*.example.com", true},
+		{"the session, any pattern", approvals.Lifetime{Kind: approvals.Session}, "*.example.com", true},
+		{"an hour, the asked host", approvals.Lifetime{For: time.Hour}, "", true},
+		{"an hour, a wildcard", approvals.Lifetime{For: time.Hour}, "*.example.com", false},
+		{"always, a wildcard", approvals.Lifetime{Kind: approvals.Always}, "*.example.com", false},
+	} {
+		err := deviceMayDecide(device, a, "allow", c.lifetime, c.host, nil, "teammate", false)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want ok %v", c.name, err, c.ok)
 		}
 	}
 }

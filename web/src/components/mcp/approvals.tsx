@@ -113,7 +113,7 @@ function useDecideCall(approval: Approval) {
   }
   const send = (
     action: "allow" | "deny" | "dismiss",
-    more: { remember?: boolean; note?: string } = {}
+    more: { lifetime?: "always"; note?: string } = {}
   ) =>
     // mutateAsync rather than mutate's onSuccess: the card leaves the list, and unmounts, as
     // soon as the approvals event comes, which can be before the answer does.
@@ -139,7 +139,7 @@ function useDecideCall(approval: Approval) {
   const busy = (action: string, remember = false) =>
     decide.isPending &&
     decide.variables.body.action === action &&
-    !!decide.variables.body.remember === remember
+    (decide.variables.body.lifetime === "always") === remember
   // 409: decided meanwhile, which the refetch shows.
   const editError =
     allowEdited.error && errorStatus(allowEdited.error) !== 409
@@ -523,7 +523,7 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
             size="sm"
             title={`Agents call ${p.tool} without asking from now on`}
             disabled={pending}
-            onClick={() => send("allow", { remember: true })}
+            onClick={() => send("allow", { lifetime: "always" })}
           >
             {busy("allow", true) && <Spinner />}
             Always allow this tool

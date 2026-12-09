@@ -39,8 +39,8 @@ func TestACommentWaitsForApprovalAndPostsTheEdit(t *testing.T) {
 	if res, settled, _ := svc.commentOutcome(ctx, a); settled || res != nil {
 		t.Fatalf("outcome while pending: %v", res)
 	}
-	edit := &integrations.CommentEdit{Body: "The tests fail on main too; see #40.", Attribution: true}
-	if err := svc.decideComment(ctx, a, integrations.Decision{Action: integrations.Allow, Comment: edit}); err != nil {
+	edit := &CommentEdit{Body: "The tests fail on main too; see #40.", Attribution: true}
+	if err := svc.decideComment(ctx, a, integrations.Decision{Action: integrations.Allow, Options: integrations.Options(CommentOptions{Comment: edit})}); err != nil {
 		t.Fatal(err)
 	}
 	if len(ff.comments) != 1 || ff.comments[0] != "The tests fail on main too; see #40.\n\n— Comment by an agent in webshop" {

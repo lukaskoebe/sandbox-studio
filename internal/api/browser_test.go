@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
@@ -123,6 +125,39 @@ func TestBrowserAPI(t *testing.T) {
 	pats, _ := s.Store.BrowserPatterns(ctx, env.ID, p.ID)
 	if len(pats) != 2 {
 		t.Errorf("patterns %+v", pats)
+	}
+	// The same answer in the words every kind shares; a time isn't among a click's lifetimes,
+	// and a click takes no options.
+	if want := []string{"once", "always"}; !slices.Equal(views[0].Lifetimes, want) {
+		t.Errorf("a click's lifetimes: %v, want %v", views[0].Lifetimes, want)
+	}
+	payload, _ = json.Marshal(browser.ActionPayload{TeammateID: p.ID, TeammateName: "ada", Action: "click", Origin: "https://example.org", Label: "Buy"})
+	if a, _, err = s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: env.ID, Kind: browser.KindAction, Subject: "ada: click on https://example.org", Payload: payload}); err != nil {
+		t.Fatal(err)
+	}
+	decide := "http://localhost:7878/api/environments/" + env.ID + "/approvals/" + a.ID + "/decide"
+	for body, says := range map[string]string{
+		`{"action":"allow","lifetime":"1h"}`:                   "it takes once, always",
+		`{"action":"allow","lifetime":"once","remember":true}`: "remember and the lifetime once disagree",
+		`{"action":"allow","options":{"host":"example.org"}}`:  "takes no options",
+		`{"action":"allow_once","lifetime":"always"}`:          "disagree",
+	} {
+		if rec := do(h, "POST", decide, body); rec.Code != 422 || !strings.Contains(rec.Body.String(), says) {
+			t.Errorf("%s: %d %s, want a 422 that says %q", body, rec.Code, rec.Body, says)
+		}
+	}
+	if rec := do(h, "POST", decide, `{"action":"allow","lifetime":"always"}`); rec.Code != 200 {
+		t.Fatalf("allow always: %d %s", rec.Code, rec.Body)
+	}
+	if pats, _ = s.Store.BrowserPatterns(ctx, env.ID, p.ID); len(pats) != 3 {
+		t.Errorf("patterns after allow always: %+v", pats)
+	}
+	for _, x := range pats {
+		if x.Origin == "https://example.org" {
+			if err := s.Store.DeleteBrowserPattern(ctx, env.ID, p.ID, x.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	rec = do(h, "DELETE", base+"/patterns/"+pat.ID, "")
 	if rec.Code != 204 {

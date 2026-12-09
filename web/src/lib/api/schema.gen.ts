@@ -177,6 +177,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Answers an approval. Every kind takes the same body: an action, a lifetime from the approval's lifetimes, a scope, a note and the kind's own options. */
         post: operations["decideApproval"];
         delete?: never;
         options?: never;
@@ -5021,6 +5022,8 @@ export interface components {
             kind: string;
             /** @description The messages Lead sends to teammates once the user approves */
             leadPlan?: components["schemas"]["PlanPayload"];
+            /** @description How long an answer to this approval can hold, as a decision's lifetime names it: once, session, always, and time for a time such as 1h. Absent: the kind keeps no answer */
+            lifetimes?: string[] | null;
             /** @description An agent's call of a tool at review on an MCP server Studio owns, and what became of it */
             mcpCall?: components["schemas"]["CallPayload"];
             /** @description An agent asking for an MCP server its computer doesn't have, with the best matches, and what became of it */
@@ -5666,7 +5669,7 @@ export interface components {
             /** @description The pull request's web URL */
             url?: string;
         };
-        CommentEditIn: {
+        CommentEdit: {
             /** @description End the comment with a line saying the teammate wrote it */
             attribution?: boolean;
             body: string;
@@ -6145,43 +6148,49 @@ export interface components {
             /** @description The version of the curated list */
             version: string;
         };
-        DecideInBody: {
+        DecideBody: {
             /**
-             * @description For network requests allow or deny creates a rule; allow_once and deny_once answer only the held connections of this request, without a rule; allow_site, for a browser navigation to a new site, allows the site for the browser session without a rule; allow_session, for a browser's request, allows the hosts host covers in that browser until its VM stops, without a rule; dismiss only closes the request. For git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server mcpId names and deny declines, with the note
+             * @description allow, deny, or dismiss, which only closes the request. What allow and deny do is the kind's: for network requests they make a rule, unless lifetime says once or session; for git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server its options name and deny declines, with the note. The older allow_once and deny_once are allow and deny with the lifetime once; allow_session is allow with the lifetime session for the hosts host covers; allow_site, for a browser navigation to a new site, allows the site for the browser session
              * @enum {string}
              */
             action: "allow" | "deny" | "dismiss" | "allow_once" | "deny_once" | "allow_site" | "allow_session";
-            /** @description For network requests allowed or denied with a rule: the rule covers only the requests of the environment's browser VMs */
+            /** @description Network requests allowed or denied with a rule: the rule covers only the requests of the environment's browser VMs */
             browserOnly?: boolean;
             /** @description For git.comment approved with allow: the comment as edited, which Studio posts. Omitted posts it as it is */
-            comment?: components["schemas"]["CommentEditIn"];
+            comment?: components["schemas"]["CommentEdit"];
             /**
              * Format: date-time
-             * @description For network requests: when the rule created by allow or deny stops matching, which must be in the future. Empty means it never expires
+             * @description The older spelling of a lifetime for a time, for network requests: when the rule created by allow or deny stops matching, which must be in the future
              */
             expiresAt?: string;
             /** @description For git.push approved with allow: approve a push whose review is forced, which rewrites the branch and drops commits. allow without it is refused for such a push */
             force?: boolean;
-            /** @description Host pattern the rule covers; empty means the requested host */
+            /** @description Network requests: the host pattern the rule covers; empty means the requested host */
             host?: string;
+            /** @description How long an allow or a deny holds: once (this request only, nothing is kept), session (until the run ends: the sandbox stops, or the browser's session), always (until someone removes it), or a time such as 1h or 30m, a minute at least and 30 days at most, which Studio counts from now. An approval's lifetimes lists what its kind takes. Omitted is the kind's usual one: always for a network request, until the sandbox stops for credential.issue, once for the others */
+            lifetime?: string;
             /** @description For mcp.connect approved with allow: the MCP server to give the computer. Studio assigns it, and turns it on if it was off */
             mcpId?: string;
-            /** @description For network requests allowed or denied with a rule: the request method the rule covers; empty covers any */
+            /** @description Network requests allowed or denied with a rule: the request method the rule covers; empty covers any */
             method?: string;
             /** @description For git approvals, mcp.call and mcp.connect: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when */
             note?: string;
-            /** @description For network requests allowed or denied with a rule: a path prefix ending in *, such as /repos/*, that the rule covers; empty covers any path */
+            /** @description The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling */
+            options?: {
+                [key: string]: unknown;
+            };
+            /** @description Network requests allowed or denied with a rule: a path prefix ending in *, such as /repos/*, that the rule covers; empty covers any path */
             pathPrefix?: string;
-            /** @description Ports the rule covers; omitted means the default ports for the request, empty means any port */
+            /** @description Network requests: the ports the rule covers; omitted means the default ports for the request, empty means any port */
             ports?: number[] | null;
             /** @description For git.push approved with allow, when the review offers a pull request: whether to open it now. Omitted, the pull request waits for a git.pr approval. For git.pr approved with allow: its title and whether it names who pushed it */
-            pullRequest?: components["schemas"]["PullRequestStruct"];
-            /** @description For browser.action: allow (or deny) the action on the origin from now on. For credential.issue: allow it always, for every sandbox of the teammate. For mcp.call: allow the tool from now on */
+            pullRequest?: components["schemas"]["PullRequestChoice"];
+            /** @description The older spelling of the lifetime always, for browser.action, credential.issue, mcp.call and chat.permission */
             remember?: boolean;
             /** @description For git.review approved with allow: the review as edited, which Studio posts. Omitted posts the draft as it is */
-            review?: components["schemas"]["ReviewEditIn"];
+            review?: components["schemas"]["ReviewEdit"];
             /**
-             * @description Whether the rule covers only the requesting sandbox, the sandboxes of its teammate, or the environment
+             * @description Whom a kept answer covers: only the requesting sandbox, the sandboxes of its teammate, or the environment. Kinds whose scope is fixed ignore it
              * @default environment
              * @enum {string}
              */
@@ -9543,6 +9552,14 @@ export interface components {
             head: string;
             title: string;
         };
+        PullRequestChoice: {
+            /** @description End the pull request's description with its attribution line, which names the teammate and sandbox the push came from */
+            attribution?: boolean;
+            /** @description Open the review's pull request along with the push; false pushes without one. A git.pr approval ignores it */
+            open: boolean;
+            /** @description The pull request's title; empty keeps the proposed one */
+            title?: string;
+        };
         PullRequestInfo: {
             author: string;
             base: components["schemas"]["PRBranch"];
@@ -9573,14 +9590,6 @@ export interface components {
             state: string;
             title: string;
             url?: string;
-        };
-        PullRequestStruct: {
-            /** @description End the pull request's description with its attribution line, which names the teammate and sandbox the push came from */
-            attribution?: boolean;
-            /** @description Open the review's pull request along with the push; false pushes without one. A git.pr approval ignores it */
-            open: boolean;
-            /** @description The pull request's title; empty keeps the proposed one */
-            title?: string;
         };
         PushPR: {
             /**
@@ -10170,7 +10179,15 @@ export interface components {
             /** @enum {string} */
             verdict: "comment" | "approve" | "request_changes";
         };
-        ReviewEditCommentIn: {
+        ReviewEdit: {
+            /** @description End the review with "Review by <teammate> (agent)" */
+            attribution?: boolean;
+            comments: components["schemas"]["ReviewEditComment"][] | null;
+            summary: string;
+            /** @enum {string} */
+            verdict: "comment" | "approve" | "request_changes";
+        };
+        ReviewEditComment: {
             body: string;
             /** Format: int64 */
             line: number;
@@ -10180,14 +10197,6 @@ export interface components {
              * @enum {string}
              */
             side?: "new" | "old";
-        };
-        ReviewEditIn: {
-            /** @description End the review with "Review by <teammate> (agent)" */
-            attribution?: boolean;
-            comments: components["schemas"]["ReviewEditCommentIn"][] | null;
-            summary: string;
-            /** @enum {string} */
-            verdict: "comment" | "approve" | "request_changes";
         };
         ReviewHead: {
             merged?: boolean;
@@ -12426,7 +12435,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DecideInBody"];
+                "application/json": components["schemas"]["DecideBody"];
             };
         };
         responses: {

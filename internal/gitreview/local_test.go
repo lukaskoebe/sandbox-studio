@@ -126,7 +126,7 @@ func TestLocalForgeEndToEnd(t *testing.T) {
 	a := pushMain()
 	no := false
 	k, _ := integrations.Set{h.svc}.Kind(KindPush)
-	if err := k.Decide(h.ctx, a, integrations.Decision{Action: integrations.Allow, UpdateCheckedOut: &no}); err != nil {
+	if err := k.Decide(h.ctx, a, integrations.Decision{Action: integrations.Allow, Options: integrations.Options(PushOptions{UpdateCheckedOut: &no})}); err != nil {
 		t.Fatal(err)
 	}
 	p, err := h.st.GitPushByApproval(h.ctx, h.env.ID, a.ID)

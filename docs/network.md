@@ -335,7 +335,7 @@ A navigation allowed by the user approves its site for the browser session, with
 its navigations are allowed, and so are its subresources while every page the browser has open
 is on an approved site (a subresource's page isn't known for certain when several are open, so
 none may be unapproved). That holds for the user's Allow on the card, which makes a rule, for
-any rule that matches it except the reviewer's, and for "This session" (`allow_site`). A
+any rule that matches it except the reviewer's, and for "This session" (allow with the lifetime `session` and no pattern; `allow_site` in the engine). A
 reviewer's rule, the security level and Allow once don't approve the site (`chosen` in
 `policy.decide`). The approved sites end with the browser
 session: when the browser VM stops, idles out or is removed. The pending requests of the
@@ -344,8 +344,8 @@ page's site are approved with it.
 The card's Options choose who a rule covers ("<teammate>'s browser", "All browsers" or
 "Browsers and computers"; the teammate's approval scope picks the default) and for how long
 ("Always", "1 hour", "This session" or "Once"); the Allow and Deny buttons name the lifetime.
-"This session" on a request that isn't a navigation (`allow_session`, with the host pattern
-picked on the card) allows the hosts the pattern covers in the teammate's browser until the
+"This session" on a request that isn't a navigation (the lifetime `session` with the host
+pattern picked on the card; `allow_session` in the engine) allows the hosts the pattern covers in the teammate's browser until the
 session ends, whichever page asks (`browser.ApproveHost`), and makes no rule: the sandboxes'
 own connections to the hosts still ask, as do other teammates' browsers. The teammate's pending
 browser requests the pattern covers are approved with it. A sandbox's connection, or its write
@@ -669,7 +669,7 @@ gets through its own helper interface. Design: [credentials](design/credentials.
 - `studio-agent credential <secret> <format>` asks Studio over the call channel and prints
   the recipe's answer of that format. The first request of a sandbox's run raises a
   `credential.issue` approval and waits up to 100 seconds; **Allow until it stops** holds for
-  the run, **Always** (`remember`) for every sandbox of the teammate, or the sandbox if no
+  the run, **Always** (the lifetime `always`) for every sandbox of the teammate, or the sandbox if no
   teammate owns it (`credential_grants`). Issued credentials are cached per sandbox and
   secret until five minutes before they expire, and logged. The answer is checked before the
   cache, so a sandbox that restarts asks again even while its last run's credentials are

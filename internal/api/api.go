@@ -633,7 +633,7 @@ func apiError(err error) error {
 		return huma.Error422UnprocessableEntity(err.Error(), &huma.ErrorDetail{Location: "body.attachments", Message: "the agent can't take images"})
 	case errors.Is(err, runtime.ErrInvalidName), errors.Is(err, sandboxes.ErrInvalidSpec), errors.Is(err, sandboxes.ErrWritersRunning),
 		errors.Is(err, policy.ErrDoesNotCover), errors.Is(err, policy.ErrInvalidPattern), errors.Is(err, policy.ErrExpired),
-		errors.Is(err, policy.ErrNoteTooLong),
+		errors.Is(err, policy.ErrNoteTooLong), errors.Is(err, approvals.ErrLifetime),
 		errors.Is(err, policy.ErrNotSite), errors.Is(err, policy.ErrNotBrowser), errors.Is(err, policy.ErrNotRequest), errors.Is(err, policy.ErrInvalidRequest),
 		errors.Is(err, secrets.ErrInvalid), errors.Is(err, teammates.ErrInvalid), errors.Is(err, policy.ErrNoTeammate),
 		errors.Is(err, chat.ErrInvalid), errors.Is(err, chat.ErrInvalidAnswer), errors.Is(err, chat.ErrInvalidDecision):

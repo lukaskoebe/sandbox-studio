@@ -1,0 +1,258 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"reflect"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/policy"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// DecideBody is an answer to an approval, in the one form every kind takes
+// (docs/design/gates-and-grants.md): the action, how long it holds, whom it covers, a note,
+// and the kind's own options. The fields after options are the older spelling of single
+// options and of a lifetime, which Studio still reads.
+type DecideBody struct {
+	Action   string         `json:"action" enum:"allow,deny,dismiss,allow_once,deny_once,allow_site,allow_session" doc:"allow, deny, or dismiss, which only closes the request. What allow and deny do is the kind's: for network requests they make a rule, unless lifetime says once or session; for git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server its options name and deny declines, with the note. The older allow_once and deny_once are allow and deny with the lifetime once; allow_session is allow with the lifetime session for the hosts host covers; allow_site, for a browser navigation to a new site, allows the site for the browser session"`
+	Lifetime string         `json:"lifetime,omitempty" maxLength:"32" doc:"How long an allow or a deny holds: once (this request only, nothing is kept), session (until the run ends: the sandbox stops, or the browser's session), always (until someone removes it), or a time such as 1h or 30m, a minute at least and 30 days at most, which Studio counts from now. An approval's lifetimes lists what its kind takes. Omitted is the kind's usual one: always for a network request, until the sandbox stops for credential.issue, once for the others"`
+	Scope    string         `json:"scope,omitempty" enum:"sandbox,teammate,environment" default:"environment" doc:"Whom a kept answer covers: only the requesting sandbox, the sandboxes of its teammate, or the environment. Kinds whose scope is fixed ignore it"`
+	Note     string         `json:"note,omitempty" maxLength:"8000" doc:"For git approvals, mcp.call and mcp.connect: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when"`
+	Options  map[string]any `json:"options,omitempty" doc:"The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling"`
+
+	Host             string                       `json:"host,omitempty" doc:"Network requests: the host pattern the rule covers; empty means the requested host"`
+	Ports            []int                        `json:"ports,omitempty" minimum:"1" maximum:"65535" doc:"Network requests: the ports the rule covers; omitted means the default ports for the request, empty means any port"`
+	Method           string                       `json:"method,omitempty" doc:"Network requests allowed or denied with a rule: the request method the rule covers; empty covers any"`
+	PathPrefix       string                       `json:"pathPrefix,omitempty" doc:"Network requests allowed or denied with a rule: a path prefix ending in *, such as /repos/*, that the rule covers; empty covers any path"`
+	BrowserOnly      bool                         `json:"browserOnly,omitempty" doc:"Network requests allowed or denied with a rule: the rule covers only the requests of the environment's browser VMs"`
+	PullRequest      *gitreview.PullRequestChoice `json:"pullRequest,omitempty" doc:"For git.push approved with allow, when the review offers a pull request: whether to open it now. Omitted, the pull request waits for a git.pr approval. For git.pr approved with allow: its title and whether it names who pushed it"`
+	Force            bool                         `json:"force,omitempty" doc:"For git.push approved with allow: approve a push whose review is forced, which rewrites the branch and drops commits. allow without it is refused for such a push"`
+	UpdateCheckedOut *bool                        `json:"updateCheckedOut,omitempty" doc:"For git.push approved with allow, when the review says checkedOut: update the working copy's files along with the branch, as git's receive.denyCurrentBranch=updateInstead does. Omitted, it does; false pushes as git would, which refuses"`
+	Review           *gitreview.ReviewEdit        `json:"review,omitempty" doc:"For git.review approved with allow: the review as edited, which Studio posts. Omitted posts the draft as it is"`
+	Comment          *gitreview.CommentEdit       `json:"comment,omitempty" doc:"For git.comment approved with allow: the comment as edited, which Studio posts. Omitted posts it as it is"`
+	Soul             *string                      `json:"soul,omitempty" maxLength:"16384" doc:"For teammate.soul approved with allow: the soul as edited, which Studio saves. Omitted saves the proposal as it is"`
+	MCPID            string                       `json:"mcpId,omitempty" maxLength:"64" doc:"For mcp.connect approved with allow: the MCP server to give the computer. Studio assigns it, and turns it on if it was off"`
+	Remember         bool                         `json:"remember,omitempty" doc:"The older spelling of the lifetime always, for browser.action, credential.issue, mcp.call and chat.permission"`
+	ExpiresAt        *time.Time                   `json:"expiresAt,omitempty" doc:"The older spelling of a lifetime for a time, for network requests: when the rule created by allow or deny stops matching, which must be in the future"`
+}
+
+// NetworkOptions are the options of a network approval's decision: what the rule covers.
+type NetworkOptions struct {
+	Host        string `json:"host,omitempty" maxLength:"253" doc:"The host pattern the rule covers; empty means the requested host"`
+	Ports       []int  `json:"ports,omitempty" maxItems:"64" minimum:"1" maximum:"65535" doc:"The ports the rule covers; omitted means the default ports for the request, empty means any port"`
+	Method      string `json:"method,omitempty" maxLength:"16" doc:"The request method the rule covers; empty covers any"`
+	PathPrefix  string `json:"pathPrefix,omitempty" maxLength:"512" doc:"A path prefix ending in *, such as /repos/*, that the rule covers; empty covers any path"`
+	BrowserOnly bool   `json:"browserOnly,omitempty" doc:"The rule covers only the requests of the environment's browser VMs"`
+}
+
+// options are the kind's options of the body: those under options, and those in their older
+// spelling. One given both ways is refused.
+func (b *DecideBody) options() (map[string]any, error) {
+	old := map[string]any{}
+	if b.Host != "" {
+		old["host"] = b.Host
+	}
+	if b.Ports != nil { // empty means any port
+		old["ports"] = b.Ports
+	}
+	if b.Method != "" {
+		old["method"] = b.Method
+	}
+	if b.PathPrefix != "" {
+		old["pathPrefix"] = b.PathPrefix
+	}
+	if b.BrowserOnly {
+		old["browserOnly"] = true
+	}
+	if b.PullRequest != nil {
+		old["pullRequest"] = b.PullRequest
+	}
+	if b.Force {
+		old["force"] = true
+	}
+	if b.UpdateCheckedOut != nil {
+		old["updateCheckedOut"] = *b.UpdateCheckedOut
+	}
+	if b.Review != nil {
+		old["review"] = b.Review
+	}
+	if b.Comment != nil {
+		old["comment"] = b.Comment
+	}
+	if b.Soul != nil {
+		old["soul"] = *b.Soul
+	}
+	if b.MCPID != "" {
+		old["mcpId"] = b.MCPID
+	}
+	out := maps.Clone(b.Options)
+	if out == nil {
+		out = map[string]any{}
+	}
+	for k, v := range old {
+		if _, twice := out[k]; twice {
+			return nil, huma.Error422UnprocessableEntity(k + " is given twice: under options and on its own")
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+// decision is the body as the one Decision. For a kind of an integration, kind, the older
+// actions and remember become a lifetime; for a network request, where kind is nil, the engine
+// reads the actions itself.
+func (b *DecideBody) decision(kind *integrations.ApprovalKind) (integrations.Decision, error) {
+	d := integrations.Decision{Action: b.Action, Note: strings.TrimSpace(b.Note), Scope: b.Scope}
+	l, err := approvals.ParseLifetime(b.Lifetime)
+	if err != nil {
+		return d, huma.Error422UnprocessableEntity(err.Error())
+	}
+	d.Lifetime = l
+	if kind != nil {
+		old := map[string]approvals.Lifetime{
+			policy.ActionAllowOnce: {Kind: approvals.Once}, policy.ActionDenyOnce: {Kind: approvals.Once},
+			policy.ActionAllowSession: {Kind: approvals.Session},
+		}
+		if was, ok := old[b.Action]; ok {
+			d.Action = strings.SplitN(b.Action, "_", 2)[0]
+			if !l.IsZero() && l != was {
+				return d, huma.Error422UnprocessableEntity(fmt.Sprintf("%s and the lifetime %s disagree", b.Action, l))
+			}
+			d.Lifetime = was
+		}
+		// remember on a kind that keeps no answer says nothing, as it always did.
+		if b.Remember && kind.Takes(approvals.Lifetime{Kind: approvals.Always}) {
+			if !d.Lifetime.IsZero() && d.Lifetime.Kind != approvals.Always {
+				return d, huma.Error422UnprocessableEntity(fmt.Sprintf("remember and the lifetime %s disagree", d.Lifetime))
+			}
+			d.Lifetime = approvals.Lifetime{Kind: approvals.Always}
+		}
+	}
+	opts, err := b.options()
+	if err != nil {
+		return d, err
+	}
+	if len(opts) > 0 {
+		if d.Options, err = json.Marshal(opts); err != nil {
+			return d, apiError(err)
+		}
+	}
+	return d, nil
+}
+
+// checkOptions checks the options a decision names under options against what its kind
+// takes: proto is a zero value of the kind's options, nil when it takes none.
+func checkOptions(kind string, proto any, opts map[string]any) error {
+	if len(opts) == 0 {
+		return nil
+	}
+	if proto == nil {
+		return huma.Error422UnprocessableEntity(fmt.Sprintf("a %s takes no options", kind))
+	}
+	// The value as JSON reads it, so that the check sees what the kind will.
+	raw, err := json.Marshal(opts)
+	if err != nil {
+		return apiError(err)
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return apiError(err)
+	}
+	errs := huma.NewModelValidator().Validate(reflect.TypeOf(proto), v)
+	if len(errs) == 0 {
+		return nil
+	}
+	details := make([]error, 0, len(errs))
+	for _, e := range errs {
+		if d, ok := e.(*huma.ErrorDetail); ok {
+			d.Location = strings.TrimSuffix("body.options."+d.Location, ".")
+		}
+		details = append(details, e)
+	}
+	return huma.Error422UnprocessableEntity(fmt.Sprintf("these are not options of a %s", kind), details...)
+}
+
+func (s *Server) registerDecide(api huma.API) {
+	type decideIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		ID   string `path:"id" doc:"Approval ID"`
+		Body DecideBody
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "decideApproval", Method: http.MethodPost, Path: "/api/environments/{env}/approvals/{id}/decide", Tags: []string{"approvals"},
+		Description: "Answers an approval. Every kind takes the same body: an action, a lifetime from the approval's lifetimes, a scope, a note and the kind's own options.",
+	}, func(ctx context.Context, in *decideIn) (*struct{ Body ApprovalView }, error) {
+		a, err := s.Store.Approval(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		kind, integration := s.Integrations.Kind(a.Kind)
+		var proto any = NetworkOptions{}
+		if integration {
+			proto = kind.Options
+		}
+		if err := checkOptions(a.Kind, proto, in.Body.Options); err != nil {
+			return nil, err
+		}
+		var of *integrations.ApprovalKind
+		if integration {
+			of = &kind
+		}
+		d, err := in.Body.decision(of)
+		if err != nil {
+			return nil, err
+		}
+		var net NetworkOptions
+		if !integration {
+			if err := d.Read(&net); err != nil {
+				return nil, apiError(err)
+			}
+		}
+		if _, ok := remote.DeviceFrom(ctx); ok {
+			// The check sees the decision as it will be carried out, whichever way it was spelled.
+			keeps := in.Body.Remember || integration && d.Always()
+			if err := deviceMayDecide(ctx, s.approvalView(ctx, a), d.Action, d.Lifetime, net.Host, net.Ports, d.Scope, keeps); err != nil {
+				return nil, err
+			}
+		}
+		if integration {
+			decided, _, err := s.decideIntegration(ctx, in.Env, in.ID, d)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body ApprovalView }{s.approvalView(ctx, decided)}, nil
+		}
+		pd := policy.Decision{Action: d.Action, Host: net.Host, Ports: net.Ports, Scope: d.Scope, Method: net.Method, PathPrefix: net.PathPrefix,
+			BrowserOnly: net.BrowserOnly, Note: in.Body.Note, Lifetime: d.Lifetime}
+		if in.Body.ExpiresAt != nil {
+			pd.ExpiresAt = *in.Body.ExpiresAt
+		}
+		decided, err := s.Policy.Resolve(ctx, in.Env, in.ID, pd)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		return &struct{ Body ApprovalView }{s.approvalView(ctx, decided)}, nil
+	})
+}
+
+// lifetimesOf are how long an answer to the approval can hold, for its view.
+func (s *Server) lifetimesOf(a store.Approval) []string {
+	if k, ok := s.Integrations.Kind(a.Kind); ok {
+		return k.Lifetimes
+	}
+	if a.Kind == policy.KindNetwork || a.Kind == policy.KindRequest {
+		return policy.Lifetimes(a)
+	}
+	return nil
+}

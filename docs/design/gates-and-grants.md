@@ -1,7 +1,8 @@
 # Gates and grants (design)
 
 Status: started 2026-12-09. Built so far: the shared wait (`internal/approvals`), used by the
-MCP, credential and browser gates. The rest is a plan. It builds on [approvals](../approvals.md)
+MCP, credential and browser gates (stage 1), and one decision for every kind (stage 2). The
+rest is a plan. It builds on [approvals](../approvals.md)
 as they are.
 
 Studio's features come down to a few things the core does: run machines and their storage,
@@ -21,9 +22,11 @@ answer holds. This design gives them one.
 | Scopes offered | sandbox, teammate, environment | the server's tool, everywhere | teammate and origin | sandbox or teammate |
 | List and revoke | Settings → Network | the server's page | the teammate's browser settings | none |
 
-The core's `integrations.Decision` also carries fields of single kinds (`PullRequest`, `Force`,
-`Review`, `Comment`, `Soul`, `MCPID`, `ArgsPatch`), and network approvals have a `Decision` type
-of their own in `internal/policy`.
+Before stage 2 the core's `integrations.Decision` also carried fields of single kinds
+(`PullRequest`, `Force`, `Review`, `Comment`, `Soul`, `MCPID`, `ArgsPatch`), "always" was
+`remember` for three kinds and a rule for the network, and a rule's hour was a time each client
+worked out. Network approvals still have a `Decision` type of their own in `internal/policy`,
+which the API fills from the common one.
 
 ## Three classes in one table
 
@@ -67,10 +70,11 @@ One vocabulary, in `internal/approvals/lifetime.go`:
 | `session` | until the run ends: the sandbox stops, or the browser's session | in memory |
 | `always` | until someone removes it | as a grant |
 
-The server works out the expiry. Today the browser computes "1 hour" and sends a time
-(`web/src/components/approval-decision.tsx`), so the CLI and other clients can't give the same
-answer. A kind offers the lifetimes it can keep: until a kind's grants have an expiry it offers
-`once` and `always` only, as now.
+The server works out the expiry: the web card, the TUI's `h` and `studio approve --for 1h` all
+send `1h`. Before, the browser computed "1 hour" and sent a time, and the CLI had no way to
+say it. A kind offers the lifetimes it can keep (`ApprovalKind.Lifetimes`, and `lifetimes` on
+an approval's view): until a kind's grants have an expiry it offers `once` and `always` only,
+as before.
 
 ### Who decides, in order
 
@@ -115,9 +119,16 @@ These exist for good reasons. Each is a rule of its kind, on top of the common p
    browser actions.* The browser broker polled every 200 ms before. To do: chat permissions,
    and the network engine, which keeps its channel per environment for the reason above but
    can share `Hold` and `HeldUntil`, so every card can say whether something still waits on it.
-2. **One decision.** The decide endpoint takes `lifetime` and `scope` for every kind and
-   passes the kind's options on as JSON. `integrations.Decision` loses its per-kind fields.
-   The wire format of today's bodies stays readable.
+2. **One decision.** *Built.* The decide endpoint takes `lifetime`, `scope` and `options` for
+   every kind ([approvals](../approvals.md#one-decision)). `integrations.Decision` has no
+   per-kind fields: a kind declares its lifetimes and an options type, the API checks a
+   decision against them, and the kind reads its options from JSON. The older bodies are
+   still read. To do: the kinds' options are named in the API's description but have no
+   schema of their own there, since the description is made without the integrations; the
+   web therefore still sends the git, soul and MCP options in their older, typed spelling.
+   Once modules declare themselves statically (the module interface), their option types can
+   be listed in the description and the older fields dropped. `scope` is passed on but only
+   the network engine reads it; the kinds with a fixed scope get theirs declared in stage 3.
 3. **Grants behind one interface.** `rules`, `browser_patterns`, `mcp_tools.policy` and
    `credential_grants` each answer the same questions: list, revoke, covers. One API lists
    what stays allowed across kinds. Expiry, origin and hit counts where a kind lacks them.

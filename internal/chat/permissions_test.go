@@ -13,6 +13,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/acp"
 	"github.com/lukaskoebe/sandbox-studio/internal/acp/acptest"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -65,7 +66,7 @@ func TestChatPermissionAllow(t *testing.T) {
 	if !ok {
 		t.Fatal("no chat.permission kind")
 	}
-	if err := k.Decide(context.Background(), a, integrations.Decision{Action: integrations.Allow, Remember: true}); err != nil {
+	if err := k.Decide(context.Background(), a, integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}}); err != nil {
 		t.Fatal(err)
 	}
 	_, log := f.wait(t, turn.ID)
@@ -146,7 +147,7 @@ func TestChatPermissionDecisionCancelRace(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		<-start
-		decisionErr <- kind.Decide(context.Background(), a, integrations.Decision{Action: integrations.Allow, Remember: true})
+		decisionErr <- kind.Decide(context.Background(), a, integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}})
 	}()
 	go func() {
 		defer wg.Done()
@@ -224,7 +225,7 @@ func TestChatDismissNeverSelectsRejectOption(t *testing.T) {
 	turn := f.send(t, "run")
 	a := f.pendingApproval(t)
 	kind, _ := (integrations.Set{f.s}).Kind(ApprovalKind)
-	if err := kind.Decide(context.Background(), a, integrations.Decision{Action: integrations.Dismiss, Remember: true}); err != nil {
+	if err := kind.Decide(context.Background(), a, integrations.Decision{Action: integrations.Dismiss, Lifetime: approvals.Lifetime{Kind: approvals.Always}}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := f.s.Store.Approval(context.Background(), f.sb.EnvironmentID, a.ID); err != nil || got.Status != store.StatusDismissed {
@@ -254,16 +255,16 @@ func TestChooseOption(t *testing.T) {
 		want    string
 	}{
 		{all, integrations.Decision{Action: integrations.Allow}, "ao"},
-		{all, integrations.Decision{Action: integrations.Allow, Remember: true}, "aa"},
+		{all, integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}}, "aa"},
 		{all, integrations.Decision{Action: integrations.Deny}, "ro"},
-		{all, integrations.Decision{Action: integrations.Deny, Remember: true}, "ra"},
-		{all, integrations.Decision{Action: integrations.Dismiss, Remember: true}, ""},
-		{onceOnly, integrations.Decision{Action: integrations.Allow, Remember: true}, "ao"},
-		{onceOnly, integrations.Decision{Action: integrations.Deny, Remember: true}, "ro"},
+		{all, integrations.Decision{Action: integrations.Deny, Lifetime: approvals.Lifetime{Kind: approvals.Always}}, "ra"},
+		{all, integrations.Decision{Action: integrations.Dismiss, Lifetime: approvals.Lifetime{Kind: approvals.Always}}, ""},
+		{onceOnly, integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}}, "ao"},
+		{onceOnly, integrations.Decision{Action: integrations.Deny, Lifetime: approvals.Lifetime{Kind: approvals.Always}}, "ro"},
 		{rejectAlwaysOnly, integrations.Decision{Action: integrations.Deny}, ""},
-		{rejectAlwaysOnly, integrations.Decision{Action: integrations.Deny, Remember: true}, "ra"},
+		{rejectAlwaysOnly, integrations.Decision{Action: integrations.Deny, Lifetime: approvals.Lifetime{Kind: approvals.Always}}, "ra"},
 		{allowAlwaysOnly, integrations.Decision{Action: integrations.Allow}, ""},
-		{allowAlwaysOnly, integrations.Decision{Action: integrations.Allow, Remember: true}, "plan"},
+		{allowAlwaysOnly, integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}}, "plan"},
 		{unknown, integrations.Decision{Action: integrations.Allow}, ""},
 		{unknown, integrations.Decision{Action: integrations.Deny}, ""},
 		{unknown, integrations.Decision{Action: integrations.Dismiss}, ""},
@@ -298,7 +299,7 @@ func TestChatDenyWithoutRememberDoesNotChooseRejectAlways(t *testing.T) {
 	if got, err := f.s.Store.Approval(context.Background(), f.sb.EnvironmentID, a.ID); err != nil || got.Status != store.StatusPending {
 		t.Fatalf("invalid deny consumed approval: %+v, %v", got, err)
 	}
-	if err := kind.Decide(context.Background(), a, integrations.Decision{Action: integrations.Deny, Remember: true}); err != nil {
+	if err := kind.Decide(context.Background(), a, integrations.Decision{Action: integrations.Deny, Lifetime: approvals.Lifetime{Kind: approvals.Always}}); err != nil {
 		t.Fatal(err)
 	}
 	_, log := f.wait(t, turn.ID)

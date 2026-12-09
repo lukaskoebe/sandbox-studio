@@ -2,12 +2,12 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
@@ -39,15 +39,12 @@ func (s *Server) registerMCPEdit(api huma.API, tags []string) {
 			return nil, huma.Error422UnprocessableEntity("only an MCP call's arguments can be edited")
 		}
 		if _, ok := remote.DeviceFrom(ctx); ok {
-			if err := deviceMayDecide(ctx, a, integrations.Allow, "", nil, "", false); err != nil {
+			if err := deviceMayDecide(ctx, a, integrations.Allow, approvals.Lifetime{}, "", nil, "", false); err != nil {
 				return nil, err
 			}
 		}
-		patch, err := json.Marshal(in.Body.Patch)
-		if err != nil {
-			return nil, apiError(err)
-		}
-		d := integrations.Decision{Action: integrations.Allow, Note: strings.TrimSpace(in.Body.Note), ArgsPatch: patch}
+		d := integrations.Decision{Action: integrations.Allow, Note: strings.TrimSpace(in.Body.Note),
+			Options: integrations.Options(mcp.CallOptions{ArgsPatch: in.Body.Patch})}
 		decided, _, err := s.decideIntegration(ctx, in.Env, in.ID, d)
 		if err != nil {
 			return nil, err

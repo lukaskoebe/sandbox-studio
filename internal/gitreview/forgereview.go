@@ -424,6 +424,10 @@ func (s *Service) decideReview(ctx context.Context, a store.Approval, d integrat
 	if err != nil {
 		return err
 	}
+	var o ReviewOptions
+	if err := d.Read(&o); err != nil {
+		return err
+	}
 	r, err := s.Store.GitReviewByApproval(ctx, a.EnvironmentID, a.ID)
 	if err != nil {
 		return err
@@ -432,8 +436,8 @@ func (s *Service) decideReview(ctx context.Context, a store.Approval, d integrat
 	if err := json.Unmarshal(a.Payload, &draft); err != nil {
 		return err
 	}
-	if st == store.StatusApproved && d.Review != nil {
-		if draft, err = editDraft(draft, *d.Review); err != nil {
+	if st == store.StatusApproved && o.Review != nil {
+		if draft, err = editDraft(draft, *o.Review); err != nil {
 			return fmt.Errorf("%w: %v", integrations.ErrAction, err)
 		}
 	}
@@ -477,7 +481,7 @@ func (s *Service) decideReview(ctx context.Context, a store.Approval, d integrat
 }
 
 // editDraft takes the user's edits into a draft, checking the comments against its diff.
-func editDraft(draft ReviewDraft, e integrations.ReviewEdit) (ReviewDraft, error) {
+func editDraft(draft ReviewDraft, e ReviewEdit) (ReviewDraft, error) {
 	comments := []ReviewComment{}
 	for _, c := range e.Comments {
 		side := c.Side

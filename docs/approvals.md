@@ -32,6 +32,50 @@ it allows, and an answer to the old card finds it gone (`Store.RequestExactAppro
 Kinds other than `network` belong to an integration (`internal/integrations`): each declares
 its approval kinds with a decide function, and the API hands the decision to the owner.
 
+## One decision
+
+Every kind is answered in the same form (`integrations.Decision`, and `DecideBody` on the
+wire):
+
+| Field | Means |
+|---|---|
+| `action` | `allow`, `deny`, or `dismiss`, which only closes the request |
+| `lifetime` | how long the answer holds: `once`, `session`, `always`, or a time such as `1h` (a minute to 30 days), which Studio counts from the answer. Omitted is the kind's usual one |
+| `scope` | whom a kept answer covers: `sandbox`, `teammate` or `environment`. Kinds whose scope is fixed ignore it |
+| `note` | for the agent, or kept on a network rule |
+| `options` | the kind's own, as an object |
+
+A kind declares what it takes beside its decide function (`ApprovalKind.Lifetimes` and
+`.Options`), and the API checks a decision against that before the kind sees it. A lifetime
+that isn't the kind's is refused with the ones it takes. `options` are checked against the
+kind's options type with the API's own tags (`maxLength`, `enum`), so an option the kind
+doesn't have, or one too long, is a 422 that names it. An approval's view lists its
+`lifetimes`, so a client offers the same choices without knowing the kind.
+
+| Kind | Lifetimes | Options |
+|---|---|---|
+| `network`, `network.request` | `once`, a time, `always` (the usual one); `session` for a browser's request | `host`, `ports`, `method`, `pathPrefix`, `browserOnly` (`api.NetworkOptions`) |
+| `browser.action` | `once`, `always` | none |
+| `credential.issue` | `session` (the usual one), `always` | none |
+| `mcp.call` | `once`, `always` | `argsPatch` (`mcp.CallOptions`); an edited call or a draft runs once |
+| `chat.permission` | `once`, `always`: the agent's own "always" option, or its one-time one when it offers no other | none |
+| `git.push` | none | `pullRequest`, `force`, `updateCheckedOut` (`gitreview.PushOptions`) |
+| `git.pr` | none | `pullRequest` |
+| `git.review`, `git.comment` | none | `review`, `comment`: the draft as the user edited it |
+| `teammate.soul` | none | `soul` |
+| `mcp.connect` | none | `mcpId` |
+
+For a network request the engine spells the lifetime out (`policy.Decision.lifetimed`): `once`
+answers the held connections and makes no rule, a time makes a rule that expires then,
+`session` allows a navigation's site, or the hosts a pattern covers, in that browser until it
+stops, and `always` makes a rule. A denial can't hold for a session.
+
+The older spelling is still read, so a script written against it keeps working: the options
+as fields beside `action` (`host`, `force`, `soul` and the rest), `remember: true` for
+`always`, `expiresAt` for a rule's time, and the actions `allow_once`, `deny_once`,
+`allow_session` and `allow_site`. An option given both ways, or an older action with a
+lifetime that says otherwise, is refused. The web UI, the TUI and the CLI send the new one.
+
 ## Waiting for an answer
 
 An action held for an approval waits in one place (`internal/approvals`): `Waiters` wakes
@@ -43,8 +87,7 @@ a path that forgets to wake costs a second, not an answer. MCP calls, connects a
 requests, credentials and browser actions wait this way. The network engine still wakes its
 held connections per environment, since a new rule settles every request it covers, and chat
 permissions have their own wait. [Gates and grants](design/gates-and-grants.md) has the plan
-for the rest: one decision format, one vocabulary of lifetimes, and one view of what stays
-allowed.
+for the rest: one view of what stays allowed, and answers for a time for every kind.
 
 ## API
 
@@ -52,19 +95,19 @@ allowed.
 - `GET /api/environments/{env}/approvals`
 - `GET /api/environments/{env}/approvals/{id}`: one approval, pending or decided (the pages of
   a git push review and a memory conflict read it).
-- `POST /api/environments/{env}/approvals/{id}/decide` with `action` `allow`, `deny` or
-  `dismiss`. For `network`, allow and deny create a rule (`host`, `ports`, `scope`, and
-  `expiresAt` for a rule that stops matching at that time), and dismiss only closes the
+- `POST /api/environments/{env}/approvals/{id}/decide` with a decision as above. For
+  `network`, allow and deny create a rule (`scope`, the options `host` and `ports`, and a
+  `lifetime` such as `1h` for a rule that stops matching then), and dismiss only closes the
   request. The rule keeps `note` (at most 500 characters), written under the card's Options as
   "Why?"; without one it gets a note of what was asked, by which sandbox and when, such as
   "Allowed for blub on 22 Oct 2026 (GET pypi.org/simple/requests)". The rules table shows it in
   full on hover, offers Add note on a rule without one, and Activity shows the note of the rule
-  a decision made. `allow_once` and `deny_once` answer only the connections held for the
-  request, with no rule (an `allow_once` leaves a held non-GET request other than the one shown to
+  a decision made. The lifetime `once` answers only the connections held for the
+  request, with no rule (an allow once leaves a held non-GET request other than the one shown to
   ask for itself); the approval then has `once: true`. Git approvals take an optional `note`;
-  `browser.action` takes `remember` to allow or deny the action on that origin from now on.
-  `teammate.soul` takes `soul`, the soul as the user edited it, with allow (at most 16 KiB;
-  without it the proposal is saved), and `note` for the agent with deny. `task.schedule`
+  `browser.action` takes the lifetime `always` to allow or deny the action on that origin from
+  now on. `teammate.soul` takes the option `soul`, the soul as the user edited it, with allow (at
+  most 16 KiB; without it the proposal is saved), and `note` for the agent with deny. `task.schedule`
   takes `note` with deny too.
 - `POST /api/environments/{env}/approvals/{id}/revert` undoes a decision of the AI reviewer. Other
   decisions can't be reverted, and a reviewer's decision only once.

@@ -609,7 +609,7 @@ function TwoWords({
   const send = (action: "allow" | "deny") =>
     decide.mutate({
       params: { path: { env: approval.environmentId, id: approval.id } },
-      body: { action, scope, remember: false },
+      body: { action, scope },
     })
   return (
     <>
@@ -646,7 +646,7 @@ function PermissionActions({ approval }: { approval: Approval }) {
   const send = (action: "allow" | "deny") =>
     decide.mutate({
       params: { path: { env: approval.environmentId, id: approval.id } },
-      body: { action, scope: "environment", remember: false },
+      body: { action, scope: "environment" },
     })
   return (
     <>

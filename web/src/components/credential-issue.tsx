@@ -21,7 +21,11 @@ export function CredentialIssueDecision({ approval }: { approval: Approval }) {
   const send = (action: "allow" | "deny", remember = false) =>
     decide.mutate({
       params: { path: { env, id: approval.id } },
-      body: { action, scope: "environment", remember },
+      body: {
+        action,
+        scope: "environment",
+        ...(remember ? { lifetime: "always" } : {}),
+      },
     })
   return (
     <div className="grid gap-2">

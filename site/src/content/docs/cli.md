@@ -35,7 +35,7 @@ The session cookie is set after the first navigation in fixtures.ts, so a fast p
 | `studio shell <sandbox> [terminal]` | Opens the computer's main terminal in yours, or the one you name, such as an agent's (`claude`). `Ctrl-]` detaches; the terminal keeps running. When an approval of the computer arrives, the title says so and the bell rings, and `Ctrl-]` asks about it instead: for a network request, `o` allows it once, `y` allows it and `n` denies it; other requests are answered in `studio tui` or the browser. `enter` returns to the terminal, and `q` detaches. |
 | `studio ask <sandbox> <prompt>` | Asks the computer's teammate and prints the answer as it comes. `--quiet` prints only the answer, without the tool calls on standard error. |
 | `studio approvals` | Lists what is waiting for you, in every environment. |
-| `studio approve <id>`, `studio deny <id>` | Decides an approval. `--once` answers a network request without a rule, `--scope sandbox`, `teammate` or `environment` sets the rule's scope, and `--sandboxes` lets a browser request's rule cover the computers too. A computer's write to a host of the curated list gets a rule for writes like it, such as `POST /repos/*`, as on its card. |
+| `studio approve <id>`, `studio deny <id>` | Decides an approval. `--once` answers a network request without a rule, `--for 1h` makes a rule that ends after that time, `--scope sandbox`, `teammate` or `environment` sets the rule's scope, and `--sandboxes` lets a browser request's rule cover the computers too. A computer's write to a host of the curated list gets a rule for writes like it, such as `POST /repos/*`, as on its card. |
 | `studio checkpoints <sandbox>` | Lists a computer's checkpoints. |
 | `studio checkpoint <sandbox> [name]` | Saves a checkpoint. Without a name, it is named after the time. |
 | `studio restore <sandbox> <checkpoint>` | Puts a computer back to a checkpoint. Asks first. Studio refuses it for now, because the current runtime cannot restore checkpoints. |
@@ -92,12 +92,18 @@ k2j4h6g8f0d1s  network  api   registry.npmjs.org:443  12s
 
 studio approve k2j4h6g8f0d1s            # a rule, with the scope the teammate's cards preselect
 studio approve k2j4h6g8f0d1s --once     # this connection only
+studio approve k2j4h6g8f0d1s --for 1h   # a rule that ends in an hour
 studio deny k2j4h6g8f0d1s --scope environment
 studio approve k2j4h6g8f0d1s --sandboxes  # a browser request: the computers may connect too
 ```
 
 A browser request's rule covers only the browsers, as on the web. `--sandboxes` makes it
 cover the computers' own connections too.
+
+`--for` takes a time from a minute to 30 days, such as `30m`, `1h` or `72h`. It also takes
+`session`, which allows a browser's request until that browser stops, and `always`, which
+keeps the answer for requests that otherwise ask each time: a browser action, an MCP tool,
+or credentials.
 
 ## Inside a computer
 

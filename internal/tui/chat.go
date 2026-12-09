@@ -477,7 +477,10 @@ func (m *app) askKey(msg tea.KeyPressMsg) (cmd tea.Cmd, ok bool) {
 		switch {
 		case n > 0 && n <= len(picks):
 			p := picks[n-1]
-			d := Decision{Action: p.action, Scope: "environment", Remember: p.remember}
+			d := Decision{Action: p.action, Scope: "environment"}
+			if p.remember {
+				d.Lifetime = "always"
+			}
 			return m.decideApproval(it.ApprovalID, d, "Chose “"+oneLine(p.label)+"” for", title), true
 		case key.Matches(msg, keyIgnore):
 			return m.decideApproval(it.ApprovalID, Decision{Action: "dismiss", Scope: "environment"}, "Ignored", "the permission request"), true

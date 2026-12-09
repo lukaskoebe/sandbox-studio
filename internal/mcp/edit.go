@@ -70,11 +70,7 @@ func refuseEdit(format string, args ...any) error {
 // it (its definition unchanged and not turned off), checked against its schema, with no
 // secret's value typed in. p then holds the arguments the call runs with, the agent's in Asked,
 // and the changes; a patch that changes nothing leaves p as it was.
-func (s *Service) editCall(ctx context.Context, envID string, p *CallPayload, raw json.RawMessage, note string) error {
-	var ops []PatchOp
-	if err := json.Unmarshal(raw, &ops); err != nil {
-		return refuseEdit("the edit isn't a list of changes: %v", err)
-	}
+func (s *Service) editCall(ctx context.Context, envID string, p *CallPayload, ops []PatchOp, note string) error {
 	if len(ops) == 0 {
 		return nil
 	}

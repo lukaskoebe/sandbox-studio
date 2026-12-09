@@ -158,7 +158,7 @@ func TestDecisionBodiesOnTheWire(t *testing.T) {
 	if got := body(decisionFor(a, choice{scope: "sandbox", anyPort: true, pattern: 1}, "deny")); !strings.Contains(got, `"ports":[]`) || !strings.Contains(got, `"host":"*.npmjs.org"`) {
 		t.Errorf("any port: %s", got)
 	}
-	if got := body(decisionFor(a, choice{scope: "environment"}, "allow_once")); got != `{"action":"allow_once","scope":"environment"}` {
+	if got := body(onceFor(a, choice{scope: "environment"}, "allow")); got != `{"action":"allow","scope":"environment","lifetime":"once"}` {
 		t.Errorf("once: %s", got)
 	}
 }
@@ -197,7 +197,7 @@ func TestBrowserRequestDecisionBodies(t *testing.T) {
 	if got := body(a, c, "allow"); got != `{"action":"allow","host":"cdn.example.com","scope":"environment"}` {
 		t.Errorf("browsers and sandboxes: %s", got)
 	}
-	if got := body(a, defaultChoice(a), "allow_once"); got != `{"action":"allow_once","scope":"sandbox"}` {
+	if got, _ := json.Marshal(onceFor(a, defaultChoice(a), "allow")); string(got) != `{"action":"allow","scope":"sandbox","lifetime":"once"}` {
 		t.Errorf("once: %s", got)
 	}
 
@@ -343,7 +343,7 @@ func TestDecisionsCreateRulesOnTheServer(t *testing.T) {
 	}
 
 	once := request("pypi.org")
-	if _, err := c.Decide(ctx, s.Env.ID, once.ID, Decision{Action: "allow_once", Scope: "environment"}); err != nil {
+	if _, err := c.Decide(ctx, s.Env.ID, once.ID, Decision{Action: "allow", Lifetime: "once", Scope: "environment"}); err != nil {
 		t.Fatal(err)
 	}
 	if rules, _ := s.Store.Rules(ctx, s.Env.ID); len(rules) != 1 {

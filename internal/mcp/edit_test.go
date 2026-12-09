@@ -9,6 +9,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -216,7 +217,7 @@ func TestCallEdit(t *testing.T) {
 		{"unknown", `[{"op":"replace","path":"/title","value":"x"}]`, "no /title"},
 		{"secret", `[{"op":"replace","path":"/text","value":"secret-value-123"}]`, "is the secret"},
 	} {
-		err := kind(Decision{Action: Allow, ArgsPatch: json.RawMessage(c.patch)})
+		err := kind(Decision{Action: Allow, Options: argsPatch(c.patch)})
 		if err == nil || !errors.Is(err, ErrAction) || !strings.Contains(err.Error(), c.says) {
 			t.Fatalf("%s: got %v", c.name, err)
 		}
@@ -224,14 +225,14 @@ func TestCallEdit(t *testing.T) {
 			t.Fatalf("%s: the refusal says the secret: %v", c.name, err)
 		}
 	}
-	if err := kind(Decision{Action: Allow, Remember: true, ArgsPatch: json.RawMessage(`[{"op":"replace","path":"/text","value":"x"}]`)}); !errors.Is(err, ErrAction) {
+	if err := kind(Decision{Action: Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}, Options: argsPatch(`[{"op":"replace","path":"/text","value":"x"}]`)}); !errors.Is(err, ErrAction) {
 		t.Fatalf("remember with an edit: %v", err)
 	}
 	if got, _ := f.st.Approval(f.ctx, a.EnvironmentID, a.ID); got.Status != store.StatusPending {
 		t.Fatalf("a refused edit decided the card: %s", got.Status)
 	}
 
-	f.decide(KindCall, a, Decision{Action: Allow, Note: "Shorter title", ArgsPatch: json.RawMessage(`[{"op":"replace","path":"/text","value":"Fix sign-in"}]`)})
+	f.decide(KindCall, a, Decision{Action: Allow, Note: "Shorter title", Options: argsPatch(`[{"op":"replace","path":"/text","value":"Fix sign-in"}]`)})
 	res := <-done
 	got := text(res)
 	if res.IsError || !strings.Contains(got, "the user edited this call before it ran") || !strings.Contains(got, `/text: "Fix login" → "Fix sign-in"`) ||
@@ -261,7 +262,7 @@ func TestCallEdit(t *testing.T) {
 
 	// A card whose tool changed since can't be edited: its schema may differ.
 	p.ToolHash = "other"
-	if err := f.svc.editCall(f.ctx, a.EnvironmentID, &p, json.RawMessage(`[{"op":"replace","path":"/text","value":"y"}]`), ""); err == nil ||
+	if err := f.svc.editCall(f.ctx, a.EnvironmentID, &p, []PatchOp{{Op: "replace", Path: "/text", Value: json.RawMessage(`"y"`)}}, ""); err == nil ||
 		!strings.Contains(err.Error(), "changed since") {
 		t.Fatalf("changed tool: %v", err)
 	}
@@ -299,7 +300,7 @@ func TestDraft(t *testing.T) {
 	if !p.Draft || !strings.HasSuffix(a.Subject, "/draft") {
 		t.Fatalf("card %+v %s", p, a.Subject)
 	}
-	f.decide(KindCall, a, Decision{Action: Allow, ArgsPatch: json.RawMessage(`[{"op":"replace","path":"/text","value":"hello, Sam"}]`)})
+	f.decide(KindCall, a, Decision{Action: Allow, Options: argsPatch(`[{"op":"replace","path":"/text","value":"hello, Sam"}]`)})
 	got := <-answer
 	if got.Status != "done" || got.Edited == nil || len(got.Edited.Changes) != 1 || string(got.Edited.Arguments) != `{"text":"hello, Sam"}` ||
 		text(got.Result) != "echo: hello, Sam" {
@@ -326,7 +327,7 @@ func TestDraft(t *testing.T) {
 	a = f.pending(KindCall)
 	for _, k := range f.svc.ApprovalKinds() {
 		if k.Kind == KindCall {
-			if err := k.Decide(f.ctx, a, Decision{Action: Allow, Remember: true}); !errors.Is(err, ErrAction) {
+			if err := k.Decide(f.ctx, a, Decision{Action: Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}}); !errors.Is(err, ErrAction) {
 				t.Fatalf("remembered a draft: %v", err)
 			}
 		}
@@ -335,4 +336,10 @@ func TestDraft(t *testing.T) {
 	if out := f.outcome(a.ID); out["status"] != CallDone || out["message"] != "The user sent your draft as you wrote it." {
 		t.Fatalf("sent as is: %v", out)
 	}
+}
+
+// argsPatch are an mcp.call decision's options with the edit a card sent, as the API hands
+// them on.
+func argsPatch(patch string) json.RawMessage {
+	return json.RawMessage(`{"argsPatch":` + patch + `}`)
 }

@@ -163,7 +163,7 @@ func TestRequestGiveAccess(t *testing.T) {
 			}
 		}
 	}
-	f.decide(KindConnect, card, Decision{Action: Allow, MCPID: m.ID})
+	f.decide(KindConnect, card, Decision{Action: Allow, Options: integrations.Options(ConnectOptions{MCPID: m.ID})})
 	a := answer(t, ch)
 	if a.Status != ConnectConnected || a.MCP != "tracker" || a.URL != "https://mcp.studio.internal/tracker" || !strings.Contains(a.Message, "Restart to apply") {
 		t.Fatalf("answer: %+v", a)
@@ -232,7 +232,7 @@ func TestRequestQueued(t *testing.T) {
 	if err := f.st.SetMCPServerStatus(f.ctx, f.sb.EnvironmentID, m.ID, "off", ""); err != nil {
 		t.Fatal(err)
 	}
-	f.decide(KindConnect, card, Decision{Action: Allow, MCPID: m.ID})
+	f.decide(KindConnect, card, Decision{Action: Allow, Options: integrations.Options(ConnectOptions{MCPID: m.ID})})
 	got, _ := f.st.MCPServer(f.ctx, f.sb.EnvironmentID, m.ID)
 	if got.Status == "off" {
 		t.Fatal("the server stayed off")

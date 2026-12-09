@@ -98,7 +98,7 @@ func (s *Service) Tools() []integrations.Tool {
 	return []integrations.Tool{{Def: agentcall.SoulProposeTool, Handle: s.propose}}
 }
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, Outcome: s.outcome}}
+	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, Outcome: s.outcome, Options: Options{}}}
 }
 
 func (s *Service) propose(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
@@ -155,6 +155,12 @@ func (s *Service) propose(ctx context.Context, sb store.Sandbox, params json.Raw
 			"` or approval_status says what became of it, and a saved soul reaches your instructions from your next session."}, nil
 }
 
+// Options are a teammate.soul decision's own.
+type Options struct {
+	// Soul is the soul as the user edited it. Nil saves the proposal as it is.
+	Soul *string `json:"soul,omitempty" maxLength:"16384" doc:"The soul as edited, which Studio saves. Omitted saves the proposal as it is"`
+}
+
 // decide settles a proposal. Allow saves the soul, as the user edited it or as proposed, the
 // way the teammate's settings do, so its computers get it as an edit there reaches them; deny
 // declines it with the user's note; dismiss closes it.
@@ -165,9 +171,13 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 	}
 	switch d.Action {
 	case integrations.Allow:
+		var o Options
+		if err := d.Read(&o); err != nil {
+			return err
+		}
 		text := p.Soul
-		if d.Soul != nil {
-			text = strings.TrimSpace(*d.Soul)
+		if o.Soul != nil {
+			text = strings.TrimSpace(*o.Soul)
 		}
 		if err := teammates.CheckSoul(text); err != nil {
 			return fmt.Errorf("%w: %v", integrations.ErrAction, err)

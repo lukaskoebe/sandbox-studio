@@ -229,18 +229,28 @@ func (s *Service) connectResult(_ context.Context, a store.Approval) (map[string
 // names (Decision.MCPID): it assigns it, and turns it on if the user had turned it off. A
 // server the user set up from the card is given the same way, once it exists. Deny answers the
 // agent with the note.
+// ConnectOptions are an mcp.connect decision's own.
+type ConnectOptions struct {
+	// MCPID is the MCP server to give the computer, which allow names.
+	MCPID string `json:"mcpId,omitempty" maxLength:"64" doc:"The MCP server to give the computer. Studio assigns it, and turns it on if it was off"`
+}
+
 func (s *Service) decideConnect(ctx context.Context, a store.Approval, d Decision) error {
 	var p ConnectPayload
 	if err := json.Unmarshal(a.Payload, &p); err != nil {
 		return fmt.Errorf("mcp.connect card: %w", err)
 	}
+	var o ConnectOptions
+	if err := d.Read(&o); err != nil {
+		return err
+	}
 	var status string
 	switch d.Action {
 	case Allow:
-		if d.MCPID == "" {
+		if o.MCPID == "" {
 			return fmt.Errorf("%w: allow names the server to give the computer (mcpId)", ErrAction)
 		}
-		m, err := s.Store.MCPServer(ctx, a.EnvironmentID, d.MCPID)
+		m, err := s.Store.MCPServer(ctx, a.EnvironmentID, o.MCPID)
 		if err != nil {
 			return err
 		}

@@ -10,10 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -28,68 +30,45 @@ const (
 // ErrAction marks a decision an approval kind does not support.
 var ErrAction = errors.New("unsupported action")
 
-// Decision is the user's answer to an approval.
+// Decision is the user's answer to an approval, in the one form every kind takes
+// (docs/design/gates-and-grants.md). What kinds share is spelled out; a kind's own options,
+// such as an edited pull request title, come as JSON that the kind reads into a type of its own.
 type Decision struct {
 	Action string // Allow, Deny or Dismiss
 	Note   string // optional, passed on to the sandbox where the integration can
-	// Remember asks to keep the answer for similar requests, where the kind supports
-	// it (browser.action: allow or deny the action on the origin from now on).
-	Remember bool
-	// PullRequest, for an approved git.push the review offers a pull request with, says
-	// whether to open it along with the push. Nil leaves it to a git.pr approval.
-	PullRequest *PullRequestChoice
-	// Force approves a git.push that rewrites its branch, which allow alone doesn't.
-	Force bool
-	// UpdateCheckedOut, for a git.push to the branch a local working copy has checked out,
-	// says whether to update its files too, which git otherwise refuses. Nil does.
-	UpdateCheckedOut *bool
-	// Review, for a git.review approved with allow, is the review as the user edited it.
-	// Nil posts the draft as it is.
-	Review *ReviewEdit
-	// Comment, for a git.comment approved with allow, is the comment as the user edited it.
-	// Nil posts it as it is.
-	Comment *CommentEdit
-	// Soul, for a teammate.soul approved with allow, is the soul as the user edited it. Nil
-	// saves the proposal as it is.
-	Soul *string
-	// MCPID, for an mcp.connect approved with allow, is the MCP server to give the computer.
-	MCPID string
-	// ArgsPatch, for an mcp.call approved with allow, is the user's edit of its arguments: a
-	// JSON Patch (mcp.PatchOp) of what changed. Nil runs the call as the agent made it.
-	ArgsPatch json.RawMessage
+	// Lifetime is how long the answer holds, one of the kind's Lifetimes. Zero is the kind's
+	// usual one: once for most, and for credentials until the sandbox stops.
+	Lifetime approvals.Lifetime
+	// Scope is whom a kept answer covers: sandbox, teammate or environment. Empty is the
+	// kind's usual one, and a kind whose scope is fixed takes no other.
+	Scope string
+	// Options are the kind's own, checked against ApprovalKind.Options before Decide runs when
+	// they came through the API. Empty: none.
+	Options json.RawMessage
 }
 
-// CommentEdit is a comment on a pull request's conversation as the user posts it.
-type CommentEdit struct {
-	Body string
-	// Attribution ends the comment with "Comment by <teammate> (agent)".
-	Attribution bool
+// Always reports whether the answer is to be kept until someone removes it.
+func (d Decision) Always() bool { return d.Lifetime.Kind == approvals.Always }
+
+// Read reads the decision's options into v, a pointer to the kind's options. Without options
+// v stays as it is.
+func (d Decision) Read(v any) error {
+	if len(d.Options) == 0 || string(d.Options) == "null" {
+		return nil
+	}
+	if err := json.Unmarshal(d.Options, v); err != nil {
+		return fmt.Errorf("%w: options: %v", ErrAction, err)
+	}
+	return nil
 }
 
-// ReviewEdit is a pull request review as the user posts it.
-type ReviewEdit struct {
-	Verdict  string // comment, approve or request_changes
-	Summary  string
-	Comments []ReviewEditComment
-	// Attribution ends the review with "Review by <teammate> (agent)".
-	Attribution bool
-}
-
-// ReviewEditComment is a comment on one line of the pull request's diff.
-type ReviewEditComment struct {
-	Path string
-	Line int
-	Side string // new or old
-	Body string
-}
-
-// PullRequestChoice is whether a push opens its pull request, and under what title.
-type PullRequestChoice struct {
-	Open  bool
-	Title string // empty keeps the proposed title
-	// Attribution ends the description with the line naming the teammate and sandbox the
-	// push came from.
-	Attribution bool
+// Options writes a kind's options for a Decision.
+func Options(v any) json.RawMessage {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		panic(fmt.Sprintf("integrations: options %T: %v", v, err))
+	}
+	return raw
 }
 
 // ApprovalKind settles approvals of one kind. Decide moves a pending approval out of
@@ -97,6 +76,13 @@ type PullRequestChoice struct {
 type ApprovalKind struct {
 	Kind   string
 	Decide func(ctx context.Context, a store.Approval, d Decision) error
+	// Lifetimes are how long an answer to this kind can hold: approvals.Once, Session, Always,
+	// and Timed for a time. Empty: the kind keeps no answer, and a decision names once or none.
+	Lifetimes []string
+	// Options is a zero value of the kind's own options, such as PushOptions{}. A decision's
+	// options are checked against its fields and their tags (maxLength, enum and the like, as
+	// in the API's types) before Decide gets them. Nil: the kind takes none.
+	Options any
 	// Outcome, where the kind has one, is what became of a decided approval for the agent's
 	// approval_status (docs/agent-cli.md#waiting-for-the-user): a pull request opened or a
 	// review posted, with failed as its status when the forge refused it. settled is false
@@ -105,6 +91,18 @@ type ApprovalKind struct {
 	// NoWait marks a kind the agent waits on no answer to: news for the user, or a request only
 	// the user acts on. Such cards don't hold up the computer's scheduled runs and check-ins.
 	NoWait bool
+}
+
+// Takes reports whether an answer to this kind can hold for l. The zero Lifetime, the kind's
+// usual one, always can; so can once for a kind that keeps nothing.
+func (k ApprovalKind) Takes(l approvals.Lifetime) bool {
+	if l.IsZero() {
+		return true
+	}
+	if len(k.Lifetimes) == 0 {
+		return l.Kind == approvals.Once
+	}
+	return slices.Contains(k.Lifetimes, l.Class())
 }
 
 // Tool is an MCP tool an integration serves to agents. Def is its definition in the

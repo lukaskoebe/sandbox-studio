@@ -86,7 +86,7 @@ func (s *Service) ID() string                    { return "credentials" }
 func (s *Service) Routes() []gateway.VirtualHost { return nil }
 func (s *Service) Jobs() []integrations.Job      { return nil }
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide}}
+	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, Lifetimes: []string{approvals.Session, approvals.Always}}}
 }
 func (s *Service) Tools() []integrations.Tool {
 	return []integrations.Tool{{Def: agentcall.CredentialCall, Handle: s.call}}
@@ -367,7 +367,7 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 	if err := json.Unmarshal(a.Payload, &p); err != nil {
 		return err
 	}
-	if st == store.StatusApproved && d.Remember {
+	if st == store.StatusApproved && d.Always() {
 		g := store.CredentialGrant{EnvironmentID: a.EnvironmentID, SecretID: p.SecretID, TeammateID: p.TeammateID}
 		if g.TeammateID == "" {
 			g.SandboxID = p.SandboxID

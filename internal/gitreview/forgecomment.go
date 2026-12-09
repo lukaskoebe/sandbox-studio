@@ -217,19 +217,23 @@ func (s *Service) decideComment(ctx context.Context, a store.Approval, d integra
 	if err != nil {
 		return err
 	}
+	var o CommentOptions
+	if err := d.Read(&o); err != nil {
+		return err
+	}
 	draft, err := CommentDetail(a)
 	if err != nil {
 		return err
 	}
-	if st == store.StatusApproved && d.Comment != nil {
-		body := strings.TrimSpace(d.Comment.Body)
+	if st == store.StatusApproved && o.Comment != nil {
+		body := strings.TrimSpace(o.Comment.Body)
 		if err := checkComment(body); err != nil {
 			return fmt.Errorf("%w: %v", integrations.ErrAction, err)
 		}
 		if err := checkPlaces(draft.Pictures, body); err != nil {
 			return fmt.Errorf("%w: %v", integrations.ErrAction, err)
 		}
-		draft.Body, draft.Attribution = body, d.Comment.Attribution
+		draft.Body, draft.Attribution = body, o.Comment.Attribution
 	}
 	if err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, st, ""); err != nil {
 		return err

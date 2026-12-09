@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/harness"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
@@ -33,6 +34,9 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 	if a.Status != store.StatusPending {
 		return a, true, apiError(store.ErrApprovalDecided)
 	}
+	if d.Action != integrations.Dismiss && !k.Takes(d.Lifetime) {
+		return a, true, huma.Error422UnprocessableEntity(lifetimeProblem(a.Kind, k.Lifetimes, d.Lifetime))
+	}
 	if err := k.Decide(ctx, a, d); err != nil {
 		return a, true, apiError(err)
 	}
@@ -41,6 +45,21 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 	s.Waiters.Changed(id)
 	a, err = s.Store.Approval(ctx, env, id)
 	return a, true, apiError(err)
+}
+
+// lifetimeProblem says that an answer to a kind can't hold for l, and what it can hold for.
+func lifetimeProblem(kind string, takes []string, l approvals.Lifetime) string {
+	if len(takes) == 0 {
+		return fmt.Sprintf("a %s is answered once: no answer to it is kept, so it takes no lifetime but once", kind)
+	}
+	words := make([]string, len(takes))
+	for i, t := range takes {
+		words[i] = t
+		if t == approvals.Timed {
+			words[i] = "a time such as 1h"
+		}
+	}
+	return fmt.Sprintf("an answer to a %s can't hold for %s: it takes %s", kind, l, strings.Join(words, ", "))
 }
 
 // gitRewrites are the managed git config's rewrites of real repository URLs to the

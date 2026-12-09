@@ -36,10 +36,10 @@ type GitDetail struct {
 // ApprovalKinds are the approvals the git remote raises.
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 	return []integrations.ApprovalKind{
-		{Kind: KindPush, Decide: s.decidePush, Outcome: s.pushOutcome},
-		{Kind: KindPR, Decide: s.decidePR, Outcome: s.prOutcome},
-		{Kind: KindReview, Decide: s.decideReview, Outcome: s.reviewOutcome},
-		{Kind: KindComment, Decide: s.decideComment, Outcome: s.commentOutcome},
+		{Kind: KindPush, Decide: s.decidePush, Outcome: s.pushOutcome, Options: PushOptions{}},
+		{Kind: KindPR, Decide: s.decidePR, Outcome: s.prOutcome, Options: PROptions{}},
+		{Kind: KindReview, Decide: s.decideReview, Outcome: s.reviewOutcome, Options: ReviewOptions{}},
+		{Kind: KindComment, Decide: s.decideComment, Outcome: s.commentOutcome, Options: CommentOptions{}},
 		{Kind: KindResolve, Decide: s.decideResolve, Outcome: s.resolveOutcome},
 		{Kind: KindCredential, Decide: s.decideCredential},
 	}
@@ -138,6 +138,10 @@ func (s *Service) decidePush(ctx context.Context, a store.Approval, d integratio
 	if err != nil {
 		return err
 	}
+	var o PushOptions
+	if err := d.Read(&o); err != nil {
+		return err
+	}
 	p, err := s.Store.GitPushByApproval(ctx, a.EnvironmentID, a.ID)
 	if err != nil {
 		return err
@@ -154,7 +158,7 @@ func (s *Service) decidePush(ctx context.Context, a store.Approval, d integratio
 	}
 	var rv PushReview
 	_ = json.Unmarshal(a.Payload, &rv)
-	if st == store.StatusApproved && !d.Force && rv.Forced {
+	if st == store.StatusApproved && !o.Force && rv.Forced {
 		return fmt.Errorf("%w: the push rewrites %s and drops %d commits; approve it with force", integrations.ErrAction, rv.Branch, len(rv.Dropped)+rv.MoreDropped)
 	}
 	if err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, st, ""); err != nil {
@@ -176,7 +180,7 @@ func (s *Service) decidePush(ctx context.Context, a store.Approval, d integratio
 	// The push outlives the request that approved it.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 	defer cancel()
-	update := rv.CheckedOut && (d.UpdateCheckedOut == nil || *d.UpdateCheckedOut)
+	update := rv.CheckedOut && (o.UpdateCheckedOut == nil || *o.UpdateCheckedOut)
 	result, err := s.pushApproved(ctx, p, update)
 	sctx, scancel := settleCtx(ctx)
 	defer scancel()
@@ -189,7 +193,7 @@ func (s *Service) decidePush(ctx context.Context, a store.Approval, d integratio
 	}
 	prCtx, prCancel := afterPushCtx(ctx)
 	defer prCancel()
-	s.pullRequestAfterPush(prCtx, p, a, d.PullRequest)
+	s.pullRequestAfterPush(prCtx, p, a, o.PullRequest)
 	return nil
 }
 
@@ -392,7 +396,7 @@ func (s *Service) pushReview(ctx context.Context, p store.GitPush, a store.Appro
 // chose: open it, or not. A decision without the choice, from a client that doesn't offer
 // it, raises a git.pr approval instead. A push to a branch with an open pull request
 // records that it updates it.
-func (s *Service) pullRequestAfterPush(ctx context.Context, p store.GitPush, a store.Approval, choice *integrations.PullRequestChoice) {
+func (s *Service) pullRequestAfterPush(ctx context.Context, p store.GitPush, a store.Approval, choice *PullRequestChoice) {
 	rv, err := s.pushReview(ctx, p, a)
 	if err != nil {
 		return
@@ -548,6 +552,10 @@ func (s *Service) decidePR(ctx context.Context, a store.Approval, d integrations
 	if err != nil {
 		return err
 	}
+	var o PROptions
+	if err := d.Read(&o); err != nil {
+		return err
+	}
 	var pp prPayload
 	if err := json.Unmarshal(a.Payload, &pp); err != nil {
 		return err
@@ -567,7 +575,7 @@ func (s *Service) decidePR(ctx context.Context, a store.Approval, d integrations
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	pr := pp.PullRequest.separated()
-	if c := d.PullRequest; c != nil {
+	if c := o.PullRequest; c != nil {
 		if t := strings.TrimSpace(c.Title); t != "" {
 			pr.Title = truncate(t, 200)
 		}

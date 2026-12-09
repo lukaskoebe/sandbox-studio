@@ -14,6 +14,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -286,7 +287,7 @@ func TestGate(t *testing.T) {
 		if _, settled, _ := f.svc.callResult(f.ctx, a); settled {
 			t.Fatal("settled before a decision")
 		}
-		f.decide(KindCall, a, Decision{Action: Allow, Remember: true})
+		f.decide(KindCall, a, Decision{Action: Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}})
 		out := f.outcome(a.ID)
 		raw, _ := json.Marshal(out["result"])
 		if out["status"] != CallDone || !strings.Contains(string(raw), "created: later") {

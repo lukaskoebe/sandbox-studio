@@ -76,7 +76,7 @@ func TestCommentPicturesUploadOnceApproved(t *testing.T) {
 
 	// The user can't place a picture the agent didn't attach.
 	edit := func(body string) integrations.Decision {
-		return integrations.Decision{Action: integrations.Allow, Comment: &integrations.CommentEdit{Body: body}}
+		return integrations.Decision{Action: integrations.Allow, Options: integrations.Options(CommentOptions{Comment: &CommentEdit{Body: body}})}
 	}
 	if err := svc.decideComment(ctx, pending[0], edit("{{attach:/workspace/other.png}}")); !errors.Is(err, integrations.ErrAction) {
 		t.Fatalf("an unknown picture: %v", err)

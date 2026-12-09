@@ -20,7 +20,7 @@ export function SecretRejectedDecision({ approval }: { approval: Approval }) {
     try {
       await decide.mutateAsync({
         params: { path: { env, id: approval.id } },
-        body: { action, scope: "environment", remember: false },
+        body: { action, scope: "environment" },
       })
     } catch {
       return // the hook says why

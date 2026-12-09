@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
@@ -22,7 +23,7 @@ func (s *Service) Routes() []gateway.VirtualHost { return nil }
 
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 	return []integrations.ApprovalKind{
-		{Kind: KindAction, Decide: s.decideAction},
+		{Kind: KindAction, Decide: s.decideAction, Lifetimes: []string{approvals.Once, approvals.Always}},
 		{Kind: KindCredential, Decide: s.decideCredentialKind},
 		{Kind: KindControl, Decide: s.decideControl},
 		{Kind: KindShow, Decide: s.decideShow},
@@ -43,7 +44,7 @@ func decisionStatus(d integrations.Decision) (string, error) {
 }
 
 // decideAction settles a browser.action approval. Allow lets the waiting call go on, or
-// its retry within five minutes; with Remember it stores a pattern that allows (or, on
+// its retry within five minutes; with the lifetime always it stores a pattern that allows (or, on
 // deny, denies) the action on the origin from now on.
 func (s *Service) decideAction(ctx context.Context, a store.Approval, d integrations.Decision) error {
 	status, err := decisionStatus(d)
@@ -60,7 +61,7 @@ func (s *Service) decideAction(ctx context.Context, a store.Approval, d integrat
 	s.waits().Changed(a.ID)
 	s.notify(a.EnvironmentID)
 	r := Request{Action: p.Action, Origin: p.Origin, Role: p.Role, Label: p.Label, Digest: p.Digest}
-	if d.Remember && status != store.StatusDismissed && !slices.Contains(alwaysAsked, p.Action) {
+	if d.Always() && status != store.StatusDismissed && !slices.Contains(alwaysAsked, p.Action) {
 		verdict := store.BrowserAllow
 		if status == store.StatusDenied {
 			verdict = store.BrowserDeny

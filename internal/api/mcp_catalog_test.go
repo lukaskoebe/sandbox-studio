@@ -116,7 +116,14 @@ func TestMCPCatalog(t *testing.T) {
 	if rec := do(h, "POST", base+"/approvals/"+ans.Approval+"/decide", `{"action":"allow"}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("allow without mcpId: %d %s", rec.Code, rec.Body)
 	}
-	rec = do(h, "POST", base+"/approvals/"+ans.Approval+"/decide", `{"action":"allow","mcpId":"`+fromTemplate.ID+`"}`)
+	// The server is named under options; an option the kind doesn't take, or one too long, is refused.
+	for _, body := range []string{`{"action":"allow","options":{"server":"x"}}`, `{"action":"allow","options":{"mcpId":"` + strings.Repeat("x", 65) + `"}}`} {
+		if rec := do(h, "POST", base+"/approvals/"+ans.Approval+"/decide", body); rec.Code != http.StatusUnprocessableEntity ||
+			!strings.Contains(rec.Body.String(), "not options of a mcp.connect") {
+			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	rec = do(h, "POST", base+"/approvals/"+ans.Approval+"/decide", `{"action":"allow","options":{"mcpId":"`+fromTemplate.ID+`"}}`)
 	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil || rec.Code != 200 || view.MCPConnect.State != "connected" || view.MCPConnect.Slug != "test-tracker" {
 		t.Fatalf("give access: %d %s", rec.Code, rec.Body)
 	}

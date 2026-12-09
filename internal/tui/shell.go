@@ -78,7 +78,7 @@ func askApproval(ctx context.Context, c *Client, id string, in io.Reader, out io
 	case key == detachKey || key == 'q' || key == 0x03:
 		return false, nil
 	case network && key == 'o':
-		d, verb = decisionFor(*a, ch, "allow_once"), "Allowed "+hostOf(*a)+" once."
+		d, verb = onceFor(*a, ch, "allow"), "Allowed "+hostOf(*a)+" once."
 	case network && key == 'y':
 		d, verb = decisionFor(*a, ch, "allow"), "Allowed "+hostOf(*a)+"."
 	case network && key == 'n':

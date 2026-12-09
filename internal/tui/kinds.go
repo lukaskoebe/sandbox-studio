@@ -107,8 +107,8 @@ func kindDecision(a api.ApprovalView, action string, remember bool) Decision {
 	if strings.HasPrefix(a.Kind, "browser.") {
 		d.Scope = "teammate"
 	}
-	if (a.Kind == "browser.action" || a.Kind == "chat.permission") && action != "dismiss" {
-		d.Remember = remember
+	if (a.Kind == "browser.action" || a.Kind == "chat.permission") && action != "dismiss" && remember {
+		d.Lifetime = "always"
 	}
 	return d
 }

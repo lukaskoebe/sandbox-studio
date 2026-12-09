@@ -42,7 +42,7 @@ export function ReportDecision({ approval }: { approval: Approval }) {
   const send = (action: "allow" | "dismiss") =>
     decide.mutate({
       params: { path: { env, id: approval.id } },
-      body: { action, scope: "environment", remember: false },
+      body: { action, scope: "environment" },
     })
   return (
     <div className="grid min-w-0 gap-2 text-xs">

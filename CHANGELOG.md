@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Every approval is answered the same way, and `studio approve` can allow for a time.** How
+  long an answer holds had a different spelling for each kind of request: a rule's expiry for the
+  network, "remember" for a browser action or an MCP tool, an action of its own for once. An
+  answer now names a lifetime: `once`, `session`, `always`, or a time such as `1h`.
+  `studio approve <id> --for 1h` makes a rule that ends in an hour, which only the web and the
+  terminal UI could do, and `--for always` keeps the answer for a browser action, an MCP tool or
+  credentials. Studio counts the time itself, so an hour is the same hour from every client. The
+  API's decide call takes `lifetime` and the kind's own `options`, each approval lists the
+  `lifetimes` its kind takes, and one it doesn't take is refused with those it does. Calls in the
+  older form still work.
 - **An exported environment keeps what its rules were limited to.** A rule that allowed only some
   requests of a host, such as `GET /repos/*`, was written to the `.studio-environment` file
   without them, so importing the file allowed the whole host. A rule made for an hour was

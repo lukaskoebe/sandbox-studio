@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/api"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
@@ -37,8 +39,8 @@ func init() {
 		{name: "shell", args: "<sandbox> [terminal]", summary: "Open the sandbox's main terminal, or the one named (such as an agent's), here. Ctrl-] detaches, or answers the sandbox's approval that waits; the terminal keeps running.", run: (*call).shell},
 		{name: "ask", args: "<sandbox> <prompt>|-", summary: "Ask the sandbox's teammate in a chat and print its answer as it comes.", flags: askFlags, run: (*call).ask},
 		{name: "approvals", args: "", summary: "List the approvals waiting for you, in every environment.", run: (*call).approvals},
-		{name: "approve", args: "<approval>", summary: "Allow a pending request. A network request gets a rule, unless --once.", flags: decideFlags, run: decide("allow")},
-		{name: "deny", args: "<approval>", summary: "Deny a pending request. A network request gets a rule, unless --once.", flags: decideFlags, run: decide("deny")},
+		{name: "approve", args: "<approval>", summary: "Allow a pending request. A network request gets a rule, for good or with --for 1h, unless --once.", flags: decideFlags, run: decide("allow")},
+		{name: "deny", args: "<approval>", summary: "Deny a pending request. A network request gets a rule, for good or with --for 1h, unless --once.", flags: decideFlags, run: decide("deny")},
 		{name: "checkpoints", args: "<sandbox>", summary: "List a sandbox's checkpoints.", run: (*call).checkpoints},
 		{name: "checkpoint", args: "<sandbox> [name]", summary: "Save a checkpoint of a sandbox, named after the time unless a name is given.", run: (*call).checkpoint},
 		{name: "restore", args: "<sandbox> <checkpoint>", summary: "Put a sandbox back to a checkpoint. Asks first, unless --yes.", flags: yesFlag, run: (*call).restore},
@@ -497,6 +499,7 @@ func (c *call) sandboxName(env, id string) string {
 
 type decideOpts struct {
 	once      bool
+	lasting   string
 	scope     string
 	sandboxes bool
 	force     bool
@@ -505,7 +508,8 @@ type decideOpts struct {
 func decideFlags(fs *flag.FlagSet, c *call) {
 	o := &decideOpts{}
 	c.extra = o
-	fs.BoolVar(&o.once, "once", false, "for a network request: decide this one connection, without a rule")
+	fs.BoolVar(&o.once, "once", false, "answer this request only and keep nothing: a network request gets no rule")
+	fs.StringVar(&o.lasting, "for", "", "how long the answer holds: a time such as 1h or 30m, session, or always; `studio approvals --json` lists an approval's lifetimes")
 	fs.StringVar(&o.scope, "scope", "", "for a network rule: sandbox, teammate or environment (default: the teammate's usual scope)")
 	fs.BoolVar(&o.sandboxes, "sandboxes", false, "for a browser request: the rule also covers the sandboxes' own connections")
 	fs.BoolVar(&c.yes, "yes", false, "for a push: allow it without showing its commits and asking first")
@@ -556,13 +560,19 @@ func decide(action string) func(*call, []string) error {
 		// A sandbox's write to a host of the curated list names its method too, but is decided
 		// like a connection, as on the web card.
 		browser := network && found.Network.Method != "" && !found.Network.Write
+		lifetime, err := o.lifetime(found, action)
+		if err != nil {
+			return err
+		}
+		if lifetime != "" {
+			body["lifetime"] = lifetime
+		}
+		noRule := lifetime == approvals.Once || lifetime == approvals.Session
 		switch {
-		case o.once && !network:
-			return usagef("--once is for network requests")
-		case o.sandboxes && (!browser || o.once):
+		case o.sandboxes && (!browser || noRule):
 			return usagef("--sandboxes is for a browser request's rule")
-		case o.once:
-			body["action"] = action + "_once"
+		case noRule:
+			// Nothing is kept, so there is no rule to shape.
 		case browser:
 			body["scope"] = browserScope(found, o)
 			if !o.sandboxes {
@@ -592,6 +602,39 @@ func decide(action string) func(*call, []string) error {
 		fmt.Fprintf(c.opts.Stdout, "%s: %s\n", out.Status, clean(out.Subject))
 		return nil
 	}
+}
+
+// lifetime is how long the answer holds, as --once and --for say it, in the words the API
+// takes; empty leaves it to the kind. One the approval's kind can't keep is refused here, with
+// what it takes.
+func (o *decideOpts) lifetime(a *api.ApprovalView, action string) (string, error) {
+	l := strings.ToLower(strings.TrimSpace(o.lasting))
+	switch {
+	case o.once && l != "":
+		return "", usagef("--once and --for both say how long the answer holds")
+	case o.once:
+		l = approvals.Once
+	case l == "":
+		return "", nil
+	}
+	parsed, err := approvals.ParseLifetime(l)
+	if err != nil {
+		return "", usagef("--for %s: use a time such as 1h or 30m (a minute to 30 days), session or always", clean(o.lasting))
+	}
+	if len(a.Lifetimes) == 0 {
+		return "", usagef("--once and --for are for requests whose answer can be kept; a %s is answered as it is", clean(a.Kind))
+	}
+	if !slices.Contains(a.Lifetimes, parsed.Class()) || parsed.Kind == approvals.Session && action != "allow" {
+		takes := make([]string, len(a.Lifetimes))
+		for i, t := range a.Lifetimes {
+			takes[i] = t
+			if t == approvals.Timed {
+				takes[i] = "a time such as 1h"
+			}
+		}
+		return "", usagef("a %s can't be answered for %s: it takes %s", clean(a.Kind), l, strings.Join(takes, ", "))
+	}
+	return l, nil
 }
 
 // confirmPush shows what a push sends and asks to go on, unless --yes. Without a terminal to

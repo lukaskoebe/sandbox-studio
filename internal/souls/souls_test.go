@@ -272,11 +272,11 @@ func TestApprovingAnEditSavesTheEdit(t *testing.T) {
 	}
 	a, _ := s.approval(t, sb, res["approval"].(string))
 	big := strings.Repeat("a", teammates.MaxSoulBytes+1)
-	if err := s.decide(ctx, a, integrations.Decision{Action: integrations.Allow, Soul: &big}); !errors.Is(err, integrations.ErrAction) {
+	if err := s.decide(ctx, a, integrations.Decision{Action: integrations.Allow, Options: integrations.Options(Options{Soul: &big})}); !errors.Is(err, integrations.ErrAction) {
 		t.Errorf("too large an edit: %v, want ErrAction", err)
 	}
 	edit := "  Careful and kind; terse in commits.\n"
-	if err := s.decide(ctx, a, integrations.Decision{Action: integrations.Allow, Soul: &edit}); err != nil {
+	if err := s.decide(ctx, a, integrations.Decision{Action: integrations.Allow, Options: integrations.Options(Options{Soul: &edit})}); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.soul(t, sb); got != "Careful and kind; terse in commits." {

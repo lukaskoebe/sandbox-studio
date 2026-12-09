@@ -63,7 +63,9 @@ export function BrowserActionDecision({ approval }: { approval: Approval }) {
       body: {
         action,
         scope: "teammate",
-        remember: action !== "dismiss" && remember && !alwaysAsked,
+        ...(action !== "dismiss" && remember && !alwaysAsked
+          ? { lifetime: "always" }
+          : {}),
       },
     })
   return (
@@ -199,7 +201,7 @@ export function BrowserControlDecision({ approval }: { approval: Approval }) {
   const send = (action: "allow" | "deny" | "dismiss") =>
     decide.mutate({
       params: { path: { env: approval.environmentId, id: approval.id } },
-      body: { action, scope: "teammate", remember: false },
+      body: { action, scope: "teammate" },
     })
   return (
     <div className="grid gap-2">
@@ -252,7 +254,7 @@ export function BrowserShowDecision({ approval }: { approval: Approval }) {
   const send = (action: "allow" | "dismiss", open: boolean) => {
     decide.mutate({
       params: { path: { env: approval.environmentId, id: approval.id } },
-      body: { action, scope: "teammate", remember: false },
+      body: { action, scope: "teammate" },
     })
     if (open && show)
       void navigate({

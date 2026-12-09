@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -79,7 +80,7 @@ func TestDownloadsListAndCopyToTheCallersWorkspace(t *testing.T) {
 		a := f.pending(KindAction)
 		for _, k := range f.svc.ApprovalKinds() {
 			if k.Kind == a.Kind {
-				if err := k.Decide(f.ctx, a, integrations.Decision{Action: integrations.Allow, Remember: true}); err != nil {
+				if err := k.Decide(f.ctx, a, integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}}); err != nil {
 					t.Error(err)
 				}
 			}

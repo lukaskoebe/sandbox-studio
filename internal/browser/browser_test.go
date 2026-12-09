@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -681,7 +682,7 @@ func TestActionApprovalAndRemember(t *testing.T) {
 		t.Fatalf("unanswered: %v", err)
 	}
 	// Allowed for this origin from now on.
-	decide(f.pending(KindAction), integrations.Decision{Action: integrations.Allow, Remember: true})
+	decide(f.pending(KindAction), integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}})
 	f.mustCall(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`)
 	f.mustCall(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`)
 	pats, _ := f.st.BrowserPatterns(f.ctx, f.env, f.ada.ID)
@@ -874,7 +875,7 @@ func TestCredentialNeverLeaks(t *testing.T) {
 			}
 			for _, k := range f.svc.ApprovalKinds() {
 				if k.Kind == KindCredential {
-					if err := k.Decide(f.ctx, a, integrations.Decision{Action: integrations.Allow, Remember: true}); err != nil {
+					if err := k.Decide(f.ctx, a, integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{Kind: approvals.Always}}); err != nil {
 						t.Error(err)
 					}
 				}

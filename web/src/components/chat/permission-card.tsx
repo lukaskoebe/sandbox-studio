@@ -51,7 +51,7 @@ export function PermissionDecision({
       body: {
         action,
         scope: "environment",
-        remember: action !== "dismiss" && remember,
+        ...(action !== "dismiss" && remember ? { lifetime: "always" } : {}),
       },
     })
   return (
