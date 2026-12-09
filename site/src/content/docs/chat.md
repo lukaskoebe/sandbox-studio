@@ -41,7 +41,7 @@ The chat shows the agent's replies, its plan as a checklist while it works, and 
 The steps between two of the agent's messages fold into one row, such as **Worked for 1m 52s · 14 steps**, with a chip for each file it edited (`total.ts +3 −2`) and how many steps failed:
 
 - Choose the row to see the steps, one line each; choose a line to see its details, such as an edit's diff or a command's output.
-- A call to an [MCP server](../mcp-servers/) reads as the server and the tool, such as **Issue Tracker · create_issue**, also when the agent ran it as a `studio mcp` command; a watch reads **Watch · Issue Tracker · create_issue**. Its line opens to the arguments as a list, with **Raw** for them as sent.
+- A call to an [MCP server](../mcp-servers/) reads as the server and the tool, such as **Issue Tracker · create_issue**, also when the agent ran it as a `studio mcp` command on its own (a line that runs anything else too shows as that line); a watch reads **Watch · Issue Tracker · create_issue**. Its line opens to the arguments as a list, with **Raw** for them as sent.
 - Choose a file's chip to open that file's changes on the **Changes** tab, once the request is done.
 - While the agent works, the row is open and shows its newest step in full. It closes when the agent writes again, unless you opened or closed it yourself.
 - A question or permission that waits for you, and a failed step that ended the request, stay outside the row. While a permission waits, the step it asks about is its card, and the row says how long the agent worked so far.

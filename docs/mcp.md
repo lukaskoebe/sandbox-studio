@@ -1006,9 +1006,11 @@ by its title from `GET /mcp`, `studio` as Studio. The agents report the calls ea
 | `studio mcp` | the command | `execute` | the command's flags, `--args` merged under them |
 
 OpenCode's name alone is a plain tool's too, so it counts only for a server the environment has,
-or `studio`, the longest slug first. A `studio mcp` command counts in any shell line: the first
-segment that runs it, after `bash -lc` or variables. Its own words (`watches`, `request`,
-`help`, `watch stop`) are no call. `studio mcp watch` reads as `Watch · <server> · <tool>`, its
+or `studio`, the longest slug first. A `studio mcp` command counts only when the whole line runs
+it and nothing else, after `bash -lc` or variables (not `PATH` or `LD_*`): a line with `;`, `&`,
+`|`, a newline, a redirection or a parenthesis outside quotes, or `` ` `` or `$(` outside single
+quotes, such as `curl … | sh; studio mcp github list_issues`, keeps its own title and icon, so an
+ask about it shows what Allow runs. Its own words (`watches`, `request`, `help`, `watch stop`) are no call. `studio mcp watch` reads as `Watch · <server> · <tool>`, its
 own flags (`--every`, `--until` and the rest) not among the arguments. **Raw** shows a command as
 it ran, and other calls' arguments as JSON.
 

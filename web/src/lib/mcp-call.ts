@@ -11,7 +11,8 @@ import { $api } from "@/lib/api/client"
  * - OpenCode: `<server>_<tool>`, kind other, the input the arguments. Only a server the
  *   environment has, or Studio's own, is taken for one: the name alone is a plain tool's too.
  * - `studio mcp <server> <tool> --flags` and `studio mcp watch …`, run as commands: kind
- *   execute, the command in the input's `command`, or in the title.
+ *   execute, the command in the input's `command`, or in the title. Only a command line that
+ *   runs that alone is taken for one (studioMcpWords).
  */
 export type McpCallView = {
   /** The server as the agent names it: a server's slug, or studio for Studio's own. */
@@ -98,7 +99,49 @@ function commandOf(tool: ToolLike): string | undefined {
           ? words[2]
           : words.join(" ")
         : (tool.title ?? "").replace(/^Run /, "")
-  return /(^|[\s/;&|])studio mcp\s/.test(text) ? text : undefined
+  return studioMcpWords(text) ? text : undefined
+}
+
+/** The studio command, as agents run it: by its name, or at its path in the computer. */
+const studioProgram = /^(studio|\/usr\/local\/bin\/studio)$/
+/** A variable set for the command alone, before its name. */
+const assignment = /^[A-Za-z_][A-Za-z0-9_]*=/
+/** Variables that change which program runs, or what it loads. */
+const programVars = /^(PATH|LD_\w*|DYLD_\w*)=/
+
+/**
+ * A command line's words when the whole line is one `studio mcp …` and runs nothing else, or
+ * undefined: no ;, &, |, newline, redirection, parenthesis, backquote or $( outside single
+ * quotes (inside double ones a shell still runs `…` and $(…)), and the program studio itself,
+ * after variables of its own that don't change which program runs. A line that runs more, as
+ * `curl … | sh; studio mcp github list_issues`, is a command like any other, so a card that
+ * asks before it runs shows what Allow runs rather than an MCP call's name.
+ */
+export function studioMcpWords(line: string): string[] | undefined {
+  let quote: string | undefined
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]
+    if (quote === "'") {
+      if (c === "'") quote = undefined
+    } else if (c === "\\") {
+      i++ // the next character as itself; a newline after it joins the lines
+    } else if (c === "`" || (c === "$" && line[i + 1] === "(")) {
+      return undefined
+    } else if (quote === '"') {
+      if (c === '"') quote = undefined
+    } else if (c === "'" || c === '"') {
+      quote = c
+    } else if (";&|<>()\n".includes(c)) {
+      return undefined
+    }
+  }
+  if (quote) return undefined
+  const all = shellWords(line)
+  const at = all.findIndex((w) => !assignment.test(w))
+  if (at < 0 || all.slice(0, at).some((w) => programVars.test(w)))
+    return undefined
+  const words = all.slice(at)
+  return studioProgram.test(words[0]) && words[1] === "mcp" ? words : undefined
 }
 
 /** The flags `studio mcp` takes for itself before the server, with a value. */
@@ -108,11 +151,12 @@ const watchValueFlags = new Set(["every", "for", "select", "until", "note"])
 /** The words that are `studio mcp`'s own subcommands, not servers. */
 const ownWords = new Set(["watches", "request", "help"])
 
-/** Parses a `studio mcp` call or watch out of a command line; undefined for anything else. */
+/**
+ * Parses a `studio mcp` call or watch out of a command line that is that alone
+ * (studioMcpWords); undefined for anything else.
+ */
 export function studioMcp(command: string): McpCallView | undefined {
-  const words = shellSegments(command).find(
-    (w) => /(^|\/)studio$/.test(w[0] ?? "") && w[1] === "mcp"
-  )
+  const words = studioMcpWords(command)
   if (!words) return undefined
   let i = 2
   let server: string | undefined
@@ -177,15 +221,14 @@ export function studioMcp(command: string): McpCallView | undefined {
 }
 
 /**
- * A command line's simple commands as their words, as a POSIX shell splits and unquotes them;
- * a new one starts at each |, ;, &, newline or redirection. Words a shell would expand stay as
- * written.
+ * A command line's words, as a POSIX shell splits and unquotes them, for a line with no
+ * operators (studioMcpWords). Words a shell would expand stay as written.
  */
-export function shellSegments(line: string): string[][] {
-  const segments: string[][] = [[]]
+function shellWords(line: string): string[] {
+  const words: string[] = []
   let word: string | undefined
   const end = () => {
-    if (word !== undefined) segments[segments.length - 1].push(word)
+    if (word !== undefined) words.push(word)
     word = undefined
   }
   for (let i = 0; i < line.length; i++) {
@@ -204,21 +247,14 @@ export function shellSegments(line: string): string[][] {
     } else if (c === "\\") {
       if (line[i + 1] === "\n") i++
       else word = (word ?? "") + (line[++i] ?? "")
-    } else if (/\s/.test(c) && c !== "\n") {
+    } else if (/\s/.test(c)) {
       end()
-    } else if ("|;&<>\n".includes(c)) {
-      end()
-      if (segments[segments.length - 1].length > 0) segments.push([])
     } else {
       word = (word ?? "") + c
     }
   }
   end()
-  // A command's own environment, as FOO=1 studio mcp …, comes before its name.
-  return segments.map((s) => {
-    const at = s.findIndex((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
-    return at < 0 ? [] : s.slice(at)
-  })
+  return words
 }
 
 /**
