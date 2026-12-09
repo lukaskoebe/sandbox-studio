@@ -413,7 +413,8 @@ func (s *Service) sendDue(ctx context.Context) error {
 }
 
 // send writes a due reminder into its chat. Past the teammate's turns of the day it waits for
-// the user's answer on the budget's card, and stays pending; Not today fails it. One cancelled
+// the user's answer on the budget's card, or while the card the user closed holds the turns,
+// and stays pending, retried until it may go; Not today fails it. One cancelled
 // or replaced before its message is queued, even while its computer starts, writes nothing.
 func (s *Service) send(m Messenger, r store.Reminder) {
 	ctx, cancel := context.WithTimeout(context.Background(), sendFor)

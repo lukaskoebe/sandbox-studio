@@ -343,6 +343,40 @@ func TestAReminderSpendsATurn(t *testing.T) {
 	}
 }
 
+// Closing the turns card without an answer holds a reminder: it stays pending, saying when
+// Studio asks again, rather than failing as after Not today.
+func TestAClosedTurnsCardHoldsAReminder(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	turns := &budget.Service{Store: f.s.Store, Now: func() time.Time { return *f.now }}
+	f.s.Budget = turns
+	if err := f.s.Store.SetTeammateTurnBudget(ctx, f.sb.EnvironmentID, f.sb.TeammateID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := turns.Spend(ctx, f.sb, budget.ScheduleRun); err != nil || !v.OK {
+		t.Fatalf("the day's one turn: %+v, %v", v, err)
+	}
+	f.set(t, `{"note":"check","in":"20m"}`)
+	*f.now = f.now.Add(time.Hour)
+	f.deliver(t)
+	u, err := turns.Usage(ctx, f.sb.EnvironmentID, f.sb.TeammateID)
+	if err != nil || u.Card == "" {
+		t.Fatalf("no card asks: %+v, %v", u, err)
+	}
+	card, err := f.s.Store.Approval(ctx, f.sb.EnvironmentID, u.Card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The card's closing time is the store's clock, after the fixture's: it holds the turns.
+	if err := turns.ApprovalKinds()[0].Decide(ctx, card, integrations.Decision{Action: integrations.Dismiss}); err != nil {
+		t.Fatal(err)
+	}
+	f.deliver(t)
+	if list := f.list(t); list[0].State != store.ReminderPending || !strings.Contains(list[0].Reason, "asks again at") || len(f.msgs.sent) != 0 {
+		t.Fatalf("held: %+v", list[0])
+	}
+}
+
 // events lists what Activity recorded of a reminder, sorted: records of one second come in any order.
 func (f fixture) events(t *testing.T, id string) []string {
 	t.Helper()

@@ -136,11 +136,15 @@ func TestNotTodayRefusesUntilTomorrow(t *testing.T) {
 
 func TestAClosedCardHoldsTheTurnsAnHour(t *testing.T) {
 	s, sb, now := newService(t, 1)
+	// The card's decided time is the store's clock, so the day is today's: set before the
+	// turns, or they would count on another day than the one Spend reads after.
+	*now = time.Now()
 	spend(t, s, sb, ScheduleRun)
 	v := spend(t, s, sb, ScheduleRun)
-	*now = time.Now() // the card's decided time is the store's clock
 	decide(t, s, sb, v.Card, integrations.Dismiss)
-	if v := spend(t, s, sb, ScheduleRun); v.OK || !v.Refused || !strings.Contains(v.Reason, "asks again at") {
+	// Closing the card holds the turns, unlike Not today: they wait until Studio asks again.
+	if v := spend(t, s, sb, ScheduleRun); v.OK || v.Refused || v.Card != "" || v.Until.Before(*now) || v.Until.After(now.Add(notNowFor+time.Minute)) ||
+		!strings.Contains(v.Reason, "asks again at "+v.Until.In(time.Local).Format("15:04")) {
 		t.Fatalf("after closing the card: %+v", v)
 	}
 	closed := *now

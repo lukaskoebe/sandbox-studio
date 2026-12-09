@@ -178,8 +178,8 @@ something slow.
 - **Only from a chat Studio runs.** A call from a terminal, or a chat handed to the terminal,
   is refused; handing a chat to the terminal drops its reminder.
 - **It is a turn of the day.** Past the teammate's [turns of the
-  day](teammates.md#turns-of-the-day) the reminder waits for the user's card; after Not today
-  it fails.
+  day](teammates.md#turns-of-the-day) the reminder waits for the user's card, and for an hour
+  after the user closes it without an answer; after Not today it fails.
 - The user sees it above the chat's composer, on the computer's Details and in Activity, each
   with Cancel. See [scheduled-tasks](design/scheduled-tasks.md#reminders).
 

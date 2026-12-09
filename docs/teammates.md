@@ -373,7 +373,8 @@ messages and its harness's own turns, such as Claude Code waking when a backgrou
 The user's messages, Run now and check-ins don't count. Past the budget Studio raises one card a
 day, "Atlas has used its 48 turns of the day": **Allow 24 more**, or **Not today**. Until the user
 answers, runs wait (then are skipped), reminders wait, watch and job news go to Home and the
-harness's own turns are stopped.
+harness's own turns are stopped. Closing the card without an answer holds them so for an hour,
+then Studio asks again; Not today refuses them until tomorrow, and fails waiting reminders.
 
 The teammate's settings show the day's turns and set the budget (`GET`/`PUT
 .../teammates/{id}/turns`, `perDay` 0 to 1000, 0 for no limit); from a remote device that is a

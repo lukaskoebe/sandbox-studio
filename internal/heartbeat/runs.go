@@ -223,7 +223,8 @@ func (s *Service) startRun(ctx context.Context, tm store.Teammate, t store.Task,
 		return skip("%v", err), nil
 	}
 	// A scheduled run is a turn the agent starts without the user: past its teammate's turns
-	// of the day it waits for the card that asks for more, as for a busy teammate, or is
+	// of the day it waits for the card that asks for more, or while the card the user closed
+	// holds the turns, as for a busy teammate (so past RunWait it is skipped, with why), or is
 	// skipped once the user said not today.
 	if claim != nil && s.Budget != nil {
 		if v, err := s.Budget.Spend(ctx, sb, budget.ScheduleRun); err != nil {

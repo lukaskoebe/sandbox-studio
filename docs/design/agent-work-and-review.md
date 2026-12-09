@@ -290,7 +290,9 @@ to 094). Where the build differs:
 - A proposal is made against the task's schedule, who set it and its computer, as suggestions
   are against their base: once that changed, Allow changes nothing and closes the card as
   `outdated`.
-- A reminder refused by Not today fails, with the reason, rather than waiting a day.
+- A reminder refused by Not today fails, with the reason, rather than waiting a day. Closing
+  the card without an answer is not Not today: it holds the turns for an hour, then asks again,
+  so a reminder stays pending and a run waits, as for the card.
 - The TUI shows ends and quiet runs, but no reminders or proposals: its sessions list has no
   watches either.
 

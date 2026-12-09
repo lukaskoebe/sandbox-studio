@@ -87,8 +87,11 @@ type Verdict struct {
 	OK bool
 	// Card is the teammate.budget card the turn waits for, while one asks.
 	Card string
-	// Refused: the user said not today, or closed the card a short while ago.
+	// Refused: the user said not today, so nothing starts on its own until tomorrow.
 	Refused bool
+	// Until is set while the card the user closed without an answer holds the turns: the turn
+	// waits, and Studio asks again then.
+	Until time.Time
 	// Reason says why a turn that isn't OK can't start, for logs, the agent and the user.
 	Reason string
 }
@@ -142,8 +145,8 @@ func Day(t time.Time) string { return t.In(time.Local).Format(time.DateOnly) }
 
 // Spend counts a turn of kind that sb's teammate's agent is about to start without the user.
 // OK means go on. Otherwise the turn must not start: it waits for the card named in the
-// verdict (raised now if none asks yet), or the user refused more today. A computer without a
-// teammate has no budget.
+// verdict (raised now if none asks yet), or until the card the user closed asks again, or the
+// user refused more today. A computer without a teammate has no budget.
 func (s *Service) Spend(ctx context.Context, sb store.Sandbox, kind string) (Verdict, error) {
 	if sb.TeammateID == "" {
 		return Verdict{OK: true}, nil
@@ -183,8 +186,10 @@ func (s *Service) Spend(ctx context.Context, sb store.Sandbox, kind string) (Ver
 			return s.waiting(ctx, sb, d, a.ID), nil
 		case err == nil && a.Status == store.StatusDismissed && now.Sub(a.UpdatedAt) < notNowFor:
 			if c, err := ReadCard(a); err == nil && c.State == Dismissed {
-				return Verdict{Refused: true, Reason: fmt.Sprintf("%s, and the user closed the card asking for more; Studio asks again at %s",
-					Subject(s.name(ctx, sb), d.Turns), a.UpdatedAt.Add(notNowFor).In(time.Local).Format("15:04"))}, nil
+				// Closed without an answer: not now, which holds the turns rather than refusing them.
+				until := a.UpdatedAt.Add(notNowFor)
+				return Verdict{Until: until, Reason: fmt.Sprintf("%s, and the user closed the card asking for more; Studio asks again at %s",
+					Subject(s.name(ctx, sb), d.Turns), until.In(time.Local).Format("15:04"))}, nil
 			}
 		}
 		if try > 0 {

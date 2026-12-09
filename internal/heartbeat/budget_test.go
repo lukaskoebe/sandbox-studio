@@ -68,6 +68,43 @@ func TestAScheduledRunWaitsPastTheTurnBudget(t *testing.T) {
 	}
 }
 
+// A card the user closed without an answer holds a scheduled run as a busy teammate does: it
+// waits, and only past RunWait is it skipped, with when Studio asks again.
+func TestAClosedCardHoldsTheScheduledRuns(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.sandbox(runtime.StatusRunning, true)
+	turns := &budget.Service{Store: f.st, Now: func() time.Time { return f.now }}
+	f.svc.Budget = turns
+	if err := f.st.SetTeammateTurnBudget(ctx, f.env.ID, f.teammate.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	hourly := store.TaskSchedule{Repeat: store.RepeatHours, EveryHours: 1, FromHour: 0, ToHour: 24}
+	task := f.due(f.scheduled("Poll", hourly, f.now))
+	f.idle()
+	f.now = *task.NextRunAt
+	task = f.due(task)
+	u, _ := turns.Usage(ctx, f.env.ID, f.teammate.ID)
+	card, err := f.st.Approval(ctx, f.env.ID, u.Card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := turns.ApprovalKinds()[0].Decide(ctx, card, integrations.Decision{Action: integrations.Dismiss}); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(time.Minute)
+	task = f.due(task)
+	if runs := f.runs(task); len(runs) != 1 {
+		t.Fatalf("a held run was logged: %+v", runs)
+	}
+	f.now = f.now.Add(RunWait)
+	task = f.due(task)
+	runs := f.runs(task)
+	if len(runs) != 2 || runs[0].Outcome != store.RunSkipped || !strings.Contains(runs[0].Reason, "asks again at") {
+		t.Fatalf("past the wait: %+v", runs)
+	}
+}
+
 // Once the user said not today, a scheduled run is skipped with why.
 func TestNotTodaySkipsTheScheduledRuns(t *testing.T) {
 	f := newFixture(t)

@@ -250,13 +250,15 @@ check-ins don't count. The day is Studio's local date.
 
 - **One function.** Each sender calls `budget.Spender.Spend(ctx, sandbox, kind)` before it
   starts the turn, with `kind` one of `schedule`, `reminder`, `watch`, `job`, `own`. The
-  `Verdict` is `OK` (the turn is counted), a `Card` to wait for, or `Refused`, each with a
-  `Reason` for logs, the agent and the user.
+  `Verdict` is `OK` (the turn is counted), a `Card` to wait for, `Until` a time while the card
+  the user closed holds the turns, or `Refused` after Not today, each with a `Reason` for logs,
+  the agent and the user.
 - **Past the budget** Spend raises one `teammate.budget` card a day per teammate: "Atlas has
   used its 48 turns of the day", with the turns of each kind. **Allow 24 more** adds 24 to that
-  day; **Not today** refuses the rest of the day. Closing the card refuses for an hour, then
-  asks again. A card of a day before closes as "Day ended"; once the user raises the budget in
-  settings, the next turn closes it as "Budget raised".
+  day; **Not today** refuses the rest of the day. Closing the card holds the turns for an hour,
+  then asks again: they wait as for the card, rather than being refused. A card of a day before
+  closes as "Day ended"; once the user raises the budget in settings, the next turn closes it
+  as "Budget raised".
 - **What waits.** A scheduled run waits as for a busy teammate (up to 30 minutes, then it is
   skipped with the reason); a reminder stays pending and retries; watch and job news go to
   Home; an own turn of the harness is stopped, as Stop does. Not today skips runs, fails reminders and
