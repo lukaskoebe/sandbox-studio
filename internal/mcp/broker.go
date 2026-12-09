@@ -583,7 +583,7 @@ func (s *Service) dialStdio(ctx context.Context, e endpoint, computer string, op
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, connectTimeout+wait)
+	ctx, cancel := context.WithTimeout(ctx, startTimeout+wait)
 	defer cancel()
 	req := e.Start
 	req.Computer = computer
@@ -605,7 +605,11 @@ func (s *Service) dialStdio(ctx context.Context, e endpoint, computer string, op
 	cs, err := client.Connect(ctx, &sdk.IOTransport{Reader: rwc, Writer: closeOnce{rwc}}, nil)
 	if err != nil {
 		rwc.Close()
-		err = fmt.Errorf("the server's process: %w", err)
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = fmt.Errorf("the server's process ran for %s without answering Studio, so Studio stopped it", spell(startTimeout+wait))
+		} else {
+			err = fmt.Errorf("the server's process: %w", err)
+		}
 		if tail := s.stderrTail(ctx, sb.ID, m.Slug, req.Computer); tail != "" {
 			err = fmt.Errorf("%w; it wrote: %s", err, tail)
 		}
@@ -641,11 +645,20 @@ func (s *Service) stderrTail(ctx context.Context, brokerID, slug, computer strin
 	if err != nil {
 		return ""
 	}
-	tail := strings.TrimSpace(l.Processes[computer])
-	if len(tail) > 500 {
-		tail = "…" + tail[len(tail)-500:]
+	return lastLines(strings.TrimSpace(l.Processes[computer]), 500)
+}
+
+// lastLines is the end of out, at most n bytes, from the start of a line when it has a whole
+// one: a line cut in the middle reads as garbage.
+func lastLines(out string, n int) string {
+	if len(out) <= n {
+		return out
 	}
-	return tail
+	out = out[len(out)-n:]
+	if i := strings.IndexByte(out, '\n'); i >= 0 && i < len(out)-1 {
+		out = out[i+1:]
+	}
+	return "…\n" + out
 }
 
 // dropOldest closes the session of a server used least recently, to make room for another.

@@ -404,8 +404,12 @@ was pinned and what was found.
 **Processes.** A computer's first call starts the broker and a process for that computer (`mcp`):
 the recorded program with the arguments, and the env with the fields' values, in
 `~/mcp/<slug>/<computer>`. Studio speaks MCP over the process's stdio (go-sdk's `IOTransport`)
-where it speaks HTTP to a remote server. The gate, the pinning, the policies and
-`https://mcp.studio.internal/<slug>` are the same. A process idle for 10 minutes stops, or
+where it speaks HTTP to a remote server. A process gets 5 minutes to answer Studio's first
+request (`startTimeout`), where a remote server gets 30 seconds: some fetch what they need
+before they answer, which on a first start with no cache can take minutes. A process that ends
+fails at once; one still silent after that is stopped, and the error quotes its last whole lines
+of stderr. The gate, the pinning, the policies and `https://mcp.studio.internal/<slug>` are the
+same. A process idle for 10 minutes stops, or
 sooner when the server's Stop when idle for is shorter. At most 8 run at once; a ninth waits up
 to 10 seconds while Studio stops the one used least recently. A list comes from the pinned
 tools and never starts the broker. A test does.

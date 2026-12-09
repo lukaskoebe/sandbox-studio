@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -110,6 +112,7 @@ type fakeGuest struct {
 	logs      map[string]string                       // computer → its stderr, for MCPLog
 	ports     map[int]func(broker string, c net.Conn) // what listens on the VM's loopback
 	onOpen    func(agentproto.StartMCP)               // runs as a process starts
+	slow      time.Duration                           // a process answers after this long, loading data first
 	// made is what the install makes of each companion, by name (companions_test.go).
 	made map[string]agentproto.MCPCompanionInstalled
 	comp fakeCompanions
@@ -160,7 +163,7 @@ func (g *fakeGuest) OpenMCP(_ context.Context, _ string, req agentproto.StartMCP
 		return nil, fmt.Errorf("%s isn't the installed program", req.Command[0])
 	}
 	g.mu.Lock()
-	onOpen := g.onOpen
+	onOpen, slow := g.onOpen, g.slow
 	g.mu.Unlock()
 	if onOpen != nil {
 		onOpen(req)
@@ -198,8 +201,22 @@ func (g *fakeGuest) OpenMCP(_ context.Context, _ string, req agentproto.StartMCP
 			return textResult("filed"), nil
 		})
 	go func() {
-		if ss, err := srv.Connect(context.Background(), &sdk.IOTransport{Reader: proc, Writer: proc}, nil); err == nil {
-			_ = ss.Wait()
+		var in io.ReadCloser = proc
+		if slow > 0 {
+			early, ok := startLate(proc, slow)
+			if !ok {
+				in = nil
+			} else {
+				in = struct {
+					io.Reader
+					io.Closer
+				}{io.MultiReader(bytes.NewReader(early), proc), proc}
+			}
+		}
+		if in != nil {
+			if ss, err := srv.Connect(context.Background(), &sdk.IOTransport{Reader: in, Writer: proc}, nil); err == nil {
+				_ = ss.Wait()
+			}
 		}
 		proc.Close()
 		g.mu.Lock()
@@ -207,6 +224,26 @@ func (g *fakeGuest) OpenMCP(_ context.Context, _ string, req agentproto.StartMCP
 		g.mu.Unlock()
 	}()
 	return studio, nil
+}
+
+// startLate holds what Studio sends a process that takes slow to start, as a pipe buffers it
+// meanwhile: false when Studio closed the stream first.
+func startLate(proc net.Conn, slow time.Duration) ([]byte, bool) {
+	var early []byte
+	buf := make([]byte, 4096)
+	until := time.Now().Add(slow)
+	for {
+		proc.SetReadDeadline(until)
+		n, err := proc.Read(buf)
+		early = append(early, buf[:n]...)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			proc.SetReadDeadline(time.Time{})
+			return early, true
+		}
+		if err != nil {
+			return nil, false
+		}
+	}
 }
 
 func (g *fakeGuest) MCPLog(context.Context, string, string) (agentproto.MCPLog, error) {
@@ -427,6 +464,48 @@ func TestPackageServer(t *testing.T) {
 	}
 	if list, _ := f.st.Sandboxes(f.ctx, f.sb.EnvironmentID); slices.ContainsFunc(list, func(s store.Sandbox) bool { return s.Kind == store.SandboxKindMCPBroker }) {
 		t.Fatal("a broker row is left")
+	}
+}
+
+// A process that loads data before it answers, as some do on a first start, gets minutes, not
+// the 30 seconds of a connection: one that takes longer is stopped, and the error
+// says so with its last whole lines.
+func TestPackageServerSlowStart(t *testing.T) {
+	f := newFixture(t, newFakeUpstream(t, "new"))
+	_, guest := f.brokered()
+	defer func(c, s time.Duration) { connectTimeout, startTimeout = c, s }(connectTimeout, startTimeout)
+	connectTimeout, startTimeout = 200*time.Millisecond, 2*time.Second
+	p, err := ParseCustom([]byte(trackerEntry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest.set(func(g *fakeGuest) { g.slow = 500 * time.Millisecond })
+	m, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, AssignAll: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m = f.waitInstall(m.ID); m.Status != "ready" {
+		t.Fatalf("a slow start: %+v", m)
+	}
+	var lines []string
+	for i := range 12 {
+		lines = append(lines, fmt.Sprintf(`{"level":"info","message":"Caching collection %d...","app":"tracker"}`, i))
+	}
+	guest.set(func(g *fakeGuest) {
+		g.slow = time.Minute
+		g.logs = map[string]string{agentproto.MCPStudio: strings.Join(lines, "\n") + "\n"}
+	})
+	start := time.Now()
+	res, err := f.svc.Test(f.ctx, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("Test took %s", took)
+	}
+	want := "the server's process ran for 2 s without answering Studio, so Studio stopped it; it wrote: …\n{\"level\""
+	if res.OK || !strings.Contains(res.Error, want) || !strings.HasSuffix(res.Error, lines[11]) {
+		t.Fatalf("a start that takes too long: %q", res.Error)
 	}
 }
 

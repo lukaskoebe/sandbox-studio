@@ -88,6 +88,9 @@ func TestEndStuckDrainLongDrained(t *testing.T) {
 
 func TestEndStuckDrainStopsOnItsOwn(t *testing.T) {
 	shortDrain(t)
+	// The VM stops by its third poll, long before its disks could count as quiet, however slow
+	// the machine's polls are.
+	stuckQuiet = time.Minute
 	for _, end := range []Status{StatusStopped, StatusCrashed} {
 		vm := &fakeDrain{states: func(poll int) Status {
 			if poll >= 3 {
@@ -108,14 +111,18 @@ func TestEndStuckDrainWaitsWhileWriting(t *testing.T) {
 	shortDrain(t)
 	var mu sync.Mutex
 	var lastWrite time.Time
-	vm := &fakeDrain{writes: func(poll int) (uint64, error) {
+	var written uint64
+	// The disks write for 100 ms by the clock, not for a number of polls: Windows' timer ticks
+	// every 15.6 ms, so 40 polls would outlast stuckMaxWait there.
+	writeUntil := time.Now().Add(100 * time.Millisecond)
+	vm := &fakeDrain{writes: func(int) (uint64, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if poll < 40 {
+		if time.Now().Before(writeUntil) {
+			written++
 			lastWrite = time.Now()
-			return uint64(poll), nil
 		}
-		return 40, nil
+		return written, nil
 	}}
 	killed, err := endStuckDrain(context.Background(), vm, time.Now().Add(-time.Hour), errTimedOut)
 	if err != nil || !killed {

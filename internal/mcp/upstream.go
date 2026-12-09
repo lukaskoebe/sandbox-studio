@@ -31,12 +31,19 @@ const (
 	MaxResult = 256 << 10
 	// maxBody bounds any one HTTP answer from a server, a long tool list included.
 	maxBody = 8 << 20
-	// connectTimeout bounds connecting to a server and listing its tools.
-	connectTimeout = 30 * time.Second
 	// callTimeout bounds one tool call upstream.
 	callTimeout = 4 * time.Minute
 	// idleClose closes an upstream session nobody used for this long.
 	idleClose = 15 * time.Minute
+)
+
+var (
+	// connectTimeout bounds connecting to a remote server, and listing any server's tools.
+	connectTimeout = 30 * time.Second
+	// startTimeout bounds a package server's process answering Studio's first request. Some
+	// fetch what they need before they answer, which on a first start with no cache can take
+	// minutes; a process that ends fails at once.
+	startTimeout = 5 * time.Minute
 )
 
 // ErrUnauthorized is a server refusing Studio's credentials with 401 or 403.

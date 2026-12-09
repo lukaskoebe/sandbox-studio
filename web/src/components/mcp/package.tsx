@@ -223,7 +223,8 @@ export function InstallLog({
     "get",
     "/api/environments/{env}/mcp/{id}/log",
     { params: { path: { env, id: server.id } } },
-    { enabled: open }
+    // While Studio waits for its process, which may load data for minutes, the log moves.
+    { enabled: open, refetchInterval: server.installing ? 3000 : false }
   )
   const { list: computers } = useComputers(env)
   const names = new Map(computers.map((s) => [s.id, s.name]))

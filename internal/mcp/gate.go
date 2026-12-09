@@ -281,7 +281,7 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 
 // runApproved runs an allowed call and records what became of it in its card.
 func (s *Service) runApproved(a store.Approval, p CallPayload) {
-	ctx, cancel := context.WithTimeout(context.Background(), callTimeout+connectTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout+startTimeout)
 	defer cancel()
 	defer s.settled(a.ID)
 	start := time.Now()
@@ -342,7 +342,7 @@ func (s *Service) callResult(_ context.Context, a store.Approval) (map[string]an
 	case "":
 		return nil, false, nil
 	case CallRunning:
-		if time.Since(a.UpdatedAt) > callTimeout+connectTimeout+time.Minute {
+		if time.Since(a.UpdatedAt) > callTimeout+startTimeout+time.Minute {
 			// Studio stopped while the call ran.
 			out = map[string]any{"status": CallFailed, "error": "Studio stopped while the call ran; it may or may not have reached the server"}
 		} else {

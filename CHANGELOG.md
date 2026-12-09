@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **An MCP server that loads data before it answers can start.** Studio gave a local server's
+  process 30 seconds to answer, then stopped it. A server that fetches what it needs before it
+  answers on its first start can take minutes, so each try was stopped before it could save its
+  cache and the next began again. A process now gets 5 minutes, and one still silent after that
+  fails with "ran for 5 min without answering Studio" and its last whole lines, not "context
+  deadline exceeded" and half a line.
+- **A Studio that updates itself no longer grows its command line.** Each update or restart
+  added another `-no-browser` to the arguments Studio started again with; it now has one.
+
 ## v0.38.0 — 2026-12-09
 
 - **The MCP Registry search puts the server you look for first.** The registry answers in

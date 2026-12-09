@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -145,8 +146,7 @@ func restartForUpdate(resume updates.Resume, log *slog.Logger) int {
 	if updates.Supervised() {
 		return updates.ExitRestart
 	}
-	// The restarted Studio doesn't open the browser again.
-	args := append([]string{"-no-browser"}, os.Args[1:]...)
+	args := noBrowser(os.Args[1:])
 	if resume.Exit {
 		if err := updates.StartAgain(resume.Exe, args); err != nil {
 			log.Error("starting Studio again after rolling back the update", "err", err)
@@ -165,6 +165,15 @@ func restartForUpdate(resume updates.Resume, log *slog.Logger) int {
 	return 0
 }
 
+// noBrowser is the arguments a restarted Studio gets, so that it doesn't open the browser
+// again: args with -no-browser, which a Studio that restarted before has already.
+func noBrowser(args []string) []string {
+	if slices.Contains(args, "-no-browser") || slices.Contains(args, "--no-browser") {
+		return args
+	}
+	return append([]string{"-no-browser"}, args...)
+}
+
 // errRestart ends run so that Studio starts again, as Restart in the Studio menu asks.
 var errRestart = errors.New("restarting")
 
@@ -179,8 +188,7 @@ func startAgain(log *slog.Logger) int {
 		exe, err = filepath.EvalSymlinks(exe)
 	}
 	if err == nil {
-		// The restarted Studio doesn't open the browser again.
-		err = updates.StartAgain(exe, append([]string{"-no-browser"}, os.Args[1:]...))
+		err = updates.StartAgain(exe, noBrowser(os.Args[1:]))
 	}
 	if err != nil {
 		log.Error("starting Studio again", "err", err)
