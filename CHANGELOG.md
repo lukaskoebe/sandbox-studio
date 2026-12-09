@@ -13,8 +13,9 @@
   real name under it, and everything the sentence leaves out under **Other details**, open.
   Studio ships sentences for GitHub's and Linear's tools; for other tools the utility model
   writes one at the tool's first review, from its name, description and schema only, once per
-  definition and within memory's daily budget, marked **AI-written**. Studio checks each one and
-  shows the form when it doesn't pass; **Reset** on the server's tool list drops a written one.
+  definition and within memory's daily budget, marked **AI-written**; after a failed write it
+  waits an hour, then longer, before it asks again. Studio checks each one and shows the form
+  when it doesn't pass; **Reset** on the server's tool list drops a written one.
 - **A teammate can suggest a change to its settings, and you apply or decline it.** `studio
   suggest` offers a network rule for its computer or itself (add, change or delete), or Allow
   or Review for a tool of one of its MCP servers. The card is marked **Suggested**, with the
@@ -38,9 +39,9 @@
   dates, lists and groups, with what the agent didn't set named as not set and chips for tools
   the server marks destructive or open world. **Edit** then **Allow with changes** runs the call
   once as you left it; Studio checks the changes against the tool's schema first, and the agent
-  hears what you changed and your note. Fields that look like keys or passwords stay locked, as
-  do numbers too long to show exactly and lists that hold one, and a change that types in one of
-  your secrets is refused. An agent can also draft a call for you
+  hears what you changed and your note. Fields that look like keys or passwords stay locked, at
+  any depth, as do numbers too long to show exactly and lists that hold one, and a change that
+  types in one of your secrets is refused. An agent can also draft a call for you
   to fill in, `studio mcp <server> <tool> --draft`, which opens as the form with **Send** and
   **Decline**.
 - **Diffs show the unchanged lines around a change.** In a push's review, a commit's diff and a
