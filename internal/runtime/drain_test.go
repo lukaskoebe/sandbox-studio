@@ -154,6 +154,42 @@ func TestEndStuckDrainBlind(t *testing.T) {
 	}
 }
 
+// TestEndStuckDrainFailedReadThenWriting: one failed reading doesn't make the rest blind:
+// readings that keep climbing after it hold the kill off until stuckMaxWait.
+func TestEndStuckDrainFailedReadThenWriting(t *testing.T) {
+	shortDrain(t)
+	vm := &fakeDrain{writes: func(poll int) (uint64, error) {
+		if poll == 0 {
+			return 0, errors.New("metrics not ready")
+		}
+		return uint64(poll), nil
+	}}
+	start := time.Now()
+	killed, err := endStuckDrain(context.Background(), vm, start, errTimedOut)
+	if killed || vm.kills != 0 || !errors.Is(err, errTimedOut) {
+		t.Fatalf("killed %v, kills %d, err %v: want the timeout and no kill", killed, vm.kills, err)
+	}
+	if got := time.Since(start); got < stuckMaxWait {
+		t.Fatalf("gave up after %s, before stuckMaxWait %s", got, stuckMaxWait)
+	}
+}
+
+// TestEndStuckDrainFailedReadIsNotQuiet: once a reading succeeded, failed ones after it never
+// count as quiet disks.
+func TestEndStuckDrainFailedReadIsNotQuiet(t *testing.T) {
+	shortDrain(t)
+	vm := &fakeDrain{writes: func(poll int) (uint64, error) {
+		if poll == 0 {
+			return 5, nil
+		}
+		return 0, errors.New("no metrics")
+	}}
+	killed, err := endStuckDrain(context.Background(), vm, time.Now(), errTimedOut)
+	if killed || vm.kills != 0 || !errors.Is(err, errTimedOut) {
+		t.Fatalf("killed %v, kills %d, err %v: want the timeout and no kill", killed, vm.kills, err)
+	}
+}
+
 func TestEndStuckDrainCanceled(t *testing.T) {
 	shortDrain(t)
 	vm := &fakeDrain{writes: func(poll int) (uint64, error) { return uint64(poll), nil }}

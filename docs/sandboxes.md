@@ -163,7 +163,8 @@ See [network](network.md) for what happens at the gateway.
   mounts" in the VM's `kernel.log`, then nothing), and msb shows the VM `draining` and waits for
   it without end. So a stop that times out (30 s) doesn't fail at once: once the VM has drained
   for 40 s and msb's metrics show its disks quiet for 10 s, Studio kills it and logs `forced a VM
-  off`. Without metrics it waits 50 s from the drain's start. A guest still writing gets 2 more
+  off`. While the metrics haven't answered once it waits 50 s from the drain's start instead;
+  once they have, a reading that fails never counts as quiet. A guest still writing gets 2 more
   minutes, and then the stop fails without a kill. A stop of a VM already `draining` does the
   same, counting from Studio's first stop request (`internal/runtime/drain.go`). Studio keeps
   that time in memory, so after a restart it counts from its first stop then.

@@ -54,27 +54,30 @@ func (v msbDraining) kill(ctx context.Context) error {
 }
 
 // endStuckDrain waits for a VM that has drained since since, and kills it once that is
-// stuckAfter ago and its disks have been quiet for stuckQuiet. When msb can't say what the
-// disks write, it waits stuckAfter+stuckQuiet instead. It returns whether it killed the VM, and
-// nil once the VM is stopped either way; timedOut, when the guest kept writing until
-// stuckMaxWait; and timedOut joined with the cause when ctx ended or the kill failed.
+// stuckAfter ago and its disks have been quiet for stuckQuiet. While msb hasn't said once what
+// the disks write, it waits stuckAfter+stuckQuiet instead; once it has, only readings count,
+// and a failed one is never quiet: the disk counter only grows, so the next good reading says
+// whether the disks wrote since the last. It returns whether it killed the VM, and nil once
+// the VM is stopped either way; timedOut, when the guest kept writing until stuckMaxWait; and
+// timedOut joined with the cause when ctx ended or the kill failed.
 func endStuckDrain(ctx context.Context, vm drainingVM, since time.Time, timedOut error) (bool, error) {
 	start := time.Now()
 	var written uint64
-	var quietSince time.Time
-	blind := false
+	var quietSince time.Time // zero until a reading succeeds
 	for {
 		if s, err := vm.status(ctx); err == nil && stopped(s) {
 			return false, nil
 		}
 		now := time.Now()
-		if w, err := vm.diskWrites(ctx); err != nil {
-			blind = true
-		} else if quietSince.IsZero() || w != written {
+		w, err := vm.diskWrites(ctx)
+		if err == nil && (quietSince.IsZero() || w != written) {
 			written, quietSince = w, now
 		}
-		quiet := !quietSince.IsZero() && now.Sub(quietSince) >= stuckQuiet
-		if blind {
+		var quiet bool
+		switch {
+		case err == nil:
+			quiet = now.Sub(quietSince) >= stuckQuiet
+		case quietSince.IsZero(): // blind so far
 			quiet = now.Sub(since) >= stuckAfter+stuckQuiet
 		}
 		if quiet && now.Sub(since) >= stuckAfter {
