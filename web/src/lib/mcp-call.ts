@@ -287,16 +287,29 @@ export function useMcpCall(tool: ToolLike) {
 }
 
 /**
- * What an edited call's answer says first: Studio's line for a call the user changed on its
- * card before it ran (internal/mcp/edit.go editText), or `studio mcp`'s on stderr.
+ * What Studio puts first in the answer of a call the user changed on its card before it ran
+ * (internal/mcp/edit.go withEdit): the start of its first text, which a harness may have put
+ * in a code block.
  */
-const editedLine =
-  /(?:the user edited this call before it ran|the user edited the call in Studio before it ran) \(approval ([0-9a-z]+)\)/
+const editedFirst =
+  /^(?:`{3,}[^\n]*\n)?Studio: the user edited this call before it ran \(approval ([0-9a-z]+)\)\./
+/** `studio mcp`'s line on stderr for one (internal/agentcall/mcpscript.go printEdit). */
+const editedCommand =
+  /^studio mcp: the user edited the call in Studio before it ran \(approval ([0-9a-z]+)\):$/m
 
-/** The approval of a call the user edited before it ran, from the texts of its answer. */
-export function editedCallApproval(texts: readonly (string | undefined)[]) {
+/**
+ * The approval of a call the user edited before it ran, from the texts of its answer: only
+ * where Studio writes it, at the start of an MCP call's first text, or as a line of its own in
+ * a `studio mcp` command's output. The server's answer can say the same words, so the card
+ * shows the approval's arguments only when it is a call of the same server and tool.
+ */
+export function editedCallApproval(
+  texts: readonly (string | undefined)[],
+  command: boolean
+) {
+  if (!command) return editedFirst.exec(texts[0] ?? "")?.[1]
   for (const t of texts) {
-    const m = t ? editedLine.exec(t) : null
+    const m = t ? editedCommand.exec(t) : null
     if (m) return m[1]
   }
   return undefined

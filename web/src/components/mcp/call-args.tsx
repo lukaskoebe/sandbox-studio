@@ -9,14 +9,20 @@ import { cn } from "@/lib/utils"
 /**
  * The arguments of a call the user edited on its card before it ran, as a chat's tool card
  * shows them: the ones it ran with, from its approval, and what the agent asked folded away.
- * Until the approval is read, or if it can't be, the agent's arguments as args.
+ * Until the approval is read, or if it can't be, or if it is of another server's or tool's
+ * call, the agent's arguments as args.
  */
 export function EditedCallArgs({
   approval,
+  server,
+  tool,
   args,
   raw,
 }: {
   approval: string
+  /** The call's server, by its slug, and its tool, which the approval's must be. */
+  server: string
+  tool: string
   args: unknown
   raw?: string
 }) {
@@ -28,7 +34,8 @@ export function EditedCallArgs({
     { enabled: !!env, staleTime: Infinity }
   )
   const c = a.data?.mcpCall
-  if (!c?.edited) return <McpCallArgs args={args} raw={raw} />
+  if (!c?.edited || c.mcp !== server || c.tool !== tool)
+    return <McpCallArgs args={args} raw={raw} />
   const n = c.changes?.length ?? 0
   return (
     <div className="grid min-w-0 gap-1.5">

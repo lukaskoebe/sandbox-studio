@@ -792,7 +792,10 @@ stays as it is. A note box comes up once something changed.
   `changes`, `arguments` and `note`; `studio mcp --wait` prints the changes on stderr, as
   `studio mcp: the user edited the call in Studio before it ran (approval <id>):`, one line per
   change. The chat's tool card shows the arguments it ran with, marked edited, and those the
-  agent asked folded; the call log marks it **Edited**.
+  agent asked folded; the call log marks it **Edited**. The card takes Studio's line only where
+  Studio writes it, at the start of the answer's first text or as a line of the command's
+  output, and only for an approval of the same server and tool: a server's answer can say the
+  same words.
 
 ### Drafts
 

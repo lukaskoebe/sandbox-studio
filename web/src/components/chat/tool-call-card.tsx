@@ -128,7 +128,10 @@ export function ToolCallCard({
   )
   // A call the user edited before it ran says so first in its answer.
   const edited = mcp
-    ? editedCallApproval(content.map((c) => c.content?.text))
+    ? editedCallApproval(
+        content.map((c) => c.content?.text),
+        mcp.command !== undefined
+      )
     : undefined
   return (
     <Collapsible
@@ -203,6 +206,8 @@ export function ToolCallCard({
               (edited ? (
                 <EditedCallArgs
                   approval={edited}
+                  server={mcp.server}
+                  tool={mcp.tool}
                   args={mcp.args}
                   raw={mcp.command}
                 />
