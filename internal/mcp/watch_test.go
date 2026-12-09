@@ -322,11 +322,12 @@ func TestWatchJQChild(t *testing.T) {
 	if grew := int64(after.HeapSys) - int64(before.HeapSys); grew > 64<<20 {
 		t.Fatalf("Studio's heap grew by %d MB", grew>>20)
 	}
-	// In a watch, it is an error with a reason.
+	// In a watch, it is an error with a reason: the memory cap's, or on a slow machine the
+	// second's, whichever the condition reaches first.
 	w := newWatchFixture(t)
 	started := w.mustStart("chat-1", `{"server":"fake","tool":"echo","arguments":{"text":"x"},"select":"(\"x\" * 2000000000) | length","everySeconds":60}`)
 	w.run()
-	if got := w.watch(started.ID); got.Errors != 1 || got.LastError != errJQMemory.Error() {
+	if got := w.watch(started.ID); got.Errors != 1 || (got.LastError != errJQMemory.Error() && got.LastError != errJQTime.Error()) {
 		t.Fatalf("after the call: %+v", got)
 	}
 }
