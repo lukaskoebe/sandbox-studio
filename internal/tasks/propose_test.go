@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -280,5 +281,107 @@ func TestDeletingTheComputerEndsAPinnedSchedule(t *testing.T) {
 	}
 	if mine, _ := f.st.Task(ctx, f.env.ID, users.ID); mine.Schedule == nil || mine.SandboxID != "" {
 		t.Fatalf("the user's schedule: %+v", mine)
+	}
+}
+
+func TestAnOldCardChangesNoScheduleChangedSince(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	now := time.Date(2026, 10, 19, 8, 0, 0, 0, time.Local)
+	f.svc.Now = func() time.Time { return now }
+	weekly := &store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"mon"}, Time: "09:00"}
+	task, err := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByUser, TaskInput{Title: "Triage", Schedule: weekly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.schedule(t, f.owned, `{"task_id":"`+task.ID+`","repeat":"days","days":"daily","time":"09:00","runs":5}`); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := f.proposal(t, task.ID)
+
+	// Editing the task's title leaves its schedule as the card shows it.
+	if _, err := f.svc.Update(ctx, f.env.ID, f.iris.ID, task.ID, TaskInput{Title: "Triage issues", Status: store.TaskOpen, Schedule: weekly}); err != nil {
+		t.Fatal(err)
+	}
+	// The user makes it hourly; Allow on the old card then changes nothing and closes it.
+	hourly := &store.TaskSchedule{Repeat: store.RepeatHours, EveryHours: 1, FromHour: 8, ToHour: 18}
+	if _, err := f.svc.Update(ctx, f.env.ID, f.iris.ID, task.ID, TaskInput{Title: "Triage issues", Status: store.TaskOpen, Schedule: hourly}); err != nil {
+		t.Fatal(err)
+	}
+	err = f.decide(t, a, integrations.Allow, "")
+	if !errors.Is(err, store.ErrConflict) || !strings.Contains(err.Error(), "changed since") {
+		t.Fatalf("allowed an old card: %v", err)
+	}
+	got, _ := f.st.Task(ctx, f.env.ID, task.ID)
+	if got.Schedule == nil || got.Schedule.Repeat != store.RepeatHours || got.ScheduleBy != store.TaskByUser || got.SandboxID != "" {
+		t.Fatalf("the user's schedule changed: %+v", got)
+	}
+	closed, _ := f.st.Approval(ctx, f.env.ID, a.ID)
+	if outcome, done, _ := f.svc.proposalOutcome(ctx, closed); closed.Status != store.StatusDismissed || !done || outcome["status"] != ProposalOutdated {
+		t.Fatalf("the old card: %s %v", closed.Status, outcome)
+	}
+	if err := f.decide(t, a, integrations.Allow, ""); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("allowed the closed card: %v", err)
+	}
+
+	// A card that takes the schedule away takes away only the one it shows.
+	if _, err := f.schedule(t, f.owned, `{"task_id":"`+task.ID+`","remove":true}`); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = f.proposal(t, task.ID)
+	if _, err := f.svc.Update(ctx, f.env.ID, f.iris.ID, task.ID, TaskInput{Title: "Triage issues", Status: store.TaskOpen, Schedule: weekly}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.decide(t, a, integrations.Allow, ""); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("took away a schedule set since: %v", err)
+	}
+	if got, _ := f.st.Task(ctx, f.env.ID, task.ID); got.Schedule == nil || got.Schedule.Repeat != store.RepeatDays {
+		t.Fatalf("the schedule set since: %+v", got.Schedule)
+	}
+
+	// A card made while the task had a schedule the user then took away doesn't get past the cap.
+	if _, err := f.schedule(t, f.owned, `{"task_id":"`+task.ID+`","repeat":"days","days":"daily","time":"10:00","runs":5}`); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = f.proposal(t, task.ID)
+	if _, err := f.svc.Update(ctx, f.env.ID, f.iris.ID, task.ID, TaskInput{Title: "Triage issues", Status: store.TaskOpen, RemoveSchedule: true}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range MaxScheduled {
+		if _, err := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByUser, TaskInput{Title: fmt.Sprintf("Other %d", i), Schedule: weekly}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.decide(t, a, integrations.Allow, ""); err == nil {
+		t.Fatal("allowed a schedule past the cap")
+	}
+	if got, _ := f.st.Task(ctx, f.env.ID, task.ID); got.Schedule != nil {
+		t.Fatalf("scheduled past the cap: %+v", got.Schedule)
+	}
+}
+
+// The cap counts the task as it is when the card is allowed.
+func TestAllowCountsTheCapAsTheTaskIsThen(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	now := time.Date(2026, 10, 19, 8, 0, 0, 0, time.Local)
+	f.svc.Now = func() time.Time { return now }
+	got, err := f.call(t, f.owned, "task_create", `{"title":"Watch the queue","repeat":"days","days":"daily","time":"09:00","runs":3}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := asJSON(t, got)["task"].(map[string]any)["id"].(string)
+	a, _ := f.proposal(t, id)
+	weekly := &store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"mon"}, Time: "09:00"}
+	for i := range MaxScheduled {
+		if _, err := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByUser, TaskInput{Title: fmt.Sprintf("Other %d", i), Schedule: weekly}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.decide(t, a, integrations.Allow, ""); !errors.Is(err, integrations.ErrAction) || !strings.Contains(err.Error(), "scheduled tasks") {
+		t.Fatalf("past the cap: %v", err)
+	}
+	if a, _ = f.proposal(t, id); a.Status != store.StatusPending {
+		t.Fatalf("the card: %s", a.Status)
 	}
 }

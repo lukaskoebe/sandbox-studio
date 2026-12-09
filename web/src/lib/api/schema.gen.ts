@@ -10416,6 +10416,8 @@ export interface components {
             miseError?: string;
         };
         ScheduleProposal: {
+            /** @description What it was proposed against: the task's schedule, who set it and its computer */
+            base?: string;
             /** @description The task's schedule when proposed; absent for none */
             before?: components["schemas"]["TaskSchedule"];
             /**
@@ -10444,10 +10446,10 @@ export interface components {
             /** @description The schedule proposed, in Studio's local time; absent to take the schedule away */
             schedule?: components["schemas"]["TaskSchedule"];
             /**
-             * @description Empty while it waits
+             * @description Empty while it waits; outdated: Allow found the task's schedule changed since, and closed it
              * @enum {string}
              */
-            state?: "allowed" | "declined" | "dismissed" | "replaced";
+            state?: "allowed" | "declined" | "dismissed" | "replaced" | "outdated";
             taskId: string;
             teammateId: string;
             teammateName: string;

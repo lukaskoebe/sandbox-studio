@@ -15575,6 +15575,10 @@
       "ScheduleProposal": {
         "additionalProperties": false,
         "properties": {
+          "base": {
+            "description": "What it was proposed against: the task's schedule, who set it and its computer",
+            "type": "string"
+          },
           "before": {
             "$ref": "#/components/schemas/TaskSchedule",
             "description": "The task's schedule when proposed; absent for none"
@@ -15624,12 +15628,13 @@
             "description": "The schedule proposed, in Studio's local time; absent to take the schedule away"
           },
           "state": {
-            "description": "Empty while it waits",
+            "description": "Empty while it waits; outdated: Allow found the task's schedule changed since, and closed it",
             "enum": [
               "allowed",
               "declined",
               "dismissed",
-              "replaced"
+              "replaced",
+              "outdated"
             ],
             "type": "string"
           },

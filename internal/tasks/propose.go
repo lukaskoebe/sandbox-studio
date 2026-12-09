@@ -2,6 +2,8 @@ package tasks
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +24,8 @@ import (
 // proposal must have, and the computer the runs go to: the one that proposed it, which the
 // schedule is pinned to and ends with. An agent changes no schedule itself, the user's or its
 // own: each change is a new proposal that shows the schedule before and after. Only taking away
-// a schedule the teammate set needs no card.
+// a schedule the teammate set needs no card. A card is made against the task's schedule as it
+// was: once that changed, Allow refuses it and closes it.
 
 // KindSchedule is a teammate's proposal of a schedule for one of its tasks.
 const KindSchedule = "task.schedule"
@@ -46,7 +49,20 @@ const (
 	ProposalDeclined  = "declined"
 	ProposalDismissed = "dismissed"
 	ProposalReplaced  = store.ApprovalReplaced
+	// ProposalOutdated closed a card Allow found made against a schedule the task no longer has.
+	ProposalOutdated = "outdated"
 )
+
+// errOutdated refuses Allow on a proposal whose task's schedule, who set it or the computer its
+// runs go to changed since it was made: the card shows a "before" that isn't so any more.
+var errOutdated error = outdatedError{}
+
+type outdatedError struct{}
+
+func (outdatedError) Error() string {
+	return "the task's schedule changed since this was proposed, so nothing changed: the card is closed, and the teammate can propose again"
+}
+func (outdatedError) Unwrap() error { return store.ErrConflict }
 
 // Proposal is what a task.schedule card shows, and once decided, what became of it.
 type ScheduleProposal struct {
@@ -67,8 +83,26 @@ type ScheduleProposal struct {
 	Zone     string              `json:"zone" doc:"Studio's time zone when proposed, which the times are in, such as CET (UTC+01:00)"`
 	FirstRun *time.Time          `json:"firstRun,omitempty" doc:"The first run, had the user allowed it when proposed"`
 	Reason   string              `json:"reason,omitempty" doc:"Why, in the teammate's words"`
-	State    string              `json:"state,omitempty" enum:"allowed,declined,dismissed,replaced" doc:"Empty while it waits"`
-	Note     string              `json:"note,omitempty" doc:"The user's note on declining it"`
+	// Base is what the proposal was made against: the task's schedule, who set it and the
+	// computer its runs go to. Allow refuses it once that changed.
+	Base  string `json:"base,omitempty" doc:"What it was proposed against: the task's schedule, who set it and its computer"`
+	State string `json:"state,omitempty" enum:"allowed,declined,dismissed,replaced,outdated" doc:"Empty while it waits; outdated: Allow found the task's schedule changed since, and closed it"`
+	Note  string `json:"note,omitempty" doc:"The user's note on declining it"`
+}
+
+// scheduleBase is what a proposal for t is made against: its schedule, who set it and the
+// computer its runs go to.
+func scheduleBase(t store.Task) string {
+	sched, _ := json.Marshal(t.Schedule)
+	by, sandbox := "", ""
+	if t.Schedule != nil {
+		by, sandbox = store.TaskByUser, t.SandboxID
+		if t.ScheduleBy == store.TaskByTeammate {
+			by = store.TaskByTeammate
+		}
+	}
+	sum := sha256.Sum256([]byte(string(sched) + "\x00" + by + "\x00" + sandbox))
+	return hex.EncodeToString(sum[:12])
 }
 
 // ReadProposal decodes a task.schedule approval.
@@ -290,7 +324,7 @@ func (s *Service) propose(ctx context.Context, sb store.Sandbox, t store.Task, s
 	}
 	now := s.now().In(time.Local)
 	p := ScheduleProposal{TeammateID: tm.ID, TeammateName: tm.Name, SandboxID: sb.ID, SandboxName: sb.Name, TaskID: t.ID, Title: t.Title,
-		Details: t.Details, New: isNew, Before: t.Schedule, Zone: Zone(now), Schedule: sched, Reason: reason}
+		Details: t.Details, New: isNew, Before: t.Schedule, Zone: Zone(now), Schedule: sched, Reason: reason, Base: scheduleBase(t)}
 	if t.Schedule != nil {
 		p.BeforeBy = t.ScheduleBy
 		if p.BeforeBy == "" {
@@ -340,7 +374,9 @@ func (s *Service) propose(ctx context.Context, sb store.Sandbox, t store.Task, s
 }
 
 // decideProposal settles a proposal. Allow gives the task the schedule, pinned to the computer
-// that proposed it, counting runs anew; deny declines it with the user's note; dismiss closes it.
+// that proposed it, counting runs anew, while the task's schedule is still the one the card
+// shows before; once that changed, Allow closes the card and refuses. Deny declines it with the
+// user's note; dismiss closes it.
 func (s *Service) decideProposal(ctx context.Context, a store.Approval, d integrations.Decision) error {
 	p, err := ReadProposal(a)
 	if err != nil {
@@ -368,13 +404,6 @@ func (s *Service) decideProposal(ctx context.Context, a store.Approval, d integr
 			if err := CheckSchedule(*p.Schedule); err != nil || !Ends(*p.Schedule) {
 				return fmt.Errorf("%w: the schedule is not valid", integrations.ErrAction)
 			}
-			if p.Before == nil {
-				if n, err := s.Store.ScheduledTasks(ctx, a.EnvironmentID, p.TeammateID, t.ID); err != nil {
-					return err
-				} else if n >= MaxScheduled {
-					return fmt.Errorf("%w: %s has %d scheduled tasks, the most there may be", integrations.ErrAction, p.TeammateName, MaxScheduled)
-				}
-			}
 			next := NextRun(p.Schedule, 0, s.now().In(time.Local))
 			if next == nil {
 				return fmt.Errorf("%w: the schedule has no run left: its times have passed", integrations.ErrAction)
@@ -386,7 +415,23 @@ func (s *Service) decideProposal(ctx context.Context, a store.Approval, d integr
 		if err != nil {
 			return err
 		}
-		if err := s.Store.ApproveTaskSchedule(ctx, a.EnvironmentID, a.ID, raw, t); err != nil {
+		// The task as it is when the card is decided, in one transaction with the decision: a
+		// card made against another schedule changes nothing, and the cap counts the tasks then.
+		err = s.Store.ApproveTaskSchedule(ctx, a.EnvironmentID, a.ID, raw, t, func(now store.Task, scheduled int) error {
+			switch {
+			case now.Status == store.TaskDone:
+				return fmt.Errorf("%w: the task is done; reopen it first", integrations.ErrAction)
+			case scheduleBase(now) != p.Base:
+				return errOutdated
+			case p.Schedule != nil && now.Schedule == nil && scheduled >= MaxScheduled:
+				return fmt.Errorf("%w: %s has %d scheduled tasks, the most there may be", integrations.ErrAction, p.TeammateName, MaxScheduled)
+			}
+			return nil
+		})
+		if errors.Is(err, errOutdated) {
+			return s.closeOutdated(ctx, a, *p)
+		}
+		if err != nil {
 			return s.settled(ctx, a, err)
 		}
 		s.changed(a.EnvironmentID)
@@ -410,8 +455,23 @@ func (s *Service) decideProposal(ctx context.Context, a store.Approval, d integr
 	return nil
 }
 
+// closeOutdated closes a card Allow found made against a schedule the task no longer has, so
+// it doesn't wait on: the teammate reads why, and can propose again. It returns errOutdated.
+func (s *Service) closeOutdated(ctx context.Context, a store.Approval, p ScheduleProposal) error {
+	p.State = ProposalOutdated
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.DecideApprovalPayload(ctx, a.EnvironmentID, a.ID, store.StatusDismissed, raw); err != nil {
+		return s.settled(ctx, a, err)
+	}
+	s.publishApproval(a.EnvironmentID, a.ID)
+	return errOutdated
+}
+
 // settled says why a decision found nothing to decide: a newer proposal took the card's place,
-// or it was decided already; else err as it is.
+// the task's schedule changed since, or it was decided already; else err as it is.
 func (s *Service) settled(ctx context.Context, a store.Approval, err error) error {
 	if !errors.Is(err, store.ErrNotFound) {
 		return err
@@ -421,10 +481,20 @@ func (s *Service) settled(ctx context.Context, a store.Approval, err error) erro
 		return err
 	case store.Replaced(now):
 		return store.ErrApprovalReplaced
+	case now.Status == store.StatusDismissed && readState(now) == ProposalOutdated:
+		return errOutdated
 	case now.Status != store.StatusPending:
 		return store.ErrApprovalDecided
 	}
 	return fmt.Errorf("%w: the task “%s” is gone", integrations.ErrAction, ReadTitle(a))
+}
+
+// readState is what became of a proposal, empty while it waits.
+func readState(a store.Approval) string {
+	if p, err := ReadProposal(a); err == nil {
+		return p.State
+	}
+	return ""
 }
 
 // ReadTitle is a proposal's task title, for words about it.
@@ -462,6 +532,9 @@ func (s *Service) proposalOutcome(_ context.Context, a store.Approval) (map[stri
 		v["message"] = "The user closed the proposal without an answer; the task's schedule stays as it was."
 	case ProposalReplaced:
 		v["message"] = "A newer proposal of yours for the task took its place."
+	case ProposalOutdated:
+		v["message"] = "The task's schedule changed after you proposed this, so the card closed and nothing changed: " +
+			"read the task's schedule as it is now, and propose again if it still needs a change."
 	}
 	return v, true, nil
 }

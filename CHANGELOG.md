@@ -132,7 +132,8 @@
   task, the schedule in this Studio's time, its end, which a proposed schedule must have, and
   the computer it runs on; nothing runs until you allow it. The schedule stays on that computer
   and ends with it, and a schedule you set changes only by a new proposal that shows it before
-  and after.
+  and after. A card whose task's schedule you changed since changes nothing: allowing it closes
+  it, and the teammate can propose again.
 - **Turns of the day.** What a teammate starts without you, scheduled runs, reminders, watch
   and job messages and its agent's own turns, now counts toward 48 turns a day. Past them a
   card asks for 24 more; until you answer, runs and reminders wait and watch and job news goes

@@ -287,6 +287,9 @@ to 094). Where the build differs:
 - A proposal's card subject carries the task's short ID, so two tasks of one title each have a
   card. A newer proposal for a task replaces its card, at most 5 an hour, and 5 of a
   teammate's wait at once.
+- A proposal is made against the task's schedule, who set it and its computer, as suggestions
+  are against their base: once that changed, Allow changes nothing and closes the card as
+  `outdated`.
 - A reminder refused by Not today fails, with the reason, rather than waiting a day.
 - The TUI shows ends and quiet runs, but no reminders or proposals: its sessions list has no
   watches either.

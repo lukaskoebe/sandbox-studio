@@ -679,6 +679,7 @@ export function approvalDecision(a: Approval): string {
     const p = a.taskSchedule
     if (a.status === "approved") return p?.schedule ? "Allowed" : "Taken away"
     if (a.status === "denied") return "Declined"
+    if (p?.state === "outdated") return "The schedule changed since"
     return p?.state === "replaced" ? "Replaced by a newer one" : "Dismissed"
   }
   if (a.kind === "teammate.budget") {

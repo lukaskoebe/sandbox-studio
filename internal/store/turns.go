@@ -173,15 +173,31 @@ func (s *Store) PruneTurnDays(ctx context.Context, before string) error {
 
 // ApproveTaskSchedule settles a task.schedule card with payload and gives its task the
 // schedule it proposed, in one: sched (nil takes the schedule away) going to sandboxID, next
-// its first run, counting runs anew; by is who set it. ErrNotFound if the card was settled
-// already, or the task is gone.
-func (s *Store) ApproveTaskSchedule(ctx context.Context, envID, approvalID string, payload []byte, t Task) error {
+// its first run, counting runs anew; by is who set it. check sees the task as it is then, with
+// how many other tasks of its teammate have a schedule and aren't done, inside the transaction
+// (so it must not use the store): an error from it refuses the decision, and nothing changes.
+// ErrNotFound if the card was settled already, or the task is gone.
+func (s *Store) ApproveTaskSchedule(ctx context.Context, envID, approvalID string, payload []byte, t Task, check func(now Task, scheduled int) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	if err := decideApprovalPayloadTx(ctx, tx, envID, approvalID, StatusApproved, payload); err != nil {
+		return err
+	}
+	// The write above holds the database's write lock: the task can't change before the commit.
+	cur, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskCols+" FROM teammate_tasks WHERE environment_id = ? AND teammate_id = ? AND id = ?",
+		envID, t.TeammateID, t.ID))
+	if err != nil {
+		return err
+	}
+	var scheduled int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM teammate_tasks WHERE environment_id = ? AND teammate_id = ?
+		AND schedule IS NOT NULL AND status != 'done' AND id != ?`, envID, t.TeammateID, t.ID).Scan(&scheduled); err != nil {
+		return err
+	}
+	if err := check(cur, scheduled); err != nil {
 		return err
 	}
 	schedule, sandbox, next, err := scheduleArgs(t)

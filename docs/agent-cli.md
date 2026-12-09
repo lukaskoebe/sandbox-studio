@@ -156,7 +156,9 @@ Asking again, as after a timeout, doesn't make a second card:
   changed something, and `--reason` for the card. Nothing changes until the user allows the
   `task.schedule` card; the command answers at once with `awaiting approval` and the approval
   ID, which `studio wait <id>` follows. `studio task schedule <task-id> --remove` takes a
-  schedule away: at once if the teammate set it, else on the card. See
+  schedule away: at once if the teammate set it, else on the card. A card is made against the
+  task's schedule as it was: once that changed, Allow changes nothing and the card closes
+  `outdated`, and the agent proposes again if it still needs a change. See
   [scheduled-tasks](design/scheduled-tasks.md#schedules-agents-propose).
 
 ### Reminders

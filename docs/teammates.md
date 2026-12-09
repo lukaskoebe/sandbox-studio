@@ -358,6 +358,8 @@ schedule** sets it, **Decline…** keeps the task as it was with an optional not
   computer is deleted.
 - A schedule the user set changes only by a new proposal, which shows it before and after.
   Taking away its own schedule needs no card.
+- Once the task's schedule changed since the proposal, Allow changes nothing and closes the
+  card as `outdated`; the teammate can propose again.
 - A new proposal for a task replaces its waiting card, at most 5 an hour; at most 5 of a
   teammate's proposals wait at once.
 

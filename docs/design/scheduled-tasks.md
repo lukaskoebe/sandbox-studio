@@ -225,9 +225,16 @@ has, and with `--remove` proposes taking it away.
 - **The user's schedules change only by a proposal.** An agent changes no schedule itself; each
   change is a new card showing before and after. Taking away a schedule the teammate set
   needs no card: the agent may always give up its own runs.
+- **Made against the schedule it shows.** The card keeps a `base` of the task's schedule, who
+  set it and its computer when proposed. Allow checks it in the transaction that sets the
+  schedule: once the user changed, paused or removed the schedule, Allow changes
+  nothing, answers 409 "the task's schedule changed since this was proposed", and closes the
+  card as `outdated` ("The schedule changed since" in Activity); the agent reads in
+  `approval_status` that it can propose again. A removal card likewise removes only the schedule
+  it shows.
 - **Bounds.** A new proposal for a task replaces its card while it waits, at most 5 an hour per
   task; at most 5 proposals of a teammate wait at once; the reason is at most 500 characters.
-  The 20 scheduled tasks per teammate count at Allow. A teammate's call answers at once with
+  The 20 scheduled tasks per teammate count at Allow, as the tasks are then. A teammate's call answers at once with
   `awaiting approval` and the approval ID.
 - The user editing the times of a teammate's schedule makes it the user's; pausing it or making
   it quiet keeps it the teammate's.
