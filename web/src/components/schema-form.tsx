@@ -43,8 +43,9 @@ import { cn } from "@/lib/utils"
  *
  * With onChange it edits: each field changes the value at its path, and a changed field says
  * so, with Undo. A field is locked when its name or schema looks like a secret's, when it is a
- * number too long for JavaScript to hold exactly, or when editable says so; diffPatch then
- * sends only what changed, so a locked or untouched value goes back as it came.
+ * number too long for JavaScript to hold exactly or a list holding one, or when editable says
+ * so; diffPatch then sends only what changed, so a locked or untouched value goes back as it
+ * came.
  */
 export function SchemaForm({
   schema,
@@ -236,6 +237,17 @@ function unsafeNumber(v: unknown) {
   )
 }
 
+/**
+ * Whether a value holds such a number anywhere in it. A list that does is locked as a whole:
+ * with an item removed and another added, diffPatch would compare the items in place and send
+ * the rounded number where it now stands.
+ */
+function holdsUnsafeNumber(v: unknown): boolean {
+  if (Array.isArray(v)) return v.some(holdsUnsafeNumber)
+  if (isRecord(v)) return Object.values(v).some(holdsUnsafeNumber)
+  return unsafeNumber(v)
+}
+
 /** What a member the value hasn't got starts as, when the form adds it. */
 function startValue(kind: Kind, schema: JsonSchema | undefined): unknown {
   switch (kind) {
@@ -367,12 +379,14 @@ function Field({
   const path = pointer(tokens)
   const kind = kindOf(name, schema, value, depth)
   const secret = secretLike(name) || secretSchema(schema)
+  const unsafeList = Array.isArray(value) && holdsUnsafeNumber(value)
   const locked =
     !ctx.set ||
     secret ||
     kind === "plain" ||
     kind === "none" ||
     unsafeNumber(value) ||
+    unsafeList ||
     !ctx.editable(path)
   const was = valueAt(ctx.base, tokens)
   const changed = !sameJson(was, value)
@@ -470,6 +484,12 @@ function Field({
       {unsafeNumber(value) && (
         <p className="text-caption text-muted-foreground">
           A number too long to show exactly here: it goes as the agent wrote it.
+        </p>
+      )}
+      {unsafeList && (
+        <p className="text-caption text-muted-foreground">
+          It holds a number too long to show exactly here: the list goes as the
+          agent wrote it.
         </p>
       )}
       {problems.map((p) => (

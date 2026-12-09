@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test"
 import {
   addTeammate,
   approvals,
@@ -352,5 +353,83 @@ test("an agent's draft opens as a form, and Send runs it as the user left it", a
       .getByRole("row")
       .filter({ hasText: `${teammate} drafted a call of create_issue` })
   ).toContainText("Sent with your edits · ran")
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
+})
+
+/**
+ * A pending call of create_issue with args, its card open on Home in Edit: its form, and the
+ * server's ID. The tool's schema gets lists of whole numbers, ids and other_ids, which the
+ * fake's lacks.
+ */
+async function editCall(
+  page: Page,
+  api: Api,
+  env: string,
+  args: Record<string, unknown>
+) {
+  await api.dismissApprovals()
+  const name = sandboxName("lists")
+  const slug = sandboxName("tracker")
+  const mcpId = await addTracker(api, env, slug, "List tracker")
+  const id = await api.createSandbox(name)
+  await api.guestReady(id)
+  await page.route(/\/api\/approvals\?/, async (route) => {
+    const r = await route.fetch()
+    const list = (await r.json()) as
+      { mcpCall?: { tool: string; schema?: { properties?: object } } }[] | null
+    for (const a of list ?? []) {
+      const props = a.mcpCall?.schema?.properties
+      if (a.mcpCall?.tool === "create_issue" && props)
+        Object.assign(props, {
+          ids: { type: "array", items: { type: "integer" } },
+          other_ids: { type: "array", items: { type: "integer" } },
+        })
+    }
+    await route.fulfill({ response: r, json: list })
+  })
+  await page.goto(`/e/${env}`)
+  await api.json("POST", `/api/e2e/sandboxes/${id}/mcp`, {
+    slug,
+    tool: "create_issue",
+    arguments: args,
+    wait: false,
+  })
+  await pendingCall(api, env, "create_issue")
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${name} wants to call create_issue on List tracker` })
+  await openRow(card)
+  await card.getByRole("button", { name: "Edit" }).click()
+  return {
+    form: card.getByRole("group", { name: "Arguments of create_issue" }),
+    mcpId,
+  }
+}
+
+test("a list holding a number too long for JavaScript stays as the agent wrote it", async ({
+  page,
+  api,
+  env,
+}) => {
+  // Past 2^53 a number reads rounded; removing one item and adding another would send it.
+  const { form, mcpId } = await editCall(page, api, env, {
+    title: "Fix login",
+    ids: [2 ** 53 + 2, 5],
+    other_ids: [1, 2],
+  })
+  const ids = form.getByRole("group", { name: "ids", exact: true })
+  await expect(ids).toContainText("the list goes as the agent wrote it")
+  await expect(ids.getByRole("textbox")).toHaveCount(0)
+  await expect(
+    form.getByRole("button", { name: "Add to ids", exact: true })
+  ).toHaveCount(0)
+  // A list of numbers that fit stays editable.
+  await expect(form.getByRole("textbox", { name: "other_ids 2" })).toHaveValue(
+    "2"
+  )
+  await expect(
+    form.getByRole("button", { name: "Add to other_ids" })
+  ).toBeVisible()
+  await api.dismissApprovals()
   await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
 })

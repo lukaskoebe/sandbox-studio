@@ -772,8 +772,10 @@ stays as it is. A note box comes up once something changed.
 - **Only a patch.** The browser sends `POST .../approvals/{id}/allow-edited` with a JSON Patch
   subset, `replace`, `add` and `remove` at the paths the form changed, and the note; never the
   whole object. Untouched values, such as a 64-bit ID JavaScript would round, go back as they
-  came. The route's tier is Steer, as deciding a card is, and a paired device needs the same
-  passkey step-up as an Allow.
+  came. Such an ID's field is locked, and so is a list holding one anywhere: with an item
+  removed and another added, the patch would compare the items in place and send the rounded
+  ID where it now stands. The route's tier is Steer, as deciding a card is, and a paired device
+  needs the same passkey step-up as an Allow.
 - **Checked by Studio.** It applies the patch to the stored arguments (numbers stay exact),
   validates the result against the pinned schema (`github.com/google/jsonschema-go`), checks the
   tool is still on and its definition hash is still the card's, and only then runs the call. A
