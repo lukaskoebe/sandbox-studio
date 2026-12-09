@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func indexFixture(t *testing.T, name string) []byte {
@@ -73,6 +75,52 @@ func TestRepositoryURL(t *testing.T) {
 }
 
 // The index asks each registry's JSON API, keeps answers, and says a 404 is no such release.
+// The index keeps answers within a total of bytes: the oldest go first, and one bigger than all
+// of it isn't kept.
+func TestIndexCacheBytes(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, size, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		n, _ := strconv.Atoi(size)
+		_, _ = w.Write([]byte(strings.Repeat("x", n)))
+	}))
+	defer srv.Close()
+	now := time.Now()
+	x := &Index{HTTPClient: srv.Client(), Now: func() time.Time { return now }, maxCached: 1000}
+	fetch := func(name string, size int, wantHits int32) {
+		t.Helper()
+		body, err := x.get(context.Background(), "test", srv.URL+"/"+name+"/"+strconv.Itoa(size), "text/plain", 1<<20)
+		if err != nil || len(body) != size {
+			t.Fatalf("%s: %d bytes, %v", name, len(body), err)
+		}
+		if hits.Load() != wantHits {
+			t.Fatalf("%s: %d hits, want %d", name, hits.Load(), wantHits)
+		}
+		x.mu.Lock()
+		sum := 0
+		for _, c := range x.cache {
+			sum += len(c.body)
+		}
+		cached := x.cached
+		x.mu.Unlock()
+		if cached != sum || cached > 1000 {
+			t.Fatalf("%s: %d bytes kept, counted %d", name, sum, cached)
+		}
+		now = now.Add(time.Second)
+	}
+	fetch("a", 400, 1)
+	fetch("b", 400, 2)
+	fetch("a", 400, 2) // kept
+	fetch("c", 400, 3) // a, the oldest, goes
+	fetch("b", 400, 3)
+	fetch("c", 400, 3)
+	fetch("a", 400, 4)
+	fetch("big", 1200, 5) // too big to keep
+	fetch("big", 1200, 6)
+	fetch("c", 400, 6)
+}
+
 func TestIndexRelease(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

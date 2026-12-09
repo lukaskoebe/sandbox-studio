@@ -214,8 +214,9 @@ downloads), each with **Look up**; PyPI has no search, so a name is looked up on
 it is read from Studio's side through the public dialer, read-only and without a login: npm's
 registry, PyPI's JSON API and `raw.githubusercontent.com` (no GitHub API, so no rate limit to
 share), 15 seconds a request, 30 for a lookup, 1 MiB a file (8 MiB for a PyPI project's JSON),
-kept 5 minutes. Studio parses what it reads and runs none of it; the package only runs in its
-broker VM after the user adds the server.
+kept 5 minutes (at most 200 answers and 64 MiB, the oldest going first). Studio parses what it
+reads and runs none of it; the package only runs in its broker VM after the user adds the
+server.
 
 ## Reaching it
 

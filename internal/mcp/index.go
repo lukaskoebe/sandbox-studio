@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,10 +35,17 @@ type Index struct {
 
 	mu    sync.Mutex
 	cache map[string]registryCached
+	// cached is the bytes of the answers kept; maxCached what it may be, 0 for
+	// indexMaxCached.
+	cached, maxCached int
 }
 
 // How much of an answer the index reads: a PyPI project's JSON lists every release's files.
 const indexMaxBody = 8 << 20
+
+// indexMaxCached is how many bytes of answers the index keeps, in at most registryEntries: the
+// oldest go first.
+const indexMaxCached = 64 << 20
 
 // ErrIndex is npm, PyPI or GitHub failing, or answering what Studio can't read.
 var ErrIndex = errors.New("the package index")
@@ -119,23 +127,46 @@ func (x *Index) get(ctx context.Context, what, u, accept string, limit int) ([]b
 	case len(body) > limit:
 		return nil, fmt.Errorf("%w: %s answered with more than %d MiB", ErrIndex, what, max(limit>>20, 1))
 	}
-	x.mu.Lock()
-	if x.cache == nil {
-		x.cache = map[string]registryCached{}
-	}
-	if len(x.cache) >= registryEntries {
-		for k, c := range x.cache {
-			if now.Sub(c.at) >= registryTTL || len(x.cache) >= registryEntries {
-				delete(x.cache, k)
-			}
-		}
-	}
-	x.cache[u] = registryCached{at: now, body: body}
-	x.mu.Unlock()
+	x.keep(u, body, now)
 	if body == nil {
 		return nil, errIndexNotFound
 	}
 	return body, nil
+}
+
+// keep keeps an answer for registryTTL, within registryEntries and the bytes of maxCached: the
+// answers that ran out go first, then the oldest.
+func (x *Index) keep(u string, body []byte, now time.Time) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	limit := cmp.Or(x.maxCached, indexMaxCached)
+	if len(body) > limit {
+		return
+	}
+	if x.cache == nil {
+		x.cache = map[string]registryCached{}
+	}
+	drop := func(k string) {
+		x.cached -= len(x.cache[k].body)
+		delete(x.cache, k)
+	}
+	drop(u)
+	for k, c := range x.cache {
+		if now.Sub(c.at) >= registryTTL {
+			drop(k)
+		}
+	}
+	for len(x.cache) > 0 && (len(x.cache) >= registryEntries || x.cached+len(body) > limit) {
+		oldest := ""
+		for k, c := range x.cache {
+			if oldest == "" || c.at.Before(x.cache[oldest].at) {
+				oldest = k
+			}
+		}
+		drop(oldest)
+	}
+	x.cache[u] = registryCached{at: now, body: body}
+	x.cached += len(body)
 }
 
 // Release reads a release of a package: version "" is its latest. The version comes back
