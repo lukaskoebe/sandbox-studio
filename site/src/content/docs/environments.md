@@ -28,7 +28,7 @@ See [Network rules](../network/) for rule actions and [Teammates and providers](
 
 ## Export and import an environment
 
-To set up the same environment on another Studio, or share it, choose **Export environment** under **Settings → Name and file**. The `.studio-environment` file holds the environment's providers, teammates, environment and teammate rules, secret names with their hosts, and template specs. It leaves out provider keys, secret values, forge tokens, computers, rules and secrets scoped to a computer, memory, chats, approvals, and built templates. Template setup scripts and souls are in the file as you wrote them, so read it before you share it.
+To set up the same environment on another Studio, or share it, choose **Export environment** under **Settings → Name and file**. The `.studio-environment` file holds the environment's providers, teammates, environment and teammate rules, secret names with their hosts, and template specs. A rule that covers only some requests, such as `GET /repos/*`, keeps them. It leaves out provider keys, secret values, forge tokens, computers, rules and secrets scoped to a computer, rules that expire, memory, chats, approvals, and built templates. Template setup scripts and souls are in the file as you wrote them, so read it before you share it.
 
 **Import environment** creates a new environment from such a file. Studio checks every value first, and an invalid file creates nothing. Afterwards it lists what the file left out: add each provider's key and each secret's value, and build the templates from their specs.
 

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **An exported environment keeps what its rules were limited to.** A rule that allowed only some
+  requests of a host, such as `GET /repos/*`, was written to the `.studio-environment` file
+  without them, so importing the file allowed the whole host. A rule made for an hour was
+  exported too and came back as a rule for good. The file now carries a rule's method and path,
+  and rules that expire stay behind. Files exported before this still import, with the wider
+  rules they hold: export again from the original environment.
 - **An MCP server that loads data before it answers can start.** Studio gave a local server's
   process 30 seconds to answer, then stopped it. A server that fetches what it needs before it
   answers on its first start can take minutes, so each try was stopped before it could save its

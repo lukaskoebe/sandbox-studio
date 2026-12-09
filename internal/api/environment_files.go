@@ -80,7 +80,8 @@ type FileTeammate struct {
 }
 
 // FileRule is a network rule. Teammate names a teammate of the file; empty means the whole
-// environment. Rules scoped to one sandbox are not exported.
+// environment. Rules scoped to one sandbox are not exported, and neither are rules that
+// expire: those are decisions for a time, not configuration.
 type FileRule struct {
 	Host        string            `json:"host" minLength:"1" maxLength:"253"`
 	Ports       []int             `json:"ports,omitempty" maxItems:"64"`
@@ -94,6 +95,8 @@ type FileRule struct {
 	Note        string            `json:"note,omitempty" maxLength:"500"`
 	Teammate    string            `json:"teammate,omitempty" maxLength:"64"`
 	BrowserOnly bool              `json:"browserOnly,omitempty" doc:"The rule covers only the requests of the browser VMs"`
+	Method      string            `json:"method,omitempty" maxLength:"16" doc:"allow and deny rules only: the request method the rule covers; empty covers any method"`
+	PathPrefix  string            `json:"pathPrefix,omitempty" maxLength:"512" doc:"allow and deny rules only: the request paths the rule covers, a prefix ending in * such as /repos/*; empty covers any path"`
 }
 
 // FileSecret is a secret without its value: the name a sandbox sees, the hosts it may be sent
@@ -189,7 +192,9 @@ func (s *Server) buildEnvironmentFile(ctx context.Context, envID string) (Enviro
 		})
 	}
 	for _, r := range rules {
-		if r.SandboxID != "" {
+		// A rule for a time (an hour's allow, the reviewer's day) is a decision, not
+		// configuration: in a file it would come back as a rule for good.
+		if r.SandboxID != "" || r.ExpiresAt != nil {
 			continue
 		}
 		var ports []int
@@ -200,6 +205,7 @@ func (s *Server) buildEnvironmentFile(ctx context.Context, envID string) (Enviro
 			Host: r.Host, Ports: ports, Action: r.Action, Headers: r.Config.Headers, Caddyfile: r.Config.Caddyfile,
 			Upstream: r.Config.Upstream, HostHeader: r.Config.HostHeader, SNI: r.Config.SNI, CA: r.Config.CA,
 			Note: r.Note, Teammate: teammateName[r.TeammateID], BrowserOnly: r.BrowserOnly,
+			Method: r.Method, PathPrefix: r.PathPrefix,
 		})
 	}
 	for _, sec := range secretList {
@@ -519,7 +525,13 @@ func (s *Server) checkEnvironmentFile(f EnvironmentFile) (importPlan, error) {
 		if !slices.Contains([]string{store.ActionAllow, store.ActionProxy, store.ActionCaddy, store.ActionDeny}, fr.Action) {
 			return plan, bad("rule for %s has an unknown action", fr.Host)
 		}
-		r := store.Rule{ID: store.NewID(), Host: host, Ports: fr.Ports, Action: fr.Action, Note: fr.Note, BrowserOnly: fr.BrowserOnly}
+		// The requests a rule names come with it: without them an allow of GET /repos/*
+		// would import as an allow of the whole host.
+		method, pathPrefix, err := requestPattern(fr.Action, fr.Method, fr.PathPrefix)
+		if err != nil {
+			return plan, bad("rule for %s: %s", fr.Host, problemText(err))
+		}
+		r := store.Rule{ID: store.NewID(), Host: host, Ports: fr.Ports, Action: fr.Action, Note: fr.Note, BrowserOnly: fr.BrowserOnly, Method: method, PathPrefix: pathPrefix}
 		if fr.Teammate != "" {
 			if r.TeammateID = teammateIDs[fr.Teammate]; r.TeammateID == "" {
 				return plan, bad("rule for %s is scoped to teammate %q, which the file does not list", fr.Host, fr.Teammate)

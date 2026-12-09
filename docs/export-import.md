@@ -106,11 +106,13 @@ and imported as a new environment. Settings → Name and file has both buttons.
 
 Included: the name, the providers (name, kind, base URL and model for an OpenAI-compatible
 endpoint), the teammates (role, avatar, approval scope, soul, harness, provider by name,
-model, git identity and whether it uses the host's), the network rules of the environment and of its teammates, the secret
+model, git identity and whether it uses the host's), the network rules of the environment and of its teammates (with the
+requests a rule names, `method` and `pathPrefix`), the secret
 names with the hosts they bind to and the teammate they are scoped to, and the template
 specs in YAML.
 
-Not included: sandboxes, sandbox-scoped rules and secrets, provider keys, secret values,
+Not included: sandboxes, sandbox-scoped rules and secrets, rules that expire (an hour's allow or
+the reviewer's day is a decision, and in a file it would come back as a rule for good), provider keys, secret values,
 Studio's own secrets (forge tokens), memory, approvals, chats, the approval pattern levels
 teammates remember, and built templates (only their specs). The template specs and the
 teammates' soul are free text: they can contain whatever the user wrote, so read the file

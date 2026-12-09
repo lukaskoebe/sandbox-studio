@@ -5182,8 +5182,18 @@
             "maxLength": 253,
             "type": "string"
           },
+          "method": {
+            "description": "allow and deny rules only: the request method the rule covers; empty covers any method",
+            "maxLength": 16,
+            "type": "string"
+          },
           "note": {
             "maxLength": 500,
+            "type": "string"
+          },
+          "pathPrefix": {
+            "description": "allow and deny rules only: the request paths the rule covers, a prefix ending in * such as /repos/*; empty covers any path",
+            "maxLength": 512,
             "type": "string"
           },
           "ports": {

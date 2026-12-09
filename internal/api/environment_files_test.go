@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/templatespec"
@@ -38,6 +39,13 @@ func TestEnvironmentFileRoundTrip(t *testing.T) {
 	if rec := do(h, "POST", rulesURL, `{"host":"api.example.com","action":"proxy","config":{"headers":{"Authorization":"Bearer {secret.TOKEN}"}}}`); rec.Code != http.StatusCreated {
 		t.Fatalf("proxy rule: %d %s", rec.Code, rec.Body)
 	}
+	// A rule for some requests keeps them, and a rule for a time stays behind.
+	if rec := do(h, "POST", rulesURL, `{"host":"api.github.com","action":"allow","method":"GET","pathPrefix":"/repos/*"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("request rule: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(h, "POST", rulesURL, `{"host":"hour.example.com","action":"allow","expiresAt":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("expiring rule: %d %s", rec.Code, rec.Body)
+	}
 	dev := newSandbox(t, s, work, "dev")
 	if rec := do(h, "POST", rulesURL, `{"host":"dev.example.com","action":"allow","sandboxId":"`+dev.ID+`"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("sandbox rule: %d %s", rec.Code, rec.Body)
@@ -59,7 +67,7 @@ func TestEnvironmentFileRoundTrip(t *testing.T) {
 		t.Fatalf("export: %d %v %s", rec.Code, rec.Header(), rec.Body)
 	}
 	exported := rec.Body.String()
-	for _, private := range []string{"tok-env-value", "ada-value", "team-value", "dev-value", "sk-local-key", providerKey, dev.ID, "dev.example.com", "DEV_ONLY", "PROVIDER_"} {
+	for _, private := range []string{"tok-env-value", "ada-value", "team-value", "dev-value", "sk-local-key", providerKey, dev.ID, "dev.example.com", "DEV_ONLY", "PROVIDER_", "hour.example.com"} {
 		if strings.Contains(exported, private) {
 			t.Errorf("export carries %q", private)
 		}
@@ -68,7 +76,7 @@ func TestEnvironmentFileRoundTrip(t *testing.T) {
 	if file.Format != environmentFormat || file.Version != environmentVersion || file.Name != "work" {
 		t.Fatalf("file header: %+v", file)
 	}
-	if len(file.Providers) != 2 || len(file.Teammates) != 2 || len(file.Rules) != 3 || len(file.Secrets) != 3 || len(file.Templates) != 1 {
+	if len(file.Providers) != 2 || len(file.Teammates) != 2 || len(file.Rules) != 4 || len(file.Secrets) != 3 || len(file.Templates) != 1 {
 		t.Fatalf("file content: %d providers, %d teammates, %d rules, %d secrets, %d templates",
 			len(file.Providers), len(file.Teammates), len(file.Rules), len(file.Secrets), len(file.Templates))
 	}
@@ -129,8 +137,11 @@ func TestEnvironmentFileRoundTrip(t *testing.T) {
 		t.Fatalf("imported Ada: %+v", newAda)
 	}
 	rules := decode[[]store.Rule](t, do(h, "GET", base+"/rules", ""))
-	if len(rules) != 3 {
+	if len(rules) != 4 {
 		t.Fatalf("imported rules: %+v", rules)
+	}
+	if i := slices.IndexFunc(rules, func(r store.Rule) bool { return r.Host == "api.github.com" }); i < 0 || rules[i].Method != "GET" || rules[i].PathPrefix != "/repos/*" || rules[i].ExpiresAt != nil {
+		t.Fatalf("request rule lost its requests: %+v", rules)
 	}
 	if i := slices.IndexFunc(rules, func(r store.Rule) bool { return r.Host == "ada.example.org" }); i < 0 || rules[i].TeammateID != newAda.ID || rules[i].Action != store.ActionDeny {
 		t.Fatalf("teammate rule: %+v", rules)
@@ -231,6 +242,9 @@ func TestEnvironmentFileRefusals(t *testing.T) {
 		{"rule with a bad host", file("x", `,"rules":[{"host":"*.*.com","action":"allow"}]`), http.StatusUnprocessableEntity},
 		{"rule with a bad port", file("x", `,"rules":[{"host":"example.com","ports":[70000],"action":"allow"}]`), http.StatusUnprocessableEntity},
 		{"rule with an unknown action", file("x", `,"rules":[{"host":"example.com","action":"block"}]`), http.StatusUnprocessableEntity},
+		{"rule with an unknown method", file("x", `,"rules":[{"host":"example.com","action":"allow","method":"FETCH"}]`), http.StatusUnprocessableEntity},
+		{"rule with a path that is no prefix", file("x", `,"rules":[{"host":"example.com","action":"allow","pathPrefix":"repos"}]`), http.StatusUnprocessableEntity},
+		{"requests on a proxy rule", file("x", `,"rules":[{"host":"example.com","action":"proxy","method":"GET"}]`), http.StatusUnprocessableEntity},
 		{"headers on an allow rule", file("x", `,"rules":[{"host":"example.com","action":"allow","headers":{"X-A":"1"}}]`), http.StatusUnprocessableEntity},
 		{"header naming an unknown secret", file("x", `,"rules":[{"host":"example.com","action":"proxy","headers":{"X-Key":"{secret.NOPE}"}}]`), http.StatusUnprocessableEntity},
 		{"secret name in lower case", file("x", `,"secrets":[{"name":"token","hosts":["a.example.com"]}]`), http.StatusUnprocessableEntity},

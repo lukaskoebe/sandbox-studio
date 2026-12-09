@@ -6783,7 +6783,11 @@ export interface components {
             };
             host: string;
             hostHeader?: string;
+            /** @description allow and deny rules only: the request method the rule covers; empty covers any method */
+            method?: string;
             note?: string;
+            /** @description allow and deny rules only: the request paths the rule covers, a prefix ending in * such as /repos/*; empty covers any path */
+            pathPrefix?: string;
             ports?: number[] | null;
             sni?: string;
             teammate?: string;
