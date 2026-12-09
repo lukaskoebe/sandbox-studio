@@ -312,6 +312,14 @@ func TestRefusals(t *testing.T) {
 	raw, _ := json.Marshal(map[string]any{"host": "api.example.com", "for": "teammate", "reason": "x"})
 	_, err = f.svc.ruleAdd(ctx, lone, raw)
 	toolErr(t, err, "no teammate")
+	// Nor does one whose teammate Studio can't find: its rule would be the whole environment's.
+	orphan := f.sb
+	orphan.TeammateID = "gone"
+	_, err = f.svc.ruleAdd(ctx, orphan, raw)
+	toolErr(t, err, "teammate is gone")
+	if list, _ := f.svc.Store.ApprovalsByKind(ctx, KindRuleAdd, store.StatusPending, 10); len(list) != 0 {
+		t.Fatalf("a card without its teammate: %+v", list)
+	}
 	// A tool whose change waits for the user.
 	if err := f.svc.Store.PutMCPTools(ctx, []store.MCPTool{{MCPID: f.mcp.ID, Name: "send_message", Def: json.RawMessage(`{"name":"send_message","x":1}`),
 		Hash: "h2", PrevDef: json.RawMessage(`{"name":"send_message"}`), Policy: store.MCPReview, State: store.MCPToolChanged}}); err != nil {

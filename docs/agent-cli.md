@@ -210,7 +210,9 @@ agent's words, and applies or declines it.
 
 What it can't touch: proxy rules, rules for the environment or for every host, a tool's Off and
 Treat as read, a tool whose change waits for the user, secrets, security levels, remote access,
-updates and the teammate's own settings. Those stay the user's, in Studio.
+updates and the teammate's own settings. Those stay the user's, in Studio. A computer whose
+teammate Studio can't find makes no suggestion, so a teammate's rule can't become the
+environment's.
 
 - **Apply** takes the settings page's own step (the rule dialog's, the tool's policy switch's),
   in one transaction with the decision. It refuses a suggestion whose base moved since: the

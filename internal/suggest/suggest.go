@@ -267,9 +267,16 @@ func (s *Service) suggest(ctx context.Context, sb store.Sandbox, kind string, p 
 	}
 	p.SandboxID, p.SandboxName = sb.ID, sb.Name
 	if sb.TeammateID != "" {
-		if tm, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID); err == nil {
-			p.TeammateID, p.TeammateName = tm.ID, tm.Name
+		// The card names the teammate, and a rule for its computers is written for it: without
+		// the teammate, that rule would be the whole environment's.
+		tm, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, integrations.ToolError("this computer's teammate is gone, so Studio can't tell whose suggestion this is")
 		}
+		if err != nil {
+			return nil, err
+		}
+		p.TeammateID, p.TeammateName = tm.ID, tm.Name
 	}
 	if id := agentproto.CallerChat(ctx); id != "" {
 		if c, err := s.Store.Chat(ctx, sb.EnvironmentID, id); err == nil && c.SandboxID == sb.ID {
