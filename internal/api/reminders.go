@@ -14,12 +14,13 @@ import (
 
 // ReminderMessenger writes the agents' reminders into their chats, as an MCP watch's news goes:
 // after the turn that runs, starting the computer if it is off. The reminders service counts
-// the turn first.
+// the turn first, and claims the reminder once the computer is ready: one cancelled while it
+// started writes nothing.
 func (s *Server) ReminderMessenger() reminders.Messenger { return reminderMessenger{leadMessenger{s}} }
 
 type reminderMessenger struct{ lead leadMessenger }
 
-func (m reminderMessenger) SendReminder(ctx context.Context, env, chatID, text string, from chat.FromReminder) error {
+func (m reminderMessenger) SendReminder(ctx context.Context, env, chatID, text string, from chat.FromReminder, claim func(context.Context) error) error {
 	chats, err := m.lead.s.chats()
 	if err != nil {
 		return err
@@ -36,6 +37,11 @@ func (m reminderMessenger) SendReminder(ctx context.Context, env, chatID, text s
 	}
 	launch, err := m.lead.s.chatLaunchFor(ctx, env, chatID)
 	if err != nil {
+		return err
+	}
+	// The computer may have taken minutes to start, and the reminder been cancelled meanwhile
+	// (or dropped, its chat handed to the terminal): claim refuses one that isn't pending.
+	if err := claim(ctx); err != nil {
 		return err
 	}
 	_, _, err = chats.Enqueue(ctx, env, chatID, launch, chat.Prompt{Text: text, Reminder: &from}, nil)

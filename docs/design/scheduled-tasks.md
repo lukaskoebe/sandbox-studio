@@ -288,6 +288,9 @@ Built 2026-12-08 (`internal/reminders`). `studio remind --in 20m "check the depl
   chat, the computer's Details or Activity); replaced by a newer one; dropped when the chat is
   handed to the terminal (a deleted chat takes its reminders with it); failed when the budget
   was refused or Studio couldn't write into the chat. `studio remind` alone says what is set.
+  It is marked sent right before its message is queued, only while it is still pending: one
+  cancelled or replaced while its computer starts writes nothing, and one that ended before
+  Studio got to it spends no turn.
 - **Where it shows.** Above the chat's composer ("Reminder Atlas set: Studio writes it here at
   14:25"), on the computer's Details (Reminders), and in Activity (`chat.reminder` records:
   set, then what became of it). The TUI shows none yet.

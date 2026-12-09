@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,25 +22,41 @@ type sent struct {
 	from         chat.FromReminder
 }
 
+// fakeMessenger writes reminders as the API's does: it starts the computer (starting, which
+// err fails), claims the reminder, and queues its message (which queueErr fails).
 type fakeMessenger struct {
-	mu   sync.Mutex
-	sent []sent
-	err  error
+	mu            sync.Mutex
+	sent          []sent
+	starting      func()
+	err, queueErr error
 }
 
-func (m *fakeMessenger) SendReminder(_ context.Context, _, chatID, text string, from chat.FromReminder) error {
+func (m *fakeMessenger) SendReminder(ctx context.Context, _, chatID, text string, from chat.FromReminder, claim func(context.Context) error) error {
+	if m.starting != nil {
+		m.starting()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.err != nil {
 		return m.err
 	}
+	if err := claim(ctx); err != nil {
+		return err
+	}
+	if m.queueErr != nil {
+		return m.queueErr
+	}
 	m.sent = append(m.sent, sent{chatID, text, from})
 	return nil
 }
 
-type fakeBudget struct{ v budget.Verdict }
+type fakeBudget struct {
+	v     budget.Verdict
+	spent int
+}
 
 func (b *fakeBudget) Spend(context.Context, store.Sandbox, string) (budget.Verdict, error) {
+	b.spent++
 	return b.v, nil
 }
 
@@ -323,6 +340,75 @@ func TestAReminderSpendsATurn(t *testing.T) {
 	f.deliver(t)
 	if list := f.list(t); list[0].State != store.ReminderFailed || list[0].Reason != "the user said not today" {
 		t.Fatalf("refused: %+v", list[0])
+	}
+}
+
+// events lists what Activity recorded of a reminder, sorted: records of one second come in any order.
+func (f fixture) events(t *testing.T, id string) []string {
+	t.Helper()
+	recs, err := f.s.Store.Approvals(context.Background(), f.sb.EnvironmentID, "", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, a := range recs {
+		if r, err := ReadRecord(a); err == nil && a.Kind == Kind && r.ID == id {
+			out = append(out, r.Event)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// A reminder cancelled while its computer starts writes nothing into the chat, and one that
+// ended before its delivery began spends no turn.
+func TestACancelledReminderIsNotSent(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	b := &fakeBudget{v: budget.Verdict{OK: true}}
+	f.s.Budget = b
+	out := f.set(t, `{"note":"check the deploy","in":"20m"}`)
+	*f.now = f.now.Add(20 * time.Minute)
+	f.msgs.starting = func() {
+		if _, err := f.s.Cancel(ctx, f.sb.EnvironmentID, out.Reminder); err != nil {
+			t.Error(err)
+		}
+	}
+	f.deliver(t)
+	f.msgs.starting = nil
+	if list := f.list(t); len(f.msgs.sent) != 0 || list[0].State != store.ReminderCancelled {
+		t.Fatalf("cancelled while its computer started: sent %+v, %+v", f.msgs.sent, list[0])
+	}
+	if got := f.events(t, out.Reminder); strings.Join(got, ",") != "cancelled,set" {
+		t.Fatalf("activity: %v", got)
+	}
+
+	// Found due, then cancelled before its delivery began.
+	out = f.set(t, `{"note":"check again","in":"20m"}`)
+	*f.now = f.now.Add(20 * time.Minute)
+	due, err := f.s.Store.DueReminders(ctx, *f.now)
+	if err != nil || len(due) != 1 {
+		t.Fatalf("due: %+v %v", due, err)
+	}
+	if _, err := f.s.Cancel(ctx, f.sb.EnvironmentID, out.Reminder); err != nil {
+		t.Fatal(err)
+	}
+	b.spent = 0
+	f.s.send(f.msgs, due[0])
+	if b.spent != 0 || len(f.msgs.sent) != 0 {
+		t.Fatalf("a cancelled reminder spent %d turns and sent %+v", b.spent, f.msgs.sent)
+	}
+
+	// Claimed, and then not queued: it fails, recorded once.
+	f.msgs.queueErr = errors.New("the chat is gone")
+	out = f.set(t, `{"note":"one more","in":"20m"}`)
+	*f.now = f.now.Add(20 * time.Minute)
+	f.deliver(t)
+	if list := f.list(t); list[0].State != store.ReminderFailed || !strings.Contains(list[0].Reason, "the chat is gone") {
+		t.Fatalf("not queued: %+v", list[0])
+	}
+	if got := f.events(t, out.Reminder); strings.Join(got, ",") != "failed,set" {
+		t.Fatalf("activity: %v", got)
 	}
 }
 

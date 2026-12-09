@@ -54,14 +54,20 @@ const sendFor = 20 * time.Minute
 const keepFor = 7 * 24 * time.Hour
 
 // Messenger writes a reminder into its chat: after the turn that runs, starting the computer if
-// it is off, as an MCP watch's news goes.
+// it is off, as an MCP watch's news goes. Once the chat can take the message, and right before
+// it queues it, it calls claim, which marks the reminder sent: an error from claim, such as
+// for a reminder cancelled while the computer started, queues nothing and is returned.
 type Messenger interface {
-	SendReminder(ctx context.Context, env, chatID, text string, from chat.FromReminder) error
+	SendReminder(ctx context.Context, env, chatID, text string, from chat.FromReminder, claim func(context.Context) error) error
 }
 
 // ErrTerminal is a Messenger's answer for a chat handed to the terminal, which drops the
 // reminder instead of failing it.
 var ErrTerminal = errors.New("the chat runs in a terminal, so Studio can't write in it")
+
+// errEnded is claim's answer for a reminder that ended before its message was queued:
+// cancelled, replaced or dropped meanwhile.
+var errEnded = errors.New("the reminder ended before Studio could write it into its chat")
 
 // Record is what Activity shows of a reminder.
 type Record struct {
@@ -407,10 +413,16 @@ func (s *Service) sendDue(ctx context.Context) error {
 }
 
 // send writes a due reminder into its chat. Past the teammate's turns of the day it waits for
-// the user's answer on the budget's card, and stays pending; Not today fails it.
+// the user's answer on the budget's card, and stays pending; Not today fails it. One cancelled
+// or replaced before its message is queued, even while its computer starts, writes nothing.
 func (s *Service) send(m Messenger, r store.Reminder) {
 	ctx, cancel := context.WithTimeout(context.Background(), sendFor)
 	defer cancel()
+	// The reminder as it is now: one that ended since it was found due spends no turn.
+	r, err := s.Store.Reminder(ctx, r.EnvironmentID, r.ID)
+	if err != nil || !r.Live() {
+		return
+	}
 	c, err := s.Store.Chat(ctx, r.EnvironmentID, r.ChatID)
 	if errors.Is(err, store.ErrNotFound) {
 		return // the chat went, and its reminders with it
@@ -446,16 +458,46 @@ func (s *Service) send(m Messenger, r store.Reminder) {
 			return
 		}
 	}
-	err = m.SendReminder(ctx, r.EnvironmentID, r.ChatID, chat.ReminderText(r.Note, r.CreatedAt, s.now()), chat.FromReminder{ID: r.ID, SetAt: r.CreatedAt})
+	// Starting the computer can take minutes, and the reminder may be cancelled meanwhile:
+	// claim marks it sent right before its message is queued, only while it is pending, so a
+	// cancel either wins and nothing is written, or comes too late and finds it sent.
+	var claimed *store.Reminder
+	claim := func(ctx context.Context) error {
+		got, ok, err := s.Store.EndReminder(ctx, r.EnvironmentID, r.ID, store.ReminderSent, "", s.now())
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errEnded
+		}
+		claimed = &got
+		return nil
+	}
+	err = m.SendReminder(ctx, r.EnvironmentID, r.ChatID, chat.ReminderText(r.Note, r.CreatedAt, s.now()), chat.FromReminder{ID: r.ID, SetAt: r.CreatedAt}, claim)
+	state, reason := store.ReminderSent, ""
 	switch {
+	case errors.Is(err, errEnded):
+		return // its end is recorded already
 	case errors.Is(err, ErrTerminal):
-		s.end(ctx, r, store.ReminderDropped, "Its chat went to the terminal, where Studio can't write.")
+		state, reason = store.ReminderDropped, "Its chat went to the terminal, where Studio can't write."
 	case err != nil:
 		s.log().Warn("writing a reminder into its chat", "reminder", r.ID, "chat", r.ChatID, "err", err)
-		s.end(ctx, r, store.ReminderFailed, "Studio couldn't write into its chat: "+err.Error())
-	default:
-		s.end(ctx, r, store.ReminderSent, "")
+		state, reason = store.ReminderFailed, "Studio couldn't write into its chat: "+err.Error()
 	}
+	if claimed == nil {
+		s.end(ctx, r, state, reason)
+		return
+	}
+	if state != store.ReminderSent {
+		// Claimed, and then not queued after all.
+		got, err := s.Store.RetractReminder(context.WithoutCancel(ctx), r.EnvironmentID, r.ID, state, reason, s.now())
+		if err != nil {
+			s.log().Warn("ending a reminder", "reminder", r.ID, "err", err)
+			return
+		}
+		claimed = &got
+	}
+	s.ended(ctx, *claimed, "")
 }
 
 // end ends a pending reminder as state, and records it once.

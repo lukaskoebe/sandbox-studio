@@ -141,7 +141,8 @@
 - **Agents can set themselves a reminder.** `studio remind --in 20m "check the deploy"` has
   Studio write the note back into the same chat once, at that time, as Studio's message rather
   than yours, starting the computer if it is off. A chat has one reminder at a time; you see it
-  above the message box, on the computer's Details and in Activity, each with **Cancel**.
+  above the message box, on the computer's Details and in Activity, each with **Cancel**, which
+  holds even while Studio starts the computer for it.
 - **An MCP server's own network rules can be edited.** The rules Studio made for a local
   server's VM showed as "Other computer" on the Network page and couldn't be saved. They now
   show the server's name, the scope filter has "MCP server" (and "Browser", for a teammate's

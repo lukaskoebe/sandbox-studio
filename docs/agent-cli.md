@@ -173,7 +173,8 @@ something slow.
   the next such time in Studio's local time. At least a minute ahead and at most 7 days; the
   answer gives the time in Studio's local time (`"due": "14:25 (CET)"`).
 - **One per chat.** A new reminder replaces the pending one, and the answer names it
-  (`replaced`). `studio remind` alone says what is set; `studio remind --cancel` cancels it.
+  (`replaced`). `studio remind` alone says what is set; `studio remind --cancel` cancels it,
+  even while Studio starts the computer for it: nothing is written then.
 - **Only from a chat Studio runs.** A call from a terminal, or a chat handed to the terminal,
   is refused; handing a chat to the terminal drops its reminder.
 - **It is a turn of the day.** Past the teammate's [turns of the

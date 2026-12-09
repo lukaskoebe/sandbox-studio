@@ -164,6 +164,21 @@ func (s *Store) EndReminder(ctx context.Context, envID, id, state, reason string
 	return r, n > 0, err
 }
 
+// RetractReminder ends a reminder claimed as sent (EndReminder, right before its message is
+// queued) as state instead, for reason: Studio couldn't write it into its chat after all.
+// ErrNotFound if no sent reminder has that ID.
+func (s *Store) RetractReminder(ctx context.Context, envID, id, state, reason string, at time.Time) (Reminder, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE chat_reminders SET state = ?, reason = ?, ended_at = ? WHERE environment_id = ? AND id = ? AND state = 'sent'",
+		state, reason, at.Unix(), envID, id)
+	if err != nil {
+		return Reminder{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Reminder{}, ErrNotFound
+	}
+	return s.Reminder(ctx, envID, id)
+}
+
 // SetReminderReason says why a pending reminder waits past its time.
 func (s *Store) SetReminderReason(ctx context.Context, id, reason string) error {
 	_, err := s.db.ExecContext(ctx, "UPDATE chat_reminders SET reason = ? WHERE id = ? AND state = 'pending'", reason, id)
