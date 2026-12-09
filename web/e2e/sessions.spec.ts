@@ -184,6 +184,16 @@ test("the login page tells a browser that never logged in from one whose login e
     await expect(
       page.getByText("It was signed out, as Sign out everywhere does.")
     ).toBeVisible()
+    // The 401s of requests still under way after Studio's answer keep it.
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("studio-auth-expired"))
+    )
+    await expect(
+      page.getByText("It was signed out, as Sign out everywhere does.")
+    ).toBeVisible()
+    await expect(
+      page.getByText("Logins last 30 days, or until they're signed out.")
+    ).toHaveCount(0)
   } finally {
     await ctx.close()
     await studio.stop()

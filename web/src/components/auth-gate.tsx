@@ -84,13 +84,15 @@ export function AuthGate({
 
   // Why the session ended, when the page knows: Sign out everywhere says so with the event.
   // The 401s of requests still under way then don't replace it. Otherwise the page asks
-  // Studio why, once per login.
+  // Studio why, once per login, and the 401s after its answer keep it.
   const endedBecause = useRef<string | null>(null)
   const askedWhy = useRef(false)
+  const studioSaid = useRef<string | null>(null)
   useEffect(() => {
     if (!authenticated) return
     endedBecause.current = null
     askedWhy.current = false
+    studioSaid.current = null
     setEnded(null)
   }, [authenticated])
 
@@ -103,13 +105,14 @@ export function AuthGate({
       setAuthenticated(false)
       setLoading(false)
       setError(null)
-      setEnded(endedBecause.current ?? endedWhy.gone)
+      setEnded(endedBecause.current ?? studioSaid.current ?? endedWhy.gone)
       if (endedBecause.current || askedWhy.current) return
       askedWhy.current = true
       readLoginState().then(
         (state) => {
-          if (state.ended && !endedBecause.current)
-            setEnded(endedWhy[state.ended])
+          if (!state.ended) return
+          studioSaid.current = endedWhy[state.ended]
+          if (!endedBecause.current) setEnded(studioSaid.current)
         },
         () => {}
       )
