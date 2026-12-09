@@ -430,13 +430,18 @@ test("a server no registry lists is found on npm or by its link, and drafted fro
   await dialog.getByRole("button", { name: "Next" }).click()
   await expect(dialog).toContainText("npm install --prefix /opt/mcp/weather ")
 
-  // A link Studio doesn't read says which it does.
+  // A link to another site searches the registry for what the site published, and one that
+  // published nothing says which links Studio reads.
   await dialog.getByRole("button", { name: "Back" }).click()
   await dialog.getByRole("tab", { name: "Registry" }).click()
-  await search.fill("https://git.example.test/team/tool")
-  await expect(found).toContainText(
-    "Studio reads links to github.com, npmjs.com and pypi.org"
+  await search.fill("https://git.forge.invalid/team/tool")
+  await expect(dialog).toContainText(
+    "The registry has no server published by git.forge.invalid."
   )
+  await expect(dialog).toContainText(
+    "paste a link to its GitHub repository, npm package or PyPI project"
+  )
+  await expect(found).toHaveCount(0)
 })
 
 test("a local server's page shows its VM, how long it may sit idle, and Stop now", async ({

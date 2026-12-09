@@ -203,7 +203,7 @@ export function RegistrySearch({
       ) : list.length === 0 ? (
         <p className="text-xs text-muted-foreground">
           {domain
-            ? `The registry has no server published by ${domain}. Search by the server's name, or paste its JSON in Custom JSON.`
+            ? `The registry has no server published by ${domain}. Search by the server's name, paste a link to its GitHub repository, npm package or PyPI project, or paste its JSON in Custom JSON.`
             : `The registry has no server whose name holds “${search}”.`}
         </p>
       ) : (
