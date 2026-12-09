@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/acp"
 	"github.com/lukaskoebe/sandbox-studio/internal/acp/acptest"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
@@ -1244,6 +1246,34 @@ func TestAgentWithBackgroundTasksIsNotRetired(t *testing.T) {
 // A harness's background tasks are listed while its agent runs. One that ends between turns
 // leaves a line, and End background work shuts an idle agent down, ending the rest; it is
 // refused while a turn runs.
+// Tasks spawned in the same clock tick, as Windows' coarse clock makes them, list in the order
+// they were spawned.
+func TestBackgroundTasksInSpawnOrder(t *testing.T) {
+	s := &Service{live: map[string]*live{}}
+	l := &live{s: s}
+	s.live["c1"] = l
+	var want []string
+	for i := range 30 {
+		id := fmt.Sprintf("t%02d", i)
+		want = append(want, id)
+		l.backgroundTask(acp.SessionUpdate{Kind: acp.UpdateAsyncTaskSpawned, AsyncTaskID: id, Name: id})
+	}
+	tick := time.Now().UTC()
+	for id, task := range l.background {
+		task.Since = tick
+		l.background[id] = task
+	}
+	for range 5 {
+		var got []string
+		for _, task := range s.BackgroundTasks("c1") {
+			got = append(got, task.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("tasks %v", got)
+		}
+	}
+}
+
 func TestEndBackground(t *testing.T) {
 	ctx := context.Background()
 	promptStarted := make(chan struct{})

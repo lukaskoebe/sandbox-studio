@@ -916,6 +916,7 @@ type live struct {
 	// background are the agent's background tasks that run (acp.TaskBackground): a server
 	// or a background agent, which would end with it, so the agent isn't retired meanwhile.
 	background map[string]HarnessTask
+	spawned    uint64      // background tasks spawned so far, for their order
 	idle       *time.Timer // retires the agent after idleTimeout without a turn
 }
 
@@ -1140,7 +1141,8 @@ func (l *live) backgroundTask(u acp.SessionUpdate) {
 			return
 		}
 		name := cmp.Or(u.Name, u.Description, "A background task")
-		l.background[u.AsyncTaskID] = HarnessTask{ID: u.AsyncTaskID, Harness: l.harness, Name: clip(name, 500), Since: time.Now().UTC()}
+		l.spawned++
+		l.background[u.AsyncTaskID] = HarnessTask{ID: u.AsyncTaskID, Harness: l.harness, Name: clip(name, 500), Since: time.Now().UTC(), seq: l.spawned}
 		l.s.backgroundChanged(l)
 		return
 	}
@@ -1168,6 +1170,8 @@ type HarnessTask struct {
 	Harness string    `json:"harness" doc:"The harness that runs it, such as claude"`
 	Name    string    `json:"name" doc:"The harness's description of it"`
 	Since   time.Time `json:"since"`
+	// seq orders tasks spawned in the same clock tick, which Windows' coarse clock makes common.
+	seq uint64
 }
 
 // EndAgent is why a harness's task ended when its agent stopped.
@@ -1185,7 +1189,7 @@ func (s *Service) BackgroundTasks(chatID string) []HarnessTask {
 		out = append(out, t)
 	}
 	l.mu.Unlock()
-	slices.SortFunc(out, func(a, b HarnessTask) int { return a.Since.Compare(b.Since) })
+	slices.SortFunc(out, func(a, b HarnessTask) int { return cmp.Compare(a.seq, b.seq) })
 	return out
 }
 
