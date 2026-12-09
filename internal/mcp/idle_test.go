@@ -2,8 +2,12 @@ package mcp
 
 import (
 	"errors"
+	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // TestStopIdle: each server's broker VM stops after its own idle time, or never; the processes
@@ -129,5 +133,90 @@ func TestStopIdle(t *testing.T) {
 	}
 	if err := f.svc.StopBrokerNow(f.ctx, remote); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("stopping a remote server's VM: %v", err)
+	}
+}
+
+// TestStopIdleLongCall: a call that runs longer than a short Stop when idle holds up its
+// process and its broker VM, and the idle time starts when it ends.
+func TestStopIdleLongCall(t *testing.T) {
+	f := newFixture(t, newFakeUpstream(t, "new"))
+	brokers, guest := f.brokered()
+	p, err := ParseCustom([]byte(trackerEntry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, AssignAll: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m = f.waitInstall(m.ID); m.Status != "ready" {
+		t.Fatalf("installed %+v", m)
+	}
+	if m, err = f.svc.SetStopIdle(f.ctx, m, 1); err != nil {
+		t.Fatal(err)
+	}
+	// idle sets when the server's process and VM were last used, then runs the idle job.
+	idle := func(ago time.Duration) {
+		t.Helper()
+		f.svc.mu.Lock()
+		for _, u := range f.svc.sessions {
+			u.used.Store(time.Now().Add(-ago).Unix())
+		}
+		for id, u := range f.svc.brokers.used {
+			u.at = time.Now().Add(-ago)
+			f.svc.brokers.used[id] = u
+		}
+		f.svc.mu.Unlock()
+		if err := f.svc.closeIdle(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hold, held := make(chan struct{}), make(chan struct{}, 1)
+	release := sync.OnceFunc(func() { close(hold) })
+	defer release()
+	guest.set(func(g *fakeGuest) { g.hold, g.held = hold, held })
+	cs := f.connect("tracker", "")
+	type result struct {
+		res *sdk.CallToolResult
+		err error
+	}
+	got := make(chan result, 1)
+	go func() {
+		res, err := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: "whoami", Arguments: map[string]any{}})
+		got <- result{res, err}
+	}()
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the call didn't reach the process")
+	}
+
+	// Three minutes into a call, with a minute's Stop when idle: nothing stops.
+	idle(3 * time.Minute)
+	if f.svc.liveSession(m.ID) == nil || !brokers.runs(m.ID) {
+		t.Fatal("a call under way lost its process or VM")
+	}
+	if st := f.svc.BrokerStateOf(f.ctx, m); st.State != BrokerRunning || st.StopsAt != nil {
+		t.Fatalf("during the call %+v", st)
+	}
+	release()
+	r := <-got
+	if r.err != nil || r.res.IsError || !strings.Contains(r.res.Content[0].(*sdk.TextContent).Text, "computer=") {
+		t.Fatalf("the long call: %+v %v", r.res, r.err)
+	}
+
+	// The idle time starts when the call ends.
+	if err := f.svc.closeIdle(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.svc.liveSession(m.ID) == nil || !brokers.runs(m.ID) {
+		t.Fatal("the process or VM stopped as the call ended")
+	}
+	if st := f.svc.BrokerStateOf(f.ctx, m); st.StopsAt == nil || time.Until(*st.StopsAt) < 30*time.Second {
+		t.Fatalf("after the call %+v", st)
+	}
+	idle(2 * time.Minute)
+	if f.svc.liveSession(m.ID) != nil || brokers.runs(m.ID) {
+		t.Fatal("2 idle minutes after the call, the process or VM runs")
 	}
 }

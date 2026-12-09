@@ -100,6 +100,8 @@ type fakeGuest struct {
 	integrity string
 	failure   string
 	block     chan struct{} // holds an install until closed
+	hold      chan struct{} // holds a call of whoami until closed
+	held      chan struct{} // gets a value as hold holds a call
 	limit     int           // processes at once; zero is no limit
 	open      int
 	installs  []agentproto.MCPInstall
@@ -175,7 +177,20 @@ func (g *fakeGuest) OpenMCP(_ context.Context, _ string, req agentproto.StartMCP
 	srv := sdk.NewServer(&sdk.Implementation{Name: "tracker", Version: "1.4.2"}, nil)
 	obj := json.RawMessage(`{"type":"object"}`)
 	srv.AddTool(&sdk.Tool{Name: "whoami", Description: "Tells what the process got.", InputSchema: obj, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
-		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		func(ctx context.Context, _ *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			g.mu.Lock()
+			hold, held := g.hold, g.held
+			g.mu.Unlock()
+			if hold != nil {
+				if held != nil {
+					held <- struct{}{}
+				}
+				select {
+				case <-hold:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
 			return textResult(fmt.Sprintf("computer=%s args=%s token=%s key=%s", req.Computer, strings.Join(req.Command[1:], ","), req.Env["TRACKER_TOKEN"], req.Env["TRACKER_KEY"])), nil
 		})
 	srv.AddTool(&sdk.Tool{Name: "file_issue", Description: "Files an issue.", InputSchema: obj},

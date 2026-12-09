@@ -48,6 +48,9 @@ type upstream struct {
 	cs     *sdk.ClientSession
 	config string // the hash of the URL and headers it was made with
 	used   atomic.Int64
+	// calls counts the calls under way on it, guarded by Service.mu: a session with one isn't
+	// idle however long the call takes, and its idle time starts when the last one ends.
+	calls  int
 	status *statusLog
 	idle   time.Duration // closes it after this long unused; zero is idleClose
 	proc   *brokerProc   // a local server's process; nil for a remote server
@@ -273,9 +276,10 @@ func (s *Service) dial(ctx context.Context, e endpoint, computer string, onTools
 }
 
 // session returns the computer's session with a server, connecting if it has none, or none
-// made with the server's current URL and headers. A new session lists the tools, and a
-// difference raises an mcp.tools card (pin.go). Parallel calls share one connect: a second
-// session would close the first under the call that holds it.
+// made with the server's current URL and headers, and counts a call on it, which the caller
+// ends with done. A new session lists the tools, and a difference raises an mcp.tools card
+// (pin.go). Parallel calls share one connect: a second session would close the first under the
+// call that holds it.
 func (s *Service) session(ctx context.Context, m store.MCPServer, sandboxID string) (*upstream, endpoint, error) {
 	e, err := s.endpoint(ctx, m)
 	if err != nil {
@@ -287,8 +291,9 @@ func (s *Service) session(ctx context.Context, m store.MCPServer, sandboxID stri
 		u := s.sessions[key]
 		if u != nil && u.config == e.hash() {
 			moved := s.usedBroker(u)
-			s.mu.Unlock()
+			u.calls++
 			u.used.Store(time.Now().Unix())
+			s.mu.Unlock()
 			if moved {
 				s.publish(m.EnvironmentID, m.ID)
 			}
@@ -324,6 +329,19 @@ func (s *Service) session(ctx context.Context, m store.MCPServer, sandboxID stri
 	}
 }
 
+// done ends a call that session counted: the session's idle time, and its broker VM's, start
+// now.
+func (s *Service) done(u *upstream) {
+	s.mu.Lock()
+	u.calls--
+	u.used.Store(time.Now().Unix())
+	moved := s.usedBroker(u)
+	s.mu.Unlock()
+	if moved {
+		s.publish(u.proc.server.EnvironmentID, u.proc.server.ID) // the page's stop time moved
+	}
+}
+
 // dialing is a connect under way, which parallel calls wait for.
 type dialing struct {
 	done chan struct{}
@@ -348,6 +366,7 @@ func (s *Service) connect(ctx context.Context, m store.MCPServer, e endpoint, ke
 		go old.cs.Close()
 	}
 	s.sessions[key] = u
+	u.calls++ // the call session made it for
 	s.mu.Unlock()
 	if u.proc != nil {
 		s.publish(m.EnvironmentID, m.ID) // the server's page counts its VM's processes
@@ -374,36 +393,31 @@ func (s *Service) drop(key sessionKey, u *upstream) {
 }
 
 // closeIdle closes the sessions nobody used for idleClose, a package server's process after
-// processIdle, and then the broker VMs that run none.
+// processIdle, and then the broker VMs that run none. A session with a call under way isn't
+// idle, however long the call takes: its idle time starts when the call ends (done).
 func (s *Service) closeIdle(ctx context.Context) error {
 	now := time.Now()
 	s.mu.Lock()
-	var idle []sessionKey
+	var idle []*upstream
 	for k, u := range s.sessions {
 		after := u.idle
 		if after == 0 {
 			after = idleClose
 		}
-		if u.used.Load() < now.Add(-after).Unix() {
-			idle = append(idle, k)
+		if u.calls == 0 && u.used.Load() < now.Add(-after).Unix() {
+			delete(s.sessions, k)
+			idle = append(idle, u)
 		}
 	}
 	s.mu.Unlock()
-	defer func() {
-		if s.Brokers != nil {
-			s.stopIdleBrokers(ctx)
+	for _, u := range idle {
+		go u.cs.Close()
+		if u.proc != nil {
+			s.publish(u.proc.server.EnvironmentID, u.proc.server.ID)
 		}
-	}()
-	for _, k := range idle {
-		s.mu.Lock()
-		u := s.sessions[k]
-		s.mu.Unlock()
-		if u != nil {
-			s.drop(k, u)
-			if u.proc != nil {
-				s.publish(u.proc.server.EnvironmentID, k.mcpID)
-			}
-		}
+	}
+	if s.Brokers != nil {
+		s.stopIdleBrokers(ctx)
 	}
 	return nil
 }
@@ -472,6 +486,7 @@ func (s *Service) callUpstream(ctx context.Context, m store.MCPServer, sandboxID
 	if err != nil {
 		return nil, err
 	}
+	defer s.done(u)
 	if t, err := s.Store.MCPTool(ctx, m.ID, tool); err != nil || t.Hash != hash || t.State == store.MCPToolRemoved {
 		return nil, errToolChanged
 	}

@@ -319,9 +319,12 @@ stopped once idle.
 the server's idle time: 0 is the default, 10 minutes; up to 1440; -1 is never, and the VM then
 runs until Studio stops. Idle is no call through one of its processes (each call counts, not
 only the first), no install, no open companion terminal and no companion in `keep` mode, which
-holds the VM up and is started again every minute. The idle job runs every minute, so a VM
-stops within a minute of its time. A computer's process closes after 10 idle minutes, or after
-the server's time when that is shorter; a change applies to the running processes at once.
+holds the VM up and is started again every minute. A call holds its process and the VM up while
+it runs, however long it takes (up to the 4-minute call timeout), and the idle time starts when
+the last call ends (`upstream.calls`); `stopsAt` is absent meanwhile. The idle job runs every
+minute, so a VM stops within a minute of its time. A computer's process closes after 10 idle
+minutes, or after the server's time when that is shorter; a change applies to the running
+processes at once.
 `GET /mcp/{id}` adds `broker`: `running` or `stopped`, the processes, `stopsAt` and what holds it
 up (`heldBy`: `keep`, `install` or `terminal`), which the server's **VM** section shows with the
 setting. `POST /mcp/{id}/stop` (**Stop now**, Steer tier like a computer's stop) closes the

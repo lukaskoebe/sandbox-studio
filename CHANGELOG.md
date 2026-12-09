@@ -66,8 +66,9 @@
 - **Stop when idle for.** A local MCP server's VM no longer always stops after 10 idle minutes:
   its page has a **VM** section with **Stop when idle for** (2 minutes, 10, 30, an hour or
   Never), whether the VM runs, with how many processes, when it stops, and what holds it up,
-  such as a companion set to Keep running. **Stop now** stops it at once; the next call starts
-  it again.
+  such as a companion set to Keep running. A call that runs longer than the idle time holds the
+  VM up, and the idle time starts when it ends. **Stop now** stops it at once; the next call
+  starts it again.
 - **The same MCP server more than once.** Adding a server the environment has already, such
   as a second site of a tracker, was refused because the name was taken. Add server now
   suggests the next free name and title (`jira-2`, "Jira (2)"), and each instance keeps its own

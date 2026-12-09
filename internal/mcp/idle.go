@@ -10,9 +10,10 @@ import (
 
 // A package server's broker VM starts at the first call that needs it and stops once it sat
 // idle for the server's Stop when idle for (MCPServer.StopIdleMinutes, brokerIdle by default):
-// no call, no install, no open companion terminal and no companion in keep mode. Each call
-// through one of its processes counts as use, and a process closes after processIdle without
-// calls, or sooner when the VM stops sooner.
+// no call, no install, no open companion terminal and no companion in keep mode. A call through
+// one of its processes holds both up while it runs, however long it takes, and the idle time
+// starts when it ends; a process closes after processIdle without calls, or sooner when the VM
+// stops sooner.
 
 // maxStopIdle is the longest idle time the user can set short of Never.
 const maxStopIdle = 24 * 60
@@ -73,9 +74,11 @@ func (s *Service) BrokerStateOf(ctx context.Context, m store.MCPServer) *BrokerS
 		}
 	}
 	s.mu.Lock()
+	calling := false
 	for k, u := range s.sessions {
 		if k.mcpID == m.ID && u.proc != nil {
 			out.Processes++
+			calling = calling || u.calls > 0
 		}
 	}
 	use, used := s.brokers.used[m.ID]
@@ -89,7 +92,8 @@ func (s *Service) BrokerStateOf(ctx context.Context, m store.MCPServer) *BrokerS
 	if out.HeldBy == "" && keepsRunning(m) {
 		out.HeldBy = HeldByKeep
 	}
-	if idle := stopIdleFor(m); out.State == BrokerRunning && out.HeldBy == "" && idle > 0 && used {
+	// A call under way isn't idle time: the clock starts when it ends.
+	if idle := stopIdleFor(m); out.State == BrokerRunning && out.HeldBy == "" && idle > 0 && used && !calling {
 		// The idle job runs once a minute: the VM stops at the first run past the time.
 		at := use.at.Add(idle).Truncate(time.Second)
 		if now := time.Now(); at.Before(now) {
