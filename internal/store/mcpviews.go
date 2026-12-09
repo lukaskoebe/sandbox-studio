@@ -61,17 +61,27 @@ func (s *Store) MCPToolView(ctx context.Context, mcpID, tool string) (MCPToolVie
 	return scanMCPToolView(s.db.QueryRowContext(ctx, "SELECT "+mcpToolViewCols+" FROM mcp_tool_views WHERE mcp_id = ? AND tool = ?", mcpID, tool))
 }
 
-// PutMCPToolView stores the view written for a tool, in place of the one before.
+// PutMCPToolView stores the view written for a tool, in place of the one before, while
+// v.DefHash is still the tool's definition: a write that took long, for a definition the tool
+// has since changed, doesn't replace the newer one's. ErrNotFound when the tool is gone or its
+// definition changed.
 func (s *Store) PutMCPToolView(ctx context.Context, v MCPToolView) error {
 	at := v.WrittenAt.Unix()
 	if v.WrittenAt.IsZero() {
 		at = now()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO mcp_tool_views (`+mcpToolViewCols+`) VALUES (?, ?, ?, ?, ?, ?, ?)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO mcp_tool_views (`+mcpToolViewCols+`) SELECT ?, ?, ?, ?, ?, ?, ?
+		WHERE EXISTS (SELECT 1 FROM mcp_tools WHERE mcp_id = ? AND name = ? AND def_hash = ?)
 		ON CONFLICT (mcp_id, tool) DO UPDATE SET def_hash = excluded.def_hash, view = excluded.view, refused = excluded.refused,
 			model = excluded.model, written_at = excluded.written_at`,
-		v.MCPID, v.Tool, v.DefHash, string(v.View), v.Refused, v.Model, at)
-	return err
+		v.MCPID, v.Tool, v.DefHash, string(v.View), v.Refused, v.Model, at, v.MCPID, v.Tool, v.DefHash)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // DeleteMCPToolView drops the view written for a tool; ErrNotFound if there was none.

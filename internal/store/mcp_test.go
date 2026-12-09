@@ -146,6 +146,57 @@ func TestMCPServers(t *testing.T) {
 }
 
 // Deleting an environment takes its servers with the secrets they use.
+// A tool's view is stored only for its current definition: a slow write for an older one doesn't
+// replace the newer one's.
+func TestMCPToolViewForCurrentDefinition(t *testing.T) {
+	ctx := context.Background()
+	s, work, _ := openTeammateStore(t)
+	m, err := s.CreateMCPServer(ctx, MCPServer{EnvironmentID: work.ID, Slug: "views", Title: "Views", Source: "custom",
+		ServerJSON: json.RawMessage(`{"name":"x"}`), Target: "remote:0", Auth: "none", Status: "ready"},
+		[]MCPTool{{Name: "echo", Def: json.RawMessage(`{"name":"echo"}`), Hash: "h1", Policy: MCPReview, State: MCPToolSeen}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(hash, sentence string) error {
+		return s.PutMCPToolView(ctx, MCPToolView{MCPID: m.ID, Tool: "echo", DefHash: hash, View: json.RawMessage(`{"sentence":"` + sentence + `"}`), Model: "small"})
+	}
+	stored := func() MCPToolView {
+		t.Helper()
+		v, err := s.MCPToolView(ctx, m.ID, "echo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if err := put("h1", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if v := stored(); v.DefHash != "h1" || string(v.View) != `{"sentence":"first"}` {
+		t.Fatalf("stored %+v", v)
+	}
+	// The definition changes, and its view is written before the old one's slow write ends.
+	if err := s.PutMCPTools(ctx, []MCPTool{{MCPID: m.ID, Name: "echo", Def: json.RawMessage(`{"name":"echo","description":"new"}`), Hash: "h2",
+		Policy: MCPReview, State: MCPToolChanged}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := put("h2", "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := put("h1", "late"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an old definition's write: %v", err)
+	}
+	if v := stored(); v.DefHash != "h2" || string(v.View) != `{"sentence":"second"}` {
+		t.Fatalf("after an old definition's write: %+v", v)
+	}
+	// Nor is one stored for a tool the server hasn't got.
+	if err := s.PutMCPToolView(ctx, MCPToolView{MCPID: m.ID, Tool: "gone", DefHash: "h2", Refused: "x"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an unknown tool's view: %v", err)
+	}
+	if _, err := s.MCPToolView(ctx, m.ID, "gone"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an unknown tool's view was stored: %v", err)
+	}
+}
+
 func TestMCPServerEnvironmentDelete(t *testing.T) {
 	ctx := context.Background()
 	s, work, _ := openTeammateStore(t)

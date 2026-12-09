@@ -880,7 +880,9 @@ there too.
    arguments or anything of the user's. The write counts against memory's daily budget and
    calls, in its usage; with no teammate whose provider has a utility model, or past the
    budget, nothing is written. The view is stored per server and tool with the definition's
-   hash (`mcp_tool_views`, migration 097), so it is written once per definition. A call that
+   hash (`mcp_tool_views`, migration 097), so it is written once per definition, and stored
+   only while the definition is the tool's: a slow write for one the tool has since changed
+   doesn't replace the newer one's view. A call that
    wasn't made (no utility model, the budget spent: `mcp.ErrViewNotAsked`) stores nothing, and
    the next review asks again. One that failed at the provider was charged: it stores nothing,
    and the model isn't asked again for that definition for an hour, then two, four and so on up

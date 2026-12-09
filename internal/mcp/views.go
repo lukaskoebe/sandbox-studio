@@ -498,7 +498,10 @@ func (s *Service) writeView(ctx context.Context, envID string, m store.MCPServer
 	user, err := viewPrompt(t)
 	if err != nil {
 		row.Refused = err.Error()
-		return errors.Join(err, s.Store.PutMCPToolView(ctx, row))
+		if perr := s.Store.PutMCPToolView(ctx, row); !errors.Is(perr, store.ErrNotFound) {
+			err = errors.Join(err, perr)
+		}
+		return err
 	}
 	text, model, err := s.ViewModel(ctx, envID, viewSystemPrompt, user, viewMaxTokens)
 	if err != nil {
@@ -511,7 +514,13 @@ func (s *Service) writeView(ctx context.Context, envID string, m store.MCPServer
 	} else if row.View, err = json.Marshal(v); err != nil {
 		return err
 	}
-	return s.Store.PutMCPToolView(ctx, row)
+	err = s.Store.PutMCPToolView(ctx, row)
+	if errors.Is(err, store.ErrNotFound) {
+		// The tool changed, or went, while the model wrote: the newer definition's view stays.
+		s.log().Info("an MCP tool's view was for a definition it no longer has", "mcp", m.Slug, "tool", t.Name)
+		return nil
+	}
+	return err
 }
 
 // viewSystemPrompt tells the model what a view is. The tool is data from the server: the
