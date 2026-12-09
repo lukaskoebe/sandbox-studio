@@ -533,7 +533,10 @@ The `e2e` build replaces the VM runtime and the guest agent with the fakes in
   hosts in SOCKS5 instead.
 
 Tests locate elements by role and label, and use `data-testid` only where a control has no
-accessible name (approval cards).
+accessible name (approval cards). A diff takes no pointer while it scrolls and for 120 ms after,
+and Playwright scrolls again before most retries of a hover or click, so on a busy machine those
+retries never land: `toMiddle` in `e2e/git-review.spec.ts` centres a line and waits that out,
+with the action in `toPass` and a timeout.
 
 `web/e2e-live` is a second, small suite against a real Studio that is already running and
 boots real VMs. It has its own config, and reaches Studio through a login link:

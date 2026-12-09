@@ -680,11 +680,42 @@ test("a long diff is highlighted off the page's thread, and a very long line sta
 /** Opens the comment editor of a row. Highlighting redraws a row, which drops the hover's button. */
 async function commentOn(pane: Locator, row: Locator) {
   await expect(async () => {
-    await row.hover()
+    await toMiddle(row)
+    await row.hover({ timeout: 2000 })
     await pane
       .getByRole("button", { name: "Comment on this line" })
       .click({ timeout: 1000 })
   }).toPass()
+}
+
+/**
+ * Scrolls a row or button of a diff to the middle of the view, clear of its file's sticky header,
+ * and waits for the view to take the pointer again: it takes none while it scrolls and for 120 ms
+ * after (CodeView's suspendScrollInteractions), its own scroll as lines expand too. A hover's or
+ * click's own retries scroll before each try but one, which follows the one that leaves the row
+ * under the header: on a busy machine none lands, so callers retry with toPass and a timeout.
+ */
+async function toMiddle(target: Locator) {
+  await target.evaluate(
+    async (el) => {
+      el.scrollIntoView({ block: "center" })
+      // The view hears of the scroll in the next frame.
+      await new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done))
+      )
+    },
+    undefined,
+    { timeout: 2000 }
+  )
+  await expect
+    .poll(
+      () =>
+        target.evaluate((el) => getComputedStyle(el).pointerEvents, undefined, {
+          timeout: 1000,
+        }),
+      { intervals: [50], timeout: 2000 }
+    )
+    .not.toBe("none")
 }
 
 /** The review bar's list of comments, opened. */
@@ -1375,8 +1406,13 @@ async function reviewOfChanges(
 
 /** Clicks an expand button from the middle of the view, clear of the file's sticky header. */
 async function expand(button: Locator, modifiers?: "Shift"[]) {
-  await button.evaluate((el) => el.scrollIntoView({ block: "center" }))
-  await button.click({ modifiers })
+  await button.waitFor()
+  await expect(async () => {
+    // Gone once its lines show: a click can time out just as it lands.
+    if (!(await button.count())) return
+    await toMiddle(button)
+    await button.click({ modifiers, timeout: 5000 })
+  }).toPass()
 }
 
 // A push's diffs name the versions of its files by whole object IDs, and Studio's copy of the
@@ -1981,7 +2017,7 @@ test("a teammate's pull request names who pushed it only when that is ticked", a
   credit = pane.getByRole("checkbox", { name: /End the description with/ })
   // A click the moving row lost is clicked again; one that toggled twice still fails.
   await expect(async () => {
-    if (!(await credit.isChecked())) await credit.click()
+    if (!(await credit.isChecked())) await credit.click({ timeout: 2000 })
     await expect(credit).toBeChecked({ timeout: 1000 })
   }).toPass()
   await pane.getByRole("button", { name: "Push and open pull request" }).click()
