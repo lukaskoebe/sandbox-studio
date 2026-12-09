@@ -273,7 +273,7 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 		if !IsPackage(m) {
 			switch {
 			case oauth:
-			case len(next.Secrets) > 0:
+			case headerAuth(next):
 				next.Auth = "header"
 			default:
 				next.Auth = "none"

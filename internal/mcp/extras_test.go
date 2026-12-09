@@ -81,7 +81,9 @@ func TestRemoteExtraHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := m.Secrets["header:X-Api-Key"]
-	if m.Auth != "header" || id == "" || len(m.FieldValues) != 0 || !slices.Equal(m.Extras, []store.MCPExtra{key}) || CanSignIn(m) {
+	// An extra secret leaves the sign-in to OAuth: only a declared field or Authorization is
+	// the server's own.
+	if m.Auth != "none" || id == "" || len(m.FieldValues) != 0 || !slices.Equal(m.Extras, []store.MCPExtra{key}) || !CanSignIn(m) {
 		t.Fatalf("created %+v", m)
 	}
 	if sec, err := f.st.SecretByID(f.ctx, m.EnvironmentID, id); err != nil || !sec.StudioOnly || sec.Note != "Header X-Api-Key of MCP server open" ||
@@ -114,7 +116,7 @@ func TestRemoteExtraHeaders(t *testing.T) {
 	if m, err = f.svc.Update(f.ctx, f.vault, m, Change{Extras: &[]store.MCPExtra{key, trace}, Values: map[string]string{"header:X-Trace": "on"}}); err != nil {
 		t.Fatal(err)
 	}
-	if m.FieldValues["header:X-Trace"] != "on" || m.Secrets["header:X-Api-Key"] != id {
+	if m.FieldValues["header:X-Trace"] != "on" || m.Secrets["header:X-Api-Key"] != id || m.Auth != "none" || !CanSignIn(m) {
 		t.Fatalf("updated %+v", m)
 	}
 	cs = f.connect("open", "")

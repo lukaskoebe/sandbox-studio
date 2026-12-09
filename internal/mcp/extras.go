@@ -198,6 +198,14 @@ func declaredSecrets(secrets map[string]string) int {
 	return n
 }
 
+// headerAuth tells whether a remote server signs in with what Studio sends it: a secret field
+// its server.json declares, or an Authorization header among its extras. Another extra secret,
+// such as an X-Api-Key or a tenant's header, goes along with whatever signs in: it leaves the
+// server's sign-in to OAuth, so Sign in stays offered.
+func headerAuth(m store.MCPServer) bool {
+	return declaredSecrets(m.Secrets) > 0 || hasExtraHeader(m, "Authorization")
+}
+
 // hasExtraHeader tells whether a server sends an extra header of that name.
 func hasExtraHeader(m store.MCPServer, name string) bool {
 	return slices.ContainsFunc(m.Extras, func(e store.MCPExtra) bool { return e.Kind == store.MCPExtraHeader && strings.EqualFold(e.Name, name) })

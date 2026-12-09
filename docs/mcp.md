@@ -119,8 +119,11 @@ Studio refuses:
 - A name the server.json declares (its field takes the value), one given twice, a variable for a
   remote server or a header for a package one, a value with a line break, and more than 32.
 
-A secret extra header makes a new remote server `auth` `header`, as a declared one does; a
-server signed in with OAuth stays so, and its extra headers go along with the sign-in's.
+An extra `Authorization` header makes a remote server `auth` `header`, as a declared secret field
+does. Any other extra header, a secret one too, such as a tenant's key, goes along with whatever
+signs in: it leaves the sign-in to OAuth, so a server that answers 401 with OAuth metadata is
+still kept waiting for a sign-in, and a server signed in with OAuth stays so, its extra headers
+sent with the sign-in's.
 
 **In Settings** (`web/src/components/mcp/extras.tsx`). The setup form and the server's Setup
 group a package's environment variables, or a remote's headers: the declared fields, then the

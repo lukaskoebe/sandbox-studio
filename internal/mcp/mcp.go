@@ -353,7 +353,9 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 			continue
 		}
 		if f.Secret {
-			m.Auth = "header"
+			if !IsExtraField(f.Name) {
+				m.Auth = "header" // an extra secret goes along with whatever signs in: headerAuth
+			}
 			if id := in.SecretIDs[f.Name]; id != "" {
 				if err := s.fieldSecret(ctx, in.EnvironmentID, f.Name, id); err != nil {
 					return store.MCPServer{}, err
@@ -368,6 +370,9 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 			m.FieldValues[f.Name] = v
 		}
 		plain[f.Name] = v
+	}
+	if hasExtraHeader(m, "Authorization") {
+		m.Auth = "header"
 	}
 	u, h, err := resolveServer(r, m.Extras, plain, false)
 	if err != nil {

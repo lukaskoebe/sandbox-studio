@@ -30,7 +30,9 @@
   none, such as a home automation server that needs an address and a token, says to add them
   from the server's docs. A change restarts a local server's processes at their next call, and
   the settings stay through a reinstall. Names that would change how the program runs, such as
-  `PATH` or `NODE_OPTIONS`, and headers Studio sets, such as `Host`, are refused.
+  `PATH` or `NODE_OPTIONS`, and headers Studio sets, such as `Host`, are refused. A secret
+  header other than `Authorization`, such as a tenant's key, goes along with a server's OAuth
+  sign-in instead of replacing it.
 - **An MCP call's card reads as a form, and you can change a call before it runs.** The
   arguments show as fields made from the tool's own schema: the server's words for each, choices,
   dates, lists and groups, with what the agent didn't set named as not set and chips for tools

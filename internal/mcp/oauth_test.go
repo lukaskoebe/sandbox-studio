@@ -79,6 +79,34 @@ func pendingLogin(f *fixture) []LoginPayload {
 	return out
 }
 
+// A secret extra header other than Authorization, such as a tenant's key, goes along with the
+// sign-in: a server that asks for one is still set up waiting for it. An Authorization extra is
+// the server's own sign-in.
+func TestOAuthWithSecretExtra(t *testing.T) {
+	fa := newFakeAuth(t)
+	f, _ := newOAuthFixture(t, fa)
+	p, err := ParseCustom([]byte(oauthTrackerEntry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant := store.MCPExtra{Kind: store.MCPExtraHeader, Name: "X-Tenant-Key", Secret: true}
+	m, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, Slug: "tenant", AssignAll: true,
+		Extras: []store.MCPExtra{tenant}, Values: map[string]string{"header:X-Tenant-Key": "tenant-value-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Auth != "oauth" || m.Status != "needs-login" || m.Secrets["header:X-Tenant-Key"] == "" || !CanSignIn(m) {
+		t.Fatalf("set up as %+v", m)
+	}
+
+	// Authorization is the server's own sign-in.
+	auth := store.MCPExtra{Kind: store.MCPExtraHeader, Name: "Authorization", Secret: true}
+	if _, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, Slug: "own", AssignAll: true,
+		Extras: []store.MCPExtra{auth}, Values: map[string]string{"header:Authorization": "Bearer own"}}); err == nil {
+		t.Fatal("a server refusing its own Authorization was set up")
+	}
+}
+
 // TestOAuthSignIn: a server that answers 401 with OAuth metadata is set up waiting for a sign-in;
 // the sign-in registers Studio, exchanges the code with PKCE, pins the tools, and the agent's
 // calls carry Studio's token, never the agent's credentials. No token reaches the log or the API.
