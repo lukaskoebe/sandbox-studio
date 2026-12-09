@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.38.0 — 2026-12-09
 
 - **The MCP Registry search puts the server you look for first.** The registry answers in
   alphabetical order, so a search for "vercel" listed dozens of sites hosted on vercel.app before
