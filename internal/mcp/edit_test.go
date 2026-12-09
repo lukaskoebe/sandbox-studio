@@ -98,6 +98,60 @@ func TestApplyPatch(t *testing.T) {
 	}
 }
 
+// A value an edit sets may hold no field the schema marks a secret, at any depth: one the
+// property declares, through a local $ref, an anyOf branch or a list's items. A $ref Studio
+// can't follow leaves the field names to tell, and an ordinary $ref edits as before.
+func TestApplyPatchNestedSecrets(t *testing.T) {
+	var schema map[string]any
+	if err := json.Unmarshal([]byte(`{"type":"object","properties":{
+		"conn":{"type":"object","properties":{"host":{"type":"string"},"pass":{"type":"string","format":"password"}}},
+		"proxy":{"$ref":"#/$defs/Proxy"},
+		"backup":{"anyOf":[{"$ref":"#/$defs/Proxy"},{"type":"null"}]},
+		"hosts":{"type":"array","items":{"$ref":"#/$defs/Host"}},
+		"remote":{"$ref":"https://schemas.example/remote.json"},
+		"loop":{"$ref":"#"}
+	},"$defs":{
+		"Proxy":{"type":"object","properties":{"url":{"type":"string"},"auth":{"$ref":"#/$defs/Hidden"}}},
+		"Hidden":{"type":"string","writeOnly":true},
+		"Host":{"type":"object","properties":{"name":{"type":"string"},"pin":{"type":"string","format":"password"}}}
+	}}`), &schema); err != nil {
+		t.Fatal(err)
+	}
+	args := json.RawMessage(`{"conn":{"host":"db.example"},"hosts":[{"name":"a"}],"proxy":{"url":"http://proxy.example"},"remote":{"url":"x"}}`)
+	for _, c := range []struct{ name, patch, says string }{
+		{"nested", `[{"op":"replace","path":"/conn","value":{"host":"db2.example","pass":"p"}}]`, "/conn/pass is a secret field"},
+		{"ref", `[{"op":"replace","path":"/proxy","value":{"url":"u","auth":"a"}}]`, "/proxy/auth is a secret field"},
+		{"ref leaf", `[{"op":"add","path":"/proxy/auth","value":"a"}]`, "/proxy/auth is a secret field"},
+		{"anyOf", `[{"op":"add","path":"/backup","value":{"url":"u","auth":"a"}}]`, "/backup/auth is a secret field"},
+		{"item", `[{"op":"add","path":"/hosts/-","value":{"name":"b","pin":"1"}}]`, "/hosts/1/pin is a secret field"},
+		{"item replaced", `[{"op":"replace","path":"/hosts/0","value":{"name":"b","pin":"1"}}]`, "/hosts/0/pin is a secret field"},
+		{"list", `[{"op":"replace","path":"/hosts","value":[{"name":"b"},{"pin":"1"}]}]`, "/hosts/1/pin is a secret field"},
+		{"recursive", `[{"op":"add","path":"/loop","value":{"loop":{"conn":{"pass":"p"}}}}]`, "/loop/loop/conn/pass is a secret field"},
+		{"unknown ref, secret name", `[{"op":"replace","path":"/remote","value":{"url":"y","token":"t"}}]`, "looks like a secret"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, _, err := applyPatch(args, ops(t, c.patch), schema)
+			if err == nil || !errors.Is(err, ErrAction) || !strings.Contains(err.Error(), c.says) {
+				t.Fatalf("got %v, want a refusal saying %q", err, c.says)
+			}
+		})
+	}
+	for _, c := range []struct{ name, patch string }{
+		{"nested", `[{"op":"replace","path":"/conn","value":{"host":"db2.example"}}]`},
+		{"ref", `[{"op":"replace","path":"/proxy","value":{"url":"http://other.example"}}]`},
+		{"ref leaf", `[{"op":"replace","path":"/proxy/url","value":"http://other.example"}]`},
+		{"anyOf", `[{"op":"add","path":"/backup","value":null}]`},
+		{"item", `[{"op":"add","path":"/hosts/-","value":{"name":"b"}}]`},
+		{"unknown ref", `[{"op":"replace","path":"/remote","value":{"url":"y","pass":"p"}}]`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if _, _, err := applyPatch(args, ops(t, c.patch), schema); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestValidateArgs(t *testing.T) {
 	def := json.RawMessage(`{"name":"create_issue","inputSchema":` + issueSchema + `}`)
 	for _, ok := range []string{`{"title":"x"}`, `{"title":"x","priority":"low","id":12345678901234567890,"notify":true}`} {

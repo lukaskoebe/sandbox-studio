@@ -797,9 +797,13 @@ list is marked as a whole and its items carry no marks of their own.
   `arguments`, as they ran, with `changes` (path, before and after) and the note.
 - **Secrets.** A field whose schema says `format: password` or `writeOnly`, or whose name has
   `key`, `token`, `secret` or `password` in it, isn't editable on the card, and points to
-  Secrets: a server's credentials belong in its settings, not in a call the agent reads. An
-  edited value equal to, or holding, a stored secret's value is refused (422, naming the secret,
-  never its value); the values are compared in the host only.
+  Secrets: a server's credentials belong in its settings, not in a call the agent reads. Studio
+  refuses an edit that sets such a field at any depth, as a `replace` of `/conn` with
+  `{"pass": …}` where `conn.pass` is `format: password`, following the schema through
+  `properties`, `items`, a local `$ref` and `allOf`, `anyOf` and `oneOf`; under a `$ref` it
+  can't follow, only the names tell. The form shows a field under a `$ref` or a branch read
+  only. An edited value equal to, or holding, a stored secret's value is refused (422, naming
+  the secret, never its value); the values are compared in the host only.
 - **The agent hears it.** Held, the call's answer starts with "the user edited this call before
   it ran (approval `<id>`)", the changes, the note and the arguments it ran with, then the
   server's answer. Queued, `approval_status` (and `studio wait`) says `edited: true`, with

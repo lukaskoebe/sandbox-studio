@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -114,7 +117,8 @@ func (s *Service) editCall(ctx context.Context, envID string, p *CallPayload, ra
 // applyPatch applies ops to a call's arguments, in order, and returns them as canonical JSON
 // with the changes made. Numbers stay as written: a value the patch doesn't touch keeps every
 // digit. A path that isn't in the arguments, or for an add one the schema doesn't declare, is
-// refused, as is a change of a field that looks like a secret.
+// refused, as is a change of a field that looks like a secret, and a value that holds one, by
+// its name or its schema, at any depth.
 func applyPatch(args json.RawMessage, ops []PatchOp, schema map[string]any) (json.RawMessage, []ArgChange, error) {
 	var doc any
 	if err := decodeExact(args, &doc); err != nil {
@@ -150,7 +154,7 @@ func applyPatch(args json.RawMessage, ops []PatchOp, schema map[string]any) (jso
 			}
 		}
 		e := patchStep{op: op.Op, value: value}
-		if doc, err = e.apply(doc, tokens, schema, ""); err != nil {
+		if doc, err = e.apply(doc, tokens, schemasOf(schema, schema), ""); err != nil {
 			return nil, nil, err
 		}
 		c := ArgChange{Op: op.Op, Path: e.at}
@@ -191,9 +195,10 @@ type patchStep struct {
 	at     string // the path it applied at, with an add's - as the index it took
 }
 
-// apply applies the step at tokens below node, whose schema is schema (nil if unknown), and
-// returns node as changed. at is node's own path.
-func (e *patchStep) apply(node any, tokens []string, schema map[string]any, at string) (any, error) {
+// apply applies the step at tokens below node, whose schemas are schema (none if unknown), and
+// returns node as changed. at is node's own path. A value it sets may hold no field its schema
+// marks a secret, at any depth.
+func (e *patchStep) apply(node any, tokens []string, schema argSchemas, at string) (any, error) {
 	tok := tokens[0]
 	here := at + "/" + escapeToken(tok)
 	switch n := node.(type) {
@@ -201,7 +206,7 @@ func (e *patchStep) apply(node any, tokens []string, schema map[string]any, at s
 		if secretLike(tok) {
 			return nil, refuseEdit("%s looks like a secret, so it can't be edited on the card: Studio keeps secrets in Secrets", here)
 		}
-		child := propertySchema(schema, tok)
+		child := schema.member(tok)
 		if len(tokens) > 1 {
 			v, ok := n[tok]
 			if !ok {
@@ -214,15 +219,18 @@ func (e *patchStep) apply(node any, tokens []string, schema map[string]any, at s
 			n[tok] = next
 			return n, nil
 		}
-		if secretSchema(child) {
+		if child.secret() {
 			return nil, refuseEdit("%s is a secret field, so it can't be edited on the card: Studio keeps secrets in Secrets", here)
 		}
 		v, ok := n[tok]
 		switch {
 		case !ok && e.op != "add":
 			return nil, refuseEdit("the arguments have no %s", here)
-		case !ok && child == nil:
+		case !ok && !child.declared():
 			return nil, refuseEdit("%s is no argument the tool's schema has", here)
+		}
+		if err := e.noSecretField(child, here); err != nil {
+			return nil, err
 		}
 		e.before, e.had, e.at = v, ok, here
 		if e.op == "remove" {
@@ -232,7 +240,7 @@ func (e *patchStep) apply(node any, tokens []string, schema map[string]any, at s
 		}
 		return n, nil
 	case []any:
-		child := itemSchema(schema)
+		child := schema.items()
 		last := len(tokens) == 1
 		i, err := arrayIndex(tok, len(n), last && e.op == "add")
 		if err != nil {
@@ -246,10 +254,13 @@ func (e *patchStep) apply(node any, tokens []string, schema map[string]any, at s
 			n[i] = next
 			return n, nil
 		}
-		if secretSchema(child) {
+		if child.secret() {
 			return nil, refuseEdit("%s is a secret field, so it can't be edited on the card", here)
 		}
 		e.at = at + "/" + strconv.Itoa(i)
+		if err := e.noSecretField(child, e.at); err != nil {
+			return nil, err
+		}
 		switch e.op {
 		case "replace":
 			e.before, e.had = n[i], true
@@ -353,6 +364,175 @@ func itemSchema(schema map[string]any) map[string]any {
 // writeOnly.
 func secretSchema(schema map[string]any) bool {
 	return schema["format"] == "password" || schema["writeOnly"] == true
+}
+
+// argSchemas are the schemas that may apply at a place in a call's arguments, to tell whether
+// the place is a secret's: the one a property or the items declare, with what a local $ref in
+// it names and its allOf, anyOf and oneOf branches, followed. A $ref Studio can't follow, such
+// as one to another document, stays as it is: the place is declared, but only a field's name
+// can mark it a secret (secretLike). The web's form shows a field under a $ref or a branch read
+// only, so this never refuses what it lets the user change.
+type argSchemas struct {
+	root map[string]any // the input schema, which a local $ref points into
+	list []map[string]any
+}
+
+// Bounds of following a schema: how deep $refs and branches go, and how many schemas a place
+// may have.
+const (
+	maxSchemaDepth = 32
+	maxSchemaList  = 256
+)
+
+// schemasOf is the schemas of a place whose own schema is s, in root.
+func schemasOf(root, s map[string]any) argSchemas {
+	out := argSchemas{root: root}
+	if s == nil {
+		return out
+	}
+	followed := map[string]bool{}
+	var walk func(s map[string]any, depth int)
+	walk = func(s map[string]any, depth int) {
+		if depth > maxSchemaDepth || len(out.list) >= maxSchemaList {
+			return
+		}
+		out.list = append(out.list, s)
+		if ref, ok := s["$ref"].(string); ok && !followed[ref] {
+			followed[ref] = true
+			if target := refTarget(root, ref); target != nil {
+				walk(target, depth+1)
+			}
+		}
+		for _, k := range []string{"allOf", "anyOf", "oneOf"} {
+			branches, _ := s[k].([]any)
+			for _, b := range branches {
+				if b, ok := b.(map[string]any); ok {
+					walk(b, depth+1)
+				}
+			}
+		}
+	}
+	walk(s, 0)
+	return out
+}
+
+// refTarget is the schema a local $ref names in root, as #/$defs/Address; nil for one Studio
+// can't follow.
+func refTarget(root map[string]any, ref string) map[string]any {
+	if ref == "#" {
+		return root
+	}
+	if !strings.HasPrefix(ref, "#/") {
+		return nil
+	}
+	var at any = root
+	for _, tok := range strings.Split(ref[2:], "/") {
+		tok, err := url.PathUnescape(tok) // a fragment is URI-escaped
+		if err != nil {
+			return nil
+		}
+		tok = strings.ReplaceAll(strings.ReplaceAll(tok, "~1", "/"), "~0", "~")
+		switch n := at.(type) {
+		case map[string]any:
+			at = n[tok]
+		case []any:
+			i, err := strconv.Atoi(tok)
+			if err != nil || i < 0 || i >= len(n) {
+				return nil
+			}
+			at = n[i]
+		default:
+			return nil
+		}
+	}
+	m, _ := at.(map[string]any)
+	return m
+}
+
+// add adds the schemas of a place whose own schema is s, up to maxSchemaList.
+func (a *argSchemas) add(s map[string]any) {
+	if s == nil || len(a.list) >= maxSchemaList {
+		return
+	}
+	more := schemasOf(a.root, s).list
+	a.list = append(a.list, more[:min(len(more), maxSchemaList-len(a.list))]...)
+}
+
+// member is the schemas of an object's member name.
+func (a argSchemas) member(name string) argSchemas {
+	out := argSchemas{root: a.root}
+	for _, s := range a.list {
+		out.add(propertySchema(s, name))
+	}
+	return out
+}
+
+// items is the schemas of a list's items: the one for them all, and those of a tuple's places,
+// any of which an item may be under.
+func (a argSchemas) items() argSchemas {
+	out := argSchemas{root: a.root}
+	for _, s := range a.list {
+		out.add(itemSchema(s))
+		for _, k := range []string{"prefixItems", "items"} {
+			tuple, _ := s[k].([]any)
+			for _, p := range tuple {
+				p, _ := p.(map[string]any)
+				out.add(p)
+			}
+		}
+	}
+	return out
+}
+
+// declared tells whether the schema declares the place at all.
+func (a argSchemas) declared() bool { return len(a.list) > 0 }
+
+// secret tells whether any of the place's schemas marks it a secret.
+func (a argSchemas) secret() bool { return slices.ContainsFunc(a.list, secretSchema) }
+
+// secretIn is the path of the first field inside v, at any depth, whose schema marks it a
+// secret, v being at path at; "" when none does.
+func (a argSchemas) secretIn(v any, at string) string {
+	if !a.declared() {
+		return ""
+	}
+	switch v := v.(type) {
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			child, here := a.member(k), at+"/"+escapeToken(k)
+			if child.secret() {
+				return here
+			}
+			if p := child.secretIn(v[k], here); p != "" {
+				return p
+			}
+		}
+	case []any:
+		child := a.items()
+		for i, c := range v {
+			here := at + "/" + strconv.Itoa(i)
+			if child.secret() {
+				return here
+			}
+			if p := child.secretIn(c, here); p != "" {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+// noSecretField refuses a value the step sets at here, whose schemas are those of the place,
+// that holds a field the schema marks a secret, such as {"pass": …} for a connection whose pass
+// is format password.
+func (e *patchStep) noSecretField(place argSchemas, here string) error {
+	if e.op == "remove" {
+		return nil
+	}
+	if p := place.secretIn(e.value, here); p != "" {
+		return refuseEdit("%s is a secret field, so it can't be set on the card: Studio keeps secrets in Secrets", p)
+	}
+	return nil
 }
 
 var (
