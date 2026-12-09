@@ -1027,7 +1027,7 @@ function Learned({
           <Button
             size="xs"
             variant="ghost"
-            className="-my-0.5 h-5 shrink-0 px-1.5 text-caption text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
+            className="-my-0.5 h-5 shrink-0 px-1.5 text-caption text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 any-pointer-coarse:opacity-100"
             disabled={busy}
             onClick={() => void forget()}
           >

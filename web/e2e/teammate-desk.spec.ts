@@ -87,3 +87,36 @@ test("the teammate's desk groups its threads by what needs you", async ({
       .getByRole("button", { name: `Open ${sandbox}` })
   ).toBeVisible()
 })
+
+test.describe("a phone", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+
+  // A pointer that can't hover sees Forget on what the teammate learned without hovering.
+  test("Forget shows under Lately without a hover", async ({
+    page,
+    api,
+    env,
+  }) => {
+    const teammate = await addTeammate(api, env, sandboxName("Forgetful"))
+    await api.json("POST", `/api/environments/${env}/memory/facts`, {
+      scope: `teammate:${teammate}`,
+      kind: "fact",
+      text: "The staging database is reset every Monday",
+    })
+    await page.goto(`/e/${env}/teammates/${teammate}`)
+    const lately = page.getByRole("region", { name: "Lately" })
+    await expect(lately).toContainText(
+      "the staging database is reset every Monday"
+    )
+    const forget = lately.getByRole("button", { name: "Forget" })
+    await expect(forget).toHaveCSS("opacity", "1")
+    await forget.tap()
+    await expect(
+      lately.getByText("Forgot that the staging database is reset every Monday")
+    ).toBeVisible()
+  })
+})
