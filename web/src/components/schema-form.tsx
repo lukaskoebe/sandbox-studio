@@ -121,6 +121,11 @@ type Ctx = {
   editable: (path: string) => boolean
   problems: Problem[]
   secretNote?: ReactNode
+  /**
+   * Inside a list with an item removed: its items no longer stand where they did in base, so
+   * their fields show no change of their own (nor Undo); the list shows changed as a whole.
+   */
+  unmarked?: boolean
 }
 
 function asSchema(v: unknown): JsonSchema | undefined {
@@ -389,7 +394,7 @@ function Field({
     unsafeList ||
     !ctx.editable(path)
   const was = valueAt(ctx.base, tokens)
-  const changed = !sameJson(was, value)
+  const changed = !ctx.unmarked && !sameJson(was, value)
   const problems = ctx.problems.filter((p) => p.path === path)
   const title = typeof schema?.title === "string" ? schema.title : undefined
   const description =
@@ -746,9 +751,14 @@ function NumberInput({
   onChange: (next: unknown) => void
 }) {
   const [text, setText] = useState(value === undefined ? "" : String(value))
-  // An Undo sets the value from outside: show it.
+  // The text shows only while it still reads as the value: an Undo sets the value from
+  // outside, and a removal above hands this field its neighbour's.
   const shown =
-    typeof value === "number" && Number(text) !== value ? String(value) : text
+    typeof value === "number" && text.trim() !== "" && Number(text) === value
+      ? text
+      : value === undefined
+        ? ""
+        : String(value)
   return (
     <Input
       {...aria}
@@ -852,6 +862,10 @@ function Items({
   const items = asSchema(schema?.items)
   if (value.length === 0)
     return <span className="text-muted-foreground">An empty list</span>
+  // Items are only ever removed here, so another length means they moved up.
+  const was = valueAt(ctx.base, tokens)
+  const moved = !Array.isArray(was) || was.length !== value.length
+  const inner = moved ? { ...ctx, unmarked: true } : ctx
   return (
     <ol className="grid min-w-0 gap-2 border-l pl-2">
       {value.map((v, i) => (
@@ -866,7 +880,7 @@ function Items({
                 value={v}
                 tokens={[...tokens, i]}
                 depth={depth + 1}
-                ctx={ctx}
+                ctx={inner}
               />
             ) : (
               <ArgValue value={v} />

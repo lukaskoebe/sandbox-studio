@@ -433,3 +433,40 @@ test("a list holding a number too long for JavaScript stays as the agent wrote i
   await api.dismissApprovals()
   await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
 })
+
+test("removing an item moves the rest up without marks of their own", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { form, mcpId } = await editCall(page, api, env, {
+    title: "Fix login",
+    steps: [{ name: "Write the test" }, { name: "Fix the bug" }],
+    other_ids: [1, 2],
+  })
+  // The item left is the second one moved up, not the first one changed: the list as a whole
+  // shows changed, and its Undo puts it back.
+  const steps = form.getByRole("group", { name: "steps", exact: true })
+  await steps.getByRole("button", { name: "Remove item 1" }).click()
+  await expect(steps.getByRole("textbox", { name: "name" })).toHaveValue(
+    "Fix the bug"
+  )
+  await expect(steps.locator("[data-changed]")).toHaveCount(0)
+  await expect(
+    steps.getByRole("button", { name: "Undo the change of name" })
+  ).toHaveCount(0)
+  await expect(steps).toHaveAttribute("data-changed", "true")
+  await form
+    .getByRole("button", { name: "Undo the change of steps", exact: true })
+    .click()
+  await expect(steps.getByRole("textbox", { name: "name" })).toHaveCount(2)
+
+  // A number's field shows what now stands in its place, typed text too.
+  await form.getByRole("textbox", { name: "other_ids 2" }).fill("abc")
+  await form.getByRole("button", { name: "Remove other_ids 1" }).click()
+  await expect(form.getByRole("textbox", { name: "other_ids 1" })).toHaveValue(
+    "abc"
+  )
+  await api.dismissApprovals()
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
+})

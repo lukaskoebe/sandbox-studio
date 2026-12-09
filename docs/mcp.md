@@ -767,7 +767,9 @@ for other cards to reuse.
 
 **Edit** turns the form's fields into controls; **Allow with changes** runs the call once, as
 edited. Always allow isn't offered with an edit: an edited call runs once and the tool's policy
-stays as it is. A note box comes up once something changed.
+stays as it is. A note box comes up once something changed. A changed field is marked, with
+Undo; once an item of a list is removed, the items left no longer stand where they did, so the
+list is marked as a whole and its items carry no marks of their own.
 
 - **Only a patch.** The browser sends `POST .../approvals/{id}/allow-edited` with a JSON Patch
   subset, `replace`, `add` and `remove` at the paths the form changed, and the note; never the
