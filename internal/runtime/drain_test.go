@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	msb "github.com/superradcompany/microsandbox/sdk/go"
 )
 
 // fakeDrain is a VM stuck draining: states and writes answer each poll, counted from 0.
@@ -225,5 +227,31 @@ func TestDrainStartRemembers(t *testing.T) {
 	time.Sleep(time.Millisecond)
 	if fresh := r.drainStart("vm-a"); !fresh.After(first) {
 		t.Fatalf("drainStart after drainEnd %v, want a new time after %v", fresh, first)
+	}
+}
+
+// TestStartForgetsDrain: a VM that runs again has no drain left of its last stop, so a later
+// stop that finds it draining doesn't count from that one and skip stuckAfter. A start that
+// fails keeps it.
+func TestStartForgetsDrain(t *testing.T) {
+	r := New(Options{})
+	was := startDetached
+	t.Cleanup(func() { startDetached = was })
+	refused := errors.New("refused")
+	startDetached = func(context.Context, string) (*msb.Sandbox, error) { return nil, refused }
+	first := r.drainStart("vm-a")
+	time.Sleep(time.Millisecond)
+	if _, err := r.startVM(context.Background(), "vm-a"); !errors.Is(err, refused) {
+		t.Fatalf("startVM: %v, want the refusal", err)
+	}
+	if kept := r.drainStart("vm-a"); !kept.Equal(first) {
+		t.Fatalf("drainStart after a failed start %v, want the drain's %v", kept, first)
+	}
+	startDetached = func(context.Context, string) (*msb.Sandbox, error) { return nil, nil }
+	if _, err := r.startVM(context.Background(), "vm-a"); err != nil {
+		t.Fatalf("startVM: %v", err)
+	}
+	if fresh := r.drainStart("vm-a"); !fresh.After(first) {
+		t.Fatalf("drainStart after a start %v, want a new time after %v", fresh, first)
 	}
 }

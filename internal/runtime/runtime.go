@@ -234,6 +234,7 @@ func (r *Runtime) create(ctx context.Context, name string, spec Spec, agentSocke
 	if sb == nil {
 		return errors.New("create sandbox: microsandbox returned no sandbox")
 	}
+	r.drainEnd(name) // a VM of the name before was gone, and its drain with it
 	if !bootGuest {
 		return release(ctx, sb)
 	}
@@ -312,7 +313,7 @@ func validImageSourceID(id string) bool {
 // Start boots a stopped sandbox in detached mode.
 func (r *Runtime) Start(ctx context.Context, name string) error {
 	r.beforeBoot(ctx)
-	sb, err := startSandboxDetached(ctx, name)
+	sb, err := r.startVM(ctx, name)
 	if err != nil {
 		return moveError(catalogError(err))
 	}
@@ -322,11 +323,24 @@ func (r *Runtime) Start(ctx context.Context, name string) error {
 // StartForTransfer starts a stopped sandbox in transfer mode, without its services.
 func (r *Runtime) StartForTransfer(ctx context.Context, name string) error {
 	r.beforeBoot(ctx)
-	sb, err := startSandboxDetached(ctx, name)
+	sb, err := r.startVM(ctx, name)
 	if err != nil {
 		return moveError(catalogError(err))
 	}
 	return release(ctx, sb)
+}
+
+// startDetached is startSandboxDetached, which a test replaces.
+var startDetached = startSandboxDetached
+
+// startVM starts the stopped VM name, detached. Once it runs, the drain of its last stop is
+// over: a later stop counts from its own request, with the whole stuckAfter grace.
+func (r *Runtime) startVM(ctx context.Context, name string) (*msb.Sandbox, error) {
+	sb, err := startDetached(ctx, name)
+	if err == nil {
+		r.drainEnd(name)
+	}
+	return sb, err
 }
 
 // ImageOf returns the OCI reference of the image a VM was made from, as msb's catalog has it.
