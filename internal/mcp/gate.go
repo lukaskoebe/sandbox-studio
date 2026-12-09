@@ -55,10 +55,12 @@ type CallPayload struct {
 	Result      json.RawMessage `json:"result,omitempty" doc:"The server's answer, once it ran: an MCP CallToolResult"`
 	Error       string          `json:"error,omitempty" doc:"Why the allowed call failed"`
 	Note        string          `json:"note,omitempty" doc:"The user's note: on denying the call, or with their edit"`
-	Remembered  bool            `json:"remembered,omitempty" doc:"The user allowed the tool from now on"`
-	Edited      bool            `json:"edited,omitempty" doc:"The user changed the arguments before allowing the call: arguments are what it ran with, asked what the agent gave"`
-	Asked       json.RawMessage `json:"asked,omitempty" doc:"The arguments as the agent gave them, when the user edited them"`
-	Changes     []ArgChange     `json:"changes,omitempty" doc:"What the user changed, in order"`
+	Remembered  bool            `json:"remembered,omitempty" doc:"The user allowed the tool from now on, or until rememberedUntil"`
+	// RememberedUntil is when a tool allowed for a time is at review again.
+	RememberedUntil *time.Time      `json:"rememberedUntil,omitempty" doc:"With remembered: when the tool is at review again; absent when it was allowed for good"`
+	Edited          bool            `json:"edited,omitempty" doc:"The user changed the arguments before allowing the call: arguments are what it ran with, asked what the agent gave"`
+	Asked           json.RawMessage `json:"asked,omitempty" doc:"The arguments as the agent gave them, when the user edited them"`
+	Changes         []ArgChange     `json:"changes,omitempty" doc:"What the user changed, in order"`
 }
 
 // argsHash is the SHA-256 of a call's canonical arguments, and those arguments.
@@ -213,7 +215,9 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 	if err := d.Read(&o); err != nil {
 		return err
 	}
-	remember := d.Always()
+	// For good or for a time: either way the tool is allowed beyond this call.
+	remember := d.Always() || d.Lifetime.For > 0
+	until := d.Lifetime.Expiry(time.Now())
 	var status string
 	switch d.Action {
 	case Allow:
@@ -226,7 +230,7 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 				return err
 			}
 		}
-		status, p.State, p.Remembered = store.StatusApproved, CallRunning, remember
+		status, p.State, p.Remembered, p.RememberedUntil = store.StatusApproved, CallRunning, remember, until
 	case Deny:
 		status, p.State, p.Note = store.StatusDenied, CallDenied, strings.TrimSpace(d.Note)
 	case Dismiss:
@@ -251,7 +255,7 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 		// Only the definition the card showed: a tool that changed since stays at review, and
 		// its own card decides it. syncMu keeps a comparison from changing it meanwhile.
 		s.syncMu.Lock()
-		err := s.Store.AllowMCPToolAsSeen(ctx, p.MCPID, p.Tool, p.ToolHash)
+		err := s.Store.AllowMCPToolAsSeen(ctx, p.MCPID, p.Tool, p.ToolHash, until)
 		s.syncMu.Unlock()
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			s.log().Warn("allowing an MCP tool from now on", "mcp", p.Slug, "tool", p.Tool, "err", err)

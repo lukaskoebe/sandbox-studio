@@ -374,18 +374,25 @@ async function editCall(
   const id = await api.createSandbox(name)
   await api.guestReady(id)
   await page.route(/\/api\/approvals\?/, async (route) => {
-    const r = await route.fetch()
-    const list = (await r.json()) as
-      { mcpCall?: { tool: string; schema?: { properties?: object } } }[] | null
-    for (const a of list ?? []) {
-      const props = a.mcpCall?.schema?.properties
-      if (a.mcpCall?.tool === "create_issue" && props)
-        Object.assign(props, {
-          ids: { type: "array", items: { type: "integer" } },
-          other_ids: { type: "array", items: { type: "integer" } },
-        })
+    try {
+      const r = await route.fetch()
+      const list = (await r.json()) as
+        | { mcpCall?: { tool: string; schema?: { properties?: object } } }[]
+        | null
+      for (const a of list ?? []) {
+        const props = a.mcpCall?.schema?.properties
+        if (a.mcpCall?.tool === "create_issue" && props)
+          Object.assign(props, {
+            ids: { type: "array", items: { type: "integer" } },
+            other_ids: { type: "array", items: { type: "integer" } },
+          })
+      }
+      await route.fulfill({ response: r, json: list })
+    } catch {
+      // A read still on its way when the test ends loses its response as the page closes:
+      // there is nobody to answer. A read that fails earlier leaves the page without its
+      // list, and the test fails on what it then doesn't see.
     }
-    await route.fulfill({ response: r, json: list })
   })
   await page.goto(`/e/${env}`)
   await api.json("POST", `/api/e2e/sandboxes/${id}/mcp`, {

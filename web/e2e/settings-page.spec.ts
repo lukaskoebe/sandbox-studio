@@ -71,6 +71,7 @@ test("the settings nav opens sections by URL and by click, grouped by what they 
     "AI providers",
     "Git forges",
     "MCP servers",
+    "Standing answers",
     "Appearance",
     "Notifications",
   ])

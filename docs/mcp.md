@@ -754,7 +754,10 @@ card. Studio holds the call for up to 30 seconds:
   call, with the arguments on the card, and keeps the answer on the approval: `studio wait`
   ([agent command](agent-cli.md)) prints it.
 
-**Always allow this tool** (`remember`) sets the tool to `allow`. A tool whose definition
+**Always allow this tool** (the lifetime `always`) sets the tool to `allow`, and **Allow this
+tool for 1 hour** (a time) does until then: `policy_until` holds the end, after which the tool
+reads as at `review`, and the tool's row shows it. `policy_source` says whether a card or the
+page set the policy. A tool whose definition
 changed after the call was made doesn't run: the agent is told to make the call again, against
 the new definition.
 

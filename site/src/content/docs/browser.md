@@ -9,7 +9,7 @@ Each teammate has its own Chromium browser running in a separate microVM. Agents
 
 ## Approve actions and access
 
-Read-only actions such as snapshots and reading text are allowed. Opening a page still follows the computer's network rules. Actions that change a page, such as clicking or filling a field, ask for approval unless an allow rule matches. Uploads and downloads always ask. You can deny actions or add rules for an origin and action.
+Read-only actions such as snapshots and reading text are allowed. Opening a page still follows the computer's network rules. Actions that change a page, such as clicking or filling a field, ask for approval unless an allow rule matches. Uploads and downloads always ask. You can deny actions or add rules for an origin and action. A question's **…** button offers **Allow for 1 hour**, which lets that action through on that origin for an hour without a rule that stays.
 
 Script execution, cookie access, storage access, and page state inspection are not available to the agent tools. Password-like and marked-sensitive fields are redacted from snapshots. When the agent asks to fill a credential, the **Browser credential** card names the secret; choose **Fill**, and Studio fills the host-side secret into the page without showing the value to the agent. Until the page loads again or moves on to another address, the agent then gets no screenshots of that page and no values of its fields, in case the page has a **Show password** button it could press.
 

@@ -126,9 +126,9 @@ func TestBrowserAPI(t *testing.T) {
 	if len(pats) != 2 {
 		t.Errorf("patterns %+v", pats)
 	}
-	// The same answer in the words every kind shares; a time isn't among a click's lifetimes,
-	// and a click takes no options.
-	if want := []string{"once", "always"}; !slices.Equal(views[0].Lifetimes, want) {
+	// The same answer in the words every kind shares; a session isn't among a click's
+	// lifetimes, and a click takes no options.
+	if want := []string{"once", "time", "always"}; !slices.Equal(views[0].Lifetimes, want) {
 		t.Errorf("a click's lifetimes: %v, want %v", views[0].Lifetimes, want)
 	}
 	payload, _ = json.Marshal(browser.ActionPayload{TeammateID: p.ID, TeammateName: "ada", Action: "click", Origin: "https://example.org", Label: "Buy"})
@@ -137,7 +137,7 @@ func TestBrowserAPI(t *testing.T) {
 	}
 	decide := "http://localhost:7878/api/environments/" + env.ID + "/approvals/" + a.ID + "/decide"
 	for body, says := range map[string]string{
-		`{"action":"allow","lifetime":"1h"}`:                   "it takes once, always",
+		`{"action":"allow","lifetime":"session"}`:              "it takes once, a time such as 1h, always",
 		`{"action":"allow","lifetime":"once","remember":true}`: "remember and the lifetime once disagree",
 		`{"action":"allow","options":{"host":"example.org"}}`:  "takes no options",
 		`{"action":"allow_once","lifetime":"always"}`:          "disagree",

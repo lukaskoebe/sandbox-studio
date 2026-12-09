@@ -613,6 +613,7 @@ func (s *Server) registerNetwork(api huma.API) {
 	})
 
 	s.registerDecide(api)
+	s.registerGrants(api)
 
 	type revertIn struct {
 		Env string `path:"env" doc:"Environment ID"`

@@ -17,6 +17,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/suggest"
@@ -286,6 +287,33 @@ func TestDeviceDecidesWithALifetime(t *testing.T) {
 		if (err == nil) != c.ok {
 			t.Errorf("%s: err = %v, want ok %v", c.name, err, c.ok)
 		}
+	}
+}
+
+// TestDeviceKeepsAnAnswerOnlyAfterACheck: a device may allow a browser click, but an answer
+// that stays, for good or for a time, takes a passkey check as any remembered one does.
+func TestDeviceKeepsAnAnswerOnlyAfterACheck(t *testing.T) {
+	a := ApprovalView{}
+	a.Kind = "browser.action"
+	device := remote.WithDevice(context.Background(), remote.Device{})
+	for _, c := range []struct {
+		name     string
+		lifetime approvals.Lifetime
+		ok       bool
+	}{
+		{"once", approvals.Lifetime{}, true},
+		{"an hour", approvals.Lifetime{For: time.Hour}, false},
+		{"always", approvals.Lifetime{Kind: approvals.Always}, false},
+	} {
+		d := integrations.Decision{Action: integrations.Allow, Lifetime: c.lifetime}
+		err := deviceMayDecide(device, a, d.Action, d.Lifetime, "", nil, "", keeps(false, true, d))
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want ok %v", c.name, err, c.ok)
+		}
+	}
+	// The network's rule for the asked host and an hour is the device's to make, as before.
+	if keeps(false, false, integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{For: time.Hour}}) {
+		t.Error("a network rule for a time counts as remembered")
 	}
 }
 

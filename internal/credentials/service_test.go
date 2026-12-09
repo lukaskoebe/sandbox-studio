@@ -3,6 +3,7 @@ package credentials
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -331,6 +332,72 @@ func TestRecipeChecks(t *testing.T) {
 	} {
 		if _, err := load(recipe(body)); err == nil {
 			t.Errorf("%s: loaded", name)
+		}
+	}
+}
+
+// An answer for a time is kept as one for good is, both are listed with the answers that hold
+// until the sandbox stops, and each can be taken back: the next call asks again.
+func TestIssueForATimeIsListedAndRevoked(t *testing.T) {
+	h := newHarness(t)
+	h.secret(t, store.Secret{Name: "AWS_HOUR", Fields: map[string]string{"accessKeyId": "AKIAEXAMPLEKEY000"}}, "s")
+	h.secret(t, store.Secret{Name: "AWS_RUN", Fields: map[string]string{"accessKeyId": "AKIAEXAMPLEKEY000"}}, "s")
+	answer := func(d integrations.Decision) {
+		a := h.pending(t)
+		if err := h.svc.decide(h.ctx, a, d); err != nil {
+			t.Error(err)
+		}
+	}
+	before := time.Now()
+	go answer(integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{For: time.Hour}})
+	if _, err := h.call("AWS_HOUR", "process"); err != nil {
+		t.Fatal(err)
+	}
+	go answer(integrations.Decision{Action: integrations.Allow})
+	if _, err := h.call("AWS_RUN", "process"); err != nil {
+		t.Fatal(err)
+	}
+
+	sources := approvals.Sources(h.svc.GrantSources())
+	list, err := sources.List(h.ctx, h.env.ID)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("grants: %+v %v", list, err)
+	}
+	var hour, run approvals.Grant
+	for _, g := range list {
+		if g.Kind != Kind || g.Effect != "allow" || g.Refs["secret"] == "" {
+			t.Errorf("grant %+v", g)
+		}
+		switch g.Source {
+		case "credential":
+			hour = g
+		case "credential-run":
+			run = g
+		}
+	}
+	if hour.Lifetime != approvals.Timed || hour.ExpiresAt == nil || hour.ExpiresAt.Before(before.Add(59*time.Minute)) || hour.What != "credentials from AWS_HOUR" {
+		t.Fatalf("the hour's grant: %+v", hour)
+	}
+	if run.Lifetime != approvals.Session || run.SandboxID != h.sb.ID || run.What != "credentials from AWS_RUN" {
+		t.Fatalf("the run's grant: %+v", run)
+	}
+	if list, _ := sources.List(h.ctx, "another-environment"); len(list) != 0 {
+		t.Fatalf("another environment's grants: %+v", list)
+	}
+
+	// Taken back, each asks again.
+	h.svc.Hold = 50 * time.Millisecond
+	for _, g := range []approvals.Grant{hour, run} {
+		if err := sources.Revoke(h.ctx, h.env.ID, g.ID); err != nil {
+			t.Fatalf("revoke %s: %v", g.ID, err)
+		}
+		if err := sources.Revoke(h.ctx, h.env.ID, g.ID); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("revoke %s twice: %v", g.ID, err)
+		}
+	}
+	for _, name := range []string{"AWS_HOUR", "AWS_RUN"} {
+		if _, err := h.call(name, "process"); err == nil || !strings.Contains(err.Error(), "waiting for the user") {
+			t.Errorf("%s after its grant was revoked: %v", name, err)
 		}
 	}
 }

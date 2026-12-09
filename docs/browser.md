@@ -250,7 +250,8 @@ Unknown actions are denied.
   - Text typed into a sensitive field is logged only as a character count.
   - Kinds: `allow`, `deny`, `sensitive`. A sensitive pattern marks fields for redaction.
 - **Approvals.** A `browser.action` approval shows the teammate, sandbox, action, origin,
-  element and text. "Always for <action> on this origin" stores an allow pattern. The
+  element and text. "Always for <action> on this origin" stores an allow pattern, and "Allow for 1 hour" under
+  More decisions one that expires (`expires_at`; `source` says a card made it). The
   calling tool waits up to 30 s for the decision. After that the agent gets a "waiting for
   approval" answer, and an approval granted later holds for 5 minutes for the same action
   on the same element with the same text or key. A retry with other arguments replaces the

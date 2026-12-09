@@ -96,6 +96,7 @@ import {
 } from "@/lib/mcp"
 import { plural } from "@/lib/approval-kinds"
 import { cn, formatAge } from "@/lib/utils"
+import { when } from "@/lib/time"
 
 function Back({ env }: { env: string }) {
   return (
@@ -709,6 +710,14 @@ function Tools({ env, server: m }: { env: string; server: McpServer }) {
                   )}
                   {t.state === "removed" && (
                     <Badge variant="outline">No longer listed</Badge>
+                  )}
+                  {policy === "allow" && t.policyUntil && (
+                    <Badge
+                      variant="outline"
+                      title="Allowed for a time from a call's card; after it, calls are reviewed again"
+                    >
+                      Until {when(t.policyUntil)}
+                    </Badge>
                   )}
                 </div>
                 {t.state !== "removed" && (

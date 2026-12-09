@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/api"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
@@ -35,6 +36,7 @@ type fakeStudio struct {
 	answers     []string           // the agent's text at each poll of the chat
 	marker      *chat.MarkerBody   // how the turn ends
 	checkpoints []store.Checkpoint // the sandbox's checkpoints
+	revoked     []string           // the IDs of the standing answers taken back
 }
 
 var (
@@ -95,6 +97,27 @@ func (f *fakeStudio) handler(t *testing.T) http.Handler {
 			stopped.Status = runtime.StatusStopped
 			reply(w, stopped)
 		case "DELETE /api/environments/env1/sandboxes/sb1":
+			w.WriteHeader(http.StatusNoContent)
+		case "GET /api/environments/env1/grants":
+			soon := time.Now().Add(50 * time.Minute)
+			reply(w, []approvals.Grant{
+				{ID: "mcp-tool:m1/create_issue", Source: "mcp-tool", Kind: "mcp.call", Effect: "allow", What: "Tracker: create_issue", Scope: "environment", Lifetime: "time", ExpiresAt: &soon, Origin: "approval"},
+				{ID: "rule:r1", Source: "rule", Kind: "network", Effect: "deny", What: "*.example.com:443", Scope: "teammate", TeammateID: "tm1", Teammate: "Finn", Lifetime: "always", Origin: "manual"},
+				{ID: "credential-run:s1.sb1.0", Source: "credential-run", Kind: "credential.issue", Effect: "allow", What: "credentials from CLOUD", Scope: "sandbox", SandboxID: sbID, Sandbox: "finn", Lifetime: "session", Origin: "approval"},
+			})
+		case "GET /api/environments/env2/grants":
+			reply(w, []approvals.Grant{})
+		case "DELETE /api/environments/env1/grants":
+			id := r.URL.Query().Get("id")
+			if id == "rule:nope" {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusNotFound)
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": 404, "title": "Not Found", "detail": "not found"})
+				return
+			}
+			f.mu.Lock()
+			f.revoked = append(f.revoked, id)
+			f.mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 		case "GET /api/approvals":
 			reply(w, []api.ApprovalView{{
@@ -572,5 +595,51 @@ func TestHelpCoversEveryCommand(t *testing.T) {
 	}
 	if Help(&b, "nope", server, global) {
 		t.Error("an unknown topic had help")
+	}
+}
+
+// answers lists what stands in the environment across kinds, and revoke takes one back by
+// the ID the list gives, whatever is in it.
+func TestAnswersAndRevoke(t *testing.T) {
+	f := &fakeStudio{}
+	status, out, errOut := f.run(t, "", false, "answers")
+	if status != ExitOK {
+		t.Fatalf("answers: %d %s", status, errOut)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("answers:\n%s", out)
+	}
+	for i, want := range [][]string{
+		{"ID", "KIND", "ANSWER", "WHAT", "FOR", "UNTIL", "BY"},
+		{"mcp-tool:m1/create_issue", "mcp.call", "allow", "Tracker: create_issue", "everyone", "in 49m", "approval"},
+		{"rule:r1", "network", "deny", "*.example.com:443", "Finn", "removed", "manual"},
+		{"credential-run:s1.sb1.0", "credential.issue", "allow", "credentials from CLOUD", "finn", "it stops", "approval"},
+	} {
+		at := 0
+		for _, cell := range want {
+			j := strings.Index(lines[i][at:], cell)
+			if j < 0 {
+				t.Fatalf("line %d has no %q after column %d:\n%s", i, cell, at, out)
+			}
+			at += j + len(cell)
+		}
+	}
+	if status, out, _ := f.run(t, "", false, "answers", "--json"); status != ExitOK || !strings.Contains(out, `"id": "rule:r1"`) {
+		t.Fatalf("answers --json: %d %s", status, out)
+	}
+	if status, out, errOut := f.run(t, "", false, "answers", "--env", "Other"); status != ExitOK || out != "" || !strings.Contains(errOut, "No answer stands") {
+		t.Fatalf("answers of an environment without any: %d %q %q", status, out, errOut)
+	}
+
+	status, out, errOut = f.run(t, "", false, "revoke", "mcp-tool:m1/create_issue")
+	if status != ExitOK || !strings.Contains(out, "revoked: mcp-tool:m1/create_issue") || len(f.revoked) != 1 || f.revoked[0] != "mcp-tool:m1/create_issue" {
+		t.Fatalf("revoke: %d %s %s %v", status, out, errOut, f.revoked)
+	}
+	if status, _, errOut := f.run(t, "", false, "revoke", "rule:nope"); status == ExitOK || len(f.revoked) != 1 {
+		t.Fatalf("revoke of what isn't there: %d %s", status, errOut)
+	}
+	if status, _, _ := f.run(t, "", false, "revoke"); status != ExitUsage {
+		t.Fatalf("revoke without an ID: %d", status)
 	}
 }

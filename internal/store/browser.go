@@ -81,19 +81,53 @@ type BrowserPattern struct {
 	Label         string    `json:"label" doc:"Glob on the element's accessible name, case-insensitive; empty matches any"`
 	Verdict       string    `json:"verdict" enum:"allow,deny,sensitive"`
 	CreatedAt     time.Time `json:"createdAt"`
+	// Source is who made the pattern; empty for one older than Studio recorded it.
+	Source string `json:"source,omitempty" enum:"manual,approval" doc:"Read-only: manual for a pattern added in the browser's settings, approval for one an answer to a browser action left"`
+	// ExpiresAt is when the pattern stops matching; nil is never.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty" doc:"Read-only: when the pattern stops matching, for an answer that was for a time"`
 }
 
-const browserPatternCols = "id, environment_id, teammate_id, action, origin, role, label, verdict, created_at"
+// Browser pattern sources.
+const (
+	PatternManual   = "manual"
+	PatternApproval = "approval"
+)
+
+const browserPatternCols = "id, environment_id, teammate_id, action, origin, role, label, verdict, created_at, source, expires_at"
+
+// notExpired is the condition of a row that still holds, with now() as its argument.
+const notExpired = "(expires_at IS NULL OR expires_at > ?)"
 
 func scanBrowserPattern(row interface{ Scan(...any) error }) (BrowserPattern, error) {
 	var p BrowserPattern
 	var created int64
-	err := row.Scan(&p.ID, &p.EnvironmentID, &p.TeammateID, &p.Action, &p.Origin, &p.Role, &p.Label, &p.Verdict, &created)
+	var expires sql.NullInt64
+	err := row.Scan(&p.ID, &p.EnvironmentID, &p.TeammateID, &p.Action, &p.Origin, &p.Role, &p.Label, &p.Verdict, &created, &p.Source, &expires)
 	p.CreatedAt = time.Unix(created, 0)
+	p.ExpiresAt = unixPtr(expires)
 	return p, err
 }
 
-// AddBrowserPattern stores p; an identical pattern is returned instead of a duplicate.
+// unixPtr is a nullable time column as a time.
+func unixPtr(v sql.NullInt64) *time.Time {
+	if !v.Valid {
+		return nil
+	}
+	t := time.Unix(v.Int64, 0)
+	return &t
+}
+
+// unixOrNil is a time for a nullable column.
+func unixOrNil(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.Unix()
+}
+
+// AddBrowserPattern stores p. An identical pattern is kept instead of a duplicate, and holds
+// for the longer of the two: an answer for an hour doesn't cut one for good short. Patterns whose time is up are dropped on the
+// way.
 func (s *Store) AddBrowserPattern(ctx context.Context, p BrowserPattern) (BrowserPattern, error) {
 	switch p.Verdict {
 	case BrowserAllow, BrowserDeny, BrowserSensitive:
@@ -101,8 +135,14 @@ func (s *Store) AddBrowserPattern(ctx context.Context, p BrowserPattern) (Browse
 		return p, fmt.Errorf("unknown verdict %q", p.Verdict)
 	}
 	p.ID, p.CreatedAt = NewID(), time.Unix(now(), 0)
-	_, err := s.db.ExecContext(ctx, "INSERT INTO browser_patterns ("+browserPatternCols+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (teammate_id, action, origin, role, label, verdict) DO NOTHING",
-		p.ID, p.EnvironmentID, p.TeammateID, p.Action, p.Origin, p.Role, p.Label, p.Verdict, p.CreatedAt.Unix())
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM browser_patterns WHERE expires_at IS NOT NULL AND expires_at <= ?", now()); err != nil {
+		return p, err
+	}
+	_, err := s.db.ExecContext(ctx, "INSERT INTO browser_patterns ("+browserPatternCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (teammate_id, action, origin, role, label, verdict) DO UPDATE SET
+			source = CASE WHEN browser_patterns.expires_at IS NULL AND excluded.expires_at IS NOT NULL THEN browser_patterns.source ELSE excluded.source END,
+			expires_at = CASE WHEN browser_patterns.expires_at IS NULL OR excluded.expires_at IS NULL THEN NULL ELSE MAX(browser_patterns.expires_at, excluded.expires_at) END`,
+		p.ID, p.EnvironmentID, p.TeammateID, p.Action, p.Origin, p.Role, p.Label, p.Verdict, p.CreatedAt.Unix(), p.Source, unixOrNil(p.ExpiresAt))
 	if err != nil {
 		if strings.Contains(err.Error(), "FOREIGN KEY") {
 			return p, fmt.Errorf("teammate %s: %w", p.TeammateID, ErrNotFound)
@@ -113,9 +153,20 @@ func (s *Store) AddBrowserPattern(ctx context.Context, p BrowserPattern) (Browse
 		p.TeammateID, p.Action, p.Origin, p.Role, p.Label, p.Verdict))
 }
 
-// BrowserPatterns lists a teammate's patterns, oldest first.
+// BrowserPatterns lists a teammate's patterns that still hold, oldest first.
 func (s *Store) BrowserPatterns(ctx context.Context, envID, teammateID string) ([]BrowserPattern, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+browserPatternCols+" FROM browser_patterns WHERE environment_id = ? AND teammate_id = ? ORDER BY created_at, id", envID, teammateID)
+	return s.browserPatterns(ctx, "SELECT "+browserPatternCols+" FROM browser_patterns WHERE environment_id = ? AND teammate_id = ? AND "+notExpired+" ORDER BY created_at, id",
+		envID, teammateID, now())
+}
+
+// EnvironmentBrowserPatterns lists the patterns of every teammate of an environment that still
+// hold, oldest first.
+func (s *Store) EnvironmentBrowserPatterns(ctx context.Context, envID string) ([]BrowserPattern, error) {
+	return s.browserPatterns(ctx, "SELECT "+browserPatternCols+" FROM browser_patterns WHERE environment_id = ? AND "+notExpired+" ORDER BY created_at, id", envID, now())
+}
+
+func (s *Store) browserPatterns(ctx context.Context, query string, args ...any) ([]BrowserPattern, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

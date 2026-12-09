@@ -1,9 +1,16 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
+import { ClockIcon, DotsThreeIcon } from "@phosphor-icons/react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
 import {
   $api,
@@ -49,7 +56,8 @@ function useDecide(what: string) {
 
 /**
  * Decides a browser.action approval: an agent wants to click, fill or type on an origin its
- * teammate's browser has no rule for. "For this origin" stores a pattern for the action.
+ * teammate's browser has no rule for. "Always for … on this origin" stores a pattern for the
+ * action, and "for 1 hour" one that expires.
  */
 export function BrowserActionDecision({ approval }: { approval: Approval }) {
   const act = approval.browserAction
@@ -57,15 +65,19 @@ export function BrowserActionDecision({ approval }: { approval: Approval }) {
   // These move files across the browser VM's boundary: no rule can allow them.
   const alwaysAsked = act?.action === "upload" || act?.action === "download"
   const decide = useDecide("browser action")
-  const send = (action: "allow" | "deny" | "dismiss") =>
+  const send = (action: "allow" | "deny" | "dismiss", hour = false) =>
     decide.mutate({
       params: { path: { env: approval.environmentId, id: approval.id } },
       body: {
         action,
         scope: "teammate",
-        ...(action !== "dismiss" && remember && !alwaysAsked
-          ? { lifetime: "always" }
-          : {}),
+        ...(action === "dismiss" || alwaysAsked
+          ? {}
+          : hour
+            ? { lifetime: "1h" }
+            : remember
+              ? { lifetime: "always" }
+              : {}),
       },
     })
   return (
@@ -95,6 +107,35 @@ export function BrowserActionDecision({ approval }: { approval: Approval }) {
         </label>
       )}
       <div className="flex items-center gap-1.5">
+        {!alwaysAsked && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="More decisions"
+                />
+              }
+            >
+              <DotsThreeIcon weight="bold" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-64">
+              <DropdownMenuItem
+                disabled={decide.isPending}
+                onClick={() => send("allow", true)}
+              >
+                <ClockIcon />
+                <span className="grid">
+                  Allow for 1 hour
+                  <span className="text-caption text-muted-foreground">
+                    {`${act?.action ?? "This action"} on this origin goes through without asking until then`}
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <Button
           variant="ghost"
           size="xs"

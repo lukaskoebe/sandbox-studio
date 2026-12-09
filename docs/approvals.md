@@ -55,9 +55,9 @@ doesn't have, or one too long, is a 422 that names it. An approval's view lists 
 | Kind | Lifetimes | Options |
 |---|---|---|
 | `network`, `network.request` | `once`, a time, `always` (the usual one); `session` for a browser's request | `host`, `ports`, `method`, `pathPrefix`, `browserOnly` (`api.NetworkOptions`) |
-| `browser.action` | `once`, `always` | none |
-| `credential.issue` | `session` (the usual one), `always` | none |
-| `mcp.call` | `once`, `always` | `argsPatch` (`mcp.CallOptions`); an edited call or a draft runs once |
+| `browser.action` | `once`, a time, `always` | none |
+| `credential.issue` | `session` (the usual one), a time, `always` | none |
+| `mcp.call` | `once`, a time, `always` | `argsPatch` (`mcp.CallOptions`); an edited call or a draft runs once |
 | `chat.permission` | `once`, `always`: the agent's own "always" option, or its one-time one when it offers no other | none |
 | `git.push` | none | `pullRequest`, `force`, `updateCheckedOut` (`gitreview.PushOptions`) |
 | `git.pr` | none | `pullRequest` |
@@ -69,6 +69,12 @@ For a network request the engine spells the lifetime out (`policy.Decision.lifet
 answers the held connections and makes no rule, a time makes a rule that expires then,
 `session` allows a navigation's site, or the hosts a pattern covers, in that browser until it
 stops, and `always` makes a rule. A denial can't hold for a session.
+
+The other kinds keep a time the way they keep `always`, with an end: a browser action's
+pattern, a credential's grant and an MCP tool's allow each carry when they stop, and read as
+gone from then on. Their cards offer one hour under More decisions; the API and
+`studio approve --for` take any time. A paired device needs a passkey check for an answer
+that is kept for a time, as for one kept for good.
 
 The older spelling is still read, so a script written against it keeps working: the options
 as fields beside `action` (`host`, `force`, `soul` and the rest), `remember: true` for
@@ -87,7 +93,40 @@ a path that forgets to wake costs a second, not an answer. MCP calls, connects a
 requests, credentials and browser actions wait this way. The network engine still wakes its
 held connections per environment, since a new rule settles every request it covers, and chat
 permissions have their own wait. [Gates and grants](design/gates-and-grants.md) has the plan
-for the rest: one view of what stays allowed, and answers for a time for every kind.
+for the rest.
+
+## Standing answers
+
+An answer that is kept decides later requests without asking. Each kind keeps its own where
+it always did, and all of them are listed and taken back in one place (`approvals.Grant`,
+`approvals.Source`):
+
+| Source | Kind | What it lists | Revoking it |
+|---|---|---|---|
+| `rule` | `network` | the rules that allow, deny or proxy and haven't expired (`policy.Engine`) | deletes the rule and settles what waits |
+| `browser-pattern` | `browser.action` | a teammate's patterns that allow or deny an action on an origin | removes the pattern |
+| `browser-session` | `network.request` | the sites and hosts allowed in a teammate's browser until it stops | forgets it for the session |
+| `mcp-tool` | `mcp.call` | the tools someone allowed without review; a read-only tool pinned at allow is nobody's answer and isn't listed | puts the tool back at review |
+| `credential` | `credential.issue` | the grants for good or for a time, of a teammate or a sandbox | removes the grant |
+| `credential-run` | `credential.issue` | the answers that hold until a sandbox stops | forgets it, so the next call asks |
+
+A grant says what it covers (`what`), whether it allows or denies (`effect`), whom it covers
+(`scope`, with `teammate` or `sandbox`), how long it holds (`lifetime`: `always`, `session` or
+`time`, with `expiresAt`), where it came from (`origin`: `manual`, `approval`, `reviewer` or
+`curated`), and where the kind keeps it (`refs`). Rules also have `hits` and `lastHitAt`. Its
+`id` is the source and the source's own ID, joined by a colon. The session sources live in
+memory, so a restart of Studio ends them, as the stop of the browser or sandbox does.
+
+An integration takes part by having a `GrantSources() []approvals.Source` method; the API
+adds the network engine. Settings → Standing answers lists them with Revoke, and so do
+`studio answers` and `studio revoke <id>`. Each kind's own page (the Rules tab, a teammate's
+browser patterns, an MCP server's tools) still shows and edits its own in full.
+
+Migration 098 gave browser patterns `source` and `expires_at`, MCP tools `policy_source`,
+`policy_at` and `policy_until`, and credential grants `expires_at`. An expired answer isn't
+read any more; patterns drop theirs on the next write, and a tool whose time is up reads as
+at review. Answered again while an answer stands, the longer of the two holds: an hour
+doesn't cut an answer for good short, and to shorten one it is revoked.
 
 ## API
 
@@ -105,12 +144,17 @@ for the rest: one view of what stays allowed, and answers for a time for every k
   a decision made. The lifetime `once` answers only the connections held for the
   request, with no rule (an allow once leaves a held non-GET request other than the one shown to
   ask for itself); the approval then has `once: true`. Git approvals take an optional `note`;
-  `browser.action` takes the lifetime `always` to allow or deny the action on that origin from
-  now on. `teammate.soul` takes the option `soul`, the soul as the user edited it, with allow (at
+  `browser.action` takes the lifetime `always`, or a time, to allow or deny the action on that
+  origin from now on or until then. `teammate.soul` takes the option `soul`, the soul as the user edited it, with allow (at
   most 16 KiB; without it the proposal is saved), and `note` for the agent with deny. `task.schedule`
   takes `note` with deny too.
 - `POST /api/environments/{env}/approvals/{id}/revert` undoes a decision of the AI reviewer. Other
   decisions can't be reverted, and a reviewer's decision only once.
+- `GET /api/environments/{env}/grants`: the [standing answers](#standing-answers), optionally
+  only those of a `kind` or a `source`.
+- `DELETE /api/environments/{env}/grants?id=…` revokes one. The ID is a query parameter since
+  a source's own ID can contain a slash, as an MCP tool's name can. From a paired device this
+  takes a passkey check.
 
 ## Decided without asking
 

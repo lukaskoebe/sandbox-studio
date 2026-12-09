@@ -92,6 +92,12 @@ export const settingsGroups = [
         label: "MCP servers",
         keywords: "mcp tools model context protocol jira linear sentry",
       },
+      {
+        id: "answers",
+        label: "Standing answers",
+        keywords:
+          "grants allowed denied always remembered revoke rules patterns approvals",
+      },
     ],
   },
   {
@@ -130,6 +136,7 @@ export const settingsPaths = {
   providers: "/e/$env/settings/providers",
   forges: "/e/$env/settings/forges",
   mcp: "/e/$env/settings/mcp",
+  answers: "/e/$env/settings/answers",
   templates: "/e/$env/settings/templates",
   runtime: "/e/$env/settings/runtime",
   ports: "/e/$env/settings/ports",

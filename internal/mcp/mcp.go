@@ -136,7 +136,7 @@ func (s *Service) Routes() []gateway.VirtualHost {
 
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 	return []integrations.ApprovalKind{
-		{Kind: KindCall, Decide: s.decideCall, Outcome: s.callResult, Lifetimes: []string{approvals.Once, approvals.Always}, Options: CallOptions{}},
+		{Kind: KindCall, Decide: s.decideCall, Outcome: s.callResult, Lifetimes: []string{approvals.Once, approvals.Timed, approvals.Always}, Options: CallOptions{}},
 		{Kind: KindTools, Decide: s.decideTools},
 		{Kind: KindConnect, Decide: s.decideConnect, Outcome: s.connectResult, Options: ConnectOptions{}},
 		{Kind: KindLogin, Decide: s.decideLogin},

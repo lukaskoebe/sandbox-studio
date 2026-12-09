@@ -183,6 +183,13 @@ func checkOptions(kind string, proto any, opts map[string]any) error {
 	return huma.Error422UnprocessableEntity(fmt.Sprintf("these are not options of a %s", kind), details...)
 }
 
+// keeps reports whether a decision leaves an answer behind that decides later requests, which
+// a paired device may only do after a passkey check. The network's own rules are judged by
+// what they cover (deviceMayDecide); an integration's answer for good, or for a time, is kept.
+func keeps(remember, integration bool, d integrations.Decision) bool {
+	return remember || integration && (d.Always() || d.Lifetime.For > 0)
+}
+
 func (s *Server) registerDecide(api huma.API) {
 	type decideIn struct {
 		Env  string `path:"env" doc:"Environment ID"`
@@ -221,8 +228,7 @@ func (s *Server) registerDecide(api huma.API) {
 		}
 		if _, ok := remote.DeviceFrom(ctx); ok {
 			// The check sees the decision as it will be carried out, whichever way it was spelled.
-			keeps := in.Body.Remember || integration && d.Always()
-			if err := deviceMayDecide(ctx, s.approvalView(ctx, a), d.Action, d.Lifetime, net.Host, net.Ports, d.Scope, keeps); err != nil {
+			if err := deviceMayDecide(ctx, s.approvalView(ctx, a), d.Action, d.Lifetime, net.Host, net.Ports, d.Scope, keeps(in.Body.Remember, integration, d)); err != nil {
 				return nil, err
 			}
 		}

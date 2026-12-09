@@ -78,15 +78,15 @@ type Service struct {
 	ownWaiters approvals.Waiters
 
 	mu      sync.Mutex
-	granted map[string]bool   // answers for a sandbox's run, by run and secret
-	cache   map[string]Issued // by sandbox, secret and its version
+	granted map[string]runGrant // answers for a sandbox's run, by run and secret
+	cache   map[string]Issued   // by sandbox, secret and its version
 }
 
 func (s *Service) ID() string                    { return "credentials" }
 func (s *Service) Routes() []gateway.VirtualHost { return nil }
 func (s *Service) Jobs() []integrations.Job      { return nil }
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, Lifetimes: []string{approvals.Session, approvals.Always}}}
+	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, Lifetimes: []string{approvals.Session, approvals.Timed, approvals.Always}}}
 }
 func (s *Service) Tools() []integrations.Tool {
 	return []integrations.Tool{{Def: agentcall.CredentialCall, Handle: s.call}}
@@ -295,7 +295,7 @@ func runKey(sb store.Sandbox, secretID string) string {
 // always, or do now. Meanwhile the call waits, for a while.
 func (s *Service) allowed(ctx context.Context, sb store.Sandbox, sec store.Secret, r *Recipe) error {
 	s.mu.Lock()
-	ok := s.granted[runKey(sb, sec.ID)]
+	_, ok := s.granted[runKey(sb, sec.ID)]
 	s.mu.Unlock()
 	if ok {
 		return nil
@@ -367,8 +367,11 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 	if err := json.Unmarshal(a.Payload, &p); err != nil {
 		return err
 	}
-	if st == store.StatusApproved && d.Always() {
-		g := store.CredentialGrant{EnvironmentID: a.EnvironmentID, SecretID: p.SecretID, TeammateID: p.TeammateID}
+	// An answer for good or for a time is kept in the store, and nowhere else: removing it
+	// there must make the next call ask. Any other allow holds for the sandbox's run.
+	kept := d.Always() || d.Lifetime.For > 0
+	if st == store.StatusApproved && kept {
+		g := store.CredentialGrant{EnvironmentID: a.EnvironmentID, SecretID: p.SecretID, TeammateID: p.TeammateID, ExpiresAt: d.Lifetime.Expiry(s.now())}
 		if g.TeammateID == "" {
 			g.SandboxID = p.SandboxID
 		}
@@ -380,16 +383,17 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 		return err
 	}
 	s.mu.Lock()
-	if st == store.StatusApproved {
+	if st == store.StatusApproved && !kept {
 		if s.granted == nil {
-			s.granted = map[string]bool{}
+			s.granted = map[string]runGrant{}
 		}
 		var started *time.Time
 		if p.StartedAt != 0 {
 			t := time.Unix(p.StartedAt, 0)
 			started = &t
 		}
-		s.granted[runKey(store.Sandbox{ID: p.SandboxID, StartedAt: started}, p.SecretID)] = true
+		s.granted[runKey(store.Sandbox{ID: p.SandboxID, StartedAt: started}, p.SecretID)] = runGrant{
+			env: a.EnvironmentID, sandbox: p.SandboxID, secret: p.SecretID, started: p.StartedAt, at: s.now()}
 	}
 	s.mu.Unlock()
 	s.waits().Changed(a.ID)

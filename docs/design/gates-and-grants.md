@@ -1,7 +1,8 @@
 # Gates and grants (design)
 
 Status: started 2026-12-09. Built so far: the shared wait (`internal/approvals`), used by the
-MCP, credential and browser gates (stage 1), and one decision for every kind (stage 2). The
+MCP, credential and browser gates (stage 1), one decision for every kind (stage 2), and the
+kept answers behind one interface, with a time for the kinds that had none (stage 3). The
 rest is a plan. It builds on [approvals](../approvals.md)
 as they are.
 
@@ -73,8 +74,8 @@ One vocabulary, in `internal/approvals/lifetime.go`:
 The server works out the expiry: the web card, the TUI's `h` and `studio approve --for 1h` all
 send `1h`. Before, the browser computed "1 hour" and sent a time, and the CLI had no way to
 say it. A kind offers the lifetimes it can keep (`ApprovalKind.Lifetimes`, and `lifetimes` on
-an approval's view): until a kind's grants have an expiry it offers `once` and `always` only,
-as before.
+an approval's view). Since stage 3 a browser action, a credential and an MCP tool take a time
+too: their grants carry an expiry.
 
 ### Who decides, in order
 
@@ -129,10 +130,17 @@ These exist for good reasons. Each is a rule of its kind, on top of the common p
    Once modules declare themselves statically (the module interface), their option types can
    be listed in the description and the older fields dropped. `scope` is passed on but only
    the network engine reads it; the kinds with a fixed scope get theirs declared in stage 3.
-3. **Grants behind one interface.** `rules`, `browser_patterns`, `mcp_tools.policy` and
-   `credential_grants` each answer the same questions: list, revoke, covers. One API lists
-   what stays allowed across kinds. Expiry, origin and hit counts where a kind lacks them.
-   Then a time and `session` for the kinds that only had once and always.
+3. **Grants behind one interface.** *Built.* `rules`, `browser_patterns`, `mcp_tools.policy`
+   and `credential_grants`, and the answers kept in memory for a browser's session or a
+   sandbox's run, each list and revoke through `approvals.Source`
+   ([approvals](../approvals.md#standing-answers)). One API, one settings page and
+   `studio answers` list what stays answered across kinds. Patterns, tool policies and
+   credential grants got an expiry and an origin (migration 098), and with them a time as a
+   lifetime. To do: `covers` stays each kind's own check, since the interface gained nothing
+   from sharing it; hit counts exist for rules only; `session` for a browser action and an
+   MCP call, which needs a place in memory keyed by the browser's or the sandbox's run, as
+   credentials have; a denial kept for an MCP tool or a credential, which neither store can
+   say today; and the kinds with a fixed scope still ignore `scope`.
 4. **Unknown: ask or deny**, per environment, and `studio allow … --for 1h`.
 5. **Proposals as patches**, once the manifest exists.
 6. Merging the four tables, if the interface shows it is worth a migration.

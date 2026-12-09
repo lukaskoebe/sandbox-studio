@@ -874,6 +874,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What stays answered in an environment, across kinds: the network rules that allow or deny, the browser patterns that decide actions and what was allowed for a browser's session, the MCP tools someone allowed without review, and the credentials allowed for good, for a time or until a sandbox stops. Only what still holds is listed. Each kind's own page shows and edits its own in full; this is the one list of them all. */
+        get: operations["listGrants"];
+        put?: never;
+        post?: never;
+        /** @description Removes a kept answer, as its kind's own page does: the rule is deleted, the pattern removed, the tool put back at review, the credentials asked for again. What it covered is asked about from then on; removing a deny lets the request ask again too. */
+        delete: operations["revokeGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/host-ports": {
         parameters: {
             query?: never;
@@ -5282,6 +5300,11 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             environmentId: string;
+            /**
+             * Format: date-time
+             * @description Read-only: when the pattern stops matching, for an answer that was for a time
+             */
+            expiresAt?: string;
             id: string;
             /** @description Glob on the element's accessible name, case-insensitive; empty matches any */
             label: string;
@@ -5289,6 +5312,11 @@ export interface components {
             origin: string;
             /** @description Accessibility role of the element; empty matches any */
             role: string;
+            /**
+             * @description Read-only: manual for a pattern added in the browser's settings, approval for one an answer to a browser action left
+             * @enum {string}
+             */
+            source?: "manual" | "approval";
             teammateId: string;
             /** @enum {string} */
             verdict: "allow" | "deny" | "sensitive";
@@ -5457,8 +5485,13 @@ export interface components {
             openWorld?: boolean;
             /** @description The server marks the tool read-only (readOnlyHint), a hint only */
             readOnly?: boolean;
-            /** @description The user allowed the tool from now on */
+            /** @description The user allowed the tool from now on, or until rememberedUntil */
             remembered?: boolean;
+            /**
+             * Format: date-time
+             * @description With remembered: when the tool is at review again; absent when it was allowed for good
+             */
+            rememberedUntil?: string;
             /** @description The server's answer, once it ran: an MCP CallToolResult */
             result?: unknown;
             sandboxId: string;
@@ -7213,6 +7246,51 @@ export interface components {
              */
             to: "back" | "forward" | "reload";
         };
+        Grant: {
+            /** Format: date-time */
+            createdAt?: string;
+            /** @enum {string} */
+            effect: "allow" | "deny";
+            /**
+             * Format: date-time
+             * @description When it stops holding, for the lifetime time
+             */
+            expiresAt?: string;
+            /**
+             * Format: int64
+             * @description Requests it decided, where its kind counts them
+             */
+            hits?: number;
+            /** @description The source and the source's own ID, as rule:<rule ID> */
+            id: string;
+            /** @description The approval kind whose requests it answers, such as network or mcp.call */
+            kind: string;
+            /** Format: date-time */
+            lastHitAt?: string;
+            /** @enum {string} */
+            lifetime: "always" | "session" | "time";
+            /**
+             * @description Who made it: a person in the settings, an answer to an approval, the AI reviewer or the curated list. Absent when Studio didn't record it
+             * @enum {string}
+             */
+            origin?: "manual" | "approval" | "reviewer" | "curated";
+            /** @description IDs of what it belongs to, by what they are: rule, pattern, mcp, tool, secret */
+            refs?: {
+                [key: string]: string;
+            };
+            /** @description The name of the sandbox it covers */
+            sandbox?: string;
+            sandboxId?: string;
+            /** @enum {string} */
+            scope: "sandbox" | "teammate" | "environment";
+            /** @description Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential or credential-run */
+            source: string;
+            /** @description The name of the teammate it covers */
+            teammate?: string;
+            teammateId?: string;
+            /** @description What it covers, in words: a host with its ports, an action on an origin, a server's tool, a secret */
+            what: string;
+        };
         HarnessRelease: {
             harness: string;
             version: string;
@@ -8666,6 +8744,16 @@ export interface components {
             name: string;
             /** @enum {string} */
             policy: "allow" | "review" | "off";
+            /**
+             * @description Read-only: who set the policy: manual for the server's page or a suggestion, approval for an answer to a call's card. Absent for the policy the tool was pinned with
+             * @enum {string}
+             */
+            policySource?: "manual" | "approval";
+            /**
+             * Format: date-time
+             * @description Read-only: for allow that an answer gave for a time, when the tool is at review again
+             */
+            policyUntil?: string;
             /** @description The definition before the change the user hasn't read yet; absent for a new tool */
             prevDef?: unknown;
             /** Format: date-time */
@@ -14062,6 +14150,76 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Signing"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listGrants: {
+        parameters: {
+            query?: {
+                /** @description Only the kept answers to this approval kind, such as network or mcp.call */
+                kind?: string;
+                /** @description Only those of this source, such as rule */
+                source?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grant"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    revokeGrant: {
+        parameters: {
+            query: {
+                /** @description The grant's ID, as the list gives it */
+                id: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

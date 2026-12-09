@@ -40,6 +40,7 @@ import { Route as EEnvNetworkRulesRouteImport } from './routes/e.$env.network.ru
 import { Route as EEnvSandboxesIdRouteImport } from './routes/e.$env.sandboxes.$id'
 import { Route as EEnvSettingsIndexRouteImport } from './routes/e.$env.settings.index'
 import { Route as EEnvSettingsActivityRouteImport } from './routes/e.$env.settings.activity'
+import { Route as EEnvSettingsAnswersRouteImport } from './routes/e.$env.settings.answers'
 import { Route as EEnvSettingsAppearanceRouteImport } from './routes/e.$env.settings.appearance'
 import { Route as EEnvSettingsEnvironmentRouteImport } from './routes/e.$env.settings.environment'
 import { Route as EEnvSettingsForgesRouteImport } from './routes/e.$env.settings.forges'
@@ -221,6 +222,11 @@ const EEnvSettingsActivityRoute = EEnvSettingsActivityRouteImport.update({
   path: '/activity',
   getParentRoute: () => EEnvSettingsRoute,
 } as any)
+const EEnvSettingsAnswersRoute = EEnvSettingsAnswersRouteImport.update({
+  id: '/answers',
+  path: '/answers',
+  getParentRoute: () => EEnvSettingsRoute,
+} as any)
 const EEnvSettingsAppearanceRoute = EEnvSettingsAppearanceRouteImport.update({
   id: '/appearance',
   path: '/appearance',
@@ -373,6 +379,7 @@ export interface FileRoutesByFullPath {
   '/e/$env/network/rules': typeof EEnvNetworkRulesRoute
   '/e/$env/sandboxes/$id': typeof EEnvSandboxesIdRouteWithChildren
   '/e/$env/settings/activity': typeof EEnvSettingsActivityRoute
+  '/e/$env/settings/answers': typeof EEnvSettingsAnswersRoute
   '/e/$env/settings/appearance': typeof EEnvSettingsAppearanceRoute
   '/e/$env/settings/environment': typeof EEnvSettingsEnvironmentRoute
   '/e/$env/settings/forges': typeof EEnvSettingsForgesRoute
@@ -429,6 +436,7 @@ export interface FileRoutesByTo {
   '/e/$env/network/rules': typeof EEnvNetworkRulesRoute
   '/e/$env/sandboxes/$id': typeof EEnvSandboxesIdRouteWithChildren
   '/e/$env/settings/activity': typeof EEnvSettingsActivityRoute
+  '/e/$env/settings/answers': typeof EEnvSettingsAnswersRoute
   '/e/$env/settings/appearance': typeof EEnvSettingsAppearanceRoute
   '/e/$env/settings/environment': typeof EEnvSettingsEnvironmentRoute
   '/e/$env/settings/forges': typeof EEnvSettingsForgesRoute
@@ -488,6 +496,7 @@ export interface FileRoutesById {
   '/e/$env/network/rules': typeof EEnvNetworkRulesRoute
   '/e/$env/sandboxes/$id': typeof EEnvSandboxesIdRouteWithChildren
   '/e/$env/settings/activity': typeof EEnvSettingsActivityRoute
+  '/e/$env/settings/answers': typeof EEnvSettingsAnswersRoute
   '/e/$env/settings/appearance': typeof EEnvSettingsAppearanceRoute
   '/e/$env/settings/environment': typeof EEnvSettingsEnvironmentRoute
   '/e/$env/settings/forges': typeof EEnvSettingsForgesRoute
@@ -548,6 +557,7 @@ export interface FileRouteTypes {
     | '/e/$env/network/rules'
     | '/e/$env/sandboxes/$id'
     | '/e/$env/settings/activity'
+    | '/e/$env/settings/answers'
     | '/e/$env/settings/appearance'
     | '/e/$env/settings/environment'
     | '/e/$env/settings/forges'
@@ -604,6 +614,7 @@ export interface FileRouteTypes {
     | '/e/$env/network/rules'
     | '/e/$env/sandboxes/$id'
     | '/e/$env/settings/activity'
+    | '/e/$env/settings/answers'
     | '/e/$env/settings/appearance'
     | '/e/$env/settings/environment'
     | '/e/$env/settings/forges'
@@ -662,6 +673,7 @@ export interface FileRouteTypes {
     | '/e/$env/network/rules'
     | '/e/$env/sandboxes/$id'
     | '/e/$env/settings/activity'
+    | '/e/$env/settings/answers'
     | '/e/$env/settings/appearance'
     | '/e/$env/settings/environment'
     | '/e/$env/settings/forges'
@@ -923,6 +935,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EEnvSettingsActivityRouteImport
       parentRoute: typeof EEnvSettingsRoute
     }
+    '/e/$env/settings/answers': {
+      id: '/e/$env/settings/answers'
+      path: '/answers'
+      fullPath: '/e/$env/settings/answers'
+      preLoaderRoute: typeof EEnvSettingsAnswersRouteImport
+      parentRoute: typeof EEnvSettingsRoute
+    }
     '/e/$env/settings/appearance': {
       id: '/e/$env/settings/appearance'
       path: '/appearance'
@@ -1103,6 +1122,7 @@ declare module '@tanstack/react-router' {
 
 interface EEnvSettingsRouteChildren {
   EEnvSettingsActivityRoute: typeof EEnvSettingsActivityRoute
+  EEnvSettingsAnswersRoute: typeof EEnvSettingsAnswersRoute
   EEnvSettingsAppearanceRoute: typeof EEnvSettingsAppearanceRoute
   EEnvSettingsEnvironmentRoute: typeof EEnvSettingsEnvironmentRoute
   EEnvSettingsForgesRoute: typeof EEnvSettingsForgesRoute
@@ -1125,6 +1145,7 @@ interface EEnvSettingsRouteChildren {
 
 const EEnvSettingsRouteChildren: EEnvSettingsRouteChildren = {
   EEnvSettingsActivityRoute: EEnvSettingsActivityRoute,
+  EEnvSettingsAnswersRoute: EEnvSettingsAnswersRoute,
   EEnvSettingsAppearanceRoute: EEnvSettingsAppearanceRoute,
   EEnvSettingsEnvironmentRoute: EEnvSettingsEnvironmentRoute,
   EEnvSettingsForgesRoute: EEnvSettingsForgesRoute,

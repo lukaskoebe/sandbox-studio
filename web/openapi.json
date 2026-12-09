@@ -1071,6 +1071,11 @@
           "environmentId": {
             "type": "string"
           },
+          "expiresAt": {
+            "description": "Read-only: when the pattern stops matching, for an answer that was for a time",
+            "format": "date-time",
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -1084,6 +1089,14 @@
           },
           "role": {
             "description": "Accessibility role of the element; empty matches any",
+            "type": "string"
+          },
+          "source": {
+            "description": "Read-only: manual for a pattern added in the browser's settings, approval for one an answer to a browser action left",
+            "enum": [
+              "manual",
+              "approval"
+            ],
             "type": "string"
           },
           "teammateId": {
@@ -1595,8 +1608,13 @@
             "type": "boolean"
           },
           "remembered": {
-            "description": "The user allowed the tool from now on",
+            "description": "The user allowed the tool from now on, or until rememberedUntil",
             "type": "boolean"
+          },
+          "rememberedUntil": {
+            "description": "With remembered: when the tool is at review again; absent when it was allowed for good",
+            "format": "date-time",
+            "type": "string"
           },
           "result": {
             "description": "The server's answer, once it ran: an MCP CallToolResult"
@@ -6443,6 +6461,109 @@
         ],
         "type": "object"
       },
+      "Grant": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "effect": {
+            "enum": [
+              "allow",
+              "deny"
+            ],
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When it stops holding, for the lifetime time",
+            "format": "date-time",
+            "type": "string"
+          },
+          "hits": {
+            "description": "Requests it decided, where its kind counts them",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The source and the source's own ID, as rule:\u003crule ID\u003e",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The approval kind whose requests it answers, such as network or mcp.call",
+            "type": "string"
+          },
+          "lastHitAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lifetime": {
+            "enum": [
+              "always",
+              "session",
+              "time"
+            ],
+            "type": "string"
+          },
+          "origin": {
+            "description": "Who made it: a person in the settings, an answer to an approval, the AI reviewer or the curated list. Absent when Studio didn't record it",
+            "enum": [
+              "manual",
+              "approval",
+              "reviewer",
+              "curated"
+            ],
+            "type": "string"
+          },
+          "refs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "IDs of what it belongs to, by what they are: rule, pattern, mcp, tool, secret",
+            "type": "object"
+          },
+          "sandbox": {
+            "description": "The name of the sandbox it covers",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "sandbox",
+              "teammate",
+              "environment"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "description": "Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential or credential-run",
+            "type": "string"
+          },
+          "teammate": {
+            "description": "The name of the teammate it covers",
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          },
+          "what": {
+            "description": "What it covers, in words: a host with its ports, an action on an origin, a server's tool, a secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "kind",
+          "effect",
+          "what",
+          "scope",
+          "lifetime"
+        ],
+        "type": "object"
+      },
       "HarnessRelease": {
         "additionalProperties": false,
         "properties": {
@@ -10619,6 +10740,19 @@
               "review",
               "off"
             ],
+            "type": "string"
+          },
+          "policySource": {
+            "description": "Read-only: who set the policy: manual for the server's page or a suggestion, approval for an answer to a call's card. Absent for the policy the tool was pinned with",
+            "enum": [
+              "manual",
+              "approval"
+            ],
+            "type": "string"
+          },
+          "policyUntil": {
+            "description": "Read-only: for allow that an answer gave for a time, when the tool is at review again",
+            "format": "date-time",
             "type": "string"
           },
           "prevDef": {
@@ -23185,6 +23319,122 @@
           "git"
         ],
         "x-studio-tier": "local"
+      }
+    },
+    "/api/environments/{env}/grants": {
+      "delete": {
+        "description": "Removes a kept answer, as its kind's own page does: the rule is deleted, the pattern removed, the tool put back at review, the credentials asked for again. What it covered is asked about from then on; removing a deny lets the request ask again too.",
+        "operationId": "revokeGrant",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The grant's ID, as the list gives it",
+            "explode": false,
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The grant's ID, as the list gives it",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "approvals"
+        ],
+        "x-studio-tier": "step-up"
+      },
+      "get": {
+        "description": "What stays answered in an environment, across kinds: the network rules that allow or deny, the browser patterns that decide actions and what was allowed for a browser's session, the MCP tools someone allowed without review, and the credentials allowed for good, for a time or until a sandbox stops. Only what still holds is listed. Each kind's own page shows and edits its own in full; this is the one list of them all.",
+        "operationId": "listGrants",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the kept answers to this approval kind, such as network or mcp.call",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "Only the kept answers to this approval kind, such as network or mcp.call",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those of this source, such as rule",
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "description": "Only those of this source, such as rule",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Grant"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "approvals"
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/host-ports": {

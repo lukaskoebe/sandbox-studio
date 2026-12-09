@@ -141,6 +141,7 @@ A call to a tool at **Review** shows an **MCP call** card on Home. It names the 
 
 - **Allow once** makes that call.
 - **Always allow this tool** makes it and sets the tool to **Allow**.
+- **Allow this tool for 1 hour**, under the **…** button, makes it and lets agents call the tool without asking for an hour. The tool's row on the server's page shows until when; after that its calls are reviewed again.
 - **Edit** lets you change the arguments first; **Allow with changes** then makes the call once, as you left it, with an optional note. Studio checks your changes against the tool's own rules before the call runs, and the agent hears what you changed.
 - **Deny…** refuses it, with a note the agent reads.
 

@@ -670,7 +670,9 @@ gets through its own helper interface. Design: [credentials](design/credentials.
   the recipe's answer of that format. The first request of a sandbox's run raises a
   `credential.issue` approval and waits up to 100 seconds; **Allow until it stops** holds for
   the run, **Always** (the lifetime `always`) for every sandbox of the teammate, or the sandbox if no
-  teammate owns it (`credential_grants`). Issued credentials are cached per sandbox and
+  teammate owns it (`credential_grants`), and **Allow for 1 hour** (a time) the same with an
+  expiry. An answer that is kept lives in the store only, so
+  [revoking it](approvals.md#standing-answers) makes the next call ask. Issued credentials are cached per sandbox and
   secret until five minutes before they expire, and logged. The answer is checked before the
   cache, so a sandbox that restarts asks again even while its last run's credentials are
   cached.

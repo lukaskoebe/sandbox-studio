@@ -41,6 +41,8 @@ func init() {
 		{name: "approvals", args: "", summary: "List the approvals waiting for you, in every environment.", run: (*call).approvals},
 		{name: "approve", args: "<approval>", summary: "Allow a pending request. A network request gets a rule, for good or with --for 1h, unless --once.", flags: decideFlags, run: decide("allow")},
 		{name: "deny", args: "<approval>", summary: "Deny a pending request. A network request gets a rule, for good or with --for 1h, unless --once.", flags: decideFlags, run: decide("deny")},
+		{name: "answers", args: "", summary: "List the answers that stand in the environment: what is allowed or denied without asking, of every kind.", run: (*call).answers},
+		{name: "revoke", args: "<answer>", summary: "Remove a standing answer by its ID, so what it covered asks again.", run: (*call).revoke},
 		{name: "checkpoints", args: "<sandbox>", summary: "List a sandbox's checkpoints.", run: (*call).checkpoints},
 		{name: "checkpoint", args: "<sandbox> [name]", summary: "Save a checkpoint of a sandbox, named after the time unless a name is given.", run: (*call).checkpoint},
 		{name: "restore", args: "<sandbox> <checkpoint>", summary: "Put a sandbox back to a checkpoint. Asks first, unless --yes.", flags: yesFlag, run: (*call).restore},
@@ -483,6 +485,66 @@ func (c *call) approvals(rest []string) error {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", a.ID, a.Kind, clean(orDash(from)), clean(a.Subject), age(a.CreatedAt))
 	}
 	return w.Flush()
+}
+
+// answers lists the environment's standing answers: the rules, patterns, tools and credentials
+// that decide requests without asking (docs/approvals.md#standing-answers).
+func (c *call) answers(rest []string) error {
+	if err := args(rest); err != nil {
+		return err
+	}
+	env, err := c.environment()
+	if err != nil {
+		return err
+	}
+	var list []approvals.Grant
+	if err := c.client.Do(c.ctx, http.MethodGet, "/api/environments/"+url.PathEscape(env)+"/grants", nil, &list); err != nil {
+		return err
+	}
+	if c.json {
+		return c.printJSON(list)
+	}
+	if len(list) == 0 {
+		fmt.Fprintln(c.opts.Stderr, "No answer stands: every request asks, or is decided by the security level.")
+		return nil
+	}
+	w := c.table()
+	fmt.Fprintln(w, "ID\tKIND\tANSWER\tWHAT\tFOR\tUNTIL\tBY")
+	for _, g := range list {
+		who := "everyone"
+		switch g.Scope {
+		case "teammate":
+			who = orDash(g.Teammate)
+		case "sandbox":
+			who = orDash(g.Sandbox)
+		}
+		until := "removed"
+		switch {
+		case g.Lifetime == approvals.Session:
+			until = "it stops"
+		case g.ExpiresAt != nil:
+			until = "in " + duration(time.Until(*g.ExpiresAt))
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", clean(g.ID), g.Kind, g.Effect, clean(g.What), clean(who), until, orDash(g.Origin))
+	}
+	return w.Flush()
+}
+
+// revoke removes a standing answer by the ID `studio answers` lists.
+func (c *call) revoke(rest []string) error {
+	if err := args(rest, "answer"); err != nil {
+		return err
+	}
+	env, err := c.environment()
+	if err != nil {
+		return err
+	}
+	p := "/api/environments/" + url.PathEscape(env) + "/grants?id=" + url.QueryEscape(rest[0])
+	if err := c.client.Do(c.ctx, http.MethodDelete, p, nil, nil); err != nil {
+		return err
+	}
+	fmt.Fprintf(c.opts.Stdout, "revoked: %s\n", clean(rest[0]))
+	return nil
 }
 
 // sandboxName is the name of a sandbox of any environment, or its ID when it can't be found.

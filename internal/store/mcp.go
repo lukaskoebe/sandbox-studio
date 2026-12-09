@@ -189,7 +189,20 @@ type MCPTool struct {
 	// it read-only: agents may watch it, and its calls count as reads. A new definition clears
 	// it.
 	TreatAsRead bool `json:"treatAsRead" doc:"The user treats the tool as a read though the server doesn't mark it read-only: agents may watch it, and its calls count against the reads' limit. A new definition clears it"`
+	// PolicySource is who set the policy: MCPPolicyManual, MCPPolicyApproval, or empty for the
+	// one the tool was pinned with. PolicyAt is when, zero for the pinned one.
+	PolicySource string    `json:"policySource,omitempty" enum:"manual,approval" doc:"Read-only: who set the policy: manual for the server's page or a suggestion, approval for an answer to a call's card. Absent for the policy the tool was pinned with"`
+	PolicyAt     time.Time `json:"-"`
+	// PolicyUntil, for allow, is when the tool is at review again; nil is never. A tool whose
+	// time is up reads as at review.
+	PolicyUntil *time.Time `json:"policyUntil,omitempty" doc:"Read-only: for allow that an answer gave for a time, when the tool is at review again"`
 }
+
+// MCP tool policy sources.
+const (
+	MCPPolicyManual   = "manual"
+	MCPPolicyApproval = "approval"
+)
 
 // MCPCall is a tool call an agent made through Studio.
 type MCPCall struct {
@@ -722,15 +735,26 @@ func (s *Store) MCPServersFor(ctx context.Context, sb Sandbox) ([]MCPServer, err
 		sb.EnvironmentID, sb.ID)
 }
 
-const mcpToolCols = "mcp_id, name, def, def_hash, prev_def, policy, state, seen_at, changed_at, treat_as_read"
+const mcpToolCols = "mcp_id, name, def, def_hash, prev_def, policy, state, seen_at, changed_at, treat_as_read, policy_source, policy_at, policy_until"
 
 func scanMCPTool(row interface{ Scan(...any) error }) (MCPTool, error) {
 	var t MCPTool
 	var def, prev string
-	var seen, changed int64
-	err := row.Scan(&t.MCPID, &t.Name, &def, &t.Hash, &prev, &t.Policy, &t.State, &seen, &changed, &t.TreatAsRead)
+	var seen, changed, policyAt int64
+	var until sql.NullInt64
+	err := row.Scan(&t.MCPID, &t.Name, &def, &t.Hash, &prev, &t.Policy, &t.State, &seen, &changed, &t.TreatAsRead, &t.PolicySource, &policyAt, &until)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
+	}
+	if policyAt != 0 {
+		t.PolicyAt = time.Unix(policyAt, 0)
+	}
+	// An allow for a time that is up: the tool is at review, as before the answer.
+	if t.PolicyUntil = unixPtr(until); t.PolicyUntil != nil && (t.Policy != MCPAllow || !t.PolicyUntil.After(time.Now())) {
+		if t.Policy == MCPAllow {
+			t.Policy, t.PolicySource, t.PolicyAt = MCPReview, "", time.Time{}
+		}
+		t.PolicyUntil = nil
 	}
 	t.Def = json.RawMessage(def)
 	if prev != "" {
@@ -787,10 +811,14 @@ func putMCPToolTx(ctx context.Context, tx *sql.Tx, t MCPTool) error {
 	if t.ChangedAt.IsZero() {
 		changed = seen
 	}
-	// The user's Treat as read is for the definition they saw: a new one clears it.
+	// The user's Treat as read is for the definition they saw: a new one clears it. Who set
+	// the policy, and until when, stays with a policy that stays.
 	_, err := tx.ExecContext(ctx, `INSERT INTO mcp_tools (mcp_id, name, def, def_hash, prev_def, policy, state, seen_at, changed_at, treat_as_read)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (mcp_id, name) DO UPDATE SET def = excluded.def, def_hash = excluded.def_hash, prev_def = excluded.prev_def,
+			policy_source = CASE WHEN mcp_tools.policy = excluded.policy THEN mcp_tools.policy_source ELSE '' END,
+			policy_at = CASE WHEN mcp_tools.policy = excluded.policy THEN mcp_tools.policy_at ELSE 0 END,
+			policy_until = CASE WHEN mcp_tools.policy = excluded.policy THEN mcp_tools.policy_until ELSE NULL END,
 			policy = excluded.policy, state = excluded.state, seen_at = excluded.seen_at, changed_at = excluded.changed_at,
 			treat_as_read = CASE WHEN mcp_tools.def_hash = excluded.def_hash THEN mcp_tools.treat_as_read ELSE 0 END`,
 		t.MCPID, t.Name, string(t.Def), t.Hash, string(t.PrevDef), t.Policy, t.State, seen, changed, t.TreatAsRead)
@@ -822,12 +850,12 @@ func MCPToolTx(ctx context.Context, tx Tx, mcpID, name string) (MCPTool, error) 
 	return scanMCPTool(tx.QueryRowContext(ctx, "SELECT "+mcpToolCols+" FROM mcp_tools WHERE mcp_id = ? AND name = ?", mcpID, name))
 }
 
-// SetMCPToolPolicyTx is SetMCPToolPolicy inside tx.
+// SetMCPToolPolicyTx is SetMCPToolPolicy inside tx. The policy is a person's, and for good.
 func SetMCPToolPolicyTx(ctx context.Context, tx Tx, mcpID, name, policy string) error {
-	res, err := tx.ExecContext(ctx, `UPDATE mcp_tools SET policy = ?,
+	res, err := tx.ExecContext(ctx, `UPDATE mcp_tools SET policy = ?, policy_source = ?, policy_at = ?, policy_until = NULL,
 		prev_def = CASE WHEN state = 'changed' THEN '' ELSE prev_def END,
 		state = CASE WHEN state = 'changed' THEN 'seen' ELSE state END
-		WHERE mcp_id = ? AND name = ?`, policy, mcpID, name)
+		WHERE mcp_id = ? AND name = ?`, policy, MCPPolicyManual, now(), mcpID, name)
 	if err != nil {
 		return err
 	}
@@ -837,14 +865,23 @@ func SetMCPToolPolicyTx(ctx context.Context, tx Tx, mcpID, name, policy string) 
 	return nil
 }
 
-// AllowMCPToolAsSeen allows a tool from now on, as "Always allow" on a call's card does, but
-// only while its definition is still the one the card was made against (hash): a tool that
-// changed since keeps its policy and its own card. ErrNotFound if the tool is gone or changed.
-func (s *Store) AllowMCPToolAsSeen(ctx context.Context, mcpID, name, hash string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE mcp_tools SET policy = ?,
+// AllowMCPToolAsSeen allows a tool from now on, as "Always allow" on a call's card does, or
+// until a time (until, nil for good), but only while its definition is still the one the card
+// was made against (hash): a tool that changed since keeps its policy and its own card.
+// ErrNotFound if the tool is gone or changed.
+func (s *Store) AllowMCPToolAsSeen(ctx context.Context, mcpID, name, hash string, until *time.Time) error {
+	// A tool already allowed for good, or for longer, stays so: an answer for an hour doesn't
+	// cut it short. standing is that case; an allow whose time is up doesn't stand.
+	const standing = "(policy = 'allow' AND (policy_until IS NULL OR policy_until > @now) AND @until IS NOT NULL AND (policy_until IS NULL OR policy_until >= @until))"
+	res, err := s.db.ExecContext(ctx, `UPDATE mcp_tools SET policy = 'allow',
+		policy_source = CASE WHEN `+standing+` THEN policy_source ELSE @source END,
+		policy_at = CASE WHEN `+standing+` THEN policy_at ELSE @now END,
+		policy_until = CASE WHEN `+standing+` THEN policy_until ELSE @until END,
 		prev_def = CASE WHEN state = 'changed' THEN '' ELSE prev_def END,
 		state = CASE WHEN state = 'changed' THEN 'seen' ELSE state END
-		WHERE mcp_id = ? AND name = ? AND def_hash = ?`, MCPAllow, mcpID, name, hash)
+		WHERE mcp_id = @mcp AND name = @name AND def_hash = @hash`,
+		sql.Named("source", MCPPolicyApproval), sql.Named("now", now()), sql.Named("until", unixOrNil(until)),
+		sql.Named("mcp", mcpID), sql.Named("name", name), sql.Named("hash", hash))
 	if err != nil {
 		return err
 	}

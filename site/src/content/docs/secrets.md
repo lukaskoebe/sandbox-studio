@@ -35,7 +35,7 @@ For **AWS access key**, enter the access key ID and secret access key, and optio
 
 The secret's name becomes an AWS profile, in lower case, in the computer's `~/.aws/config`; Studio adds it there without touching the rest of the file. When a computer sees one AWS secret, `AWS_PROFILE` selects it, so `aws` and the SDKs use it without further setup; with several, choose one with `--profile` or `AWS_PROFILE`.
 
-The first time a computer asks for credentials, a **Credentials** card waits for you on Home, and the count at the top right of Studio's other pages lists it: **Allow until it stops** lets that computer have them until it stops, **Always allow for** a teammate lets every computer of that teammate have them, and **Deny once** refuses; for a computer without a teammate, **Always allow** is for that computer only. The credentials last an hour and the tools renew them on their own; the computer never sees the access key itself.
+The first time a computer asks for credentials, a **Credentials** card waits for you on Home, and the count at the top right of Studio's other pages lists it: **Allow until it stops** lets that computer have them until it stops, **Always allow for** a teammate lets every computer of that teammate have them, and **Deny once** refuses; for a computer without a teammate, **Always allow** is for that computer only. **Allow for 1 hour**, under the **…** button, does what Always allow does, for an hour. The credentials last an hour and the tools renew them on their own; the computer never sees the access key itself.
 
 Kinds for other services that sign their requests will follow.
 

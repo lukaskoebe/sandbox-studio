@@ -31,7 +31,7 @@ var tierLists = map[remote.Tier][]string{
 		// templates and builds
 		"listTemplates", "getTemplate", "getTemplateSpecVocabulary", "listBuildJobs", "getBuildJob", "getBuildJobLog",
 		// approvals, network and recordings
-		"listApprovals", "listEnvironmentApprovals", "getApproval", "getReviewer", "listRules", "listConnections", "getRecording", "listRecordedRequests",
+		"listApprovals", "listEnvironmentApprovals", "getApproval", "getReviewer", "listRules", "listGrants", "listConnections", "getRecording", "listRecordedRequests",
 		"listPrivateHosts", "listHostPorts",
 		// chats, teammates, tasks and Lead
 		"listChats", "listSandboxChats", "getChat", "listTeammates", "getTeammate", "teammateTimeline", "listHeartbeats", "listTeammateTasks",
@@ -100,7 +100,7 @@ var tierLists = map[remote.Tier][]string{
 		// pushes and pull requests
 		"openPullRequest", "pushAgain", "revertApproval",
 		// rules and security levels
-		"createRule", "updateRule", "deleteRule", "setSecurityLevel", "setTeammateSecurityLevel",
+		"createRule", "updateRule", "deleteRule", "revokeGrant", "setSecurityLevel", "setTeammateSecurityLevel",
 		// teammates
 		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setLeadSettings",
 		"setTeammateTurns",

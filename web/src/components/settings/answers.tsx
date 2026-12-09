@@ -1,0 +1,171 @@
+import { useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { SealCheckIcon } from "@phosphor-icons/react"
+import { toast } from "sonner"
+import { EmptyState } from "@/components/empty-state"
+import { SettingsPage } from "@/components/settings/page"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { $api, errorMessage, type Grant } from "@/lib/api/client"
+import { ago, when } from "@/lib/time"
+
+const explanation =
+  "What is answered without asking, across kinds: network rules, browser actions, MCP tools and credentials you allowed or denied for good, for a time, or until a computer or browser stops. Revoke one and what it covered asks again."
+
+/** What a standing answer is about, by the approval kind it answers. */
+const kindLabels: Record<string, string> = {
+  network: "Network",
+  "network.request": "Network",
+  "browser.action": "Browser",
+  "mcp.call": "MCP tool",
+  "credential.issue": "Credentials",
+}
+
+const originLabels: Record<NonNullable<Grant["origin"]>, string> = {
+  manual: "Set by hand",
+  approval: "From an approval",
+  reviewer: "By the AI reviewer",
+  curated: "From the curated list",
+}
+
+/** Whom an answer covers: everyone in the environment, a teammate, or one computer. */
+function covers(g: Grant): string {
+  if (g.scope === "teammate") return g.teammate || "A teammate that is gone"
+  if (g.scope === "sandbox") return g.sandbox || "A computer that is gone"
+  return "Everyone"
+}
+
+/** Until when an answer stands. */
+function until(g: Grant): string {
+  if (g.lifetime === "session") {
+    return g.source === "browser-session"
+      ? "Until the browser stops"
+      : "Until the computer stops"
+  }
+  return g.expiresAt ? `Until ${when(g.expiresAt)}` : "Until revoked"
+}
+
+/** Settings → Standing answers: every kept answer of the environment, and Revoke. */
+export function AnswersSettings({ env }: { env: string }) {
+  const queryClient = useQueryClient()
+  const grants = $api.useQuery("get", "/api/environments/{env}/grants", {
+    params: { path: { env } },
+  })
+  const revoke = $api.useMutation("delete", "/api/environments/{env}/grants")
+  const [revoking, setRevoking] = useState("")
+  const list = grants.data ?? []
+
+  const remove = async (g: Grant) => {
+    setRevoking(g.id)
+    try {
+      await revoke.mutateAsync({
+        params: { path: { env }, query: { id: g.id } },
+      })
+      toast.success(`Revoked: ${g.what}`)
+    } catch (err) {
+      toast.error(`Could not revoke it: ${errorMessage(err)}`)
+    }
+    setRevoking("")
+    void queryClient.invalidateQueries({
+      queryKey: ["get", "/api/environments/{env}/grants"],
+    })
+    void queryClient.invalidateQueries({
+      queryKey: ["get", "/api/environments/{env}/rules"],
+    })
+  }
+
+  return (
+    <SettingsPage title="Standing answers" intro={explanation}>
+      {grants.isPending ? (
+        <Spinner className="mx-auto block" />
+      ) : grants.isError ? (
+        <p className="text-xs text-muted-foreground" role="alert">
+          Could not list the answers: {errorMessage(grants.error)}
+        </p>
+      ) : list.length ? (
+        <div className="rounded-lg ring-1 ring-foreground/10">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Answer</TableHead>
+                <TableHead>What</TableHead>
+                <TableHead className="max-md:hidden">For</TableHead>
+                <TableHead className="max-md:hidden">Stands</TableHead>
+                <TableHead>
+                  <span className="sr-only">Revoke</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {list.map((g) => (
+                <TableRow key={g.id} data-grant={g.id}>
+                  <TableCell>
+                    <Badge
+                      variant={g.effect === "deny" ? "destructive" : "outline"}
+                    >
+                      {g.effect === "deny" ? "Deny" : "Allow"}
+                    </Badge>
+                  </TableCell>
+                  {/* On a phone the row is the answer, what it covers and Revoke: for whom
+                      and until when move under the name, which wraps there. */}
+                  <TableCell className="w-full max-w-0 whitespace-normal">
+                    <span className="grid">
+                      <span
+                        className="font-medium wrap-anywhere md:truncate"
+                        title={g.what}
+                      >
+                        {g.what}
+                      </span>
+                      <span className="text-caption text-muted-foreground md:hidden">
+                        {covers(g)} · {until(g)}
+                      </span>
+                      <span className="text-caption text-muted-foreground md:truncate">
+                        {[
+                          kindLabels[g.kind] ?? g.kind,
+                          g.origin && originLabels[g.origin],
+                          g.createdAt && ago(g.createdAt),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap max-md:hidden">
+                    {covers(g)}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-muted-foreground max-md:hidden">
+                    {until(g)}
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={revoking === g.id}
+                      aria-label={`Revoke ${g.what}`}
+                      onClick={() => void remove(g)}
+                    >
+                      Revoke
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <EmptyState icon={SealCheckIcon} title="No standing answers">
+          Every request asks, or the security level decides it.
+        </EmptyState>
+      )}
+    </SettingsPage>
+  )
+}

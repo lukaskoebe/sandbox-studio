@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 import {
+  ClockIcon,
   DotsThreeIcon,
   EyeSlashIcon,
   PencilSimpleIcon,
@@ -113,7 +114,7 @@ function useDecideCall(approval: Approval) {
   }
   const send = (
     action: "allow" | "deny" | "dismiss",
-    more: { lifetime?: "always"; note?: string } = {}
+    more: { lifetime?: "always" | "1h"; note?: string } = {}
   ) =>
     // mutateAsync rather than mutate's onSuccess: the card leaves the list, and unmounts, as
     // soon as the approvals event comes, which can be before the answer does.
@@ -139,7 +140,7 @@ function useDecideCall(approval: Approval) {
   const busy = (action: string, remember = false) =>
     decide.isPending &&
     decide.variables.body.action === action &&
-    (decide.variables.body.lifetime === "always") === remember
+    !!decide.variables.body.lifetime === remember
   // 409: decided meanwhile, which the refetch shows.
   const editError =
     allowEdited.error && errorStatus(allowEdited.error) !== 409
@@ -443,6 +444,20 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
             <DotsThreeIcon weight="bold" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-64">
+            {!editing && !draft && (
+              <DropdownMenuItem
+                disabled={pending}
+                onClick={() => send("allow", { lifetime: "1h" })}
+              >
+                <ClockIcon />
+                <span className="grid">
+                  Allow this tool for 1 hour
+                  <span className="text-caption text-muted-foreground">
+                    Agents call it without asking until then
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem
               disabled={pending}
               onClick={() => send("dismiss")}

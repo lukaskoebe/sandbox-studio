@@ -123,6 +123,7 @@ that scrolls sideways, with a rule between the groups. Its sections:
 | Environment | Name and file (`environment`) | the environment's name, the environment file (export and import), and deleting the environment after its name is typed |
 | | AI providers (`providers`) | AI providers of the environment |
 | | Git forges (`forges`) | the git forges of the environment |
+| | Standing answers (`answers`) | every kept answer of the environment across kinds, with Revoke (`components/settings/answers.tsx`, [approvals](approvals.md#standing-answers)); on a phone a row keeps the answer, what it covers and Revoke, and whom it covers and until when move under the name |
 | This browser | Appearance (`appearance`) | the style (Pixel or Quiet), the text size, and light or dark, which the sidebar's foot also sets |
 | | Notifications (`notifications`) | the browser's permission to notify, and the notice about held connections |
 

@@ -377,6 +377,12 @@ test("an AWS access key gives a sandbox a profile, and its credentials are asked
     await expect(
       card.getByRole("button", { name: "Always allow", exact: true })
     ).toBeVisible()
+    // For a time is a choice too, beside until it stops and always.
+    await card.getByRole("button", { name: "More decisions" }).click()
+    await expect(
+      page.getByRole("menuitem", { name: /Allow for 1 hour/ })
+    ).toBeVisible()
+    await page.keyboard.press("Escape")
     await card.getByRole("button", { name: "Deny once" }).click()
     await expect(card).toHaveCount(0)
     await expect

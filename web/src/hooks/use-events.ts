@@ -17,6 +17,7 @@ const stale: Record<string, string[]> = {
     "/api/approvals",
     "/api/environments/{env}/approvals",
     "/api/environments/{env}/approvals/{id}",
+    "/api/environments/{env}/grants",
     "/api/environments/{env}/lead",
     "/api/environments/{env}/lead/days/{day}",
     "/api/environments/{env}/lead/plans",
@@ -33,7 +34,7 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/lead/plans/{plan}",
     "/api/environments/{env}/lead/orders",
   ],
-  rules: ["/api/environments/{env}/rules"],
+  rules: ["/api/environments/{env}/rules", "/api/environments/{env}/grants"],
   // An MCP server, its tools, its calls or where it goes changed; a computer may need a restart.
   mcp: [
     "/api/environments/{env}/mcp",
@@ -45,6 +46,7 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/mcp/{id}/log",
     "/api/environments/{env}/mcp/{id}/companions/{name}/log",
     "/api/environments/{env}/sandboxes/{id}/mcp",
+    "/api/environments/{env}/grants",
   ],
   secrets: ["/api/environments/{env}/secrets"],
   // A teammate's soul shows in its proposals' cards, against the instructions as they are now.

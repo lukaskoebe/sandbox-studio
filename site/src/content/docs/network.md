@@ -141,3 +141,11 @@ Reports that Chromium sends sites on its own, such as Network Error Logging, are
 ## Browser and Git approvals are separate
 
 The network policy controls which hosts a computer can reach. Browser actions that change a page can also need a **browser action** approval. Git pushes to a forge configured in **Settings → Git forges** use **Git push** review. A network allow does not approve either of those actions. When git connects over SSH to a forge's host, the card says *This is git over SSH*, points to the repository's `https://` URL, and offers **Add forge for** the host when Studio has none. See [Browser](../browser/) and [Git review](../git-review/).
+
+## Standing answers
+
+An answer you keep decides later requests without asking: a rule, a browser action allowed on a site, an MCP tool set to Allow from its card, credentials a teammate may have. **Settings → Standing answers** lists all of them for the environment in one table, including what you allowed only until a browser or a computer stops, which no other page shows.
+
+Each row says whether it allows or denies, what it covers, whom it covers (everyone, a teammate or one computer), where it came from (set by hand, an approval, the AI reviewer or the curated list) and until when it stands. **Revoke** removes it, so what it covered asks again: the rule is deleted, the browser pattern removed, the tool put back at Review, the credentials asked for again. Each kind's own page still shows and edits its own in full.
+
+From a shell, `studio answers` prints the same list and `studio revoke <id>` removes one; see the [command line](../cli/).

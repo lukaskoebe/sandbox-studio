@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **What stays answered is in one list, and more of it can be for a time.** A rule, a browser
+  action allowed on a site, an MCP tool allowed without review and credentials a teammate may
+  have were each kept on a page of their own, and what was allowed until a browser or a computer
+  stops showed nowhere. Settings → Standing answers lists them all, with whom each covers, where
+  it came from and until when, and Revoke makes what it covered ask again. `studio answers` and
+  `studio revoke <id>` do the same from a shell. A browser action, an MCP tool and credentials
+  can now be allowed for an hour from More decisions on their card, or for any time with
+  `studio approve <id> --for 2h`; an MCP server's page shows until when a tool is allowed.
 - **Every approval is answered the same way, and `studio approve` can allow for a time.** How
   long an answer holds had a different spelling for each kind of request: a rule's expiry for the
   network, "remember" for a browser action or an MCP tool, an action of its own for once. An

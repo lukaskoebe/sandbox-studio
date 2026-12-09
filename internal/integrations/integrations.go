@@ -161,6 +161,18 @@ func (s Set) Routes() []gateway.VirtualHost {
 	return out
 }
 
+// GrantSources are the stores of kept answers of the integrations that have one: an
+// integration with a GrantSources method (docs/approvals.md#standing-answers).
+func (s Set) GrantSources() approvals.Sources {
+	var out approvals.Sources
+	for _, in := range s {
+		if g, ok := in.(interface{ GrantSources() []approvals.Source }); ok {
+			out = append(out, g.GrantSources()...)
+		}
+	}
+	return out
+}
+
 // Kind returns the settler for an approval kind, if an integration owns it.
 func (s Set) Kind(kind string) (ApprovalKind, bool) {
 	for _, i := range s {

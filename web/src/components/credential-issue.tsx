@@ -1,5 +1,12 @@
+import { ClockIcon, DotsThreeIcon } from "@phosphor-icons/react"
 import { useDecideApproval } from "@/components/approval-decision"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
 import type { Approval } from "@/lib/api/client"
 
@@ -12,21 +19,21 @@ function short(d: string) {
  * Answers a credential.issue card: a tool in a sandbox asks, through its credential helper, for
  * credentials made from a secret with a kind. Allow lets the sandbox have them until it stops;
  * Always lets every sandbox of the teammate (or this sandbox, if no teammate owns it) have them
- * from now on. The secret itself never reaches the sandbox either way.
+ * from now on, and "for 1 hour" does for that long. The secret itself never reaches the
+ * sandbox either way.
  */
 export function CredentialIssueDecision({ approval }: { approval: Approval }) {
   const p = approval.credentialIssue
   const decide = useDecideApproval()
   const env = approval.environmentId
-  const send = (action: "allow" | "deny", remember = false) =>
+  const send = (action: "allow" | "deny", lifetime?: "always" | "1h") =>
     decide.mutate({
       params: { path: { env, id: approval.id } },
-      body: {
-        action,
-        scope: "environment",
-        ...(remember ? { lifetime: "always" } : {}),
-      },
+      body: { action, scope: "environment", ...(lifetime ? { lifetime } : {}) },
     })
+  const whose = p?.teammateName
+    ? `Every computer of ${p.teammateName} gets them without asking`
+    : "This computer gets them without asking"
   return (
     <div className="grid gap-2">
       {p && (
@@ -38,6 +45,33 @@ export function CredentialIssueDecision({ approval }: { approval: Approval }) {
         </p>
       )}
       <div className="flex flex-wrap items-center gap-1.5">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="More decisions"
+              />
+            }
+          >
+            <DotsThreeIcon weight="bold" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-64">
+            <DropdownMenuItem
+              disabled={decide.isPending || !p}
+              onClick={() => send("allow", "1h")}
+            >
+              <ClockIcon />
+              <span className="grid">
+                Allow for 1 hour
+                <span className="text-caption text-muted-foreground">
+                  {whose} until then
+                </span>
+              </span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           variant="ghost"
           size="xs"
@@ -51,12 +85,8 @@ export function CredentialIssueDecision({ approval }: { approval: Approval }) {
           size="sm"
           className="ml-auto"
           disabled={decide.isPending || !p}
-          title={
-            p?.teammateName
-              ? `Every computer of ${p.teammateName} gets them without asking`
-              : "This computer gets them without asking"
-          }
-          onClick={() => send("allow", true)}
+          title={whose}
+          onClick={() => send("allow", "always")}
         >
           {p?.teammateName
             ? `Always allow for ${p.teammateName}`
