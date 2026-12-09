@@ -209,6 +209,27 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
     )
     expect(await term.result("mcpcli", 2 * 60_000)).toBe("ok")
 
+    // A job runs apart from the terminal's shell in the guest agent: its output reaches Studio,
+    // which records it, and stop ends it (docs/agent-cli.md#jobs).
+    await term.run(
+      `r=failed; studio job start --name livejob -- 'echo job-out; sleep 300' && sleep 2 && ` +
+        `studio job logs livejob | grep -q job-out && studio job list | grep -q livejob && r=ok; echo "jobstart=$r"`
+    )
+    expect(await term.result("jobstart", 2 * 60_000)).toBe("ok")
+    const runningJobs = async () => {
+      const res = await page.request.get(
+        `/api/environments/${env}/jobs?sandboxId=${id}&running=true`
+      )
+      expect(res.ok(), await res.text()).toBe(true)
+      return ((await res.json()) as { name: string }[]).map((j) => j.name)
+    }
+    expect(await runningJobs()).toContain("livejob")
+    await term.run(
+      `r=failed; studio job stop livejob && r=ok; echo "jobstop=$r"`
+    )
+    expect(await term.result("jobstop", 60_000)).toBe("ok")
+    await expect.poll(runningJobs, { timeout: 30_000 }).not.toContain("livejob")
+
     // The companion runs beside the server's program, on a terminal of its own that shows
     // the program's screen. The page opens in a tab of its own, so the computer's stays.
     const companions = await page.context().newPage()
