@@ -33,6 +33,9 @@ func (j *jobCaller) caller() *fakeCaller {
 			return map[string]any{"jobs": []agentproto.JobInfo{j.job}}, nil
 		case agentproto.MethodJobLogs:
 			j.asked = append(j.asked, p)
+			if len(j.logs) == 0 {
+				return agentproto.JobLogs{}, nil
+			}
 			l := j.logs[min(n, len(j.logs)-1)]
 			n++
 			return l, nil
@@ -136,8 +139,15 @@ func TestJobListAndStop(t *testing.T) {
 	if r := runCLI(t, j.caller(), "", nil, "job", "stop"); r.code != ExitUsage {
 		t.Fatalf("no name: %d", r.code)
 	}
-	j.job.State = "running"
-	if r := runCLI(t, j.caller(), "", nil, "job", "restart", "dev"); r.code != ExitOK || !strings.Contains(r.stdout, "dev runs") {
+	// The restarted job's port answers, on a port of the test's own: a fixed one may be taken,
+	// or free, on the machine running it.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	j.job.State, j.job.Port = "running", ln.Addr().(*net.TCPAddr).Port
+	if r := runCLI(t, j.caller(), "", nil, "job", "restart", "dev"); r.code != ExitOK || !strings.Contains(r.stdout, "dev runs") || !strings.Contains(r.stdout, "It answers on port") {
 		t.Fatalf("restart: %d %q %q", r.code, r.stdout, r.stderr)
 	}
 }
