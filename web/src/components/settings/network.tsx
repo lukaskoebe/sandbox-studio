@@ -102,6 +102,11 @@ function LocalNetworkSection({ env }: { env: string }) {
   const [editError, setEditError] = useState<string>()
   const [proposal, setProposal] = useState<Proposal>()
   const hosts = list.data ?? []
+  // An entry for this machine's own address points at This machine, which can open its ports.
+  const open = $api.useQuery("get", "/api/environments/{env}/host-ports", {
+    params: { path: { env } },
+  })
+  const saveOpen = useSaveHostPorts(env)
 
   const save = $api.useMutation(
     "put",
@@ -246,7 +251,23 @@ function LocalNetworkSection({ env }: { env: string }) {
                 >
                   <span className="grid min-w-0 flex-1 gap-0.5">
                     <span className="truncate font-mono">{h.host}</span>
-                    <LANNameHint host={h.host} />
+                    {/* The name of this machine's own address reaches nothing. */}
+                    {!(h.unreachable && isAddress(h.host)) && (
+                      <LANNameHint host={h.host} />
+                    )}
+                    {h.unreachable && (
+                      <HostUnreachable
+                        entry={h}
+                        open={open.isSuccess ? (open.data ?? []) : undefined}
+                        pending={saveOpen.isPending}
+                        onOpen={(ports) =>
+                          saveOpen.mutate({
+                            params: { path: { env } },
+                            body: { ports },
+                          })
+                        }
+                      />
+                    )}
                   </span>
                   <span className="shrink-0 font-mono text-caption text-muted-foreground">
                     Ports {portsOf(h).join(", ")}
@@ -546,16 +567,75 @@ function LANNameHint({ host }: { host: string }) {
   )
 }
 
-/** The ports of this computer open to sandboxes, as host.studio.internal. */
-function HostPortsSection({ env }: { env: string }) {
+/** Whether a listed host is one address, not a name or a range. */
+function isAddress(host: string) {
+  const m = ipv4.exec(host)
+  return !!m && !m[5]
+}
+
+/**
+ * Why computers don't reach some addresses an entry lists, as Studio says: this machine's own
+ * addresses, which the gateway refuses whatever the list says. A service on this machine is
+ * reached through This machine instead, so an entry for one such address can open its ports
+ * there.
+ */
+function HostUnreachable({
+  entry,
+  open,
+  pending,
+  onOpen,
+}: {
+  entry: PrivateHost
+  /** The ports open under This machine, while they load undefined. */
+  open: number[] | undefined
+  pending: boolean
+  onOpen: (ports: number[]) => void
+}) {
+  const ports = portsOf(entry)
+  const closed = open ? ports.filter((p) => !open.includes(p)) : []
+  const many = ports.length > 1
+  return (
+    <span className="grid justify-items-start gap-1.5">
+      <span
+        role="note"
+        className="flex gap-1.5 text-caption/relaxed whitespace-normal text-amber-700 dark:text-amber-400"
+      >
+        <WarningIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
+        <span>{entry.unreachable}</span>
+      </span>
+      {isAddress(entry.host) &&
+        open &&
+        (closed.length > 0 ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={() => onOpen([...open, ...closed])}
+          >
+            {pending ? (
+              <Spinner data-icon="inline-start" />
+            ) : (
+              <DesktopIcon data-icon="inline-start" />
+            )}
+            Open {closed.length > 1 ? "ports" : "port"} {closed.join(", ")}{" "}
+            under This machine
+          </Button>
+        ) : (
+          <span className="text-caption text-muted-foreground">
+            {many ? "Ports" : "Port"} {ports.join(", ")} {many ? "are" : "is"}{" "}
+            open under This machine: computers connect to{" "}
+            <span className="font-mono">host.studio.internal</span>.
+          </span>
+        ))}
+    </span>
+  )
+}
+
+/** Saves the ports of this computer open to sandboxes, for both sections of the page. */
+function useSaveHostPorts(env: string, onSaved?: () => void) {
   const queryClient = useQueryClient()
-  const list = $api.useQuery("get", "/api/environments/{env}/host-ports", {
-    params: { path: { env } },
-  })
-  const [port, setPort] = useState("")
-  const ports = list.data ?? []
-  const parsed = parsePorts(port)
-  const save = $api.useMutation("put", "/api/environments/{env}/host-ports", {
+  return $api.useMutation("put", "/api/environments/{env}/host-ports", {
     // The answer is the ports as saved: another change made before they reload builds on them.
     onSuccess: (saved) => {
       queryClient.setQueryData(
@@ -573,13 +653,24 @@ function HostPortsSection({ env }: { env: string }) {
       queryClient.invalidateQueries({
         queryKey: ["get", "/api/environments/{env}/rules"],
       })
-      setPort("")
+      onSaved?.()
     },
     onError: (err) =>
       toast.error("Could not save the open ports", {
         description: errorMessage(err),
       }),
   })
+}
+
+/** The ports of this computer open to sandboxes, as host.studio.internal. */
+function HostPortsSection({ env }: { env: string }) {
+  const list = $api.useQuery("get", "/api/environments/{env}/host-ports", {
+    params: { path: { env } },
+  })
+  const [port, setPort] = useState("")
+  const ports = list.data ?? []
+  const parsed = parsePorts(port)
+  const save = useSaveHostPorts(env, () => setPort(""))
   const write = (next: number[]) =>
     save.mutate({ params: { path: { env } }, body: { ports: next } })
   const add = () => {

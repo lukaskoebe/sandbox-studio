@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **The local network list says when an entry is this machine.** An entry for one of this
+  machine's own addresses, such as its address on the Wi-Fi, was saved and shown like any other,
+  but Studio never lets a computer reach this machine by address, so a service running here, such
+  as one an MCP server talks to, stayed unreachable and its connections closed at once.
+  Settings → Ports and LAN now marks such an entry and says how this machine is reached, and
+  **Open port … under This machine** opens its ports there, for `host.studio.internal`. A range
+  that includes this machine's addresses names them. The API's local network list carries the
+  reason as `unreachable`, as rules do.
 - **What stays answered is in one list, and more of it can be for a time.** A rule, a browser
   action allowed on a site, an MCP tool allowed without review and credentials a teammate may
   have were each kept on a page of their own, and what was allowed until a browser or a computer

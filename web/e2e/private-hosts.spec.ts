@@ -148,6 +148,69 @@ test("Settings > Ports and LAN opens and closes ports of this computer", async (
     .toEqual([])
 })
 
+test("an entry for this machine's own address says so, and opens its port under This machine", async ({
+  page,
+  api,
+  env,
+}) => {
+  const host = "192.168.178.40"
+  const note =
+    "192.168.178.40 is this machine's own address, which computers never reach by address. For a service on this machine, open its port under This machine and connect to host.studio.internal instead."
+  type Entry = { host: string; ports: number[] | null; unreachable?: string }
+  const url = `/api/environments/${env}/private-hosts`
+  const before = (await api.json<Entry[] | null>("GET", url)) ?? []
+  // Which addresses are this machine's differs from one machine to the next, so the list Studio
+  // answers with marks this one, as it marks this machine's own addresses (internal/gateway).
+  await page.route(`**${url}`, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    const list = ((await response.json()) as Entry[] | null) ?? []
+    await route.fulfill({
+      response,
+      json: list.map((h) =>
+        h.host === host ? { ...h, unreachable: note } : h
+      ),
+    })
+  })
+  await api.json("PUT", url, {
+    hosts: [
+      ...before.map((h) => ({ host: h.host, ports: h.ports ?? [] })),
+      { host, ports: [8123] },
+    ],
+  })
+  try {
+    await page.goto(`/e/${env}/settings/ports`)
+    const row = page
+      .getByRole("list", { name: "Local network" })
+      .getByRole("listitem")
+      .filter({ hasText: host })
+    await expect(row.getByRole("note")).toHaveText(note)
+    // Its name under lan.studio.internal reaches nothing either.
+    await expect(row).not.toContainText("lan.studio.internal")
+
+    await row
+      .getByRole("button", { name: "Open port 8123 under This machine" })
+      .click()
+    await expect(page.getByRole("list", { name: "Open ports" })).toContainText(
+      "host.studio.internal:8123"
+    )
+    await expect(row).toContainText(
+      "Port 8123 is open under This machine: computers connect to host.studio.internal."
+    )
+    await expect(row.getByRole("button", { name: /^Open port/ })).toHaveCount(0)
+    await expect
+      .poll(() =>
+        api.json<number[]>("GET", `/api/environments/${env}/host-ports`)
+      )
+      .toEqual([8123])
+  } finally {
+    await api.json("PUT", url, {
+      hosts: before.map((h) => ({ host: h.host, ports: h.ports ?? [] })),
+    })
+    await api.json("PUT", `/api/environments/${env}/host-ports`, { ports: [] })
+  }
+})
+
 test("a rule no sandbox can reach says so, and why", async ({
   page,
   api,

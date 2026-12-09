@@ -105,10 +105,12 @@ type Server struct {
 	// Jobs records the jobs agents start (docs/agent-cli.md#jobs); its endpoints answer 503
 	// without it.
 	Jobs *jobs.Service
-	// Reach says why no sandbox can make the connections a rule allows (Rule.Unreachable); nil
-	// leaves rules without warnings.
+	// Reach says why no sandbox can make the connections a rule allows (Rule.Unreachable), or
+	// reach some addresses a local network entry lists (PrivateHost.Unreachable); nil leaves
+	// both without warnings.
 	Reach interface {
 		Unreachable(context.Context, store.Rule) string
+		PrivateHostUnreachable(store.PrivateHost) string
 	}
 	// Templates removes an environment's template images when it is deleted, after its
 	// records; nil has none to remove.

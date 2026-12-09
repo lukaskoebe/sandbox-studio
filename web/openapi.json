@@ -12895,6 +12895,10 @@
               "array",
               "null"
             ]
+          },
+          "unreachable": {
+            "description": "Read-only: why sandboxes don't reach some of the addresses the entry lists, such as an address of this computer; empty when they reach them all or Studio can't tell",
+            "type": "string"
           }
         },
         "required": [

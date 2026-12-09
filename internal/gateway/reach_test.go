@@ -2,6 +2,9 @@ package gateway
 
 import (
 	"context"
+	"errors"
+	"net"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -53,5 +56,45 @@ func TestUnreachableRules(t *testing.T) {
 	closed := &Gateway{}
 	if got := closed.Unreachable(context.Background(), store.Rule{Host: "host.studio.internal", Action: store.ActionAllow}); !strings.Contains(got, "No port") {
 		t.Errorf("no open ports: %q", got)
+	}
+}
+
+// A local network entry for an address of this computer does nothing, since the dial guard
+// refuses it: the list marks it, and a range says which of its addresses stay out. Names aren't
+// looked up, and nothing is said while the host's addresses can't be read.
+func TestPrivateHostUnreachable(t *testing.T) {
+	fakeHostAddrs(t, "192.168.178.40", "192.168.178.1", "10.1.2.3", "1.2.3.63", "fd00::40")
+	g := &Gateway{}
+	const toHost = "For a service on this machine, open its port under This machine and connect to host.studio.internal instead."
+	cases := []struct {
+		host, want string
+	}{
+		{"192.168.178.40", "192.168.178.40 is this machine's own address, which computers never reach by address. " + toHost},
+		{"192.168.178.20", ""},
+		{"192.168.178.0/24", "Computers reach every address in 192.168.178.0/24 except this machine's own, 192.168.178.1 and 192.168.178.40. " + toHost},
+		{"10.1.0.0/16", "Computers reach every address in 10.1.0.0/16 except this machine's own, 10.1.2.3. " + toHost},
+		{"172.16.0.0/12", ""},
+		{"git.company.local", ""},
+		{"*.company.local", ""},
+	}
+	for _, c := range cases {
+		if got := g.PrivateHostUnreachable(store.PrivateHost{Host: c.host, Ports: []int{8123}}); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.host, got, c.want)
+		}
+	}
+
+	fakeHostAddrs(t, "192.168.0.1", "192.168.16.1", "192.168.32.1", "192.168.48.1", "192.168.178.40")
+	if got, want := g.PrivateHostUnreachable(store.PrivateHost{Host: "192.168.0.0/16"}),
+		"Computers reach every address in 192.168.0.0/16 except this machine's own, 192.168.0.1, 192.168.16.1, 192.168.32.1 and 2 more. "+toHost; got != want {
+		t.Errorf("many:\n got %q\nwant %q", got, want)
+	}
+
+	interfaceAddrs = func() ([]net.Addr, error) { return nil, errors.New("no interfaces") }
+	ownAddrs.ok = false
+	if got := g.PrivateHostUnreachable(store.PrivateHost{Host: "192.168.178.40"}); got != "" {
+		t.Errorf("an unreadable address list marked an entry: %q", got)
+	}
+	if !hostAddr(netip.MustParseAddr("192.168.178.20")) {
+		t.Error("the dial guard no longer fails closed")
 	}
 }

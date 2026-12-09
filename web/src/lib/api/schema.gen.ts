@@ -9489,6 +9489,8 @@ export interface components {
             host: string;
             /** @description Ports the host may be reached on. Empty means 80 and 443 */
             ports: number[] | null;
+            /** @description Read-only: why sandboxes don't reach some of the addresses the entry lists, such as an address of this computer; empty when they reach them all or Studio can't tell */
+            unreachable?: string;
         };
         PrivateHostInput: {
             /** @description A host name or a wildcard, such as git.company.local or *.company.local, a private IPv4 address such as 192.168.178.20, or a range such as 192.168.178.0/24 */

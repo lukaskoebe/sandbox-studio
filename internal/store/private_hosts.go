@@ -13,6 +13,8 @@ import (
 type PrivateHost struct {
 	Host  string `json:"host" doc:"A host name or a wildcard, as in rules (git.company.local or *.company.local), a private IPv4 address (192.168.178.20) or a range of them (192.168.178.0/24)"`
 	Ports []int  `json:"ports" doc:"Ports the host may be reached on. Empty means 80 and 443"`
+	// Unreachable is filled in by the API, never stored.
+	Unreachable string `json:"unreachable,omitempty" doc:"Read-only: why sandboxes don't reach some of the addresses the entry lists, such as an address of this computer; empty when they reach them all or Studio can't tell"`
 }
 
 // PrivateHosts returns the private hosts of an environment.

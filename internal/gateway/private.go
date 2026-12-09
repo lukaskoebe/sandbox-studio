@@ -240,9 +240,17 @@ var ownAddrs struct {
 const ownAddrsFresh = 5 * time.Second
 
 // hostAddr reports whether ip is one of the host's own addresses, whose services (a dev server
-// on 0.0.0.0, say) a sandbox must not reach by address. When the list can't be read it keeps
-// the last one it read, and fails closed before any.
+// on 0.0.0.0, say) a sandbox must not reach by address. It fails closed before the list could
+// be read.
 func hostAddr(ip netip.Addr) bool {
+	list, ok := ownAddrList()
+	return !ok || slices.Contains(list, ip.Unmap())
+}
+
+// ownAddrList returns the host's own addresses, read at most ownAddrsFresh ago, and false when
+// they could never be read. When the list can't be read it keeps the last one it read. The
+// list is replaced, never changed, so the caller may keep it.
+func ownAddrList() ([]netip.Addr, bool) {
 	ownAddrs.mu.Lock()
 	defer ownAddrs.mu.Unlock()
 	if !ownAddrs.ok || time.Since(ownAddrs.at) > ownAddrsFresh {
@@ -258,7 +266,7 @@ func hostAddr(ip netip.Addr) bool {
 			ownAddrs.list, ownAddrs.at, ownAddrs.ok = list, time.Now(), true
 		}
 	}
-	return !ownAddrs.ok || slices.Contains(ownAddrs.list, ip.Unmap())
+	return ownAddrs.list, ownAddrs.ok
 }
 
 // reservedPorts are the ports of Studio's own listeners, which no private host is dialed on.

@@ -79,6 +79,8 @@ type fakeReach map[string]string // by host
 
 func (f fakeReach) Unreachable(_ context.Context, r store.Rule) string { return f[r.Host] }
 
+func (f fakeReach) PrivateHostUnreachable(h store.PrivateHost) string { return f[h.Host] }
+
 func TestRulesSayWhenNoSandboxReachesThem(t *testing.T) {
 	h, s := newTestServer(t)
 	s.Reach = fakeReach{"192.168.178.40": "an address of this computer"}
@@ -97,6 +99,43 @@ func TestRulesSayWhenNoSandboxReachesThem(t *testing.T) {
 	for _, r := range decode[[]store.Rule](t, do(h, "GET", url, "")) {
 		if want := s.Reach.Unreachable(context.Background(), r); r.Unreachable != want {
 			t.Errorf("%s: %q, want %q", r.Host, r.Unreachable, want)
+		}
+	}
+}
+
+// TestPrivateHostsSayWhenSandboxesDontReachThem: an entry for an address of this computer is
+// saved, and the list marks it, in the answer to the change and when read; the mark is never
+// stored.
+func TestPrivateHostsSayWhenSandboxesDontReachThem(t *testing.T) {
+	h, s := newTestServer(t)
+	s.Reach = fakeReach{"192.168.178.40": "this machine's own address"}
+	env := newEnvironment(t, s, "work")
+	url := testOrigin + "/api/environments/" + env.ID + "/private-hosts"
+	rec := do(h, "PUT", url, `{"hosts":[{"host":"192.168.178.40","ports":[8123]},{"host":"192.168.178.20"}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("set: %d %s", rec.Code, rec.Body)
+	}
+	marked := func(list []store.PrivateHost) map[string]string {
+		out := map[string]string{}
+		for _, e := range list {
+			out[e.Host] = e.Unreachable
+		}
+		return out
+	}
+	want := map[string]string{"192.168.178.20": "", "192.168.178.40": "this machine's own address"}
+	if got := marked(decode[[]store.PrivateHost](t, rec)); !reflect.DeepEqual(got, want) {
+		t.Errorf("saved: %v", got)
+	}
+	if got := marked(decode[[]store.PrivateHost](t, do(h, "GET", url, ""))); !reflect.DeepEqual(got, want) {
+		t.Errorf("listed: %v", got)
+	}
+	stored, err := s.Store.PrivateHosts(context.Background(), env.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range stored {
+		if e.Unreachable != "" {
+			t.Errorf("stored a mark: %+v", e)
 		}
 	}
 }
