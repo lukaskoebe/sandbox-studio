@@ -498,6 +498,7 @@ func (s *Service) writeView(ctx context.Context, envID string, m store.MCPServer
 	user, err := viewPrompt(t)
 	if err != nil {
 		row.Refused = err.Error()
+		err = fmt.Errorf("%w: %w", ErrViewNotAsked, err) // refused before the model was asked: nothing to wait for
 		if perr := s.Store.PutMCPToolView(ctx, row); !errors.Is(perr, store.ErrNotFound) {
 			err = errors.Join(err, perr)
 		}

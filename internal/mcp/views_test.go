@@ -281,6 +281,37 @@ func TestViewWrittenAtFirstReview(t *testing.T) {
 	}
 }
 
+// A definition too long to send is refused without asking the model: nothing was charged, so a
+// Reset writes the refusal again at once.
+func TestViewTooLongNotAsked(t *testing.T) {
+	up := newFakeUpstream(t, "new")
+	f := newFixture(t, up)
+	model := &fakeViewModel{answer: `{"sentence":"Create an issue: {text}"}`}
+	f.svc.ViewModel = model.ask
+	m := f.create(up)
+	tool, err := f.st.MCPTool(f.ctx, m.ID, "create_issue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool.Def = json.RawMessage(`{"name":"create_issue","inputSchema":{"type":"object","properties":{"text":{"type":"string","enum":["` +
+		strings.Repeat("x", maxViewPrompt) + `"]}}}}`)
+	tool.Hash = "long"
+	if err := f.st.PutMCPTools(f.ctx, []store.MCPTool{tool}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		f.svc.writeViewSoon(f.ctx, m.EnvironmentID, m, tool)
+		f.svc.waitViews()
+		v, err := f.st.MCPToolView(f.ctx, m.ID, "create_issue")
+		if err != nil || !strings.Contains(v.Refused, "too long") || model.asked() != 0 {
+			t.Fatalf("write %d: %+v, %v, %d asks", i+1, v, err, model.asked())
+		}
+		if err := f.svc.ResetView(f.ctx, m, "create_issue"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // A template's view comes first, when it fits the tool: the model isn't asked for that tool.
 // A custom server with the same server.json name gets none.
 func TestTemplateViewFirst(t *testing.T) {
