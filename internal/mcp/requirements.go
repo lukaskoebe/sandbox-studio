@@ -1,9 +1,11 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
@@ -66,7 +68,9 @@ func (s *Service) pythonFor(ctx context.Context, pkg, version string) (python, r
 }
 
 // installPython picks the Python an install of in runs on, again: PyPI or Studio's uv may have
-// changed since the setup. When PyPI can't be reached, in keeps what it had.
+// changed since the setup. A reinstall keeps the Python the server's files were pinned with
+// while it still fits: on another, pip picks other wheels, and the reinstall would fail the
+// integrity check. When PyPI can't be reached, in keeps what it had.
 func (s *Service) installPython(ctx context.Context, m store.MCPServer, in *store.MCPInstall) error {
 	if s.Index == nil || in.Registry != agentproto.RegistryPyPI {
 		return nil
@@ -81,19 +85,43 @@ func (s *Service) installPython(ctx context.Context, m store.MCPServer, in *stor
 	if err != nil {
 		return err
 	}
+	if in.Integrity != "" && python != in.Python && pythonFits(in.Python, requires) {
+		s.log().Info("an MCP server's reinstall keeps the Python its files were pinned with", "mcp", m.Slug, "python", cmp.Or(in.Python, agentproto.ImagePython),
+			"newest", cmp.Or(python, agentproto.ImagePython))
+		python = in.Python
+	}
 	in.Python, in.RequiresPython = python, requires
 	return nil
+}
+
+// pythonFits tells whether Python p, empty for the image's, is one Studio offers and requires
+// allows. A requires-python Studio can't read refuses none.
+func pythonFits(p, requires string) bool {
+	text := cmp.Or(p, agentproto.ImagePython)
+	if p != "" && !slices.Contains(agentproto.UVPythons, p) {
+		return false
+	}
+	spec, err := parsePySpec(requires)
+	if err != nil {
+		return true
+	}
+	v, ok := parsePyVersion(text)
+	return ok && spec.allows(v, text)
 }
 
 // pythonNote says which Python an install of in runs on when it isn't the image's, or that
 // Studio couldn't read what the release needs, for its log.
 func pythonNote(in store.MCPInstall) string {
-	if in.Python == "" {
-		if _, err := parsePySpec(in.RequiresPython); err != nil {
-			return fmt.Sprintf("%s %s has a requires-python Studio can't read, %q: it installs on the image's Python %s", in.Package, in.Version,
-				in.RequiresPython, agentproto.ImagePython)
-		}
+	_, unreadable := parsePySpec(in.RequiresPython)
+	switch {
+	case in.Python == "" && unreadable != nil:
+		return fmt.Sprintf("%s %s has a requires-python Studio can't read, %q: it installs on the image's Python %s", in.Package, in.Version,
+			in.RequiresPython, agentproto.ImagePython)
+	case in.Python == "":
 		return ""
+	case unreadable != nil || pythonFits("", in.RequiresPython):
+		// A reinstall that kept the Python its files were pinned with (installPython).
+		return fmt.Sprintf("%s %s keeps CPython %s, which its files were pinned with at the first install: uv installs it", in.Package, in.Version, in.Python)
 	}
 	return fmt.Sprintf("%s %s needs Python %s, which the image's %s doesn't satisfy: uv installs CPython %s", in.Package, in.Version,
 		specText(in.RequiresPython), agentproto.ImagePython, in.Python)

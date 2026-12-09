@@ -162,3 +162,49 @@ func TestPackagePythonUnreadable(t *testing.T) {
 		f.waitInstall(m.ID)
 	}
 }
+
+// A reinstall keeps the Python the server's files were pinned with while the release's
+// requires-python still allows it, even when a newer Python, or the image's, fits now: on
+// another, pip would pick other wheels. One it no longer allows gives way.
+func TestReinstallKeepsPython(t *testing.T) {
+	f := newFixture(t, newFakeUpstream(t, "new"))
+	_, guest := f.brokered()
+	pypi := &fakePyPI{requires: map[string]string{"home-hub-mcp": "<3.15,>=3.14"}}
+	srv := httptest.NewServer(pypi)
+	defer srv.Close()
+	f.svc.Index = &Index{PyPIURL: srv.URL, HTTPClient: srv.Client()}
+	p, err := ParseCustom([]byte(uvxEntry("home-hub-mcp==9.4.0")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.CheckReleases(f.ctx, &p)
+	m, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, AssignAll: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m = f.waitInstall(m.ID); m.Status != "ready" || m.Install.Python != "3.14.10" || m.Install.Integrity == "" {
+		t.Fatalf("installed %+v", m.Install)
+	}
+	for _, c := range []struct{ requires, python, note string }{
+		// 3.15.2 is the newest that fits now; the image's 3.13 fits next.
+		{">=3.14", "3.14.10", "home-hub-mcp 9.4.0 needs Python >=3.14, which the image's " + agentproto.ImagePython + " doesn't satisfy: uv installs CPython 3.14.10"},
+		{">=3.10", "3.14.10", "home-hub-mcp 9.4.0 keeps CPython 3.14.10, which its files were pinned with at the first install: uv installs it"},
+		{">=3.15", "3.15.2", "home-hub-mcp 9.4.0 needs Python >=3.15, which the image's " + agentproto.ImagePython + " doesn't satisfy: uv installs CPython 3.15.2"},
+	} {
+		pypi.set(func(p *fakePyPI) { p.requires["home-hub-mcp"] = c.requires })
+		f.svc.Index = &Index{PyPIURL: srv.URL, HTTPClient: srv.Client()} // nothing kept
+		if err := f.svc.Reinstall(f.ctx, m); err != nil {
+			t.Fatal(err)
+		}
+		m = f.waitInstall(m.ID)
+		guest.mu.Lock()
+		sent := guest.installs[len(guest.installs)-1]
+		guest.mu.Unlock()
+		if m.Status != "ready" || sent.Python != c.python || m.Install.Python != c.python || m.Install.RequiresPython != c.requires {
+			t.Fatalf("requires %s: installed %+v %q, sent %q", c.requires, m.Install, m.StatusNote, sent.Python)
+		}
+		if log, _ := f.st.MCPInstallLog(f.ctx, m.EnvironmentID, m.ID); !strings.HasPrefix(log, "Sandbox Studio: "+c.note+".\n") {
+			t.Fatalf("requires %s: log %q", c.requires, log)
+		}
+	}
+}
