@@ -13,7 +13,8 @@ import (
 // A PyPI release may need another Python than the image's: Studio reads its requires-python
 // from PyPI before the setup and again before each install, and has uv download the newest
 // Python that fits (docs/mcp.md#local-servers). A release no Python fits fails at once, saying
-// what it needs.
+// what it needs; one whose requires-python Studio can't read installs on the image's Python,
+// and its install log says so.
 
 // checkReleasesFor bounds the lookups of one setup form.
 const checkReleasesFor = 10 * time.Second
@@ -50,13 +51,17 @@ func (s *Service) CheckReleases(ctx context.Context, p *Parsed) {
 
 // pythonFor reads a PyPI release's requires-python and picks the Python it runs on
 // (PythonFor). An ErrIndex error is PyPI failing; any other names what's wrong with the
-// release.
+// release. A requires-python Studio can't read keeps the image's Python, and pythonNote says so.
 func (s *Service) pythonFor(ctx context.Context, pkg, version string) (python, requires string, err error) {
 	r, err := s.Index.Release(ctx, agentproto.RegistryPyPI, pkg, version)
 	if err != nil {
 		return "", "", err
 	}
 	python, err = pythonOf(r)
+	if errors.Is(err, errPySpec) {
+		s.log().Warn("a PyPI release's requires-python Studio can't read: it installs on the image's Python", "package", pkg, "version", version, "err", err)
+		return "", r.RequiresPython, nil
+	}
 	return python, r.RequiresPython, err
 }
 
@@ -80,10 +85,14 @@ func (s *Service) installPython(ctx context.Context, m store.MCPServer, in *stor
 	return nil
 }
 
-// pythonNote says which Python an install of in runs on when it isn't the image's, for its
-// status and log.
+// pythonNote says which Python an install of in runs on when it isn't the image's, or that
+// Studio couldn't read what the release needs, for its log.
 func pythonNote(in store.MCPInstall) string {
 	if in.Python == "" {
+		if _, err := parsePySpec(in.RequiresPython); err != nil {
+			return fmt.Sprintf("%s %s has a requires-python Studio can't read, %q: it installs on the image's Python %s", in.Package, in.Version,
+				in.RequiresPython, agentproto.ImagePython)
+		}
 		return ""
 	}
 	return fmt.Sprintf("%s %s needs Python %s, which the image's %s doesn't satisfy: uv installs CPython %s", in.Package, in.Version,

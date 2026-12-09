@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +29,11 @@ func TestPySpec(t *testing.T) {
 		{">=3.14.0rc1", []string{"3.14.0", "3.14.10"}, []string{"3.13.18"}},
 		{"===3.13.5", []string{"3.13.5"}, []string{"3.13.6"}},
 		{">=3.8,!=3.9.0,!=3.9.1", []string{"3.9.2", "3.8.0"}, []string{"3.9.0", "3.9.1"}},
+		// Legacy forms older releases have.
+		{">=3.6.*", []string{"3.6.0", "3.13.5"}, []string{"3.5.10"}},
+		{">=3.*", []string{"3.0.0", "3.15.2"}, []string{"2.7.18"}},
+		{"<3.13.*,>=3.10", []string{"3.12.16", "3.10.0"}, []string{"3.13.0", "3.9.25"}},
+		{"==3.*", []string{"3.8.20", "3.15.2"}, []string{"2.7.18"}},
 	}
 	for _, c := range cases {
 		spec, err := parsePySpec(c.spec)
@@ -47,7 +53,7 @@ func TestPySpec(t *testing.T) {
 			}
 		}
 	}
-	for _, bad := range []string{"3.10", ">=three", ">=3.*", "~=3", "=>3.10"} {
+	for _, bad := range []string{"3.10", ">=three", ">3.6.*", "~=3.6.*", "~=3", "=>3.10", ">=0!3.9", "==3.13.5+local"} {
 		if _, err := parsePySpec(bad); err == nil {
 			t.Errorf("%q parsed", bad)
 		}
@@ -91,8 +97,13 @@ func TestPythonFor(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "home-hub 9.4.0 needs Python >=3.99,<4,") {
 		t.Errorf("unmet: %v", err)
 	}
-	if _, err := PythonFor("pkg", "1.0", "python3"); err == nil || !strings.Contains(err.Error(), "can't read") {
-		t.Errorf("unreadable: %v", err)
+	for _, unreadable := range []string{"python3", ">=0!3.9", ">3.6.*"} {
+		if _, err := PythonFor("pkg", "1.0", unreadable); !errors.Is(err, errPySpec) || !strings.Contains(err.Error(), "can't read") {
+			t.Errorf("unreadable %q: %v", unreadable, err)
+		}
+	}
+	if got, err := PythonFor("pkg", "1.0", ">=3.6.*"); err != nil || got != "" {
+		t.Errorf("legacy >=3.6.*: %q, %v", got, err)
 	}
 	spec, _ := parsePySpec("<3.15,>=3.14")
 	if spec.String() != ">=3.14,<3.15" {

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 )
 
 // fakePyPI answers /pypi/<name>/<version>/json with the requires-python set for the name.
@@ -112,5 +114,51 @@ func TestPackagePython(t *testing.T) {
 	f.svc.CheckReleases(f.ctx, &p)
 	if p.Unusable[0] != "" || p.Pythons[0] != "" {
 		t.Fatalf("PyPI down: %q %q", p.Unusable, p.Pythons)
+	}
+}
+
+// A release whose requires-python Studio can't read, as one with an epoch, installs on the
+// image's Python, as every release did before Studio read it, at the setup and a reinstall, and
+// its install log says so. A legacy >=3.6.* reads as >=3.6.
+func TestPackagePythonUnreadable(t *testing.T) {
+	f := newFixture(t, newFakeUpstream(t, "new"))
+	_, guest := f.brokered()
+	pypi := &fakePyPI{requires: map[string]string{"epoch-mcp": ">=0!3.9", "legacy-mcp": ">=3.6.*"}}
+	srv := httptest.NewServer(pypi)
+	defer srv.Close()
+	f.svc.Index = &Index{PyPIURL: srv.URL, HTTPClient: srv.Client()}
+	for _, c := range []struct{ pkg, note string }{
+		{"epoch-mcp", `epoch-mcp 1.0.0 has a requires-python Studio can't read, ">=0!3.9": it installs on the image's Python ` + agentproto.ImagePython},
+		{"legacy-mcp", ""},
+	} {
+		p, err := ParseCustom([]byte(uvxEntry(c.pkg + "==1.0.0")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.svc.CheckReleases(f.ctx, &p)
+		if p.Unusable[0] != "" || p.Pythons[0] != "" {
+			t.Fatalf("%s: checked %q %q", c.pkg, p.Unusable, p.Pythons)
+		}
+		m, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Slug: strings.TrimSuffix(c.pkg, "-mcp"), Parsed: p, AssignAll: true})
+		if err != nil {
+			t.Fatalf("%s: %v", c.pkg, err)
+		}
+		for range 2 { // the setup's install, then a reinstall, which reads PyPI again
+			m = f.waitInstall(m.ID)
+			guest.mu.Lock()
+			sent := guest.installs[len(guest.installs)-1]
+			guest.mu.Unlock()
+			if m.Status != "ready" || sent.Python != "" || m.Install.Python != "" {
+				t.Fatalf("%s: installed %+v %q, sent %+v", c.pkg, m.Install, m.StatusNote, sent)
+			}
+			log, _ := f.st.MCPInstallLog(f.ctx, m.EnvironmentID, m.ID)
+			if c.note != "" && !strings.Contains(log, "Sandbox Studio: "+c.note+".\n") || c.note == "" && strings.Contains(log, "Sandbox Studio:") {
+				t.Fatalf("%s: log %q", c.pkg, log)
+			}
+			if err := f.svc.Reinstall(f.ctx, m); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.waitInstall(m.ID)
 	}
 }

@@ -50,8 +50,9 @@
   release needs another Python than the image's 3.13, such as one that needs 3.14, used to fail
   its install. Studio now reads the release's requirement from PyPI and has uv download a
   Python that fits, during the install, into the server's own directory. One that no Python
-  fits says so in Add server, before anything installs ("… needs Python >=3.16"). uv is now
-  0.13.13, and the install no longer waits on mise looking up uv's versions.
+  fits says so in Add server, before anything installs ("… needs Python >=3.16"). A requirement
+  Studio can't read installs on the image's Python, as before, and the install log says so. uv
+  is now 0.13.13, and the install no longer waits on mise looking up uv's versions.
 - **Servers in no registry, by their link.** Add server's Registry search now also takes a
   link to a server's GitHub repository, npm package or PyPI project, or its package's name.
   Studio reads the repository's `server.json`, the package it publishes and the `mcpServers`

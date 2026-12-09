@@ -372,8 +372,12 @@ the install reaches anyway), into `/opt/mcp/<slug>/python`, checked against the 
 No other step downloads a Python (`UV_PYTHON_DOWNLOADS=manual`). A release no Python fits is
 unusable in the form and fails a reinstall before the broker starts, saying what it needs:
 "pkg 1.0 needs Python >=3.16, which neither …". So does a release PyPI doesn't have. If PyPI
-can't be reached, the setup goes on and the install keeps the Python it had. The server's
-`install` has `requiresPython` and `python`; the log's first line says why it downloads one.
+can't be reached, the setup goes on and the install keeps the Python it had. Studio reads PEP 440
+specifiers (`internal/mcp/pep440.go`) and the legacy `>=3.6.*` and `<3.6.*`, as `>=3.6` and
+`<3.6`; one it still can't read, such as one with an epoch or a local label, installs on the
+image's Python, as every release did before Studio read `requires-python`, and Studio logs it.
+The server's `install` has `requiresPython` and `python`; the log's first line says why it
+downloads one, or that Studio couldn't read what the release needs.
 npm packages run on the image's Node (24); Studio picks no other, and npm only warns about a
 package's `engines`.
 

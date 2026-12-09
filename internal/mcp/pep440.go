@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -143,6 +144,10 @@ var pyClauseRE = regexp.MustCompile(`^(~=|===|==|!=|<=|>=|<|>)\s*(\S+)$`)
 // pySpec is a version specifier: clauses that must all hold.
 type pySpec []pyClause
 
+// errPySpec is a requires-python Studio can't read. A release with one installs on the image's
+// Python, as every release did before Studio read requires-python.
+var errPySpec = errors.New("a requires-python Studio can't read")
+
 // parsePySpec reads a specifier such as ">=3.10, <3.14". An empty one allows every version.
 func parsePySpec(s string) (pySpec, error) {
 	var out pySpec
@@ -162,10 +167,15 @@ func parsePySpec(s string) (pySpec, error) {
 			continue
 		}
 		if strings.HasSuffix(text, ".*") {
-			if c.op != "==" && c.op != "!=" {
-				return nil, fmt.Errorf("%q: only == and != take a .* version", part)
+			switch c.op {
+			case "==", "!=":
+				c.prefix = true
+			case ">=", "<":
+				// A legacy form PEP 440 doesn't allow and older releases have, as >=3.6.*: the
+				// series' bound, as >=3.6 and <3.6 read.
+			default:
+				return nil, fmt.Errorf("%q: only == and != take a .* version, and >= and < as a legacy form", part)
 			}
-			c.prefix = true
 			text = strings.TrimSuffix(text, ".*")
 		}
 		v, ok := parsePyVersion(text)
@@ -251,11 +261,12 @@ func (s pySpec) String() string {
 // PythonFor picks the Python a release of a PyPI package runs on from its requires-python:
 // empty for the image's, when it fits or the release says nothing, else the newest of
 // agentproto.UVPythons that fits. It fails when none fits, naming the requirement, as in
-// "pkg 1.0 needs Python >=3.16".
+// "pkg 1.0 needs Python >=3.16", and with errPySpec when it can't read the requirement, such as
+// one with an epoch or a local label: the caller then keeps the image's Python.
 func PythonFor(pkg, version, requires string) (string, error) {
 	spec, err := parsePySpec(requires)
 	if err != nil {
-		return "", fmt.Errorf("%s %s has a requires-python Studio can't read, %q: %v", pkg, version, requires, err)
+		return "", fmt.Errorf("%s %s has %w, %q: %v", pkg, version, errPySpec, requires, err)
 	}
 	if v, _ := parsePyVersion(agentproto.ImagePython); spec.allows(v, agentproto.ImagePython) {
 		return "", nil
