@@ -57,6 +57,7 @@ func (s *Service) decideAction(ctx context.Context, a store.Approval, d integrat
 	if err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, status, ""); err != nil {
 		return err
 	}
+	s.waits().Changed(a.ID)
 	s.notify(a.EnvironmentID)
 	r := Request{Action: p.Action, Origin: p.Origin, Role: p.Role, Label: p.Label, Digest: p.Digest}
 	if d.Remember && status != store.StatusDismissed && !slices.Contains(alwaysAsked, p.Action) {
@@ -88,6 +89,7 @@ func (s *Service) decideCredentialKind(ctx context.Context, a store.Approval, d 
 	if err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, status, ""); err != nil {
 		return err
 	}
+	s.waits().Changed(a.ID)
 	s.notify(a.EnvironmentID)
 	return s.decideCredential(ctx, a, status == store.StatusApproved)
 }

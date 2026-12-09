@@ -39,6 +39,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
 	"github.com/lukaskoebe/sandbox-studio/internal/api"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/autostart"
 	"github.com/lukaskoebe/sandbox-studio/internal/browser"
 	"github.com/lukaskoebe/sandbox-studio/internal/budget"
@@ -530,7 +531,11 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	engine.Browsers = brw                                              // a browser's requests are attributed to its page
 	secretCheck := &secretcheck.Service{Store: st, Bus: bus, Log: log} // settles secret.rejected approvals
 	integs = append(integs, secretCheck)
-	creds := &credentials.Service{Store: st, Secrets: vault, Bus: bus, Log: log} // settles credential.issue approvals
+	// One place where held actions wait for their approval, so an answer from anywhere wakes
+	// them (docs/design/gates-and-grants.md).
+	waits := &approvals.Waiters{}
+	brw.Waiters = waits
+	creds := &credentials.Service{Store: st, Secrets: vault, Bus: bus, Log: log, Waiters: waits} // settles credential.issue approvals
 	integs = append(integs, creds)
 	integs = append(integs, &reports.Service{Store: st, Bus: bus, Log: log, Host: func() []reports.Name { // settles studio.report approvals
 		id := api.HostGitIdentity(ctx)
@@ -540,7 +545,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	integs = append(integs, &souls.Service{Store: st, Bus: bus, Log: log})
 	// Serves the MCP servers Studio owns at mcp.studio.internal; settles mcp.call, mcp.tools and mcp.connect approvals.
 	mcpServers := &mcp.Service{Store: st, Vault: vault, Bus: bus, Log: log, HTTPClient: mcpClient(), Hold: mcpHold,
-		ConnectHold: mcpConnectHold, Registry: mcpRegistry(), Index: mcpIndex(), ExtraTemplates: mcpTemplates()}
+		ConnectHold: mcpConnectHold, Waiters: waits, Registry: mcpRegistry(), Index: mcpIndex(), ExtraTemplates: mcpTemplates()}
 	defer mcpServers.Close()
 	if err := mcp.UseOwnJQChild(); err != nil {
 		log.Warn("MCP watches can't run --select or --until", "err", err)
@@ -791,7 +796,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 
 	mux := http.NewServeMux()
 	previewLogins := preview.NewLogins()
-	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, Log: log, Addr: addr,
+	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Waiters: waits, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, Log: log, Addr: addr,
 		Integrations: integs, Git: gitRemote, System: system, Browser: brw, Chats: chats, Login: logins, Reach: gw, HostGit: api.HostGitIdentity,
 		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess,
 		Budget: turns, Reminders: rem}

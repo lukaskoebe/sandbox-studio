@@ -164,8 +164,8 @@ func (s *Service) requestMCP(ctx context.Context, sb store.Sandbox, params json.
 	if created {
 		s.publishApproval(sb.EnvironmentID, a.ID, sb.ID)
 	}
-	done := s.watch(a.ID)
-	defer s.unwatch(a.ID, done)
+	done, stop := s.waits().Watch(a.ID)
+	defer func() { stop() }()
 	hold := time.NewTimer(s.connectHold())
 	defer hold.Stop()
 	for {
@@ -178,8 +178,8 @@ func (s *Service) requestMCP(ctx context.Context, sb store.Sandbox, params json.
 		}
 		select {
 		case <-done:
-			done = s.watch(a.ID)
-			defer s.unwatch(a.ID, done)
+			stop()
+			done, stop = s.waits().Watch(a.ID)
 		case <-hold.C:
 			return ConnectAnswer{Status: "awaiting approval", Approval: a.ID,
 				Message: fmt.Sprintf("The user hasn't answered yet. `studio wait %s` waits for the answer; go on with other work meanwhile, and don't ask again.", a.ID)}, nil
@@ -267,7 +267,7 @@ func (s *Service) decideConnect(ctx context.Context, a store.Approval, d Decisio
 		return err
 	}
 	s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)
-	s.settled(a.ID)
+	s.waits().Changed(a.ID)
 	return nil
 }
 

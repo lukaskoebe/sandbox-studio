@@ -1,0 +1,130 @@
+# Gates and grants (design)
+
+Status: started 2026-12-09. Built so far: the shared wait (`internal/approvals`), used by the
+MCP, credential and browser gates. The rest is a plan. It builds on [approvals](../approvals.md)
+as they are.
+
+Studio's features come down to a few things the core does: run machines and their storage,
+route their traffic, ask the user, reach into a guest, and keep scopes and secrets. Everything
+else is a module that combines them ([integrations](../../internal/integrations)). Asking the
+user is the least shared of these today. One `approvals` table and one decide endpoint exist;
+below them every kind has its own way to wait, to remember an answer and to say how long the
+answer holds. This design gives them one.
+
+## What differs today
+
+| | Network | MCP call | Browser action | Credential |
+|---|---|---|---|---|
+| Waits for an answer | 60 s, woken by a channel per environment | 30 s, then queued | 30 s | 100 s |
+| What stays allowed | `rules` | `mcp_tools.policy` | `browser_patterns` | `credential_grants` |
+| Lifetimes | once, 1 hour, always; this session in a browser | once, always | once, always | until it stops, always |
+| Scopes offered | sandbox, teammate, environment | the server's tool, everywhere | teammate and origin | sandbox or teammate |
+| List and revoke | Settings → Network | the server's page | the teammate's browser settings | none |
+
+The core's `integrations.Decision` also carries fields of single kinds (`PullRequest`, `Force`,
+`Review`, `Comment`, `Soul`, `MCPID`, `ArgsPatch`), and network approvals have a `Decision` type
+of their own in `internal/policy`.
+
+## Three classes in one table
+
+The `approvals` table holds three different things. Naming them removes flags such as `NoWait`.
+
+- **Gates** hold an action until someone answers: `network`, `network.request`, `mcp.call`,
+  `browser.action`, `browser.credential`, `browser.control`, `credential.issue`,
+  `chat.permission`, `git.push`, `git.credential`. A gate's answer can leave a grant.
+- **Proposals** are an agent asking for a change to configuration: `teammate.soul`,
+  `task.schedule`, the rule and tool-policy suggestions of `studio suggest`, `mcp.connect`,
+  `memory.share`. With configuration as a file they are one mechanism: a patch to a declared
+  object, refused when its base changed, as `suggest` does now.
+- **Notices** hold nothing up and ask nothing that an action waits on: `chat.reminder`,
+  `git.sign`, `secret.rejected`. `studio.report` and `teammate.budget` are requests only the
+  user acts on (`NoWait` today); they sit between the two and stay as they are for now.
+
+## The model for gates
+
+**Request.** Common: the kind, who asks (the sandbox, and through it the teammate and the
+environment), how long the action waits, and what happens when nobody answers. The kind's own:
+the payload, and what counts as the same request (`RequestApproval` merges repeats by subject,
+`RequestExactApproval` replaces a card whose payload changed).
+
+**Decision.** Common: allow, deny or dismiss; a lifetime; a scope (the sandbox, its teammate,
+the environment); a note. The kind's own: its options as JSON that it checks itself, such as an
+edited pull request title or the patch of a call's arguments.
+
+**Grant.** What an answer leaves behind. Common: the effect, the scope, when it ends, where it
+came from (`manifest`, `decision`, `reviewer`), how often it decided and when last. The kind's
+own: the matcher. A host pattern with ports, a method and a path. An origin with an action. A
+server with a tool and the hash of its definition. A secret.
+
+### Lifetimes
+
+One vocabulary, in `internal/approvals/lifetime.go`:
+
+| Lifetime | Means | Kept |
+|---|---|---|
+| `once` | this request only | nowhere |
+| a time, such as `1h` | until then; a minute at least, 30 days at most | as a grant with an expiry |
+| `session` | until the run ends: the sandbox stops, or the browser's session | in memory |
+| `always` | until someone removes it | as a grant |
+
+The server works out the expiry. Today the browser computes "1 hour" and sends a time
+(`web/src/components/approval-decision.tsx`), so the CLI and other clients can't give the same
+answer. A kind offers the lifetimes it can keep: until a kind's grants have an expiry it offers
+`once` and `always` only, as now.
+
+### Who decides, in order
+
+1. A grant that covers the request.
+2. What the environment or the teammate allows without asking: the security level and the
+   curated list for network, a tool's `readOnlyHint` for MCP.
+3. An automatic decider, where one is set: the AI reviewer today, a content policy later
+   ([network proposals](network-proposals.md), section 6).
+4. A person, while the action is held.
+5. Nobody answered: the action fails, and the request stays in the inbox.
+
+With `unknown: deny` for an environment, step 4 is skipped: the request is recorded, the
+action fails at once and says so. That is the unattended mode, the same for every kind.
+
+## Quirks the model must keep
+
+These exist for good reasons. Each is a rule of its kind, on top of the common parts.
+
+- **A card allows exactly what it shows.** `mcp.call`, `browser.action`, `browser.credential`
+  and `git.push` replace a pending card when the payload changes (`RequestExactApproval`).
+- **An allowed action can still be running.** A held MCP call waits for the call's result, not
+  for the decision; the browser's `fill_credential` waits for the fill. `approvals.Await` takes
+  the kind's own test for "settled".
+- **Once is wider than one request in a browser.** Allow once on a page's card lets its other
+  GETs through; a POST gets a card of its own (`onceCovers`). A preflight's once covers the
+  request it asked about, for 30 seconds.
+- **A session answer makes no rule.** A browser's approved sites live in the broker's memory
+  and end with the browser session; a credential's "until it stops" holds for the run that
+  asked (`runKey`: the sandbox and its start).
+- **A grant can be pinned to what was seen.** "Always allow" for an MCP tool holds for the
+  definition the card showed (`AllowMCPToolAsSeen`); a changed tool asks again.
+- **Network connections wake on rules too.** A new rule settles every pending request it
+  covers, so they wait on the environment's rules, not on one approval.
+- **Some scopes are fixed.** An MCP broker's rule is always its own; a host port and a local
+  network entry are never granted by an answer.
+
+## Stages
+
+1. **One wait.** `approvals.Waiters` wakes whatever holds an action for an approval, and
+   `approvals.Await` waits on it with the kind's hold and the kind's test. The API wakes the
+   waits after any decision. *Built for MCP calls, connects and scripting, credentials and
+   browser actions.* The browser broker polled every 200 ms before. To do: chat permissions,
+   and the network engine, which keeps its channel per environment for the reason above but
+   can share `Hold` and `HeldUntil`, so every card can say whether something still waits on it.
+2. **One decision.** The decide endpoint takes `lifetime` and `scope` for every kind and
+   passes the kind's options on as JSON. `integrations.Decision` loses its per-kind fields.
+   The wire format of today's bodies stays readable.
+3. **Grants behind one interface.** `rules`, `browser_patterns`, `mcp_tools.policy` and
+   `credential_grants` each answer the same questions: list, revoke, covers. One API lists
+   what stays allowed across kinds. Expiry, origin and hit counts where a kind lacks them.
+   Then a time and `session` for the kinds that only had once and always.
+4. **Unknown: ask or deny**, per environment, and `studio allow … --for 1h`.
+5. **Proposals as patches**, once the manifest exists.
+6. Merging the four tables, if the interface shows it is worth a migration.
+
+Each stage keeps every card's body as it is. A push review needs its diff and a memory conflict
+its two facts; a form made from a schema would be worse.

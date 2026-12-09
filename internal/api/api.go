@@ -18,6 +18,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/browser"
 	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/caddyrule"
@@ -49,7 +50,10 @@ import (
 
 // Server holds what the handlers need.
 type Server struct {
-	Store     *store.Store
+	Store *store.Store
+	// Waiters wakes the actions held for an approval when the user answers it; nil wakes
+	// nobody, and they read the answer within a second.
+	Waiters   *approvals.Waiters
 	Builds    BuildService
 	Sandboxes *sandboxes.Manager
 	Policy    *policy.Engine

@@ -22,6 +22,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
@@ -71,10 +72,14 @@ type Service struct {
 	Hold    time.Duration // defaultHold when zero
 	Now     func() time.Time
 
+	// Waiters wakes the helper calls waiting for an approval: the one Studio shares. Nil uses
+	// the service's own.
+	Waiters    *approvals.Waiters
+	ownWaiters approvals.Waiters
+
 	mu      sync.Mutex
-	granted map[string]bool            // answers for a sandbox's run, by run and secret
-	cache   map[string]Issued          // by sandbox, secret and its version
-	waiters map[string][]chan<- string // calls waiting for an approval, by its ID
+	granted map[string]bool   // answers for a sandbox's run, by run and secret
+	cache   map[string]Issued // by sandbox, secret and its version
 }
 
 func (s *Service) ID() string                    { return "credentials" }
@@ -85,6 +90,14 @@ func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 }
 func (s *Service) Tools() []integrations.Tool {
 	return []integrations.Tool{{Def: agentcall.CredentialCall, Handle: s.call}}
+}
+
+// waits is where helper calls wait for their approval.
+func (s *Service) waits() *approvals.Waiters {
+	if s.Waiters != nil {
+		return s.Waiters
+	}
+	return &s.ownWaiters
 }
 
 func (s *Service) now() time.Time {
@@ -315,50 +328,24 @@ func (s *Service) allowed(ctx context.Context, sb store.Sandbox, sec store.Secre
 	if err != nil {
 		return err
 	}
-	done := make(chan string, 1)
-	s.mu.Lock()
-	if s.waiters == nil {
-		s.waiters = map[string][]chan<- string{}
-	}
-	s.waiters[a.ID] = append(s.waiters[a.ID], done)
-	s.mu.Unlock()
-	defer s.forget(a.ID, done)
 	if created && s.Bus != nil {
 		s.Bus.Publish(events.Event{Topic: events.TopicApprovals, EnvironmentID: sb.EnvironmentID, ID: a.ID})
-	}
-	// It may have been decided between the request and the waiter.
-	if cur, err := s.Store.Approval(ctx, sb.EnvironmentID, a.ID); err == nil && cur.Status != store.StatusPending {
-		select {
-		case done <- cur.Status:
-		default:
-		}
 	}
 	hold := s.Hold
 	if hold == 0 {
 		hold = defaultHold
 	}
-	timer := time.NewTimer(hold)
-	defer timer.Stop()
-	select {
-	case st := <-done:
-		if st == store.StatusApproved {
-			return nil
-		}
-		return integrations.ToolError("the user didn't let this sandbox have credentials from %s", sec.Name)
-	case <-timer.C:
+	cur, err := approvals.Await(ctx, s.Store, s.waits(), sb.EnvironmentID, a.ID, hold, nil)
+	if err != nil {
+		return err
+	}
+	switch cur.Status {
+	case store.StatusApproved:
+		return nil
+	case store.StatusPending:
 		return integrations.ToolError("waiting for the user to allow credentials from %s in Sandbox Studio; run the command again once they have", sec.Name)
-	case <-ctx.Done():
-		return ctx.Err()
 	}
-}
-
-func (s *Service) forget(id string, done chan string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.waiters[id] = slices.DeleteFunc(s.waiters[id], func(c chan<- string) bool { return c == done })
-	if len(s.waiters[id]) == 0 {
-		delete(s.waiters, id)
-	}
+	return integrations.ToolError("the user didn't let this sandbox have credentials from %s", sec.Name)
 }
 
 // decide settles a credential.issue card. Allowing it lets the sandbox have the secret's
@@ -404,13 +391,8 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 		}
 		s.granted[runKey(store.Sandbox{ID: p.SandboxID, StartedAt: started}, p.SecretID)] = true
 	}
-	for _, c := range s.waiters[a.ID] {
-		select {
-		case c <- st:
-		default:
-		}
-	}
 	s.mu.Unlock()
+	s.waits().Changed(a.ID)
 	if s.Bus != nil {
 		s.Bus.Publish(events.Event{Topic: events.TopicApprovals, EnvironmentID: a.EnvironmentID, ID: a.ID})
 	}

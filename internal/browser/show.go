@@ -97,6 +97,7 @@ func (s *Service) decideShow(ctx context.Context, a store.Approval, d integratio
 	if err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, status, ""); err != nil {
 		return err
 	}
+	s.waits().Changed(a.ID)
 	s.notify(a.EnvironmentID)
 	if status != store.StatusApproved {
 		return nil

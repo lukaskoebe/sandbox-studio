@@ -337,7 +337,7 @@ func (s *Service) closeLimitCard(ctx context.Context, sandboxID, mcpID, day, app
 		return
 	}
 	s.publishApproval(sb.EnvironmentID, approvalID, sandboxID)
-	s.settled(approvalID)
+	s.waits().Changed(approvalID)
 }
 
 // closePastLimitCards closes the daily cap's cards of the days before today, once a day.
@@ -440,7 +440,7 @@ func (s *Service) decideLimit(ctx context.Context, a store.Approval, d Decision)
 		return err
 	}
 	s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)
-	s.settled(a.ID)
+	s.waits().Changed(a.ID)
 	return nil
 }
 

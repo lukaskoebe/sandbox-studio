@@ -100,8 +100,8 @@ func (s *Service) requestScripting(ctx context.Context, sb store.Sandbox, m stor
 	if created {
 		s.publishApproval(sb.EnvironmentID, a.ID, sb.ID)
 	}
-	done := s.watch(a.ID)
-	defer s.unwatch(a.ID, done)
+	done, stop := s.waits().Watch(a.ID)
+	defer func() { stop() }()
 	hold := time.NewTimer(s.connectHold())
 	defer hold.Stop()
 	for {
@@ -120,8 +120,8 @@ func (s *Service) requestScripting(ctx context.Context, sb store.Sandbox, m stor
 		}
 		select {
 		case <-done:
-			done = s.watch(a.ID)
-			defer s.unwatch(a.ID, done)
+			stop()
+			done, stop = s.waits().Watch(a.ID)
 		case <-hold.C:
 			return &gated{kind: gateWaiting, approval: a.ID, message: fmt.Sprintf("Waiting for the user: Scripting is off for %s, so Studio "+
 				"asked the user whether this computer may call its tools as commands and watch them (approval %s). `studio wait %s` "+
@@ -180,7 +180,7 @@ func (s *Service) decideScripting(ctx context.Context, a store.Approval, d Decis
 		}
 	}
 	s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)
-	s.settled(a.ID)
+	s.waits().Changed(a.ID)
 	return nil
 }
 
@@ -252,7 +252,7 @@ func (s *Service) allowScriptingCards(ctx context.Context, m store.MCPServer) {
 			continue
 		}
 		s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)
-		s.settled(a.ID)
+		s.waits().Changed(a.ID)
 	}
 }
 

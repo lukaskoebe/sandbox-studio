@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
@@ -76,6 +77,9 @@ type Service struct {
 	Hold time.Duration
 	// ConnectHold is how long request_mcp waits for the user; zero is Hold.
 	ConnectHold time.Duration
+	// Waiters wakes the calls held for an approval when it changes: the one Studio shares, so
+	// an answer from anywhere wakes them. Nil uses the service's own.
+	Waiters *approvals.Waiters
 	// Registry searches the MCP Registry; nil has no registry.
 	Registry *Registry
 	// Index reads npm and PyPI releases and GitHub repositories: a release's requirements, and
@@ -98,8 +102,8 @@ type Service struct {
 	brokers  brokerState
 	sessions map[sessionKey]*upstream
 	// dialing holds the connects under way, so parallel first calls share one session.
-	dialing map[sessionKey]*dialing
-	waiters map[string][]chan struct{} // approval ID → held calls
+	dialing    map[sessionKey]*dialing
+	ownWaiters approvals.Waiters // held calls, when Waiters is nil
 	// started holds the hash of the MCP set each harness session or chat agent started with,
 	// for Restart to apply.
 	started map[string]startedSet

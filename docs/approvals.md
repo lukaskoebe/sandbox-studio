@@ -32,6 +32,20 @@ it allows, and an answer to the old card finds it gone (`Store.RequestExactAppro
 Kinds other than `network` belong to an integration (`internal/integrations`): each declares
 its approval kinds with a decide function, and the API hands the decision to the owner.
 
+## Waiting for an answer
+
+An action held for an approval waits in one place (`internal/approvals`): `Waiters` wakes
+whatever watches an approval when it changes, and `Await` waits on it for the kind's hold with
+the kind's own test of "settled" (an MCP call waits for its result, not only the decision). The
+API wakes the waits after any decision (`decideIntegration`), and a kind wakes them itself when
+it settles an approval another way. A wait reads its approval again every second regardless, so
+a path that forgets to wake costs a second, not an answer. MCP calls, connects and scripting
+requests, credentials and browser actions wait this way. The network engine still wakes its
+held connections per environment, since a new rule settles every request it covers, and chat
+permissions have their own wait. [Gates and grants](design/gates-and-grants.md) has the plan
+for the rest: one decision format, one vocabulary of lifetimes, and one view of what stays
+allowed.
+
 ## API
 
 - `GET /api/approvals?status=pending`: all environments, for the global stack.

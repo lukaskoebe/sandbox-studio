@@ -116,6 +116,7 @@ func (s *Service) decideControl(ctx context.Context, a store.Approval, d integra
 		(status != store.StatusApproved || !errors.Is(err, store.ErrNotFound)) {
 		return err
 	}
+	s.waits().Changed(a.ID)
 	s.notify(a.EnvironmentID)
 	return nil
 }
@@ -131,6 +132,7 @@ func (s *Service) settleControl(ctx context.Context, envID string, pg *page, sta
 		return
 	}
 	if err := s.Store.DecideApproval(ctx, envID, id, status, ""); err == nil {
+		s.waits().Changed(id)
 		s.notify(envID)
 	} else if !errors.Is(err, store.ErrNotFound) {
 		s.log().Warn("could not settle a request for the browser", "approval", id, "err", err)

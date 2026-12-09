@@ -331,6 +331,7 @@ internal/
   netreview/                            AI reviewer of the assisted security level
   memory/ agentmem/                     memory store and its use in sessions
   browser/ gitreview/ integrations/     browser broker, git review
+  approvals/                            waiting for an answer, and how long an answer holds
   preview/ webauth/ api/ events/ webui/ HTTP surface
   tui/                                  terminal UI client (studio tui)
   cli/                                  command line client (studio ls, ask, approve, …)

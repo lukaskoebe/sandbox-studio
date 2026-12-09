@@ -36,6 +36,9 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 	if err := k.Decide(ctx, a, d); err != nil {
 		return a, true, apiError(err)
 	}
+	// Whatever holds an action for this approval hears of the answer here, whichever kind
+	// it is.
+	s.Waiters.Changed(id)
 	a, err = s.Store.Approval(ctx, env, id)
 	return a, true, apiError(err)
 }

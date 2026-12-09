@@ -697,7 +697,7 @@ func (s *Service) closeWatchCard(ctx context.Context, w store.MCPWatch) {
 	}
 	if err := s.Store.DecideApprovalPayload(ctx, a.EnvironmentID, a.ID, store.StatusDismissed, raw); err == nil {
 		s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)
-		s.settled(a.ID)
+		s.waits().Changed(a.ID)
 	}
 }
 
@@ -1159,7 +1159,7 @@ func (s *Service) decideWatch(ctx context.Context, a store.Approval, d Decision)
 		s.publish(a.EnvironmentID, w.MCPID)
 	}
 	s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)
-	s.settled(a.ID)
+	s.waits().Changed(a.ID)
 	return nil
 }
 
@@ -1200,6 +1200,6 @@ func (s *Service) decideWatched(ctx context.Context, a store.Approval, d Decisio
 		return err
 	}
 	s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)
-	s.settled(a.ID)
+	s.waits().Changed(a.ID)
 	return nil
 }

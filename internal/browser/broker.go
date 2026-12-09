@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -82,17 +83,16 @@ type Keys interface {
 
 // Defaults of the Service's bounds.
 const (
-	defaultHold        = 30 * time.Second // an approval is awaited within the call this long
-	defaultPauseWait   = 20 * time.Second // an agent call waits this long for the user to hand back
-	defaultIdleStop    = 10 * time.Minute
-	defaultEphemeral   = 10 * time.Minute // an unused ephemeral session ends after this
-	defaultKeep        = 500              // actions kept per teammate
-	defaultShotBudget  = 200 << 20        // bytes of screenshots kept in all
-	commandTimeout     = 25 * time.Second
-	grantTTL           = 5 * time.Minute
-	maxProbes          = 50
-	maxAgentText       = 200 << 10
-	approvalPollPeriod = 200 * time.Millisecond
+	defaultHold       = 30 * time.Second // an approval is awaited within the call this long
+	defaultPauseWait  = 20 * time.Second // an agent call waits this long for the user to hand back
+	defaultIdleStop   = 10 * time.Minute
+	defaultEphemeral  = 10 * time.Minute // an unused ephemeral session ends after this
+	defaultKeep       = 500              // actions kept per teammate
+	defaultShotBudget = 200 << 20        // bytes of screenshots kept in all
+	commandTimeout    = 25 * time.Second
+	grantTTL          = 5 * time.Minute
+	maxProbes         = 50
+	maxAgentText      = 200 << 10
 )
 
 // Service is the browser broker.
@@ -118,6 +118,11 @@ type Service struct {
 	LoginVMs     LoginVMs
 	LoginForward func(ctx context.Context, vm store.Sandbox, port int) (net.Conn, error)
 	Now          func() time.Time
+
+	// Waiters wakes the tool calls held for an approval when it is decided: the one Studio
+	// shares. Nil uses the service's own.
+	Waiters    *approvals.Waiters
+	ownWaiters approvals.Waiters
 
 	// Bounds; zero means the default.
 	Hold          time.Duration
@@ -637,29 +642,22 @@ func (s *Service) addGrant(envID, teammateID, session string, r Request) {
 	st.grants = append(live, grant{session: session, req: r, until: now.Add(grantTTL)})
 }
 
-// awaitApproval polls an approval until it is decided or hold passes; it returns its
-// status then.
+// awaitApproval waits until an approval is decided or hold passes; it returns its status
+// then.
 func (s *Service) awaitApproval(ctx context.Context, envID, id string) (string, error) {
-	hold := time.NewTimer(or(s.Hold, defaultHold))
-	defer hold.Stop()
-	tick := time.NewTicker(approvalPollPeriod)
-	defer tick.Stop()
-	for {
-		a, err := s.Store.Approval(ctx, envID, id)
-		if err != nil {
-			return "", err
-		}
-		if a.Status != store.StatusPending {
-			return a.Status, nil
-		}
-		select {
-		case <-tick.C:
-		case <-hold.C:
-			return store.StatusPending, nil
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
+	a, err := approvals.Await(ctx, s.Store, s.waits(), envID, id, or(s.Hold, defaultHold), nil)
+	if err != nil {
+		return "", err
 	}
+	return a.Status, nil
+}
+
+// waits is where held tool calls wait for their approval.
+func (s *Service) waits() *approvals.Waiters {
+	if s.Waiters != nil {
+		return s.Waiters
+	}
+	return &s.ownWaiters
 }
 
 func (s *Service) notify(envID string) {

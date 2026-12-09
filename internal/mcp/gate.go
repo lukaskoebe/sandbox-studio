@@ -12,6 +12,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -117,8 +118,8 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 	if created {
 		s.publishApproval(sb.EnvironmentID, a.ID, sb.ID)
 	}
-	done := s.watch(a.ID)
-	defer s.unwatch(a.ID, done)
+	done, stop := s.waits().Watch(a.ID)
+	defer func() { stop() }()
 	hold := time.NewTimer(s.hold())
 	defer hold.Stop()
 	for {
@@ -127,8 +128,8 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 		}
 		select {
 		case <-done:
-			done = s.watch(a.ID) // it may still be running: look, then wait again
-			defer s.unwatch(a.ID, done)
+			stop()
+			done, stop = s.waits().Watch(a.ID) // it may still be running: look, then wait again
 		case <-hold.C:
 			return nil, nil, a.ID, nil
 		case <-ctx.Done():
@@ -182,42 +183,13 @@ func (s *Service) callOutcome(ctx context.Context, envID, id string) (*sdk.CallT
 	return nil, nil, false // allowed, still running
 }
 
-// watch returns a channel closed when the approval's call is settled.
-func (s *Service) watch(id string) chan struct{} {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.waiters == nil {
-		s.waiters = map[string][]chan struct{}{}
+// waits is where held calls wait for their approval: Studio's shared one, or the service's own
+// when none was given.
+func (s *Service) waits() *approvals.Waiters {
+	if s.Waiters != nil {
+		return s.Waiters
 	}
-	ch := make(chan struct{})
-	s.waiters[id] = append(s.waiters[id], ch)
-	return ch
-}
-
-func (s *Service) unwatch(id string, ch chan struct{}) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	list := s.waiters[id]
-	for i, c := range list {
-		if c == ch {
-			s.waiters[id] = append(list[:i:i], list[i+1:]...)
-			break
-		}
-	}
-	if len(s.waiters[id]) == 0 {
-		delete(s.waiters, id)
-	}
-}
-
-// settled wakes the calls held for an approval.
-func (s *Service) settled(id string) {
-	s.mu.Lock()
-	list := s.waiters[id]
-	delete(s.waiters, id)
-	s.mu.Unlock()
-	for _, ch := range list {
-		close(ch)
-	}
+	return &s.ownWaiters
 }
 
 // decideCall settles an mcp.call card. Allow runs exactly the call on the card, on the
@@ -260,7 +232,7 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 	s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)
 	if d.Action != Allow {
 		s.recordCall(context.WithoutCancel(ctx), p, a, "user", map[string]string{Deny: "denied", Dismiss: "denied"}[d.Action], 0)
-		s.settled(a.ID)
+		s.waits().Changed(a.ID)
 		return nil
 	}
 	if d.Remember {
@@ -283,7 +255,7 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 func (s *Service) runApproved(a store.Approval, p CallPayload) {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout+startTimeout)
 	defer cancel()
-	defer s.settled(a.ID)
+	defer s.waits().Changed(a.ID)
 	start := time.Now()
 	res, err := s.runCall(ctx, a.EnvironmentID, p)
 	if err != nil {
