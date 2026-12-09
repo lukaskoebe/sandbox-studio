@@ -91,12 +91,33 @@ type ToolCallView struct {
 	WrittenAt *time.Time `json:"writtenAt,omitempty"`
 }
 
-// viewState is the views being written, by server and tool: the definition's hash.
+// viewState is the views being written, by server and tool: the definition's hash; and the
+// writes that failed, which wait before the model is asked again.
 type viewState struct {
 	mu      sync.Mutex
 	writing map[string]string
+	failed  map[string]viewFailure
 	wg      sync.WaitGroup
 }
+
+// viewFailure is a failed write of a definition's view: the model was asked, and charged, but
+// gave no answer. The next review asks again only after wait, which doubles with each failure.
+type viewFailure struct {
+	hash  string
+	until time.Time
+	wait  time.Duration
+}
+
+// How long a failed view write waits before the model is asked again: an hour, doubling, at most
+// a day. It is kept in memory: a restart asks again.
+const (
+	viewRetryFirst = time.Hour
+	viewRetryMax   = 24 * time.Hour
+)
+
+// ErrViewNotAsked is a ViewModel failure that made no call, such as no utility model or the
+// day's budget spent: the next review asks again, with no wait.
+var ErrViewNotAsked = errors.New("the utility model wasn't asked")
 
 // placeholderPath is a placeholder's path: property names joined with dots.
 var placeholderPath = regexp.MustCompile(`^[A-Za-z0-9_$@-]{1,64}(\.[A-Za-z0-9_$@-]{1,64})*$`)
@@ -405,9 +426,10 @@ func (s *Service) ResetView(ctx context.Context, m store.MCPServer, tool string)
 }
 
 // writeViewSoon has the utility model write a view for a tool's definition in the background,
-// unless its template has one, one was written (or refused) for the definition, or one is
-// being written. It doesn't wait: the card shows the form until the view is there, and the
-// server's event tells the card to look again.
+// unless its template has one, one was written (or refused) for the definition, one is being
+// written, or the last write for the definition failed and waits (viewFailure). It doesn't
+// wait: the card shows the form until the view is there, and the server's event tells the card
+// to look again.
 func (s *Service) writeViewSoon(ctx context.Context, envID string, m store.MCPServer, t store.MCPTool) {
 	if s.ViewModel == nil {
 		return
@@ -423,7 +445,8 @@ func (s *Service) writeViewSoon(ctx context.Context, envID string, m store.MCPSe
 	if s.views.writing == nil {
 		s.views.writing = map[string]string{}
 	}
-	if s.views.writing[key] == t.Hash {
+	failed := s.views.failed[key]
+	if s.views.writing[key] == t.Hash || failed.hash == t.Hash && s.now().Before(failed.until) {
 		s.views.mu.Unlock()
 		return
 	}
@@ -439,6 +462,22 @@ func (s *Service) writeViewSoon(ctx context.Context, envID string, m store.MCPSe
 		if s.views.writing[key] == t.Hash {
 			delete(s.views.writing, key)
 		}
+		switch last := s.views.failed[key]; {
+		case err == nil, errors.Is(err, ErrViewNotAsked):
+			if last.hash == t.Hash {
+				delete(s.views.failed, key)
+			}
+		default:
+			// The model was asked, and charged: it isn't asked again for a while.
+			wait := viewRetryFirst
+			if last.hash == t.Hash {
+				wait = min(2*last.wait, viewRetryMax)
+			}
+			if s.views.failed == nil {
+				s.views.failed = map[string]viewFailure{}
+			}
+			s.views.failed[key] = viewFailure{hash: t.Hash, until: s.now().Add(wait), wait: wait}
+		}
 		s.views.mu.Unlock()
 		if err != nil {
 			s.log().Info("no view written for an MCP tool", "mcp", m.Slug, "tool", t.Name, "err", err)
@@ -451,8 +490,9 @@ func (s *Service) writeViewSoon(ctx context.Context, envID string, m store.MCPSe
 func (s *Service) waitViews() { s.views.wg.Wait() }
 
 // writeView asks the model for a tool's view and stores it, or why it was refused. A call that
-// didn't happen or failed (no model, the day's budget, the provider) stores nothing, so the
-// next review tries again.
+// didn't happen (no model, the day's budget: ErrViewNotAsked) stores nothing, so the next review
+// tries again; one that failed (the provider) stores nothing either, and writeViewSoon waits
+// before it asks again, as the failed call was charged.
 func (s *Service) writeView(ctx context.Context, envID string, m store.MCPServer, t store.MCPTool) error {
 	row := store.MCPToolView{MCPID: m.ID, Tool: t.Name, DefHash: t.Hash}
 	user, err := viewPrompt(t)

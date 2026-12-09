@@ -221,23 +221,62 @@ func TestViewWrittenAtFirstReview(t *testing.T) {
 		t.Fatalf("asked %d times after a refusal", model.asked())
 	}
 
-	// No model, or a call that failed: nothing is stored, and the next review tries again.
+	// No utility model, or the day's budget spent: no call was made, nothing is stored, and the
+	// next review tries again.
 	if err := f.svc.ResetView(f.ctx, m, "create_issue"); err != nil {
 		t.Fatal(err)
 	}
 	model.mu.Lock()
-	model.err = errors.New("no utility model for this provider")
+	model.err = fmt.Errorf("%w: no utility model for this provider", ErrViewNotAsked)
 	model.mu.Unlock()
 	review("a fifth plan")
 	review("a sixth plan")
 	if model.asked() != 4 || len(views()) != 0 {
-		t.Fatalf("after failed calls: %d asks, %+v", model.asked(), views())
+		t.Fatalf("after calls not made: %d asks, %+v", model.asked(), views())
+	}
+
+	// A call that failed was charged: nothing is stored, and the model isn't asked again for an
+	// hour, then two, and so on up to a day.
+	now := time.Now()
+	f.svc.clock = func() time.Time { return now }
+	model.mu.Lock()
+	model.err = errors.New("the provider answered 500")
+	model.mu.Unlock()
+	review("a seventh plan")
+	review("an eighth plan")
+	if model.asked() != 5 || len(views()) != 0 {
+		t.Fatalf("after a failed call: %d asks, %+v", model.asked(), views())
+	}
+	for i, wait := range []time.Duration{time.Hour, 2 * time.Hour, 4 * time.Hour, 8 * time.Hour, 16 * time.Hour, 24 * time.Hour, 24 * time.Hour} {
+		now = now.Add(wait - time.Minute)
+		review("not yet")
+		if model.asked() != 5+i {
+			t.Fatalf("%v after failure %d: asked %d times", wait-time.Minute, i+1, model.asked())
+		}
+		now = now.Add(time.Minute)
+		review("again")
+		if model.asked() != 6+i {
+			t.Fatalf("%v after failure %d: asked %d times", wait, i+1, model.asked())
+		}
+	}
+	// One that works ends the wait.
+	model.mu.Lock()
+	model.err = nil
+	model.answer = `{"sentence":"Create an issue: {text}"}`
+	model.mu.Unlock()
+	now = now.Add(viewRetryMax)
+	review("it works")
+	if got := views(); model.asked() != 13 || len(got) != 1 || got[0].View == nil {
+		t.Fatalf("after it worked: %d asks, %+v", model.asked(), got)
 	}
 
 	// Without a model, no view is written.
+	if err := f.svc.ResetView(f.ctx, m, "create_issue"); err != nil {
+		t.Fatal(err)
+	}
 	f.svc.ViewModel = nil
-	review("a seventh plan")
-	if model.asked() != 4 || len(views()) != 0 {
+	review("a ninth plan")
+	if model.asked() != 13 || len(views()) != 0 {
 		t.Fatalf("without a model: %d asks, %+v", model.asked(), views())
 	}
 }

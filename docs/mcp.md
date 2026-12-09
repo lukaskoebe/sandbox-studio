@@ -881,8 +881,11 @@ there too.
    calls, in its usage; with no teammate whose provider has a utility model, or past the
    budget, nothing is written. The view is stored per server and tool with the definition's
    hash (`mcp_tool_views`, migration 097), so it is written once per definition. A call that
-   fails stores nothing and the next review asks again; an answer that fails the checks is
-   kept as refused, with why, and isn't asked for again until Reset or a new definition.
+   wasn't made (no utility model, the budget spent: `mcp.ErrViewNotAsked`) stores nothing, and
+   the next review asks again. One that failed at the provider was charged: it stores nothing,
+   and the model isn't asked again for that definition for an hour, then two, four and so on up
+   to a day (kept in memory, so a restart asks again). An answer that fails the checks is kept
+   as refused, with why, and isn't asked for again until Reset or a new definition.
 3. **None**: the form, as before.
 
 The server's **Tools** list shows each tool's sentence, who wrote it, or why Studio refused the
