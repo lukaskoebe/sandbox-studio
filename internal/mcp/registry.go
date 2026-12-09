@@ -1,13 +1,17 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,12 +23,21 @@ import (
 // reset, so Studio keeps the server.json a server was set up from.
 const RegistryURL = "https://registry.modelcontextprotocol.io"
 
-// How long the registry's answers are kept, how many of them at most, and how much of one
-// Studio reads.
+// How long the registry's answers are kept, how many of them and how many bytes at most, and how
+// much of one Studio reads.
 const (
-	registryTTL     = 5 * time.Minute
-	registryEntries = 200
-	registryMaxBody = 4 << 20
+	registryTTL        = 5 * time.Minute
+	registryEntries    = 200
+	registryCacheBytes = 32 << 20
+	registryMaxBody    = 4 << 20
+)
+
+// How many of the registry's pages of 100 a name search reads to rank, and how many of the best
+// it shows. The registry answers by name, in alphabetical order: a word every io.github.* or
+// app.vercel.* name holds would otherwise show those first.
+const (
+	registryPages = 3
+	registryShown = 100
 )
 
 // ErrRegistry is the registry failing or answering in a way Studio can't read.
@@ -42,6 +55,7 @@ type Registry struct {
 
 	mu    sync.Mutex
 	cache map[string]registryCached
+	size  int
 }
 
 type registryCached struct {
@@ -49,10 +63,14 @@ type registryCached struct {
 	body []byte
 }
 
-// RegistryPage is one page of a search.
+// RegistryPage is what a search finds, best first.
 type RegistryPage struct {
-	Servers    []RegistryServer `json:"servers"`
-	NextCursor string           `json:"nextCursor,omitempty" doc:"Asks for the next page, with the same search"`
+	Servers []RegistryServer `json:"servers"`
+	More    bool             `json:"more,omitempty" doc:"The registry has more servers whose name holds the search than Studio ranked: search more precisely"`
+	Domain  string           `json:"domain,omitempty" doc:"The search was a link to a website: the servers found are named after its domain or one above it, reversed (com.example/…)"`
+	// Publishers are the domains the servers a link found are named after, which the registry
+	// checked their publishers own: the link's, or one above it.
+	Publishers []string `json:"publishers,omitempty" doc:"The domains the servers a link found are named after, which the registry checked their publishers own"`
 }
 
 // RegistryServer is one server of the registry, at its latest version.
@@ -118,39 +136,197 @@ func (r *Registry) client() *http.Client {
 	return &http.Client{Transport: defaultTransport, Timeout: 20 * time.Second}
 }
 
-// Search finds servers whose name holds q, at their latest versions. The registry wants at
-// least 3 characters.
-func (r *Registry) Search(ctx context.Context, q, cursor string) (RegistryPage, error) {
+// Search finds servers whose name holds q, at their latest versions, best first: the
+// publisher's own (com.q/… or io.github.q/…), then those whose own name holds q, then the rest,
+// such as sites hosted under a domain that holds it (app.q.…). The registry wants at least 3
+// characters. A link to a website (https://docs.example.com/…) finds what the site's owner
+// published, under com.example or com.example.docs: the registry checks that a publisher owns
+// the domain its servers are named after. A bare domain (example.com) finds both.
+func (r *Registry) Search(ctx context.Context, q string) (RegistryPage, error) {
 	q = strings.TrimSpace(q)
+	host, link := siteHost(q)
+	if link {
+		found := map[string]RegistryServer{}
+		more, err := r.searchSite(ctx, host, found)
+		if err != nil {
+			return RegistryPage{}, err
+		}
+		list := slices.Collect(maps.Values(found))
+		rankServers(list, "", siteNamespaces(host))
+		return RegistryPage{Servers: list, More: more, Domain: host, Publishers: publishers(list)}, nil
+	}
 	if len(q) < 3 {
 		return RegistryPage{}, invalid("search the registry with at least 3 characters")
 	}
-	v := url.Values{"search": {q}, "version": {"latest"}, "limit": {"30"}}
-	if cursor != "" {
-		v.Set("cursor", cursor)
-	}
-	body, err := r.get(ctx, "/v0.1/servers?"+v.Encode())
+	low := strings.ToLower(q)
+	found := map[string]RegistryServer{}
+	more, err := r.searchPages(ctx, low, registryPages, found, nil)
 	if err != nil {
 		return RegistryPage{}, err
 	}
-	var list struct {
-		Servers  []registryEntry `json:"servers"`
-		Metadata struct {
-			NextCursor string `json:"nextCursor"`
-		} `json:"metadata"`
-	}
-	if err := json.Unmarshal(body, &list); err != nil {
-		return RegistryPage{}, fmt.Errorf("%w answered what Studio can't read: %v", ErrRegistry, err)
-	}
-	out := RegistryPage{Servers: []RegistryServer{}, NextCursor: list.Metadata.NextCursor}
-	for _, e := range list.Servers {
-		s, err := readRegistryEntry(e)
-		if err != nil || s.Status == "deleted" {
-			continue
+	own := map[string]bool{low: true}
+	if label.MatchString(low) {
+		// A word's publisher: a name search holding the word too often reads past it.
+		if _, err := r.searchPages(ctx, "."+low+"/", 1, found, nil); err != nil {
+			return RegistryPage{}, err
 		}
-		out.Servers = append(out.Servers, s)
+		own["io.github."+low] = true
 	}
-	return out, nil
+	if host != "" {
+		if _, err := r.searchSite(ctx, host, found); err != nil {
+			return RegistryPage{}, err
+		}
+		maps.Copy(own, siteNamespaces(host))
+	}
+	list := slices.Collect(maps.Values(found))
+	rankServers(list, low, own)
+	if len(list) > registryShown {
+		list, more = list[:registryShown], true
+	}
+	return RegistryPage{Servers: list, More: more}, nil
+}
+
+var (
+	// label is a word that can be a publisher's name: a label of a domain, or a GitHub owner.
+	label = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	// hostName is a domain of two labels or more.
+	hostName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$`)
+)
+
+// siteHost reads the website a search names: a link with a scheme is only that (link), and a
+// bare domain, with or without a path, may also be part of a name.
+func siteHost(q string) (host string, link bool) {
+	s := strings.ToLower(q)
+	if strings.Contains(s, "://") {
+		u, err := url.Parse(s)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+			return "", false
+		}
+		s, link = u.Hostname(), true
+	} else {
+		s, _, _ = strings.Cut(s, "/")
+	}
+	s = strings.TrimPrefix(strings.TrimSuffix(s, "."), "www.")
+	if !hostName.MatchString(s) {
+		return "", false
+	}
+	return s, link
+}
+
+// siteNamespaces are the registry namespaces a site's owner publishes under: its domain and the
+// domains above it, reversed, of two labels or more (docs.example.com: com.example and
+// com.example.docs), at most four.
+func siteNamespaces(host string) map[string]bool {
+	labels := strings.Split(host, ".")
+	slices.Reverse(labels)
+	out := map[string]bool{}
+	for n := 2; n <= len(labels) && n <= 5; n++ {
+		out[strings.Join(labels[:n], ".")] = true
+	}
+	return out
+}
+
+// publishers are the domains servers are named after, shortest first: com.example/x is
+// example.com's.
+func publishers(list []RegistryServer) []string {
+	seen := map[string]bool{}
+	for _, s := range list {
+		ns, _, _ := strings.Cut(strings.ToLower(s.Name), "/")
+		labels := strings.Split(ns, ".")
+		slices.Reverse(labels)
+		seen[strings.Join(labels, ".")] = true
+	}
+	out := slices.Collect(maps.Keys(seen))
+	slices.SortFunc(out, func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b)) })
+	return out
+}
+
+// searchSite adds the servers named after a site's domain, or a domain above it, and says
+// whether the registry has more.
+func (r *Registry) searchSite(ctx context.Context, host string, found map[string]RegistryServer) (bool, error) {
+	more := false
+	for ns := range siteNamespaces(host) {
+		m, err := r.searchPages(ctx, ns+"/", 1, found, func(name string) bool { return strings.HasPrefix(name, ns+"/") })
+		if err != nil {
+			return false, err
+		}
+		more = more || m
+	}
+	return more, nil
+}
+
+// searchPages adds up to pages of the registry's answers to a name search to found, those keep
+// holds when it's set, and says whether the registry has more.
+func (r *Registry) searchPages(ctx context.Context, q string, pages int, found map[string]RegistryServer, keep func(string) bool) (bool, error) {
+	cursor := ""
+	for range pages {
+		v := url.Values{"search": {q}, "version": {"latest"}, "limit": {"100"}}
+		if cursor != "" {
+			v.Set("cursor", cursor)
+		}
+		body, err := r.get(ctx, "/v0.1/servers?"+v.Encode())
+		if err != nil {
+			return false, err
+		}
+		var list struct {
+			Servers  []registryEntry `json:"servers"`
+			Metadata struct {
+				NextCursor string `json:"nextCursor"`
+			} `json:"metadata"`
+		}
+		if err := json.Unmarshal(body, &list); err != nil {
+			return false, fmt.Errorf("%w answered what Studio can't read: %v", ErrRegistry, err)
+		}
+		for _, e := range list.Servers {
+			s, err := readRegistryEntry(e)
+			if err != nil || s.Status == "deleted" || (keep != nil && !keep(strings.ToLower(s.Name))) {
+				continue
+			}
+			found[s.Name] = s
+		}
+		if cursor = list.Metadata.NextCursor; cursor == "" {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// rankServers orders a search's servers: first a publisher's own (a namespace in own, or one of
+// two labels ending in q: com.q, dev.q), then those whose own name, after the slash, is q, then
+// those whose own name holds it, then the rest. Within each, deprecated ones last, those Studio
+// can set up first, then by name.
+func rankServers(list []RegistryServer, q string, own map[string]bool) {
+	tier := func(s RegistryServer) int {
+		ns, name, _ := strings.Cut(strings.ToLower(s.Name), "/")
+		_, last, two := strings.Cut(ns, ".")
+		switch {
+		case own[ns] || (q != "" && two && last == q):
+			return 0
+		case q != "" && (name == q || strings.EqualFold(s.Title, q)):
+			return 1
+		case q != "" && strings.Contains(name, q):
+			return 2
+		}
+		return 3
+	}
+	rank := func(s RegistryServer) [3]int {
+		r := [3]int{tier(s), 0, 0}
+		if s.Status == "deprecated" {
+			r[1] = 1
+		}
+		if !s.Remote && !s.Local {
+			r[2] = 1
+		}
+		return r
+	}
+	ranks := map[string][3]int{}
+	for _, s := range list {
+		ranks[s.Name] = rank(s)
+	}
+	slices.SortFunc(list, func(a, b RegistryServer) int {
+		ra, rb := ranks[a.Name], ranks[b.Name]
+		return cmp.Or(cmp.Compare(ra[0], rb[0]), cmp.Compare(ra[1], rb[1]), cmp.Compare(ra[2], rb[2]), strings.Compare(a.Name, b.Name))
+	})
 }
 
 // Get returns one version of a server ("latest" for the newest): what Studio shows of it, and
@@ -263,14 +439,21 @@ func (r *Registry) get(ctx context.Context, path string) ([]byte, error) {
 	if r.cache == nil {
 		r.cache = map[string]registryCached{}
 	}
-	if len(r.cache) >= registryEntries {
+	if old, ok := r.cache[path]; ok {
+		r.size -= len(old.body)
+		delete(r.cache, path)
+	}
+	full := func() bool { return len(r.cache) >= registryEntries || r.size+len(body) > registryCacheBytes }
+	if full() {
 		for k, c := range r.cache {
-			if now.Sub(c.at) >= registryTTL || len(r.cache) >= registryEntries {
+			if now.Sub(c.at) >= registryTTL || full() {
+				r.size -= len(c.body)
 				delete(r.cache, k)
 			}
 		}
 	}
 	r.cache[path] = registryCached{at: now, body: body}
+	r.size += len(body)
 	return body, nil
 }
 

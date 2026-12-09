@@ -36,10 +36,12 @@ type MCPRegistryServer struct {
 	Template string `json:"template,omitempty" doc:"One of Studio's templates for the same server, which says what key it takes"`
 }
 
-// MCPRegistryPage is a page of a search of the MCP Registry.
+// MCPRegistryPage is what a search of the MCP Registry finds, best first.
 type MCPRegistryPage struct {
 	Servers    []MCPRegistryServer `json:"servers"`
-	NextCursor string              `json:"nextCursor,omitempty" doc:"Asks for the next page, with the same search"`
+	More       bool                `json:"more,omitempty" doc:"The registry has more servers whose name holds the search than Studio ranked: search more precisely"`
+	Domain     string              `json:"domain,omitempty" doc:"The search was a link to a website: the servers found are named after its domain or one above it, reversed (com.example/…)"`
+	Publishers []string            `json:"publishers,omitempty" doc:"The domains the servers a link found are named after, which the registry checked their publishers own"`
 }
 
 // mcpSource reads what a setup starts from, and says which it was: custom, template or
@@ -118,12 +120,13 @@ func (s *Server) registerMCPCatalog(api huma.API) {
 	})
 
 	type searchIn struct {
-		Search string `query:"search" minLength:"3" maxLength:"100" required:"true" doc:"Part of a server's name in the registry"`
-		Cursor string `query:"cursor" maxLength:"500" doc:"nextCursor of the page before"`
+		Search string `query:"search" minLength:"3" maxLength:"500" required:"true" doc:"Part of a server's name in the registry, or a link to the website of the company that publishes it"`
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "searchMCPRegistry", Method: http.MethodGet, Path: "/api/mcp/registry", Tags: tags,
 		Description: "Searches the official MCP Registry by name, from Studio's side; answers are kept for a few minutes. " +
+			"The best matches come first: the publisher's own servers (com.word/… or io.github.word/…), then those whose own name holds the search, then the rest; at most 100. " +
+			"A link to a website finds the servers its owner published, which the registry names after the domain reversed. " +
 			"Studio sets up entries with a remote it reaches; one with packages only runs in a VM of its own, which comes with local servers. " +
 			"502 when the registry fails.",
 	}, func(ctx context.Context, in *searchIn) (*struct{ Body MCPRegistryPage }, error) {
@@ -134,7 +137,7 @@ func (s *Server) registerMCPCatalog(api huma.API) {
 		if svc.Registry == nil {
 			return nil, huma.Error501NotImplemented("this Studio doesn't search the MCP Registry")
 		}
-		page, err := svc.Registry.Search(ctx, in.Search, in.Cursor)
+		page, err := svc.Registry.Search(ctx, in.Search)
 		if err != nil {
 			return nil, registryError(err)
 		}
@@ -145,7 +148,7 @@ func (s *Server) registerMCPCatalog(api huma.API) {
 				byName[sj.Name] = t.ID
 			}
 		}
-		out := MCPRegistryPage{Servers: []MCPRegistryServer{}, NextCursor: page.NextCursor}
+		out := MCPRegistryPage{Servers: []MCPRegistryServer{}, More: page.More, Domain: page.Domain, Publishers: page.Publishers}
 		for _, e := range page.Servers {
 			out.Servers = append(out.Servers, MCPRegistryServer{RegistryServer: e, Template: byName[e.Name]})
 		}

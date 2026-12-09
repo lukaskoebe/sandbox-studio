@@ -4132,7 +4132,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Searches the official MCP Registry by name, from Studio's side; answers are kept for a few minutes. Studio sets up entries with a remote it reaches; one with packages only runs in a VM of its own, which comes with local servers. 502 when the registry fails. */
+        /** @description Searches the official MCP Registry by name, from Studio's side; answers are kept for a few minutes. The best matches come first: the publisher's own servers (com.word/… or io.github.word/…), then those whose own name holds the search, then the rest; at most 100. A link to a website finds the servers its owner published, which the registry names after the domain reversed. Studio sets up entries with a remote it reaches; one with packages only runs in a VM of its own, which comes with local servers. 502 when the registry fails. */
         get: operations["searchMCPRegistry"];
         put?: never;
         post?: never;
@@ -8486,8 +8486,12 @@ export interface components {
             title: string;
         };
         MCPRegistryPage: {
-            /** @description Asks for the next page, with the same search */
-            nextCursor?: string;
+            /** @description The search was a link to a website: the servers found are named after its domain or one above it, reversed (com.example/…) */
+            domain?: string;
+            /** @description The registry has more servers whose name holds the search than Studio ranked: search more precisely */
+            more?: boolean;
+            /** @description The domains the servers a link found are named after, which the registry checked their publishers own */
+            publishers?: string[] | null;
             servers: components["schemas"]["MCPRegistryServer"][] | null;
         };
         MCPRegistryRef: {
@@ -22344,10 +22348,8 @@ export interface operations {
     searchMCPRegistry: {
         parameters: {
             query: {
-                /** @description Part of a server's name in the registry */
+                /** @description Part of a server's name in the registry, or a link to the website of the company that publishes it */
                 search: string;
-                /** @description nextCursor of the page before */
-                cursor?: string;
             };
             header?: never;
             path?: never;

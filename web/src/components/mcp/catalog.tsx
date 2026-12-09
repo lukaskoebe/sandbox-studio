@@ -109,11 +109,12 @@ function useSettled<T>(value: T, ms: number) {
 
 /**
  * Whether a search is a link or a package Studio looks up rather than a name it searches the
- * registry for: a URL, owner/repo, @scope/name, npm:name, pypi:name or name==1.2.3.
+ * registry for: a link to GitHub, npm or PyPI, owner/repo, @scope/name, npm:name, pypi:name or
+ * name==1.2.3. A link to another website searches the registry for what its owner published.
  */
 function isLink(s: string) {
   return (
-    /^(https?:\/\/|git\+|git@|(www\.)?(github\.com|npmjs\.com|pypi\.org)\/|npm:|pypi:)/i.test(
+    /^((https?:\/\/)?(www\.)?(github\.com|npmjs\.com|registry\.npmjs\.org|pypi\.org)\/|git\+|git@|npm:|pypi:)/i.test(
       s
     ) ||
     /^[A-Za-z0-9-]+\/[\w.-]+$/.test(s) ||
@@ -158,6 +159,7 @@ export function RegistrySearch({
     }
   )
   const list = results.data?.servers ?? []
+  const domain = results.data?.domain
   const lookup = picked ?? (link ? search : undefined)
   return (
     <div className="grid min-w-0 gap-3">
@@ -165,7 +167,7 @@ export function RegistrySearch({
         <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
           aria-label="Search the MCP Registry"
-          placeholder="Search by name, or paste a GitHub, npm or PyPI link"
+          placeholder="Search by name, or paste a link to its site, GitHub, npm or PyPI"
           autoComplete="off"
           spellCheck={false}
           className="pl-8"
@@ -188,7 +190,7 @@ export function RegistrySearch({
       ) : search.length < 3 ? (
         <p className="text-xs text-muted-foreground">
           Type at least 3 letters of the server's name, or paste a link to its
-          GitHub repository, npm package or PyPI project.
+          company's site, GitHub repository, npm package or PyPI project.
         </p>
       ) : results.isPending ? (
         <Spinner className="mx-auto block" />
@@ -200,23 +202,44 @@ export function RegistrySearch({
         </p>
       ) : list.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          The registry has no server whose name holds “{search}”.
+          {domain
+            ? `The registry has no server published by ${domain}. Search by the server's name, or paste its JSON in Custom JSON.`
+            : `The registry has no server whose name holds “${search}”.`}
         </p>
       ) : (
-        <ul className="grid max-h-80 min-w-0 divide-y overflow-y-auto rounded-lg text-xs ring-1 ring-foreground/10">
-          {list.map((s) => (
-            <RegistryResult
-              key={s.name}
-              server={s}
-              open={open === s.name}
-              onOpen={() => setOpen(open === s.name ? undefined : s.name)}
-              onPick={onPick}
-              busy={busy}
-            />
-          ))}
-        </ul>
+        <div className="grid min-w-0 gap-1.5">
+          {domain && (
+            <p className="text-xs text-muted-foreground">
+              Published by{" "}
+              {new Intl.ListFormat("en").format(
+                results.data.publishers ?? [domain]
+              )}
+              : the registry checks that publishers own the domain in their
+              servers&apos; names.
+            </p>
+          )}
+          <ul className="grid max-h-80 min-w-0 divide-y overflow-y-auto rounded-lg text-xs ring-1 ring-foreground/10">
+            {list.map((s) => (
+              <RegistryResult
+                key={s.name}
+                server={s}
+                open={open === s.name}
+                onOpen={() => setOpen(open === s.name ? undefined : s.name)}
+                onPick={onPick}
+                busy={busy}
+              />
+            ))}
+          </ul>
+          {results.data.more && (
+            <p className="text-xs text-muted-foreground">
+              More servers hold “{search}” than these {list.length}, the
+              closest. Type more of the name to narrow it.
+            </p>
+          )}
+        </div>
       )}
       {!lookup &&
+        !domain &&
         search.length >= 3 &&
         results.isSuccess &&
         (list.length === 0 || more ? (

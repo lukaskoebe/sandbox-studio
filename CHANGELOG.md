@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The MCP Registry search puts the server you look for first.** The registry answers in
+  alphabetical order, so a search for "vercel" listed dozens of sites hosted on vercel.app before
+  Vercel's own server, which never showed among the first 30. Studio now reads more of the
+  registry's matches and ranks them: the publisher's own servers first (`com.vercel/…`,
+  `io.github.vercel/…`), then those named after the word, then the rest. Pasting a link to a
+  company's site, such as its docs page for the server, lists what that company published there.
 - **An MCP call's card says what the call does in a sentence.** "Send a message to
   **15550100@s.whatsapp.net**: *“See you at 6”*" shows above the arguments, with the tool's
   real name under it, and everything the sentence leaves out under **Other details**, open.

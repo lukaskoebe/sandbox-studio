@@ -251,6 +251,17 @@ test("Add server sets servers up from a template and from the MCP Registry", asy
   await page.getByRole("link", { name: "MCP servers" }).first().click()
   await page.getByRole("button", { name: "Add server" }).first().click()
   await dialog.getByRole("tab", { name: "Registry" }).click()
+  // A link to a company's site finds what it published, named after its domain reversed.
+  await dialog
+    .getByLabel("Search the MCP Registry")
+    .fill("https://docs.example.test/mcp")
+  await expect(dialog).toContainText("Published by example.test")
+  await expect(
+    dialog.getByRole("button", { name: /Open Tracker/ })
+  ).toBeVisible()
+  await expect(
+    dialog.getByRole("button", { name: "Not listed? Search npm" })
+  ).toHaveCount(0)
   await dialog.getByLabel("Search the MCP Registry").fill("acme")
   await dialog.getByRole("button", { name: /Acme Local/ }).click()
   await expect(dialog).toContainText("npm @acme/local-mcp 0.3.1")

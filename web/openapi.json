@@ -10084,9 +10084,23 @@
       "MCPRegistryPage": {
         "additionalProperties": false,
         "properties": {
-          "nextCursor": {
-            "description": "Asks for the next page, with the same search",
+          "domain": {
+            "description": "The search was a link to a website: the servers found are named after its domain or one above it, reversed (com.example/…)",
             "type": "string"
+          },
+          "more": {
+            "description": "The registry has more servers whose name holds the search than Studio ranked: search more precisely",
+            "type": "boolean"
+          },
+          "publishers": {
+            "description": "The domains the servers a link found are named after, which the registry checked their publishers own",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "servers": {
             "items": {
@@ -36969,30 +36983,19 @@
     },
     "/api/mcp/registry": {
       "get": {
-        "description": "Searches the official MCP Registry by name, from Studio's side; answers are kept for a few minutes. Studio sets up entries with a remote it reaches; one with packages only runs in a VM of its own, which comes with local servers. 502 when the registry fails.",
+        "description": "Searches the official MCP Registry by name, from Studio's side; answers are kept for a few minutes. The best matches come first: the publisher's own servers (com.word/… or io.github.word/…), then those whose own name holds the search, then the rest; at most 100. A link to a website finds the servers its owner published, which the registry names after the domain reversed. Studio sets up entries with a remote it reaches; one with packages only runs in a VM of its own, which comes with local servers. 502 when the registry fails.",
         "operationId": "searchMCPRegistry",
         "parameters": [
           {
-            "description": "Part of a server's name in the registry",
+            "description": "Part of a server's name in the registry, or a link to the website of the company that publishes it",
             "explode": false,
             "in": "query",
             "name": "search",
             "required": true,
             "schema": {
-              "description": "Part of a server's name in the registry",
-              "maxLength": 100,
-              "minLength": 3,
-              "type": "string"
-            }
-          },
-          {
-            "description": "nextCursor of the page before",
-            "explode": false,
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "description": "nextCursor of the page before",
+              "description": "Part of a server's name in the registry, or a link to the website of the company that publishes it",
               "maxLength": 500,
+              "minLength": 3,
               "type": "string"
             }
           }

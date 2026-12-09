@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -121,15 +124,16 @@ func TestRegistrySearch(t *testing.T) {
 	r := f.registry()
 	r.Now = func() time.Time { return now }
 
-	page, err := r.Search(ctx, "acme", "")
+	page, err := r.Search(ctx, "acme")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The deleted entry is left out.
-	if len(page.Servers) != 3 || page.NextCursor != "page2" {
+	// The deleted entry is left out; the registry's second page is read too. Those Studio can
+	// set up come first.
+	if len(page.Servers) != 3 || page.More || page.Servers[2].Name != "test.example/acme-image" {
 		t.Fatalf("page: %+v", page)
 	}
-	tracker, local := page.Servers[0], page.Servers[1]
+	local, tracker := page.Servers[0], page.Servers[1]
 	if tracker.Name != "test.example/acme-tracker" || !tracker.Remote || len(tracker.Remotes) != 2 || !tracker.Remotes[0].Usable ||
 		tracker.Remotes[1].Usable || tracker.Remotes[0].Headers[0] != "X-Api-Key" || tracker.Status != "active" || tracker.UpdatedAt == nil {
 		t.Errorf("tracker: %+v", tracker)
@@ -137,22 +141,130 @@ func TestRegistrySearch(t *testing.T) {
 	if local.Remote || !local.Local || len(local.Packages) != 1 || local.Packages[0].RegistryType != "npm" || local.Packages[0].Transport != "stdio" {
 		t.Errorf("local: %+v", local)
 	}
-	// A second search within a few minutes is the one kept; later, the registry is asked again.
-	if _, err := r.Search(ctx, "acme", ""); err != nil || f.count() != 1 {
+	// Two pages and the publisher's own (.acme/): a second search within a few minutes is the
+	// one kept; later, the registry is asked again.
+	asked := f.count()
+	if asked != 3 {
+		t.Errorf("a search asked %d times: %v", asked, f.requests)
+	}
+	if _, err := r.Search(ctx, "acme"); err != nil || f.count() != asked {
 		t.Errorf("cached search: %v, %d requests", err, f.count())
 	}
 	now = now.Add(registryTTL)
-	if _, err := r.Search(ctx, "acme", ""); err != nil || f.count() != 2 {
+	if _, err := r.Search(ctx, "acme"); err != nil || f.count() != 2*asked {
 		t.Errorf("expired search: %v, %d requests", err, f.count())
 	}
-	if _, err := r.Search(ctx, "ac", ""); !errors.Is(err, ErrInvalid) {
+	if _, err := r.Search(ctx, "ac"); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a short search: %v", err)
 	}
 	f.mu.Lock()
 	f.fail = true
 	f.mu.Unlock()
-	if _, err := r.Search(ctx, "tracker", ""); !errors.Is(err, ErrRegistry) || !strings.Contains(err.Error(), "503") {
+	if _, err := r.Search(ctx, "tracker"); !errors.Is(err, ErrRegistry) || !strings.Contains(err.Error(), "503") {
 		t.Errorf("a failing registry: %v", err)
+	}
+}
+
+// pagedRegistry answers name searches as the registry does: in alphabetical order, case
+// ignored, limit at a time, with a cursor.
+func pagedRegistry(t *testing.T, names []string) *Registry {
+	slices.Sort(names)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		from, _ := strconv.Atoi(q.Get("cursor"))
+		var hits []any
+		for _, n := range names {
+			if strings.Contains(strings.ToLower(n), strings.ToLower(q.Get("search"))) {
+				hits = append(hits, map[string]any{"server": map[string]any{"name": n, "version": "1.0.0",
+					"remotes": []any{map[string]any{"type": "streamable-http", "url": "https://mcp.example.test/mcp"}}}})
+			}
+		}
+		next := ""
+		page := hits[min(from, len(hits)):]
+		if len(page) > limit {
+			page, next = page[:limit], strconv.Itoa(from+limit)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"servers": append([]any{}, page...), "metadata": map[string]any{"nextCursor": next}})
+	}))
+	t.Cleanup(srv.Close)
+	return &Registry{BaseURL: srv.URL, HTTPClient: srv.Client()}
+}
+
+func TestRegistryRanksThePublishersOwnFirst(t *testing.T) {
+	ctx := context.Background()
+	// Sites hosted under vercel.app come first alphabetically.
+	sites := func(n int) []string {
+		var names []string
+		for i := range n {
+			names = append(names, fmt.Sprintf("app.vercel.site%03d/mcp", i))
+		}
+		return append(names, "com.vercel/vercel-mcp", "io.github.vercel/next-devtools-mcp", "com.pulsemcp/vercel",
+			"io.github.someone/vercel-tools", "com.vercel.docs/docs-mcp", "com.example/other")
+	}
+	r := pagedRegistry(t, sites(250))
+
+	page, err := r.Search(ctx, "Vercel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range page.Servers[:5] {
+		got = append(got, s.Name)
+	}
+	want := []string{"com.vercel/vercel-mcp", "io.github.vercel/next-devtools-mcp", "com.pulsemcp/vercel", "io.github.someone/vercel-tools", "app.vercel.site000/mcp"}
+	if !slices.Equal(got, want) || len(page.Servers) != registryShown || !page.More || page.Domain != "" {
+		t.Errorf("Vercel: %v, %d servers, more %v", got, len(page.Servers), page.More)
+	}
+
+	// More of them than Studio reads: the publisher's own are still found.
+	if page, err := pagedRegistry(t, sites(350)).Search(ctx, "vercel"); err != nil || page.Servers[0].Name != "com.vercel/vercel-mcp" ||
+		page.Servers[1].Name != "io.github.vercel/next-devtools-mcp" || !page.More {
+		t.Errorf("past the pages Studio reads: %v %v", err, page.Servers[:2])
+	}
+
+	// A link to the site finds what its owner published, under its domain and those below it.
+	for _, link := range []string{"https://vercel.com/docs/agent-resources/vercel-mcp", "https://docs.vercel.com/"} {
+		page, err = r.Search(ctx, link)
+		got = nil
+		for _, s := range page.Servers {
+			got = append(got, s.Name)
+		}
+		docs := strings.Contains(link, "docs.")
+		if want := map[bool][]string{true: {"vercel.com", "docs.vercel.com"}, false: {"vercel.com"}}[docs]; !slices.Equal(page.Publishers, want) {
+			t.Errorf("%s: publishers %v", link, page.Publishers)
+		}
+		if err != nil || page.Domain != strings.TrimPrefix(strings.Split(link, "/")[2], "www.") || page.More ||
+			!slices.Equal(got, map[bool][]string{true: {"com.vercel.docs/docs-mcp", "com.vercel/vercel-mcp"}, false: {"com.vercel/vercel-mcp"}}[strings.Contains(link, "docs.")]) {
+			t.Errorf("%s: %v %+v", link, err, got)
+		}
+	}
+	// A bare domain is a name too.
+	if page, err = r.Search(ctx, "www.vercel.com"); err != nil || len(page.Servers) != 1 || page.Servers[0].Name != "com.vercel/vercel-mcp" {
+		t.Errorf("a bare domain: %v %+v", err, page)
+	}
+	if page, err = r.Search(ctx, "com.vercel"); err != nil || page.Servers[0].Name != "com.vercel/vercel-mcp" {
+		t.Errorf("a namespace: %v %+v", err, page)
+	}
+}
+
+func TestSiteHost(t *testing.T) {
+	for q, want := range map[string]struct {
+		host string
+		link bool
+	}{
+		"https://www.Example.com/docs/mcp": {"example.com", true},
+		"http://mcp.example.co.uk":         {"mcp.example.co.uk", true},
+		"example.com/docs":                 {"example.com", false},
+		"com.vercel/vercel-mcp":            {"com.vercel", false},
+		"vercel":                           {"", false},
+		"ftp://example.com":                {"", false},
+		"https://localhost:3000/":          {"", false},
+		"https://192.168.1.20/":            {"", false},
+	} {
+		if host, link := siteHost(q); host != want.host || link != want.link {
+			t.Errorf("%s: %q %v", q, host, link)
+		}
 	}
 }
 

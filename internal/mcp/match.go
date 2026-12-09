@@ -253,7 +253,7 @@ func (s *Service) matchRegistry(ctx context.Context, qs []query, known map[strin
 			continue
 		}
 		searched++
-		page, err := s.Registry.Search(ctx, term[0], "")
+		page, err := s.Registry.Search(ctx, term[0])
 		if err != nil {
 			return out, err
 		}

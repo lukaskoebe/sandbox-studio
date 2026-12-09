@@ -147,8 +147,20 @@ metadata document, which need steps outside Studio (decision D11).
 side (`mcp.Registry`), through the public dialer:
 
 - `GET /api/mcp/registry?search=` takes three characters or more and answers the latest
-  version of each match, 30 a page, without deleted entries. Answers are kept in memory for 5
-  minutes. A registry that fails answers 502.
+  version of each match, without deleted entries, best first, at most 100 (`more` when there
+  are more). The registry matches names only, in alphabetical order, so a word that many
+  names hold (every `io.github.*` name holds "github", every site hosted on vercel.app is
+  `app.vercel.*`) would bury the server people look for. Studio reads up to three of its pages
+  of 100 and ranks them: the publisher's own first (a namespace of two labels ending in the
+  word, `com.vercel`, or `io.github.<word>`, looked up on their own too, as `.<word>/`), then
+  those whose own name (after the slash) is the word, then those that hold it, then the rest;
+  within each, deprecated ones last and those Studio can set up first. Answers are kept in
+  memory for 5 minutes, at most 32 MiB. A registry that fails answers 502.
+- **A link to a website** (`https://vercel.com/docs/…`) finds the servers its owner published
+  (`domain`): the registry checks that a publisher owns the domain its namespace names, so
+  `com.vercel/…` is Vercel's. Studio asks for the domain and those above it, reversed
+  (`docs.example.com`: `com.example` and `com.example.docs`). A bare domain (`vercel.com`) is
+  searched both ways. Links to GitHub, npm and PyPI are looked up instead (below).
 - An entry shows its remotes, and which of them Studio reaches (`usable`: https, secrets in
   headers only), and its packages, and which of those Studio runs (`usable`, or `unusable` with
   the reason). `remote` and `local` say whether Studio can set the entry up at all. An entry
