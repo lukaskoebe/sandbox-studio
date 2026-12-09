@@ -239,8 +239,9 @@ test("a registry remote that declares nothing gets its key as an extra header", 
     `/api/environments/${env}/mcp`
   ))!
   const server = list.find((s) => s.slug === slug)!
+  // A secret header other than Authorization leaves the sign-in to OAuth.
   expect(server).toMatchObject({
-    auth: "header",
+    auth: "none",
     status: "ready",
     extras: [{ kind: "header", name: "X-Api-Key", secret: true }],
   })
