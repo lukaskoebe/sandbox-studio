@@ -200,10 +200,13 @@ func readDays(raw json.RawMessage) ([]string, error) {
 }
 
 // createScheduled is task_create with a schedule: the task is made at once, and its schedule
-// proposed.
+// proposed. What the proposal would refuse is refused first, so a refused call makes no task.
 func (s *Service) createScheduled(ctx context.Context, sb store.Sandbox, in TaskInput, p scheduleParams, reason string) (any, error) {
 	sched, err := p.schedule()
 	if err != nil {
+		return nil, err
+	}
+	if _, _, err := checkProposal(&sched, reason, s.now().In(time.Local)); err != nil {
 		return nil, err
 	}
 	if err := s.mayPropose(ctx, sb, ""); err != nil {
@@ -312,19 +315,36 @@ func (s *Service) mayPropose(ctx context.Context, sb store.Sandbox, taskID strin
 	return nil
 }
 
-// propose raises the card for sched, a new schedule for t (nil: none), which runs on sb.
-func (s *Service) propose(ctx context.Context, sb store.Sandbox, t store.Task, sched *store.TaskSchedule, reason string, isNew bool) (map[string]any, error) {
+// checkProposal checks what a proposal says besides its task: the reason, which it returns on
+// one line, and that sched (nil: none) has a run left at now, its first run.
+func checkProposal(sched *store.TaskSchedule, reason string, now time.Time) (string, *time.Time, error) {
 	reason = strings.Join(strings.Fields(reason), " ")
 	if utf8.RuneCountInString(reason) > MaxReason {
-		return nil, userErrorf("the reason is longer than %d characters: say it in a sentence or two", MaxReason)
+		return "", nil, userErrorf("the reason is longer than %d characters: say it in a sentence or two", MaxReason)
+	}
+	if sched == nil {
+		return reason, nil, nil
+	}
+	first := NextRun(sched, 0, now)
+	if first == nil {
+		return "", nil, userErrorf("that schedule has no run left: its times have passed. The time now is %s", now.Format("Mon 2 Jan 2006 15:04"))
+	}
+	return reason, first, nil
+}
+
+// propose raises the card for sched, a new schedule for t (nil: none), which runs on sb.
+func (s *Service) propose(ctx context.Context, sb store.Sandbox, t store.Task, sched *store.TaskSchedule, reason string, isNew bool) (map[string]any, error) {
+	now := s.now().In(time.Local)
+	reason, first, err := checkProposal(sched, reason, now)
+	if err != nil {
+		return nil, err
 	}
 	tm, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
 	if err != nil {
 		return nil, err
 	}
-	now := s.now().In(time.Local)
 	p := ScheduleProposal{TeammateID: tm.ID, TeammateName: tm.Name, SandboxID: sb.ID, SandboxName: sb.Name, TaskID: t.ID, Title: t.Title,
-		Details: t.Details, New: isNew, Before: t.Schedule, Zone: Zone(now), Schedule: sched, Reason: reason, Base: scheduleBase(t)}
+		Details: t.Details, New: isNew, Before: t.Schedule, Zone: Zone(now), Schedule: sched, FirstRun: first, Reason: reason, Base: scheduleBase(t)}
 	if t.Schedule != nil {
 		p.BeforeBy = t.ScheduleBy
 		if p.BeforeBy == "" {
@@ -334,12 +354,6 @@ func (s *Service) propose(ctx context.Context, sb store.Sandbox, t store.Task, s
 			if b, err := s.Store.Sandbox(ctx, sb.EnvironmentID, t.SandboxID); err == nil {
 				p.BeforeSandbox = b.Name
 			}
-		}
-	}
-	if sched != nil {
-		p.FirstRun = NextRun(sched, 0, now)
-		if p.FirstRun == nil {
-			return nil, userErrorf("that schedule has no run left: its times have passed. The time now is %s", now.Format("Mon 2 Jan 2006 15:04"))
 		}
 	}
 	raw, err := json.Marshal(p)

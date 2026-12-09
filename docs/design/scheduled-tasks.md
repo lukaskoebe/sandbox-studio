@@ -207,7 +207,8 @@ Built 2026-12-08 (`internal/tasks/propose.go`). `task_create` and `task_schedule
 schedule, flat so the `studio` command takes it as flags: `repeat`, `date`, `time`, `days`
 (`mon,wed`, `weekdays` or `daily`), `every_hours`, `from_hour`, `to_hour`, `until`, `runs`,
 `quiet`, and a `reason` for the card. `task_create` makes the task at once and proposes its
-schedule; `task_schedule` (`studio task schedule <id>`) proposes one for a task the teammate
+schedule, once the schedule and reason pass the proposal's checks (a schedule whose times
+have passed makes no task); `task_schedule` (`studio task schedule <id>`) proposes one for a task the teammate
 has, and with `--remove` proposes taking it away.
 
 - **A `task.schedule` card.** The schedule waits until the user answers. The card shows the

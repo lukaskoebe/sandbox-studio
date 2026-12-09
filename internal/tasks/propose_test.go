@@ -57,6 +57,18 @@ func TestTaskCreateProposesASchedule(t *testing.T) {
 	if list, _ := f.svc.List(ctx, f.env.ID, f.iris.ID); len(list) != 0 {
 		t.Fatalf("a refused proposal made a task: %+v", list)
 	}
+	// Nor does one whose times have passed, or whose reason is too long.
+	for _, args := range []string{
+		`{"title":"Check the nightly build","repeat":"once","date":"2026-10-18","time":"09:00"}`,
+		`{"title":"Check the nightly build","repeat":"once","date":"2026-10-20","time":"09:00","reason":"` + strings.Repeat("x", MaxReason+1) + `"}`,
+	} {
+		if _, err := f.call(t, f.owned, "task_create", args); !isUserError(err) {
+			t.Fatalf("%s: %v", args, err)
+		}
+		if list, _ := f.svc.List(ctx, f.env.ID, f.iris.ID); len(list) != 0 {
+			t.Fatalf("a refused proposal made a task: %+v", list)
+		}
+	}
 
 	got, err := f.call(t, f.owned, "task_create",
 		`{"title":"Check the nightly build","details":"Read the log.","repeat":"days","days":"weekdays","time":"09:00","runs":5,"quiet":true,"reason":"It breaks on Mondays."}`)
