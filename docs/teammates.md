@@ -178,12 +178,16 @@ soul" and names the command ([harnesses](harnesses.md#files)).
 - The proposal is a `teammate.soul` [approval](approvals.md): its card on Home's **Needs you**
   is titled "<teammate> wants to change its instructions" (settings call the soul
   **Instructions**). Review opens it in place: the reason, then the change as a word diff
-  against the soul as it is now, removed words struck through and added ones marked. When the
-  user edited the soul since the agent proposed, the card says so, as saving would undo that
-  edit.
-- **Save** stores the proposal; **Edit** turns the diff into a text field, and Save then says
-  **Save with my edits** and stores the edit. **Decline…** takes an optional note for the
-  agent; the **⋯** menu's Ignore closes it without one.
+  against the soul as it is now, removed words struck through and added ones marked. The card
+  is a [proposal](approvals.md#proposals)'s: it names `teammates.<name>.instructions` and shows
+  the change as lines of the environment file.
+- **Apply** stores the proposal; **Edit first** turns the diff into a text field, and Apply
+  then says **Apply with my edits** and stores the edit. **Decline…** takes an optional note
+  for the agent; the **⋯** menu's Ignore closes it without one.
+- When the user edited the soul since the agent proposed, applying the proposal as it is would
+  undo that edit unseen: Studio refuses it (`souls.Moved`, 409) and the card says so. The
+  user's own edit of the proposal still saves, since they write it with both in view, and
+  **Ask again** declines it with a note of what changed.
 - Saving changes only the soul (`store.ApproveTeammateSoul`, in one transaction with the
   approval) and publishes a teammates event as a save in the settings does: open settings
   take the new soul unless their field was edited there, and connected computers get their

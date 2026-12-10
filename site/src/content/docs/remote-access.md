@@ -1,9 +1,9 @@
 ---
 title: Remote access
-description: Use Studio from your phone on your home Wi-Fi or over your router's VPN, or from a laptop through an SSH tunnel.
+description: Use Studio from your phone on your home Wi-Fi or over your router's VPN, from a laptop through an SSH tunnel, or from another computer's terminal.
 ---
 
-Studio answers only on the computer it runs on. There are two ways to use it from elsewhere:
+Studio answers only on the computer it runs on. There are three ways to use it from elsewhere:
 
 - **From a laptop:** an SSH tunnel gives you all of Studio, previews and DevTools included. Nothing to turn on.
 - **From a phone or tablet:** turn on remote access, and pair the device. It follows your teammates, chats and approves, in its own browser, on your home Wi-Fi or over your router's VPN.

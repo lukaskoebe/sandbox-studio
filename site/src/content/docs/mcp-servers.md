@@ -12,6 +12,7 @@ Open **Settings → MCP servers** and choose **Add server**. Start from one of t
 - **Templates:** servers Studio knows, each with the kind of key it takes: GitHub, Linear, Sentry, Notion, Stripe, Context7, Hugging Face, Cloudflare, Supabase, Neon, Exa, Firecrawl and Tavily. The form says where to make the key, with a link to the provider's docs. Atlassian's, for Jira and Confluence, takes no key: you sign in to it (see [Sign in to a server](#sign-in-to-a-server)).
 - **Registry:** search the official [MCP Registry](https://registry.modelcontextprotocol.io) by name, or paste a link to the company's site (such as its docs page for the server) to see the servers it published. The publisher's own servers come first. Open an entry to see where it's reached or what package it runs, and choose **Set up**. Studio keeps the entry's `server.json`. Anyone can list a server there, so read what it does before you add it. A server that runs from an OCI image can't be set up yet.
   - **Not in the registry?** Paste a link to the server's GitHub repository, npm package or PyPI project in the same search box, or its package's name (`npm:some-mcp`, `pypi:some-mcp`). Studio reads the repository's `server.json`, the package it publishes, and the `mcpServers` examples of its README or the docs it links to, and offers each as a draft, every package pinned to an exact version and each example value a field you fill in. When the registry has no match, Studio also searches npm for packages tagged `mcp`; choose **Look up** on one. Choose **Set up** on a draft, or **Edit JSON** to change it in Custom JSON first. Examples it can't run, such as a Docker image, are listed with the reason.
+- **Just a link?** When all you have is the address the server answers at, such as `https://mcp.example.com/mcp`, paste it in the search box and choose **Set up from this link**, or paste it alone in **Custom JSON**. Studio connects to it and finds the sign-in it asks for; a key it needs goes in a header, which Custom JSON's `headers` add.
 - **Custom JSON:** paste the server's JSON, as its docs give it: a `server.json` of the MCP registry, with `remotes` or `packages`, or a Claude-style `mcpServers` entry with one server. That server is of `type` `http` or `sse`, with its `url` and `headers`, or a local one run with `npx` or `uvx` at an exact version, with its `args` and `env`. A header's or argument's `${VAR}` becomes a field named `VAR`, and so does each `env` entry; a value written out needs nothing more. Then choose **Next**.
 
 Then fill in what the server needs:
@@ -23,7 +24,7 @@ Then fill in what the server needs:
 
 For a remote server, **Add server** connects with those values and lists the tools before it saves anything. A wrong key, or a server Studio can't reach, says so, and nothing is kept. A local server installs first (see [Local servers](#local-servers)).
 
-You can add the same server more than once, such as two sites of one tracker or two workspaces of one chat. The form then suggests the next free name and title, such as `jira-2` and "Jira (2)". Each one is a server of its own, with its own keys, VM, network access, tool settings and computers, and Studio names it by its title and name wherever it shows one.
+You can add the same server more than once, such as two sites of one tracker or two workspaces of one chat. The form then suggests the next free name and title, such as `tracker-2` and "Tracker (2)". Each one is a server of its own, with its own keys, VM, network access, tool settings and computers, and Studio names it by its title and name wherever it shows one.
 
 Studio connects to remote servers over HTTPS, with Streamable HTTP or the older SSE transport. A server that takes no key and asks for a sign-in instead is added waiting for one: its page opens with **Sign in**.
 
@@ -39,8 +40,8 @@ For example, a home automation server whose docs ask for its address and a long-
 
 | Name | Holds | Value |
 | --- | --- | --- |
-| `HOMEASSISTANT_URL` | Value | `https://homeassistant.example:8123` |
-| `HOMEASSISTANT_TOKEN` | Secret | the token |
+| `HUB_URL` | Value | `https://hub.example:8123` |
+| `HUB_TOKEN` | Secret | the token |
 
 The server's processes get them when they start: a change on its page restarts them, each at its next call. A remote server's headers go with every request Studio sends it, and agents never see them. **Remove** takes one out, with the secret Studio made for it. They stay through a reinstall.
 
@@ -60,7 +61,7 @@ The first time, Studio registers itself with the server's provider, if the serve
 
 Studio renews the sign-in before it runs out. Computers never get it: they reach the server through Studio, as with a key. When the provider stops honouring the sign-in, or a tool needs more access than it gave, the server shows **Needs sign-in** and a **Sign in again** card on Home asks you to sign in again; until then its agents get an error that says so. **Sign out** on the server's page revokes the sign-in at the provider, where the provider allows it, and Studio forgets it.
 
-Studio never registers itself with a provider on its own: only your **Sign in** does, at the server's own registration address. A provider that accepts only apps it reviewed, such as Vercel's MCP server, can't be used yet.
+Studio never registers itself with a provider on its own: only your **Sign in** does, at the server's own registration address. A provider that accepts only apps it reviewed can't be used yet.
 
 ## Local servers
 
@@ -75,7 +76,7 @@ Before you add one, the form shows exactly what Studio will run: the install, th
 
 A host the server's VM reaches, other than the package registry during the install, asks on Home like a computer's connection, naming the server: "Tracker MCP server", for example. What you allow there is for that server only.
 
-The server's VM starts at the first call that needs it; listing the tools doesn't. Its **VM** section shows whether it's running, with how many processes, and when it stops unless a call comes first. **Stop when idle for** sets how long it may sit idle first: 2 minutes, 10 (the default), 30, an hour, or **Never**, which keeps it running until Studio stops. A shorter time frees the host's memory sooner; a longer one spares the next call the few seconds the VM takes to start. Idle means no call, no install and no companion terminal open, and a companion set to **Keep running** holds the VM up however long it's idle. **Stop now** stops the VM and its processes at once; the next call starts it again.
+The server's VM starts at the first call that needs it; listing the tools doesn't. A process has 5 minutes to answer Studio after it starts, as some servers load data first; one still silent then is stopped, and the call fails saying it ran that long without answering, with the last lines it wrote. Its **VM** section shows whether it's running, with how many processes, and when it stops unless a call comes first. **Stop when idle for** sets how long it may sit idle first: 2 minutes, 10 (the default), 30, an hour, or **Never**, which keeps it running until Studio stops. A shorter time frees the host's memory sooner; a longer one spares the next call the few seconds the VM takes to start. Idle means no call, no install and no companion terminal open, and a companion set to **Keep running** holds the VM up however long it's idle. **Stop now** stops the VM and its processes at once; the next call starts it again.
 
 ### Sign in to a local server
 
@@ -94,7 +95,7 @@ Your own browser is the other way, for a passkey, a security key or a device you
 
 The card works for 10 minutes. Studio passes on only an address on `localhost` or `127.0.0.1`, on the port and path the program asked the provider for. If a program of your own listens on that port, it may get the address first.
 
-Some programs print a code instead: the card then says "Open github.com and enter ABCD-EFGH", with a button to copy the code. Enter it on that page, and the program finishes by itself.
+Some programs print a code instead: the card then says "Open auth.example.com and enter ABCD-EFGH", with a button to copy the code. Enter it on that page, and the program finishes by itself.
 
 The program keeps its sign-in in its VM; Studio holds no token, and **Reinstall** keeps it. The server's page has a **Sign-in** section: when and how you last signed in through Studio, and a sign-in the program is waiting for, with the card's buttons. **Sign out** deletes the program's sign-in files, when the server says where they are. Otherwise **Forget the sign-in** empties the program's home folder in its VM, which removes the sign-in with everything else the program saved there; the install stays. Either way the program asks you to sign in again the next time an agent uses it.
 
@@ -112,7 +113,7 @@ The install downloads and checks the program. Each companion on the server's pag
 
 ## When an agent asks for a server
 
-An agent that needs a server its computer doesn't have asks for it, with a reason. An **MCP server** card on Home names the computer, what it asks for and why, and the best matches: a server you have, a template, or an entry of the MCP Registry. Asking for `jira` finds Atlassian, for example.
+An agent that needs a server its computer doesn't have asks for it, with a reason. An **MCP server** card on Home, marked **Proposed**, names the computer, what it asks for and why, and the best matches: a server you have, a template, or an entry of the MCP Registry. Asking for a product by its name finds the template of the company that makes it, for example.
 
 - **Give access** gives the computer a server you have, and turns it on if it was off.
 - **Set up…** opens **Add server** at the template or registry entry, for the computer that asked. Adding the server answers the card.
@@ -133,7 +134,7 @@ A tool the server marks **Read-only** starts at **Allow**; every other tool star
 
 Some servers mark none of their tools **Read-only**, and some tools are in between. For a tool you know only reads, turn on **Treat as read** under it: agents may then watch it, and its calls count as reads. A watch may call it as often as every 30 seconds, so turn it on only for a tool that changes nothing however often it runs. Only you can set it, and a new definition of the tool turns it off again.
 
-A teammate can suggest **Allow** or **Review** for a tool of a server its computer has, with `studio suggest tool-policy`. The server's page shows a banner with the **suggested changes** above its tools, and Home and the teammate's home list them too, marked **Suggested** and without a notification. **Apply** sets the tool as its switch does, unless its setting or definition changed since; **Decline…** takes a note for the teammate. **Off** and **Treat as read** stay yours to set.
+A teammate can suggest **Allow** or **Review** for a tool of a server its computer has, with `studio suggest tool-policy`. The server's page shows a banner with the **proposed changes** above its tools, and Home and the teammate's home list them too, marked **Proposed** and without a notification. **Apply** sets the tool as its switch does. If its setting or definition changed since, the card says it can't be applied as it is, and **Ask** *the teammate* **again** declines it with a note of what changed. **Decline…** takes a note for the teammate. **Off** and **Treat as read** stay yours to set.
 
 ## Calls that wait for you
 
@@ -149,15 +150,15 @@ A field that looks like a password, key or token can't be changed on the card: a
 
 ### A sentence for each call
 
-For many tools the card first says what the call does in a sentence with the call's values in it, such as "Send a message to **15550100@s.whatsapp.net**: *“See you at 6”*". Under it is the tool's real name, and **AI-written** when Studio's AI wrote the sentence. Everything the agent set that the sentence doesn't show is under **Other details**, open, so nothing is hidden; **All arguments** shows the whole form again.
+For many tools the card first says what the call does in a sentence with the call's values in it, such as "Create an issue in **acme/web**: *“Login fails on Safari”*". Under it is the tool's real name, and **AI-written** when Studio's AI wrote the sentence. Everything the agent set that the sentence doesn't show is under **Other details**, open, so nothing is hidden; **All arguments** shows the whole form again.
 
-Studio ships sentences for some tools of its templates, such as GitHub's and Linear's. For other tools, your teammates' utility model (the small model memory uses) writes one the first time a call of the tool waits for you, from the tool's name, description and schema only: never from a call's values or anything of yours. It counts against memory's daily budget, and without a utility model no sentences are written. The card shows the form until the sentence is there. Studio checks each sentence (no links, no markup, only arguments the tool has) and shows the form when one doesn't pass. A sentence never looks anything up, so an ID shows as the ID. On the server's page each tool says whose sentence it has; **Reset** drops one the AI wrote, and the next call writes it again.
+Studio ships sentences for some tools of its templates. For other tools, your teammates' utility model (the small model memory uses) writes one the first time a call of the tool waits for you, from the tool's name, description and schema only: never from a call's values or anything of yours. It counts against memory's daily budget, and without a utility model no sentences are written. The card shows the form until the sentence is there. Studio checks each sentence (no links, no markup, only arguments the tool has) and shows the form when one doesn't pass. A sentence never looks anything up, so an ID shows as the ID. On the server's page each tool says whose sentence it has; **Reset** drops one the AI wrote, and the next call writes it again.
 
 Studio holds the call for 30 seconds. After that the agent hears that the call waits for you, and gets the result with `studio wait` once you allow it ([Command line](../cli/)). A toast says how an allowed call went, **Activity** keeps each card with its outcome, and the server's **Recent calls** marks the ones you edited.
 
 ### Drafts
 
-An agent can also draft a call for you to fill in: `studio mcp <server> <tool> --draft`. Its card on Home is marked as the teammate's draft and opens as the form, ready to change. **Send** makes the call as you leave it, once, even for a tool at **Allow**; **Decline** doesn't. The agent sees your edits and your note.
+An agent can also draft a call for you to fill in: `studio mcp <server> <tool> --draft`. Its card on Home is marked as the teammate's draft and opens as the form, ready to change. **Send** makes the call as you leave it, once, even for a tool at **Allow**; **Decline…** doesn't, with a note if you like. The agent sees your edits and your note.
 
 ## Limits
 

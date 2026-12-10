@@ -15,7 +15,7 @@ If creating a computer or signing in says that `ghcr.io` refused the login saved
 
 ## Studio stops answering on Windows
 
-Studio's console window must stay open: closing it stops Studio. Studio turns off the console's selection mode (QuickEdit), which used to freeze it after a click in the window. A page that lost Studio connects again by itself once Studio runs. The log is `%LOCALAPPDATA%\Sandbox Studio\logs\studio.log`.
+A double-clicked `studio.exe` or `studiow.exe` runs Studio in the background, with the Studio app or the tray icon. Started from a terminal, or without the app and `studiow.exe` next to it, Studio runs in that console window, which must stay open: closing it stops Studio. Studio turns off the console's selection mode (QuickEdit), which used to freeze it after a click in the window. A page that lost Studio connects again by itself once Studio runs. The log is `%LOCALAPPDATA%\Sandbox Studio\logs\studio.log`.
 
 ## A computer says microsandbox lost its VM
 
@@ -51,6 +51,14 @@ Answer the request: on the computer's screen, **1 request needs you** opens it; 
 ## A computer cannot reach this machine or a host on the local network
 
 Computers reach public addresses only, so `localhost`, the Studio machine's own addresses, a NAS or a host behind a VPN fail by default, and a rule alone does not open them: **Network** marks such a rule with the reason. Open the port under **This machine** on **Settings → Ports and LAN** and connect to `host.studio.internal`, or add the host under **Local network**. See [Network rules](../network/#this-machine).
+
+## A name doesn't resolve in a computer
+
+A name that resolves to a private address, such as a company host behind a VPN, doesn't resolve in a computer until it is on the **Local network** list, even when a rule allows it: the computer's **Connections** name the address and the list. A computer made by Studio 0.38 or older can't look up names ending in `.local` at all, and its **Details** tab says *Can't look up .local names*: rebase it once. See [Names and lookups](../network/#names-and-lookups) and [Local network](../network/#local-network).
+
+## A page says "Your login ended"
+
+A browser's login lasts 30 days, and ends sooner when you choose **Sign out everywhere** or when an update of Studio ends the logins from before it. In the Studio app, choose **Log in again**; in a browser, run `studio login-url` on the machine running Studio and open the link. See [Browser sessions](../remote-access/#browser-sessions).
 
 ## A page says "Is Studio older than this page?"
 

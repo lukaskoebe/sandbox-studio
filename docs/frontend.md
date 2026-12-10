@@ -163,14 +163,20 @@ browsers above; `/browser?teammate=<id>` opens that teammate's browser.
 The sidebar (`components/app-sidebar.tsx`) has the environment switcher, Search (the palette,
 ⌘K or Ctrl+K: `components/command-palette.tsx`) and Home, then Teammates, each with one word for
 what it is doing (working, no computer, stopped …) or the count of what waits on it, and under
-it its threads (`lib/threads.ts`): every one that runs, waits or is in the terminal, its agents
+it its threads (`lib/threads.ts`): every one that runs, waits, has background work (a job or a
+harness task still running after its turn, `Chat.background`, which only the chat lists count:
+"in the background", a ring in the running colour) or is in the terminal, its agents
 working in a terminal with no chat (marked `>_`), and the two latest others of the last day,
 each with its state and, for a teammate with more than one computer, the computer; then "All N
 threads" to its home. On hover a teammate shows `>_`, a terminal on the computer last used for
 it, and +, a new thread: its home, with the composer focused (`lib/new-thread.ts`; ⌘K's
 "New thread with X" does the same). New chat, on Chats and in ⌘K, asks "Who should do it?",
 the teammate used last first, and then does the same; with one teammate it goes straight there
-(`components/new-chat-dialog.tsx`, `lib/new-chat.ts`). All teammates ends the group and opens their list; the
+(`components/new-chat-dialog.tsx`, `lib/new-chat.ts`). The composer (`components/chat/composer.tsx`)
+recalls sent messages as a shell does: Up in the empty box walks back through `history` (a
+chat's own user messages, steering ones too) joined with what this tab sent from that composer
+(`lib/drafts.ts`: `sentHistory`, 50 per draft key in sessionStorage), Down forward and at last
+to the empty box; an edit makes the recalled text a draft, and text being typed is never replaced. All teammates ends the group and opens their list; the
 group's label is plain text. Your computers lists the sandboxes without a teammate, each with its
 status dot; Environment has Computers (every computer), Network, Secrets, Memory and Activity;
 the footer has Settings, the version and the theme switch. A number beside an entry is always
@@ -263,7 +269,7 @@ Double-click resets the split; the arrows move it, and past either end fold or e
   two. The thread the home follows, the newest at work with nothing waiting, opens its last
   lines under its row with Open thread and Stop. Up and Down move between rows; right-click
   opens the sidebar's thread menu. A row takes badges (`RowBadge`, for jobs and reminders) and
-  the page a list of card groups (`CardGroup`, for Suggested below Needs you); nothing fills
+  the page a list of card groups (`CardGroup`, for Proposed below Needs you); nothing fills
   them yet. **Lately** has the rest, two lines at most each: facts it learned, with Forget;
   tasks; terminal work. One composer starts a thread on the computer on the screen (or another it picks), adds
   a task, or teaches a fact. Beside the threads on a wide page its computers as stacked cards:

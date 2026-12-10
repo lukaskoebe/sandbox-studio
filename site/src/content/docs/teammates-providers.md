@@ -3,19 +3,20 @@ title: Teammates and providers
 description: Configure an agent identity and connect it to an API key or a subscription.
 ---
 
-A teammate is an agent identity in one environment. It has a name, role, avatar (a drawn pixel sprite, which a new teammate gets from its name until you pick another, or the initials, a shape or an emoji), optional Markdown **Instructions**, the agent it runs (Claude Code, Codex or OpenCode), provider, and a Git name and email under **Commits as**, or **Use my git identity** to commit as you do on the Studio machine. Its **Default model** is the one its terminal sessions, check-ins and scheduled tasks use; **Also offered in chats** lists other models of its provider that a chat can pick instead. **New rules from approvals apply to** sets the scope its approval cards preselect: this computer, this teammate, or the environment.
+A teammate is an agent identity in one environment. It has a name, role, avatar (a drawn pixel sprite, which a new teammate gets from its name until you pick another, or the initials, a shape or an emoji), optional Markdown **Instructions**, the agent it runs (Claude Code, Codex or OpenCode), provider, and a Git name and email under **Commits as**, or **Use my git identity** to commit as you do on the Studio machine. Its **Default model** is the one its terminal sessions, check-ins and scheduled tasks use; **Also offered in chats** lists other models of its provider that a chat can pick instead. **New rules cover** sets the scope its approval cards preselect: only the computer that asked, all its computers, or every computer in the environment.
 
 One teammate can own several computers. A computer's teammate is picked when it is created or forked, and changes later in the computer's **Details** tab: choose **Change…** in its **Teammate** row while the computer is stopped. The new teammate's rules, secrets and harness settings apply from its next start, while its home, with the harness history and logins in it, stays as it is.
 
-![The Teammates page listing names, harnesses, providers, models, sessions and Git identities](../../assets/screenshots/teammates.jpg)
+![The Teammates page listing each teammate's name, agent, provider, model, state and the identity it commits as](../../assets/screenshots/teammates.jpg)
 
 ## A teammate's page
 
-Each teammate is listed under **Teammates** in the sidebar, where a word says what it is doing or a number how much waits for you. Its threads are listed under its name; on hover, its row has a terminal button and **+** for a new thread. The **Teammates** heading opens the list of all of them, with **Add a teammate**.
+Each teammate is listed under **Teammates** in the sidebar, where a word says what it is doing or a number how much waits for you. Its threads are listed under its name; on hover, its row has a terminal button and **+** for a new thread. **All teammates**, at the end of the group, opens the list of all of them, [Lead](../lead/) first, with what each is doing or what keeps it from starting, and **Add a teammate**; **+** beside the **Teammates** heading adds one too.
 
 The teammate's page starts on its desk. The bar at the top says what it does after its name, such as *working on 2 chats* or *idle since 10:42*, and what keeps it from working, such as **No provider**. Below:
 
 - **Needs you**: what waits for you, as the same cards as on Home, each with its answer.
+- **Proposed**: the changes it suggests to its settings, such as a network rule. It doesn't wait on them, and you get no notification.
 - Its browser while it browses, with **Watch**.
 - Its threads as one list, newest first, grouped by what needs you: **Needs you**, **Working** (its agents in terminals too) and **Earlier**. Each row has the thread's title, one line of where it stands and when; a thread that waits for you says for what, such as *Asks to run make test*, and a dot marks one with something you haven't seen. The thread at work shows its last lines under its row, with **Open thread** and **Stop**. Up and Down move between the rows, and right-click opens the thread's menu.
 - Its computers, each with **Terminal**, **Browser** and **Files**, and **Another computer**. A computer that is off says **Off** and has **Start** (**Resume** for a suspended one); its **Terminal** and **Files** start it too and open once it is up. On a phone they are a line of names above the threads.
@@ -36,15 +37,15 @@ Choose the caret beside the teammate's name in the bar at the top, then **Settin
 
 Changes save as you make them: a field saves once you pause typing, and when you close the settings. A change that can't be saved yet, such as an empty name, says so, and closing asks first. **Delete Iris** is at the bottom. **← Iris** above the title, Esc, or the browser's back button returns to where you opened the settings from, such as a thread. ⌘K also finds each row by what it holds, such as *stealth*, *soul* or *check-ins*.
 
-![Ada's settings: Profile, Knowledge, and Routine and access](../../assets/screenshots/teammate-settings.jpg)
+![Ada's settings: Profile, Knowledge, Network, and Routine and access](../../assets/screenshots/teammate-settings.jpg)
 
 ### When a teammate proposes new instructions
 
-A teammate can propose new **Instructions** for itself when it learns something lasting about how you like to work, such as a habit you keep correcting. Nothing changes until you agree: a card on Home under **Needs you** says *Iris wants to change its instructions*. **Review** opens it with Iris's reason and the change, word by word: removed words struck through, added ones marked. **Save** keeps the change, **Edit** lets you rewrite it first (Save then reads **Save with my edits**), and **Decline…** takes an optional note that Iris reads. **Ignore** under **⋯** closes it without a note. Iris has one proposal waiting at a time: a newer one replaces the card. Saved instructions take effect from Iris's next session, as an edit in its settings does, and Activity lists each proposal with what you decided.
+A teammate can propose new **Instructions** for itself when it learns something lasting about how you like to work, such as a habit you keep correcting. Nothing changes until you agree: a card on Home under **Needs you** says *Iris wants to change its instructions*. **Review** opens it with Iris's reason and the change, word by word: removed words struck through, added ones marked. **Apply** keeps the change, **Edit first** lets you rewrite it (Apply then reads **Apply with my edits**), and **Decline…** takes an optional note that Iris reads. If you changed the instructions yourself after Iris proposed, applying the proposal would undo your change, so the card says it can't be applied as it is: **See both** shows your instructions beside the proposed ones, **Edit first** lets you combine them, and **Ask Iris again** declines it with a note of what changed. **Ignore** under **⋯** closes it without a note. Iris has one proposal waiting at a time: a newer one replaces the card. Saved instructions take effect from Iris's next session, as an edit in its settings does, and Activity lists each proposal with what you decided.
 
 Task notes and facts about a project don't go into the instructions: Iris keeps those in [memory](../memory/).
 
-To use the same teammate in another environment, choose **Copy to another environment**. The copy keeps its name, role, avatar, soul, agent, model, git identity and approval setting; its computers, chats, memory, secrets and keys stay behind.
+To use the same teammate in another environment, choose **Copy to another environment**. The copy keeps its name, role, avatar, instructions, agent, model, git identity and approval setting; its computers, chats, memory, secrets and keys stay behind.
 
 ## Choose a provider
 
@@ -61,6 +62,8 @@ Studio supports these providers:
 An OpenAI-compatible endpoint needs a base URL and a model; a key is optional. Use `https://` for a hosted service, or `http://` for a server on the Studio machine, such as `http://localhost:11434/v1`, or on your local network. Saving opens that port to the environment's computers, and each connection still asks until a rule allows it. Over plain `http://` on the local network no key is sent. The model field suggests the models the endpoint lists. If you choose Codex, the endpoint must support the OpenAI Responses API.
 
 Tick **The model can see images** if the endpoint's model takes images. It starts off, because many local models read text only. While it is off, the teammate is sent no images: notes you pin on its browser go as text alone, and a chat refuses an attached image with a message that says why.
+
+**Context window** is how many tokens the endpoint's model takes, filled in from what the endpoint lists where it can. With it, OpenCode and Codex compact a long chat on their own and the chat shows how full the [context](../chat/#context-and-compacting) is; without it they do neither.
 
 Claude Pro/Max and ChatGPT subscriptions sign in from the provider dialog: Studio runs the vendor's own login in a short-lived VM and keeps the token on the host; computers get placeholders only. A Claude subscription works in terminal sessions and in chats.
 
@@ -98,7 +101,7 @@ Adding a provider adds no teammate. The guided setup's **Teammate** step offers 
 
 The provider key must be bound to the correct API host, and the computer must be running. A computer without a teammate still has a terminal, but it cannot start an agent session or use a teammate's memory or browser. Git in it works through the configured forges, and commits use the name and email set in git on the computer running Studio, if it has them.
 
-Studio sets up the harness inside the computer. The teammate's name, role, and soul appear in its managed instruction file. The harness configuration uses the provider placeholder; it does not contain the real key. Changes to the teammate instructions take effect on the next session start.
+Studio sets up the harness inside the computer. The teammate's name, role, and instructions appear in its managed instruction file. The harness configuration uses the provider placeholder; it does not contain the real key. Changes to the teammate instructions take effect on the next session start.
 
 ## Tasks and check-ins
 
@@ -116,7 +119,7 @@ Turn on **Only tell me when something changed** for a schedule whose runs are of
 
 ### When a teammate proposes a schedule
 
-A teammate can propose a schedule for one of its tasks, for example when you ask it to check something every morning. Nothing runs until you agree: a card on Home says *Iris wants to run “Triage the queue” on a schedule*. **Review** shows the whole task, the schedule in this Studio's time, when it ends, the computer it runs on, and that Iris can add notes to the task, which each run reads. **Allow schedule** sets it; **Decline…** takes an optional note that Iris reads. A schedule Iris proposes always ends, by a day or a number of runs, and runs only on the computer that proposed it: deleting that computer ends it. Iris can't change a schedule you set; it can only propose a new one, and the card shows the schedule before and after. If you change or remove the task's schedule after Iris proposed, the card no longer applies: **Allow schedule** changes nothing and closes it, and Iris can propose again.
+A teammate can propose a schedule for one of its tasks, for example when you ask it to check something every morning. Nothing runs until you agree: a card on Home says *Iris wants to run “Triage the queue” on a schedule*. **Review** shows the whole task, the schedule in this Studio's time, when it ends, the computer it runs on, and that Iris can add notes to the task, which each run reads. **Apply** sets it; **Decline…** takes an optional note that Iris reads. A schedule Iris proposes always ends, by a day or a number of runs, and runs only on the computer that proposed it: deleting that computer ends it. Iris can't change a schedule you set; it can only propose a new one, and the card shows the schedule before and after. If you change or remove the task's schedule after Iris proposed, the card says it can't be applied as it is: **See both** shows the schedule now beside the proposed one, and **Ask Iris again** declines it with a note of what changed.
 
 ### Turns of the day
 

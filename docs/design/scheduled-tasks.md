@@ -214,7 +214,7 @@ has, and with `--remove` proposes taking it away.
 - **A `task.schedule` card.** The schedule waits until the user answers. The card shows the
   whole task text, the schedule in Studio's time, its end, whether its runs are quiet, the
   computer the runs go to, the first run, and that the teammate can add notes to the task (each
-  run reads it as it is then). A change shows the schedule before and after. **Allow schedule**
+  run reads it as it is then). A change shows the schedule before and after. **Apply**
   sets it; **Decline…** keeps the task as it was, with an optional note the agent reads in
   `approval_status`; Ignore closes it.
 - **It must end.** A proposed schedule has `until` or `runs`, or runs `once`; one without is a

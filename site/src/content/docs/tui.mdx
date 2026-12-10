@@ -39,6 +39,11 @@ interactive terminal, and it signs in as you without asking for anything: only y
 read the data that makes this possible, so run it on the machine Studio runs on. Over SSH, run
 it there.
 
+To open another computer's Studio from this one, pair with it once and put `-connect` before
+the command: `studio -connect my-pc tui`. A paired terminal reads, chats, approves and starts
+and stops computers; deleting, restoring and settings stay on that computer. See
+[Remote access](../remote-access/#from-another-computers-terminal).
+
 ## The screen
 
 The top row says where you are, as the browser's breadcrumb does: `Home`, `Iris`, `Iris › Fix
@@ -481,6 +486,9 @@ The other cards are decided with their own keys:
   leaves it for later. To keep both or edit one, `enter` prints the address of the memory page.
 - **Agent permission:** `y` allows it once, `a` always and `n` rejects it, or press the number
   of one of the agent's options. `i` ignores it.
+- **Everything else**, such as an MCP call, credentials, a change a teammate proposes, a
+  schedule or one of Lead's plans: the row says that it waits, and `enter` prints the address
+  of the page in the browser where its card has the answers.
 
 ## Activity
 

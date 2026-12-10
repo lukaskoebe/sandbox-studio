@@ -80,4 +80,4 @@ Lead calls the small, cheap model of your first teammate's AI provider that has 
 
 ## In the terminal
 
-In [`studio tui`](../tui/), Lead is the first row under **Quiet** on Home once a teammate has worked today. The reading pane shows the day, and `w` writes it now. Asking Lead, making plans and standing orders are in the web app for now. A plan or a follow-up waiting for approval shows in the inbox with its messages, and Enter opens it in the browser.
+In [`studio tui`](../tui/), Lead is the first row under **Quiet** on Home once a teammate has worked today. The reading pane shows the day, and `w` writes it now. Asking Lead, making plans and standing orders are in the web app for now. A plan or a follow-up waiting for approval shows on Home under **Waiting for you** with its messages, and `enter` prints the address of its page in the browser.

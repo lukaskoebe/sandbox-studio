@@ -194,9 +194,10 @@ the two lists must stay in step.
 `studio suggest` offers the user a change to one of Studio's settings for the computer
 (`internal/suggest`, [design](design/agent-work-and-review.md#7-suggested-changes)). The command
 returns at once with `suggested` and the approval ID, exit 0: the agent doesn't wait, and the
-card doesn't notify. The user sees it marked **Suggested** on the teammate's home, on Home and
-on the settings page it concerns, with the setting before and after and `--reason` in the
-agent's words, and applies or declines it.
+card doesn't notify. The user sees it marked **Proposed** on the teammate's home, on Home and
+on the settings page it concerns, with the setting before and after, `--reason` in the agent's
+words and the change as lines of the environment file ([proposals](approvals.md#proposals)),
+and applies or declines it.
 
 - `studio suggest rule-add <host> [--ports 443 | 80,443 | any] [--action allow|deny]
   [--method GET] [--path /api/*] [--for computer|teammate] [--note …] --reason …` adds a
@@ -207,6 +208,19 @@ agent's words, and applies or declines it.
   several rules for the host, `--id` names one; the error lists them.
 - `studio suggest tool-policy <server> <tool> --policy allow|review --reason …` sets a tool's
   policy on an MCP server the computer has.
+- `studio suggest withdraw <approval>` takes back a suggestion that still waits, the
+  computer's own or one of its teammate's: the card goes, and its record says
+  **Withdrawn by** the teammate (`payload.state = "withdrawn"`, status dismissed). A newer
+  suggestion for the same thing replaces an older one by itself; withdraw is for one the agent
+  no longer needs at all.
+
+`rule-add` refuses a rule that would change nothing: when lasting rules already decide every
+port it names the same way for this computer, the agent gets "nothing to suggest: the rule for
+`*.example.com` (port 443, for the environment) already allows it", with the hint that a
+connection that still fails has another cause (`suggest.covering`, which asks `policy.Match`
+per port; rules with an expiry and browser-only rules don't count). A suggestion that becomes
+covered while it waits keeps its card, which says **Already covered** with the same words
+(`SuggestionNow.covered`).
 
 What it can't touch: proxy rules, rules for the environment or for every host, a tool's Off and
 Treat as read, a tool whose change waits for the user, secrets, security levels, remote access,
@@ -217,7 +231,10 @@ environment's.
 - **Apply** takes the settings page's own step (the rule dialog's, the tool's policy switch's),
   in one transaction with the decision. It refuses a suggestion whose base moved since: the
   rules for the host that apply to the computer, or the tool's policy and definition. The card
-  says so, and the agent may suggest again.
+  says so, and the agent may suggest again: **Ask again** on the card declines it with a note
+  that says what changed. The user may edit a suggested rule before applying it (its ports,
+  whom it is for, its method, path and note); `studio wait <id>` then says `edited` with the
+  rule as applied.
 - **Decline** takes an optional note, which Studio writes into the chat the suggestion came
   from as the user's message, starting the computer if it is off; it spends no turn of the
   day. `studio wait <id>` says what became of a suggestion: `applied`, `declined` with the

@@ -21,7 +21,7 @@ On Linux and macOS, run the installer:
 curl -fsSL https://raw.githubusercontent.com/lukaskoebe/sandbox-studio/main/install.sh | sh
 ```
 
-The script downloads the latest release for your platform, checks it against the release's `checksums.txt` (and its build provenance, when the GitHub CLI `gh` is installed and signed in), and installs `studio` to `~/.local/bin` without sudo. If that directory is not on your `PATH`, it prints the line to add to your shell profile. It then checks KVM or Hypervisor.framework access and tells you what to fix; it never installs other software. Set `SANDBOX_STUDIO_VERSION` (for example `v0.3.4`) to pick a release and `SANDBOX_STUDIO_INSTALL_DIR` to change the directory.
+The script downloads the latest release for your platform, checks it against the release's `checksums.txt` (and its build provenance, when the GitHub CLI `gh` is installed and signed in), and installs `studio` to `~/.local/bin` without sudo. If that directory is not on your `PATH`, it prints the line to add to your shell profile. It then checks KVM or Hypervisor.framework access and tells you what to fix; it never installs other software. Set `SANDBOX_STUDIO_VERSION` (for example `v0.38.0`) to pick a release and `SANDBOX_STUDIO_INSTALL_DIR` to change the directory. Run it as the user who will use Studio: as root it refuses, unless you set `SANDBOX_STUDIO_ALLOW_ROOT=1` for a machine where only root runs Studio.
 
 On Windows, or to install by hand, download the archive for your platform from [GitHub Releases](https://github.com/lukaskoebe/sandbox-studio/releases) and verify it against `checksums.txt`. Each archive contains the `studio` executable (`studio.exe` on Windows); put it anywhere on your `PATH`. Next to it is `studio-app`, the [Studio app](#studio-in-a-window-of-its-own) (on macOS `Sandbox Studio.app`), and in the Windows archive also `studiow.exe`, the tray launcher; keep them in the same folder as `studio`.
 
@@ -92,11 +92,12 @@ Or install Studio as a web app: in Chrome or Edge, choose **Install Sandbox Stud
 
 ![Home: a network request that needs you above the computers' timelines](../../assets/screenshots/home.jpg)
 
-**Home** opens with **Continue where you left off**: the last three threads, computers or reviews you had open in this browser, each on the tab you left it on. Below that it shows what needs you, such as a network request or a push to review, and below it each computer on one line: what it does now and since when. **Show the lines** draws them as a timeline, where its chats, terminals, browser sessions and previews branch off its line as they open and rejoin it as they close. **Earlier** lists what happened before. The sidebar lists, from the top:
+**Home** opens with **Continue where you left off**: the last three threads, computers or reviews you had open in this browser, each on the tab you left it on. Below that, **Needs you** lists what waits for your answer, such as a network request or a push to review; **Proposed** lists the changes to settings your teammates suggest, which nobody waits on; and **Today so far** says what your teammates did today, from [Lead](../lead/). Then comes each computer on one line: what it does now and since when. **Show the lines** draws them as a timeline, where its chats, terminals, browser sessions and previews branch off its line as they open and rejoin it as they close. **Earlier** lists what happened before. The sidebar lists, from the top:
 
 - the environment you are in, which switches to [another](../environments/);
 - **Search** (⌘K or Ctrl+K), which finds teammates, computers, threads, settings and actions;
-- **Teammates**, each with its threads, a terminal button and **+** for a new thread;
+- **Home**, with the number of requests that wait for you;
+- **Teammates**: [Lead](../lead/) first, then each teammate with its threads, a terminal button and **+** for a new thread, and **All teammates** for the list of them;
 - **Your computers**, the [computers](../sandboxes/) without a teammate;
 - **Environment**: **Computers**, [**Network**](../network/), [**Secrets**](../secrets/), [**Memory**](../memory/) and **Activity**, which lists what was decided and what happened;
 - **Settings**, the version, and the theme.

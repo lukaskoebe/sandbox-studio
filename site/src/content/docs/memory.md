@@ -24,7 +24,7 @@ Under **Knowledge → Memory** in a teammate's settings, **Learn from its chats*
 
 - Teammate facts and pages are visible in that teammate's scope.
 - A teammate can propose a fact for shared memory. The proposal waits on Home under **Needs you**; it becomes shared only after you approve it.
-- If facts disagree, Studio records a conflict for you to resolve, on Home and with **Resolve…** under **To review**. Ignoring its card does not resolve the conflict.
+- If facts disagree, Studio records a conflict for you to resolve, on Home and with **Resolve…** under **To review**: **Keep A**, **Keep B**, **Keep both…**, or **Forget both** for two facts that no longer hold. Ignoring its card does not resolve the conflict. A newer state, such as a port or a version, replaces an older one without asking, and where work stands in a repository, such as the branch checked out, isn't remembered as a fact at all.
 - A fact can hold only in a **Context**, such as one project. Search then finds it only for questions that name that context.
 - **Suggestions** list what Studio's consolidation proposes but never applies on its own: **Promote** proposes a teammate fact that keeps coming back for shared memory, and **Make core** makes a page that sessions often need a core page. **Dismiss** drops a suggestion for good.
 - Under its header, the **Memory** page shows its numbers in one line, leaving out those that are zero: what was used in prompts this week, how many facts a second model checked, which disagree with each other, open suggestions, and when it was last tidied.

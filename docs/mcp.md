@@ -729,7 +729,7 @@ and its help says it is the user's word.
 An agent can suggest Allow or Review for a tool of a server its computer has, with `studio
 suggest tool-policy <server> <tool> --policy allow|review --reason …` ([agent
 command](agent-cli.md#suggested-changes)). The server's Tools section shows a banner, "N
-suggested changes", with the policy before and after; Apply sets it as the policy switch does
+proposed changes", with the policy before and after; Apply sets it as the policy switch does
 (`suggest.setMCPToolPolicy`), and refuses it when the tool's policy or definition changed since.
 Off, Treat as read and a tool that is `changed` stay the user's alone.
 
@@ -749,6 +749,13 @@ card. Studio holds the call for up to 30 seconds:
 
 - Allowed in time, Studio makes the call and the agent gets the server's answer.
 - Denied, the agent gets an error result with the user's note.
+- Denied later, once nothing waits for the answer (no held call, no `studio wait`), the note
+  goes into the chat whose agent made the call, as the user's message marked **You denied the
+  call:** *tool on server*; the agent is told the call did not run and not to make it again as
+  it was (`chat.FromSuggestion.Call`, sent by `sendDeniedNote`). The chat is the one
+  `studio mcp` ran in, or for a call the harness made itself, the computer's one chat with a
+  turn running; when that doesn't settle it, the note stays on the approval for
+  `approval_status`. A denial without a note writes nothing.
 - Undecided, the agent gets an ordinary result: "Queued for review (approval `<id>`)", and that
   `studio wait <id>` prints the result. The card stays. Allowed later, Studio makes exactly that
   call, with the arguments on the card, and keeps the answer on the approval: `studio wait`

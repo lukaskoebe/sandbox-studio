@@ -576,6 +576,11 @@ A comment on someone else's pull request is a review with the verdict `comment`.
   why, and the others are still listed. When no forge has an API, the pull request tools
   answer with each forge and why it has none, such as "work is an SSH forge without an API
   token; the user adds one to it in Settings → Git forges".
+- **Which forge.** A pull request tool that names a repository and no forge needs none named
+  in an environment with one forge that has an API. With several, Studio takes the forge the
+  computer cloned that repository from: the one forge with an API that a clone in `/workspace`
+  has the repository on as a remote (`forgeOfClone`, from the guest's `FilesGitRemotes`). No
+  such clone, or clones of it from two forges, and the tool answers "name the forge: one of …".
 - **Listing pull requests.** `git_pull_request_list(repository, forge?, state?, limit?)`
   asks the forge for the repository's pull requests (`GET /repos/{o}/{r}/pulls`, sorted by
   the latest update; GitLab's `GET /projects/:id/merge_requests?order_by=updated_at`, where

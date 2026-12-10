@@ -325,9 +325,10 @@ approval, and Allow calls the same server function as the settings page, in one 
   remote access, host folders and logins, commit signing, updates, other teammates' settings, the
   budget.
 - Caps and replacement as for soul edits: one pending per kind and subject, older ones replaced.
-- The card is marked **Suggested** with the agent's reason as the agent's words. Suggestions
-  don't block the agent (section 1) and don't notify the OS; the settings page they concern shows
-  a banner, "2 suggested changes", that opens them.
+- The card is marked **Proposed** (it was **Suggested** until proposals got one frame,
+  [gates and grants](gates-and-grants.md#stages) stage 5) with the agent's reason as the
+  agent's words. Suggestions don't block the agent (section 1) and don't notify the OS; the
+  settings page they concern shows a banner, "2 proposed changes", that opens them.
 - `studio suggest <kind> ...` makes one.
 - Kinds that have no flow today, first: a network rule (add, change, delete) for this computer,
   and a tool's policy on an MCP server this computer has. Giving a computer an MCP server

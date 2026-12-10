@@ -2,6 +2,75 @@
 
 ## Unreleased
 
+- **Scheduled tasks and check-ins run for teammates on a subscription.** A scheduled run or a
+  check-in of a teammate whose provider is a Claude or ChatGPT subscription was skipped with
+  *provider … needs a login*, although it was signed in: the check only knew API keys. It now
+  asks what a chat asks, so a signed-in subscription runs, and so does an OpenAI-compatible
+  endpoint that takes no key.
+- **↑ in the message box brings back what you sent.** In the empty box, **↑** recalls your
+  last message in the thread and then the ones before, **↓** goes forward again.
+- **The sidebar marks a thread with work in the background.** A thread whose reply is done
+  while a job or one of its agent's background tasks still runs reads **in the background**,
+  with a ring in the working colour, and stays in the list.
+- **Ignore all** for requests that arrived together: the arrow next to **Allow all** refuses
+  them this time without making rules, as **Ignore** does for one.
+- **Add an MCP server from its link alone.** Paste the address the server answers at, such as
+  `https://mcp.example.com/mcp`, in **Add server**'s search box and choose **Set up from this
+  link**, or paste it alone in **Custom JSON**.
+- **Worktrees are listed under their repository.** In **Changes**, a folder made with
+  `git worktree add` follows the repository it belongs to, marked **worktree**; one whose
+  repository is outside `/workspace` says where it is.
+- **Your note on a denied MCP call reaches the teammate.** When you deny a call with a note
+  after the agent stopped waiting for it, the note is written into the chat that made the
+  call, marked **You denied the call**. Until now it was only there if the agent asked.
+- **A teammate can take a suggestion back,** with `studio suggest withdraw`, and **a suggested
+  rule that would change nothing is refused**: when a rule already allows the host, the agent
+  is told which one, and a waiting suggestion that became unnecessary says **Already covered**.
+- **Pull request tools find the forge themselves.** With more than one forge, listing or
+  reading a repository's pull requests failed with *name the forge* unless the agent guessed
+  right. Studio now takes the forge the computer cloned that repository from.
+- **Tools say which arguments they take.** A teammate that called `remember` or
+  `task_add_note` with `content` got *unknown field*. Both now take `content` for their text,
+  and an unknown argument's error lists the ones the tool takes.
+
+- **Every change a teammate proposes has the same card.** A suggested network rule or tool
+  policy, new instructions, a schedule for a task and a request for an MCP server were four
+  cards with four sets of buttons. Each is now marked **Proposed**, names what it changes
+  (such as *Adds to* `network.rules` or *Changes* `teammates.iris.instructions`), keeps its own
+  details, and shows the change as lines of the environment file under **As a change to the
+  environment file**. The answers are the same everywhere: **Decline…**, **Edit first** where
+  the change can be edited, and **Apply**. The sections of suggestions on Home and a teammate's
+  home are headed **Proposed**; the instructions card's **Save** and the schedule card's
+  **Allow schedule** now read **Apply**.
+- **A proposal says when it can't be applied as it is.** When what a teammate proposed against
+  changed before you answered, the card says so, with **See both** for the setting as it is now
+  beside the proposed one, and **Ask** *the teammate* **again**, which declines it with a note
+  of what changed. New instructions were the exception until now: applying them replaced
+  instructions you had edited in the meantime. Studio now refuses that, and **Edit first**
+  lets you combine the two.
+- **A suggested rule can be edited before you apply it.** **Edit first** changes its ports,
+  whether it is for the computer or all of the teammate's computers, its method, path and note.
+  The teammate is told the rule isn't the one it suggested.
+- **A company's `.local` hosts resolve again.** Since v0.31.0 a computer could not look up any
+  name ending in `.local`: `docker pull`, `curl` and `getent hosts` said *no such host* for a
+  name such as `registry.company.local`, although a rule allowed it and it was on the local
+  network list. microsandbox 0.8 answers such names itself unless its rebind protection is
+  off, so Studio now turns that off for new computers and keeps private addresses from them in
+  its own resolver instead. **A computer made before this release needs one rebase**: if your
+  local network list has a `.local` name, its Details tab says *Can't look up .local names*,
+  with **Rebase…**.
+- **An allowed name that isn't on the local network list says why it doesn't resolve.** A name
+  that resolves to a private address fails to resolve in a computer until it is listed under
+  Settings → Ports and LAN. That looked like a name that doesn't exist; Connections now names
+  the address and the list.
+- **Lookups follow this machine's resolvers.** Studio read them once, when it started, so a VPN
+  connected later was never asked for its names until Studio restarted. It now reads them again
+  when they change.
+- **Any request says how long its action still waits.** Only a connection's row counted down
+  the time it was held. A tool call that waits for a review, a browser action and a command that
+  asks for credentials now show the same on their row under Needs you, such as **Held, 24 s
+  left**. The API's approvals carry `held` for every kind, and `heldUntil` where the wait has an
+  end.
 - **An environment nobody watches can deny at once instead of waiting.** A request that nothing
   allowed held the teammate's work until someone answered: a minute for a connection, longer for
   credentials, and without end for an agent's own permission prompt. Settings → Standing answers

@@ -90,10 +90,22 @@ the kind's own test of "settled" (an MCP call waits for its result, not only the
 API wakes the waits after any decision (`decideIntegration`), and a kind wakes them itself when
 it settles an approval another way. A wait reads its approval again every second regardless, so
 a path that forgets to wake costs a second, not an answer. MCP calls, connects and scripting
-requests, credentials and browser actions wait this way. The network engine still wakes its
-held connections per environment, since a new rule settles every request it covers, and chat
-permissions have their own wait. [Gates and grants](design/gates-and-grants.md) has the plan
-for the rest.
+requests, credentials and browser actions wait this way. The network engine wakes its held
+connections per environment, since a new rule settles every request it covers, and an agent's
+permission request is answered in its chat's memory, where the answer and the chat's item
+settle together.
+
+What is held is noted in the same place, by every kind (`Waiters.Hold`, `Waiters.HeldUntil`):
+the network engine's connections, a tool call, a command that asks for credentials, and an
+agent's permission request, which waits for as long as it takes. A pending approval's view
+says so: `held` is true while an action waits on the answer, and `heldUntil` is when the last
+of them gives up, absent for one that waits without a limit. Without `held` nothing waits, as
+after the hold ran out or a restart: an answer then helps the next attempt, or runs a queued
+MCP call. A gate notes its hold and then announces the approval again, so a page that reads it
+for the event sees the hold. A closed Needs you row shows it as "Held, 24 s left" for any kind
+but a browser's request, whose card is as it was; only a
+connection's row also says "No longer held", since the other kinds' cards say what an answer
+does then.
 
 ## Standing answers
 
@@ -157,6 +169,68 @@ as any others; answering one covers the next try. To allow ahead, make a
 The setting is on Settings → Standing answers ("Requests nothing answers"), `studio unknown
 [ask|deny]` and `PUT /api/environments/{env}/unknown`. It isn't in the environment file yet:
 that file carries no environment-wide setting, and the manifest will.
+
+## Proposals
+
+A proposal is an agent asking for a change to configuration: `suggest.createRule`,
+`suggest.updateRule`, `suggest.deleteRule`, `suggest.setMCPToolPolicy`, `teammate.soul`,
+`task.schedule`, `mcp.connect` and `memory.share`
+([design](design/gates-and-grants.md#three-classes-in-one-table)). Each keeps its payload, its
+decide and its card's body. What they share is one description, which a kind gives with
+`integrations.ApprovalKind.Proposed` and the API puts on the approval as `proposed`
+(`approvals.ProposedChange`):
+
+| Field | |
+|---|---|
+| `what` | Network rule, Tool policy, Instructions, Schedule, MCP server, Shared memory |
+| `verb` | `adds`, `changes` or `removes` |
+| `path` | the object in the environment file: `network.rules`, `mcp.servers.<slug>.tools`, `teammates.<name>.instructions`, `teammates.<name>.schedules`, `mcp.servers.<slug>.computers`, `mcp.servers`. Absent for shared memory, which the file doesn't carry |
+| `by`, `on` | the teammate and the sandbox it came from |
+| `patch` | while it waits: the change as lines of the file in YAML, under the keys of the path. Each line is `key`, `same`, `add`, `del` or `skip` (lines left out of a long object) |
+| `stale`, `changedAt` | while it waits: why it can't be applied as it is, and when the object last changed where Studio recorded it |
+| `editable`, `again` | while it waits: whether the user can change it before applying, and whether the agent can be asked to propose it again |
+
+A decided proposal keeps `what`, `verb`, `path`, `by` and `on`, for Activity.
+
+**The lines.** `internal/manifest` writes the objects proposals touch (a rule, a schedule, a
+tool's policy, a server's computers, a teammate's instructions) in the YAML the environment
+file will have, and `approvals.Patch` and `PatchText` set the object as it is now against the
+object as the proposal leaves it. The lines are always against what is there now, not against
+what the agent saw, so a stale proposal shows both. An object of more than 24 lines keeps
+three lines around each change. Whole-file export, import and apply come with the manifest;
+until then the path names where the object will be, and the JSON file of
+`GET /api/environments/{env}/file` is unchanged.
+
+**Stale.** Each kind compares what it was proposed against with what is there now, as its
+decide does:
+
+| Kind | Stale when | Allow then |
+|---|---|---|
+| `suggest.*` | the rules for the host that apply to the computer changed, or the tool's policy or definition (`suggest.Stale`) | 409 |
+| `teammate.soul` | the teammate's instructions are no longer the ones in the proposal's `old` (`souls.Moved`) | 409, unless the decision carries the user's edit (`soul`), which saves: the user wrote it with both in view |
+| `task.schedule` | the task's schedule changed, the task is done, or it is gone | 409, and the card closes as `outdated` |
+| `mcp.connect`, `memory.share` | never | |
+
+Until this stage a soul proposal saved over instructions the user had changed since.
+
+**Edit first.** `teammate.soul` takes the edited text (`soul`). A suggested rule, added or
+changed, takes `options.rule` (`suggest.Options`): its ports, whom it is for (`computer` or
+`teammate`), its method, path and note. The host and the action stay the agent's, the settings
+page's own check runs on the edited rule, and a stale base refuses the edit as it refuses the
+rule. The payload records `edited`, and `studio wait` tells the agent that the rule in Studio
+is not the one it suggested.
+
+**Ask again** is a decline with a note Studio writes: why it wasn't applied (the `stale`
+sentence) and to propose the change again against what is there now. It reaches the agent as
+any decline note does: in the chat for a suggestion, in `studio wait` for the others.
+
+**The card** (`web/src/components/proposal.tsx`): `ProposedChip` on the row, `ProposalPath`
+("Adds to `network.rules`"), the kind's own body, and `ProposalFoot`: the stale note, "As a
+change to the environment file" with the lines, "Proposed against the file as of 14:02", and
+Decline…, Edit first, Apply. On a stale proposal Apply gives way to See both, which opens the
+lines, and Ask *name* again. `mcp.connect` has the path and the lines above its own answers.
+Suggestions still wait in their own section without a notification, now headed **Proposed**;
+the others wait under Needs you.
 
 ## API
 

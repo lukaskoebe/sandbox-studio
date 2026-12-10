@@ -49,12 +49,16 @@ For an isolated second instance, set a separate `SANDBOX_STUDIO_HOME` and `MSB_H
 | Memory | `internal/memory`, `internal/agentmem` |
 | Computers and runtime | `internal/sandboxes`, `internal/runtime`, `images/base` |
 | Browser broker | `internal/browser`, `images/browser` |
+| Approvals and standing answers | `internal/approvals` |
+| MCP servers | `internal/mcp` |
+| Lead | `internal/lead` |
+| Remote access | `internal/remote`, `internal/remoteclient` |
 | Web UI | `web/` |
 | Tests | `internal/e2e`, `web/e2e`, `web/e2e-live` |
 | These docs and their screenshots | `site/`, `site/scripts/screenshots.mjs` |
 | Developer docs: architecture, components, decisions | `docs/` |
 
-Start with the [developer docs index](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/README.md) and the [architecture overview](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/architecture.md). Other source guides include [template builds](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/template-builds.md), [memory](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/memory.md), [browser](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/browser.md), [Git review](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/git-review.md), [network](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/network.md), [approvals](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/approvals.md), [the agent CLI](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/agent-cli.md), [the CLI](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/cli.md), [the terminal UI](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/tui.md) and [the frontend](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/frontend.md), which covers the e2e fakes.
+Start with the [developer docs index](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/README.md) and the [architecture overview](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/architecture.md). Other source guides include [template builds](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/template-builds.md), [memory](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/memory.md), [browser](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/browser.md), [Git review](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/git-review.md), [network](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/network.md), [approvals](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/approvals.md), [MCP servers](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/mcp.md), [Lead](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/lead.md), [the agent CLI](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/agent-cli.md), [the CLI](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/cli.md), [the terminal UI](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/tui.md) and [the frontend](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/frontend.md), which covers the e2e fakes.
 
 ## Checks
 

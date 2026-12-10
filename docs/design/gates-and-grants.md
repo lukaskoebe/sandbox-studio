@@ -1,7 +1,7 @@
 # Gates and grants (design)
 
-Status: started 2026-12-09. Built so far: the shared wait (`internal/approvals`), used by the
-MCP, credential and browser gates (stage 1), one decision for every kind (stage 2), and the
+Status: started 2026-12-09. Built so far: the shared wait (`internal/approvals`), where every
+gate notes what it holds (stage 1), one decision for every kind (stage 2), and the
 kept answers behind one interface, with a time for the kinds that had none (stage 3), and
 `unknown: ask | deny` with `studio allow` (stage 4). The rest is a plan. It builds on [approvals](../approvals.md)
 as they are.
@@ -114,12 +114,15 @@ These exist for good reasons. Each is a rule of its kind, on top of the common p
 
 ## Stages
 
-1. **One wait.** `approvals.Waiters` wakes whatever holds an action for an approval, and
-   `approvals.Await` waits on it with the kind's hold and the kind's test. The API wakes the
-   waits after any decision. *Built for MCP calls, connects and scripting, credentials and
-   browser actions.* The browser broker polled every 200 ms before. To do: chat permissions,
-   and the network engine, which keeps its channel per environment for the reason above but
-   can share `Hold` and `HeldUntil`, so every card can say whether something still waits on it.
+1. **One wait.** *Built.* `approvals.Waiters` wakes whatever holds an action for an approval,
+   and `approvals.Await` waits on it with the kind's hold and the kind's test. The API wakes
+   the waits after any decision. MCP calls, connects and scripting, credentials and browser
+   actions wait this way; the browser broker polled every 200 ms before. Every kind notes what
+   it holds there (`Hold`, `HeldUntil`), the network engine and chat permissions too, so any
+   pending approval says whether an action still waits on it (`held`, `heldUntil`). Two kinds
+   keep their own way to wake, on purpose: the network engine its channel per environment, for
+   the reason above, and a chat permission its hand-over in the chat's memory, since the
+   answer carries the option the agent offered and must settle with the chat's item.
 2. **One decision.** *Built.* The decide endpoint takes `lifetime`, `scope` and `options` for
    every kind ([approvals](../approvals.md#one-decision)). `integrations.Decision` has no
    per-kind fields: a kind declares its lifetimes and an options type, the API checks a
@@ -150,7 +153,20 @@ These exist for good reasons. Each is a rule of its kind, on top of the common p
    create a grant through `approvals.Source` as it lists and revokes one; the setting in the
    environment file, with the manifest; a question an agent asks the user in a chat, which
    still waits for an answer.
-5. **Proposals as patches**, once the manifest exists.
+5. **Proposals as patches.** *Built, ahead of the manifest.* A kind that proposes a change to
+   configuration says so in one form (`integrations.ApprovalKind.Proposed`,
+   `approvals.ProposedChange`): what it changes, where in the environment file, the change as
+   lines of that file, and why it can't be applied once what it was proposed against changed
+   ([approvals](../approvals.md#proposals)). Every proposal's card has one frame around the
+   kind's own body: Proposed, the path, the lines, and Decline…, Edit first, Apply, which give
+   way to See both and Ask again on a stale one. A soul proposal is now refused as the others
+   are when the instructions changed under it, unless the user edits it; a suggested rule can
+   be edited before it is applied. To do: the lines are written by `internal/manifest` for the
+   objects proposals touch only, in the YAML the manifest will use; with the manifest a
+   proposal becomes a patch that the file's own apply takes, the base becomes the object's
+   hash in the file instead of each kind's own, and the path in a card can be followed into
+   the file. `mcp.connect` keeps its own answers (which server, or setting one up) and
+   `memory.share` has no path, since memory isn't in the file.
 6. Merging the four tables, if the interface shows it is worth a migration.
 
 Each stage keeps every card's body as it is. A push review needs its diff and a memory conflict

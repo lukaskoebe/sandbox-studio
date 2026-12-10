@@ -37,6 +37,30 @@ covers it, its security level (the curated list at `guarded` and `assisted`, pub
   public host, and nothing should wait on a card for it.
 - A name that a [deny rule](#dns-level-deny) refuses gets NXDOMAIN, and a name on the
   [local network](#local-network) list gets virtual addresses for what the host's resolvers answer.
+- An answer of the host's resolvers with an address that isn't public, for a name that isn't on
+  the local network list, becomes NXDOMAIN whole (`Hooks.Private`), so a public name can't be
+  pointed at the local network. An AAAA question gets no records instead, since a name may have
+  public IPv4 addresses beside it, and a DNS64 address counts as the IPv4 address inside it.
+  The sandbox's connection log says which address it was and that
+  the name belongs on the list, once a minute per name: without that, an allowed company host
+  that isn't listed would only look like a name that doesn't exist.
+
+The host's resolvers are the nameservers of `/etc/resolv.conf`, then 1.1.1.1 and 9.9.9.9, asked
+in that order until one answers. The file is read again once it changes (`dnsproxy.System`, looked
+at every two seconds at most), so a VPN that connects after Studio started is asked from then on.
+
+**microsandbox's own filter is off.** microsandbox forwards a VM's DNS to the sandbox's resolver
+and, with its rebind protection on, filters on the way: it drops answers with private addresses,
+and since 0.7.16, which Studio got with 0.8, it answers every name under `.local` with NXDOMAIN itself, without asking the
+resolver, unless the VM may reach all private addresses directly. No sandbox may, so a company's
+`.local` hosts on the local network list could not be looked up at all. `Create` therefore turns
+the protection off (`DNSConfig.RebindProtection`), and the sandbox's resolver, the only one a VM
+reaches, does the filtering above itself. Nothing else relied on it: the VM's firewall still
+allows TCP to public addresses only, and the gateway checks every address it dials. A VM keeps
+the setting it was created with, and so do its forks and what is restored from its checkpoints:
+one made by Studio 0.38 or older gets a VM that looks `.local` names up at its next rebase or
+disk resize. Until then its Details tab says so, if its environment lists a name under `.local`
+(`runtime.RefusesLocalNames`, read from msb's stored configuration of the VM, once per VM).
 - Names under `studio.internal` are answered here too: `198.18.0.1` for Studio's services,
   `198.18.0.2` for `host.studio.internal`, and a virtual address of its own for each
   `a-b-c-d.lan.studio.internal`.
@@ -148,7 +172,7 @@ Only when no rule matches does a [security level](#security-levels) decide, and 
 An agent can suggest a rule for its computer or its teammate, or a change to one or its
 deletion, with `studio suggest rule-add|rule-change|rule-delete` ([agent
 command](agent-cli.md#suggested-changes)). Nothing changes until the user applies it: the
-Rules section shows a banner, "N suggested changes", that opens the cards, with the rules for
+Rules section shows a banner, "N proposed changes", that opens the cards, with the rules for
 the host before and after. Apply goes through the rule dialog's own step
 (`api.changeRule`, `suggest.createRule`/`updateRule`/`deleteRule`) and makes a `manual` rule;
 it refuses a suggestion whose base, the rules for the host that apply to the computer, changed
@@ -298,14 +322,16 @@ shows them as "Approved once" and "Denied once"; a connection denied once gets a
 the user denied it.
 
 A timeout leaves the approval pending. While a connection is held, the approval's `heldUntil` says
-when the last one gives up (`Engine.HeldUntil`, in memory, so a restart ends it along with the
+when the last one gives up (`Engine.HeldUntil`, noted in the wait every gate shares, see
+[approvals](approvals.md#waiting-for-an-answer); in memory, so a restart ends it along with the
 connections). Without it nothing holds the request open and the client has seen a failure, so
 pages offer Always allow and Ignore rather than Once. A retry holds it again. Studio doesn't
 notice a client that disconnects early: the gateway waits on the answer, not on the client, so
 such a request shows as held until its time runs out.
 
 Connections from one sandbox that arrive within 3 seconds of each other show as one row on
-Home and in the top bar's list, with Each, Allow all, and Deny all behind its arrow (see
+Home and in the top bar's list, with Each, Allow all, and Deny all and Ignore all behind its
+arrow (Ignore all dismisses each request: refused this time, no rule; see
 [approvals](approvals.md#realtime-and-ui)). A browser's requests group by the page they belong
 to instead: one sandbox's pending requests to one top-level site are one row, titled with the
 site. A navigation keeps its own row, since it needs the site decision.
@@ -559,7 +585,7 @@ hosts" in the code and the API) is the opt-in for such hosts:
 **Names.** The sandbox asks its own resolver, which asks the host's resolvers, so the VPN's
 split DNS applies (on Linux, through systemd-resolved's routing domains). Listed names never
 go to the public fallback resolvers (1.1.1.1, 9.9.9.9), so internal names don't leak when the
-host's resolver is down. microsandbox drops private answers before they reach a sandbox,
+host's resolver is down. A sandbox is never told a private address (see [DNS](#dns)),
 so for a listed name the resolver answers with a virtual address from `198.18.0.0/15`, which
 the gateway maps back to the name, as it does for `*.studio.internal`. Lookups of listed names
 get IPv4 addresses only. When the sandbox connects, the gateway dials the name, not the
@@ -587,6 +613,12 @@ VPN was available.
    `*.company.local` on Settings → Network.
 4. From a sandbox, check the connection: `curl -v https://git.company.local/`. A refusal says
    which rule or address refused it.
+
+If the name doesn't resolve in the sandbox (`getent hosts git.company.local` prints nothing)
+although it does on the host: a computer made by Studio 0.38 or older can't look up a name
+under `.local` until it is rebased once (its Details tab says so); and the sandbox's resolver
+asks the nameservers of `/etc/resolv.conf` directly, so `dig @<first nameserver> git.company.local`
+on the host must answer too, not only `getent hosts`, which also reads `/etc/hosts` and mDNS.
 
 Removing an entry takes effect on the next connection. It doesn't close connections already
 open.

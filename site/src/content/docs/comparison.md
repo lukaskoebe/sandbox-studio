@@ -98,7 +98,7 @@ still change between releases.
 | Docker container | Nothing, once it runs. |
 | Docker Sandboxes | Nothing: the agent runs without prompts, and the sandbox is the boundary. Rules are set ahead, by you or by an organization's admins.[^ds-faq] |
 | agents-sandbox | Rules are set ahead; its README describes no questions while the agent works.[^as] |
-| Sandbox Studio | A connection to a host no rule covers waits for your answer, as do pushes and pull requests, browser actions and password fills, short-lived AWS credentials and shared memories. You answer on the web page, in the Studio app, in the terminal UI or with the CLI, and an answer can become a rule. |
+| Sandbox Studio | A connection to a host no rule covers waits for your answer, as do pushes and pull requests, browser actions and password fills, the [MCP](../mcp-servers/) tool calls you set to review, short-lived AWS credentials and shared memories. You answer on the web page, in the Studio app, in the terminal UI, with the CLI or on a [paired phone](../remote-access/), and an answer can become a rule. An environment nobody watches can deny at once instead. |
 
 ## Where it runs
 

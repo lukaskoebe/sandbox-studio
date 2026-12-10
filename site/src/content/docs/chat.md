@@ -29,12 +29,13 @@ A Claude subscription runs chats too: Studio runs Claude Code itself for the tea
 Open the teammate's page and write in the box at the bottom of its desk: what you send starts a thread on the computer named under the box, and the thread opens. A chat is a thread on its teammate's page. The box can also pick another of the teammate's computers, and the thread's model when the teammate offers more than its default. **+** next to the teammate in the sidebar, and **New thread with Iris** in ⌘K, open the same box. **New chat** on the Chats page, and in ⌘K, asks who should do it and opens that teammate's box. The chat starts with that first message, so there are no empty chats.
 
 - **Enter** sends; **Shift+Enter** starts a new line.
+- **↑** in the empty box brings back the last message you sent in the thread, and again the one before; **↓** goes forward and at last empties the box. Change a recalled message and it is a new one: the arrows move in its text again.
 - Use the paperclip to attach files, up to 10 MiB per message in total, or paste them. A picture shows as a small thumbnail, in the box and in the sent message; click it to see it larger. Studio keeps a copy of each picture up to 8 MB that you send, so the chat still shows it after the computer is gone.
 - Type **@** to mention a file of the computer's `/workspace`. The list ranks names that match first and marks the files Git reports changed. **↑** and **↓** choose, **Enter** adds the file, **Tab** goes into a folder, and `:20-28` after the name mentions those lines. In a Git repository the list has the files Git knows, without the ones it ignores; elsewhere it leaves out folders such as `node_modules`. The agent gets the message as you wrote it, with `@web/src/checkout/coupon.ts:20-28`, and a link to each file, and reads the files itself, so it sees them as they are. In the sent message each file is a link that opens it in **Files**.
 - The same list offers your other chats under **Other chats**, those whose titles have what you typed, the latest first. Picked, a chat reads as `@"Rounding fix"` in the message, and the agent gets that chat's conversation with it: your messages and its agent's replies, each tool call as one line, and the end of a long one. It's told whose chat it is and on which computer, so it knows when that chat's files aren't on its own. A message mentions at most five chats, and in the sent message each is a link to it.
-- While the teammate works, **Stop** ends the current request. A message you send meanwhile goes to the teammate right away: it reads it at its next step, after the tool it's running, so you can steer it without stopping it. The message shows in the chat where the teammate took it. With **Alt+Enter**, or **Alt** and the send button, the message waits above the box instead and goes as soon as the teammate finishes. Messages wait in the order you sent them; **Edit** takes one back into the box, the **×** removes it. Waiting messages don't survive a restart of Studio.
-- The agent may give the chat a title as it goes. **All chats** lists every chat of the environment; the teammate's desk lists its own, grouped by what needs you.
-- A card says whether its agent is working or waits for you, and is marked **New** while it has something you haven't seen yet, such as a finished reply or a chat that started while you were away, until you open it. What you have seen is remembered in this browser.
+- While the teammate works, the box says **Steer Iris…** and **Stop** ends the current request. A message you send meanwhile goes to the teammate right away: it reads it at its next step, after the tool it's running, so you can steer it without stopping it. The message shows in the chat where the teammate took it. With **Alt+Enter**, or **Alt** and the send button, the message waits above the box instead and goes as soon as the teammate finishes. Messages wait in the order you sent them; **Edit** takes one back into the box, the **×** removes it. Waiting messages don't survive a restart of Studio.
+- The agent may give the chat a title as it goes. **All chats**, beside **Earlier** on Home, lists every chat of the environment; the teammate's desk lists its own, grouped by what needs you.
+- A thread says where it stands in one word everywhere: **working**, **needs you**, **in the terminal**, **done** or **ended**. On the desk, a dot marks a thread that has something you haven't seen yet, such as a finished reply or a chat that started while you were away, until you open it. What you have seen is remembered in this browser.
 
 The chat shows the agent's replies, its plan as a checklist while it works, and the steps it takes in between: what it thinks, the tools it runs and what you allowed or answered. Under each finished request you see how many files it changed and, if the agent reports it, tokens, cost, and how full its memory is.
 
@@ -50,7 +51,7 @@ To see every step as its own card, as before, turn on **Show every step** in **S
 
 ## Approve steps
 
-When the agent wants to do something that needs your permission, a card appears in the chat: the step, such as **Run make test**, what it asks and for how long (**asks before running · 0:12**), what **Allow once** would run, and **Allow once**, **Deny once**, and **Ignore**. The top bar shows **needs you** beside the thread's title meanwhile. The same request also shows on Home under **Needs you**, and as a card at the bottom right of Studio's other pages, so you can answer from any page.
+When the agent wants to do something that needs your permission, a card appears in the chat: the step, such as **Run make test**, what it asks and for how long (**asks before running · 0:12**), what **Allow once** would run, and **Allow once**, **Deny once**, and **Ignore**. The top bar shows **needs you** beside the thread's title meanwhile. The same request also shows on Home under **Needs you**, and in the **needs you** list at the right of the top bar on Studio's other pages, with **Allow** and **Deny**, so you can answer from any page.
 
 - **Don't ask again for this** appears when the agent offers to remember the decision; ticked, the buttons say **Always allow** and **Always deny**.
 - **Ignore** says no without an answer; the agent stops waiting.
@@ -71,6 +72,8 @@ When something in Studio or a computer confuses or misleads your teammate, such 
 
 ## Background work
 
+A thread whose reply is done while something it started still runs reads **in the background** in the sidebar, with a ring in the working colour.
+
 Your teammate starts a dev server, a watcher or anything else that must keep running after its reply as a **job**: Studio runs it in the computer apart from the agent, keeps its output, and shows it to you. While something runs, a line above the message box says so, such as **2 running in the background**; choose **Show** to see what:
 
 - A job shows its name, its command, since when it runs and its port. **Logs** shows what it printed, as it prints it, and **Stop** ends it, with everything it started.
@@ -80,15 +83,22 @@ Your teammate starts a dev server, a watcher or anything else that must keep run
 
 When a job exits by itself, Studio tells your teammate in the chat, with the exit code and its last lines, and it carries on; you see that message on your side, marked as Studio's. A job you or your teammate stopped, or whose computer stopped, leaves a short line in the chat with **Logs**. A job started from a terminal, or whose chat is gone, shows on Home instead, until you choose **Seen**. Jobs don't start again by themselves: not after they exit, and not when the computer starts.
 
+## Reminders
+
+Your teammate can set itself a reminder in a chat, such as to look at a deploy again in 20 minutes. At that time Studio writes the note into the same chat as its own message, not yours, and starts the computer if it is off; your teammate carries on from there. A chat has one reminder at a time, at most 7 days ahead.
+
+While one is set, a line above the message box says so, with the time, the note and **Cancel**. The computer's **Details** list it under **Reminders**, and **Activity** keeps it. Reminders count toward the teammate's [turns of the day](../teammates-providers/#turns-of-the-day).
+
 ## Context and compacting
 
 Once your teammate has answered, a small ring beside the message box shows how full its context is: how much of this thread it keeps in mind. When the context runs full, your teammate summarizes the conversation on its own to make room. To choose when, select the ring and **Compact now**; this sends `/compact` to the agent, which summarizes the thread so far. Compacting waits while your teammate works.
 
 ## Pictures from your teammate
 
-A teammate can show you a picture in its message, such as a screenshot of a page it changed. It writes the picture's path on its computer into the message as `![what it shows](/path/to/picture.png)`, and the chat shows the picture with those words under it; select it to see it larger. Teammates know how; to have one always show you its changes to a UI, say so in its soul, for example: "After you change the UI, take a screenshot with `studio browser screenshot` and show it in your message."
+A teammate can show you a picture in its message, such as a screenshot of a page it changed. It writes the picture's path on its computer into the message as `![what it shows](/path/to/picture.png)`, and the chat shows the picture with those words under it; select it to see it larger. Teammates know how; to have one always show you its changes to a UI, say so in its **Instructions**, for example: "After you change the UI, take a screenshot with `studio browser screenshot` and show it in your message."
 
 - Studio copies the picture once the message is written, so it stays when the file changes or the computer stops or is removed. The copies go with the chat.
+- Right-click a picture for **Copy image**, which copies the picture itself to paste into another app or a message, and **Download**; shown large, it has **Copy** and **Download** too.
 - PNG, JPEG, GIF, and WebP pictures up to 8 MiB are shown. Otherwise the chat says why in place of the picture, for example that the file isn't there or that the computer wasn't running; start the computer and choose **Try again**.
 - A computer that was already running when Studio was updated sends pictures only up to 180 KB; restart it for larger ones.
 - A picture on the web stays a link: loading it would tell its server who reads the chat.
