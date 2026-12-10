@@ -295,6 +295,11 @@ func TestWatchJQSandbox(t *testing.T) {
 // stays as it was; the watch counts it as an error.
 func TestWatchJQChild(t *testing.T) {
 	t.Setenv("STUDIO_WATCH_TEST_SECRET", "hunter2")
+	// A child's start is the busy host's to slow down, which TestWatchSlowChild covers: here
+	// each one gets the time a loaded machine running every package's tests may need.
+	old := jqSpawn
+	jqSpawn = 30 * time.Second
+	defer func() { jqSpawn = old }()
 	ctx := t.Context()
 	res := textResult(`{"state":"done","items":[1,2]}`)
 	r, err := judgeAnswer(ctx, ".items", ".[1] == 2", res)
