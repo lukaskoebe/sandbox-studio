@@ -6,8 +6,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,14 +39,96 @@ func gitStatus(ctx context.Context, workspace string, git gitFunc) agentproto.Fi
 	ctx, cancel := context.WithTimeout(ctx, gitStatusTimeout)
 	defer cancel()
 	reply := agentproto.FilesReply{Repos: []agentproto.GitRepo{}}
-	for _, rel := range findRepos(workspace) {
+	rels, of := withWorktrees(workspace, findRepos(workspace))
+	for _, rel := range rels {
 		if len(reply.Repos) == agentproto.MaxGitRepos {
 			reply.Truncated = true
 			break
 		}
-		reply.Repos = append(reply.Repos, repoStatus(ctx, path.Join(workspace, rel), rel, git))
+		repo := repoStatus(ctx, path.Join(workspace, rel), rel, git)
+		if main, ok := of[rel]; ok {
+			repo.WorktreeOf = &main
+		}
+		reply.Repos = append(reply.Repos, repo)
 	}
 	return reply
+}
+
+// withWorktrees finds the linked worktrees among the repositories at rels: of names each
+// one's repository, relative to workspace, or its whole path when it is elsewhere. The
+// order is rels' with each worktree moved to follow its repository, when that is listed.
+func withWorktrees(workspace string, rels []string) (ordered []string, of map[string]string) {
+	of = map[string]string{}
+	listed := map[string]bool{}
+	for _, rel := range rels {
+		listed[rel] = true
+	}
+	trees := map[string][]string{}
+	for _, rel := range rels {
+		main, ok := worktreeOf(workspace, rel)
+		if !ok {
+			continue
+		}
+		if r, err := filepath.Rel(workspace, main); err == nil && r != ".." && !strings.HasPrefix(r, "../") {
+			if main = filepath.ToSlash(r); main == "." {
+				main = ""
+			}
+		}
+		if main == rel {
+			continue
+		}
+		of[rel] = main
+		if listed[main] {
+			trees[main] = append(trees[main], rel)
+		}
+	}
+	for _, rel := range rels {
+		if main, ok := of[rel]; ok && listed[main] {
+			continue // follows its repository
+		}
+		ordered = append(ordered, rel)
+		ordered = append(ordered, trees[rel]...)
+	}
+	return ordered, of
+}
+
+// worktreeOf reads the .git file of the folder at rel: a linked worktree's says
+// "gitdir: <repository>/.git/worktrees/<name>", and <repository> is returned. A repository of
+// its own has a .git folder, and a submodule's file points into .git/modules. The file is
+// the agent's to write: it is opened beneath the workspace, never through a link, and only
+// the path in it is used, as a name.
+func worktreeOf(workspace, rel string) (string, bool) {
+	root, err := unix.Open(workspace, unix.O_DIRECTORY|unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return "", false
+	}
+	defer unix.Close(root)
+	how := *beneath
+	how.Flags = unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NONBLOCK
+	fd, err := unix.Openat2(root, path.Join(rel, ".git"), &how)
+	if err != nil {
+		return "", false
+	}
+	f := os.NewFile(uintptr(fd), ".git")
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return "", false
+	}
+	buf := make([]byte, 4096)
+	n, _ := io.ReadFull(f, buf)
+	dir, ok := strings.CutPrefix(strings.TrimSpace(string(buf[:n])), "gitdir:")
+	if !ok {
+		return "", false
+	}
+	dir = strings.TrimSpace(dir)
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(workspace, rel, dir)
+	}
+	main, _, ok := strings.Cut(filepath.Clean(dir), "/.git/worktrees/")
+	if !ok || main == "" {
+		return "", false
+	}
+	return main, true
 }
 
 // gitRemotes lists the repositories of workspace with their branch and their remotes through

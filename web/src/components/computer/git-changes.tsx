@@ -192,6 +192,10 @@ export function GitRail({
           <Repo
             key={r.path}
             repo={r}
+            // A worktree follows the repository it belongs to, when that is listed too.
+            nested={
+              r.worktreeOf != null && repos.some((m) => m.path === r.worktreeOf)
+            }
             open={open}
             idle={idle}
             onOpen={onOpen}
@@ -215,8 +219,11 @@ function Repo({
   onOpen,
   unfolded,
   onUnfoldedChange,
+  nested = false,
 }: {
   repo: GitRepo
+  /** A worktree listed under its repository: set in from it, on a rule. */
+  nested?: boolean
   open?: string
   idle?: boolean
   onOpen: (key: string) => void
@@ -239,6 +246,14 @@ function Repo({
         />
       )}
       <span className="font-mono font-medium">{name}</span>
+      {r.worktreeOf != null && (
+        <span
+          className="rounded-sm border px-1 text-meta text-muted-foreground"
+          title={`A worktree of the repository in ${r.worktreeOf || "workspace"}: its own branch and files, the same history`}
+        >
+          {nested ? "worktree" : `worktree of ${r.worktreeOf || "workspace"}`}
+        </span>
+      )}
       <span className="inline-flex min-w-0 items-center gap-1 text-(--acc-git)">
         <GitBranchIcon className="size-3.5 shrink-0" />
         <span className="truncate font-mono">
@@ -273,7 +288,11 @@ function Repo({
   const headClass =
     "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5"
   return (
-    <section aria-label={`Repository ${name}`} className="min-w-0 pb-1">
+    <section
+      aria-label={`Repository ${name}`}
+      data-worktree-of={r.worktreeOf ?? undefined}
+      className={cn("min-w-0 pb-1", nested && "ml-3 border-l")}
+    >
       <h4>
         {folds ? (
           <button

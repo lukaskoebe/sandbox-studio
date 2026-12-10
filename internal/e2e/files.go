@@ -154,6 +154,29 @@ func computer() map[string]string {
 	return all
 }
 
+// gitWorktrees are what a computer with worktrees lists after its repository: one of that
+// repository, and one of a repository outside /workspace.
+var gitWorktrees = func() []agentproto.GitRepo {
+	ofWorkspace, elsewhere := "", "/home/agent/tools"
+	return []agentproto.GitRepo{
+		{Path: "trees/review", WorktreeOf: &ofWorkspace, Branch: "review-coupon", Head: "5d0c9a1e77b2", Changes: []agentproto.GitChange{}},
+		{Path: "tools-port", WorktreeOf: &elsewhere, Branch: "port", Head: "81aa02c4d9e0", Changes: []agentproto.GitChange{}},
+	}
+}()
+
+// AddWorktrees makes the computer's git status list linked worktrees too.
+func (g *Guest) AddWorktrees() {
+	g.mu.Lock()
+	g.worktrees = true
+	g.mu.Unlock()
+}
+
+func (g *Guest) hasWorktrees() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.worktrees
+}
+
 var workspaceTime = time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC).Unix()
 
 // browse answers a KindFiles request from workspace, as the guest agent does from disk.

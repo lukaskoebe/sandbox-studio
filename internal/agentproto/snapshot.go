@@ -142,12 +142,16 @@ func IsObjectID(s string) bool {
 
 // GitRepo is a repository of /workspace as git status sees it.
 type GitRepo struct {
-	Path     string `json:"path" doc:"Relative to /workspace; empty for /workspace itself"`
-	Branch   string `json:"branch,omitempty" doc:"Empty when HEAD is detached"`
-	Head     string `json:"head,omitempty" doc:"The commit checked out; empty before the first"`
-	Upstream string `json:"upstream,omitempty" doc:"The branch it tracks, such as origin/main"`
-	Ahead    int    `json:"ahead" doc:"Commits it has that its upstream doesn't"`
-	Behind   int    `json:"behind" doc:"Commits its upstream has that it doesn't"`
+	Path string `json:"path" doc:"Relative to /workspace; empty for /workspace itself"`
+	// WorktreeOf, only from FilesGit, marks a linked worktree (git worktree add) with the
+	// folder of the repository it belongs to. Such a worktree is listed right after its
+	// repository when that is in /workspace too.
+	WorktreeOf *string `json:"worktreeOf,omitempty" doc:"For a linked worktree, its repository's folder: relative to /workspace, or the whole path when it is elsewhere"`
+	Branch     string  `json:"branch,omitempty" doc:"Empty when HEAD is detached"`
+	Head       string  `json:"head,omitempty" doc:"The commit checked out; empty before the first"`
+	Upstream   string  `json:"upstream,omitempty" doc:"The branch it tracks, such as origin/main"`
+	Ahead      int     `json:"ahead" doc:"Commits it has that its upstream doesn't"`
+	Behind     int     `json:"behind" doc:"Commits its upstream has that it doesn't"`
 	// Changes are in git status's order: by path, each area apart.
 	Changes   []GitChange `json:"changes"`
 	Truncated bool        `json:"truncated,omitempty" doc:"More than 1,000 changes"`

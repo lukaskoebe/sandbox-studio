@@ -274,3 +274,33 @@ test("A part of Studio that fails to load says so in its place, and the rest sta
     "true"
   )
 })
+
+// A linked worktree is a repository of its own to git status: Changes lists it under the
+// repository it belongs to, and says where that is when it is outside /workspace.
+test("Changes lists a repository's worktrees under it", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = sandboxName("trees")
+  const id = await api.createSandbox(name)
+  await api.guestReady(id)
+  await api.json("POST", `/api/e2e/sandboxes/${id}/worktrees`)
+  await page.goto(`/e/${env}/sandboxes/${id}`)
+  const screen = page.getByRole("region", { name: `${name}'s screen` })
+  await screen.getByRole("tab", { name: /^Changes/ }).click()
+
+  const repos = screen.getByRole("region", { name: /^Repository / })
+  await expect(repos).toHaveCount(3)
+  const tree = screen.getByRole("region", { name: "Repository trees/review" })
+  await expect(tree).toHaveAttribute("data-worktree-of", "")
+  await expect(tree.getByRole("heading", { level: 4 })).toContainText(
+    /trees\/review\s*worktree\s*review-coupon/
+  )
+  // Its repository isn't in /workspace: the row says where it is.
+  await expect(
+    screen
+      .getByRole("region", { name: "Repository tools-port" })
+      .getByRole("heading", { level: 4 })
+  ).toContainText("worktree of /home/agent/tools")
+})

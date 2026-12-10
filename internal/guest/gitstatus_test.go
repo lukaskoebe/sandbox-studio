@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -190,5 +191,50 @@ func TestGitRemotes(t *testing.T) {
 	}
 	if l.Path != "lib" || len(l.Remotes) != 0 {
 		t.Fatalf("lib: %+v", l)
+	}
+}
+
+// Linked worktrees name their repository and are listed right after it, wherever they are in
+// the workspace; one whose repository is elsewhere names its whole path.
+func TestGitStatusGroupsWorktrees(t *testing.T) {
+	git := hostGit(t)
+	ws := t.TempDir()
+	outside := t.TempDir()
+	run := func(dir string, args ...string) {
+		t.Helper()
+		if out, err := git(context.Background(), dir, args...); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	for _, dir := range []string{filepath.Join(ws, "app"), filepath.Join(ws, "zeta"), filepath.Join(outside, "lib")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		run(dir, "init", "-q", "-b", "main")
+		if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		run(dir, "add", ".")
+		run(dir, "commit", "-q", "-m", "First")
+	}
+	run(filepath.Join(ws, "zeta"), "worktree", "add", "-q", "-b", "fix", filepath.Join(ws, "a-fix"))
+	run(filepath.Join(ws, "app"), "worktree", "add", "-q", "-b", "try", filepath.Join(ws, "trees", "try"))
+	run(filepath.Join(outside, "lib"), "worktree", "add", "-q", "-b", "port", filepath.Join(ws, "lib-port"))
+
+	reply := gitStatus(context.Background(), ws, git)
+	var got []string
+	for _, r := range reply.Repos {
+		of := "-"
+		if r.WorktreeOf != nil {
+			of = *r.WorktreeOf
+		}
+		got = append(got, r.Path+" of "+of+" on "+r.Branch)
+	}
+	// The folders come in the order the workspace lists them; a worktree follows its repository.
+	at := func(line string) int { return slices.Index(got, line) }
+	if len(got) != 5 || at("app of - on main") < 0 || at("trees/try of app on try") != at("app of - on main")+1 ||
+		at("zeta of - on main") < 0 || at("a-fix of zeta on fix") != at("zeta of - on main")+1 ||
+		at("lib-port of "+filepath.Join(outside, "lib")+" on port") < 0 {
+		t.Fatalf("repositories:\n%s", strings.Join(got, "\n"))
 	}
 }

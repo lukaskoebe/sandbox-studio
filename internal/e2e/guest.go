@@ -61,10 +61,12 @@ type Guest struct {
 	disks    []agentproto.Disk
 	tools    *agentproto.Tools // what it has installed; nil is defaultTools
 	oldAgent bool              // it answers tools streams as a guest older than them does
-	forwards []int             // a browser VM's forwarded ports
-	conns    []*Connection
-	calls    []*Call
-	mcp      []*MCPCall // calls to the MCP servers Studio owns, see mcp.go
+	// worktrees adds two linked worktrees to what git status lists (files.go).
+	worktrees bool
+	forwards  []int // a browser VM's forwarded ports
+	conns     []*Connection
+	calls     []*Call
+	mcp       []*MCPCall // calls to the MCP servers Studio owns, see mcp.go
 	// A broker VM's installs, which outlive a boot, and its server processes (broker.go).
 	installs map[string]agentproto.MCPRecord
 	procs    []*MCPProcess
@@ -324,6 +326,9 @@ func (g *Guest) handle(st net.Conn) {
 		var req agentproto.FilesRequest
 		if err = agentproto.ReadJSONLine(br, &req); err == nil {
 			reply, berr := browse(req)
+			if berr == nil && req.Op == agentproto.FilesGit && g.hasWorktrees() {
+				reply.Repos = append(reply.Repos, gitWorktrees...)
+			}
 			if berr != nil {
 				err = agentproto.WriteJSONLine(st, agentproto.Error{Error: berr.Error()})
 			} else {

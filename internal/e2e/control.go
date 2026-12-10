@@ -544,6 +544,16 @@ func (r *Runtime) Control() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, g.State())
 	})
+	// The computer's repository gets linked worktrees, which Changes lists under it (files.go).
+	mux.HandleFunc("POST /api/e2e/sandboxes/{id}/worktrees", func(w http.ResponseWriter, req *http.Request) {
+		g, ok := r.Guest(req.PathValue("id"))
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		g.AddWorktrees()
+		w.WriteHeader(http.StatusNoContent)
+	})
 	// A job ends by itself, or writes more (jobs.go).
 	mux.HandleFunc("POST /api/e2e/sandboxes/{id}/jobs/{name}", func(w http.ResponseWriter, req *http.Request) {
 		g, ok := r.Guest(req.PathValue("id"))
