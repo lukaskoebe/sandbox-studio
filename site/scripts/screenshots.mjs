@@ -236,7 +236,8 @@ async function step(name, fn) {
     await fn()
   } catch (err) {
     failed++
-    console.error(`failed ${name}: ${err.message.split("\n")[0]}`)
+    // The first lines name the locator that was waited for, which says what moved.
+    console.error(`failed ${name}: ${err.message.split("\n").slice(0, 4).join(" | ")}`)
     await page.keyboard.press("Escape").catch(() => {})
   }
 }
@@ -289,20 +290,25 @@ await step("approval", async () => {
   await page.keyboard.type("curl -sI https://example.com | head -1\n", { delay: 15 })
   if (process.env.SCREENSHOTS_E2E)
     await api("POST", `/api/e2e/sandboxes/${webshop.id}/connect`, { host: "example.com", port: 443 })
-  // Her page lists it under Waiting for you; Answer opens its card in place.
-  const row = page.getByTestId("waiting-row").filter({ hasText: "example.com" })
+  // Home lists it under Needs you; the row opens to the whole decision in place.
+  await go("")
+  const row = page
+    .getByRole("region", { name: "Approvals" })
+    .getByTestId("approval-card")
+    .filter({ hasText: "example.com" })
+    .first()
   await row.waitFor({ timeout: 30000 })
-  await row.getByRole("button", { name: "Answer", exact: true }).click()
-  await page.getByTestId("approval-card").first().waitFor()
+  await row.locator("[data-slot=approval-open]").click()
+  await row.getByRole("button", { name: "Allow", exact: true }).first().waitFor()
   await page.waitForTimeout(1500)
   await shot("approval")
+  // Folded again, for Home's own picture.
+  await row.locator("[data-slot=approval-open]").click()
 })
 // Home, while the request still waits: what needs you, and each computer's line of sessions.
 await step("home", async () => {
   await go("")
-  await page.getByText("Needs you", { exact: true }).first().waitFor()
-  // The run's sessions are minutes old: the shortest span spreads them out.
-  await button("30m").click()
+  await page.getByRole("region", { name: "Approvals" }).getByTestId("approval-card").first().waitFor()
   await page.waitForTimeout(1500)
   await shot("home")
   await clearApprovals()
@@ -432,7 +438,7 @@ await step("memory", async () => {
 })
 await step("build-dialog", async () => {
   await go("?settings=templates")
-  await button("New build").click()
+  await button("Build a template").click()
   await page.getByRole("dialog", { name: /build/i }).waitFor()
   await page.waitForTimeout(500)
   await shot("build-dialog")
