@@ -26,7 +26,7 @@ func (s *Server) registerPrivateHosts(api huma.API) {
 			return nil, err
 		}
 		list, err := s.Store.PrivateHosts(ctx, in.Env)
-		return &struct{ Body []store.PrivateHost }{list}, apiError(err)
+		return &struct{ Body []store.PrivateHost }{s.withHostReach(list)}, apiError(err)
 	})
 
 	type setPrivateHostsIn struct {
@@ -49,7 +49,7 @@ func (s *Server) registerPrivateHosts(api huma.API) {
 		if err := s.Store.SetPrivateHosts(ctx, in.Env, list); err != nil {
 			return nil, apiError(err)
 		}
-		return &struct{ Body []store.PrivateHost }{list}, nil
+		return &struct{ Body []store.PrivateHost }{s.withHostReach(list)}, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -95,6 +95,16 @@ func (s *Server) registerPrivateHosts(api huma.API) {
 		}
 		return &struct{ Body []int }{ports}, nil
 	})
+}
+
+// withHostReach fills in each entry's Unreachable.
+func (s *Server) withHostReach(list []store.PrivateHost) []store.PrivateHost {
+	if s.Reach != nil {
+		for i := range list {
+			list[i].Unreachable = s.Reach.PrivateHostUnreachable(list[i])
+		}
+	}
+	return list
 }
 
 // privateHostInput is an entry of a private hosts list. Ports empty means 80 and 443.

@@ -46,7 +46,7 @@ The server's processes get them when they start: a change on its page restarts t
 
 Studio refuses names that would change how the server's program runs or that it sets itself, such as `PATH`, `HOME`, `NODE_OPTIONS` or anything starting with `PYTHON` or `LD_`, and headers such as `Host` or `Cookie`. A name the entry already declares is filled in its own field instead.
 
-A server for a device on your home network, such as the address above, reaches it like a computer does: add the host to **Settings → Ports and LAN → Local network**, and allow its connection when it asks on Home.
+A server for a device on your home network, such as the address above, reaches it like a computer does: add the host to **Settings → Ports and LAN → Local network**, and allow its connection when it asks on Home. A server can't connect to a private address directly, so for one listed by address, such as `192.168.178.20`, give the server the name the list shows, `http://192-168-178-20.lan.studio.internal:8123`. A service on the machine Studio runs on is reached through **This machine** instead: open its port there and give the server `http://host.studio.internal:8123`.
 
 ## Sign in to a server
 

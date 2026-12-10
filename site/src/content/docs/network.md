@@ -119,6 +119,8 @@ Computers reach public addresses only, so a NAS at `192.168.178.20` or a company
 
 Ports default to 80 and 443; list others, such as 22 for SSH. **Edit** changes an entry's address or ports in place. Adding an entry, or an edit that lets computers reach more, asks you to type the host first, so none is listed by a slip or by someone else's instructions. Each connection still needs a rule or an approval, never a security level. Approvals, rules, and imported environment files never add to the list, and loopback, link-local, and this machine's own addresses stay unreachable: use **This machine** for those.
 
+An entry for one of this machine's own addresses, such as its address on your Wi-Fi, does nothing, so the list marks it and says so; the note's **Open port … under This machine** opens the entry's ports there, where computers reach them as `host.studio.internal`. A range that includes this machine's addresses names them: computers reach the rest of the range.
+
 ## Rules no computer can reach
 
 A rule for an address no computer can reach, such as `127.0.0.1`, this machine's own address, or a private address that isn't on the local network list, is saved, but it never applies. The **Network** page marks such a rule with the reason and **Open Ports and LAN**.

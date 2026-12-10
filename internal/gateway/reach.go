@@ -107,3 +107,51 @@ func (g *Gateway) closedHostPorts(ctx context.Context, r store.Rule) string {
 	}
 	return fmt.Sprintf("Ports %s of this computer are not open to sandboxes: open them in Settings → Ports and LAN.", strings.Join(closed, ", "))
 }
+
+// PrivateHostUnreachable says which addresses that local network entry h lists no sandbox
+// reaches, or "" when it reaches them all (or the gateway can't tell: a name's addresses aren't
+// looked up here, and nothing is said before the host's own addresses could be read). This
+// computer's own addresses are those: the dial guard refuses them whatever the list says, so an
+// entry for one does nothing, and a service here is reached as host.studio.internal on a port
+// open to sandboxes.
+func (g *Gateway) PrivateHostUnreachable(h store.PrivateHost) string {
+	prefix, ok := entryAddrs(h)
+	if !ok {
+		return ""
+	}
+	addrs, ok := ownAddrList()
+	if !ok {
+		return ""
+	}
+	var own []netip.Addr
+	for _, ip := range addrs {
+		if ip.Is4() && prefix.Contains(ip) && !slices.Contains(own, ip) {
+			own = append(own, ip)
+		}
+	}
+	if len(own) == 0 {
+		return ""
+	}
+	const toHost = "For a service on this machine, open its port under This machine and connect to host.studio.internal instead."
+	if prefix.IsSingleIP() {
+		return fmt.Sprintf("%s is this machine's own address, which computers never reach by address. %s", own[0], toHost)
+	}
+	slices.SortFunc(own, netip.Addr.Compare)
+	return fmt.Sprintf("Computers reach every address in %s except this machine's own, %s. %s", prefix, listAddrs(own), toHost)
+}
+
+// listAddrs names addresses in a sentence, the first three and how many more.
+func listAddrs(list []netip.Addr) string {
+	const shown = 3
+	names := make([]string, 0, shown)
+	for _, ip := range list[:min(len(list), shown)] {
+		names = append(names, ip.String())
+	}
+	switch {
+	case len(list) > shown:
+		return strings.Join(names, ", ") + fmt.Sprintf(" and %d more", len(list)-shown)
+	case len(names) == 1:
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
