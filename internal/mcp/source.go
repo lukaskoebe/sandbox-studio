@@ -126,7 +126,16 @@ var claudeVariable = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)
 // ParseCustom reads custom JSON: a server.json with remotes or packages, a Claude-style
 // {"mcpServers": {"name": {...}}} with one server, or one such entry alone. An entry is of type
 // http or sse with a url and headers, or a stdio command: npx or uvx with a pinned package.
+// A link alone, such as https://mcp.example.com/mcp, is an entry of type http with that url.
 func ParseCustom(raw []byte) (Parsed, error) {
+	if link := strings.TrimSpace(string(raw)); !strings.ContainsAny(link, " \t\r\n{\"") &&
+		(strings.HasPrefix(link, "https://") || strings.HasPrefix(link, "http://")) {
+		entry, err := json.Marshal(map[string]string{"url": link})
+		if err != nil {
+			return Parsed{}, err
+		}
+		return parseClaude("", entry)
+	}
 	var probe map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &probe); err != nil {
 		return Parsed{}, invalid("the JSON doesn't parse: %v", err)
@@ -153,7 +162,7 @@ func ParseCustom(raw []byte) (Parsed, error) {
 	if hasURL || hasCommand {
 		return parseClaude("", raw)
 	}
-	return Parsed{}, invalid("give a server.json with remotes or packages, or an mcpServers entry with a url or a command")
+	return Parsed{}, invalid("give the server's link, a server.json with remotes or packages, or an mcpServers entry with a url or a command")
 }
 
 func parseServerJSON(raw []byte) (Parsed, error) {

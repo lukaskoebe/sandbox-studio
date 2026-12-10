@@ -79,6 +79,7 @@ type linkRef struct {
 	dir, file        string // a directory of the repository, or one of its documents
 	registry         string // empty for a bare name, which npm or PyPI may have
 	pkg, version     string // version is empty for the latest
+	endpoint         string // a link elsewhere: taken as the server's own address
 }
 
 var (
@@ -165,7 +166,11 @@ func parseLinkURL(s string) (linkRef, error) {
 		}
 		return packageRef(agentproto.RegistryPyPI, parts[1]+versionSuffix("==", version))
 	}
-	return linkRef{}, invalid("Studio reads links to github.com, npmjs.com and pypi.org: for a server elsewhere, paste its JSON in Custom JSON")
+	// A link elsewhere is the address a server answers at, such as https://mcp.example.com/mcp.
+	if u.Hostname() == "" || u.User != nil {
+		return linkRef{}, invalid("%q isn't a server's address", s)
+	}
+	return linkRef{endpoint: s}, nil
 }
 
 func versionSuffix(sep, version string) string {
@@ -244,12 +249,33 @@ func (x *Index) Lookup(ctx context.Context, text string) (LinkLookup, error) {
 	if err != nil {
 		return LinkLookup{}, err
 	}
+	if ref.endpoint != "" {
+		return lookupEndpoint(ref.endpoint)
+	}
 	ctx, cancel := context.WithTimeout(ctx, linkTimeout)
 	defer cancel()
 	if ref.gitHub {
 		return x.lookupGitHub(ctx, ref)
 	}
 	return x.lookupPackage(ctx, ref)
+}
+
+// lookupEndpoint drafts the server that answers at a link: an entry of type http with that
+// address, which setting it up connects to, finding the sign-in it asks for. Nothing is
+// fetched here.
+func lookupEndpoint(address string) (LinkLookup, error) {
+	p, err := ParseCustom([]byte(address))
+	if err != nil {
+		return LinkLookup{}, err
+	}
+	b, err := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{p.Slug: map[string]any{"type": "http", "url": address}}}, "", "  ")
+	if err != nil {
+		return LinkLookup{}, err
+	}
+	u, _ := url.Parse(address)
+	return LinkLookup{Name: u.Host + strings.TrimSuffix(u.Path, "/"), Skipped: []LinkSkipped{},
+		Drafts: []LinkDraft{{JSON: string(b), Title: address, From: "the link", Fields: []string{},
+			Notes: []string{"Taken as the address the server answers at. A key it needs goes in a header: Edit adds one."}}}}, nil
 }
 
 // lookupPackage drafts an npm package or a PyPI project: from the mcpServers entries of its

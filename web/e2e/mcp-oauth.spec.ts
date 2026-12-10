@@ -174,3 +174,33 @@ test("an MCP server that wants an OAuth sign-in: Sign in, refresh fails, Sign in
       await api.json("DELETE", `/api/environments/${env}/mcp/${s.id}`)
   await api.dismissApprovals()
 })
+
+// A server's own link is enough: pasted into the registry search, or alone in Custom JSON.
+test("an MCP server is set up from the link it answers at", async ({
+  page,
+  env,
+}) => {
+  const link = "https://mcp-login.example.test/mcp"
+  await page.goto(`/e/${env}/settings/mcp`)
+  await page.getByRole("button", { name: "Add server" }).first().click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("tab", { name: "Registry" }).click()
+  await dialog
+    .getByRole("textbox", { name: "Search the MCP Registry" })
+    .fill(link)
+  const address = dialog.getByTestId("mcp-address")
+  await expect(address).toContainText(link)
+  await address.getByRole("button", { name: "Set up from this link" }).click()
+  await expect(dialog).toContainText("This server takes no key")
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(
+    "mcp-login"
+  )
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+
+  await page.getByRole("button", { name: "Add server" }).first().click()
+  await dialog.getByRole("tab", { name: "Custom JSON" }).click()
+  await dialog.getByRole("textbox", { name: "Custom JSON" }).fill(link)
+  await dialog.getByRole("button", { name: "Next" }).click()
+  await expect(dialog).toContainText("This server takes no key")
+})

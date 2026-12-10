@@ -31,13 +31,14 @@ func TestParseLinkRef(t *testing.T) {
 		{"notes-mcp==0.4.2", linkRef{registry: "pypi", pkg: "notes-mcp", version: "0.4.2"}},
 		{" chat-mcp-server ", linkRef{pkg: "chat-mcp-server"}},
 		{"@example/weather-mcp@2.0.0", linkRef{pkg: "@example/weather-mcp", version: "2.0.0"}},
+		{" https://tools.example.com/api/mcp ", linkRef{endpoint: "https://tools.example.com/api/mcp"}},
 	} {
 		got, err := parseLinkRef(c.in)
 		if err != nil || got != c.want {
 			t.Errorf("%q: %+v, %v", c.in, got, err)
 		}
 	}
-	for _, in := range []string{"", "https://gitlab.com/example/repo", "https://github.com/example", "https://github.com/../etc",
+	for _, in := range []string{"", "https://user:secret@tools.example.com/mcp", "https://github.com/example", "https://github.com/../etc",
 		"https://github.com/example/repo/tree/main/../../etc", "file:///etc/passwd", "ftp://github.com/example/repo",
 		"not a package!", "chat-mcp-server@^1.0", "https://www.npmjs.com/~someone", "a/b/c"} {
 		if _, err := parseLinkRef(in); !errors.Is(err, ErrInvalid) {
@@ -236,5 +237,35 @@ func TestSearchPackages(t *testing.T) {
 	if len(hits) != 2 || hits[0] != (PackageHit{Package: "chat-mcp-server", Version: "1.3.0", Description: "MCP server for chat workspaces, over stdio or SSE.",
 		Repository: "https://github.com/example/chat-mcp-server", WeeklyDownloads: 9000}) || hits[1].Package != "@example/chat-tools" {
 		t.Errorf("hits %+v", hits)
+	}
+}
+
+// A link that is neither a repository nor a package is the server's own address: one draft,
+// which Custom JSON reads the same when the link is pasted there alone.
+func TestLookupEndpoint(t *testing.T) {
+	x := &Index{}
+	got, err := x.Lookup(t.Context(), "https://tools.example.com/api/mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "tools.example.com/api/mcp" || len(got.Drafts) != 1 || got.Drafts[0].Title != "https://tools.example.com/api/mcp" {
+		t.Fatalf("lookup %+v", got)
+	}
+	for _, in := range []string{got.Drafts[0].JSON, " https://tools.example.com/api/mcp\n"} {
+		p, err := ParseCustom([]byte(in))
+		if err != nil {
+			t.Fatalf("%q: %v", in, err)
+		}
+		if p.Slug != "tools" || len(p.Server.Remotes) != 1 || p.Server.Remotes[0].Type != "streamable-http" ||
+			p.Server.Remotes[0].URL != "https://tools.example.com/api/mcp" {
+			t.Fatalf("%q parsed as %+v", in, p)
+		}
+	}
+	// A link Studio wouldn't dial is refused as it is in an entry.
+	if _, err := x.Lookup(t.Context(), "http://tools.example.com/mcp"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("err %v", err)
+	}
+	if _, err := ParseCustom([]byte("https://tools.example.com/mcp and more")); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("err %v", err)
 	}
 }

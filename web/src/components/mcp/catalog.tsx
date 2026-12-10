@@ -161,6 +161,8 @@ export function RegistrySearch({
   const list = results.data?.servers ?? []
   const domain = results.data?.domain
   const lookup = picked ?? (link ? search : undefined)
+  // A link to another website may be the address the server itself answers at.
+  const address = !link && /^https:\/\/[^\s/]+\/?\S*$/i.test(search)
   return (
     <div className="grid min-w-0 gap-3">
       <div className="relative">
@@ -179,6 +181,28 @@ export function RegistrySearch({
           }}
         />
       </div>
+      {address && (
+        <div
+          className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ring-1 ring-foreground/10"
+          data-testid="mcp-address"
+        >
+          <span className="min-w-0">
+            Is this the address the server answers at?{" "}
+            <span className="font-mono break-all text-muted-foreground">
+              {search}
+            </span>
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!!busy}
+            onClick={() => onPick({ json: search })}
+          >
+            {busy === "json" && <Spinner />}
+            Set up from this link
+          </Button>
+        </div>
+      )}
       {lookup ? (
         <LinkLookupView
           link={lookup}

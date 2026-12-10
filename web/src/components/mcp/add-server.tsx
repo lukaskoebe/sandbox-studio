@@ -70,12 +70,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { errorMessage, fetchClient } from "@/lib/api/client"
 import type { McpField, McpParsed, McpSource, McpTemplate } from "@/lib/mcp"
 
-const example = `{
+const example = `https://mcp.example.com/mcp
+
+or
+
+{
   "mcpServers": {
-    "linear": {
+    "tracker": {
       "type": "http",
-      "url": "https://mcp.linear.app/mcp",
-      "headers": { "Authorization": "Bearer \${LINEAR_API_KEY}" }
+      "url": "https://mcp.example.com/mcp",
+      "headers": { "Authorization": "Bearer \${TRACKER_API_KEY}" }
     }
   }
 }`
@@ -480,10 +484,10 @@ function AddServerForm({
                   className={`${textareaClass} max-h-96 min-h-40 aria-invalid:border-destructive`}
                 />
                 <FieldDescription>
-                  A server.json with remotes or packages, or a Claude-style
-                  mcpServers entry: of type http or sse with a url, or an npx or
-                  uvx command with an exact version. Studio runs a package in a
-                  VM of its own.
+                  The link the server answers at, alone; or a server.json with
+                  remotes or packages; or a Claude-style mcpServers entry: of
+                  type http or sse with a url, or an npx or uvx command with an
+                  exact version. Studio runs a package in a VM of its own.
                 </FieldDescription>
               </Field>
               <DialogFooter>
