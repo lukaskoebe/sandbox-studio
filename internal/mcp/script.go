@@ -102,7 +102,9 @@ func (s *Service) requestScripting(ctx context.Context, sb store.Sandbox, m stor
 	}
 	done, stop := s.waits().Watch(a.ID)
 	defer func() { stop() }()
-	hold := time.NewTimer(s.heldFor(ctx, sb.EnvironmentID, s.connectHold()))
+	wait := s.heldFor(ctx, sb.EnvironmentID, s.connectHold())
+	defer s.held(sb, a.ID, wait)()
+	hold := time.NewTimer(wait)
 	defer hold.Stop()
 	for {
 		cur, err := s.Store.Approval(ctx, sb.EnvironmentID, a.ID)

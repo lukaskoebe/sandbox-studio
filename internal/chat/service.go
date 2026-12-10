@@ -22,6 +22,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/harness"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -118,6 +119,9 @@ type Service struct {
 	Guest Guest
 	Bus   *events.Bus
 	Log   *slog.Logger
+	// Waiters is where an agent's permission request is noted as held, with what the other
+	// gates hold (approvals.Waiters). Nil notes nothing.
+	Waiters *approvals.Waiters
 	// PromptNote, when set, returns what a chat's next prompt starts with besides the undo
 	// note: what an integration must tell the agent, such as a rejected push. sent is called
 	// once the prompt went out, so a note that didn't go out is given again.

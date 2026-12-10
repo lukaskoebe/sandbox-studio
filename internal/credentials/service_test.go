@@ -429,3 +429,38 @@ func TestIssueInAnEnvironmentThatAsksNobody(t *testing.T) {
 		t.Fatalf("after the recorded request was allowed: %v", err)
 	}
 }
+
+// A call that waits for the user is noted as held until its hold ends, where every gate notes
+// what it holds, and no longer once it is answered.
+func TestIssueIsHeld(t *testing.T) {
+	h := newHarness(t)
+	h.secret(t, store.Secret{Name: "AWS_JOB", Fields: map[string]string{"accessKeyId": "AKIAEXAMPLEKEY000"}}, "s")
+	h.svc.Hold = time.Minute
+	before := time.Now()
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.call("AWS_JOB", "process")
+		done <- err
+	}()
+	a := h.pending(t)
+	var until time.Time
+	var ok bool
+	for range 200 {
+		if until, ok = h.svc.waits().HeldUntil(a.ID); ok {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !ok || until.Before(before.Add(50*time.Second)) || until.After(time.Now().Add(time.Minute)) {
+		t.Fatalf("a waiting call: held %v until %v", ok, until)
+	}
+	if err := h.svc.decide(h.ctx, a, integrations.Decision{Action: integrations.Deny}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err == nil {
+		t.Fatal("the denied call went through")
+	}
+	if _, ok := h.svc.waits().HeldUntil(a.ID); ok {
+		t.Fatal("still held after the answer")
+	}
+}

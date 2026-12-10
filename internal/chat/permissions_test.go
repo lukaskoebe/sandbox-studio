@@ -587,3 +587,28 @@ func TestChatPermissionInAnEnvironmentThatAsksNobody(t *testing.T) {
 		t.Fatalf("pending approvals: %+v", list)
 	}
 }
+
+// An agent's permission request is noted as held where every gate notes what it holds, for as
+// long as it takes, and no longer once it is answered.
+func TestChatPermissionIsHeld(t *testing.T) {
+	agent := &acptest.Agent{Turns: []acptest.Turn{{Steps: []acptest.Step{{Permission: json.RawMessage(permissionStep)}}}}}
+	f := newFixture(t, agent)
+	turn := f.send(t, "edit")
+	a := f.pendingApproval(t)
+	held := func() (time.Time, bool) { return f.s.Waiters.HeldUntil(a.ID) }
+	deadline := time.Now().Add(5 * time.Second)
+	for _, ok := held(); !ok && time.Now().Before(deadline); _, ok = held() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if until, ok := held(); !ok || !until.IsZero() {
+		t.Fatalf("a pending permission: held %v until %v, want held with no end", ok, until)
+	}
+	k, _ := integrations.Set{f.s}.Kind(ApprovalKind)
+	if err := k.Decide(context.Background(), a, integrations.Decision{Action: integrations.Allow}); err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t, turn.ID)
+	if _, ok := held(); ok {
+		t.Fatal("still held after the answer")
+	}
+}

@@ -57,8 +57,9 @@ type ApprovalView struct {
 	Network *policy.NetworkRequest `json:"network,omitempty"`
 	// Lifetimes are how long an answer to the approval can hold.
 	Lifetimes []string `json:"lifetimes,omitempty" doc:"How long an answer to this approval can hold, as a decision's lifetime names it: once, session, always, and time for a time such as 1h. Absent: the kind keeps no answer"`
-	// HeldUntil is set for a pending network approval while a connection waits on the answer.
-	HeldUntil *time.Time `json:"heldUntil,omitempty" doc:"When the last connection held for this approval gives up; absent when nothing holds it open, so an answer only helps the next attempt"`
+	// Held and HeldUntil say whether an action waits on a pending approval's answer now.
+	Held      bool       `json:"held,omitempty" doc:"Whether an action is held for this approval's answer now: a connection, a tool call, a command that asks for credentials, an agent's own permission request. Absent when nothing waits, as after the hold ran out or a restart: an answer then only helps the next attempt, or runs a queued call"`
+	HeldUntil *time.Time `json:"heldUntil,omitempty" doc:"When the last action held for this approval gives up. Absent when nothing is held, and when what is held waits for as long as it takes, as an agent's permission request does"`
 	// Teammate is set for network approvals from a sandbox that a teammate owns.
 	Teammate *ApprovalTeammate    `json:"teammate,omitempty"`
 	Git      *gitreview.GitDetail `json:"git,omitempty" doc:"Set for git.push and git.pr approvals"`
@@ -117,19 +118,36 @@ type ApprovalView struct {
 	// ChatReminder is set for chat.reminder records.
 	ChatReminder *reminders.Record `json:"chatReminder,omitempty" doc:"A reminder an agent set with studio remind, and what became of it"`
 	// Suggestion is set for suggest.* approvals.
-	Suggestion *suggest.SuggestedChange `json:"suggestion,omitempty" doc:"A change to Studio's settings an agent suggests with studio suggest, with the setting now while it waits, and what became of it"`
+	// Proposed is set for every kind with which an agent proposes a change to configuration.
+	Proposed   *approvals.ProposedChange `json:"proposed,omitempty" doc:"For a kind with which an agent proposes a change to configuration (a suggested rule or tool policy, a teammate's instructions, a task's schedule, an MCP server, shared memory): what it changes, where in the environment file, the change as lines of that file, and why it can't be applied once what it was proposed against changed"`
+	Suggestion *suggest.SuggestedChange  `json:"suggestion,omitempty" doc:"A change to Studio's settings an agent suggests with studio suggest, with the setting now while it waits, and what became of it"`
+}
+
+// heldUntil says whether an action waits on the approval now and until when, from the wait the
+// gates share; a network engine that keeps its own is asked too.
+func (s *Server) heldUntil(id string) (time.Time, bool) {
+	if until, ok := s.Waiters.HeldUntil(id); ok {
+		return until, true
+	}
+	if s.Policy != nil {
+		return s.Policy.HeldUntil(id)
+	}
+	return time.Time{}, false
 }
 
 func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalView {
 	v := ApprovalView{Approval: a, Lifetimes: s.lifetimesOf(a)}
+	if until, ok := s.heldUntil(a.ID); ok && a.Status == store.StatusPending {
+		v.Held = true
+		if !until.IsZero() {
+			v.HeldUntil = &until
+		}
+	}
 	switch a.Kind {
 	case policy.KindNetwork, policy.KindRequest:
 		var req policy.NetworkRequest
 		if json.Unmarshal(a.Payload, &req) == nil {
 			v.Network = &req
-		}
-		if until, ok := s.Policy.HeldUntil(a.ID); ok && a.Status == store.StatusPending {
-			v.HeldUntil = &until
 		}
 	case gitreview.KindPush, gitreview.KindPR:
 		if s.Git != nil {
@@ -236,6 +254,7 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 	if suggest.Is(a.Kind) {
 		v.Suggestion, _ = suggest.View(ctx, s.Store, a)
 	}
+	v.Proposed = s.Integrations.Proposed(ctx, a)
 	if policy.IsNetworkKind(a.Kind) {
 		v.Teammate = s.approvalOwner(ctx, a)
 	}

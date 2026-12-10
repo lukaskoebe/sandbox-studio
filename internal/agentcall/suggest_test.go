@@ -39,7 +39,7 @@ func TestCLISuggest(t *testing.T) {
 	if r = runCLI(t, f, "", nil, "suggest", "rule-add", "api.example.com", "--action", "proxy", "--reason", "x"); r.code != ExitUsage {
 		t.Fatalf("a proxy rule: code %d", r.code)
 	}
-	if h := runCLI(t, f, "", nil, "suggest"); h.code != ExitUsage || !strings.Contains(h.stderr, "marked\nSuggested") ||
+	if h := runCLI(t, f, "", nil, "suggest"); h.code != ExitUsage || !strings.Contains(h.stderr, "marked\nProposed") || !strings.Contains(h.stderr, "suggest withdraw <approval>") ||
 		!strings.Contains(h.stderr, "suggest rule-delete") {
 		t.Fatalf("group help: %q", h.stderr)
 	}

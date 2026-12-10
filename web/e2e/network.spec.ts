@@ -151,6 +151,38 @@ test("requests that arrive together from one sandbox are one card; Allow all mak
   }
 })
 
+test("Ignore all refuses a card's requests this time and leaves no rule", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const id = await api.createSandbox(sandboxName("ignore"))
+  const hosts = [freshHost("scan-a"), freshHost("scan-b"), freshHost("scan-c")]
+
+  await page.goto(`/e/${env}`)
+  for (const host of hosts) await api.connect(id, host)
+
+  const group = approvals(page).getByTestId("approval-group")
+  await expect(group).toContainText("Network access · 3")
+  await group
+    .getByRole("button", { name: "Other ways to answer them all" })
+    .click()
+  await page.getByRole("menuitem", { name: "Ignore all" }).click()
+  await expect(group).toBeHidden()
+
+  // No rule was made: the hosts ask again at their next attempt.
+  await page.goto(`/e/${env}/network`)
+  for (const host of hosts) {
+    await expect(
+      page.getByRole("cell", { name: host, exact: true })
+    ).toHaveCount(0)
+  }
+  await api.connect(id, hosts[0])
+  await page.goto(`/e/${env}`)
+  await expect(approvals(page)).toContainText(hosts[0])
+})
+
 test("Allow all that loses a request on the way says so, and answers the rest", async ({
   page,
   api,

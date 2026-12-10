@@ -12,6 +12,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -48,6 +49,7 @@ type CallPayload struct {
 	Schema      json.RawMessage `json:"schema,omitempty" doc:"The tool's input schema, as pinned when the call was made: what the card's form is made from and an edit is checked against"`
 	Arguments   json.RawMessage `json:"arguments" doc:"The call's arguments, canonical JSON: what an Allow runs, exactly. Once the user edited them, what the call ran with"`
 	SandboxID   string          `json:"sandboxId"`
+	ChatID      string          `json:"chatId,omitempty" doc:"The chat whose agent made the call, when Studio knows it: where a note on denying it goes once nothing waits for the answer"`
 	Computer    string          `json:"computer" doc:"The computer whose agent made the call"`
 	Teammate    string          `json:"teammate,omitempty" doc:"The teammate the computer belongs to"`
 	Draft       bool            `json:"draft,omitempty" doc:"The agent drafted the call for the user to fill in or change, then send (studio mcp --draft); it waits for them even for a tool at Allow"`
@@ -95,7 +97,7 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 	}
 	_ = json.Unmarshal(t.Def, &def)
 	p := CallPayload{MCPID: m.ID, Slug: m.Slug, Title: m.Title, Tool: t.Name, ToolHash: t.Hash, Description: def.Description,
-		ReadOnly: readOnly(t.Def), Schema: def.InputSchema, Arguments: canon, SandboxID: sb.ID, Computer: sb.Name, Draft: draft}
+		ReadOnly: readOnly(t.Def), Schema: def.InputSchema, Arguments: canon, SandboxID: sb.ID, ChatID: s.callerChat(ctx, sb), Computer: sb.Name, Draft: draft}
 	if h := def.Annotations; h != nil {
 		p.Destructive = h.DestructiveHint != nil && *h.DestructiveHint
 		p.OpenWorld = h.OpenWorldHint != nil && *h.OpenWorldHint
@@ -122,7 +124,9 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 	}
 	done, stop := s.waits().Watch(a.ID)
 	defer func() { stop() }()
-	hold := time.NewTimer(s.heldFor(ctx, sb.EnvironmentID, s.hold()))
+	wait := s.heldFor(ctx, sb.EnvironmentID, s.hold())
+	defer s.held(sb, a.ID, wait)()
+	hold := time.NewTimer(wait)
 	defer hold.Stop()
 	for {
 		if res, edit, ok := s.callOutcome(ctx, sb.EnvironmentID, a.ID); ok {
@@ -138,6 +142,58 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 			return nil, nil, "", ctx.Err()
 		}
 	}
+}
+
+// held notes that the agent waits on the approval for the time, and has open pages read it
+// again: the card then says that something still waits. Nothing is noted for no time, as in an
+// environment that asks nobody. The returned function ends it.
+func (s *Service) held(sb store.Sandbox, id string, wait time.Duration) (release func()) {
+	if wait <= 0 {
+		return func() {}
+	}
+	release = s.waits().Hold(id, time.Now().Add(wait))
+	s.publishApproval(sb.EnvironmentID, id, sb.ID)
+	return release
+}
+
+// callerChat is the chat whose agent makes the call ctx serves: the one `studio mcp` ran in,
+// or, for a call the harness made itself, which names no chat, the computer's one chat with a
+// turn running. Empty when that doesn't settle it.
+func (s *Service) callerChat(ctx context.Context, sb store.Sandbox) string {
+	if id := agentproto.CallerChat(ctx); id != "" {
+		return id
+	}
+	chats, err := s.Store.Chats(ctx, sb.EnvironmentID, sb.ID)
+	if err != nil {
+		return ""
+	}
+	running := ""
+	for _, c := range chats {
+		if c.State != store.ChatRunning {
+			continue
+		}
+		if running != "" {
+			return ""
+		}
+		running = c.ID
+	}
+	return running
+}
+
+// sendDeniedNote writes the user's note on denying p into the chat its agent made the call
+// in, in the background: the decision is made either way, and approval_status has the note too.
+func (s *Service) sendDeniedNote(a store.Approval, p CallPayload) {
+	m := s.messenger()
+	if m == nil || p.ChatID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := m.SendDeniedNote(ctx, a.EnvironmentID, p.ChatID, p.Note, a.ID, p.Tool+" on "+p.Title); err != nil {
+			s.log().Warn("sending a denied call's note", "approval", a.ID, "chat", p.ChatID, "err", err)
+		}
+	}()
 }
 
 // heldFor is how long a request waits for a person: hold, or not at all in an environment
@@ -266,7 +322,13 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 	s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)
 	if d.Action != Allow {
 		s.recordCall(context.WithoutCancel(ctx), p, a, "user", map[string]string{Deny: "denied", Dismiss: "denied"}[d.Action], 0)
+		// A held call, or `studio wait`, hands the agent the note with the answer. Once nothing
+		// waits, the agent has moved on: the note goes into its chat.
+		waited := s.waits().Watching(a.ID)
 		s.waits().Changed(a.ID)
+		if d.Action == Deny && p.Note != "" && !waited {
+			s.sendDeniedNote(a, p)
+		}
 		return nil
 	}
 	if remember {

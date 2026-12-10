@@ -2,6 +2,7 @@ import { useMemo, useState } from "react"
 import { DotsThreeIcon, EyeSlashIcon } from "@phosphor-icons/react"
 import { useDecideApproval } from "@/components/approval-decision"
 import { textareaClass } from "@/components/memory-dialogs"
+import { ProposalFoot, ProposalPath } from "@/components/proposal"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -119,7 +120,7 @@ export function SoulChangeDecision({ approval }: { approval: Approval }) {
   const current = p.current ?? p.old
   // The user changed the instructions since the teammate wrote its proposal: saving it would
   // undo that, which the diff against the current ones shows.
-  const moved = current !== p.old
+  const moved = !!approval.proposed?.stale || current.trim() !== p.old.trim()
   const edited = text.trim() !== p.soul
   const bytes = new TextEncoder().encode(text.trim()).length
   const invalid = !text.trim() || bytes > maxSoulBytes
@@ -185,13 +186,14 @@ export function SoulChangeDecision({ approval }: { approval: Approval }) {
     )
   return (
     <div className="grid min-w-0 gap-2 text-xs">
+      <ProposalPath approval={approval} />
       <blockquote className="border-l-2 pl-2 break-words text-muted-foreground">
         {p.reason}
       </blockquote>
       {moved && (
         <p className="text-muted-foreground" role="note">
-          The instructions changed since {who} proposed this: the changes are
-          against them as they are now.
+          The changes are against the instructions as they are now. Edit the
+          proposal to keep what you changed, or ask {who} to propose it again.
         </p>
       )}
       {carried !== undefined && (
@@ -243,82 +245,113 @@ export function SoulChangeDecision({ approval }: { approval: Approval }) {
       ) : (
         <SoulDiff from={current} to={edited ? text.trim() : p.soul} />
       )}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="More decisions"
-              />
-            }
-          >
-            <DotsThreeIcon weight="bold" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-64">
-            <DropdownMenuItem
-              disabled={decide.isPending}
-              onClick={() => decline("dismiss")}
+      <ProposalFoot
+        approval={approval}
+        edited={edited}
+        more={
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="More decisions"
+                />
+              }
             >
-              <EyeSlashIcon />
-              <span className="grid">
-                Ignore
-                <span className="text-caption text-muted-foreground">
-                  Close it without a note
+              <DotsThreeIcon weight="bold" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-64">
+              <DropdownMenuItem
+                disabled={decide.isPending}
+                onClick={() => decline("dismiss")}
+              >
+                <EyeSlashIcon />
+                <span className="grid">
+                  Ignore
+                  <span className="text-caption text-muted-foreground">
+                    Close it without a note
+                  </span>
                 </span>
-              </span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ml-auto"
-          onClick={() => setEditing(!editing)}
-        >
-          {editing ? "Show changes" : "Edit"}
-        </Button>
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button variant="outline" size="sm" disabled={decide.isPending} />
-            }
-          >
-            {busy("deny") && <Spinner />}
-            Decline…
-          </PopoverTrigger>
-          <PopoverContent align="end" className="grid w-80 max-w-[90vw] gap-2">
-            <textarea
-              aria-label={`Note for ${who}`}
-              placeholder={`Why, for ${who} (optional)`}
-              rows={3}
-              maxLength={4000}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              className={textareaClass}
-            />
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+        edit={
+          <>
             <Button
+              variant="outline"
               size="sm"
-              variant="destructive"
-              className="justify-self-end"
-              disabled={decide.isPending}
-              onClick={() => decline("deny")}
+              onClick={() => setEditing(!editing)}
             >
-              Decline the change
+              {editing ? "Show changes" : "Edit first"}
             </Button>
-          </PopoverContent>
-        </Popover>
-        <Button
-          size="sm"
-          disabled={decide.isPending || invalid}
-          title={`Saves them as ${who}'s instructions, from its next session`}
-          onClick={save}
-        >
-          {busy("allow") && <Spinner />}
-          {edited ? "Save with my edits" : "Save"}
-        </Button>
-      </div>
+            {/* Against changed instructions only the user's own edit of it saves. */}
+            {moved && edited && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={decide.isPending || invalid}
+                title={`Saves your edit as ${who}'s instructions, from its next session`}
+                onClick={save}
+              >
+                {busy("allow") && <Spinner />}
+                Apply with my edits
+              </Button>
+            )}
+          </>
+        }
+        decline={
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={decide.isPending}
+                />
+              }
+            >
+              {busy("deny") && <Spinner />}
+              Decline…
+            </PopoverTrigger>
+            <PopoverContent
+              align="end"
+              className="grid w-80 max-w-[90vw] gap-2"
+            >
+              <textarea
+                aria-label={`Note for ${who}`}
+                placeholder={`Why, for ${who} (optional)`}
+                rows={3}
+                maxLength={4000}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                className={textareaClass}
+              />
+              <Button
+                size="sm"
+                variant="destructive"
+                className="justify-self-end"
+                disabled={decide.isPending}
+                onClick={() => decline("deny")}
+              >
+                Decline the change
+              </Button>
+            </PopoverContent>
+          </Popover>
+        }
+        apply={
+          <Button
+            size="sm"
+            disabled={decide.isPending || invalid}
+            title={`Saves them as ${who}'s instructions, from its next session`}
+            onClick={save}
+          >
+            {busy("allow") && <Spinner />}
+            {edited ? "Apply with my edits" : "Apply"}
+          </Button>
+        }
+      />
     </div>
   )
 }

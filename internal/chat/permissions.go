@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/acp"
@@ -172,7 +173,7 @@ func (l *live) RequestPermission(ctx context.Context, req acp.RequestPermissionR
 		l.mu.Unlock()
 		return acp.Cancelled(), nil
 	}
-	_, err := l.s.raise(ctx, l, r, e, req)
+	asked, err := l.s.raise(ctx, l, r, e, req)
 	if err != nil {
 		_, settleErr := l.settleLocked(context.Background(), a, StatusCancelled, "", acp.ElicitCancel, nil, "")
 		l.mu.Unlock()
@@ -183,6 +184,9 @@ func (l *live) RequestPermission(ctx context.Context, req acp.RequestPermissionR
 		return acp.Cancelled(), nil
 	}
 	l.mu.Unlock()
+	// The agent waits on the answer for as long as it takes: noted where every gate notes
+	// what it holds, before the approval is announced.
+	defer l.s.Waiters.Hold(asked.ID, time.Time{})()
 	l.s.changed(l.envID, l.chatID, false)
 	l.s.notifyApprovals(l.envID)
 	if !approvals.Asks(ctx, l.s.Store, l.envID) {

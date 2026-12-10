@@ -45,6 +45,20 @@ async function soulOf(api: Api, env: string, teammate: string) {
   ))!.soul
 }
 
+/** Changes a teammate's instructions as its settings do. */
+async function setSoul(api: Api, env: string, teammate: string, soul: string) {
+  const { name, harness, providerId, model } = (await api.json<
+    Record<string, string>
+  >("GET", `/api/environments/${env}/teammates/${teammate}`))!
+  await api.json("PUT", `/api/environments/${env}/teammates/${teammate}`, {
+    name,
+    harness,
+    providerId,
+    model,
+    soul,
+  })
+}
+
 // A teammate proposes new instructions for itself: the card shows the change word by word
 // beside its reason, nothing changes until the user saves, and the user's edit is what Studio
 // saves and the agent reads back.
@@ -83,8 +97,25 @@ test("a teammate's soul proposal shows as a diff, and the user's edit is saved",
   await expect(changes.locator("del")).toHaveCount(0)
   expect(await soulOf(api, env, teammate)).toBe("Careful and terse.")
 
-  // The user edits the proposal: the diff follows the edit, and Save says it saves the edit.
-  await card.getByRole("button", { name: "Edit" }).click()
+  // The proposals' frame: what it changes in the environment file, and the change as its lines.
+  await expect(card.locator("[data-slot=proposed-chip]")).toBeVisible()
+  await expect(card.getByTestId("proposal-path")).toContainText(
+    /teammates\.soul-[a-z0-9-]+\.instructions/
+  )
+  await card
+    .getByRole("button", { name: "As a change to the environment file" })
+    .click()
+  const patch = card.getByTestId("proposal-patch")
+  await expect(patch.locator("[data-op=key]").last()).toHaveText(
+    "instructions: |"
+  )
+  await expect(patch.locator("[data-op=add]").last()).toHaveText(
+    "+ Ask before renaming public APIs."
+  )
+  await expect(patch.locator("[data-op=del]")).toHaveCount(0)
+
+  // The user edits the proposal: the diff follows the edit, and Apply says it saves the edit.
+  await card.getByRole("button", { name: "Edit first" }).click()
   const text = card.getByRole("textbox", { name: `${who}'s new instructions` })
   await expect(text).toHaveValue(
     "Careful and terse.\n\nAsk before renaming public APIs."
@@ -94,7 +125,7 @@ test("a teammate's soul proposal shows as a diff, and the user's edit is saved",
   )
   await card.getByRole("button", { name: "Show changes" }).click()
   await expect(changes.locator("del")).toHaveText("terse.")
-  await card.getByRole("button", { name: "Save with my edits" }).click()
+  await card.getByRole("button", { name: "Apply with my edits" }).click()
   await expect(card).toHaveCount(0)
 
   await expect
@@ -193,7 +224,7 @@ test("an edit in progress survives a newer soul proposal, and a Save that lost s
   const text = card.getByRole("textbox", { name: `${who}'s new instructions` })
   await propose(api, id, "Loud.", "You asked me to speak up.")
   await openRow(card)
-  await card.getByRole("button", { name: "Edit" }).click()
+  await card.getByRole("button", { name: "Edit first" }).click()
   await text.fill("Loud in reviews, quiet otherwise.")
 
   await propose(api, id, "Loud. Quick.", "You liked short answers.")
@@ -211,7 +242,7 @@ test("an edit in progress survives a newer soul proposal, and a Save that lost s
     await propose(api, id, "Loud. Quick. Kind.", "You thanked me.")
     await route.continue()
   })
-  await card.getByRole("button", { name: "Save with my edits" }).click()
+  await card.getByRole("button", { name: "Apply with my edits" }).click()
   await expect(
     page
       .getByRole("listitem")
@@ -222,7 +253,7 @@ test("an edit in progress survives a newer soul proposal, and a Save that lost s
   await expect(text).toHaveValue("Loud in reviews, quiet otherwise.")
   expect(await soulOf(api, env, teammate)).toBe("Quiet.")
 
-  await card.getByRole("button", { name: "Save with my edits" }).click()
+  await card.getByRole("button", { name: "Apply with my edits" }).click()
   await expect(card).toHaveCount(0)
   await expect
     .poll(() => soulOf(api, env, teammate))
@@ -262,4 +293,93 @@ test("open settings take a saved soul proposal instead of saving the old soul ba
   expect(await soulOf(api, env, teammate)).toBe(
     "Quiet, but say when you're blocked."
   )
+})
+
+// The proposal was made against instructions the user changed since: applying it as it is
+// would undo that change unseen, so the card says why it can't, Studio refuses it too, and the
+// user's own edit of it, or asking for it again, is what is left.
+test("a soul proposal against changed instructions can't be applied as it is", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const who = `Soul ${sandboxName("")}`
+  const teammate = await addTeammate(api, env, who, { soul: "Quiet." })
+  const id = await api.createSandbox(sandboxName("soul"), teammate)
+  await api.guestReady(id)
+  const approval = await propose(
+    api,
+    id,
+    "Quiet, but say when you're blocked.",
+    "You found out late that I was stuck."
+  )
+  // The user edits the instructions in the settings meanwhile.
+  await setSoul(api, env, teammate, "Quiet. Never force-push.")
+
+  await page.goto(`/e/${env}`)
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${who} wants to change its instructions` })
+  await openRow(card)
+  await expect(card.getByTestId("proposal-stale")).toContainText(
+    `Can't apply it as it is. ${who}'s instructions changed after ${who} proposed this.`
+  )
+  await expect(card.getByRole("button", { name: /^Apply/ })).toHaveCount(0)
+  const res = await api.request.post(
+    `/api/environments/${env}/approvals/${approval}/decide`,
+    { data: { action: "allow", scope: "environment" } }
+  )
+  expect(res.status()).toBe(409)
+  expect(await soulOf(api, env, teammate)).toBe("Quiet. Never force-push.")
+
+  // See both: the lines of the file, against the instructions as they are now.
+  await card.getByRole("button", { name: "See both" }).click()
+  const patch = card.getByTestId("proposal-patch")
+  await expect(patch.locator("[data-op=del]")).toHaveText(
+    "- Quiet. Never force-push."
+  )
+  await expect(patch.locator("[data-op=add]")).toHaveText(
+    "+ Quiet, but say when you're blocked."
+  )
+
+  // The user's own edit, with both in view, applies.
+  await card.getByRole("button", { name: "Edit first" }).click()
+  await card
+    .getByRole("textbox", { name: `${who}'s new instructions` })
+    .fill("Quiet, but say when you're blocked. Never force-push.")
+  await card.getByRole("button", { name: "Apply with my edits" }).click()
+  await expect(card).toHaveCount(0)
+  await expect
+    .poll(() => soulOf(api, env, teammate))
+    .toBe("Quiet, but say when you're blocked. Never force-push.")
+})
+
+test("Ask again declines a stale soul proposal with what changed", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const who = `Soul ${sandboxName("")}`
+  const teammate = await addTeammate(api, env, who, { soul: "Quiet." })
+  const id = await api.createSandbox(sandboxName("soul"), teammate)
+  await api.guestReady(id)
+  const approval = await propose(api, id, "Quiet and kind.", "You asked.")
+  await setSoul(api, env, teammate, "Quiet. Never force-push.")
+
+  await page.goto(`/e/${env}`)
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${who} wants to change its instructions` })
+  await openRow(card)
+  await card.getByRole("button", { name: `Ask ${who} again` }).click()
+  await expect(card).toHaveCount(0)
+  const status = await call<Status>(api, id, "approval_status", { approval })
+  expect(status).toMatchObject({ status: "denied", settled: true })
+  expect(String(status.result?.note)).toContain(
+    `${who}'s instructions changed after ${who} proposed this.`
+  )
+  expect(String(status.result?.note)).toContain("propose the change again")
+  expect(await soulOf(api, env, teammate)).toBe("Quiet. Never force-push.")
 })

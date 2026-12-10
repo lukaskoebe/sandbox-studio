@@ -373,6 +373,10 @@ test("an AWS access key gives a sandbox a profile, and its credentials are asked
     const card = approvals(page)
       .getByTestId("approval-card")
       .filter({ hasText: `asks for credentials from ${secret}` })
+    // The command waits on the answer, and its row says for how long, as a connection's does.
+    await expect(card.getByTestId("hold-status")).toContainText(
+      /Held, \d+ (s|min) left/
+    )
     await openRow(card)
     await expect(
       card.getByRole("button", { name: "Always allow", exact: true })

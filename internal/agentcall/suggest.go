@@ -4,7 +4,7 @@ import "github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 
 // `studio suggest` (docs/agent-cli.md#suggested-changes): a change to Studio's settings the
 // agent suggests, such as a network rule for this computer. The user sees it on a card marked
-// Suggested, beside the agent's reason, and applies or declines it; the agent doesn't wait.
+// Proposed, beside the agent's reason, and applies or declines it; the agent doesn't wait.
 // internal/suggest serves the calls.
 
 const suggestReason = "One or two sentences for the user: why, in your words"
@@ -58,21 +58,29 @@ var (
 			"policy": map[string]any{"type": "string", "enum": []string{"allow", "review"}, "description": "allow or review"},
 			"reason": str(suggestReason, "maxLength", 500),
 		})}
+	SuggestWithdrawCall = Tool{agentproto.MethodSuggestWithdraw,
+		"Take back a suggestion of yours that still waits for the user, for example once you found it isn't needed. " +
+			"Its card closes, marked as withdrawn by you; nothing changes in Studio's settings.",
+		obj([]string{"approval"}, map[string]any{
+			"approval": str("The suggestion's approval ID, as the suggest command returned it", "maxLength", 64),
+		})}
 )
 
 // SuggestTools are `studio suggest`'s commands. They stay out of Tools, so MCP doesn't list them.
-var SuggestTools = []Tool{SuggestRuleAddCall, SuggestRuleChangeCall, SuggestRuleDeleteCall, SuggestToolPolicyCall}
+var SuggestTools = []Tool{SuggestRuleAddCall, SuggestRuleChangeCall, SuggestRuleDeleteCall, SuggestToolPolicyCall, SuggestWithdrawCall}
 
 const suggestHelp = `studio suggest: suggest a change to Studio's settings. The user sees it on a card marked
-Suggested, with your reason in your words, and applies or declines it; nothing changes until they
+Proposed, with your reason in your words, and applies or declines it; nothing changes until they
 apply it. You don't wait: go on with your work. A declined suggestion's note comes to the chat
 you suggested it in, and ` + "`studio wait <approval>`" + ` says what became of it. A new suggestion for the
-same rule or tool replaces the one still waiting.
+same rule or tool replaces the one still waiting, and withdraw takes one back that is no
+longer needed.
 
   studio suggest rule-add <host> --reason R [--ports 443] [--action allow|deny] [--for computer|teammate]
   studio suggest rule-change <host> --reason R [--ports P] [--action A] [--method M] [--path P] [--note N]
   studio suggest rule-delete <host> --reason R [--for computer|teammate]
   studio suggest tool-policy <server> <tool> --policy allow|review --reason R
+  studio suggest withdraw <approval>
 
 Rules are for this computer (--for computer, the default) or every computer of your teammate
 (--for teammate); studio info lists the rules that apply here. Proxy rules, secrets, security

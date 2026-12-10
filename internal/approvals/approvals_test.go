@@ -198,3 +198,45 @@ func waitFor(t *testing.T, ok func() bool) {
 	}
 	t.Fatal("timed out waiting")
 }
+
+// What is held for an approval is noted in one place: how many actions, until when the last of
+// them waits, and whether one waits for as long as it takes.
+func TestHold(t *testing.T) {
+	var w Waiters
+	if _, ok := w.HeldUntil("a"); ok {
+		t.Fatal("held before anything holds it")
+	}
+	soon, later := time.Now().Add(time.Minute), time.Now().Add(time.Hour)
+	first := w.Hold("a", later)
+	second := w.Hold("a", soon)
+	if until, ok := w.HeldUntil("a"); !ok || !until.Equal(later) {
+		t.Fatalf("two holds: %v %v, want the later end", until, ok)
+	}
+	if _, ok := w.HeldUntil("b"); ok {
+		t.Fatal("another approval is held")
+	}
+	first()
+	first() // ending a hold twice ends it once
+	if _, ok := w.HeldUntil("a"); !ok {
+		t.Fatal("not held while one action still waits")
+	}
+	// One that waits without a limit: held, with no end to name.
+	open := w.Hold("a", time.Time{})
+	if until, ok := w.HeldUntil("a"); !ok || !until.IsZero() {
+		t.Fatalf("an open hold: %v %v", until, ok)
+	}
+	open()
+	if until, ok := w.HeldUntil("a"); !ok || until.IsZero() {
+		t.Fatalf("after the open hold ended: %v %v", until, ok)
+	}
+	second()
+	if _, ok := w.HeldUntil("a"); ok {
+		t.Fatal("held after every hold ended")
+	}
+	// A nil Waiters notes nothing and says so.
+	var none *Waiters
+	none.Hold("a", later)()
+	if _, ok := none.HeldUntil("a"); ok {
+		t.Fatal("a nil Waiters holds something")
+	}
+}

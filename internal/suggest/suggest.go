@@ -1,7 +1,7 @@
 // Package suggest lets an agent suggest a change to Studio's settings, which the user applies or
 // declines (docs/design/agent-work-and-review.md#7-suggested-changes). A suggestion is an
 // approval of a kind named for the settings operation it makes, suggest.<operation>, whose
-// payload says the change and what it was suggested against. Its card is marked Suggested and
+// payload says the change and what it was suggested against. Its card is marked Proposed and
 // shows the change before and after beside the agent's reason; Apply makes it with the settings
 // page's own function, in one transaction with the decision, and refuses it when the setting
 // moved since. The agent doesn't wait on it, and no notification goes out for it.
@@ -68,6 +68,8 @@ const (
 	Declined  = "declined"
 	Dismissed = "dismissed"
 	Replaced  = store.ApprovalReplaced
+	// Withdrawn: the agent took it back itself.
+	Withdrawn = "withdrawn"
 )
 
 // SuggestedRule is a network rule as a suggestion shows it: what it covers, without a proxy rule's
@@ -115,9 +117,10 @@ type Payload struct {
 	// Base is what the change was suggested against: the rules for the host that apply to the
 	// computer, or the tool's policy and definition. Apply refuses it once that moved.
 	Base   string `json:"base"`
-	State  string `json:"state,omitempty" enum:"applied,declined,dismissed,replaced" doc:"Empty while it waits"`
+	State  string `json:"state,omitempty" enum:"applied,declined,dismissed,replaced,withdrawn" doc:"Empty while it waits; withdrawn: the agent took it back"`
 	Note   string `json:"note,omitempty" doc:"The user's note on declining it"`
 	RuleID string `json:"ruleId,omitempty" doc:"The rule applying it added or changed"`
+	Edited bool   `json:"edited,omitempty" doc:"The user edited the rule before applying it: rule is the rule as applied"`
 }
 
 // Read decodes a suggestion's payload, refusing a field it doesn't know.
@@ -196,6 +199,7 @@ func (s *Service) Tools() []integrations.Tool {
 		{Def: agentcall.SuggestRuleChangeCall, Handle: s.ruleChange},
 		{Def: agentcall.SuggestRuleDeleteCall, Handle: s.ruleDelete},
 		{Def: agentcall.SuggestToolPolicyCall, Handle: s.toolPolicy},
+		{Def: agentcall.SuggestWithdrawCall, Handle: s.withdraw},
 	}
 }
 
@@ -204,9 +208,30 @@ func (s *Service) Tools() []integrations.Tool {
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 	out := make([]integrations.ApprovalKind, 0, len(Kinds))
 	for _, k := range Kinds {
-		out = append(out, integrations.ApprovalKind{Kind: k, Decide: s.decide, Outcome: s.outcome, NoWait: true})
+		kind := integrations.ApprovalKind{Kind: k, Decide: s.decide, Outcome: s.outcome, NoWait: true, Proposed: s.proposed}
+		if k == KindRuleAdd || k == KindRuleChange {
+			kind.Options = Options{}
+		}
+		out = append(out, kind)
 	}
 	return out
+}
+
+// Options are the own options of a decision on a suggested rule, an added or changed one.
+type Options struct {
+	// Rule is the rule as the user edited it before applying it. Nil applies it as suggested.
+	Rule *EditedRule `json:"rule,omitempty" doc:"The suggested rule as edited, which Studio applies in its place. Omitted applies it as suggested"`
+}
+
+// EditedRule is what the user may change of a suggested rule before applying it. Its host and
+// its action stay the suggestion's: another host or the opposite action is another rule, which
+// the Network page adds.
+type EditedRule struct {
+	Ports      []int  `json:"ports" maxItems:"64" doc:"Empty: any port"`
+	Scope      string `json:"scope" enum:"computer,teammate" doc:"The asking computer, or its teammate's computers"`
+	Method     string `json:"method,omitempty" maxLength:"16"`
+	PathPrefix string `json:"pathPrefix,omitempty" maxLength:"512"`
+	Note       string `json:"note,omitempty" maxLength:"500"`
 }
 
 // decode reads a call's arguments, refusing one it doesn't know.
@@ -260,6 +285,49 @@ func (s *Service) mayWait(ctx context.Context, sb store.Sandbox, kind, key strin
 	return nil
 }
 
+// withdraw is `studio suggest withdraw`: the agent takes back a suggestion that still waits,
+// one this computer made or, for a teammate's computer, any of the teammate's. The card
+// closes as dismissed, with the state withdrawn, so Activity says who closed it.
+func (s *Service) withdraw(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
+	var in struct {
+		Approval string `json:"approval"`
+	}
+	if err := decode(params, &in); err != nil {
+		return nil, err
+	}
+	a, err := s.Store.Approval(ctx, sb.EnvironmentID, strings.TrimSpace(in.Approval))
+	if errors.Is(err, store.ErrNotFound) || err == nil && !Is(a.Kind) {
+		return nil, integrations.ToolError("no suggestion %s: give the approval ID the suggest command returned", in.Approval)
+	}
+	if err != nil {
+		return nil, err
+	}
+	p, err := Read(a)
+	if err != nil {
+		return nil, err
+	}
+	if sb.TeammateID != "" && p.TeammateID != sb.TeammateID || sb.TeammateID == "" && p.SandboxID != sb.ID {
+		return nil, integrations.ToolError("suggestion %s isn't yours to withdraw", a.ID)
+	}
+	if a.Status != store.StatusPending {
+		return nil, integrations.ToolError("suggestion %s no longer waits: `studio wait %s` says what became of it", a.ID, a.ID)
+	}
+	p.State = Withdrawn
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Store.DecideApprovalPayload(ctx, a.EnvironmentID, a.ID, store.StatusDismissed, raw); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, integrations.ToolError("suggestion %s no longer waits: `studio wait %s` says what became of it", a.ID, a.ID)
+		}
+		return nil, err
+	}
+	s.publish(a.EnvironmentID, a.ID)
+	return map[string]any{"approval": a.ID, "status": Withdrawn, "suggestion": p.Title,
+		"message": "Withdrawn: its card is closed and nothing changed."}, nil
+}
+
 // suggest raises the card for p, a suggestion of kind sb made.
 func (s *Service) suggest(ctx context.Context, sb store.Sandbox, kind string, p Payload) (any, error) {
 	if err := s.mayWait(ctx, sb, kind, p.Key); err != nil {
@@ -302,7 +370,7 @@ func (s *Service) suggest(ctx context.Context, sb store.Sandbox, kind string, p 
 	}
 	s.publish(sb.EnvironmentID, a.ID)
 	return map[string]any{"approval": a.ID, "status": "suggested", "suggestion": p.Title,
-		"message": "The user sees it marked Suggested, with your reason, and applies or declines it; nothing changes until they apply it. " +
+		"message": "The user sees it marked Proposed, with your reason, and applies or declines it; nothing changes until they apply it. " +
 			"Don't wait for it: go on with your work. A note they decline it with comes to this chat; `studio wait " + a.ID + "` says what became of it."}, nil
 }
 
@@ -319,6 +387,15 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 		x, err := s.pages()
 		if err != nil {
 			return err
+		}
+		var o Options
+		if err := d.Read(&o); err != nil {
+			return err
+		}
+		if o.Rule != nil {
+			if p, err = edited(a, p, *o.Rule); err != nil {
+				return err
+			}
 		}
 		if err := s.apply(ctx, x, a, p); err != nil {
 			return s.settled(ctx, a, err)
@@ -344,6 +421,27 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 	}
 	s.publish(a.EnvironmentID, a.ID)
 	return nil
+}
+
+// edited is p with its rule as the user edited it before applying: the ports, whom it is for,
+// the method, the path and the note. The settings page's own check runs on it as on any rule
+// when it is applied.
+func edited(a store.Approval, p Payload, e EditedRule) (Payload, error) {
+	if p.Rule == nil || a.Kind != KindRuleAdd && a.Kind != KindRuleChange {
+		return p, fmt.Errorf("%w: this suggestion has no rule to edit", integrations.ErrAction)
+	}
+	if e.Scope == ScopeTeammate && p.TeammateID == "" {
+		return p, fmt.Errorf("%w: %s has no teammate, so the rule is for the computer", integrations.ErrAction, p.SandboxName)
+	}
+	r := *p.Rule
+	ports := e.Ports
+	if ports == nil {
+		ports = []int{}
+	}
+	r.Ports, r.Scope, r.Method, r.PathPrefix, r.Note = ports, e.Scope, strings.TrimSpace(e.Method), strings.TrimSpace(e.PathPrefix), strings.TrimSpace(e.Note)
+	p.Rule, p.Edited = &r, true
+	p.Title = ruleTitle(r, p.SandboxName, p.TeammateName)
+	return p, nil
 }
 
 // sendNote writes the user's note declining p into the chat it came from, in the background:
@@ -459,6 +557,10 @@ func (s *Service) outcome(_ context.Context, a store.Approval) (map[string]any, 
 	switch p.State {
 	case Applied:
 		v["message"] = "The user applied your suggestion: it is in Studio's settings now."
+		if p.Edited && p.Rule != nil {
+			v["edited"], v["rule"] = true, p.Rule
+			v["message"] = "The user edited your suggestion before applying it: the rule in Studio's settings is the one rule says."
+		}
 	case Declined:
 		v["message"] = "The user declined your suggestion; nothing changed."
 		if p.Note != "" {
@@ -468,6 +570,8 @@ func (s *Service) outcome(_ context.Context, a store.Approval) (map[string]any, 
 		v["message"] = "The user closed your suggestion without applying it; nothing changed."
 	case Replaced:
 		v["message"] = "A newer suggestion of yours took its place."
+	case Withdrawn:
+		v["message"] = "You withdrew this suggestion; nothing changed."
 	}
 	return v, true, nil
 }

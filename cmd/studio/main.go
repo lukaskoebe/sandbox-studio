@@ -535,6 +535,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// One place where held actions wait for their approval, so an answer from anywhere wakes
 	// them (docs/design/gates-and-grants.md).
 	waits := &approvals.Waiters{}
+	engine.Waiters = waits
 	brw.Waiters = waits
 	creds := &credentials.Service{Store: st, Secrets: vault, Bus: bus, Log: log, Waiters: waits} // settles credential.issue approvals
 	integs = append(integs, creds)
@@ -692,7 +693,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Heartbeats mark the quiet runs of scheduled tasks as their turns end (TurnEnded uses only the
 	// store, bus and log); the rest of the service is set up below.
 	beats := &heartbeat.Service{Store: st, Bus: bus, Log: log, Budget: turns, Every: heartbeatEvery}
-	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled,
+	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, Waiters: waits, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled,
 		OnTaskDone: mgr.TaskDone, OnTurnEnd: beats.TurnEnded, OnOwnTurn: turns.OwnTurn, OnAgent: mcpServers.ChatAgent,
 		OnTerminal: mcpServers.SessionStarted, Images: filepath.Join(p.Data, "chat-images")}
 	if err := chats.Recover(ctx); err != nil {

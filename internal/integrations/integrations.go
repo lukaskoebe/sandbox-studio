@@ -91,6 +91,12 @@ type ApprovalKind struct {
 	// NoWait marks a kind the agent waits on no answer to: news for the user, or a request only
 	// the user acts on. Such cards don't hold up the computer's scheduled runs and check-ins.
 	NoWait bool
+	// Proposed, for a kind with which an agent proposes a change to configuration, says what
+	// every such card has in common (approvals.ProposedChange): what it changes and where in
+	// the environment file, the change as lines of that file, and why it can't be applied once
+	// what it was proposed against changed. For a decided approval it names the change only.
+	// Nil: the kind proposes nothing.
+	Proposed func(ctx context.Context, a store.Approval) (*approvals.ProposedChange, error)
 }
 
 // Takes reports whether an answer to this kind can hold for l. The zero Lifetime, the kind's
@@ -183,6 +189,20 @@ func (s Set) Kind(kind string) (ApprovalKind, bool) {
 		}
 	}
 	return ApprovalKind{}, false
+}
+
+// Proposed is what an approval proposes to change, if its kind is a proposal's: nil for any
+// other kind, and when the kind can't read the approval.
+func (s Set) Proposed(ctx context.Context, a store.Approval) *approvals.ProposedChange {
+	k, ok := s.Kind(a.Kind)
+	if !ok || k.Proposed == nil {
+		return nil
+	}
+	p, err := k.Proposed(ctx, a)
+	if err != nil {
+		return nil
+	}
+	return p
 }
 
 // NoWaitKinds lists the approval kinds the agent waits on no answer to (ApprovalKind.NoWait).

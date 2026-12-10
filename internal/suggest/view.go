@@ -20,6 +20,8 @@ type SuggestionNow struct {
 	Level  string          `json:"level,omitempty" enum:"locked,guarded,assisted,open" doc:"For a rule: the security level that decides the computer's connections no rule covers"`
 	Policy string          `json:"policy,omitempty" enum:"allow,review,off" doc:"For a tool: its policy now"`
 	Stale  string          `json:"stale,omitempty" doc:"Why Apply would refuse the suggestion: what it was suggested against changed since"`
+	// Covered is set for a rule to add that a rule made since already covers.
+	Covered string `json:"covered,omitempty" doc:"For a rule to add: the rule that already does what it would, so applying it changes nothing for the computer. Absent while none does"`
 }
 
 // View reads a suggestion for its card and, while it waits, adds the setting now.
@@ -60,6 +62,15 @@ func View(ctx context.Context, st *store.Store, a store.Approval) (*SuggestedCha
 		}
 		if ruleBase(rules, p.SandboxID, p.TeammateID) != p.Base {
 			now.Stale = "The rules for " + ruleHost(p) + " changed since this was suggested."
+		}
+		if a.Kind == KindRuleAdd && p.Rule != nil {
+			all, err := st.Rules(ctx, a.EnvironmentID)
+			if err != nil {
+				return nil, err
+			}
+			if by, ok := covering(all, *p.Rule, p.SandboxID, p.TeammateID); ok {
+				now.Covered = "Already covered: " + coveredBy(by, p.SandboxID, p.TeammateID) + "."
+			}
 		}
 		if env, err := st.Environment(ctx, a.EnvironmentID); err == nil {
 			now.Level = env.SecurityLevel

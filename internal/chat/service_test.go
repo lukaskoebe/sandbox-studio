@@ -20,6 +20,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/acp/acptest"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/harness"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -332,7 +333,7 @@ func newFixture(t *testing.T, agent *acptest.Agent) *fixture {
 		agent.SessionID = "ses_1"
 	}
 	g := &fakeGuest{agent: agent}
-	s := &Service{Store: st, Guest: g, Bus: &events.Bus{}}
+	s := &Service{Store: st, Guest: g, Bus: &events.Bus{}, Waiters: &approvals.Waiters{}}
 	t.Cleanup(s.Close)
 	c, err := s.Create(ctx, sb, "opencode")
 	if err != nil {

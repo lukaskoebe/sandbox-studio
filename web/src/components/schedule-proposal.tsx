@@ -3,6 +3,7 @@ import { DotsThreeIcon, EyeSlashIcon } from "@phosphor-icons/react"
 import { useDecideApproval } from "@/components/approval-decision"
 import { Markdown } from "@/components/chat/markdown"
 import { textareaClass } from "@/components/memory-dialogs"
+import { ProposalFoot, ProposalPath } from "@/components/proposal"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -60,6 +61,7 @@ export function TaskScheduleDecision({ approval }: { approval: Approval }) {
   const taking = !p.schedule
   return (
     <div className="grid min-w-0 gap-2 text-xs">
+      <ProposalPath approval={approval} />
       {p.reason && (
         <blockquote className="border-l-2 pl-2 break-words text-muted-foreground">
           {p.reason}
@@ -79,7 +81,10 @@ export function TaskScheduleDecision({ approval }: { approval: Approval }) {
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         {p.before && (
           <>
-            <dt className="text-muted-foreground">Now</dt>
+            {/* The schedule it was proposed against; once that changed, it is no longer now. */}
+            <dt className="text-muted-foreground">
+              {approval.proposed?.stale ? "When proposed" : "Now"}
+            </dt>
             <dd className="min-w-0 break-words">
               {scheduleWords(p.before)}
               <span className="text-muted-foreground">
@@ -135,74 +140,86 @@ export function TaskScheduleDecision({ approval }: { approval: Approval }) {
             " A quiet run that changed nothing doesn't notify you."}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="More decisions"
-              />
-            }
-          >
-            <DotsThreeIcon weight="bold" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-64">
-            <DropdownMenuItem
-              disabled={pending}
-              onClick={() => send("dismiss")}
+      <ProposalFoot
+        approval={approval}
+        more={
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="More decisions"
+                />
+              }
             >
-              <EyeSlashIcon />
-              <span className="grid">
-                Ignore
-                <span className="text-caption text-muted-foreground">
-                  Close it without a note
-                </span>
-              </span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button
-                variant="outline"
-                size="sm"
-                className="ml-auto"
+              <DotsThreeIcon weight="bold" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-64">
+              <DropdownMenuItem
                 disabled={pending}
-              />
-            }
-          >
-            {busy("deny") && <Spinner />}
-            Decline…
-          </PopoverTrigger>
-          <PopoverContent align="end" className="grid w-80 max-w-[90vw] gap-2">
-            <textarea
-              aria-label={`Note for ${who}`}
-              placeholder={`Why, for ${who} (optional)`}
-              rows={3}
-              maxLength={4000}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              className={textareaClass}
-            />
-            <Button
-              size="sm"
-              variant="destructive"
-              className="justify-self-end"
-              disabled={pending}
-              onClick={() => send("deny", note.trim())}
+                onClick={() => send("dismiss")}
+              >
+                <EyeSlashIcon />
+                <span className="grid">
+                  Ignore
+                  <span className="text-caption text-muted-foreground">
+                    Close it without a note
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+        decline={
+          <Popover>
+            <PopoverTrigger
+              render={<Button variant="outline" size="sm" disabled={pending} />}
             >
-              Decline the schedule
-            </Button>
-          </PopoverContent>
-        </Popover>
-        <Button size="sm" disabled={pending} onClick={() => send("allow")}>
-          {busy("allow") && <Spinner />}
-          {taking ? "Take it away" : "Allow schedule"}
-        </Button>
-      </div>
+              {busy("deny") && <Spinner />}
+              Decline…
+            </PopoverTrigger>
+            <PopoverContent
+              align="end"
+              className="grid w-80 max-w-[90vw] gap-2"
+            >
+              <textarea
+                aria-label={`Note for ${who}`}
+                placeholder={`Why, for ${who} (optional)`}
+                rows={3}
+                maxLength={4000}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                className={textareaClass}
+              />
+              <Button
+                size="sm"
+                variant="destructive"
+                className="justify-self-end"
+                disabled={pending}
+                onClick={() => send("deny", note.trim())}
+              >
+                Decline the schedule
+              </Button>
+            </PopoverContent>
+          </Popover>
+        }
+        apply={
+          <Button
+            size="sm"
+            disabled={pending}
+            title={
+              taking
+                ? "Takes the schedule away from the task"
+                : "Gives the task the schedule"
+            }
+            onClick={() => send("allow")}
+          >
+            {busy("allow") && <Spinner />}
+            Apply
+          </Button>
+        }
+      />
     </div>
   )
 }

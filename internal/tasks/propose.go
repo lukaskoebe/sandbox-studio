@@ -12,9 +12,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/manifest"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -126,7 +128,59 @@ func (s *Service) Tools() []integrations.Tool {
 // ApprovalKinds: the agent goes on with its work while a proposal waits, so the card holds up
 // no scheduled run or check-in.
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: KindSchedule, Decide: s.decideProposal, Outcome: s.proposalOutcome, NoWait: true}}
+	return []integrations.ApprovalKind{{Kind: KindSchedule, Decide: s.decideProposal, Outcome: s.proposalOutcome, NoWait: true, Proposed: s.proposed}}
+}
+
+// proposed is a schedule proposal as the proposals' frame shows it: a schedule added to,
+// changed in or removed from the schedules of the teammate's tasks, as lines of the
+// environment file while it waits, and why Allow would refuse it once the task's schedule
+// changed after it was proposed.
+func (s *Service) proposed(ctx context.Context, a store.Approval) (*approvals.ProposedChange, error) {
+	p, err := ReadProposal(a)
+	if err != nil {
+		return nil, err
+	}
+	out := &approvals.ProposedChange{What: "Schedule", Verb: approvals.Changes, Path: manifest.Schedules(p.TeammateName),
+		By: p.TeammateName, On: p.SandboxName}
+	switch {
+	case p.Schedule == nil:
+		out.Verb = approvals.Removes
+	case p.Before == nil:
+		out.Verb = approvals.Adds
+	}
+	if a.Status != store.StatusPending {
+		return out, nil
+	}
+	out.Again = true
+	t, err := s.task(ctx, a.EnvironmentID, p.TeammateID, p.TaskID)
+	if errors.Is(err, store.ErrNotFound) {
+		out.Stale = "The task “" + clipRunes(p.Title, 120) + "” is gone."
+		return out, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var before, after []manifest.Schedule
+	if t.Schedule != nil {
+		computer := ""
+		if t.SandboxID != "" {
+			if sb, err := s.Store.Sandbox(ctx, a.EnvironmentID, t.SandboxID); err == nil {
+				computer = sb.Name
+			}
+		}
+		before = append(before, manifest.ScheduleOf(t.Title, *t.Schedule, computer))
+	}
+	if p.Schedule != nil {
+		after = append(after, manifest.ScheduleOf(t.Title, *p.Schedule, p.SandboxName))
+	}
+	out.Patch = approvals.Patch(out.Path, manifest.YAML(before), manifest.YAML(after))
+	switch {
+	case t.Status == store.TaskDone:
+		out.Stale = "The task is done; reopen it first."
+	case scheduleBase(t) != p.Base:
+		out.Stale = "The task's schedule changed after " + p.TeammateName + " proposed this."
+		out.ChangedAt = &t.UpdatedAt
+	}
+	return out, nil
 }
 
 // scheduleParams is a schedule as task_create and task_schedule take it: flat, so the `studio`

@@ -129,6 +129,9 @@ type WatchFrom struct {
 // if it is off, as Lead's plans write.
 type Messenger interface {
 	SendWatchNews(ctx context.Context, env, chatID, text string, from WatchFrom) error
+	// SendDeniedNote writes the user's note on a call they denied into the chat whose agent
+	// made it, as their own message: approval is the call's card, title its tool and server.
+	SendDeniedNote(ctx context.Context, env, chatID, note, approval, title string) error
 }
 
 // SetMessenger gives the service what writes into chats, once the API server is up.

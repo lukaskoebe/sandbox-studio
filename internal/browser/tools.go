@@ -313,6 +313,7 @@ func (c *call) authorizeOn(ctx context.Context, r Request, url, text string, onP
 	if !approvals.Asks(ctx, c.s.Store, c.st.env) {
 		return refuse("%s", approvals.NotAsked(fmt.Sprintf("To %s on %s", r.Action, r.Origin)))
 	}
+	defer c.s.held(c.st.env, a.ID)()
 	status, err := c.s.awaitApproval(ctx, c.st.env, a.ID)
 	if err != nil {
 		return err

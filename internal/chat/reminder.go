@@ -33,15 +33,21 @@ func reminderNote(f *FromReminder) string {
 
 // FromSuggestion says which of the agent's suggested changes a message answers: the user
 // declined it, and the text is their note on it, which Studio writes into the chat the agent
-// suggested it in (docs/agent-cli.md#suggested-changes).
+// suggested it in (docs/agent-cli.md#suggested-changes). With Call it answers an MCP call the
+// user denied after the agent had stopped waiting for it (docs/mcp.md#reviewing-a-call).
 type FromSuggestion struct {
-	ID    string `json:"id" doc:"The suggestion's approval"`
-	Title string `json:"title" doc:"What the agent suggested, such as Allow api.example.com:443 for web-app"`
+	ID    string `json:"id" doc:"The suggestion's approval, or the call's"`
+	Title string `json:"title" doc:"What the agent suggested, such as Allow api.example.com:443 for web-app; for a call, its tool and server"`
+	Call  bool   `json:"call,omitempty" doc:"The note is on an MCP call the user denied, not on a suggested change"`
 }
 
 // suggestionNote tells the agent that a message is the user's note on declining its
 // suggestion, which Studio sends.
 func suggestionNote(f *FromSuggestion) string {
+	if f.Call {
+		return fmt.Sprintf("This message is from Studio: the user denied your call %s (%s), which was queued for their review, and what follows is their note on it, in their words. "+
+			"The call did not run. Don't make it again as it was; do what the note says.", f.ID, f.Title)
+	}
 	return fmt.Sprintf("This message is from Studio: the user declined your suggested change %s (%s), and what follows is their note on it, in their words. "+
 		"Nothing changed. Don't suggest the same change again unless they ask for it.", f.ID, f.Title)
 }

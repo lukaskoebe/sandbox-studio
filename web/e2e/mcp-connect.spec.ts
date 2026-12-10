@@ -101,6 +101,17 @@ test("an agent asks for an MCP server, and Give access gives it the one Studio h
   await openRow(card)
   await expect(card).toContainText("To read the bug I'm fixing.")
   await expect(card).toContainText("The agent never sees the key")
+  // The proposals' frame: the computer added to the server's computers in the environment file.
+  await expect(card.locator("[data-slot=proposed-chip]")).toBeVisible()
+  await expect(card.getByTestId("proposal-path")).toContainText(
+    `mcp.servers.${slug}.computers`
+  )
+  await card
+    .getByRole("button", { name: "As a change to the environment file" })
+    .click()
+  await expect(
+    card.getByTestId("proposal-patch").locator("[data-op=add]")
+  ).toHaveText(`+ - ${name}`)
   const match = card.getByRole("listitem", { name: "Bugbase" })
   await expect(match).toContainText("Your server")
   await match.getByRole("button", { name: "Give access" }).click()

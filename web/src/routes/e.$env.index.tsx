@@ -428,11 +428,11 @@ function Suggested({ approvals }: { approvals: Approval[] }) {
   if (approvals.length === 0) return null
   return (
     <section
-      aria-label="Suggested"
+      aria-label="Proposed"
       className="grid min-w-0 content-start gap-2.5"
     >
       <div className="flex min-w-0 items-center gap-2">
-        <Label id="suggested">Suggested · {approvals.length}</Label>
+        <Label id="suggested">Proposed · {approvals.length}</Label>
         <span className="ml-auto inline-flex min-w-0 items-center gap-1 truncate text-caption text-muted-foreground">
           <BellSlashIcon className="size-3 shrink-0" aria-hidden />
           No notification; nobody waits on these

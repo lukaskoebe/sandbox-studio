@@ -11,8 +11,10 @@ import {
 import { toast } from "sonner"
 import { useDecideApproval } from "@/components/approval-decision"
 import { textareaClass } from "@/components/memory-dialogs"
+import { ProposalFoot, ProposalPath, ProposedChip } from "@/components/proposal"
 import { TeammateAvatar } from "@/components/teammate-avatar"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   Popover,
   PopoverContent,
@@ -31,28 +33,22 @@ import { cn, formatAge } from "@/lib/utils"
 
 /**
  * Suggested changes (docs/design/agent-work-and-review.md#7-suggested-changes): a change to a
- * setting an agent offers with `studio suggest`. Its card is marked Suggested with a dashed
- * outline, shows the setting before and after and the agent's reason in its words, and applies
- * with the settings page's own step. The agent doesn't wait on it, and it doesn't notify.
+ * setting an agent offers with `studio suggest`. Its card is a proposal's (components/
+ * proposal.tsx): marked Proposed with a dashed outline, it shows the setting before and after,
+ * the agent's reason in its words and the change as lines of the environment file, and applies
+ * with the settings page's own step, as it is or with the user's edit of a rule. The agent
+ * doesn't wait on it, and it doesn't notify.
  */
 
 type Suggestion = components["schemas"]["SuggestedChange"]
 type SuggestedRule = components["schemas"]["SuggestedRule"]
-
-/** The mark of a suggested change: a dashed chip in the primary colour. */
-export function SuggestedChip({ className }: { className?: string }) {
-  return (
-    <span
-      data-slot="suggested-chip"
-      className={cn(
-        "inline-flex h-4.5 shrink-0 items-center gap-1 rounded-sm border border-dashed border-primary bg-primary/8 px-1.5 text-meta font-medium text-primary",
-        className
-      )}
-    >
-      <LightbulbIcon weight="bold" className="size-2.5" aria-hidden />
-      Suggested
-    </span>
-  )
+/** A suggested rule as edited before applying: the decision's own option (suggest.Options). */
+type EditedRule = {
+  ports: number[]
+  scope: "computer" | "teammate"
+  method?: string
+  pathPrefix?: string
+  note?: string
 }
 
 /** Who suggested it, as the card names it: the teammate, else the agent. */
@@ -260,11 +256,16 @@ function useSuggestionDecision(a: Approval) {
   const params = { path: { env: a.environmentId, id: a.id } }
   const busy = (action: string) =>
     decide.isPending && decide.variables.body.action === action
-  const send = (action: "allow" | "deny", note?: string) =>
+  const send = (action: "allow" | "deny", note?: string, rule?: EditedRule) =>
     decide
       .mutateAsync({
         params,
-        body: { action, scope: "environment", note: note || undefined },
+        body: {
+          action,
+          scope: "environment",
+          note: note || undefined,
+          options: rule ? { rule } : undefined,
+        },
       })
       .then(
         () => {
@@ -307,7 +308,7 @@ function Decline({
         Decline…
       </PopoverTrigger>
       <PopoverContent align="end" className="grid w-80 max-w-[90vw] gap-2">
-        <span className="text-xs font-medium">Decline the suggestion</span>
+        <span className="text-xs font-medium">Decline the proposal</span>
         <textarea
           aria-label={`Note for ${who}`}
           placeholder={`Why, for ${who} (optional)`}
@@ -345,25 +346,164 @@ function Decline({
 function Apply({
   s,
   decision,
+  edit,
+  invalid,
 }: {
   s: Suggestion
   decision: ReturnType<typeof useSuggestionDecision>
+  /** The rule as the user edited it, which is applied in the suggested one's place. */
+  edit?: EditedRule
+  invalid?: boolean
 }) {
   const stale = s.now?.stale
   return (
     <Button
       size="sm"
-      disabled={decision.pending || !!stale}
+      disabled={decision.pending || !!stale || invalid}
       title={
         stale
           ? `Can't apply it. ${stale}`
           : "Makes the change, as its settings page would"
       }
-      onClick={() => void decision.send("allow")}
+      onClick={() => void decision.send("allow", undefined, edit)}
     >
       {decision.busy("allow") && <Spinner />}
-      Apply
+      {edit ? "Apply with my edits" : "Apply"}
     </Button>
+  )
+}
+
+/** Comma-separated ports; empty means any port, null when one is not a number from 1 to 65535. */
+function parsePorts(text: string): number[] | null {
+  const ports = text
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map(Number)
+  return ports.every((p) => Number.isInteger(p) && p >= 1 && p <= 65535)
+    ? ports
+    : null
+}
+
+/** A suggested rule's fields the user may change before applying it, as the form holds them. */
+type RuleDraft = {
+  ports: string
+  scope: "computer" | "teammate"
+  method: string
+  pathPrefix: string
+  note: string
+}
+
+function draftOf(r: SuggestedRule): RuleDraft {
+  return {
+    ports: (r.ports ?? []).join(", "),
+    scope: r.scope === "teammate" ? "teammate" : "computer",
+    method: r.method ?? "",
+    pathPrefix: r.pathPrefix ?? "",
+    note: r.note ?? "",
+  }
+}
+
+/** The draft as the decision sends it, or undefined while its ports don't read. */
+function editOf(d: RuleDraft): EditedRule | undefined {
+  const ports = parsePorts(d.ports)
+  if (!ports) return undefined
+  return {
+    ports,
+    scope: d.scope,
+    method: d.method.trim().toUpperCase() || undefined,
+    pathPrefix: d.pathPrefix.trim() || undefined,
+    note: d.note.trim() || undefined,
+  }
+}
+
+/**
+ * Edit first: the suggested rule's ports, whom it is for, its method, path and note. Its host
+ * and its action stay the agent's: another host or the opposite action is another rule.
+ */
+function RuleEdit({
+  s,
+  draft,
+  onChange,
+}: {
+  s: Suggestion
+  draft: RuleDraft
+  onChange: (d: RuleDraft) => void
+}) {
+  const set = (patch: Partial<RuleDraft>) => onChange({ ...draft, ...patch })
+  const badPorts = parsePorts(draft.ports) === null
+  const scopes: [RuleDraft["scope"], string][] = [["computer", s.sandboxName]]
+  if (s.teammateId)
+    scopes.push(["teammate", `${s.teammateName ?? "Its"}'s computers`])
+  return (
+    <fieldset
+      aria-label="Your edit of the rule"
+      data-testid="suggestion-edit"
+      className="grid min-w-0 gap-2 rounded-sm border p-2.5 sm:grid-cols-2"
+    >
+      <label className="grid gap-1">
+        <span className="text-muted-foreground">Ports</span>
+        <Input
+          value={draft.ports}
+          placeholder="Any port"
+          aria-invalid={badPorts}
+          onChange={(e) => set({ ports: e.target.value })}
+          className="font-mono"
+        />
+        {badPorts && (
+          <span role="alert" className="text-destructive">
+            Ports are numbers from 1 to 65535, with commas between them.
+          </span>
+        )}
+      </label>
+      <div
+        role="radiogroup"
+        aria-label="For"
+        className="grid content-start gap-1"
+      >
+        <span className="text-muted-foreground">For</span>
+        {scopes.map(([value, label]) => (
+          <label key={value} className="flex min-w-0 items-center gap-1.5">
+            <input
+              type="radio"
+              name={`scope-${s.key}`}
+              checked={draft.scope === value}
+              onChange={() => set({ scope: value })}
+              className="accent-primary"
+            />
+            <span className="min-w-0 truncate">{label}</span>
+          </label>
+        ))}
+      </div>
+      <label className="grid gap-1">
+        <span className="text-muted-foreground">Method</span>
+        <Input
+          value={draft.method}
+          placeholder="Any method"
+          maxLength={16}
+          onChange={(e) => set({ method: e.target.value })}
+          className="font-mono"
+        />
+      </label>
+      <label className="grid gap-1">
+        <span className="text-muted-foreground">Path</span>
+        <Input
+          value={draft.pathPrefix}
+          placeholder="Any path"
+          maxLength={512}
+          onChange={(e) => set({ pathPrefix: e.target.value })}
+          className="font-mono"
+        />
+      </label>
+      <label className="grid gap-1 sm:col-span-2">
+        <span className="text-muted-foreground">Note</span>
+        <Input
+          value={draft.note}
+          maxLength={500}
+          onChange={(e) => set({ note: e.target.value })}
+        />
+      </label>
+    </fieldset>
   )
 }
 
@@ -395,29 +535,78 @@ export function SuggestionActions({
  */
 export function SuggestionDecision({ approval: a }: { approval: Approval }) {
   const decision = useSuggestionDecision(a)
+  // Edit first: the rule's fields as the user changes them, while the form is open.
+  const [draft, setDraft] = useState<RuleDraft>()
   const s = a.suggestion
   if (!s) return null
+  const edit = draft ? editOf(draft) : undefined
+  // The form open and untouched applies the rule as suggested.
+  const edited =
+    !!draft &&
+    !!s.rule &&
+    JSON.stringify(draft) !== JSON.stringify(draftOf(s.rule))
+  // After shows the rule as the edit leaves it.
+  const shown: Suggestion =
+    s.rule && edit && edited
+      ? {
+          ...s,
+          rule: {
+            ...s.rule,
+            ports: edit.ports,
+            scope: edit.scope,
+            method: edit.method,
+            pathPrefix: edit.pathPrefix,
+            note: edit.note,
+          },
+        }
+      : s
   return (
     <div className="grid min-w-0 gap-2.5 text-xs" data-testid="suggestion">
-      <BeforeAfter a={a} s={s} />
-      <Reason env={a.environmentId} s={s} />
-      {s.now?.stale && (
-        <p role="alert" className="text-destructive">
-          Can't apply it. {s.now.stale} Decline it, and {suggester(s)} can
-          suggest it again.
+      <ProposalPath approval={a} />
+      <BeforeAfter a={a} s={shown} />
+      {draft && <RuleEdit s={s} draft={draft} onChange={setDraft} />}
+      {s.now?.covered && (
+        // A rule added since the agent asked allows this already: applying it adds nothing.
+        <p
+          className="rounded-md border border-dashed px-2 py-1.5 text-muted-foreground"
+          data-testid="suggestion-covered"
+        >
+          {s.now.covered} Applying this adds a second rule for the same
+          connections.
         </p>
       )}
-      {a.status === "pending" && (
-        <div className="flex flex-wrap items-center gap-1.5 border-t pt-2">
-          <span className="inline-flex items-center gap-1 text-caption text-muted-foreground">
+      <Reason env={a.environmentId} s={s} />
+      <ProposalFoot
+        approval={a}
+        edited={edited}
+        aside={
+          <span className="inline-flex items-center gap-1">
             <BellSlashIcon className="size-3" aria-hidden />
-            {suggester(s)} doesn't wait on this
+            {suggester(s)} doesn&apos;t wait on this
           </span>
-          <span className="ml-auto" />
-          <Decline s={s} decision={decision} />
-          <Apply s={s} decision={decision} />
-        </div>
-      )}
+        }
+        decline={<Decline s={s} decision={decision} />}
+        edit={
+          s.rule && (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-pressed={!!draft}
+              onClick={() => setDraft(draft ? undefined : draftOf(s.rule!))}
+            >
+              {draft ? "Discard my edits" : "Edit first"}
+            </Button>
+          )
+        }
+        apply={
+          <Apply
+            s={s}
+            decision={decision}
+            edit={edited ? edit : undefined}
+            invalid={!!draft && !edit}
+          />
+        }
+      />
     </div>
   )
 }
@@ -434,7 +623,7 @@ function SuggestionCard({ approval: a }: { approval: Approval }) {
       className="grid gap-1.5 rounded-(--radius) border border-dashed border-primary bg-card px-3 py-2.5"
     >
       <div className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
-        <SuggestedChip />
+        <ProposedChip />
         <span className="inline-flex shrink-0 items-center gap-1 section-label">
           <kind.icon weight="bold" className="size-3 shrink-0" aria-hidden />
           {kind.title}
@@ -453,7 +642,7 @@ function SuggestionCard({ approval: a }: { approval: Approval }) {
 }
 
 /**
- * A settings page's banner of the suggestions about it: "2 suggested changes · from Atlas, 3 min
+ * A settings page's banner of the suggestions about it: "2 proposed changes · from Atlas, 3 min
  * ago", which opens them as cards in place. It shows nothing while none waits.
  */
 export function SuggestionBanner({
@@ -477,7 +666,7 @@ export function SuggestionBanner({
   const Caret = open ? CaretDownIcon : CaretRightIcon
   return (
     <section
-      aria-label="Suggested changes"
+      aria-label="Proposed changes"
       data-testid="suggestion-banner"
       className={cn(
         "rounded-(--radius) border border-dashed border-primary bg-primary/6",
@@ -496,7 +685,7 @@ export function SuggestionBanner({
           aria-hidden
         />
         <span className="shrink-0 font-medium">
-          {n} suggested {n === 1 ? "change" : "changes"}
+          {n} proposed {n === 1 ? "change" : "changes"}
         </span>
         <span className="min-w-0 truncate text-muted-foreground">
           · from {names.join(", ")}, {formatAge(latest.createdAt)}

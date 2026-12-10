@@ -40,6 +40,14 @@ func (m *fakeMessenger) SendWatchNews(_ context.Context, env, chatID, text strin
 	return nil
 }
 
+// SendDeniedNote keeps a denied call's note as news of the watch "denied".
+func (m *fakeMessenger) SendDeniedNote(_ context.Context, env, chatID, note, approval, title string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sent = append(m.sent, news{env, chatID, note, WatchFrom{ID: approval, Tool: title, Event: "denied"}})
+	return nil
+}
+
 func (m *fakeMessenger) all() []news {
 	m.mu.Lock()
 	defer m.mu.Unlock()

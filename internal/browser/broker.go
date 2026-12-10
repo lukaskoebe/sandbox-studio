@@ -652,6 +652,14 @@ func (s *Service) awaitApproval(ctx context.Context, envID, id string) (string, 
 	return a.Status, nil
 }
 
+// held notes that a tool call waits on the approval for the broker's hold, and has open pages
+// read it again: the card then says that the agent still waits. The returned function ends it.
+func (s *Service) held(envID, id string) (release func()) {
+	release = s.waits().Hold(id, time.Now().Add(or(s.Hold, defaultHold)))
+	s.notify(envID)
+	return release
+}
+
 // waits is where held tool calls wait for their approval.
 func (s *Service) waits() *approvals.Waiters {
 	if s.Waiters != nil {

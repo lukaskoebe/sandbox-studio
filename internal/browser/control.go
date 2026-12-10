@@ -76,6 +76,7 @@ func (s *Service) toolRequestControl(ctx context.Context, sb store.Sandbox, para
 		s.notify(sb.EnvironmentID)
 		s.record(ctx, st, pg, entry{actor: "agent", sandbox: sb.ID, action: "request control", outcome: "pending", detail: clip(in.Reason, 200)})
 	}
+	defer s.held(sb.EnvironmentID, a.ID)()
 	status, err := s.awaitApproval(ctx, sb.EnvironmentID, a.ID)
 	if err != nil {
 		return nil, err

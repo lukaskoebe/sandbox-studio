@@ -2,6 +2,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { DotsThreeIcon, EyeSlashIcon, PlusIcon } from "@phosphor-icons/react"
 import { useDecideApproval } from "@/components/approval-decision"
+import { ProposalFile, ProposalPath } from "@/components/proposal"
 import {
   AddServerDialog,
   type AddServerStart,
@@ -87,6 +88,7 @@ export function McpConnectDecision({ approval }: { approval: Approval }) {
     })
   return (
     <div className="grid min-w-0 gap-2 text-xs">
+      <ProposalPath approval={approval} />
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
         <dt className="text-muted-foreground">Asks for</dt>
         <dd className="min-w-0 font-mono break-all">{p.name}</dd>
@@ -187,6 +189,7 @@ export function McpConnectDecision({ approval }: { approval: Approval }) {
         The agent never sees the key: you set the server up here, and Studio
         keeps it.
       </p>
+      <ProposalFile approval={approval} />
       <div className="flex flex-wrap items-center gap-1.5">
         <DropdownMenu>
           <DropdownMenuTrigger

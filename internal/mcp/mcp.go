@@ -138,7 +138,7 @@ func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 	return []integrations.ApprovalKind{
 		{Kind: KindCall, Decide: s.decideCall, Outcome: s.callResult, Lifetimes: []string{approvals.Once, approvals.Timed, approvals.Always}, Options: CallOptions{}},
 		{Kind: KindTools, Decide: s.decideTools},
-		{Kind: KindConnect, Decide: s.decideConnect, Outcome: s.connectResult, Options: ConnectOptions{}},
+		{Kind: KindConnect, Decide: s.decideConnect, Outcome: s.connectResult, Options: ConnectOptions{}, Proposed: s.connectProposed},
 		{Kind: KindLogin, Decide: s.decideLogin},
 		{Kind: KindScripting, Decide: s.decideScripting, Outcome: s.scriptingResult},
 		{Kind: KindLimit, Decide: s.decideLimit, Outcome: s.limitResult},

@@ -179,20 +179,23 @@ type Browsers interface {
 type Engine struct {
 	Store *store.Store
 	Bus   *events.Bus
-	Hold  time.Duration    // how long an unanswered connection is held
-	Now   func() time.Time // the clock rules expire by; nil uses time.Now
-	Log   *slog.Logger     // for housekeeping errors; nil uses slog.Default
+	Hold  time.Duration // how long an unanswered connection is held
+	// Waiters is where the held connections are noted, shared with the other gates so one
+	// place says what waits on an approval. Nil keeps them in the engine.
+	Waiters *approvals.Waiters
+	Now     func() time.Time // the clock rules expire by; nil uses time.Now
+	Log     *slog.Logger     // for housekeeping errors; nil uses slog.Default
 
 	// Browsers, if set, tells which page a browser's requests belong to.
 	Browsers Browsers
 	// Reviewer, if set, decides the requests no rule covers at the assisted level (reviewer.go).
 	Reviewer Reviewer
 
-	mu    sync.Mutex
-	rules map[string][]store.Rule  // per environment, loaded on demand
-	wake  map[string]chan struct{} // closed when an environment's rules or approvals change
-	hits  map[string]ruleHits      // connections rules decided, not yet written to the store
-	holds map[string]*held         // the connections held right now, by approval ID
+	mu         sync.Mutex
+	rules      map[string][]store.Rule  // per environment, loaded on demand
+	wake       map[string]chan struct{} // closed when an environment's rules or approvals change
+	hits       map[string]ruleHits      // connections rules decided, not yet written to the store
+	ownWaiters approvals.Waiters
 
 	preflights preflightGrants // the requests a preflight's "Once" lets through
 
@@ -204,47 +207,25 @@ type Engine struct {
 	reviewBudget int
 }
 
-// held is what is holding an approval's request open: its connections, and when the last of
-// them gives up.
-type held struct {
-	count int
-	until time.Time
+// waits is where the engine notes the connections it holds, as every gate does
+// (approvals.Waiters). The connections themselves wake on the environment's rules, not on one
+// approval: a new rule settles every request it covers.
+func (e *Engine) waits() *approvals.Waiters {
+	if e.Waiters != nil {
+		return e.Waiters
+	}
+	return &e.ownWaiters
 }
 
 // hold notes a connection held for the approval until the time. The returned function ends that.
 func (e *Engine) hold(id string, until time.Time) (release func()) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.holds == nil {
-		e.holds = make(map[string]*held)
-	}
-	h := e.holds[id]
-	if h == nil {
-		h = &held{}
-		e.holds[id] = h
-	}
-	h.count++
-	if until.After(h.until) {
-		h.until = until
-	}
-	return sync.OnceFunc(func() {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		if h.count--; h.count == 0 {
-			delete(e.holds, id)
-		}
-	})
+	return e.waits().Hold(id, until)
 }
 
 // HeldUntil says when the last connection held for the approval gives up. False means nothing
 // holds it open, as after a timeout or a restart: an answer then only helps the next attempt.
 func (e *Engine) HeldUntil(id string) (time.Time, bool) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if h := e.holds[id]; h != nil {
-		return h.until, true
-	}
-	return time.Time{}, false
+	return e.waits().HeldUntil(id)
 }
 
 // ruleHits are the connections one rule decided since the hits were last written.

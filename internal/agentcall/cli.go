@@ -140,6 +140,7 @@ var commandNames = map[string]struct {
 	agentproto.MethodSuggestRuleChange:          {"suggest rule-change", []string{"host"}},
 	agentproto.MethodSuggestRuleDelete:          {"suggest rule-delete", []string{"host"}},
 	agentproto.MethodSuggestToolPolicy:          {"suggest tool-policy", []string{"server", "tool"}},
+	agentproto.MethodSuggestWithdraw:            {"suggest withdraw", []string{"approval"}},
 }
 
 // commandTools are the tools the command runs: the MCP tools, the browser's, and its own.

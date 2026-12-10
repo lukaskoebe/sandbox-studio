@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -420,5 +422,65 @@ func TestDecidingADecidedProposal(t *testing.T) {
 	}
 	if got := s.soul(t, sb); got != "Careful and terse." {
 		t.Errorf("soul %q", got)
+	}
+}
+
+// A soul proposal is a proposal for the teammate's instructions in the environment file. Once
+// the instructions changed after it was made, saving it as it is would undo that change unseen:
+// it is refused, and only the user's own edit of it saves.
+func TestAProposalAgainstChangedInstructions(t *testing.T) {
+	s, sb, _ := newService(t)
+	ctx := context.Background()
+	res, err := s.call(t, sb, "Careful, terse and kind.", "You asked for kinder reviews.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := s.approval(t, sb, res["approval"].(string))
+	p := integrations.Set{s}.Proposed(ctx, a)
+	if p == nil || p.What != "Instructions" || p.Verb != approvals.Changes || p.Path != "teammates.ada.instructions" || p.By != "Ada" || p.On != "api" ||
+		!p.Editable || !p.Again || p.Stale != "" {
+		t.Fatalf("proposal %+v", p)
+	}
+	var lines []string
+	for _, l := range p.Patch {
+		lines = append(lines, l.Op+" "+strings.TrimSpace(l.Text))
+	}
+	want := []string{"key teammates:", "key ada:", "key instructions: |", "del Careful and terse.", "add Careful, terse and kind."}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("patch %q; want %q", lines, want)
+	}
+
+	// The user edits the instructions in the settings meanwhile.
+	tm, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm.Soul = "Careful and terse. Never force-push."
+	if _, err := s.Store.UpdateTeammate(ctx, tm); err != nil {
+		t.Fatal(err)
+	}
+	p = integrations.Set{s}.Proposed(ctx, a)
+	if p.Stale != "Ada's instructions changed after Ada proposed this." || p.ChangedAt == nil || p.Patch[3].Text != "      Careful and terse. Never force-push." {
+		t.Fatalf("after the instructions changed: %+v", p)
+	}
+	err = s.decide(ctx, a, integrations.Decision{Action: integrations.Allow})
+	var moved Moved
+	if !errors.As(err, &moved) || !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("saving it as it is: %v, want a refusal", err)
+	}
+	if a, _ := s.approval(t, sb, a.ID); a.Status != store.StatusPending || s.soul(t, sb) != "Careful and terse. Never force-push." {
+		t.Fatalf("a refused save changed something: %s, %q", a.Status, s.soul(t, sb))
+	}
+	// The user's edit, made with both in view, saves.
+	merged := "Careful, terse and kind. Never force-push."
+	if err := s.decide(ctx, a, integrations.Decision{Action: integrations.Allow, Options: integrations.Options(Options{Soul: &merged})}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.soul(t, sb); got != merged {
+		t.Fatalf("soul %q", got)
+	}
+	a, _ = s.approval(t, sb, a.ID)
+	if p = (integrations.Set{s}).Proposed(ctx, a); len(p.Patch) != 0 || p.Stale != "" || p.Editable || p.Path != "teammates.ada.instructions" {
+		t.Fatalf("a saved proposal: %+v", p)
 	}
 }

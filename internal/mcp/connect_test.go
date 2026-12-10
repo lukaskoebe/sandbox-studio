@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -155,6 +156,12 @@ func TestRequestGiveAccess(t *testing.T) {
 		p.Matches[0].Kind != MatchServer || p.Matches[0].ID != m.ID || p.Matches[0].Assigned {
 		t.Fatalf("card: %+v", p)
 	}
+	// The request is a proposal: the computer added to the computers of the server that fits.
+	pr, err := f.svc.connectProposed(f.ctx, card)
+	if err != nil || pr.What != "MCP server" || pr.Verb != approvals.Adds || pr.Path != "mcp.servers.tracker.computers" || pr.On != "blub" ||
+		pr.Editable || pr.Stale != "" || len(pr.Patch) != 5 || pr.Patch[4] != (approvals.PatchLine{Op: approvals.PatchAdd, Text: "        - blub"}) {
+		t.Fatalf("proposal: %+v %v", pr, err)
+	}
 	// Allow needs the server to give.
 	for _, k := range f.svc.ApprovalKinds() {
 		if k.Kind == KindConnect {
@@ -175,6 +182,9 @@ func TestRequestGiveAccess(t *testing.T) {
 	decided, err := f.st.Approval(f.ctx, f.sb.EnvironmentID, card.ID)
 	if err != nil || decided.Status != store.StatusApproved {
 		t.Fatalf("card %v %v", decided.Status, err)
+	}
+	if pr, err := f.svc.connectProposed(f.ctx, decided); err != nil || pr.Path != "mcp.servers.tracker.computers" || len(pr.Patch) != 0 {
+		t.Fatalf("a decided request as a proposal: %+v %v", pr, err)
 	}
 	out, settled, err := f.svc.connectResult(f.ctx, decided)
 	if err != nil || !settled || out["status"] != ConnectConnected || out["mcp"] != "tracker" {

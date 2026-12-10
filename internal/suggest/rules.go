@@ -140,6 +140,63 @@ func storeRule(env string, p Payload, r SuggestedRule) store.Rule {
 	return out
 }
 
+// covering finds the rule that already does what a suggested rule r would add: a lasting rule
+// that decides every connection r names the way r would, for everyone r is for. A rule for a
+// time doesn't cover, since r would outlast it, and neither does one for the browser alone. A
+// rule for a pattern (*.example.com) is covered only by a rule that is written the same or
+// for every host, which the exists check and the fence of the user's own rules settle.
+func covering(all []store.Rule, r SuggestedRule, sandboxID, teammateID string) (store.Rule, bool) {
+	if strings.Contains(r.Host, "*") || r.BrowserOnly {
+		return store.Rule{}, false
+	}
+	var live []store.Rule
+	for _, have := range all {
+		if have.ExpiresAt == nil && !have.BrowserOnly {
+			live = append(live, have)
+		}
+	}
+	// A rule for the teammate must hold on any of its computers, so the computer's own rules
+	// don't count for it.
+	if r.Scope == ScopeTeammate {
+		sandboxID = ""
+	}
+	// Port 0 stands for any port: only a rule that names none decides it.
+	ports := r.Ports
+	if len(ports) == 0 {
+		ports = []int{0}
+	}
+	var by store.Rule
+	for _, port := range ports {
+		m, ok := policy.Match(live, sandboxID, teammateID, r.Host, port)
+		if !ok || m.Action != r.Action {
+			return store.Rule{}, false
+		}
+		by = m
+	}
+	return by, true
+}
+
+// coveredBy says which rule covers a suggestion, for the agent and the card.
+func coveredBy(by store.Rule, sandboxID, teammateID string) string {
+	whose := map[string]string{ScopeComputer: "this computer", ScopeTeammate: "the teammate", ScopeEnvironment: "the environment"}[scopeOf(by, sandboxID, teammateID)]
+	ports := "any port"
+	if len(by.Ports) > 0 {
+		parts := make([]string, len(by.Ports))
+		for i, p := range by.Ports {
+			parts[i] = strconv.Itoa(p)
+		}
+		ports = "port " + strings.Join(parts, ", ")
+		if len(by.Ports) > 1 {
+			ports = "ports " + strings.Join(parts, ", ")
+		}
+	}
+	verb := map[string]string{store.ActionAllow: "allows", store.ActionDeny: "denies"}[by.Action]
+	if verb == "" {
+		verb = "handles"
+	}
+	return fmt.Sprintf("the rule for %s (%s, for %s) already %s it", by.Host, ports, whose, verb)
+}
+
 // ruleHost is the host a rule suggestion is about.
 func ruleHost(p Payload) string {
 	if p.Rule != nil {
@@ -289,6 +346,15 @@ func (s *Service) ruleAdd(ctx context.Context, sb store.Sandbox, params json.Raw
 			v.PathPrefix == after.PathPrefix && !v.BrowserOnly {
 			return nil, integrations.ToolError("that rule exists already")
 		}
+	}
+	all, err := s.Store.Rules(ctx, sb.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	if by, ok := covering(all, after, sb.ID, sb.TeammateID); ok {
+		return nil, integrations.ToolError("nothing to suggest: %s. If a connection to %s still fails, the rules aren't the cause: "+
+			"studio info shows what applies here, and the error of the failing command says whether the name resolved and the connection was refused",
+			coveredBy(by, sb.ID, sb.TeammateID), r.Host)
 	}
 	key := "rule:" + after.Scope + ":" + sandboxID + teammateID + ":" + r.Host
 	tm := s.teammateName(ctx, sb)

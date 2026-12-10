@@ -205,6 +205,7 @@ func (c *call) fillCredential(ctx context.Context, params json.RawMessage) (any,
 	release := func() { <-c.st.run }
 	release()
 	defer func() { c.st.run <- struct{}{} }()
+	defer c.s.held(c.st.env, a.ID)()
 	hold := time.NewTimer(or(c.s.Hold, defaultHold))
 	defer hold.Stop()
 	select {

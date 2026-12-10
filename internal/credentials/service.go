@@ -338,6 +338,11 @@ func (s *Service) allowed(ctx context.Context, sb store.Sandbox, sec store.Secre
 	if hold == 0 {
 		hold = defaultHold
 	}
+	// Noted and announced before the wait, so the card says that the command still waits.
+	defer s.waits().Hold(a.ID, time.Now().Add(hold))()
+	if s.Bus != nil {
+		s.Bus.Publish(events.Event{Topic: events.TopicApprovals, EnvironmentID: sb.EnvironmentID, ID: a.ID})
+	}
 	cur, err := approvals.Await(ctx, s.Store, s.waits(), sb.EnvironmentID, a.ID, hold, nil)
 	if err != nil {
 		return err

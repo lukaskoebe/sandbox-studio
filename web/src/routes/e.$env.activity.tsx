@@ -27,6 +27,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import type { Area } from "@/lib/accents"
+import { ProposedChip } from "@/components/proposal"
 import { $api, errorMessage, type Approval } from "@/lib/api/client"
 import {
   approvalDecision,
@@ -222,7 +223,8 @@ function ActivitySettings() {
                           a.network?.reason ||
                           soulDetails(a) ||
                           callOutcome(a.mcpCall) ||
-                          (a.ruleId ? notes.get(a.ruleId) : undefined)
+                          (a.ruleId ? notes.get(a.ruleId) : undefined) ||
+                          proposalDetails(a)
                         }
                       />
                     )}
@@ -242,6 +244,14 @@ function soulDetails(a: Approval) {
   const c = a.soulChange
   if (!c) return undefined
   return c.note ? `Note: ${c.note}` : c.reason
+}
+
+/** A proposal's details: what it changed in the environment file, or would have. */
+function proposalDetails(a: Approval) {
+  const p = a.proposed
+  if (!p?.path) return undefined
+  const verb = { adds: "Adds to", changes: "Changes", removes: "Removes from" }
+  return `${verb[p.verb]} ${p.path}`
 }
 
 /** One line of details, in full on hover. */
@@ -275,6 +285,7 @@ function What({ approval: a }: { approval: Approval }) {
       <KindChip area={kind.area} icon={kind.icon}>
         {kind.title}
       </KindChip>
+      {a.proposed && <ProposedChip />}
       {what}
     </div>
   )

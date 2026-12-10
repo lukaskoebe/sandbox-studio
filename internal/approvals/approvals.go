@@ -19,8 +19,71 @@ const recheck = time.Second
 // that holds actions, so whoever settles an approval need not know who waits on it. The zero
 // value is ready, and a nil one wakes nobody: its waits read again every second.
 type Waiters struct {
-	mu sync.Mutex
-	m  map[string][]chan struct{}
+	mu    sync.Mutex
+	m     map[string][]chan struct{}
+	holds map[string]*held // what is held right now, by approval ID
+}
+
+// held is what waits on an approval's answer right now: how many actions, how many of them
+// without a limit, and when the last of the others gives up.
+type held struct {
+	count, open int
+	until       time.Time
+}
+
+// Hold notes an action held for the approval until the time, or for as long as it takes when
+// the time is zero. The returned function ends that. Note it before the approval's event goes
+// out, so what a page loads for the event says that something waits.
+func (w *Waiters) Hold(id string, until time.Time) (release func()) {
+	if w == nil {
+		return func() {}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.holds == nil {
+		w.holds = map[string]*held{}
+	}
+	h := w.holds[id]
+	if h == nil {
+		h = &held{}
+		w.holds[id] = h
+	}
+	h.count++
+	open := until.IsZero()
+	if open {
+		h.open++
+	} else if until.After(h.until) {
+		h.until = until
+	}
+	return sync.OnceFunc(func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if open {
+			h.open--
+		}
+		if h.count--; h.count == 0 {
+			delete(w.holds, id)
+		}
+	})
+}
+
+// HeldUntil says whether an action is held for the approval now, and when the last of them
+// gives up: the zero time when one waits for as long as it takes. False means nothing waits on
+// the answer, as after a timeout or a restart: it then only helps the next attempt.
+func (w *Waiters) HeldUntil(id string) (time.Time, bool) {
+	if w == nil {
+		return time.Time{}, false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	h := w.holds[id]
+	if h == nil {
+		return time.Time{}, false
+	}
+	if h.open > 0 {
+		return time.Time{}, true
+	}
+	return h.until, true
 }
 
 // Watch returns a channel closed at the approval's next change, and what ends the watch. Take

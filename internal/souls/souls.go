@@ -15,9 +15,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/manifest"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
@@ -98,8 +100,53 @@ func (s *Service) Tools() []integrations.Tool {
 	return []integrations.Tool{{Def: agentcall.SoulProposeTool, Handle: s.propose}}
 }
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, Outcome: s.outcome, Options: Options{}}}
+	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, Outcome: s.outcome, Options: Options{}, Proposed: s.proposed}}
 }
+
+// proposed is a soul proposal as the proposals' frame shows it: a change to the teammate's
+// instructions, as lines of the environment file while it waits, against the instructions as
+// they are now. Once they changed after the teammate proposed, it can't be applied as it is:
+// the user edits it, with both in view, or asks for it again.
+func (s *Service) proposed(ctx context.Context, a store.Approval) (*approvals.ProposedChange, error) {
+	var p Payload
+	if err := json.Unmarshal(a.Payload, &p); err != nil {
+		return nil, err
+	}
+	out := &approvals.ProposedChange{What: "Instructions", Verb: approvals.Changes, Path: manifest.Instructions(p.TeammateName),
+		By: p.TeammateName, On: p.SandboxName}
+	if a.Status != store.StatusPending {
+		return out, nil
+	}
+	out.Editable, out.Again = true, true
+	tm, err := s.Store.Teammate(ctx, a.EnvironmentID, p.TeammateID)
+	if errors.Is(err, store.ErrNotFound) {
+		out.Stale = p.TeammateName + " is no longer a teammate here."
+		return out, nil
+	} else if err != nil {
+		return nil, err
+	}
+	out.Patch = approvals.PatchText(out.Path, tm.Soul, p.Soul)
+	if moved(tm.Soul, p.Old) {
+		out.Stale = movedSince(p.TeammateName)
+		out.ChangedAt = &tm.UpdatedAt
+	}
+	return out, nil
+}
+
+// moved reports whether a teammate's soul is no longer the one a proposal was made against.
+func moved(now, old string) bool { return strings.TrimSpace(now) != strings.TrimSpace(old) }
+
+// movedSince says so.
+func movedSince(name string) string {
+	return name + "'s instructions changed after " + name + " proposed this."
+}
+
+// Moved refuses to save a proposal as it is once the soul changed after it was made: saving
+// it would undo that change unseen. An edit of the proposal is the user's own text and saves.
+type Moved struct{ Why string }
+
+func (e Moved) Error() string { return e.Why }
+func (e Moved) Unwrap() error { return store.ErrConflict }
 
 func (s *Service) propose(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
 	var in struct {
@@ -182,10 +229,14 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 		if err := teammates.CheckSoul(text); err != nil {
 			return fmt.Errorf("%w: %v", integrations.ErrAction, err)
 		}
-		if _, err := s.Store.Teammate(ctx, a.EnvironmentID, p.TeammateID); errors.Is(err, store.ErrNotFound) {
+		tm, err := s.Store.Teammate(ctx, a.EnvironmentID, p.TeammateID)
+		if errors.Is(err, store.ErrNotFound) {
 			return fmt.Errorf("%w: %s is no longer a teammate here, so there is no soul to save", integrations.ErrAction, p.TeammateName)
 		} else if err != nil {
 			return err
+		}
+		if o.Soul == nil && moved(tm.Soul, p.Old) {
+			return Moved{movedSince(p.TeammateName) + " Edit it with both in view, or decline it and " + p.TeammateName + " can propose it again."}
 		}
 		p.State, p.Saved, p.Edited = Saved, text, text != p.Soul
 		raw, err := json.Marshal(p)

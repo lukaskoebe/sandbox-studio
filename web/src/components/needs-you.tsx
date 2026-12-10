@@ -37,6 +37,7 @@ import { CredentialIssueDecision } from "@/components/credential-issue"
 import { ApprovalTip } from "@/components/feature-tip"
 import { GitCredentialDecision } from "@/components/git-credential"
 import { ReportDecision } from "@/components/studio-report"
+import { ProposedChip } from "@/components/proposal"
 import { SoulChangeDecision } from "@/components/soul-change"
 import {
   TaskScheduleDecision,
@@ -74,11 +75,7 @@ import {
 } from "@/components/memory-conflict"
 import { MemoryShareDecision } from "@/components/memory-sessions"
 import { SecretRejectedDecision } from "@/components/secret-rejected"
-import {
-  SuggestedChip,
-  SuggestionActions,
-  SuggestionDecision,
-} from "@/components/suggestion"
+import { SuggestionActions, SuggestionDecision } from "@/components/suggestion"
 import { TeammateAvatar } from "@/components/teammate-avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -106,8 +103,8 @@ import {
   approvalSource,
   approvalTeammateId,
   isNetworkApproval,
+  isProposal,
   isSuggestion,
-  looksSuggested,
   type ApprovalKind,
 } from "@/lib/approval-kinds"
 import { heldFor, isConnection, useHoldClock } from "@/lib/connection-holds"
@@ -197,7 +194,7 @@ export function NeedsYouList({
   onReview?: (a: Approval) => void
   /** The list's accessible name. */
   label?: string
-  /** Suggested changes: the box's outline is dashed, as their cards' is. */
+  /** Proposed changes nobody waits on: the box's outline is dashed, as their cards' is. */
   suggested?: boolean
 }) {
   const [split, setSplit] = useState<ReadonlySet<string>>(() => new Set())
@@ -296,8 +293,12 @@ function NeedsYouRow({
   // A connection the gateway holds says how long it waits; once it gave up, an answer is for
   // the next attempt.
   const connection = !group && (isConnection(a) || !!a.network?.write)
-  const now = useHoldClock(connection ? [a] : [])
-  const left = connection ? heldFor(a, now) : undefined
+  // Any other request an action is held for says the same while its hold runs: a tool call, a
+  // command that asks for credentials. One that waits as long as it takes has no time to show.
+  // A browser's request keeps its card as it is: opened, it has the choices a phone has room for.
+  const timed = connection || (!group && !isNetworkApproval(a) && !!a.heldUntil)
+  const now = useHoldClock(timed ? [a] : [])
+  const left = timed ? heldFor(a, now) : undefined
   const site = group && groupSite(group)
   const permission = a.chatPermission
   const chatTitle = permission
@@ -353,7 +354,7 @@ function NeedsYouRow({
     >
       {tip && <ApprovalTip env={a.environmentId} feature={tip} anchor={row} />}
       <div className="col-span-full flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
-        {!group && looksSuggested(a) && <SuggestedChip />}
+        {!group && isProposal(a) && <ProposedChip />}
         <KindLabel kind={kind} count={group?.length} />
         {owner && (
           <span className="inline-flex shrink-0 items-center gap-1 text-foreground">
@@ -366,8 +367,8 @@ function NeedsYouRow({
           </span>
         )}
         <span className="min-w-0 truncate">{from}</span>
-        {/* Opened, the card's own hold status says more. */}
-        {connection && !open && (
+        {/* Opened, a connection's own hold status says more, and the row needs its width. */}
+        {!open && (connection || left !== undefined) && (
           <span
             data-testid="hold-status"
             className="ml-auto shrink-0 tabular-nums"
@@ -826,7 +827,8 @@ function NetworkActions({
 
 /**
  * A computer's requests together: Each splits them into a row per host; Allow all gives each
- * host the rule its own row's Allow would, and the caret picks another length, or denies them all.
+ * host the rule its own row's Allow would, and the caret picks another length, denies them
+ * all, or ignores them all: refused this time, with no rule left behind.
  */
 function GroupActions({
   approvals,
@@ -838,7 +840,7 @@ function GroupActions({
   onSplit: () => void
 }) {
   const queryClient = useQueryClient()
-  const [working, setWorking] = useState<"allow" | "deny">()
+  const [working, setWorking] = useState<"allow" | "deny" | "dismiss">()
   const first = approvals[0]
   const rule = ruleSummary({
     ...initialDecision(first),
@@ -849,15 +851,20 @@ function GroupActions({
     many: true,
   })
   async function decideAll(
-    action: "allow" | "deny",
+    action: "allow" | "deny" | "dismiss",
     over?: { lifetime?: Lifetime }
   ) {
     setWorking(action)
     const failure = await decideEach(approvals, (a) =>
-      initialDecisionBody(a, action, over)
+      action === "dismiss"
+        ? { action, scope: initialDecision(a).scope }
+        : initialDecisionBody(a, action, over)
     )
     if (failure)
-      toast.error(`Could not ${action} every host`, { description: failure })
+      toast.error(
+        `Could not ${action === "dismiss" ? "ignore" : action} every host`,
+        { description: failure }
+      )
     await refreshDecisions(queryClient)
     setWorking(undefined)
   }
@@ -900,6 +907,13 @@ function GroupActions({
             <DropdownMenuItem onClick={() => void decideAll("deny")}>
               {working === "deny" && <Spinner />}
               Deny all
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              title="Refuse them this time without creating rules"
+              onClick={() => void decideAll("dismiss")}
+            >
+              {working === "dismiss" && <Spinner />}
+              Ignore all
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

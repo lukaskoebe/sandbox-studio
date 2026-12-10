@@ -19,6 +19,12 @@ func (s *Server) WatchMessenger() mcp.Messenger { return watchMessenger{leadMess
 
 type watchMessenger struct{ lead leadMessenger }
 
+// SendDeniedNote writes the user's note on a denied call as a declined suggestion's goes: it
+// is their word, so it spends none of the teammate's turns of the day.
+func (m watchMessenger) SendDeniedNote(ctx context.Context, env, chatID, note, approval, title string) error {
+	return suggestSettings(m.lead).SendNote(ctx, env, chatID, note, chat.FromSuggestion{ID: approval, Title: title, Call: true})
+}
+
 func (m watchMessenger) SendWatchNews(ctx context.Context, env, chatID, text string, from mcp.WatchFrom) error {
 	chats, err := m.lead.s.chats()
 	if err != nil {

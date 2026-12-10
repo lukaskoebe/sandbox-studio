@@ -319,6 +319,57 @@ func TestGate(t *testing.T) {
 		}
 	})
 
+	t.Run("denied once nothing waits", func(t *testing.T) {
+		// The agent got "queued" and went on: the note goes into the chat that made the call,
+		// here the computer's one chat with a turn running.
+		msgs := &fakeMessenger{}
+		f.svc.SetMessenger(msgs)
+		c, err := f.st.CreateChat(f.ctx, store.Chat{EnvironmentID: f.sb.EnvironmentID, SandboxID: f.sb.ID, Title: "Tickets"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.st.SetChatState(f.ctx, c.EnvironmentID, c.ID, store.ChatRunning); err != nil {
+			t.Fatal(err)
+		}
+		f.svc.Hold = 50 * time.Millisecond
+		res := call(t, cs, "create_issue", map[string]any{"text": "German"})
+		match := queued.FindStringSubmatch(text(res))
+		if match == nil {
+			t.Fatalf("queued call answered %q", text(res))
+		}
+		a, err := f.st.Approval(f.ctx, f.sb.EnvironmentID, match[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.decide(KindCall, a, Decision{Action: Deny, Note: "write tickets in English"})
+		var sent []news
+		for range 100 {
+			if sent = msgs.all(); len(sent) > 0 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if len(sent) != 1 || sent[0].chat != c.ID || sent[0].text != "write tickets in English" || sent[0].from.ID != a.ID ||
+			!strings.HasPrefix(sent[0].from.Tool, "create_issue on ") {
+			t.Fatalf("sent %+v", sent)
+		}
+
+		// A held call hands the note over itself: the chat gets nothing more.
+		f.svc.Hold = 5 * time.Second
+		done := make(chan *sdk.CallToolResult)
+		go func() {
+			res, _ := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: "create_issue", Arguments: map[string]any{"text": "held"}})
+			done <- res
+		}()
+		f.decide(KindCall, f.pending(KindCall), Decision{Action: Deny, Note: "nor this"})
+		<-done
+		time.Sleep(50 * time.Millisecond)
+		if got := msgs.all(); len(got) != 1 {
+			t.Fatalf("a held call's note went to the chat too: %+v", got)
+		}
+		f.svc.SetMessenger(nil)
+	})
+
 	t.Run("merged", func(t *testing.T) {
 		// The same call made twice while it waits is one card, and runs once.
 		f.svc.Hold = 5 * time.Second

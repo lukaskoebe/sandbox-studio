@@ -18,7 +18,7 @@ import {
 type Task = {
   id: string
   title: string
-  schedule?: { runs?: number; quiet?: boolean; repeat: string }
+  schedule?: { runs?: number; quiet?: boolean; repeat: string; time?: string }
   scheduleRuns?: number
   scheduleBy?: string
   nextRunAt?: string
@@ -201,6 +201,18 @@ test("a teammate's proposed schedule waits on a card: Decline keeps none, Allow 
   await expect(card()).toContainText("Every weekday at 09:00")
   await expect(card()).toContainText("10 runs")
   await expect(card()).toContainText("can add notes to it")
+  // The proposals' frame: what it changes in the environment file, and the change as its lines.
+  await expect(card().locator("[data-slot=proposed-chip]")).toBeVisible()
+  await expect(card().getByTestId("proposal-path")).toContainText("Adds to")
+  await expect(card().getByTestId("proposal-path")).toContainText(
+    /teammates\.[a-z0-9-]+\.schedules/
+  )
+  await card()
+    .getByRole("button", { name: "As a change to the environment file" })
+    .click()
+  await expect(
+    card().getByTestId("proposal-patch").locator("[data-op=add]")
+  ).toContainText([`+ - task: ${title}`, "+ repeat: days", "+ runs: 10"])
   await card().getByRole("button", { name: "Decline…" }).click()
   await page
     .getByRole("textbox", { name: `Note for ${name}` })
@@ -222,7 +234,7 @@ test("a teammate's proposed schedule waits on a card: Decline keeps none, Allow 
   expect(again.status).toBe("awaiting approval")
   await openRow(card())
   await expect(card()).toContainText("Afternoons, then.")
-  await card().getByRole("button", { name: "Allow schedule" }).click()
+  await card().getByRole("button", { name: "Apply", exact: true }).click()
   await expect(card()).toHaveCount(0)
   await expect
     .poll(async () => {
@@ -238,6 +250,84 @@ test("a teammate's proposed schedule waits on a card: Decline keeps none, Allow 
     .filter({ hasText: "⟳" })
   await expect(row).toContainText("0 of 5 runs")
   await expect(row).toContainText(`Set by ${name}, on `)
+})
+
+// The user changes the task's schedule after the teammate proposed one: the card says why it
+// can't be applied as it is, shows both, and asks the teammate to propose it again.
+test("a proposed schedule the task's schedule changed under can't be applied as it is", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const name = `Planner ${sandboxName("")}`
+  const teammate = await addTeammate(api, env, name)
+  const sb = await api.createSandbox(sandboxName("plans"), teammate)
+  await api.guestReady(sb)
+  const title = `Update dependencies ${sandboxName("")}`
+  const task = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/teammates/${teammate}/tasks`,
+    {
+      title,
+      schedule: { repeat: "days", days: ["mon"], time: "09:00" },
+    }
+  ))!
+  const proposed = await call<{ status: string; approval: string }>(
+    api,
+    sb,
+    "task_schedule",
+    {
+      task_id: task.id,
+      repeat: "days",
+      days: "mon,thu",
+      time: "09:00",
+      runs: 5,
+      reason: "Twice a week keeps the diffs small.",
+    }
+  )
+  expect(proposed.status).toBe("awaiting approval")
+  // The user moves it to 07:00 meanwhile.
+  await api.json(
+    "PUT",
+    `/api/environments/${env}/teammates/${teammate}/tasks/${task.id}`,
+    { title, schedule: { repeat: "days", days: ["mon"], time: "07:00" } }
+  )
+
+  await page.goto(`/e/${env}`)
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: title })
+  await openRow(card)
+  await expect(card.getByTestId("proposal-path")).toContainText("Changes")
+  await expect(card.getByTestId("proposal-stale")).toContainText(
+    `Can't apply it as it is. The task's schedule changed after ${name} proposed this.`
+  )
+  await expect(card.getByRole("button", { name: "Apply" })).toHaveCount(0)
+  // The schedule it was proposed against is no longer the task's.
+  await expect(card).toContainText("When proposed")
+  await card.getByRole("button", { name: "See both" }).click()
+  const patch = card.getByTestId("proposal-patch")
+  await expect(patch.locator("[data-op=del]")).toContainText([
+    '- time: "07:00"',
+    "- days: [mon]",
+  ])
+  await expect(patch.locator("[data-op=add]")).toContainText([
+    '+ time: "09:00"',
+    "+ days: [mon, thu]",
+  ])
+  await card.getByRole("button", { name: `Ask ${name} again` }).click()
+  await expect(card).toHaveCount(0)
+  const status = await call<{
+    status: string
+    result?: { status: string; note?: string }
+  }>(api, sb, "approval_status", { approval: proposed.approval })
+  expect(status.status).toBe("denied")
+  expect(status.result?.note).toContain("propose the change again")
+  const after = (await tasksOf(api, env, teammate)).find(
+    (t) => t.id === task.id
+  )
+  expect(after?.schedule?.time).toBe("07:00")
 })
 
 test("past its turns of the day a teammate's reminder waits for a card, and Allow lets it through", async ({

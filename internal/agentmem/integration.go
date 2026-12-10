@@ -2,7 +2,9 @@ package agentmem
 
 import (
 	"context"
+	"encoding/json"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -16,7 +18,22 @@ func (s *Service) ID() string                    { return "memory" }
 func (s *Service) Routes() []gateway.VirtualHost { return nil }
 
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: ApprovalKind, Decide: s.decide, NoWait: true}, {Kind: ConflictApprovalKind, Decide: s.decideConflict, NoWait: true}}
+	return []integrations.ApprovalKind{{Kind: ApprovalKind, Decide: s.decide, NoWait: true, Proposed: shareProposed},
+		{Kind: ConflictApprovalKind, Decide: s.decideConflict, NoWait: true}}
+}
+
+// shareProposed is a proposal for shared memory as the proposals' frame shows it. Memory
+// isn't part of the environment file, so it has no path and no lines of it.
+func shareProposed(_ context.Context, a store.Approval) (*approvals.ProposedChange, error) {
+	var p SharePayload
+	if err := json.Unmarshal(a.Payload, &p); err != nil {
+		return nil, err
+	}
+	out := &approvals.ProposedChange{What: "Shared memory", Verb: approvals.Adds, By: p.TeammateName}
+	if p.Page != nil && p.Page.PageID != "" {
+		out.Verb = approvals.Changes
+	}
+	return out, nil
 }
 
 // Tools and Jobs: memory's tools are answered by HandleCall, which the hub routes to by

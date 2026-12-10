@@ -205,7 +205,7 @@ type CardGroup = {
 function suggestedGroup(name: string, approvals: Approval[]): CardGroup {
   return {
     key: "suggested",
-    label: "Suggested",
+    label: "Proposed",
     approvals,
     suggested: true,
     note: (

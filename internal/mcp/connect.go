@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/manifest"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -80,6 +82,52 @@ type ConnectAnswer struct {
 	URL      string `json:"url,omitempty"`
 	Note     string `json:"note,omitempty"`
 	Message  string `json:"message"`
+}
+
+// connectProposed is a request for an MCP server as the proposals' frame shows it: the
+// computer added to the computers of the server Studio has that fits best, as lines of the
+// environment file while the request waits, or a server added to the environment where the
+// user has yet to set one up. The card's own body lists the matches, and which one the
+// computer gets is the user's choice there.
+func (s *Service) connectProposed(ctx context.Context, a store.Approval) (*approvals.ProposedChange, error) {
+	p, err := ReadConnect(a)
+	if err != nil {
+		return nil, err
+	}
+	out := &approvals.ProposedChange{What: "MCP server", Verb: approvals.Adds, Path: manifest.Servers, By: p.Teammate, On: p.Computer}
+	if p.Slug != "" {
+		out.Path = manifest.Computers(p.Slug)
+	}
+	if a.Status != store.StatusPending {
+		return out, nil
+	}
+	for _, m := range p.Matches {
+		if m.Kind != MatchServer || m.Assigned {
+			continue
+		}
+		srv, err := s.Store.MCPServer(ctx, a.EnvironmentID, m.ID)
+		if err != nil || srv.AssignAll {
+			continue
+		}
+		ids, err := s.Store.MCPAssignments(ctx, srv.ID)
+		if err != nil {
+			return nil, err
+		}
+		var before []string
+		for _, id := range ids {
+			if id == a.SandboxID {
+				before = nil
+				break
+			}
+			if sb, err := s.Store.Sandbox(ctx, a.EnvironmentID, id); err == nil {
+				before = append(before, sb.Name)
+			}
+		}
+		out.Path = manifest.Computers(srv.Slug)
+		out.Patch = approvals.Patch(out.Path, manifest.YAML(before), manifest.YAML(append(slices.Clone(before), p.Computer)))
+		break
+	}
+	return out, nil
 }
 
 // ReadConnect decodes an mcp.connect approval for the inbox.
@@ -166,7 +214,9 @@ func (s *Service) requestMCP(ctx context.Context, sb store.Sandbox, params json.
 	}
 	done, stop := s.waits().Watch(a.ID)
 	defer func() { stop() }()
-	hold := time.NewTimer(s.heldFor(ctx, sb.EnvironmentID, s.connectHold()))
+	wait := s.heldFor(ctx, sb.EnvironmentID, s.connectHold())
+	defer s.held(sb, a.ID, wait)()
+	hold := time.NewTimer(wait)
 	defer hold.Stop()
 	for {
 		cur, err := s.Store.Approval(ctx, sb.EnvironmentID, a.ID)

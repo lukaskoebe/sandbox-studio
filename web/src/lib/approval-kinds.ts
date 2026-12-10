@@ -60,13 +60,12 @@ export function isSuggestion(a: Approval): boolean {
 }
 
 /**
- * Whether an agent's card asks for something it could also be given in settings, and so wears
- * the Suggested mark beside the suggestions: its instructions, or an MCP server.
+ * Whether the approval is a proposal: a change to configuration an agent proposes, of any kind
+ * (a suggested rule or tool policy, its instructions, a task's schedule, an MCP server, shared
+ * memory). Its card has the Proposed mark and the proposals' frame (components/proposal.tsx).
  */
-export function looksSuggested(a: Approval): boolean {
-  return (
-    isSuggestion(a) || a.kind === "teammate.soul" || a.kind === "mcp.connect"
-  )
+export function isProposal(a: Approval): boolean {
+  return !!a.proposed
 }
 
 /**
@@ -648,6 +647,8 @@ export function approvalDecision(a: Approval): string {
   if (isSuggestion(a)) {
     if (a.status === "approved") return "Applied"
     if (a.status === "denied") return "Declined"
+    if (a.suggestion?.state === "withdrawn")
+      return `Withdrawn by ${a.suggestion.teammateName || "the agent"}`
     return a.suggestion?.state === "replaced"
       ? "Replaced by a newer one"
       : "Dismissed"
