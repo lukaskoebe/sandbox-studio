@@ -69,6 +69,28 @@ func (p PromptRequest) prompt() chat.Prompt {
 // Prompts carry base64 attachments: 10 MiB of files is about 13.4 MiB of JSON.
 const maxPromptBytes = 15 << 20
 
+// withBackground counts each chat's running background work into it: the jobs its agent
+// started and the tasks its harness reports. A count that can't be read leaves the chats as
+// they are.
+func (s *Server) withBackground(ctx context.Context, env string, list []store.Chat) []store.Chat {
+	jobs := map[string]int{}
+	if running, err := s.Store.Jobs(ctx, env, store.JobFilter{Running: true}, 500); err == nil {
+		for _, j := range running {
+			if j.ChatID != "" && j.Running() {
+				jobs[j.ChatID]++
+			}
+		}
+	}
+	for i, c := range list {
+		n := jobs[c.ID]
+		if s.Chats != nil {
+			n += len(s.Chats.BackgroundTasks(c.ID))
+		}
+		list[i].Background = n
+	}
+	return list
+}
+
 // registerChats adds chats (docs/design/chat-mode.md): conversations with a sandbox's
 // owner teammate, whose harness runs over ACP in the sandbox.
 func (s *Server) registerChats(api huma.API) {
@@ -77,7 +99,7 @@ func (s *Server) registerChats(api huma.API) {
 		Description: "All chats of the environment, most recently active first.",
 	}, func(ctx context.Context, in *envPath) (*struct{ Body []store.Chat }, error) {
 		list, err := s.Store.Chats(ctx, in.Env, "")
-		return &struct{ Body []store.Chat }{list}, apiError(err)
+		return &struct{ Body []store.Chat }{s.withBackground(ctx, in.Env, list)}, apiError(err)
 	})
 
 	huma.Register(api, huma.Operation{
@@ -87,7 +109,7 @@ func (s *Server) registerChats(api huma.API) {
 			return nil, err
 		}
 		list, err := s.Store.Chats(ctx, in.Env, in.ID)
-		return &struct{ Body []store.Chat }{list}, apiError(err)
+		return &struct{ Body []store.Chat }{s.withBackground(ctx, in.Env, list)}, apiError(err)
 	})
 
 	type createIn struct {

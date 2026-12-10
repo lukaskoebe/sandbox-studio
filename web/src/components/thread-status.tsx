@@ -34,6 +34,8 @@ export function ThreadDot({
       className={cn(
         "size-2 shrink-0 rounded-full",
         status === "working" && "animate-pulse bg-(--st-running)",
+        // Half of working: the running colour as a ring, and still.
+        status === "background" && "ring-2 ring-(--st-running) ring-inset",
         status === "waiting" && "bg-(--st-waiting)",
         (status === "done" || status === "ended") &&
           "ring-1 ring-muted-foreground/60 ring-inset",

@@ -5,7 +5,8 @@ import type { Chat } from "@/lib/chats"
  * A teammate's threads (docs/design/teammate-computer.md): its chats, and its agent working in
  * a terminal with no chat behind it, which Start work's "in a terminal" starts.
  */
-export type ThreadStatus = "working" | "waiting" | "terminal" | "done" | "ended"
+export type ThreadStatus =
+  "working" | "waiting" | "background" | "terminal" | "done" | "ended"
 
 /**
  * The approvals a chat waits on: its own permission asks, which its page answers. Its
@@ -19,6 +20,8 @@ export function chatApprovals(chat: Chat, approvals: Approval[]): Approval[] {
 export function chatStatus(chat: Chat, waiting: number): ThreadStatus {
   if (waiting > 0) return "waiting"
   if (chat.state === "running") return "working"
+  // Its turn is over and something it started still runs: a job, or a task of its harness.
+  if ((chat.background ?? 0) > 0) return "background"
   if (chat.state === "terminal") return "terminal"
   if (chat.state === "orphaned") return "ended"
   return "done"
@@ -27,6 +30,7 @@ export function chatStatus(chat: Chat, waiting: number): ThreadStatus {
 export const statusLabels: Record<ThreadStatus, string> = {
   working: "working",
   waiting: "needs you",
+  background: "in the background",
   terminal: "in the terminal",
   done: "done",
   ended: "ended",
@@ -48,7 +52,8 @@ export const deskGroupLabels: Record<DeskGroup, string> = {
 /** The desk's group for a thread in this state: a chat in the terminal counts as at work. */
 export function deskGroup(status: ThreadStatus): DeskGroup {
   if (status === "waiting") return "needs"
-  if (status === "working" || status === "terminal") return "working"
+  if (status === "working" || status === "background" || status === "terminal")
+    return "working"
   return "earlier"
 }
 
@@ -91,7 +96,10 @@ export function sidebarChats(
     b.updatedAt.localeCompare(a.updatedAt)
   )
   const live = (c: Chat) =>
-    c.state === "running" || c.state === "terminal" || waiting(c) > 0
+    c.state === "running" ||
+    c.state === "terminal" ||
+    (c.background ?? 0) > 0 ||
+    waiting(c) > 0
   const recent = sorted
     .filter((c) => !live(c) && now - Date.parse(c.updatedAt) < recentMs)
     .slice(0, recentCount)

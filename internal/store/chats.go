@@ -50,6 +50,9 @@ type Chat struct {
 	// Quiet marks the chat of a scheduled run that changed nothing the user must see, of a
 	// schedule that only tells the user when something changed (scheduled-tasks.md).
 	Quiet bool `json:"quiet,omitempty" doc:"A quiet scheduled run: it raised no card, made no write call, pushed nothing and changed no files, so it isn't news"`
+	// Background is no column: the API's chat lists count it, for the lists that mark a chat
+	// whose turn is over while something it started still runs.
+	Background int `json:"background,omitempty" doc:"The jobs and harness background tasks running for the chat now; only the chat lists say"`
 }
 
 // ChatTurn is one prompt and everything the agent did for it.

@@ -68,6 +68,10 @@ test("a chat's jobs show above the composer, with logs and Stop, and their end i
   const strip = main.getByRole("region", { name: "Background work" })
   await expect(strip).toContainText("2 running in the background")
   await expect(strip).toContainText("2 jobs")
+  // The sidebar marks the chat: its turn is over, and its jobs still run.
+  await expect(
+    page.getByRole("link", { name: /Run the tests\s*in the background/ })
+  ).toBeVisible({ timeout: 15_000 })
   await strip.getByRole("button", { name: /Show/ }).click()
   const dev = strip.locator('[data-job="dev"]')
   await expect(dev).toContainText("npm run dev")
