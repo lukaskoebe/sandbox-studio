@@ -1,7 +1,6 @@
 package agentmem
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -10,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
@@ -29,11 +30,9 @@ var tools = map[string]tool{
 }
 
 // decode reads tool arguments strictly: unknown fields, such as a teammate or scope the
-// agent made up, are refused rather than ignored.
+// agent made up, are refused rather than ignored, with the fields the tool takes.
 func decode(params json.RawMessage, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(params))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
+	if err := integrations.DecodeArgs(params, v); err != nil {
 		return userErrorf("invalid arguments: %v", err)
 	}
 	return nil
@@ -186,7 +185,7 @@ func entityID(name string) string {
 
 func (s *Service) toolRemember(ctx context.Context, c caller, params json.RawMessage) (any, error) {
 	var in struct {
-		Text     string `json:"text"`
+		Text     string `json:"text" also:"content"`
 		Kind     string `json:"kind"`
 		Entity   string `json:"entity"`
 		Scope    string `json:"scope"`
@@ -297,7 +296,7 @@ func (s *Service) ownFact(ctx context.Context, c caller, id string) (memory.Fact
 func (s *Service) toolCorrect(ctx context.Context, c caller, params json.RawMessage) (any, error) {
 	var in struct {
 		FactID string `json:"fact_id"`
-		Text   string `json:"text"`
+		Text   string `json:"text" also:"content"`
 	}
 	if err := decode(params, &in); err != nil {
 		return nil, err
@@ -378,7 +377,7 @@ type shareRequest struct {
 func (s *Service) toolShare(ctx context.Context, c caller, params json.RawMessage) (any, error) {
 	var in struct {
 		FactID string `json:"fact_id"`
-		Text   string `json:"text"`
+		Text   string `json:"text" also:"content"`
 		Kind   string `json:"kind"`
 		Entity string `json:"entity"`
 	}

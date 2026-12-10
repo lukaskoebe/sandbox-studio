@@ -3,7 +3,6 @@
 package tasks
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +11,8 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
@@ -419,7 +420,7 @@ func (s *Service) call(ctx context.Context, sb store.Sandbox, method string, par
 	case agentproto.MethodTaskAddNote:
 		var in struct {
 			TaskID string `json:"task_id"`
-			Note   string `json:"note"`
+			Note   string `json:"note" also:"content,text"`
 		}
 		if err := decode(params, &in); err != nil {
 			return nil, err
@@ -431,9 +432,7 @@ func (s *Service) call(ctx context.Context, sb store.Sandbox, method string, par
 
 // decode reads tool arguments strictly: an argument the tool doesn't take is refused.
 func decode(params json.RawMessage, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(params))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
+	if err := integrations.DecodeArgs(params, v); err != nil {
 		return userErrorf("invalid arguments: %v", err)
 	}
 	return nil
