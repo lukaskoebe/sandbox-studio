@@ -383,14 +383,25 @@ func (s *companions) runOnce(c *companion) (int, time.Duration, error) {
 	return code, time.Since(start), nil
 }
 
+// answers is whether something listens on addr. Nothing listening on a port in the ephemeral
+// range can still connect: Linux may pick that port as the dial's own source, and the socket
+// opens to itself.
+func answers(addr string) bool {
+	conn, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	return conn.LocalAddr().String() != conn.RemoteAddr().String()
+}
+
 // probe tries c's ready port until it answers or the run ends.
 func (s *companions) probe(c *companion, run int, exited <-chan struct{}, every time.Duration) {
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(c.spec.ReadyPort))
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
-		if conn, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
-			conn.Close()
+		if answers(addr) {
 			s.mu.Lock()
 			if c.run == run && !c.reaped {
 				c.ready, c.state = true, agentproto.CompanionRunning
