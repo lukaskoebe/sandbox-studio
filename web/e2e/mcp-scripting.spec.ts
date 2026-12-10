@@ -468,6 +468,67 @@ test("a watch's news goes into the chat that started it, as Studio's message", a
   await api.dismissApprovals()
 })
 
+test("a queued call denied with a note tells the agent in its chat", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const name = sandboxName("queue")
+  const slug = sandboxName("atlas")
+  const mcpId = await addTracker(api, env, slug, "Atlas desk")
+  await api.json("PATCH", `/api/environments/${env}/mcp/${mcpId}`, {
+    scripting: true,
+  })
+  const teammate = await addTeammate(api, env, `Kim ${slug.slice(-4)}`)
+  const id = await api.createSandbox(name, teammate)
+  await api.guestReady(id)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+
+  // create_issue is at review. Nobody answers while the call is held, so it is queued and
+  // the agent goes on: nothing waits for the answer any more.
+  const queued = await api.json<Call>(
+    "POST",
+    `/api/e2e/sandboxes/${id}/calls`,
+    {
+      method: "mcp_call",
+      params: {
+        server: slug,
+        tool: "create_issue",
+        arguments: { title: "Later" },
+      },
+      chat: chat.id,
+      wait: true,
+    }
+  )
+  expect(queued!.error).toBeUndefined()
+  expect((queued!.result as ScriptCall).status).toBe("awaiting approval")
+
+  await page.goto(`/e/${env}`)
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${name} wants to call create_issue on Atlas desk` })
+  await openRow(card)
+  await card.getByRole("button", { name: "Deny…" }).click()
+  const note = "Use the board instead; the tracker is frozen this week."
+  await page.getByRole("textbox", { name: "Note for the agent" }).fill(note)
+  await page.getByRole("button", { name: "Deny the call" }).click()
+  await expect(card).toHaveCount(0)
+
+  // The note is the agent's next message in the chat the call came from, and says what it answers.
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const main = page.getByRole("main")
+  await expect(main).toContainText(note)
+  await expect(main).toContainText(
+    "You denied the call: create_issue on Atlas desk"
+  )
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
+  await api.dismissApprovals()
+})
+
 test("a tool the server doesn't mark read-only can be watched once the user treats it as a read", async ({
   page,
   api,
