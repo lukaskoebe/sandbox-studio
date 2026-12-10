@@ -167,6 +167,39 @@ func remoteOn(forges []store.Forge, raw string) (store.Forge, string, bool) {
 	return store.Forge{}, "", false
 }
 
+// forgeOfClone names the one forge with an API that a clone in the sandbox's workspace has
+// repository on, or none: when the environment has fewer than two such forges, as reviewForge
+// then needs no name, when no clone has the repository, or when clones have it on several.
+func (s *Service) forgeOfClone(ctx context.Context, sb store.Sandbox, repository string) string {
+	forges, err := s.Store.Forges(ctx, sb.EnvironmentID)
+	if err != nil {
+		return ""
+	}
+	withAPI := map[string]bool{}
+	for _, f := range forges {
+		if HasAPI(f) {
+			withAPI[f.Name] = true
+		}
+	}
+	if len(withAPI) < 2 {
+		return ""
+	}
+	want := strings.TrimSuffix(strings.Trim(repository, "/"), ".git")
+	found := ""
+	for _, c := range s.sandboxClones(ctx, sb) {
+		for _, r := range c.Remotes {
+			if !withAPI[r.Forge] || !strings.EqualFold(strings.Trim(r.Repository, "/"), want) {
+				continue
+			}
+			if found != "" && found != r.Forge {
+				return ""
+			}
+			found = r.Forge
+		}
+	}
+	return found
+}
+
 // sandboxClones are the repositories in the sandbox's workspace and their remotes through
 // Studio, as the guest reports them, or none when Studio can't ask it.
 func (s *Service) sandboxClones(ctx context.Context, sb store.Sandbox) []agentproto.GitRepo {
@@ -194,9 +227,16 @@ func (s *Service) sandboxClones(ctx context.Context, sb store.Sandbox) []agentpr
 // computer the sandbox cloned it from (the `studio` command names the forge of origin): the one
 // forge with pull requests that prHomes finds. It leaves them as they are when it finds none, for
 // reviewForge to say why, and asks for the forge when it finds several.
+//
+// A tool that names a repository and no forge gets the forge the sandbox has that repository
+// from (forgeOfClone), so an environment with two forges needs none named for a repository
+// only one of them has.
 func (s *Service) pullRequestsOf(ctx context.Context, sb store.Sandbox, forge, repository string) (string, string, error) {
-	if forge == "" || repository == "" {
+	if repository == "" {
 		return forge, repository, nil
+	}
+	if forge == "" {
+		return s.forgeOfClone(ctx, sb, repository), repository, nil
 	}
 	f, err := s.Store.ForgeByName(ctx, sb.EnvironmentID, forge)
 	if err != nil || HasAPI(f) {

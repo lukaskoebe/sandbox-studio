@@ -104,7 +104,7 @@ func (s *Service) reviewForge(ctx context.Context, envID, name string) (store.Fo
 		switch {
 		case len(names) == 1:
 		case len(names) > 1:
-			return f, nil, integrations.ToolError("name the forge: one of %s", strings.Join(names, ", "))
+			return f, nil, integrations.ToolError("name the forge: one of %s. This computer has no clone that says which one the repository is on", strings.Join(names, ", "))
 		case len(without) == 0:
 			return f, nil, integrations.ToolError("this environment has no forges; the user adds one in Settings → Git forges")
 		default:

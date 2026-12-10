@@ -141,3 +141,40 @@ func TestForgeFilesGoFromAFolderToItsForge(t *testing.T) {
 		t.Fatalf("the clone's branch didn't carry over: %v", keys(files))
 	}
 }
+
+// Two forges with pull requests and a repository only one of them has: a tool that names the
+// repository alone answers from the forge the sandbox cloned it from.
+func TestPullRequestToolsFindTheForgeOfAClone(t *testing.T) {
+	svc, st, sb, _ := newReviewHarness(t)
+	sec := store.Secret{ID: store.NewID(), Name: "OTHER_TOKEN", Sealed: []byte("sealed"), Hosts: []string{"git.example.com"}, Placeholder: "studio-sec-other"}
+	if _, err := st.CreateForge(context.Background(), store.Forge{ID: store.NewID(), EnvironmentID: sb.EnvironmentID, Name: "other",
+		Kind: KindForgejo, BaseURL: "https://git.example.com"}, sec); err != nil {
+		t.Fatal(err)
+	}
+	// No clone says where the repository is: the agent names the forge.
+	_, err := callReviewTool(t, svc.toolPullRequestList, sb, `{"repository":"acme/web"}`)
+	if err == nil || !strings.Contains(err.Error(), "name the forge: one of") {
+		t.Fatalf("err %v", err)
+	}
+
+	g := &forgeGuest{branch: "main", remotes: []agentproto.GitRemote{{Name: "origin", Forge: "forge", Repository: "acme/web"}}}
+	svc.forgeState().guest = g
+	got, err := callReviewTool(t, svc.toolPullRequestList, sb, `{"repository":"acme/web"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["forge"] != "forge" || got["repository"] != "acme/web" {
+		t.Fatalf("listed %v", got)
+	}
+	read, err := callReviewTool(t, svc.toolPullRequestRead, sb, `{"repository":"acme/web","number":42}`)
+	if err != nil || read["title"] != "Apply coupon codes" {
+		t.Fatalf("read %v %v", read, err)
+	}
+
+	// The repository is cloned from both forges: Studio doesn't guess.
+	g.remotes = append(g.remotes, agentproto.GitRemote{Name: "mirror", Forge: "other", Repository: "acme/web"})
+	_, err = callReviewTool(t, svc.toolPullRequestList, sb, `{"repository":"acme/web"}`)
+	if err == nil || !strings.Contains(err.Error(), "name the forge: one of") {
+		t.Fatalf("err %v", err)
+	}
+}
