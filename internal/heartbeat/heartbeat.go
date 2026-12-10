@@ -290,8 +290,9 @@ func (s *Service) decide(ctx context.Context, t store.Teammate) (verdict, error)
 	return verdict{outcome: store.BeatStarted, chat: c.ID}, nil
 }
 
-// provider checks that t has a provider Studio holds an API key for. When it hasn't, the
-// reason says what to do.
+// provider checks that t has a provider that can answer: a subscription with its sign-in
+// stored, or one with the API key its kind needs. When it hasn't, the reason says what to do.
+// A lapsed sign-in is found when the chat starts, which is a reason too.
 func (s *Service) provider(ctx context.Context, t store.Teammate) (string, error) {
 	if t.ProviderID == "" {
 		return fmt.Sprintf("%s has no provider; choose one in its settings", t.Name), nil
@@ -300,9 +301,10 @@ func (s *Service) provider(ctx context.Context, t store.Teammate) (string, error
 	if err != nil {
 		return "", err
 	}
-	if k, _ := teammates.LookupKind(prov.Kind); !k.APIKey {
-		return fmt.Sprintf("provider %s needs a login", prov.Name), nil
-	} else if prov.SecretID == "" {
+	switch k, _ := teammates.LookupKind(prov.Kind); {
+	case k.Login && prov.SecretID == "":
+		return fmt.Sprintf("provider %s needs a sign-in", prov.Name), nil
+	case k.APIKey && !k.KeyOptional && prov.SecretID == "":
 		return fmt.Sprintf("provider %s needs its API key", prov.Name), nil
 	}
 	return "", nil

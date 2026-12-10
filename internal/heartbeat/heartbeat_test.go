@@ -189,10 +189,17 @@ func newFixture(t *testing.T) *fixture {
 		{ID: "p-anthropic", EnvironmentID: env.ID, Name: "anthropic", Kind: "anthropic_api"},
 		{ID: "p-openai", EnvironmentID: env.ID, Name: "openai", Kind: "openai_api"},
 		{ID: "p-sub", EnvironmentID: env.ID, Name: "claude", Kind: "claude_subscription"},
+		{ID: "p-signed", EnvironmentID: env.ID, Name: "claude max", Kind: "claude_subscription"},
+		{ID: "p-local", EnvironmentID: env.ID, Name: "local", Kind: "openai_compatible", BaseURL: "http://models.example.com/v1", Model: "local-model"},
 	} {
 		var key *store.Secret
-		if p.ID == "p-anthropic" {
+		switch p.ID {
+		case "p-anthropic":
 			key = sec
+		case "p-signed":
+			// What a subscription's sign-in stores.
+			key = &store.Secret{ID: "sec-login", EnvironmentID: env.ID, Name: "PROVIDER_CLAUDE_LOGIN", Sealed: []byte("sealed"),
+				Hosts: []string{"api.anthropic.com"}, Placeholder: "studio-sec-login"}
 		}
 		if _, err := st.CreateProvider(ctx, p, key); err != nil {
 			t.Fatal(err)
@@ -366,7 +373,25 @@ func TestBeatDecisions(t *testing.T) {
 				f.openTask("x", "")
 				f.sandbox(runtime.StatusRunning, true)
 			},
-			want: expect{logged: "needs a login"},
+			want: expect{logged: "needs a sign-in"},
+		},
+		{
+			name: "a signed-in subscription starts",
+			setup: func(f *fixture) {
+				f.teammateWith("p-signed")
+				f.openTask("x", "")
+				f.sandbox(runtime.StatusRunning, true)
+			},
+			want: expect{logged: "started", chat: true},
+		},
+		{
+			name: "a provider that takes no key starts",
+			setup: func(f *fixture) {
+				f.teammateWith("p-local")
+				f.openTask("x", "")
+				f.sandbox(runtime.StatusRunning, true)
+			},
+			want: expect{logged: "started", chat: true},
 		},
 		{
 			name: "a provider without its key is logged",
