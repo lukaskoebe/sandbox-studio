@@ -299,7 +299,9 @@ await step("approval", async () => {
     .first()
   await row.waitFor({ timeout: 30000 })
   await row.locator("[data-slot=approval-open]").click()
-  await row.getByRole("button", { name: "Allow", exact: true }).first().waitFor()
+  // Opened, the answers name how long they hold ("Always allow", "Allow once").
+  await row.getByRole("button", { name: /allow/i }).first().waitFor()
+  await row.getByRole("button", { name: "Show less" }).waitFor()
   await page.waitForTimeout(1500)
   await shot("approval")
   // Folded again, for Home's own picture.
