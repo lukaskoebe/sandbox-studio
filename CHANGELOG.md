@@ -29,6 +29,9 @@
 - **Pull request tools find the forge themselves.** With more than one forge, listing or
   reading a repository's pull requests failed with *name the forge* unless the agent guessed
   right. Studio now takes the forge the computer cloned that repository from.
+- **An unknown MCP tool's error names the one you likely meant.** `studio mcp` and a harness's
+  own call to a tool the server doesn't have now say *Did you mean …?* when a tool's name is
+  close. The call is still refused.
 - **Tools say which arguments they take.** A teammate that called `remember` or
   `task_add_note` with `content` got *unknown field*. Both now take `content` for their text,
   and an unknown argument's error lists the ones the tool takes.

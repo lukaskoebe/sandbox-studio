@@ -749,6 +749,10 @@ card. Studio holds the call for up to 30 seconds:
 
 - Allowed in time, Studio makes the call and the agent gets the server's answer.
 - Denied, the agent gets an error result with the user's note.
+- A tool the server doesn't have is refused, and the error names the tool the agent likely
+  meant when one is close ("tracker has no tool "get_issue". Did you mean
+  tracker_getIssue?", `agentproto.NearestName`: the same name written another way, one that
+  holds it, or one a typo away). Studio never runs a tool under a name the agent didn't give.
 - Denied later, once nothing waits for the answer (no held call, no `studio wait`), the note
   goes into the chat whose agent made the call, as the user's message marked **You denied the
   call:** *tool on server*; the agent is told the call did not run and not to make it again as

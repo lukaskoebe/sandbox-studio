@@ -189,7 +189,7 @@ func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPSer
 	for try := 0; ; try++ {
 		t, err := s.Store.MCPTool(ctx, m.ID, name)
 		if errors.Is(err, store.ErrNotFound) || err == nil && t.State == store.MCPToolRemoved {
-			return nil, nil, nil, invalidParams("%s has no tool %q", m.Slug, name)
+			return nil, nil, nil, invalidParams("%s has no tool %q%s", m.Slug, name, s.didYouMean(ctx, m, name))
 		}
 		if err != nil {
 			return nil, nil, nil, err

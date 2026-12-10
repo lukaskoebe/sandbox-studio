@@ -338,7 +338,15 @@ func mcpTool(ctx context.Context, c Caller, server, tool string, env CLIEnv) (mc
 			return t, ExitOK
 		}
 	}
-	fmt.Fprintf(env.Stderr, "studio mcp: %s has no tool %q; `studio mcp %s` lists them\n", srv.Slug, tool, srv.Slug)
+	hint := ""
+	names := make([]string, 0, len(tools))
+	for _, t := range tools {
+		names = append(names, t.Name)
+	}
+	if near := agentproto.NearestName(tool, names); near != "" {
+		hint = ". Did you mean " + near + "?"
+	}
+	fmt.Fprintf(env.Stderr, "studio mcp: %s has no tool %q%s; `studio mcp %s` lists them\n", srv.Slug, tool, hint, srv.Slug)
 	return mcpToolDef{}, ExitUsage
 }
 

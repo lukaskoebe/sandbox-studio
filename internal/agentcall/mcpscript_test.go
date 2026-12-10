@@ -104,6 +104,9 @@ func TestMCPFlags(t *testing.T) {
 	if r := runCLI(t, f, "", nil, "mcp", "jira", "nope"); r.code != ExitUsage || !strings.Contains(r.stderr, `jira has no tool "nope"`) {
 		t.Fatalf("unknown tool: code %d, stderr %q", r.code, r.stderr)
 	}
+	if r := runCLI(t, f, "", nil, "mcp", "jira", "serach"); r.code != ExitUsage || !strings.Contains(r.stderr, `has no tool "serach". Did you mean search?`) {
+		t.Fatalf("a tool a typo away: code %d, stderr %q", r.code, r.stderr)
+	}
 }
 
 // collidingTools is a server whose tool has arguments named like the command's own flags.

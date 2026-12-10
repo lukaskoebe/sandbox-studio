@@ -12,6 +12,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -406,6 +407,26 @@ func (s *Service) scriptCall(ctx context.Context, sb store.Sandbox, params json.
 	return ScriptAnswer{Status: "done", Result: res, Edited: edit}, nil
 }
 
+// didYouMean is what an unknown tool's error adds when the server has a tool with a name
+// close to it: ". Did you mean x?". The call is still refused: Studio runs no tool the agent
+// didn't name.
+func (s *Service) didYouMean(ctx context.Context, m store.MCPServer, tool string) string {
+	tools, err := s.Store.MCPTools(ctx, m.ID)
+	if err != nil {
+		return ""
+	}
+	var names []string
+	for _, t := range tools {
+		if t.State != store.MCPToolRemoved {
+			names = append(names, t.Name)
+		}
+	}
+	if near := agentproto.NearestName(tool, names); near != "" {
+		return ". Did you mean " + near + "?"
+	}
+	return ""
+}
+
 // scriptTarget is the server and tool a command names, refused as Studio would refuse a call.
 func (s *Service) scriptTarget(ctx context.Context, sb store.Sandbox, server, tool string) (store.MCPServer, store.MCPTool, error) {
 	m, err := s.assigned(ctx, sb, strings.TrimSpace(server))
@@ -417,7 +438,7 @@ func (s *Service) scriptTarget(ctx context.Context, sb store.Sandbox, server, to
 	}
 	t, err := s.Store.MCPTool(ctx, m.ID, tool)
 	if errors.Is(err, store.ErrNotFound) || err == nil && t.State == store.MCPToolRemoved {
-		return m, t, integrations.ToolError("%s has no tool %q; `studio mcp %s` lists them", m.Slug, tool, m.Slug)
+		return m, t, integrations.ToolError("%s has no tool %q%s; `studio mcp %s` lists them", m.Slug, tool, s.didYouMean(ctx, m, tool), m.Slug)
 	}
 	if err != nil {
 		return m, t, err

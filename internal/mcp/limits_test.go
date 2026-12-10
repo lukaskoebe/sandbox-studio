@@ -291,8 +291,12 @@ func TestScriptingGate(t *testing.T) {
 	if again, _ := callCmd(f.sb, "echo"); again.Approval != card.ID {
 		t.Fatalf("a second command raised another card: %+v", again)
 	}
-	if _, err := callCmd(f.sb, "nope"); err == nil || !strings.Contains(err.Error(), `has no tool "nope"`) {
+	if _, err := callCmd(f.sb, "nope"); err == nil || !strings.Contains(err.Error(), `has no tool "nope";`) {
 		t.Fatalf("an unknown tool: %v", err)
+	}
+	// A name close to a tool's is still refused, with the tool it likely meant.
+	if _, err := callCmd(f.sb, "Echo-"); err == nil || !strings.Contains(err.Error(), `has no tool "Echo-". Did you mean echo?`) {
+		t.Fatalf("a tool's name written another way: %v", err)
 	}
 	f.decide(KindScripting, card, Decision{Action: Allow})
 	if m, _ = f.st.MCPServer(f.ctx, m.EnvironmentID, m.ID); !m.Scripting {
