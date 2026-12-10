@@ -50,3 +50,57 @@ export function saveDraft(key: string | undefined, d: Draft) {
     // The in-memory draft still comes back when the user returns.
   }
 }
+
+// What the user sent from a composer, by its draft key, oldest first: the messages Up brings
+// back, as a shell's history does. In sessionStorage, so a reload keeps them for the tab.
+const sent = new Map<string, string[]>()
+const sentKey = (key: string) => `studio.sent.${key}`
+const maxSent = 50
+
+/** The messages sent from the composer under key, oldest first. */
+export function sentHistory(key: string | undefined): string[] {
+  if (!key) return []
+  const kept = sent.get(key)
+  if (kept) return kept
+  let list: string[] = []
+  try {
+    const raw = sessionStorage.getItem(sentKey(key))
+    const parsed: unknown = raw ? JSON.parse(raw) : []
+    if (Array.isArray(parsed))
+      list = parsed.filter((t): t is string => typeof t === "string")
+  } catch {
+    // No storage, or something else's value: the history starts empty.
+  }
+  sent.set(key, list)
+  return list
+}
+
+/** Adds text to the messages sent under key; the same text again moves to the end. */
+export function rememberSent(key: string | undefined, text: string) {
+  if (!key || !text.trim()) return
+  const list = [...sentHistory(key).filter((t) => t !== text), text].slice(
+    -maxSent
+  )
+  sent.set(key, list)
+  try {
+    sessionStorage.setItem(sentKey(key), JSON.stringify(list))
+  } catch {
+    // The in-memory history still serves this page.
+  }
+}
+
+/**
+ * The messages Up and Down walk through in a composer: the chat's own earlier messages, then
+ * what this tab sent that they don't have yet, oldest first and each text once.
+ */
+export function recallList(earlier: string[], sentHere: string[]): string[] {
+  const out: string[] = []
+  for (const t of [...earlier, ...sentHere]) {
+    const text = t.trim()
+    if (!text) continue
+    const at = out.indexOf(text)
+    if (at >= 0) out.splice(at, 1)
+    out.push(text)
+  }
+  return out
+}

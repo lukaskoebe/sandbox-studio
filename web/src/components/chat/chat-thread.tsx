@@ -384,6 +384,7 @@ function ChatLog({
               <ChatComposer
                 env={env}
                 chat={chat}
+                history={sentBefore(items, turns)}
                 queued={queued}
                 context={latestContext(turns)}
                 teammateName={teammateName}
@@ -582,9 +583,29 @@ type Sending = {
   sent?: boolean
 }
 
+/**
+ * The user's own messages in the turns the page has, oldest first, for the composer's Up: each
+ * turn's messages, the ones sent into it while it ran too, or its prompt when its items aren't
+ * loaded. What Studio or Lead wrote for the user isn't theirs to send again.
+ */
+function sentBefore(items: ChatItem[], turns: ChatTurn[]) {
+  const out: string[] = []
+  for (const t of turns) {
+    if (t.origin === "terminal") continue
+    const own = items
+      .filter((i) => i.turnId === t.id && i.kind === "user" && i.user)
+      .filter(({ user: u }) => !u?.lead && !u?.watch && !u?.job && !u?.reminder)
+      .map((i) => i.user?.text ?? "")
+    for (const text of own.length > 0 ? own : [t.prompt ?? ""])
+      if (text.trim()) out.push(text)
+  }
+  return out
+}
+
 function ChatComposer({
   env,
   chat,
+  history,
   queued,
   context,
   teammateName,
@@ -593,6 +614,8 @@ function ChatComposer({
 }: {
   env: string
   chat: Chat
+  /** The user's earlier messages in the chat, oldest first. */
+  history: string[]
   queued: QueuedPrompt[]
   /** How full the agent's context is, once it said. */
   context?: ContextUse
@@ -739,6 +762,7 @@ function ChatComposer({
         insert={insert}
         mentionsIn={{ env, sandbox: chat.sandboxId, chat: chat.id }}
         draft={`chat:${chat.id}`}
+        history={history}
         onInput={wake.wake}
         hint={
           (teammate || context || chat.state === "running") && (

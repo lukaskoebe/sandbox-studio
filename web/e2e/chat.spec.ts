@@ -316,6 +316,68 @@ test("a chat keeps what was typed but not sent while the user is elsewhere", asy
   await expect(box).toHaveValue("")
 })
 
+// Up in the empty box walks back through what the user sent, as a shell's history does, and Down
+// forward again; text the user is typing stays theirs.
+test("Up and Down in the empty composer recall the messages sent before", async ({
+  page,
+  api,
+  env,
+}) => {
+  const teammate = await addTeammate(
+    api,
+    env,
+    `Recall ${Math.random().toString(36).slice(2, 6)}`
+  )
+  const id = await api.createSandbox(sandboxName("recall"), teammate)
+  await api.guestReady(id)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  const main = page.getByRole("main")
+  const box = main.getByRole("textbox", { name: "Message" })
+
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue("")
+  for (const text of ["First question", "Second question"]) {
+    await box.fill(text)
+    await box.press("Enter")
+    await expect(box).toHaveValue("")
+    await expect(main).toContainText(text)
+  }
+
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue("Second question")
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue("First question")
+  // The oldest stays; Down goes forward and at last empties the box.
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue("First question")
+  await box.press("ArrowDown")
+  await expect(box).toHaveValue("Second question")
+  await box.press("ArrowDown")
+  await expect(box).toHaveValue("")
+
+  // A recalled message that was edited is a draft: the arrows move the caret in it.
+  await box.press("ArrowUp")
+  await box.pressSequentially(" again")
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue("Second question again")
+  // What is being typed is never replaced.
+  await box.fill("Something new")
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue("Something new")
+  await box.fill("")
+
+  // Another tab has no history of its own: the chat's messages serve.
+  await page.evaluate(() => sessionStorage.clear())
+  await page.reload()
+  await expect(main).toContainText("Second question")
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue("Second question")
+})
+
 // The teammate's home is quiet until a thread has something this browser hasn't seen: then its
 // card says New, until it is opened.
 test("a long chat opens on its last turns and loads the earlier ones", async ({

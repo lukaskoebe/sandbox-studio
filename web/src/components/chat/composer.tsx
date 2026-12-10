@@ -23,7 +23,13 @@ import { Textarea } from "@/components/ui/textarea"
 import type { components } from "@/lib/api/schema.gen"
 import { maxAttachmentBytes, readBase64 } from "@/lib/chats"
 import { pastedFiles } from "@/lib/clipboard"
-import { loadDraft, saveDraft } from "@/lib/drafts"
+import {
+  loadDraft,
+  recallList,
+  rememberSent,
+  saveDraft,
+  sentHistory,
+} from "@/lib/drafts"
 import { isComposing } from "@/lib/keys"
 import {
   activeQuery,
@@ -66,6 +72,7 @@ export function Composer({
   insert,
   mentionsIn,
   draft,
+  history,
   onInput,
   sendLabel,
   className,
@@ -102,6 +109,12 @@ export function Composer({
    * a chat's ID: navigating back brings them back.
    */
   draft?: string
+  /**
+   * The user's earlier messages here, oldest first, such as a chat's: Up in an empty box
+   * brings the last one back and walks on from there, as a shell's history does. What this
+   * tab sent from the composer joins them.
+   */
+  history?: string[]
   /** Called as the user types, such as to start the computer the message is for. */
   onInput?: () => void
   /** What sending does, in words on the button, such as "Add task"; without, an arrow. */
@@ -129,11 +142,14 @@ export function Composer({
   const [mentions, setMentions] = useState<Mention[]>(
     () => loadDraft(draft).mentions
   )
+  // Recall: which earlier message Up brought into the empty box, counted from the newest.
+  const [recall, setRecall] = useState<number>()
   // Another draft key, as when one composer moves to another chat, swaps the drafts.
   const [draftKey, setDraftKey] = useState(draft)
   if (draft !== draftKey) {
     const d = loadDraft(draft)
     setDraftKey(draft)
+    setRecall(undefined)
     setText(d.text)
     setFiles(d.files)
     setMentions(d.mentions)
@@ -141,6 +157,18 @@ export function Composer({
   useEffect(() => {
     saveDraft(draftKey, { text, files, mentions })
   }, [draftKey, text, files, mentions])
+  const recallable = () => recallList(history ?? [], sentHistory(draftKey))
+  // Moves through the earlier messages: older with Up, newer with Down. False when there is
+  // nowhere to go, so the key does what it does in any text box.
+  const recallBy = (older: boolean) => {
+    const list = recallable()
+    const at = (recall ?? -1) + (older ? 1 : -1)
+    if (at >= list.length || at < -1) return false
+    setRecall(at === -1 ? undefined : at)
+    // Down past the newest empties the box again.
+    setText(at === -1 ? "" : list[list.length - 1 - at])
+    return true
+  }
   const [caret, setCaret] = useState(0)
   // The @ that Esc closed the picker at, so it stays closed until another.
   const [dismissed, setDismissed] = useState<number>()
@@ -257,6 +285,8 @@ export function Composer({
       setMentions((m) => [...sentDraft.mentions, ...m])
     }
     const sent = keptMentions(text, mentions)
+    rememberSent(draftKey, text.trim())
+    setRecall(undefined)
     // It leaves before its files are read, so what is typed meanwhile stays.
     setText("")
     setFiles([])
@@ -313,6 +343,33 @@ export function Composer({
         e.preventDefault()
         e.stopPropagation()
         setDismissed(at.at)
+        return
+      }
+    }
+    // Up in an empty box, or while walking the earlier messages with the caret on the first
+    // line, brings an older one; Down on the last line a newer one, and at last the empty box.
+    if (
+      (e.key === "ArrowUp" || e.key === "ArrowDown") &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !isComposing(e)
+    ) {
+      const el = e.currentTarget
+      const collapsed = el.selectionStart === el.selectionEnd
+      const up = e.key === "ArrowUp"
+      const edge = up
+        ? !text.slice(0, el.selectionStart).includes("\n")
+        : !text.slice(el.selectionEnd).includes("\n")
+      const walking = recall !== undefined
+      if (collapsed && edge && (walking || (up && !text)) && recallBy(up)) {
+        e.preventDefault()
+        // The caret goes to the end, where typing continues the message.
+        requestAnimationFrame(() => {
+          const end = el.value.length
+          el.setSelectionRange(end, end)
+        })
         return
       }
     }
@@ -396,6 +453,8 @@ export function Composer({
             value={text}
             onChange={(e) => {
               setText(e.target.value)
+              // An edit makes the recalled message the user's own draft.
+              setRecall(undefined)
               setCaret(e.target.selectionStart)
               if (e.target.value.trim()) onInput?.()
             }}
