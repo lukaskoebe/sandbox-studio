@@ -154,3 +154,30 @@ func TestWithheldNameIsDialedByName(t *testing.T) {
 		t.Fatalf("a resolver heard of the name %d times", n)
 	}
 }
+
+// An address that isn't public stays from a sandbox whose name isn't on the local network list:
+// its lookup fails, and the connection log says why, since the failure alone looks like a name
+// that doesn't exist.
+func TestDNSHooksKeepPrivateAnswers(t *testing.T) {
+	conns := &ConnLog{}
+	g := &Gateway{Policy: &fakePolicy{}, Conns: conns, Log: slog.New(slog.DiscardHandler)}
+	hooks := g.dnsHooks(store.Sandbox{ID: "sb1", EnvironmentID: "env"})
+	for _, public := range []string{"93.184.216.34", "2606:2800:220:1::1", "64:ff9b::5db8:d822"} {
+		if hooks.Private("www.example.com", netip.MustParseAddr(public)) {
+			t.Errorf("%s is kept from the sandbox", public)
+		}
+	}
+	if len(conns.List("sb1")) != 0 {
+		t.Fatalf("a public answer was logged: %+v", conns.List("sb1"))
+	}
+	for _, private := range []string{"10.1.2.3", "192.168.1.20", "127.0.0.1", "169.254.169.254", "100.64.0.1", "198.18.0.1", "fd00::1", "::1", "64:ff9b::a01:203"} {
+		if !hooks.Private("registry.company.local", netip.MustParseAddr(private)) {
+			t.Errorf("%s reaches the sandbox", private)
+		}
+	}
+	logged := conns.List("sb1")
+	if len(logged) != 1 || logged[0].Host != "registry.company.local" || logged[0].Source != "dns" || logged[0].Verdict != VerdictDenied ||
+		!strings.Contains(logged[0].Error, "resolves to 10.1.2.3") || !strings.Contains(logged[0].Error, "local network list") {
+		t.Fatalf("connection log: %+v", logged)
+	}
+}

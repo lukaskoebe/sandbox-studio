@@ -249,3 +249,76 @@ func TestVirtualAddressesAreBounded(t *testing.T) {
 		t.Fatalf("%d names remembered", n)
 	}
 }
+
+// An answer with an address the Private hook refuses is NXDOMAIN whole, and its names aren't
+// remembered: a name must not be pointed at the local network. A virtualized name's answers
+// never reach the hook, since the sandbox gets virtual addresses for them.
+func TestPrivateAnswersGetNXDOMAIN(t *testing.T) {
+	up := startUpstream(t, fakeAnswer) // www.example.test: A 192.0.2.10, AAAA 2001:db8::10
+	srv := listen(t, up.addr)
+	var asked []netip.Addr
+	refuse := netip.MustParseAddr("2001:db8::10")
+	srv.SetHooks(Hooks{Private: func(name string, addr netip.Addr) bool {
+		if name != "www.example.test" {
+			t.Errorf("asked about %q", name)
+		}
+		asked = append(asked, addr)
+		return addr == refuse
+	}})
+	h, answers := parseReply(t, udpExchange(t, srv.Addr(), buildQuery(0x51, wwwName, dnsmessage.TypeA)))
+	if h.ID != 0x51 || h.RCode != dnsmessage.RCodeNameError || len(answers) != 0 {
+		t.Fatalf("an answer with a refused address: %+v %v", h, answers)
+	}
+	if len(asked) != 2 || asked[0] != netip.MustParseAddr("192.0.2.10") || asked[1] != refuse {
+		t.Fatalf("addresses asked about: %v", asked)
+	}
+	asked = nil
+	if _, ok := srv.Names.Lookup(netip.MustParseAddr("192.0.2.10")); ok {
+		t.Fatal("a refused answer's address was remembered")
+	}
+
+	// An AAAA question gets no records in place of the refused ones, and no NXDOMAIN: the
+	// name may still have addresses the sandbox is told.
+	h, answers = parseReply(t, udpExchange(t, srv.Addr(), buildQuery(0x54, wwwName, dnsmessage.TypeAAAA)))
+	if h.ID != 0x54 || h.RCode != dnsmessage.RCodeSuccess || len(answers) != 0 {
+		t.Fatalf("an AAAA answer with a refused address: %+v %v", h, answers)
+	}
+	asked = nil
+
+	// Nothing refused: the answer goes through as the upstream gave it.
+	refuse = netip.Addr{}
+	h, answers = parseReply(t, udpExchange(t, srv.Addr(), buildQuery(0x52, wwwName, dnsmessage.TypeA)))
+	if h.RCode != dnsmessage.RCodeSuccess || len(answers) != 3 {
+		t.Fatalf("an answer nothing refuses: %+v %v", h, answers)
+	}
+	if name, ok := srv.Names.Lookup(netip.MustParseAddr("192.0.2.10")); !ok || name != "www.example.test" {
+		t.Fatalf("its address: %q %v", name, ok)
+	}
+
+	// A name on the local network list is answered with virtual addresses and never asked about.
+	asked = nil
+	srv.SetHooks(Hooks{
+		Virtualize: func(string) bool { return true },
+		Private:    func(string, netip.Addr) bool { asked = append(asked, netip.Addr{}); return true },
+	})
+	h, answers = parseReply(t, udpExchange(t, srv.Addr(), buildQuery(0x53, wwwName, dnsmessage.TypeA)))
+	if h.RCode != dnsmessage.RCodeSuccess || len(answers) != 1 || !netip.MustParsePrefix("198.18.0.0/15").Contains(answers[0].addr) || len(asked) != 0 {
+		t.Fatalf("a virtualized name: %+v %v, asked %d times", h, answers, len(asked))
+	}
+}
+
+// A server that follows a list asks the resolvers it names at each query, so a change of the
+// host's resolvers reaches lookups without a restart.
+func TestFollowAsksTheResolversOfNow(t *testing.T) {
+	old := startUpstream(t, fakeAnswer)
+	fresh := startUpstream(t, fakeAnswer)
+	srv := listen(t, old.addr)
+	current := []string{old.addr}
+	srv.Follow(func() []string { return current })
+	udpExchange(t, srv.Addr(), buildQuery(1, wwwName, dnsmessage.TypeA))
+	current = []string{fresh.addr}
+	udpExchange(t, srv.Addr(), buildQuery(2, wwwName, dnsmessage.TypeA))
+	if len(old.queries()) != 1 || len(fresh.queries()) != 1 {
+		t.Fatalf("queries: %d to the first resolver, %d to the one that replaced it", len(old.queries()), len(fresh.queries()))
+	}
+}

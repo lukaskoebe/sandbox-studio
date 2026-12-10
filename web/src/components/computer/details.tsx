@@ -250,6 +250,23 @@ export function ComputerDetails({
             </Button>
           </div>
         )}
+        {sb.localNamesRefused && !building && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-2.5 rounded-(--radius) border border-(--st-waiting)/45 bg-(--st-waiting)/8 px-3 py-2"
+          >
+            <WarningIcon className="size-4 shrink-0 text-(--st-waiting-fg) dark:text-(--st-waiting)" />
+            <span className="min-w-0 flex-[1_1_15rem]">
+              <b className="font-semibold">Can&apos;t look up .local names</b>.
+              This computer was made by Studio 0.38 or older, where a name
+              ending in .local never resolves, even one on the local network
+              list. Rebase it once and it does.
+            </span>
+            <Button size="sm" disabled={!copies} onClick={open("rebase")}>
+              Rebase…
+            </Button>
+          </div>
+        )}
         <div className="-mb-4 columns-[16.5rem] gap-4">
           <Card
             label="State"

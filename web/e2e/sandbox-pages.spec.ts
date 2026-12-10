@@ -373,6 +373,71 @@ test("the computer's Details open fork and rebase, and link the export", async (
 // A sandbox made by an older Studio runs that release's base image: its menu says so and
 // rebases it onto the current one from its Details, and Home lists it until the notice is
 // dismissed.
+// microsandbox 0.8 answers every name under .local itself in a VM made by Studio 0.38 or older,
+// so a company's .local hosts on the local network list never resolve there. Such a computer says
+// so once its environment lists such a name, and a rebase gives it a VM that looks them up.
+test("a computer that can't look up .local names says so once the environment lists one", async ({
+  page,
+  api,
+  env,
+}) => {
+  type Entry = { host: string; ports: number[] | null }
+  const url = `/api/environments/${env}/private-hosts`
+  const before = (await api.json<Entry[] | null>("GET", url)) ?? []
+  const name = sandboxName("old-dns")
+  const id = await api.createSandbox(name)
+  const screen = await screenOf(page, env, id, name)
+  await api.json("PUT", `/api/e2e/sandboxes/${id}/resolver`, { old: true })
+  const refused = async () =>
+    (
+      await api.json<{ localNamesRefused?: boolean }>(
+        "GET",
+        `/api/environments/${env}/sandboxes/${id}`
+      )
+    )?.localNamesRefused ?? false
+  try {
+    // Nothing to say while the environment lists no such name. Views read the list again
+    // within ten seconds, and an earlier test of this Studio may have listed one.
+    const others = before
+      .filter((h) => !h.host.endsWith(".local"))
+      .map((h) => ({ host: h.host, ports: h.ports ?? [] }))
+    await api.json("PUT", url, { hosts: others })
+    await expect.poll(refused, { timeout: 20_000 }).toBe(false)
+    await api.json("PUT", url, {
+      hosts: [...others, { host: "*.company.local", ports: [443] }],
+    })
+    await expect.poll(refused, { timeout: 20_000 }).toBe(true)
+    await page.reload()
+    const details = await detailsOf(screen, name)
+    const note = details.getByRole("status").filter({
+      hasText: "Can't look up .local names",
+    })
+    await expect(note).toContainText(
+      "This computer was made by Studio 0.38 or older, where a name ending in .local never resolves, even one on the local network list. Rebase it once and it does."
+    )
+    await note.getByRole("button", { name: "Rebase…" }).click()
+    const dialog = page.getByRole("dialog", { name: `Rebase ${name}` })
+    await expect(
+      dialog.getByRole("radio", { name: "The current base image" })
+    ).toBeChecked()
+    await page.keyboard.press("Escape")
+    await expect(dialog).toBeHidden()
+
+    // A VM that looks them up, as a new one and a rebased one do, says nothing.
+    const fresh = sandboxName("new-dns")
+    const freshID = await api.createSandbox(fresh)
+    const other = await api.json<{ localNamesRefused?: boolean }>(
+      "GET",
+      `/api/environments/${env}/sandboxes/${freshID}`
+    )
+    expect(other?.localNamesRefused ?? false).toBe(false)
+  } finally {
+    await api.json("PUT", url, {
+      hosts: before.map((h) => ({ host: h.host, ports: h.ports ?? [] })),
+    })
+  }
+})
+
 test("a computer on an older base says so and rebases onto the current one", async ({
   page,
   api,

@@ -94,6 +94,8 @@ type Manager struct {
 	copySlot     chan struct{}
 	// storage is the VMs whose disks msb has yet to move; see movedisks.go.
 	storage storageStates
+	// localNames caches which VMs can't look up the names under .local their environment lists.
+	localNames localNames
 
 	configuring sync.Map // sandbox ID → chan struct{}, see Configure
 	autoFailed  sync.Map // sandbox ID → when its scheduled checkpoint last failed, see scheduledCheckpoint
@@ -158,6 +160,7 @@ type View struct {
 	LowDisks                   []agentproto.Disk `json:"lowDisks,omitempty" doc:"The sandbox's disks that are nearly full, as its guest said within the last minute while a tab was open; absent when none is"`
 	Repairable                 bool              `json:"repairable,omitempty" doc:"With status absent: microsandbox lost the record of the sandbox's VM but its disks are still on hand, so repairSandboxVM can give it a new record and start it"`
 	OldDiskLayout              bool              `json:"oldDiskLayout,omitempty" doc:"microsandbox keeps the sandbox's disks in its layout from before 0.7.12 and won't start or copy the sandbox until moveSandboxDisks moves them; a running one runs as the older microsandbox started it"`
+	LocalNamesRefused          bool              `json:"localNamesRefused,omitempty" doc:"The environment's local network list has a name under .local, and the sandbox's VM can't look such names up: it was made by Studio 0.38 or older, or forked or restored from one that was. A rebase or a disk resize gives it a VM that can"`
 }
 
 // AgentInfo describes a connected guest agent.
@@ -939,6 +942,7 @@ func (m *Manager) withAgent(v View) View {
 	v = m.withProgress(v)
 	v.Repairable = m.repairable(v)
 	v.OldDiskLayout = m.oldDiskLayout(VMName(v.Sandbox))
+	v.LocalNamesRefused = v.Status != runtime.StatusAbsent && m.localNamesRefused(v.Sandbox)
 	return v
 }
 

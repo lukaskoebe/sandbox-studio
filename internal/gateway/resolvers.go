@@ -13,7 +13,10 @@ import (
 // which names each sandbox looked up.
 type Resolvers struct {
 	Upstreams []string
-	Log       *slog.Logger
+	// Follow, if set, is asked for the resolvers at every lookup, in place of Upstreams: the
+	// host's change when a VPN connects (dnsproxy.System).
+	Follow func() []string
+	Log    *slog.Logger
 
 	mu      sync.Mutex
 	servers map[string]*dnsproxy.Server
@@ -32,6 +35,9 @@ func (r *Resolvers) Start(sandboxID string, port int, hooks dnsproxy.Hooks) erro
 		return err
 	}
 	s.SetHooks(hooks)
+	if r.Follow != nil {
+		s.Follow(r.Follow)
+	}
 	if r.servers == nil {
 		r.servers = map[string]*dnsproxy.Server{}
 	}

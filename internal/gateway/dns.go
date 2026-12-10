@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"context"
+	"fmt"
+	"net/netip"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/dnsproxy"
@@ -23,7 +25,35 @@ func (g *Gateway) dnsHooks(sb store.Sandbox) dnsproxy.Hooks {
 		Virtualize: func(name string) bool { return g.privateName(sb.EnvironmentID, name) },
 		Withhold:   func(name string) bool { return !g.resolvable(sb, name) },
 		Withheld:   func(name, kind string) { g.logWithheld(sb, name, kind) },
+		Private:    func(name string, addr netip.Addr) bool { return g.privateAnswer(sb, name, addr) },
 	}
+}
+
+// nat64 is the well-known prefix a DNS64 resolver puts IPv4 addresses in (RFC 6052).
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
+
+// privateAnswer reports whether addr, which the host's resolvers answered for name, must stay
+// from sb: an address that isn't public. A sandbox reaches one only by a name on the local
+// network list, whose lookups never come here (Virtualize), so this is a name that is allowed
+// but not listed, or a public name pointed at the local network. Its lookup fails, which would
+// look like a name that doesn't exist: the sandbox's connection log says what it is, once a
+// minute per name.
+func (g *Gateway) privateAnswer(sb store.Sandbox, name string, addr netip.Addr) bool {
+	// DNS64 answers an IPv4-only name with its address inside the NAT64 prefix: that is the
+	// name's public address, not a way into the local network.
+	if nat64.Contains(addr) {
+		b := addr.As16()
+		addr = netip.AddrFrom4([4]byte(b[12:]))
+	}
+	if policy.Public(addr) {
+		return false
+	}
+	if g.Conns != nil && validHost(name) && g.logRefusal(sb.ID, name) {
+		entry := g.Conns.add(sb.ID, Conn{Host: name, Address: name, Source: "dns"})
+		g.Conns.finish(entry, VerdictDenied, "", fmt.Sprintf("the name resolves to %s, which isn't a public address, so the sandbox wasn't told it: "+
+			"it reaches the host once the name is on the local network list in Settings → Ports and LAN", addr), 0, 0)
+	}
+	return true
 }
 
 // resolvable reports whether sb's lookups of name may leave Studio. If that can't be told, they

@@ -5046,9 +5046,11 @@ export interface components {
             gitCredential?: components["schemas"]["GitCredentialPayload"];
             /** @description A commit or tag Studio signed with the user's SSH key */
             gitSign?: components["schemas"]["SignPayload"];
+            /** @description Whether an action is held for this approval's answer now: a connection, a tool call, a command that asks for credentials, an agent's own permission request. Absent when nothing waits, as after the hold ran out or a restart: an answer then only helps the next attempt, or runs a queued call */
+            held?: boolean;
             /**
              * Format: date-time
-             * @description When the last connection held for this approval gives up; absent when nothing holds it open, so an answer only helps the next attempt
+             * @description When the last action held for this approval gives up. Absent when nothing is held, and when what is held waits for as long as it takes, as an agent's permission request does
              */
             heldUntil?: string;
             id: string;
@@ -5080,6 +5082,8 @@ export interface components {
             network?: components["schemas"]["NetworkRequest"];
             /** @description Set when a network request was decided for its one connection, without a rule */
             once?: boolean;
+            /** @description For a kind with which an agent proposes a change to configuration (a suggested rule or tool policy, a teammate's instructions, a task's schedule, an MCP server, shared memory): what it changes, where in the environment file, the change as lines of that file, and why it can't be applied once what it was proposed against changed */
+            proposed?: components["schemas"]["ProposedChange"];
             /** @description An agent offers a report, for Studio's developers, of something in Studio or its computer that confused or misled it */
             report?: components["schemas"]["Payload"];
             /** @description Set when the user undid an AI reviewer's decision and its rule was deleted */
@@ -5481,6 +5485,8 @@ export interface components {
             asked?: unknown;
             /** @description What the user changed, in order */
             changes?: components["schemas"]["ArgChange"][] | null;
+            /** @description The chat whose agent made the call, when Studio knows it: where a note on denying it goes once nothing waits for the answer */
+            chatId?: string;
             /** @description The computer whose agent made the call */
             computer: string;
             /** @description The tool's description, in full */
@@ -5547,6 +5553,11 @@ export interface components {
         };
         Chat: {
             acpSessionId?: string;
+            /**
+             * Format: int64
+             * @description The jobs and harness background tasks running for the chat now; only the chat lists say
+             */
+            background?: number;
             /** Format: date-time */
             createdAt: string;
             environmentId: string;
@@ -7086,9 +7097,11 @@ export interface components {
             setAt: string;
         };
         FromSuggestion: {
-            /** @description The suggestion's approval */
+            /** @description The note is on an MCP call the user denied, not on a suggested change */
+            call?: boolean;
+            /** @description The suggestion's approval, or the call's */
             id: string;
-            /** @description What the agent suggested, such as Allow api.example.com:443 for web-app */
+            /** @description What the agent suggested, such as Allow api.example.com:443 for web-app; for a call, its tool and server */
             title: string;
         };
         FromWatch: {
@@ -7227,6 +7240,8 @@ export interface components {
             truncated?: boolean;
             /** @description The branch it tracks, such as origin/main */
             upstream?: string;
+            /** @description For a linked worktree, its repository's folder: relative to /workspace, or the whole path when it is elsewhere */
+            worktreeOf?: string;
         };
         GitReview: {
             approvalId: string;
@@ -9345,6 +9360,14 @@ export interface components {
                 [key: string]: string;
             };
         };
+        PatchLine: {
+            /**
+             * @description key: a key of the path, above the change. same: an unchanged line. add, del: a line the change adds or removes. skip: unchanged lines left out
+             * @enum {string}
+             */
+            op: "key" | "same" | "add" | "del" | "skip";
+            text: string;
+        };
         PatchOp: {
             /** @enum {string} */
             op: "replace" | "add" | "remove";
@@ -9587,6 +9610,34 @@ export interface components {
             state?: "saved" | "declined" | "dismissed" | "replaced";
             teammateId: string;
             teammateName: string;
+        };
+        ProposedChange: {
+            /** @description Whether the agent can be asked to propose it again, against what is there now */
+            again?: boolean;
+            /** @description The teammate that proposed it */
+            by?: string;
+            /**
+             * Format: date-time
+             * @description When the object last changed, where Studio recorded it
+             */
+            changedAt?: string;
+            /** @description Whether the user can change what is proposed before applying it */
+            editable?: boolean;
+            /** @description The sandbox it was proposed from */
+            on?: string;
+            /** @description The change as lines of the environment file in YAML, under the keys of its path. Absent without a path */
+            patch?: components["schemas"]["PatchLine"][] | null;
+            /** @description The object in the environment file that it changes, such as network.rules or teammates.ada.instructions. Absent for what the file doesn't carry */
+            path?: string;
+            /** @description Why it can't be applied as it is: what it was proposed against changed since. Absent while it can */
+            stale?: string;
+            /**
+             * @description What it does to the object at path
+             * @enum {string}
+             */
+            verb: "adds" | "changes" | "removes";
+            /** @description What is changed, in a word or two: Network rule, Instructions, Schedule, MCP server, Tool policy, Shared memory */
+            what: string;
         };
         ProviderKind: {
             /** @description Whether the provider is an API key; otherwise it is a subscription login */
@@ -10144,6 +10195,8 @@ export interface components {
              * @description The memory the running VM has while a change waits for its next start; absent when it has memoryMiB
              */
             liveMemoryMiB?: number;
+            /** @description The environment's local network list has a name under .local, and the sandbox's VM can't look such names up: it was made by Studio 0.38 or older, or forked or restored from one that was. A rebase or a disk resize gives it a VM that can */
+            localNamesRefused?: boolean;
             /** @description The sandbox's disks that are nearly full, as its guest said within the last minute while a tab was open; absent when none is */
             lowDisks?: components["schemas"]["Disk"][] | null;
             /** Format: int64 */
@@ -11174,6 +11227,8 @@ export interface components {
             /** @description The chat the agent suggested it in, where a declining note goes */
             chatId?: string;
             chatTitle?: string;
+            /** @description The user edited the rule before applying it: rule is the rule as applied */
+            edited?: boolean;
             key: string;
             /** @description The user's note on declining it */
             note?: string;
@@ -11188,10 +11243,10 @@ export interface components {
             sandboxId: string;
             sandboxName: string;
             /**
-             * @description Empty while it waits
+             * @description Empty while it waits; withdrawn: the agent took it back
              * @enum {string}
              */
-            state?: "applied" | "declined" | "dismissed" | "replaced";
+            state?: "applied" | "declined" | "dismissed" | "replaced" | "withdrawn";
             teammateId?: string;
             teammateName?: string;
             /** @description The change in a line, such as Allow api.example.com:443 for web-app */
@@ -11248,6 +11303,8 @@ export interface components {
             status: "open" | "accepted" | "dismissed";
         };
         SuggestionNow: {
+            /** @description For a rule to add: the rule that already does what it would, so applying it changes nothing for the computer. Absent while none does */
+            covered?: string;
             /**
              * @description For a rule: the security level that decides the computer's connections no rule covers
              * @enum {string}
@@ -12026,6 +12083,8 @@ export interface components {
              * @description The memory the running VM has while a change waits for its next start; absent when it has memoryMiB
              */
             liveMemoryMiB?: number;
+            /** @description The environment's local network list has a name under .local, and the sandbox's VM can't look such names up: it was made by Studio 0.38 or older, or forked or restored from one that was. A rebase or a disk resize gives it a VM that can */
+            localNamesRefused?: boolean;
             /** @description The sandbox's disks that are nearly full, as its guest said within the last minute while a tab was open; absent when none is */
             lowDisks?: components["schemas"]["Disk"][] | null;
             /** Format: int64 */

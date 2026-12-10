@@ -50,6 +50,9 @@ type vm struct {
 	// oldLayout is a VM whose disks msb keeps in its layout from before 0.7.12, as macOS has
 	// them after Studio's upgrade: it won't start until MoveDisks moves them.
 	oldLayout bool
+	// oldResolver is a VM made before Studio turned microsandbox's rebind protection off: it
+	// can't look up a name under .local.
+	oldResolver bool
 }
 
 // NewRuntime returns a runtime without VMs.
@@ -139,6 +142,34 @@ func (r *Runtime) setOldLayout(sandboxID string, old bool) error {
 		return errors.New("no VM of sandbox " + sandboxID)
 	}
 	return nil
+}
+
+// setOldResolver makes the VMs of sandboxID ones that can't look up a name under .local, as
+// those from before Studio 0.39 are, or ones that can.
+func (r *Runtime) setOldResolver(sandboxID string, old bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	found := false
+	for _, v := range r.vms {
+		if v.sandboxID == sandboxID {
+			v.oldResolver, found = old, true
+		}
+	}
+	if !found {
+		return errors.New("no VM of sandbox " + sandboxID)
+	}
+	return nil
+}
+
+// RefusesLocalNames reports whether the VM name can't look up a name under .local.
+func (r *Runtime) RefusesLocalNames(_ context.Context, name string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v, ok := r.vms[name]
+	if !ok {
+		return false, errors.New("no VM " + name)
+	}
+	return v.oldResolver, nil
 }
 
 // StorageStates lists the VMs whose disks are in msb's old layout, as msb on macOS does.

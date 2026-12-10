@@ -516,7 +516,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		case <-time.After(5 * time.Second):
 		}
 	}()
-	resolvers := &gateway.Resolvers{Upstreams: dnsproxy.SystemUpstreams(), Log: log}
+	hostResolvers := &dnsproxy.System{}
+	resolvers := &gateway.Resolvers{Upstreams: hostResolvers.List(), Follow: hostResolvers.List, Log: log}
 	defer resolvers.Close()
 	conns := &gateway.ConnLog{}
 	records := &gateway.Recorder{} // recordings of intercepted traffic, in memory only

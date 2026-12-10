@@ -727,3 +727,44 @@ func TestLANNames(t *testing.T) {
 		}
 	}
 }
+
+// System reads the host's resolvers again once the file changed, and not more often than
+// every systemCheck.
+func TestSystemFollowsResolvConf(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "resolv.conf")
+	write := func(conf string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(conf), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	savedPath, savedNow := resolvConfPath, now
+	clock := time.Now()
+	resolvConfPath, now = path, func() time.Time { return clock }
+	t.Cleanup(func() { resolvConfPath, now = savedPath, savedNow })
+
+	write("nameserver 192.168.1.1\n")
+	var sys System
+	home := []string{"192.168.1.1:53", "1.1.1.1:53", "9.9.9.9:53"}
+	if got := sys.List(); !slices.Equal(got, home) {
+		t.Fatalf("at first: %q", got)
+	}
+	// A VPN connects: its resolver comes first.
+	write("nameserver 10.8.0.1\nnameserver 192.168.1.1\n")
+	if got := sys.List(); !slices.Equal(got, home) {
+		t.Fatalf("within %s of the last look: %q", systemCheck, got)
+	}
+	clock = clock.Add(systemCheck)
+	vpn := []string{"10.8.0.1:53", "192.168.1.1:53", "1.1.1.1:53", "9.9.9.9:53"}
+	if got := sys.List(); !slices.Equal(got, vpn) {
+		t.Fatalf("after the file changed: %q", got)
+	}
+	// The file gone: the fallbacks alone, as at a start without one.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(systemCheck)
+	if got := sys.List(); !slices.Equal(got, []string{"1.1.1.1:53", "9.9.9.9:53"}) {
+		t.Fatalf("without the file: %q", got)
+	}
+}

@@ -149,6 +149,28 @@ func (r *Runtime) Create(ctx context.Context, name string, spec Spec, agentSocke
 	return r.create(ctx, name, spec, agentSocket, labels, true)
 }
 
+// egressNetwork is the network of a sandbox's VM. Only DNS to the host and TCP to public
+// addresses leave the guest, and the TCP goes through the gateway. UDP and ICMP would bypass it;
+// QUIC falls back to TCP.
+//
+// microsandbox's own rebind protection is off: with it, 0.8 answers every name under .local with
+// NXDOMAIN before the sandbox's resolver hears of it, so a company's .local hosts on the local
+// network list could not be looked up (RefusesLocalNames). The sandbox's resolver is Studio's
+// and the only one a VM reaches, and it keeps private answers from a sandbox itself
+// (gateway/dns.go).
+func egressNetwork(egress Egress) *msb.NetworkConfig {
+	rebind := false
+	return &msb.NetworkConfig{
+		Rules: []msb.PolicyRule{
+			msb.Rule.AllowDNS(),
+			{Action: msb.PolicyActionAllow, Direction: msb.PolicyDirectionEgress, Destination: "public", Protocols: []msb.PolicyProtocol{msb.PolicyProtocolTCP}},
+		},
+		DefaultEgress:  msb.PolicyActionDeny,
+		DefaultIngress: msb.PolicyActionAllow,
+		DNS:            &msb.DNSConfig{Nameservers: []string{egress.Nameserver}, RebindProtection: &rebind},
+	}
+}
+
 // CreateForTransfer creates a detached sandbox VM like Create, but in transfer mode: it
 // does not run `studio-agent boot`, so no services and no agent run. Boot starts them
 // later. The network and egress configuration is the same as Create's.
@@ -163,17 +185,7 @@ func (r *Runtime) create(ctx context.Context, name string, spec Spec, agentSocke
 		return fmt.Errorf("create sandbox: %w", err)
 	}
 	maxCPUs, maxMemoryMiB := bootCapacity(spec.CPUs, spec.MemoryMiB, spec.MaxMemoryMiB)
-	// Only DNS to the host and TCP to public addresses leave the guest, and the TCP goes
-	// through the gateway. UDP and ICMP would bypass it; QUIC falls back to TCP.
-	network := &msb.NetworkConfig{
-		Rules: []msb.PolicyRule{
-			msb.Rule.AllowDNS(),
-			{Action: msb.PolicyActionAllow, Direction: msb.PolicyDirectionEgress, Destination: "public", Protocols: []msb.PolicyProtocol{msb.PolicyProtocolTCP}},
-		},
-		DefaultEgress:  msb.PolicyActionDeny,
-		DefaultIngress: msb.PolicyActionAllow,
-		DNS:            &msb.DNSConfig{Nameservers: []string{spec.Egress.Nameserver}},
-	}
+	network := egressNetwork(spec.Egress)
 	proxy := msb.SOCKS5Proxy(spec.Egress.Proxy).Credentials(spec.Egress.User, msb.SecretSourceEnv(spec.Egress.PasswordEnv))
 	image := r.opts.Image
 	if spec.BaseImage != "" {

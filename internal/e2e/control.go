@@ -180,6 +180,20 @@ func (r *Runtime) Control() http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/resolver", func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Old bool `json:"old"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "want {old}", http.StatusBadRequest)
+			return
+		}
+		if err := r.setOldResolver(req.PathValue("id"), body.Old); err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /api/e2e/chats/{id}/turns", func(w http.ResponseWriter, req *http.Request) {
 		var body struct {
 			Count int `json:"count"`

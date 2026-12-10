@@ -130,6 +130,13 @@ type Hooks struct {
 	// Withheld is told of a withheld question that no connection follows from, such as TXT or SRV:
 	// nothing else would say why its answer is empty. kind names the record type.
 	Withheld func(name, kind string)
+	// Private reports whether an address another resolver answered for the name must not reach
+	// the sandbox: one that isn't public, which a sandbox reaches only through a name on the
+	// local network list (Virtualize). The lookup then gets NXDOMAIN, whatever else was
+	// answered, so a public name can't be pointed at the local network; an AAAA question gets no
+	// records instead. It is asked about the addresses of an answer until it says yes, and may
+	// note that one for the user.
+	Private func(name string, addr netip.Addr) bool
 }
 
 // Server answers DNS queries on one loopback address over UDP and TCP by forwarding them.
@@ -139,6 +146,7 @@ type Server struct {
 
 	log       *slog.Logger
 	upstreams []string
+	follow    atomic.Pointer[func() []string]
 	udp       net.PacketConn
 	tcp       net.Listener
 	udpSem    chan struct{} // one slot per UDP query being resolved
@@ -151,6 +159,18 @@ type Server struct {
 	mu     sync.Mutex
 	closed bool
 	conns  map[net.Conn]struct{}
+}
+
+// Follow has the server ask the resolvers list returns, read for every query, in place of
+// the ones it was started with: the host's change with its network (System).
+func (s *Server) Follow(list func() []string) { s.follow.Store(&list) }
+
+// resolvers are the resolvers a query is forwarded to, in order.
+func (s *Server) resolvers() []string {
+	if f := s.follow.Load(); f != nil {
+		return (*f)()
+	}
+	return s.upstreams
 }
 
 // SetHooks sets the hooks. Queries being resolved keep the hooks they started with.
@@ -351,7 +371,7 @@ func (s *Server) resolve(network string, q query) []byte {
 	if !virtualize && hooks != nil && hooks.Withhold != nil && hooks.Withhold(name) {
 		return s.withhold(q, name, hooks)
 	}
-	for _, up := range s.upstreams {
+	for _, up := range s.resolvers() {
 		// A virtualized name is a private host: the public fallbacks can't answer it and must
 		// not learn the company's internal names.
 		if virtualize && slices.Contains(fallbackUpstreams, up) {
@@ -368,6 +388,19 @@ func (s *Server) resolve(network string, q query) []byte {
 		if virtualize {
 			if resp = s.virtualize(resp, q); resp == nil {
 				return servfail(q)
+			}
+		} else if hooks != nil && hooks.Private != nil {
+			addrs, ok := addresses(resp)
+			if !ok {
+				return servfail(q)
+			}
+			if slices.ContainsFunc(addrs, func(a netip.Addr) bool { return hooks.Private(name, a) }) {
+				// A name may have public IPv4 addresses beside IPv6 ones that aren't, and some
+				// clients give up on a name once either question says it doesn't exist.
+				if q.question.Type == dnsmessage.TypeAAAA {
+					return ownReply(q, netip.Addr{}, 0)
+				}
+				return reply(q, dnsmessage.RCodeNameError)
 			}
 		}
 		s.record(resp)
@@ -554,6 +587,45 @@ func (s *Server) exchange(network string, q []byte, upstream string) ([]byte, er
 		return nil, err
 	}
 	return readFrame(c)
+}
+
+// addresses returns every address resp carries, in its answers and beside them, and false if
+// resp can't be read to its end: what can't be checked isn't passed on.
+func addresses(resp []byte) ([]netip.Addr, bool) {
+	var p dnsmessage.Parser
+	if _, err := p.Start(resp); err != nil {
+		return nil, false
+	}
+	if err := p.SkipAllQuestions(); err != nil {
+		return nil, false
+	}
+	var out []netip.Addr
+	add := func(list []dnsmessage.Resource) {
+		for _, r := range list {
+			switch b := r.Body.(type) {
+			case *dnsmessage.AResource:
+				out = append(out, netip.AddrFrom4(b.A))
+			case *dnsmessage.AAAAResource:
+				out = append(out, netip.AddrFrom16(b.AAAA))
+			}
+		}
+	}
+	answers, err := p.AllAnswers()
+	if err != nil {
+		return nil, false
+	}
+	add(answers)
+	authorities, err := p.AllAuthorities()
+	if err != nil {
+		return nil, false
+	}
+	add(authorities)
+	additionals, err := p.AllAdditionals()
+	if err != nil {
+		return nil, false
+	}
+	add(additionals)
+	return out, true
 }
 
 // record stores every A and AAAA answer in resp against the name the sandbox asked for.
@@ -776,6 +848,41 @@ func writeFrame(w io.Writer, msg []byte) error {
 	copy(buf[2:], msg)
 	_, err := w.Write(buf)
 	return err
+}
+
+// System follows the host's resolvers: List reads /etc/resolv.conf again once it has changed,
+// which it does when a VPN connects or the network changes, so a lookup asks the resolvers the
+// host asks now and not the ones Studio started with. The file is looked at once in
+// systemCheck at most. The zero value is ready, and safe for concurrent use.
+type System struct {
+	mu      sync.Mutex
+	checked time.Time
+	mod     time.Time
+	size    int64
+	list    []string
+}
+
+// systemCheck is how long a System trusts what it read.
+const systemCheck = 2 * time.Second
+
+// List returns the host's resolvers as SystemUpstreams does, from the file as it is now.
+func (s *System) List() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := now()
+	if s.list != nil && t.Sub(s.checked) < systemCheck {
+		return s.list
+	}
+	s.checked = t
+	var mod time.Time
+	var size int64 = -1
+	if info, err := os.Stat(resolvConfPath); err == nil {
+		mod, size = info.ModTime(), info.Size()
+	}
+	if s.list == nil || !mod.Equal(s.mod) || size != s.size {
+		s.mod, s.size, s.list = mod, size, SystemUpstreams()
+	}
+	return s.list
 }
 
 // SystemUpstreams returns the host's resolvers from /etc/resolv.conf (ignored where it
