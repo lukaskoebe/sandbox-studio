@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -195,6 +196,9 @@ func (c *call) fillCredential(ctx context.Context, params json.RawMessage) (any,
 	if created {
 		c.s.notify(c.st.env)
 		c.s.record(ctx, c.st, c.pg, entry{actor: "agent", sandbox: c.sb.ID, action: r.Action, target: target(info.Role, info.Name), url: pageURL, outcome: "pending", detail: "credential " + in.Name})
+	}
+	if !approvals.Asks(ctx, c.s.Store, c.st.env) {
+		return nil, refuse("%s", approvals.NotAsked("Filling in the credential "+in.Name))
 	}
 	// Studio fills the field when the user approves (decideCredential); this call holds
 	// the browser meanwhile, so the decision must not wait for it.

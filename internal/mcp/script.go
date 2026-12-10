@@ -102,7 +102,7 @@ func (s *Service) requestScripting(ctx context.Context, sb store.Sandbox, m stor
 	}
 	done, stop := s.waits().Watch(a.ID)
 	defer func() { stop() }()
-	hold := time.NewTimer(s.connectHold())
+	hold := time.NewTimer(s.heldFor(ctx, sb.EnvironmentID, s.connectHold()))
 	defer hold.Stop()
 	for {
 		cur, err := s.Store.Approval(ctx, sb.EnvironmentID, a.ID)
@@ -123,6 +123,9 @@ func (s *Service) requestScripting(ctx context.Context, sb store.Sandbox, m stor
 			stop()
 			done, stop = s.waits().Watch(a.ID)
 		case <-hold.C:
+			if msg := s.notAsked(ctx, sb.EnvironmentID, "Scripting "+m.Slug+" from this computer", a.ID); msg != "" {
+				return &gated{kind: gateWaiting, approval: a.ID, message: msg + " Your MCP client reaches its tools meanwhile."}, nil
+			}
 			return &gated{kind: gateWaiting, approval: a.ID, message: fmt.Sprintf("Waiting for the user: Scripting is off for %s, so Studio "+
 				"asked the user whether this computer may call its tools as commands and watch them (approval %s). `studio wait %s` "+
 				"waits for the answer; your MCP client reaches %s's tools meanwhile.", m.Slug, a.ID, a.ID, m.Slug)}, nil

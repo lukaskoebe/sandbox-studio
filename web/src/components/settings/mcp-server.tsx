@@ -96,7 +96,7 @@ import {
 } from "@/lib/mcp"
 import { plural } from "@/lib/approval-kinds"
 import { cn, formatAge } from "@/lib/utils"
-import { when } from "@/lib/time"
+import { dated } from "@/lib/time"
 
 function Back({ env }: { env: string }) {
   return (
@@ -716,7 +716,7 @@ function Tools({ env, server: m }: { env: string; server: McpServer }) {
                       variant="outline"
                       title="Allowed for a time from a call's card; after it, calls are reviewed again"
                     >
-                      Until {when(t.policyUntil)}
+                      Until {dated(t.policyUntil)}
                     </Badge>
                   )}
                 </div>

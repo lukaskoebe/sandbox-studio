@@ -128,6 +128,36 @@ read any more; patterns drop theirs on the next write, and a tool whose time is 
 at review. Answered again while an answer stands, the longer of the two holds: an hour
 doesn't cut an answer for good short, and to shorten one it is revoked.
 
+## Nobody to ask
+
+An environment has one setting for what becomes of a request that nothing has answered: no
+standing answer covers it, the security level doesn't allow it, no reviewer decided it
+(`environments.unknown`, migration 099). `ask`, the default, holds the action and asks a
+person, as described above. `deny` is for an environment nobody watches: the request is
+recorded the same way, and the action fails at once instead of being held
+(`approvals.Asks`). Every kind that holds an action reads it:
+
+| Kind | With `deny` |
+|---|---|
+| `network`, `network.request` | the connection or request is refused at once (`policy.ErrNotAsked`), with a body that says so |
+| `browser.action`, `browser.credential` | the tool is refused at once |
+| `credential.issue` | the credential helper fails at once |
+| `mcp.call`, `mcp.connect`, `mcp.scripting` | the agent hears that nobody is asked, with the approval's ID; allowed later, a call still runs as a queued one does, and `studio wait` has its result |
+| `chat.permission` | the agent's request is answered with its own "no, this once" (or cancelled when it offers none) and recorded as denied, since an agent would wait for it without end |
+
+`browser.control` keeps its hold: it asks the person who has the browser in hand. Kinds that
+hold nothing (a push's review, a proposal, a notice) are as they were.
+
+What the one who asked hears is the same sentence for every kind (`approvals.NotAsked`): what
+wasn't allowed ahead, that this environment asks nobody, and that retrying won't help until
+the user has allowed it. The recorded requests wait under Needs you and in `studio approvals`
+as any others; answering one covers the next try. To allow ahead, make a
+[standing answer](#standing-answers): `studio allow <host> --for 1h` makes a rule for a time.
+
+The setting is on Settings → Standing answers ("Requests nothing answers"), `studio unknown
+[ask|deny]` and `PUT /api/environments/{env}/unknown`. It isn't in the environment file yet:
+that file carries no environment-wide setting, and the manifest will.
+
 ## API
 
 - `GET /api/approvals?status=pending`: all environments, for the global stack.
@@ -150,6 +180,10 @@ doesn't cut an answer for good short, and to shorten one it is revoked.
   takes `note` with deny too.
 - `POST /api/environments/{env}/approvals/{id}/revert` undoes a decision of the AI reviewer. Other
   decisions can't be reverted, and a reviewer's decision only once.
+- `PUT /api/environments/{env}/unknown` with `{"unknown": "ask" | "deny"}`: see
+  [nobody to ask](#nobody-to-ask). The environment list carries the setting.
+- `POST /api/environments/{env}/rules` takes `lifetime` (`always`, or a time such as `1h`) in
+  place of `expiresAt`: Studio counts the time, as for a decision.
 - `GET /api/environments/{env}/grants`: the [standing answers](#standing-answers), optionally
   only those of a `kind` or a `source`.
 - `DELETE /api/environments/{env}/grants?id=…` revokes one. The ID is a query parameter since

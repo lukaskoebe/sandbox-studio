@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **An environment nobody watches can deny at once instead of waiting.** A request that nothing
+  allowed held the teammate's work until someone answered: a minute for a connection, longer for
+  credentials, and without end for an agent's own permission prompt. Settings → Standing answers
+  has **Requests nothing answers**: with **Deny at once** the request still shows under Needs you,
+  and the action fails right away with a message that says nobody is asked. It applies to every
+  kind of request. `studio unknown deny` sets it from a shell, and `studio allow <host> --for 1h`
+  allows a host ahead, for good or for a time.
 - **What stays answered is in one list, and more of it can be for a time.** A rule, a browser
   action allowed on a site, an MCP tool allowed without review and credentials a teammate may
   have were each kept on a page of their own, and what was allowed until a browser or a computer

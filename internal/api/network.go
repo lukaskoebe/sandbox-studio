@@ -21,10 +21,12 @@ import (
 	"golang.org/x/net/http/httpguts"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/browser"
 	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/credentials"
+	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
@@ -668,6 +670,7 @@ func (s *Server) registerNetwork(api huma.API) {
 		Body struct {
 			RuleInput
 			ExpiresAt *time.Time `json:"expiresAt,omitempty" doc:"When the rule stops matching; it must be in the future. Empty means it never expires"`
+			Lifetime  string     `json:"lifetime,omitempty" maxLength:"32" doc:"How long the rule holds, in place of expiresAt: always, or a time such as 1h or 30m (a minute to 30 days), which Studio counts from now"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -677,7 +680,22 @@ func (s *Server) registerNetwork(api huma.API) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
 		}
-		r, err := s.changeRule(ctx, in.Env, ruleChange{Input: in.Body.RuleInput, Expires: in.Body.ExpiresAt}, nil)
+		expires := in.Body.ExpiresAt
+		if in.Body.Lifetime != "" {
+			// A rule is kept, so it is for good or for a time; Studio counts the time.
+			l, err := approvals.ParseLifetime(in.Body.Lifetime)
+			if err == nil && l.Kind != approvals.Always && l.For == 0 {
+				err = fmt.Errorf("%w: a rule holds for a time such as 1h, or always", approvals.ErrLifetime)
+			}
+			if err == nil && expires != nil {
+				err = fmt.Errorf("%w: give lifetime or expiresAt, not both", approvals.ErrLifetime)
+			}
+			if err != nil {
+				return nil, huma.Error422UnprocessableEntity(err.Error())
+			}
+			expires = l.Expiry(time.Now())
+		}
+		r, err := s.changeRule(ctx, in.Env, ruleChange{Input: in.Body.RuleInput, Expires: expires}, nil)
 		if err != nil {
 			return nil, httpError(err)
 		}
@@ -753,6 +771,35 @@ func (s *Server) registerNetwork(api huma.API) {
 		}
 		if err := s.Store.SetSecurityLevel(ctx, in.Env, in.Body.Level); err != nil {
 			return nil, apiError(err)
+		}
+		e, err := s.Store.Environment(ctx, in.Env)
+		return &struct{ Body store.Environment }{e}, apiError(err)
+	})
+
+	type setUnknownIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		Body struct {
+			Unknown string `json:"unknown" enum:"ask,deny" doc:"ask holds an action nothing has answered and asks you; deny records the request and fails the action at once"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "setUnknown", Method: http.MethodPut, Path: "/api/environments/{env}/unknown", Tags: []string{"approvals"},
+		Description: "Sets what becomes of a request that nothing has answered, of any kind: no standing answer covers it, the security level doesn't allow it " +
+			"and no reviewer decided it. With ask, the action is held and the request waits for you, as always. With deny, for an environment nobody watches, " +
+			"the request is recorded the same way and the action fails at once: a connection is refused, a tool hears that nobody is asked, an agent's own " +
+			"permission prompt is answered no. Allow what such an environment needs ahead: a rule with a lifetime, or an answer to a recorded request, " +
+			"which covers the next try. It applies to requests made after the change.",
+	}, func(ctx context.Context, in *setUnknownIn) (*struct{ Body store.Environment }, error) {
+		if err := s.checkEnvironment(ctx, in.Env); err != nil {
+			return nil, err
+		}
+		if err := s.Store.SetUnknown(ctx, in.Env, in.Body.Unknown); err != nil {
+			return nil, apiError(err)
+		}
+		// What decides the environment's requests changed: open pages read it again, also
+		// when a shell changed it.
+		if s.Bus != nil {
+			s.Bus.Publish(events.Event{Topic: events.TopicRules, EnvironmentID: in.Env})
 		}
 		e, err := s.Store.Environment(ctx, in.Env)
 		return &struct{ Body store.Environment }{e}, apiError(err)

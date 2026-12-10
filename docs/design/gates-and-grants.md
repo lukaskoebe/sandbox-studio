@@ -2,8 +2,8 @@
 
 Status: started 2026-12-09. Built so far: the shared wait (`internal/approvals`), used by the
 MCP, credential and browser gates (stage 1), one decision for every kind (stage 2), and the
-kept answers behind one interface, with a time for the kinds that had none (stage 3). The
-rest is a plan. It builds on [approvals](../approvals.md)
+kept answers behind one interface, with a time for the kinds that had none (stage 3), and
+`unknown: ask | deny` with `studio allow` (stage 4). The rest is a plan. It builds on [approvals](../approvals.md)
 as they are.
 
 Studio's features come down to a few things the core does: run machines and their storage,
@@ -141,7 +141,15 @@ These exist for good reasons. Each is a rule of its kind, on top of the common p
    MCP call, which needs a place in memory keyed by the browser's or the sandbox's run, as
    credentials have; a denial kept for an MCP tool or a credential, which neither store can
    say today; and the kinds with a fixed scope still ignore `scope`.
-4. **Unknown: ask or deny**, per environment, and `studio allow … --for 1h`.
+4. **Unknown: ask or deny**, per environment, and `studio allow … --for 1h`. *Built.*
+   `environments.unknown` is read by every kind that holds an action
+   ([approvals](../approvals.md#nobody-to-ask)): with `deny` the request is recorded and the
+   action fails at once, with one sentence for every kind. `studio allow <host>` makes a rule
+   ahead, for good or for a time that Studio counts (`lifetime` on a new rule). To do: allowing
+   an MCP tool, a browser action or credentials ahead from the CLI, which needs a way to
+   create a grant through `approvals.Source` as it lists and revokes one; the setting in the
+   environment file, with the manifest; a question an agent asks the user in a chat, which
+   still waits for an answer.
 5. **Proposals as patches**, once the manifest exists.
 6. Merging the four tables, if the interface shows it is worth a migration.
 

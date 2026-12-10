@@ -211,16 +211,25 @@ type Environment struct {
 	SecurityLevel string `json:"securityLevel" enum:"locked,guarded,assisted,open" doc:"What happens when no rule matches: locked asks, guarded allows the curated list and asks, assisted also asks an AI reviewer, open allows public addresses"`
 	// CuratedOff lists the curated list entries the environment turned off.
 	CuratedOff []string `json:"curatedOff" doc:"IDs of the curated list entries turned off in this environment"`
+	// Unknown is what becomes of a request that nothing has answered, of any kind
+	// (docs/approvals.md#nobody-to-ask): UnknownAsk or UnknownDeny.
+	Unknown string `json:"unknown" enum:"ask,deny" doc:"What happens to a request that no standing answer, level or reviewer decides: ask holds the action and asks you; deny records the request and fails the action at once, for an environment nobody watches"`
 }
 
+// What an environment does with a request nothing has answered.
+const (
+	UnknownAsk  = "ask"
+	UnknownDeny = "deny"
+)
+
 // environmentCols selects an environment; scanEnvironment reads them in this order.
-const environmentCols = "id, name, created_at, block_trackers, security_level, curated_off"
+const environmentCols = "id, name, created_at, block_trackers, security_level, curated_off, unknown"
 
 func scanEnvironment(row interface{ Scan(...any) error }) (Environment, error) {
 	var e Environment
 	var created int64
 	var off string
-	if err := row.Scan(&e.ID, &e.Name, &created, &e.BlockTrackers, &e.SecurityLevel, &off); err != nil {
+	if err := row.Scan(&e.ID, &e.Name, &created, &e.BlockTrackers, &e.SecurityLevel, &off, &e.Unknown); err != nil {
 		return e, err
 	}
 	e.CreatedAt = time.Unix(created, 0)
@@ -230,7 +239,7 @@ func scanEnvironment(row interface{ Scan(...any) error }) (Environment, error) {
 
 // CreateEnvironment inserts an environment, which starts at the guarded level.
 func (s *Store) CreateEnvironment(ctx context.Context, name string) (Environment, error) {
-	e := Environment{ID: NewID(), Name: name, CreatedAt: time.Unix(now(), 0), BlockTrackers: true, SecurityLevel: LevelGuarded, CuratedOff: []string{}}
+	e := Environment{ID: NewID(), Name: name, CreatedAt: time.Unix(now(), 0), BlockTrackers: true, SecurityLevel: LevelGuarded, CuratedOff: []string{}, Unknown: UnknownAsk}
 	_, err := s.db.ExecContext(ctx, "INSERT INTO environments (id, name, created_at, security_level) VALUES (?, ?, ?, ?)", e.ID, e.Name, e.CreatedAt.Unix(), e.SecurityLevel)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return e, fmt.Errorf("an environment named %q: %w", name, ErrExists)

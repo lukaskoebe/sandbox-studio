@@ -401,3 +401,31 @@ func TestIssueForATimeIsListedAndRevoked(t *testing.T) {
 		}
 	}
 }
+
+// In an environment that asks nobody, a call for credentials nothing allows is recorded and
+// fails at once; allowed afterwards, the next call goes on.
+func TestIssueInAnEnvironmentThatAsksNobody(t *testing.T) {
+	h := newHarness(t)
+	h.secret(t, store.Secret{Name: "AWS_JOB", Fields: map[string]string{"accessKeyId": "AKIAEXAMPLEKEY000"}}, "s")
+	if err := h.st.SetUnknown(h.ctx, h.env.ID, store.UnknownDeny); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.Hold = time.Minute // a held call would outlast the test
+	start := time.Now()
+	_, err := h.call("AWS_JOB", "process")
+	if err == nil || !integrations.IsToolError(err) || !strings.Contains(err.Error(), "Credentials from AWS_JOB isn't allowed ahead, and this environment asks nobody") {
+		t.Fatalf("the call: %v", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("the call was held for %s", took)
+	}
+	if n := h.calls.Load(); n != 0 {
+		t.Fatalf("STS was called %d times", n)
+	}
+	if err := h.svc.decide(h.ctx, h.pending(t), integrations.Decision{Action: integrations.Allow, Lifetime: approvals.Lifetime{For: time.Hour}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.call("AWS_JOB", "process"); err != nil {
+		t.Fatalf("after the recorded request was allowed: %v", err)
+	}
+}

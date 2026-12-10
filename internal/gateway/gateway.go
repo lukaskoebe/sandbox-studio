@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/caddyrule"
 	"github.com/lukaskoebe/sandbox-studio/internal/dnsproxy"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
@@ -329,6 +330,10 @@ func (g *Gateway) handle(c net.Conn) {
 		err = nil
 	}
 	switch {
+	case errors.Is(err, policy.ErrNotAsked):
+		verdict = VerdictUndecided
+		g.refuse(c, br, sb.EnvironmentID, host, proto, approvals.NotAsked(fmt.Sprintf("A connection to %s:%d", host, port))+".")
+		return
 	case errors.Is(err, policy.ErrUndecided):
 		verdict = VerdictUndecided
 		g.refuse(c, br, sb.EnvironmentID, host, proto, fmt.Sprintf("Connections to %s:%d are waiting for approval in Sandbox Studio. Retry once the user has allowed them.", host, port))

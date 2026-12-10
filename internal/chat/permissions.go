@@ -185,6 +185,18 @@ func (l *live) RequestPermission(ctx context.Context, req acp.RequestPermissionR
 	l.mu.Unlock()
 	l.s.changed(l.envID, l.chatID, false)
 	l.s.notifyApprovals(l.envID)
+	if !approvals.Asks(ctx, l.s.Store, l.envID) {
+		// Nobody to ask, and the agent would wait for good: it hears its own "no, this once",
+		// or that the request was cancelled if it offered none. The request stays on record
+		// as denied.
+		option, status, approval := optionOfKind(req.Options, acp.RejectOnce), StatusDenied, store.StatusDenied
+		if option == "" {
+			status, approval = StatusCancelled, store.StatusDismissed
+		}
+		if _, err := l.settleAsk(context.Background(), a, status, option, acp.ElicitCancel, nil, approval); err != nil && !errors.Is(err, store.ErrNotFound) {
+			l.s.log().Warn("chat: deny permission request nobody is asked about", "chat", l.chatID, "err", err)
+		}
+	}
 	select {
 	case res := <-a.perm:
 		return res, nil

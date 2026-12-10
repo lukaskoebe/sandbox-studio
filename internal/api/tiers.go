@@ -100,7 +100,7 @@ var tierLists = map[remote.Tier][]string{
 		// pushes and pull requests
 		"openPullRequest", "pushAgain", "revertApproval",
 		// rules and security levels
-		"createRule", "updateRule", "deleteRule", "revokeGrant", "setSecurityLevel", "setTeammateSecurityLevel",
+		"createRule", "updateRule", "deleteRule", "revokeGrant", "setSecurityLevel", "setUnknown", "setTeammateSecurityLevel",
 		// teammates
 		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setLeadSettings",
 		"setTeammateTurns",

@@ -129,7 +129,7 @@ test("a rule and a tool allowed for an hour are standing answers, and Revoke mak
   await expect(toolRow).toContainText("Allow")
   await expect(toolRow).toContainText("MCP tool · From an approval")
   await expect(toolRow).toContainText("Everyone")
-  await expect(toolRow).toContainText(/Until \d/)
+  await expect(toolRow).toContainText(/Until .*\d{1,2}:\d{2}/)
 
   // Revoked, the tool is at review and its next call asks; the rule's row follows its rule.
   await toolRow
@@ -222,4 +222,82 @@ test("a browser action allowed for an hour is a pattern that expires, listed wit
   await expect(row).toHaveCount(0)
   expect(await mine()).toEqual([])
   expect(await api.json<unknown[]>("GET", `${base}/patterns`)).toEqual([])
+})
+
+test("Deny at once fails what nothing answers right away, and a rule made ahead lets it through", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const id = await api.createSandbox(sandboxName("unattended"))
+  const suffix = Math.random().toString(36).slice(2, 8)
+  const unknown = `unknown-${suffix}.example.org`
+  const ahead = `ahead-${suffix}.example.org`
+  const connection = async (host: string) =>
+    (await api.guest(id)).connections.find((c) => c.host === host)
+
+  await page.goto(`/e/${env}/settings/answers`)
+  const choice = page.getByRole("group", { name: "Requests nothing answers" })
+  await expect(choice.getByRole("button", { name: "Ask me" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  )
+  try {
+    await choice.getByRole("button", { name: "Deny at once" }).click()
+    await expect(
+      choice.getByRole("button", { name: "Deny at once" })
+    ).toHaveAttribute("aria-pressed", "true")
+    await expect
+      .poll(
+        async () =>
+          (await api.json<{ id: string; unknown: string }[]>(
+            "GET",
+            "/api/environments"
+          ))!.find((e) => e.id === env)!.unknown
+      )
+      .toBe("deny")
+
+    // The e2e Studio holds a connection for a minute; this one is refused at once, and says why.
+    const started = Date.now()
+    await api.connect(id, unknown)
+    await expect
+      .poll(() => connection(unknown), { timeout: 10_000 })
+      .toMatchObject({ done: true, status: 403 })
+    expect(Date.now() - started).toBeLessThan(15_000)
+    expect((await connection(unknown))!.body).toContain(
+      "this environment asks nobody"
+    )
+    // It is on record, as any request: answering it covers the next try.
+    const pending =
+      (await api.json<{ id: string; subject: string }[]>(
+        "GET",
+        `/api/environments/${env}/approvals?status=pending`
+      )) ?? []
+    expect(pending.some((a) => a.subject.startsWith(unknown))).toBe(true)
+
+    // Allowed ahead for an hour, as `studio allow --for 1h` does: the connection goes through,
+    // and the rule is a standing answer with its end.
+    await api.json("POST", `/api/environments/${env}/rules`, {
+      host: ahead,
+      action: "allow",
+      lifetime: "1h",
+    })
+    await api.connect(id, ahead)
+    await expect
+      .poll(() => connection(ahead))
+      .toMatchObject({ done: true, status: 200 })
+    const row = page.getByRole("row").filter({ hasText: ahead })
+    await expect(row).toContainText("Network · Set by hand")
+    await expect(row).toContainText(/Until .*\d{1,2}:\d{2}/)
+  } finally {
+    await api.json("PUT", `/api/environments/${env}/unknown`, {
+      unknown: "ask",
+    })
+    await api.dismissApprovals()
+  }
+  await expect(choice.getByRole("button", { name: "Ask me" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  )
 })

@@ -34,7 +34,13 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/lead/plans/{plan}",
     "/api/environments/{env}/lead/orders",
   ],
-  rules: ["/api/environments/{env}/rules", "/api/environments/{env}/grants"],
+  // The rules, the standing answers they are among, and what an environment does with a
+  // request nothing answers, which the environment list carries.
+  rules: [
+    "/api/environments/{env}/rules",
+    "/api/environments/{env}/grants",
+    "/api/environments",
+  ],
   // An MCP server, its tools, its calls or where it goes changed; a computer may need a restart.
   mcp: [
     "/api/environments/{env}/mcp",

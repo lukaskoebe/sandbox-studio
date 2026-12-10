@@ -122,7 +122,7 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 	}
 	done, stop := s.waits().Watch(a.ID)
 	defer func() { stop() }()
-	hold := time.NewTimer(s.hold())
+	hold := time.NewTimer(s.heldFor(ctx, sb.EnvironmentID, s.hold()))
 	defer hold.Stop()
 	for {
 		if res, edit, ok := s.callOutcome(ctx, sb.EnvironmentID, a.ID); ok {
@@ -138,6 +138,24 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 			return nil, nil, "", ctx.Err()
 		}
 	}
+}
+
+// heldFor is how long a request waits for a person: hold, or not at all in an environment
+// that asks nobody (approvals.Asks). The request is recorded either way.
+func (s *Service) heldFor(ctx context.Context, envID string, hold time.Duration) time.Duration {
+	if !approvals.Asks(ctx, s.Store, envID) {
+		return 0
+	}
+	return hold
+}
+
+// notAsked words a request that waits in an environment that asks nobody, or is empty in one
+// that asks: what wasn't allowed, and that `studio wait` has the answer if one comes.
+func (s *Service) notAsked(ctx context.Context, envID, what, approval string) string {
+	if approvals.Asks(ctx, s.Store, envID) {
+		return ""
+	}
+	return approvals.NotAsked(what) + fmt.Sprintf(" (approval %s; `studio wait %s` has the answer if one comes).", approval, approval)
 }
 
 func (s *Service) hold() time.Duration {

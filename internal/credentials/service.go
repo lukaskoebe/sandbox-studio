@@ -331,6 +331,9 @@ func (s *Service) allowed(ctx context.Context, sb store.Sandbox, sec store.Secre
 	if created && s.Bus != nil {
 		s.Bus.Publish(events.Event{Topic: events.TopicApprovals, EnvironmentID: sb.EnvironmentID, ID: a.ID})
 	}
+	if !approvals.Asks(ctx, s.Store, sb.EnvironmentID) {
+		return integrations.ToolError("%s", approvals.NotAsked("Credentials from "+sec.Name))
+	}
 	hold := s.Hold
 	if hold == 0 {
 		hold = defaultHold

@@ -166,7 +166,7 @@ func (s *Service) requestMCP(ctx context.Context, sb store.Sandbox, params json.
 	}
 	done, stop := s.waits().Watch(a.ID)
 	defer func() { stop() }()
-	hold := time.NewTimer(s.connectHold())
+	hold := time.NewTimer(s.heldFor(ctx, sb.EnvironmentID, s.connectHold()))
 	defer hold.Stop()
 	for {
 		cur, err := s.Store.Approval(ctx, sb.EnvironmentID, a.ID)
@@ -181,6 +181,9 @@ func (s *Service) requestMCP(ctx context.Context, sb store.Sandbox, params json.
 			stop()
 			done, stop = s.waits().Watch(a.ID)
 		case <-hold.C:
+			if msg := s.notAsked(ctx, sb.EnvironmentID, "Another MCP server for this computer", a.ID); msg != "" {
+				return ConnectAnswer{Status: "awaiting approval", Approval: a.ID, Message: msg}, nil
+			}
 			return ConnectAnswer{Status: "awaiting approval", Approval: a.ID,
 				Message: fmt.Sprintf("The user hasn't answered yet. `studio wait %s` waits for the answer; go on with other work meanwhile, and don't ask again.", a.ID)}, nil
 		case <-ctx.Done():

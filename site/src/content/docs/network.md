@@ -149,3 +149,14 @@ An answer you keep decides later requests without asking: a rule, a browser acti
 Each row says whether it allows or denies, what it covers, whom it covers (everyone, a teammate or one computer), where it came from (set by hand, an approval, the AI reviewer or the curated list) and until when it stands. **Revoke** removes it, so what it covered asks again: the rule is deleted, the browser pattern removed, the tool put back at Review, the credentials asked for again. Each kind's own page still shows and edits its own in full.
 
 From a shell, `studio answers` prints the same list and `studio revoke <id>` removes one; see the [command line](../cli/).
+
+## An environment nobody watches
+
+A request that nothing has allowed holds the teammate's work while Studio asks you. When nobody is there to answer, for a job that runs overnight or on a server, that wait only costs time. Under **Settings → Standing answers**, **Requests nothing answers** has two choices:
+
+- **Ask me**, the default, holds the action and waits for your answer.
+- **Deny at once** records the request as before and fails the action right away. A connection is refused with a message that says this environment asks nobody; a tool or an agent's own permission prompt is told the same.
+
+It applies to every kind of request in the environment: connections, browser actions, MCP calls, credentials and agents' permission prompts. The requests still show under **Needs you**, so you can see afterwards what the work wanted; answering one covers the next try.
+
+Allow what the work needs before it starts. `studio allow api.example.com --for 2h` makes a rule that ends after two hours, and `studio unknown deny` switches the environment; see the [command line](../cli/).

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -83,7 +84,7 @@ func (f *fakeStudio) handler(t *testing.T) http.Handler {
 		f.mu.Unlock()
 		switch key {
 		case "GET /api/environments":
-			reply(w, []store.Environment{{ID: envID, Name: "Default"}, {ID: "env2", Name: "Other"}})
+			reply(w, []store.Environment{{ID: envID, Name: "Default", Unknown: "ask"}, {ID: "env2", Name: "Other", Unknown: "deny"}})
 		case "GET /api/environments/env1/sandboxes":
 			reply(w, []sandboxes.View{finn})
 		case "GET /api/environments/env2/sandboxes":
@@ -98,6 +99,22 @@ func (f *fakeStudio) handler(t *testing.T) http.Handler {
 			reply(w, stopped)
 		case "DELETE /api/environments/env1/sandboxes/sb1":
 			w.WriteHeader(http.StatusNoContent)
+		case "POST /api/environments/env1/rules":
+			f.mu.Lock()
+			body, _ := f.bodies[key].(map[string]any)
+			f.mu.Unlock()
+			r := store.Rule{ID: "r9", EnvironmentID: envID, Host: fmt.Sprint(body["host"]), Action: "allow"}
+			if body["lifetime"] != nil {
+				until := time.Now().Add(2 * time.Hour)
+				r.ExpiresAt = &until
+			}
+			w.WriteHeader(http.StatusCreated)
+			reply(w, r)
+		case "PUT /api/environments/env1/unknown":
+			f.mu.Lock()
+			body, _ := f.bodies[key].(map[string]any)
+			f.mu.Unlock()
+			reply(w, store.Environment{ID: envID, Name: "Default", Unknown: fmt.Sprint(body["unknown"])})
 		case "GET /api/environments/env1/grants":
 			soon := time.Now().Add(50 * time.Minute)
 			reply(w, []approvals.Grant{
@@ -641,5 +658,67 @@ func TestAnswersAndRevoke(t *testing.T) {
 	}
 	if status, _, _ := f.run(t, "", false, "revoke"); status != ExitUsage {
 		t.Fatalf("revoke without an ID: %d", status)
+	}
+}
+
+// allow makes a rule ahead of any request: for everyone and for good, or for one sandbox or
+// teammate, some requests, and a time that Studio counts.
+func TestAllow(t *testing.T) {
+	f := &fakeStudio{}
+	const rules = "POST /api/environments/env1/rules"
+	status, out, errOut := f.run(t, "", false, "allow", "api.example.com")
+	if status != ExitOK || !strings.Contains(out, "allowed: api.example.com for every sandbox, until revoked (rule:r9)") ||
+		!jsonEqual(f.bodies[rules], map[string]any{"host": "api.example.com", "action": "allow"}) {
+		t.Fatalf("allow: %d %q %s %v", status, out, errOut, f.bodies[rules])
+	}
+	status, out, errOut = f.run(t, "", false, "allow", "--for", "2h", "--sandbox", "finn", "--method", "get", "--path", "/repos/*", "--note", "the release job", "api.example.com:80,443")
+	want := map[string]any{"host": "api.example.com", "ports": []any{80.0, 443.0}, "action": "allow", "lifetime": "2h", "sandboxId": "sb1",
+		"method": "GET", "pathPrefix": "/repos/*", "note": "the release job"}
+	if status != ExitOK || !strings.Contains(out, "allowed: api.example.com:80,443 for finn, for 2h 0m (rule:r9)") || !jsonEqual(f.bodies[rules], want) {
+		t.Fatalf("allow for a sandbox and a time: %d %q %s %v", status, out, errOut, f.bodies[rules])
+	}
+	if status, out, errOut = f.run(t, "", false, "allow", "--teammate", "finn", "--browser", "cdn.example.com"); status != ExitOK ||
+		!strings.Contains(out, "for Finn's sandboxes") ||
+		!jsonEqual(f.bodies[rules], map[string]any{"host": "cdn.example.com", "action": "allow", "teammateId": "tm1", "browserOnly": true}) {
+		t.Fatalf("allow for a teammate: %d %q %s %v", status, out, errOut, f.bodies[rules])
+	}
+	delete(f.bodies, rules)
+	for _, bad := range [][]string{
+		{"allow"},
+		{"allow", "api.example.com:https"},
+		{"allow", "api.example.com:0"},
+		{"allow", "--sandbox", "finn", "--teammate", "finn", "api.example.com"},
+	} {
+		if status, _, _ := f.run(t, "", false, bad...); status != ExitUsage || f.bodies[rules] != nil {
+			t.Errorf("%v: %d %v", bad, status, f.bodies[rules])
+		}
+	}
+	if status, _, errOut := f.run(t, "", false, "allow", "--sandbox", "nobody", "api.example.com"); status == ExitOK || !strings.Contains(errOut, "no sandbox") {
+		t.Errorf("allow for a sandbox that isn't there: %d %s", status, errOut)
+	}
+}
+
+// unknown shows what the environment does with a request nothing has answered, and sets it.
+func TestUnknown(t *testing.T) {
+	f := &fakeStudio{}
+	if status, out, errOut := f.run(t, "", false, "unknown"); status != ExitOK || !strings.HasPrefix(out, "ask: Default asks you") {
+		t.Fatalf("unknown: %d %q %s", status, out, errOut)
+	}
+	if status, out, _ := f.run(t, "", false, "unknown", "--env", "Other"); status != ExitOK || !strings.HasPrefix(out, "deny: Other asks nobody") {
+		t.Fatalf("unknown of another environment: %d %q", status, out)
+	}
+	const set = "PUT /api/environments/env1/unknown"
+	status, out, errOut := f.run(t, "", false, "unknown", "deny")
+	if status != ExitOK || !strings.HasPrefix(out, "deny: Default asks nobody") || !jsonEqual(f.bodies[set], map[string]any{"unknown": "deny"}) {
+		t.Fatalf("unknown deny: %d %q %s %v", status, out, errOut, f.bodies[set])
+	}
+	if status, out, _ := f.run(t, "", false, "unknown", "ask", "--json"); status != ExitOK || !strings.Contains(out, `"unknown": "ask"`) {
+		t.Fatalf("unknown ask --json: %d %q", status, out)
+	}
+	delete(f.bodies, set)
+	for _, bad := range [][]string{{"unknown", "allow"}, {"unknown", "ask", "deny"}} {
+		if status, _, _ := f.run(t, "", false, bad...); status != ExitUsage || f.bodies[set] != nil {
+			t.Errorf("%v: %d", bad, status)
+		}
 	}
 }

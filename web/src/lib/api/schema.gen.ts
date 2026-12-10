@@ -4074,6 +4074,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/unknown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sets what becomes of a request that nothing has answered, of any kind: no standing answer covers it, the security level doesn't allow it and no reviewer decided it. With ask, the action is held and the request waits for you, as always. With deny, for an environment nobody watches, the request is recorded the same way and the action fails at once: a connection is refused, a tool hears that nobody is asked, an agent's own permission prompt is answered no. Allow what such an environment needs ahead: a rule with a lifetime, or an answer to a recorded request, which covers the next try. It applies to requests made after the change. */
+        put: operations["setUnknown"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/harnesses/{harness}/release": {
         parameters: {
             query?: never;
@@ -6099,6 +6116,8 @@ export interface components {
             expiresAt?: string;
             /** @description example.com, *.example.com (includes example.com), or an IP address */
             host: string;
+            /** @description How long the rule holds, in place of expiresAt: always, or a time such as 1h or 30m (a minute to 30 days), which Studio counts from now */
+            lifetime?: string;
             /** @description allow and deny rules only: the request method the rule covers, one of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; empty covers any method. Only requests on connections Studio terminates (a browser VM's HTTPS, and hosts of proxy rules) are matched against it */
             method?: string;
             note?: string;
@@ -6551,6 +6570,11 @@ export interface components {
              * @enum {string}
              */
             securityLevel: "locked" | "guarded" | "assisted" | "open";
+            /**
+             * @description What happens to a request that no standing answer, level or reviewer decides: ask holds the action and asks you; deny records the request and fails the action at once, for an environment nobody watches
+             * @enum {string}
+             */
+            unknown: "ask" | "deny";
         };
         EnvironmentFile: {
             /** Format: date-time */
@@ -10929,6 +10953,13 @@ export interface components {
              * @description Turns a day the teammate's agent may start without you; 0 for no limit
              */
             perDay: number;
+        };
+        SetUnknownInBody: {
+            /**
+             * @description ask holds an action nothing has answered and asks you; deny records the request and fails the action at once
+             * @enum {string}
+             */
+            unknown: "ask" | "deny";
         };
         Settings: {
             /** @description The name devices use; empty is the router's name for this computer when it has one, else <hostname>.local */
@@ -22381,6 +22412,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrackersView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setUnknown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetUnknownInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Environment"];
                 };
             };
             /** @description Error */

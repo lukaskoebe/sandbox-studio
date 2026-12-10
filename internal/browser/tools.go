@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -308,6 +309,9 @@ func (c *call) authorizeOn(ctx context.Context, r Request, url, text string, onP
 	if created {
 		c.s.notify(c.st.env)
 		c.s.record(ctx, c.st, c.pg, entry{actor: "agent", sandbox: c.sb.ID, action: r.Action, target: target(r.Role, r.Label), url: url, outcome: "pending", detail: "asked the user"})
+	}
+	if !approvals.Asks(ctx, c.s.Store, c.st.env) {
+		return refuse("%s", approvals.NotAsked(fmt.Sprintf("To %s on %s", r.Action, r.Origin)))
 	}
 	status, err := c.s.awaitApproval(ctx, c.st.env, a.ID)
 	if err != nil {

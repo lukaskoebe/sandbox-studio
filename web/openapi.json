@@ -3296,6 +3296,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "lifetime": {
+            "description": "How long the rule holds, in place of expiresAt: always, or a time such as 1h or 30m (a minute to 30 days), which Studio counts from now",
+            "maxLength": 32,
+            "type": "string"
+          },
           "method": {
             "description": "allow and deny rules only: the request method the rule covers, one of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; empty covers any method. Only requests on connections Studio terminates (a browser VM's HTTPS, and hosts of proxy rules) are matched against it",
             "type": "string"
@@ -4400,6 +4405,14 @@
               "open"
             ],
             "type": "string"
+          },
+          "unknown": {
+            "description": "What happens to a request that no standing answer, level or reviewer decides: ask holds the action and asks you; deny records the request and fails the action at once, for an environment nobody watches",
+            "enum": [
+              "ask",
+              "deny"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -4408,7 +4421,8 @@
           "createdAt",
           "blockTrackers",
           "securityLevel",
-          "curatedOff"
+          "curatedOff",
+          "unknown"
         ],
         "type": "object"
       },
@@ -16787,6 +16801,23 @@
         },
         "required": [
           "perDay"
+        ],
+        "type": "object"
+      },
+      "SetUnknownInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "unknown": {
+            "description": "ask holds an action nothing has answered and asks you; deny records the request and fails the action at once",
+            "enum": [
+              "ask",
+              "deny"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "unknown"
         ],
         "type": "object"
       },
@@ -37084,6 +37115,60 @@
         },
         "tags": [
           "network"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/unknown": {
+      "put": {
+        "description": "Sets what becomes of a request that nothing has answered, of any kind: no standing answer covers it, the security level doesn't allow it and no reviewer decided it. With ask, the action is held and the request waits for you, as always. With deny, for an environment nobody watches, the request is recorded the same way and the action fails at once: a connection is refused, a tool hears that nobody is asked, an agent's own permission prompt is answered no. Allow what such an environment needs ahead: a rule with a lifetime, or an answer to a recorded request, which covers the next try. It applies to requests made after the change.",
+        "operationId": "setUnknown",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUnknownInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Environment"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "approvals"
         ],
         "x-studio-tier": "step-up"
       }

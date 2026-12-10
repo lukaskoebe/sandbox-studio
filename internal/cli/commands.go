@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -41,6 +42,8 @@ func init() {
 		{name: "approvals", args: "", summary: "List the approvals waiting for you, in every environment.", run: (*call).approvals},
 		{name: "approve", args: "<approval>", summary: "Allow a pending request. A network request gets a rule, for good or with --for 1h, unless --once.", flags: decideFlags, run: decide("allow")},
 		{name: "deny", args: "<approval>", summary: "Deny a pending request. A network request gets a rule, for good or with --for 1h, unless --once.", flags: decideFlags, run: decide("deny")},
+		{name: "allow", args: "<host>[:<port>,…]", summary: "Allow a host ahead of any request, with a rule: for good, or with --for 1h. For everyone, or one --sandbox or --teammate.", flags: allowFlags, run: (*call).allow},
+		{name: "unknown", args: "[ask|deny]", summary: "Show or set what becomes of a request nothing has answered: ask holds it and asks you; deny fails it at once, for an environment nobody watches.", run: (*call).unknown},
 		{name: "answers", args: "", summary: "List the answers that stand in the environment: what is allowed or denied without asking, of every kind.", run: (*call).answers},
 		{name: "revoke", args: "<answer>", summary: "Remove a standing answer by its ID, so what it covered asks again.", run: (*call).revoke},
 		{name: "checkpoints", args: "<sandbox>", summary: "List a sandbox's checkpoints.", run: (*call).checkpoints},
@@ -485,6 +488,150 @@ func (c *call) approvals(rest []string) error {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", a.ID, a.Kind, clean(orDash(from)), clean(a.Subject), age(a.CreatedAt))
 	}
 	return w.Flush()
+}
+
+type allowOpts struct {
+	lasting, sandbox, teammate, method, path, note string
+	browser                                        bool
+}
+
+func allowFlags(fs *flag.FlagSet, c *call) {
+	o := &allowOpts{}
+	c.extra = o
+	fs.StringVar(&o.lasting, "for", "", "how long the rule holds: a time such as 1h or 30m (default: until it is revoked)")
+	fs.StringVar(&o.sandbox, "sandbox", "", "only this sandbox, by name or ID")
+	fs.StringVar(&o.teammate, "teammate", "", "only this teammate's sandboxes, by name or ID")
+	fs.StringVar(&o.method, "method", "", "only requests of this method, such as GET, where Studio reads the requests")
+	fs.StringVar(&o.path, "path", "", "only paths with this prefix, such as /repos/*, where Studio reads the requests")
+	fs.BoolVar(&o.browser, "browser", false, "only the browsers' requests, not the sandboxes' own connections")
+	fs.StringVar(&o.note, "note", "", "why, kept on the rule")
+}
+
+// hostPorts splits "example.com:80,443" into its host and ports. Several colons are an IPv6
+// address, which is taken whole.
+func hostPorts(arg string) (string, []int, error) {
+	i := strings.LastIndex(arg, ":")
+	if i < 0 || strings.Count(arg, ":") > 1 {
+		return arg, nil, nil
+	}
+	var ports []int
+	for _, p := range strings.Split(arg[i+1:], ",") {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 {
+			return "", nil, usagef("%q is no port: write a host as example.com, example.com:443 or example.com:80,443", p)
+		}
+		ports = append(ports, n)
+	}
+	return arg[:i], ports, nil
+}
+
+// allow makes a rule that allows a host, before anything asked for it: what an environment
+// that asks nobody (`studio unknown deny`) needs ahead, and for a time what a task needs only
+// while it runs. `studio answers` lists it, and `studio revoke` takes it back.
+func (c *call) allow(rest []string) error {
+	if err := args(rest, "host"); err != nil {
+		return err
+	}
+	o := c.extra.(*allowOpts)
+	host, ports, err := hostPorts(rest[0])
+	if err != nil {
+		return err
+	}
+	if o.sandbox != "" && o.teammate != "" {
+		return usagef("--sandbox and --teammate exclude each other: a rule covers one of them, or everyone")
+	}
+	body := map[string]any{"host": host, "action": "allow"}
+	who := "every sandbox"
+	if len(ports) > 0 {
+		body["ports"] = ports
+	}
+	if o.sandbox != "" {
+		sb, err := c.sandbox(o.sandbox)
+		if err != nil {
+			return err
+		}
+		body["sandboxId"], who = sb.ID, sb.Name
+	}
+	if o.teammate != "" {
+		all, err := c.teammates()
+		if err != nil {
+			return err
+		}
+		tm, ok := all[o.teammate]
+		for _, t := range all {
+			if !ok && strings.EqualFold(t.Name, o.teammate) {
+				tm, ok = t, true
+			}
+		}
+		if !ok {
+			return fmt.Errorf("no teammate %q in this environment", o.teammate)
+		}
+		body["teammateId"], who = tm.ID, tm.Name+"'s sandboxes"
+	}
+	for key, v := range map[string]string{"lifetime": o.lasting, "method": strings.ToUpper(o.method), "pathPrefix": o.path, "note": o.note} {
+		if v != "" {
+			body[key] = v
+		}
+	}
+	if o.browser {
+		body["browserOnly"] = true
+	}
+	p, err := c.path("/rules")
+	if err != nil {
+		return err
+	}
+	var r store.Rule
+	if err := c.client.Do(c.ctx, http.MethodPost, p, body, &r); err != nil {
+		return err
+	}
+	if c.json {
+		return c.printJSON(r)
+	}
+	until := "until revoked"
+	if r.ExpiresAt != nil {
+		until = "for " + duration(time.Until(*r.ExpiresAt).Round(time.Minute))
+	}
+	fmt.Fprintf(c.opts.Stdout, "allowed: %s for %s, %s (rule:%s)\n", clean(rest[0]), clean(who), until, r.ID)
+	return nil
+}
+
+// unknown shows or sets what the environment does with a request nothing has answered.
+func (c *call) unknown(rest []string) error {
+	if len(rest) > 1 {
+		return usagef("unexpected %q", strings.Join(rest[1:], " "))
+	}
+	env, err := c.environment()
+	if err != nil {
+		return err
+	}
+	var e store.Environment
+	if len(rest) == 0 {
+		var all []store.Environment
+		if err := c.client.Do(c.ctx, http.MethodGet, "/api/environments", nil, &all); err != nil {
+			return err
+		}
+		for _, x := range all {
+			if x.ID == env {
+				e = x
+			}
+		}
+	} else {
+		if rest[0] != store.UnknownAsk && rest[0] != store.UnknownDeny {
+			return usagef("%q is neither ask nor deny", rest[0])
+		}
+		if err := c.client.Do(c.ctx, http.MethodPut, "/api/environments/"+url.PathEscape(env)+"/unknown", map[string]string{"unknown": rest[0]}, &e); err != nil {
+			return err
+		}
+	}
+	if c.json {
+		return c.printJSON(map[string]string{"environment": e.Name, "unknown": e.Unknown})
+	}
+	what := "asks you about a request nothing has answered, and holds it meanwhile"
+	if e.Unknown == store.UnknownDeny {
+		what = "asks nobody: a request nothing has answered is recorded and fails at once"
+	}
+	fmt.Fprintf(c.opts.Stdout, "%s: %s %s\n", e.Unknown, clean(e.Name), what)
+	return nil
 }
 
 // answers lists the environment's standing answers: the rules, patterns, tools and credentials

@@ -559,3 +559,31 @@ func TestChatPermissionShowsTheCommand(t *testing.T) {
 		})
 	}
 }
+
+// In an environment that asks nobody, the agent's own permission request is answered with its
+// "no, this once" at once, so the turn goes on instead of waiting for good. The request stays
+// on record as denied.
+func TestChatPermissionInAnEnvironmentThatAsksNobody(t *testing.T) {
+	agent := &acptest.Agent{Turns: []acptest.Turn{{Steps: []acptest.Step{{Permission: json.RawMessage(permissionStep)}}}}}
+	f := newFixture(t, agent)
+	ctx := context.Background()
+	if err := f.s.Store.SetUnknown(ctx, f.sb.EnvironmentID, store.UnknownDeny); err != nil {
+		t.Fatal(err)
+	}
+	turn := f.send(t, "edit")
+	_, log := f.wait(t, turn.ID)
+	_, outcomes, _ := agent.Snapshot()
+	if len(outcomes) != 1 || !strings.Contains(string(outcomes[0]), `"optionId":"r1"`) {
+		t.Fatalf("outcomes %s", outcomes)
+	}
+	it := log.Items[1]
+	if it.Kind != KindPermission || it.Status != StatusDenied || it.Permission == nil || it.Permission.Outcome != "r1" || it.ApprovalID == "" {
+		t.Fatalf("item %+v %+v", it.ChatItem, it.Permission)
+	}
+	if got, _ := f.s.Store.Approval(ctx, f.sb.EnvironmentID, it.ApprovalID); got.Status != store.StatusDenied {
+		t.Fatalf("approval %s", got.Status)
+	}
+	if list, _ := f.s.Store.Approvals(ctx, f.sb.EnvironmentID, store.StatusPending, 10); len(list) != 0 {
+		t.Fatalf("pending approvals: %+v", list)
+	}
+}

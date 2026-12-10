@@ -24,7 +24,9 @@ func TestActionAllowedForATimeIsAGrant(t *testing.T) {
 	}
 
 	before := time.Now()
+	decided := make(chan struct{})
 	go func() {
+		defer close(decided)
 		a := f.pending(KindAction)
 		for _, k := range f.svc.ApprovalKinds() {
 			if k.Kind == a.Kind {
@@ -38,6 +40,9 @@ func TestActionAllowedForATimeIsAGrant(t *testing.T) {
 		}
 	}()
 	f.mustCall(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`)
+	// The click goes on as soon as the approval reads allowed; the answer's own work (the
+	// pattern, the retry's grant) may still be under way.
+	<-decided
 	pats, _ := f.st.BrowserPatterns(f.ctx, f.env, f.ada.ID)
 	if len(pats) != 1 || pats[0].Source != store.PatternApproval || pats[0].ExpiresAt == nil || pats[0].ExpiresAt.Before(before.Add(59*time.Minute)) {
 		t.Fatalf("the hour's pattern: %+v", pats)
@@ -89,5 +94,31 @@ func TestActionAllowedForATimeIsAGrant(t *testing.T) {
 	f.svc.mu.Unlock()
 	if _, err := f.call(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`); err == nil || !strings.Contains(err.Error(), "call again") {
 		t.Fatalf("a click after its pattern was revoked: %v", err)
+	}
+}
+
+// In an environment that asks nobody, a click nothing allows is recorded and refused at once.
+func TestActionInAnEnvironmentThatAsksNobody(t *testing.T) {
+	f := newFixture(t)
+	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
+	if err := f.st.SetUnknown(f.ctx, f.env, store.UnknownDeny); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Hold = time.Minute // a held call would outlast the test
+	start := time.Now()
+	_, err := f.call(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`)
+	if err == nil || !strings.Contains(err.Error(), "To click on https://example.com isn't allowed ahead, and this environment asks nobody") {
+		t.Fatalf("the click: %v", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("the click was held for %s", took)
+	}
+	if a := f.pending(KindAction); a.ID == "" {
+		t.Fatal("the request isn't recorded")
+	}
+	for _, c := range f.fb.allCommands() {
+		if c.Args[0] == "click" {
+			t.Fatal("the click ran")
+		}
 	}
 }

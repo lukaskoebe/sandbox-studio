@@ -842,6 +842,22 @@ func (s *Store) SetSecurityLevel(ctx context.Context, envID, level string) error
 	return nil
 }
 
+// SetUnknown sets what the environment does with a request nothing has answered: UnknownAsk
+// or UnknownDeny.
+func (s *Store) SetUnknown(ctx context.Context, envID, unknown string) error {
+	if unknown != UnknownAsk && unknown != UnknownDeny {
+		return errors.New("what becomes of an unanswered request is ask or deny")
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE environments SET unknown = ? WHERE id = ?", unknown, envID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // SetCuratedOff replaces the curated list entries the environment has turned off.
 func (s *Store) SetCuratedOff(ctx context.Context, envID string, ids []string) error {
 	if ids == nil {

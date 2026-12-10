@@ -1,12 +1,14 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { SealCheckIcon } from "@phosphor-icons/react"
+import { HandPalmIcon, SealCheckIcon } from "@phosphor-icons/react"
 import { toast } from "sonner"
 import { EmptyState } from "@/components/empty-state"
+import { SettingRow, SettingsGroup } from "@/components/setting-row"
 import { SettingsPage } from "@/components/settings/page"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
   Table,
   TableBody,
@@ -16,7 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { $api, errorMessage, type Grant } from "@/lib/api/client"
-import { ago, when } from "@/lib/time"
+import { ago, dated } from "@/lib/time"
 
 const explanation =
   "What is answered without asking, across kinds: network rules, browser actions, MCP tools and credentials you allowed or denied for good, for a time, or until a computer or browser stops. Revoke one and what it covered asks again."
@@ -51,7 +53,56 @@ function until(g: Grant): string {
       ? "Until the browser stops"
       : "Until the computer stops"
   }
-  return g.expiresAt ? `Until ${when(g.expiresAt)}` : "Until revoked"
+  return g.expiresAt ? `Until ${dated(g.expiresAt)}` : "Until revoked"
+}
+
+/**
+ * What becomes of a request nothing has answered: held while Studio asks, or failed at once in
+ * an environment nobody watches. It is the environment's, for every kind of request.
+ */
+function UnknownSetting({ env }: { env: string }) {
+  const queryClient = useQueryClient()
+  const environments = $api.useQuery("get", "/api/environments")
+  const set = $api.useMutation("put", "/api/environments/{env}/unknown", {
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["get", "/api/environments"] }),
+    onError: (err) =>
+      toast.error("Could not change it", { description: errorMessage(err) }),
+  })
+  const stored = environments.data?.find((e) => e.id === env)?.unknown
+  const value = (set.isPending ? set.variables.body.unknown : stored) ?? "ask"
+  return (
+    <SettingsGroup>
+      <SettingRow
+        icon={HandPalmIcon}
+        title="Requests nothing answers"
+        description="Ask me holds what a teammate is doing and waits for your answer. Deny at once is for an environment nobody watches: the request still shows under Needs you, but the action fails right away, so allow what the work needs ahead."
+        control={
+          <ToggleGroup
+            aria-label="Requests nothing answers"
+            variant="outline"
+            value={[value]}
+            disabled={!environments.data || set.isPending}
+            onValueChange={(v) => {
+              const next = v[0]
+              if ((next === "ask" || next === "deny") && next !== value)
+                set.mutate({
+                  params: { path: { env } },
+                  body: { unknown: next },
+                })
+            }}
+          >
+            <ToggleGroupItem value="ask" size="sm">
+              Ask me
+            </ToggleGroupItem>
+            <ToggleGroupItem value="deny" size="sm">
+              Deny at once
+            </ToggleGroupItem>
+          </ToggleGroup>
+        }
+      />
+    </SettingsGroup>
+  )
 }
 
 /** Settings → Standing answers: every kept answer of the environment, and Revoke. */
@@ -85,6 +136,7 @@ export function AnswersSettings({ env }: { env: string }) {
 
   return (
     <SettingsPage title="Standing answers" intro={explanation}>
+      <UnknownSetting env={env} />
       {grants.isPending ? (
         <Spinner className="mx-auto block" />
       ) : grants.isError ? (

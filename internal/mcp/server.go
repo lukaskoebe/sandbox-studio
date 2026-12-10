@@ -212,7 +212,9 @@ func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPSer
 			res, edit, queued, err := s.review(ctx, sb, m, t, args, draft)
 			if queued != "" {
 				g := &gated{kind: gateWaiting, approval: queued}
-				if draft {
+				if msg := s.notAsked(ctx, sb.EnvironmentID, "A call of "+t.Name+" on "+m.Slug, queued); msg != "" {
+					g.message = msg
+				} else if draft {
 					g.message = fmt.Sprintf("Your draft of %s waits on Studio's Home (approval %s) for the user to fill in and send. "+
 						"`studio wait %s` prints the result once it has run, with what they changed; don't make the call again.", t.Name, queued, queued)
 				}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/secrets"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -33,6 +34,8 @@ func (g *Gateway) decideRequest(r *http.Request, decider store.Sandbox, host str
 		return fmt.Sprintf("A Sandbox Studio network rule blocks %s %s on %s.", info.Method, info.Path, where)
 	case err == nil:
 		return ""
+	case errors.Is(err, policy.ErrNotAsked):
+		return approvals.NotAsked("A request to "+where) + "."
 	case errors.Is(err, policy.ErrUndecided):
 		return fmt.Sprintf("Requests to %s are waiting for approval in Sandbox Studio. Retry once the user has allowed them.", where)
 	case errors.Is(err, policy.ErrDismissed):

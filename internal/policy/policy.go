@@ -45,7 +45,10 @@ const (
 
 // Errors returned by Decide and Resolve.
 var (
-	ErrUndecided    = errors.New("the request is waiting for approval")
+	ErrUndecided = errors.New("the request is waiting for approval")
+	// ErrNotAsked is ErrUndecided in an environment that asks nobody (approvals.Asks): the
+	// request is recorded, and wasn't held.
+	ErrNotAsked     = fmt.Errorf("%w, and this environment asks nobody", ErrUndecided)
 	ErrDismissed    = errors.New("the request was dismissed")
 	ErrDenied       = errors.New("the request was denied for this connection")
 	ErrDecided      = errors.New("the request was already decided")
@@ -357,6 +360,11 @@ func (e *Engine) ask(ctx context.Context, req Request, host, teammate string, wa
 	})
 	if err != nil {
 		return store.Rule{}, false, false, err
+	}
+	if !approvals.Asks(ctx, e.Store, req.EnvironmentID) {
+		// Recorded, not held: the request waits in the inbox, the connection doesn't.
+		e.Bus.Publish(events.Event{Topic: events.TopicApprovals, EnvironmentID: req.EnvironmentID, ID: a.ID})
+		return store.Rule{}, false, false, ErrNotAsked
 	}
 	// Noted before the event, so what a page loads for it says the connection is held.
 	release := e.hold(a.ID, time.Now().Add(e.Hold))
