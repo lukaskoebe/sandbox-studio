@@ -601,7 +601,10 @@ A comment on someone else's pull request is a review with the verdict `comment`.
   oldest first), the files come from `…/diffs` (`…/changes` before GitLab 15.7), the reviews
   are the approvals and requested changes its system notes record plus `…/approvals`, and
   the line comments and conversation are the diff notes and the other notes among the newest
-  100 of `…/notes`; with older notes than those, the three flags are set.
+  100 of `…/notes`; with older notes than those, the three flags are set. The agent gets
+  at most 4 KiB of the description and of each review's, line comment's and comment's body
+  (`maxReadBody`), cut with "…(truncated, N more characters; …)" naming the pull request's
+  folder in `~/forge`, which has them whole.
   The diff is left out: `git fetch origin pull/<n>/head` (on GitLab
   `merge-requests/<n>/head`) works through the virtual remote, since fetches go to the forge
   as they are. `forge` is needed only when the
@@ -812,8 +815,10 @@ type Integration interface {
 }
 ```
 
-- **MCP tools.** A tool's definition (name, description, JSON schema) lives in
-  `agentcall.Tools`, the list `studio-agent mcp` serves in every sandbox. A call from the
+- **Tools.** A tool's definition (name, description, JSON schema) lives in
+  `agentcall.Tools`, the list `studio-agent mcp` serves in every sandbox, or in
+  `agentcall.CLITools`, which only the `studio` command runs: the git and pull request tools
+  are there, as `studio git …` and `studio pr …` ([agent command](agent-cli.md)). A call from the
   agent comes back over the sandbox's channel, the same way memory calls do, and the hub
   routes it by method name to the integration whose `Tools` names it. The handler gets the
   calling sandbox, from the channel, and never a sandbox or teammate from the arguments.

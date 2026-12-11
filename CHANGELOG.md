@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Agents start each session with less of their context taken.** Studio's MCP server now
+  lists only the memory, task and sandbox tools, 13 KB of definitions instead of 30 KB. Pull
+  requests, pushes, reminders and soul proposals are `studio` commands the agent's
+  instructions name (`studio pr`, `studio git`, `studio remind`, `studio soul propose`), as
+  the browser already was, and when to use each memory and task tool is said once instead of
+  twice. Results come as compact JSON; a task list holds at most 50 tasks with the start of
+  each one's details (`studio task list <id>` shows one whole); reading a pull request cuts its
+  description and each comment at 4 KB, which `~/forge` has whole; and the chats one message
+  mentions share 48 KB, where five could bring 120 KB.
 - **A resumed session no longer gets its memory a second time.** When a chat comes back after
   it went idle, or a session is resumed in the terminal, its earlier memory is still in it:
   Studio now sends only what changed since, such as a shared fact or an edited page, or

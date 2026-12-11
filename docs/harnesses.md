@@ -62,10 +62,13 @@ data-root stays, and how to free it when full, asking before removing volumes; t
 `mise use`; a held connection waits up
 to a minute for the user, and a 403 with `X-Sandbox-Studio: refused` is the policy; servers
 are reached through Studio's Previews, not localhost; `git push` goes to [git
-review](git-review.md)) and points to the memory and task tools. Under "Your soul", after the
+review](git-review.md)) and points to the memory and task tools and to the `studio` commands
+that MCP doesn't list: pull requests and pushes (`studio pr`, `studio git`), `studio remind`
+and `studio soul propose` ([agent command](agent-cli.md)). When to use a memory or task tool is
+said here only; the tools' descriptions say what they do. Under "Your soul", after the
 soul or a line that there is none yet, it says how to propose a new one for the user to review
 ([soul changes](teammates.md#soul-changes)). `TestInstructionsStayShort` caps the block at
-7100 bytes without a soul (it was 6900 before the line on `studio mcp`): what changes per
+7750 bytes without a soul (its comment says what each raise was for): what changes per
 sandbox belongs behind a tool. Files the harness owns, like Claude Code's `~/.claude.json`, get
 only a few keys merged in; the rest of the file is kept. A guest agent older than Studio
 gets no such file, since it would replace the whole file.

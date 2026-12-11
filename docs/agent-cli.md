@@ -5,8 +5,15 @@ script, pipe and loop over them in its shell, and the user can run them over SSH
 is in the [data as files artifact](https://claude.ai/artifact/ReJo1R59jU3s6QLKpUL1DS); this
 page is what was built.
 
-The MCP server keeps the memory, task, git and pull request tools, and `studio` runs them too.
-The browser is the exception: it is a command only (see [Browser](#browser)).
+The MCP server keeps the tools an agent uses in most sessions: memory, tasks and their
+schedules, `sandbox_info`, `approval_status`, `report_issue` and `request_mcp`; `studio` runs
+them too. The rest are commands only (`agentcall.CLITools`), as each MCP tool's definition sits
+in the agent's context for the whole session whether it is used or not: the git and pull
+request tools (`studio git …`, `studio pr …`), `studio remind` and `studio soul propose`, and
+the browser (see [Browser](#browser)), `studio suggest`, `studio job` and `studio mcp`. The
+managed instructions name these commands, and `--help` has the rest. A tool's MCP description
+says what it does in a line; when to use it is said once, in the instructions
+([harnesses](harnesses.md)).
 
 ## How it runs
 
@@ -23,8 +30,8 @@ The browser is the exception: it is a command only (see [Browser](#browser)).
 
 ## Commands
 
-The commands are built from `agentcall.Tools`, so a new tool gets a command without extra
-work:
+The commands are built from `agentcall.Tools` and `agentcall.CLITools`, so a new tool gets a
+command without extra work:
 
 - **Names.** `commandNames` gives a tool its words and its positional arguments, such as
   `memory search <query>`, `pr review <number>` and `browser get-text <ref>`. A tool that isn't
@@ -70,8 +77,8 @@ work:
   and watches them; see [MCP servers](#mcp-servers).
 - **`studio job …`** runs a dev server, a watcher or any long-running program as a job, apart
   from the agent; see [Jobs](#jobs).
-- **`studio forge sync`** is the one command that is not an MCP tool
-  (`agentproto.MethodForgeSync`); see below.
+- **`studio forge sync`** is the command's own (`agentproto.MethodForgeSync`), not a tool
+  of Studio's; see below.
 
 ## Output and exit codes
 
@@ -81,6 +88,14 @@ work:
 - `--json` prints the result as JSON instead.
 - An image, such as a screenshot, is written to `-o <file>`, or else to
   `$TMPDIR/studio-<tool>-<time>.png`, and the command prints the path.
+- The MCP server gives the agent the same result as compact JSON, in the order Studio wrote
+  it and with `<`, `>` and `&` as themselves (`agentcall.resultText`): a result stays in the
+  agent's context for the rest of the session, and indenting added a fifth to it.
+- Results that copy text of any length cap it, with `…(truncated, N more characters; …)` and
+  where the whole is (`agentproto.ClipText`): `task list` holds at most 50 tasks (the ones not
+  done, then the newest done) with 1 KiB of each one's details, and `task list <id>` one task
+  whole; `pr read` 4 KiB of the description and of each review and comment, whose whole text
+  `~/forge` has.
 
 | Code | Meaning |
 |---|---|
