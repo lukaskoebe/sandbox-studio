@@ -11315,7 +11315,7 @@ export interface components {
              * @enum {string}
              */
             policy?: "allow" | "review" | "off";
-            /** @description For a rule: the rules for its host that apply to the computer now */
+            /** @description For a rule: the rules for its host that apply to the computer now, and for a rule to add that one already covers, the rule that covers it */
             rules?: components["schemas"]["SuggestedRule"][] | null;
             /** @description Why Apply would refuse the suggestion: what it was suggested against changed since */
             stale?: string;

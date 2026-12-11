@@ -3,6 +3,7 @@ package suggest
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -16,7 +17,7 @@ type SuggestedChange struct {
 
 // SuggestionNow is the setting a suggestion is about as it is now.
 type SuggestionNow struct {
-	Rules  []SuggestedRule `json:"rules,omitempty" doc:"For a rule: the rules for its host that apply to the computer now"`
+	Rules  []SuggestedRule `json:"rules,omitempty" doc:"For a rule: the rules for its host that apply to the computer now, and for a rule to add that one already covers, the rule that covers it"`
 	Level  string          `json:"level,omitempty" enum:"locked,guarded,assisted,open" doc:"For a rule: the security level that decides the computer's connections no rule covers"`
 	Policy string          `json:"policy,omitempty" enum:"allow,review,off" doc:"For a tool: its policy now"`
 	Stale  string          `json:"stale,omitempty" doc:"Why Apply would refuse the suggestion: what it was suggested against changed since"`
@@ -70,6 +71,11 @@ func View(ctx context.Context, st *store.Store, a store.Approval) (*SuggestedCha
 			}
 			if by, ok := covering(all, *p.Rule, p.SandboxID, p.TeammateID); ok {
 				now.Covered = "Already covered: " + coveredBy(by, p.SandboxID, p.TeammateID) + "."
+				// The card's before is what decides the host now: a wildcard rule is no rule of
+				// its host's, and without it before would say each connection asks.
+				if !slices.ContainsFunc(now.Rules, func(r SuggestedRule) bool { return r.ID == by.ID }) {
+					now.Rules = append(now.Rules, view(by, p.SandboxID, p.TeammateID))
+				}
 			}
 		}
 		if env, err := st.Environment(ctx, a.EnvironmentID); err == nil {

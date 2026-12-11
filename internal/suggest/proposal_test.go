@@ -260,4 +260,8 @@ func TestACoveredRuleIsNoSuggestion(t *testing.T) {
 	if err != nil || v.Now.Covered != "Already covered: the rule for *.example.net (any port, for the environment) already allows it." {
 		t.Fatalf("covered: %+v %v", v.Now, err)
 	}
+	// Before has the rule that covers it beside the host's own, not "no rule".
+	if n := len(v.Now.Rules); n != 2 || v.Now.Rules[n-1].Host != "*.example.net" {
+		t.Fatalf("rules now: %+v", v.Now.Rules)
+	}
 }

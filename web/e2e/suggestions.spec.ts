@@ -259,6 +259,10 @@ test("a suggestion a rule already covers says so, and the agent takes its own ba
   await expect(row.getByTestId("suggestion-covered")).toContainText(
     `Already covered: the rule for *.${zone}`
   )
+  // Before is the rule that covers it, not "no rule, each connection asks you".
+  const before = row.getByLabel("Before")
+  await expect(before).toContainText(`*.${zone}`)
+  await expect(before).not.toContainText("No rule")
 
   // Asking for another host of the zone is refused at once, with the rule that allows it.
   const again = (await api.json<{ error?: string }>(
