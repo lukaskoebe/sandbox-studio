@@ -249,7 +249,7 @@ func TestTaskSchedulesFromTheTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	if task.Schedule == nil || task.Schedule.Days[0] != "mon" || task.SandboxID != f.owned.ID || task.NextRunAt == nil ||
-		!task.NextRunAt.Equal(time.Date(2026, 10, 19, 9, 0, 0, 0, time.Local)) {
+		!task.NextRunAt.Equal(time.Date(2026, 10, 19, 9, 0, 0, 0, time.Local).Add(Jitter(*weekdays, task.ID))) {
 		t.Fatalf("created: %+v next %v", task, task.NextRunAt)
 	}
 

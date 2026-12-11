@@ -118,7 +118,7 @@ func (s *Service) Create(ctx context.Context, envID, teammateID, by string, in T
 		return store.Task{}, err
 	}
 	t := store.Task{
-		EnvironmentID: envID, TeammateID: teammateID, Title: in.Title, Details: in.Details,
+		ID: store.NewID(), EnvironmentID: envID, TeammateID: teammateID, Title: in.Title, Details: in.Details,
 		Due: in.Due, Status: store.TaskOpen, CreatedBy: by,
 	}
 	if err := s.schedule(ctx, &t, in, nil); err != nil {
@@ -254,7 +254,7 @@ func (s *Service) schedule(ctx context.Context, t *store.Task, in TaskInput, old
 		t.NextRunAt = old.NextRunAt
 		return nil
 	}
-	t.NextRunAt = NextRun(t.Schedule, t.ScheduleRuns, s.now().In(time.Local))
+	t.NextRunAt = NextRun(t.Schedule, t.ID, t.ScheduleRuns, s.now().In(time.Local))
 	return nil
 }
 

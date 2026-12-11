@@ -179,7 +179,7 @@ export function TeammateHeartbeat({
           </Field>
           <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-3">
             <FieldDescription>
-              {heartbeatSentence(draft)}, in this Studio's local time.
+              {heartbeatSentence(draft, true)}, in this Studio's local time.
             </FieldDescription>
             {!inBar && (
               <Button type="submit" disabled={!valid || busy || unchanged}>

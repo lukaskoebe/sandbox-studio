@@ -13,6 +13,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/heartbeat"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 )
 
 // The kinds of routine: what starts a teammate's turn without the user.
@@ -124,7 +125,7 @@ func (s *Server) routines(ctx context.Context, env, teammateID string) ([]Routin
 		if t.Heartbeat != nil {
 			r := Routine{Kind: RoutineCheckin, ID: t.ID, TeammateID: t.ID, Teammate: t.Name, Name: "Check-ins", State: "active",
 				SetBy: store.TaskByUser, Heartbeat: t.Heartbeat}
-			next := heartbeat.NextBeat(*t.Heartbeat, t.HeartbeatAt, now)
+			next := tasks.NextCheckIn(*t.Heartbeat, t.ID, t.HeartbeatAt, now)
 			r.NextAt = &next
 			if beats, err := s.Store.Beats(ctx, env, t.ID, 1); err != nil {
 				return nil, err

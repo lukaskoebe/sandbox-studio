@@ -315,6 +315,13 @@ The user can give a task a schedule, in the Studio host's local time (`internal/
   quiet (`quiet` on the chat and the run), from Studio's records, not the agent's word. Its chat
   isn't unread and chat lists say "Quiet run"; the tasks sheet folds quiet runs into one line
   and counts them. See [scheduled-tasks](design/scheduled-tasks.md#ends-and-quiet-runs).
+- **Jitter.** A repeating task runs a few whole minutes past its set times, the same for the task
+  every time: a hash of its ID picks 0 to 10 minutes for `hours` and 0 to 5 for `days`; `once`
+  runs at its time (`tasks.Jitter`). Tasks set to a round hour so don't all start in the same
+  tick. `nextRunAt`, the Routines row and the run's chat title show the real minute; the task
+  dialog says "around 09:00". A set time is next only while it hasn't passed, so a `nextRunAt`
+  kept from before the jitter runs once, and the scheduler's due times (`dueTimes`) carry the
+  same jitter, so none is logged missed.
 - The task's `nextRunAt` is computed when the schedule is saved and after each run; an edit
   that keeps the schedule keeps it. `lastRun` is the latest logged run.
 - At most 20 of a teammate's tasks that aren't done have a schedule. The user sets them; the
@@ -413,8 +420,12 @@ which keeps 90 days, and past that a teammate's newest 200 check-ins, as many as
 The scheduler prunes both logs once an hour.
 
 Every minute the scheduler (`heartbeat.Service`, run from `cmd/studio`) checks the schedules. A
-check-in is due when the local hour is inside the window and `everyHours` have passed since the
-teammate's last check-in of any outcome. A due check-in:
+check-in is due when the local time, less the teammate's jitter, is inside the window and
+`everyHours` have passed since the teammate's last check-in of any outcome (`tasks.CheckInDue`).
+The jitter is 0 to 10 whole minutes, from a hash of the teammate's ID, so the first check-in of
+a day is at `fromHour` and those minutes, and teammates don't all start at once; the settings
+say "from around 09:00" and the Routines row shows the real minute (`tasks.NextCheckIn`). A due
+check-in:
 
 - does nothing when the teammate has no open tasks. Tasks with a schedule run at their own
   times, so a check-in leaves them out, and its message says how many it left out;

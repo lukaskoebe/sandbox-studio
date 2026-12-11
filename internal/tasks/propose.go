@@ -260,7 +260,7 @@ func (s *Service) createScheduled(ctx context.Context, sb store.Sandbox, in Task
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := checkProposal(&sched, reason, s.now().In(time.Local)); err != nil {
+	if _, _, err := checkProposal(&sched, "", reason, s.now().In(time.Local)); err != nil {
 		return nil, err
 	}
 	if err := s.mayPropose(ctx, sb, ""); err != nil {
@@ -370,8 +370,9 @@ func (s *Service) mayPropose(ctx context.Context, sb store.Sandbox, taskID strin
 }
 
 // checkProposal checks what a proposal says besides its task: the reason, which it returns on
-// one line, and that sched (nil: none) has a run left at now, its first run.
-func checkProposal(sched *store.TaskSchedule, reason string, now time.Time) (string, *time.Time, error) {
+// one line, and that sched (nil: none), the schedule of task id, has a run left at now, its
+// first run.
+func checkProposal(sched *store.TaskSchedule, id, reason string, now time.Time) (string, *time.Time, error) {
 	reason = strings.Join(strings.Fields(reason), " ")
 	if utf8.RuneCountInString(reason) > MaxReason {
 		return "", nil, userErrorf("the reason is longer than %d characters: say it in a sentence or two", MaxReason)
@@ -379,7 +380,7 @@ func checkProposal(sched *store.TaskSchedule, reason string, now time.Time) (str
 	if sched == nil {
 		return reason, nil, nil
 	}
-	first := NextRun(sched, 0, now)
+	first := NextRun(sched, id, 0, now)
 	if first == nil {
 		return "", nil, userErrorf("that schedule has no run left: its times have passed. The time now is %s", now.Format("Mon 2 Jan 2006 15:04"))
 	}
@@ -389,7 +390,7 @@ func checkProposal(sched *store.TaskSchedule, reason string, now time.Time) (str
 // propose raises the card for sched, a new schedule for t (nil: none), which runs on sb.
 func (s *Service) propose(ctx context.Context, sb store.Sandbox, t store.Task, sched *store.TaskSchedule, reason string, isNew bool) (map[string]any, error) {
 	now := s.now().In(time.Local)
-	reason, first, err := checkProposal(sched, reason, now)
+	reason, first, err := checkProposal(sched, t.ID, reason, now)
 	if err != nil {
 		return nil, err
 	}
@@ -472,7 +473,7 @@ func (s *Service) decideProposal(ctx context.Context, a store.Approval, d integr
 			if err := CheckSchedule(*p.Schedule); err != nil || !Ends(*p.Schedule) {
 				return fmt.Errorf("%w: the schedule is not valid", integrations.ErrAction)
 			}
-			next := NextRun(p.Schedule, 0, s.now().In(time.Local))
+			next := NextRun(p.Schedule, p.TaskID, 0, s.now().In(time.Local))
 			if next == nil {
 				return fmt.Errorf("%w: the schedule has no run left: its times have passed", integrations.ErrAction)
 			}

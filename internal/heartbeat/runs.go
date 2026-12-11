@@ -88,7 +88,7 @@ func (s *Service) Due(ctx context.Context, t store.Task, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	times := dueTimes(*t.Schedule, *t.NextRunAt, now)
+	times := dueTimes(*t.Schedule, t.ID, *t.NextRunAt, now)
 	due, missed := times[len(times)-1], times[:len(times)-1]
 	w, waiting := s.waiting(t.ID, due)
 	if !waiting && now.Sub(due) >= CatchUp {
@@ -111,7 +111,7 @@ func (s *Service) Due(ctx context.Context, t store.Task, now time.Time) error {
 		}
 	}
 	// A run that starts counts toward the runs the schedule ends after; one that doesn't, doesn't.
-	at, next, nextRan := *t.NextRunAt, tasks.NextRun(t.Schedule, t.ScheduleRuns, now), tasks.NextRun(t.Schedule, t.ScheduleRuns+1, now)
+	at, next, nextRan := *t.NextRunAt, tasks.NextRun(t.Schedule, t.ID, t.ScheduleRuns, now), tasks.NextRun(t.Schedule, t.ID, t.ScheduleRuns+1, now)
 	if due.IsZero() {
 		_, err := s.moved(ctx, t, at, next)
 		return err
@@ -241,7 +241,7 @@ func (s *Service) RunNow(ctx context.Context, envID, teammateID, taskID string) 
 	if retry, err := s.retrying(ctx, t); err != nil {
 		return store.TaskRun{}, err
 	} else if retry != nil {
-		if ok, err := s.claimed(ctx, t, *retry.DueAt, tasks.NextRun(t.Schedule, t.ScheduleRuns+1, now)); err != nil {
+		if ok, err := s.claimed(ctx, t, *retry.DueAt, tasks.NextRun(t.Schedule, t.ID, t.ScheduleRuns+1, now)); err != nil {
 			return store.TaskRun{}, err
 		} else if ok {
 			run.ID, run.DueAt = retry.ID, retry.DueAt
@@ -379,10 +379,11 @@ func (s *Service) publish(envID string) {
 	}
 }
 
-// dueTimes lists the times of s from first, which is due, through now: at least first.
-func dueTimes(s store.TaskSchedule, first, now time.Time) []time.Time {
+// dueTimes lists the times of s, the schedule of task id, from first, which is due, through
+// now: at least first. They are tasks.Next's, with the task's jitter, as first is.
+func dueTimes(s store.TaskSchedule, id string, first, now time.Time) []time.Time {
 	times := []time.Time{first}
-	for at := tasks.Next(s, first.In(now.Location())); !at.IsZero() && !at.After(now); at = tasks.Next(s, at) {
+	for at := tasks.Next(s, id, first.In(now.Location())); !at.IsZero() && !at.After(now); at = tasks.Next(s, id, at) {
 		times = append(times, at)
 		if len(times) > 2*maxMissed {
 			times = slices.Delete(times, 0, maxMissed) // older misses aren't logged anyway

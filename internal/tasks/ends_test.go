@@ -17,16 +17,16 @@ func TestScheduleEnds(t *testing.T) {
 
 	until := daily
 	until.Until = "2026-10-20"
-	if got := Next(until, mon); !got.Equal(time.Date(2026, 10, 19, 9, 0, 0, 0, time.Local)) {
+	if got := Next(until, "", mon); !got.Equal(time.Date(2026, 10, 19, 9, 0, 0, 0, time.Local)) {
 		t.Errorf("before the last day: %v", got)
 	}
-	if got := Next(until, mon.Add(26*time.Hour)); !got.IsZero() {
+	if got := Next(until, "", mon.Add(26*time.Hour)); !got.IsZero() {
 		t.Errorf("after the last day's run: %v", got)
 	}
 
 	runs := daily
 	runs.Runs = 3
-	if NextRun(&runs, 2, mon) == nil || NextRun(&runs, 3, mon) != nil {
+	if NextRun(&runs, "", 2, mon) == nil || NextRun(&runs, "", 3, mon) != nil {
 		t.Error("a schedule of 3 runs: the next run after 2 and after 3")
 	}
 

@@ -23,6 +23,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
@@ -162,46 +163,13 @@ func (s *Service) beatDue(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		if !Due(t.Heartbeat, t.HeartbeatAt, now) {
+		if !tasks.CheckInDue(t.Heartbeat, t.ID, t.HeartbeatAt, now) {
 			continue
 		}
 		if err := s.Beat(ctx, t, now); err != nil && ctx.Err() == nil {
 			s.log().Warn("heartbeat failed", "teammate", t.ID, "err", err)
 		}
 	}
-}
-
-// Due reports whether a check-in is due at now, for a schedule h whose last check-in was at
-// last: the local hour is inside the window, and the interval has passed since last.
-func Due(h *store.Heartbeat, last, now time.Time) bool {
-	if h == nil {
-		return false
-	}
-	if hour := now.In(time.Local).Hour(); hour < h.FromHour || hour >= h.ToHour {
-		return false
-	}
-	return now.Sub(last) >= time.Duration(h.EveryHours)*time.Hour
-}
-
-// NextBeat is when a check-in of schedule h, whose last check-in was at last, is next due
-// after now: once the interval has passed, at the first moment inside the window. The
-// scheduler looks every Tick, so the check-in starts within one of it.
-func NextBeat(h store.Heartbeat, last, now time.Time) time.Time {
-	at := last.Add(time.Duration(h.EveryHours) * time.Hour)
-	if at.Before(now) {
-		at = now
-	}
-	at = at.In(time.Local)
-	day := func(t time.Time, add int) time.Time {
-		return time.Date(t.Year(), t.Month(), t.Day()+add, h.FromHour, 0, 0, 0, time.Local)
-	}
-	switch {
-	case at.Hour() < h.FromHour:
-		return day(at, 0)
-	case at.Hour() >= h.ToHour:
-		return day(at, 1)
-	}
-	return at
 }
 
 // verdict is what a check-in or a task run decided: nothing to log, a skip with its reason,

@@ -102,7 +102,7 @@ test("a task gets a schedule in its dialog, its routine shows the next run, and 
   )
   await dialog.getByLabel("Time").fill("09:30")
   await expect(
-    dialog.getByText("Every weekday at 09:30, in this Studio's local time.")
+    dialog.getByText("Every weekday around 09:30, in this Studio's local time.")
   ).toBeVisible()
   await dialog.getByRole("button", { name: "Add task", exact: true }).click()
   await expect(dialog).toBeHidden()
@@ -122,7 +122,10 @@ test("a task gets a schedule in its dialog, its routine shows the next run, and 
   const saved = await listed()
   expect(saved?.schedule?.days).toEqual(["mon", "tue", "wed", "thu", "fri"])
   expect(saved?.nextRunAt).toBeTruthy()
-  expect(new Date(saved!.nextRunAt!).getMinutes()).toBe(30)
+  // A few minutes past its time, the same for the task every day.
+  const minute = new Date(saved!.nextRunAt!).getMinutes()
+  expect(minute).toBeGreaterThanOrEqual(30)
+  expect(minute).toBeLessThanOrEqual(35)
 
   // The teammate has no sandbox, so Run now is refused with why.
   await routine.getByRole("button", { name: "Run now" }).click()
@@ -134,7 +137,9 @@ test("a task gets a schedule in its dialog, its routine shows the next run, and 
   await dialog.getByLabel("Schedule").click()
   await page.getByRole("option", { name: "Every N hours" }).click()
   await expect(
-    dialog.getByText("Every 4 hours, 08:00–20:00, in this Studio's local time.")
+    dialog.getByText(
+      "Every 4 hours, 08:00–20:00, a few minutes past the hour, in this Studio's local time."
+    )
   ).toBeVisible()
   await dialog.getByRole("button", { name: "Save" }).click()
   await expect(dialog).toBeHidden()

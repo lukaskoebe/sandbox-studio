@@ -483,7 +483,7 @@ function TaskForm({
             <FieldError>{scheduleError}</FieldError>
           ) : (
             <FieldDescription>
-              {scheduleSentence(schedule)}
+              {scheduleSentence(schedule, true)}
               {scheduleEnd(schedule)}, in this Studio&apos;s local time. Each
               run is a new chat.
             </FieldDescription>
