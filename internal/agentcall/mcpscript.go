@@ -211,6 +211,7 @@ type mcpServer struct {
 type mcpToolDef struct {
 	Name          string         `json:"name"`
 	Description   string         `json:"description"`
+	Note          string         `json:"note"`
 	ReadOnly      bool           `json:"readOnly"`
 	TreatedAsRead bool           `json:"treatedAsRead"`
 	Policy        string         `json:"policy"`
@@ -321,6 +322,18 @@ func mcpTools(ctx context.Context, c Caller, server string, asJSON bool, env CLI
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", t.Name, kind, t.Policy, firstLine(t.Description))
 	}
 	w.Flush()
+	// The user's notes on tools, which the descriptions end with, in full: a table cuts them.
+	first := true
+	for _, t := range tools {
+		if t.Note == "" {
+			continue
+		}
+		if first {
+			fmt.Fprintln(env.Stdout, "\nThe user's notes on tools:")
+			first = false
+		}
+		fmt.Fprintf(env.Stdout, "  %s: %s\n", t.Name, t.Note)
+	}
 	fmt.Fprintf(env.Stdout, "\n`studio mcp %s <tool> --help` shows a tool's flags.\n", srv.Slug)
 	return ExitOK
 }

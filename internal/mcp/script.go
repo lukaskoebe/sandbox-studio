@@ -275,8 +275,11 @@ type ScriptServer struct {
 
 // ScriptTool is a tool as `studio mcp <server>` lists it, with what its flags are made from.
 type ScriptTool struct {
-	Name        string `json:"name"`
+	Name string `json:"name"`
+	// Description is the server's, with the user's note after it, as tools/list has it.
 	Description string `json:"description,omitempty"`
+	// Note is the user's note on the tool (notes.go).
+	Note string `json:"note,omitempty"`
 	// ReadOnly is whether its calls are reads: the server marks it read-only, or the user
 	// treats it as a read (TreatedAsRead).
 	ReadOnly      bool            `json:"readOnly"`
@@ -360,7 +363,7 @@ func (s *Service) scriptTools(ctx context.Context, sb store.Sandbox, params json
 			InputSchema json.RawMessage `json:"inputSchema"`
 		}
 		_ = json.Unmarshal(t.Def, &def)
-		out = append(out, ScriptTool{Name: t.Name, Description: def.Description, ReadOnly: countsAsRead(t), TreatedAsRead: t.TreatAsRead && !readOnly(t.Def), Policy: t.Policy, InputSchema: def.InputSchema})
+		out = append(out, ScriptTool{Name: t.Name, Description: withNote(def.Description, t.Note), Note: t.Note, ReadOnly: countsAsRead(t), TreatedAsRead: t.TreatAsRead && !readOnly(t.Def), Policy: t.Policy, InputSchema: def.InputSchema})
 	}
 	return map[string]any{"server": v, "tools": out}, nil
 }

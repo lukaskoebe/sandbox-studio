@@ -98,7 +98,8 @@ func (s *Service) assigned(ctx context.Context, sb store.Sandbox, slug string) (
 		"`studio mcp request %s --reason <why>` (the request_mcp tool): they give it to this computer or set it up in Studio.", slug, slug)
 }
 
-// listForAgent answers tools/list from the pinned tools: those not off and still listed.
+// listForAgent answers tools/list from the pinned tools: those not off and still listed, each
+// description with the user's note on the tool after it.
 func (s *Service) listForAgent(ctx context.Context, sb store.Sandbox, slug string) (*sdk.ListToolsResult, error) {
 	m, err := s.assigned(ctx, sb, slug)
 	if err != nil {
@@ -123,6 +124,8 @@ func (s *Service) listForAgent(ctx context.Context, sb store.Sandbox, slug strin
 			s.log().Warn("a pinned MCP tool doesn't parse", "mcp", m.Slug, "tool", t.Name, "err", err)
 			continue
 		}
+		// The user's note on the tool, for every harness (notes.go).
+		tool.Description = withNote(tool.Description, t.Note)
 		out.Tools = append(out.Tools, &tool)
 	}
 	return out, nil

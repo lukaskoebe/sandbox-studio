@@ -63,6 +63,7 @@ type CallPayload struct {
 	Edited          bool            `json:"edited,omitempty" doc:"The user changed the arguments before allowing the call: arguments are what it ran with, asked what the agent gave"`
 	Asked           json.RawMessage `json:"asked,omitempty" doc:"The arguments as the agent gave them, when the user edited them"`
 	Changes         []ArgChange     `json:"changes,omitempty" doc:"What the user changed, in order"`
+	KeptNote        bool            `json:"keptNote,omitempty" doc:"The user kept their note on denying the call as the tool's note"`
 }
 
 // argsHash is the SHA-256 of a call's canonical arguments, and those arguments.
@@ -251,6 +252,9 @@ func (s *Service) callOutcome(ctx context.Context, envID, id string) (*sdk.CallT
 		}
 		if p.Note != "" {
 			msg += " Their note: " + p.Note
+			if p.KeptNote {
+				msg += " (They kept it as the tool's note: its description says it from now on.)"
+			}
 		}
 		return errorResult(msg), nil, true
 	case a.Status == store.StatusDismissed:
@@ -278,6 +282,8 @@ type CallOptions struct {
 	// ArgsPatch is the user's edit of the call's arguments: what changed, as JSON Patch. Empty
 	// runs the call as the agent made it.
 	ArgsPatch []PatchOp `json:"argsPatch,omitempty" maxItems:"200" doc:"What the user changed, as JSON Patch operations on the arguments the card shows. An edited call runs once: it takes no lifetime but once"`
+	// KeepNote, with a deny and a note, keeps the note as the tool's note too (notes.go).
+	KeepNote bool `json:"keepNote,omitempty" doc:"With deny and a note: Keep as a note for this tool. The note becomes the tool's note too, which Studio adds to the tool's description wherever an agent lists the server's tools, from now on. Plain text, at most 300 characters"`
 }
 
 func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) error {
@@ -292,7 +298,10 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 	// For good or for a time: either way the tool is allowed beyond this call.
 	remember := d.Always() || d.Lifetime.For > 0
 	until := d.Lifetime.Expiry(time.Now())
-	var status string
+	if o.KeepNote && d.Action != Deny {
+		return fmt.Errorf("%w: only a denial's note is kept as the tool's note", ErrAction)
+	}
+	var status, keep string
 	switch d.Action {
 	case Allow:
 		edit := len(o.ArgsPatch) > 0
@@ -307,6 +316,13 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 		status, p.State, p.Remembered, p.RememberedUntil = store.StatusApproved, CallRunning, remember, until
 	case Deny:
 		status, p.State, p.Note = store.StatusDenied, CallDenied, strings.TrimSpace(d.Note)
+		if o.KeepNote {
+			note, err := noteForDenial(p.Note)
+			if err != nil {
+				return err
+			}
+			p.KeptNote, keep = true, note
+		}
 	case Dismiss:
 		status, p.State = store.StatusDismissed, CallDismissed
 	default:
@@ -320,6 +336,14 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 		return err
 	}
 	s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)
+	if keep != "" {
+		// The user's own words, made the tool's note: every agent reads it with the tool from now on.
+		if err := s.Store.SetMCPToolNote(context.WithoutCancel(ctx), p.MCPID, p.Tool, keep, store.MCPNoteDenial); err != nil {
+			s.log().Warn("keeping a denied call's note as the tool's", "mcp", p.Slug, "tool", p.Tool, "err", err)
+		} else {
+			s.publish(a.EnvironmentID, p.MCPID)
+		}
+	}
 	if d.Action != Allow {
 		s.recordCall(context.WithoutCancel(ctx), p, a, "user", map[string]string{Deny: "denied", Dismiss: "denied"}[d.Action], 0)
 		// A held call, or `studio wait`, hands the agent the note with the answer. Once nothing
@@ -445,6 +469,9 @@ func (s *Service) callResult(_ context.Context, a store.Approval) (map[string]an
 		}
 		if p.Note != "" {
 			out["note"] = p.Note
+		}
+		if p.KeptNote {
+			out["keptNote"] = true
 		}
 	}
 	if p.Draft {
