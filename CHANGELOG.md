@@ -119,6 +119,9 @@
   cache and the next began again. A process now gets 5 minutes, and one still silent after that
   fails with "ran for 5 min without answering Studio" and its last whole lines, not "context
   deadline exceeded" and half a line.
+- **A companion that never answers isn't taken for ready.** A companion program's ready check
+  could, rarely, connect to itself on a port nothing listened on, and the MCP server then
+  started without it. The check now ignores such a connection.
 - **A Studio that updates itself no longer grows its command line.** Each update or restart
   added another `-no-browser` to the arguments Studio started again with; it now has one.
 
