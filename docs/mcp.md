@@ -656,7 +656,7 @@ that a program asks for.
 - Opening a terminal never starts the broker. When the companion is stopped, the page starts it
   first.
 - **Maximize** fills the window with it, so a QR code shows whole. Maximized, the terminal is
-  at least 66 columns by 34 rows (WhatsApp's code with its margin): where that doesn't fit at
+  at least 66 columns by 34 rows (a messenger's pairing code with its margin): where that doesn't fit at
   the user's font size, as on a phone, the font gets smaller till it does
   (`Terminal`'s `minSize`).
 - The **Log** has a maximize button too: it shows the log unwrapped, at a text size that fits
@@ -935,7 +935,7 @@ arguments are two cards.
 ### A sentence per call
 
 A tool can have a **view**: a sentence that says what a call does with the call's values in it,
-"Send a message to **15550100@s.whatsapp.net**: *“See you at 6”*", which the card shows above
+"Send a message to **15550100@chat.example**: *“See you at 6”*", which the card shows above
 the arguments (`internal/mcp/views.go`, `web/src/components/mcp/call-view.tsx`). Under it is the
 tool's real name, as "AI-written summary of `send_message`" or "Studio's summary of
 `create_issue`". The arguments the sentence doesn't show whole are under **Other details**,

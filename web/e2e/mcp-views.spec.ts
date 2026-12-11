@@ -194,24 +194,24 @@ test("the utility model writes a tool's sentence at its first review; Reset drop
 
   await page.goto(`/e/${env}`)
   await callTool(api, id, slug, "send_message", {
-    chat_jid: "15550100@s.whatsapp.net",
+    chat_jid: "15550100@chat.example",
     message: "See you at 6",
     reply_to_message_id: "3EB0C431",
-    mentions: ["15550101@s.whatsapp.net"],
+    mentions: ["15550101@chat.example"],
   })
   const card = cardOf(page, name, "send_message", "Chat")
   await openRow(card)
   // The card doesn't wait for it: it shows the sentence once it is written.
   const sentence = card.getByTestId("call-sentence")
   await expect(sentence).toHaveText(
-    "Send a message to 15550100@s.whatsapp.net: “See you at 6”"
+    "Send a message to 15550100@chat.example: “See you at 6”"
   )
   await expect(card).toContainText("AI-written summary of send_message")
   const other = card.getByRole("group", {
     name: "Other details of send_message",
   })
   await expect(other.getByRole("group", { name: "mentions" })).toContainText(
-    "15550101@s.whatsapp.net"
+    "15550101@chat.example"
   )
   await expect(
     card
@@ -243,12 +243,12 @@ test("the utility model writes a tool's sentence at its first review; Reset drop
 
   await page.goto(`/e/${env}`)
   await callTool(api, id, slug, "send_message", {
-    chat_jid: "15550100@s.whatsapp.net",
+    chat_jid: "15550100@chat.example",
     message: "On my way",
   })
   await openRow(card)
   await expect(sentence).toHaveText(
-    "Send a message to 15550100@s.whatsapp.net: “On my way”"
+    "Send a message to 15550100@chat.example: “On my way”"
   )
   await api.dismissApprovals()
   await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)

@@ -145,8 +145,8 @@ func (m *mcpUpstream) chatServer() *sdk.Server {
 				return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: name + " done: " + string(req.Params.Arguments)}}}, nil
 			})
 	}
-	add("send_message", "Sends a WhatsApp message to a person or a group.", json.RawMessage(`{"type":"object","required":["chat_jid","message"],"properties":{
-		"chat_jid":{"type":"string","description":"The chat: a phone number with @s.whatsapp.net, or a group with @g.us."},
+	add("send_message", "Sends a message to a person or a group.", json.RawMessage(`{"type":"object","required":["chat_jid","message"],"properties":{
+		"chat_jid":{"type":"string","description":"The chat: a phone number with @chat.example, or a group with @group.chat.example."},
 		"message":{"type":"string","description":"The text to send."},
 		"reply_to_message_id":{"type":"string","description":"The ID of the message to reply to."},
 		"mentions":{"type":"array","items":{"type":"string"},"description":"Chats to mention."}}}`))

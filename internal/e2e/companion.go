@@ -249,8 +249,9 @@ func (g *Guest) exitCompanionLocked(c *CompanionProc, code int, delay time.Durat
 	})
 }
 
-// fakeQR is what a bridge prints to be paired: a QR code in half blocks, as WhatsApp's are,
-// 64 columns by 33 rows, framed in full blocks so that a test sees whether all of it shows.
+// fakeQR is what a bridge prints to be paired: a QR code in half blocks, as a messenger's
+// pairing code is, 64 columns by 33 rows, framed in full blocks so that a test sees whether
+// all of it shows.
 func fakeQR() string {
 	const cols, rows = 64, 33
 	blocks := []string{"█", "▀", "▄", " "}

@@ -1022,7 +1022,7 @@ function CompanionTerminal({
 }
 
 /**
- * What a QR code needs to show whole, as a bridge draws it in half blocks: WhatsApp's pairing
+ * What a QR code needs to show whole, as a bridge draws it in half blocks: a messenger's pairing
  * code is a QR code of up to 57 modules, 65 columns and 33 rows with its quiet zone. A
  * maximized terminal or log makes its text smaller to fit this much.
  */

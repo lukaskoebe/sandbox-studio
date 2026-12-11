@@ -159,7 +159,7 @@ it differs from the proposal below:
 
 **Stage B: a sentence per tool.** A form still shows `chat_jid` and `reply_to_message_id`. A view
 says what the call does in a sentence with the values in it: "Send a message to
-**15550100@s.whatsapp.net**: *See you at 6*".
+**15550100@chat.example**: *See you at 6*".
 
 - A view is declarative data: a sentence template with placeholders, labels, which fields are
   technical, and formats (phone, email, date, plain text). Checked against a strict schema,
