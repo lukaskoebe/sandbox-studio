@@ -42,6 +42,7 @@ var (
 	cancelGrace  = 10 * time.Second       // how long a cancelled turn may take to end
 	startTimeout = 90 * time.Second       // starting the agent and its session
 	idleTimeout  = 30 * time.Minute       // how long an agent runs on with no turn
+	runIdle      = time.Minute            // how long a scheduled run's or check-in's agent runs on after its turn
 	quietAfter   = 30 * time.Second       // how long a turn without an answer to wait for may be quiet before it ends
 	steerTimeout = 30 * time.Second       // how long the agent may take to answer _session/steering
 	slotRetry    = 250 * time.Millisecond // how often a start looks for a free slot
@@ -929,6 +930,10 @@ type live struct {
 	session   string
 	model     string // the model the session was switched to (Launch.Model); "" while it runs on the default
 	harness   string // the harness's name, which a background task's end names
+	// unattended is the agent of a scheduled run or a check-in that nobody sent a message
+	// since: once its turn ended, it is retired after runIdle, not idleTimeout, so it doesn't
+	// hold one of the sandbox's agent slots for long. prompted is set by the first message.
+	unattended, prompted bool
 
 	mu     sync.Mutex
 	turn   *run    // the running turn
@@ -1012,7 +1017,8 @@ func (s *Service) startAgent(ctx context.Context, c store.Chat, launch Launch, r
 	if err != nil {
 		return nil, nil, fmt.Errorf("starting %s's chat agent: %w", h.Name(), err)
 	}
-	l := &live{s: s, envID: c.EnvironmentID, chatID: c.ID, sandboxID: c.SandboxID, harness: h.Name(), textOnly: launch.NoImages, asks: map[string]*ask{}, used: time.Now()}
+	l := &live{s: s, envID: c.EnvironmentID, chatID: c.ID, sandboxID: c.SandboxID, harness: h.Name(), textOnly: launch.NoImages, asks: map[string]*ask{}, used: time.Now(),
+		unattended: (c.Heartbeat || c.TaskID != "") && c.ACPSessionID == ""}
 	if j, ok := h.(harness.PromptJoiner); ok {
 		l.joins = j.JoinsPrompts()
 	}
@@ -1110,7 +1116,7 @@ func (s *Service) makeRoom(c store.Chat) bool {
 	s.mu.Unlock()
 	slices.SortFunc(others, func(a, b *live) int { return a.lastUsed().Compare(b.lastUsed()) })
 	for _, l := range others {
-		if s.retire(l) {
+		if s.retire(l, fmt.Sprintf("evicted for another chat's agent: a sandbox runs %d at most", agentproto.MaxACPProcesses)) {
 			return true
 		}
 	}
@@ -1120,7 +1126,7 @@ func (s *Service) makeRoom(c store.Chat) bool {
 // retire stops l if its chat is idle and its agent waits on nothing. The chat is held
 // running meanwhile, so no turn starts on the agent going away: a message sent then waits
 // in the queue, and goes once the chat is idle again.
-func (s *Service) retire(l *live) bool {
+func (s *Service) retire(l *live, why string) bool {
 	ctx := context.Background()
 	if !l.resting() {
 		return false
@@ -1137,7 +1143,8 @@ func (s *Service) retire(l *live) bool {
 	if !l.resting() {
 		return false
 	}
-	s.log().Debug("chat: retire an idle agent", "chat", l.chatID)
+	s.log().Info("chat: retire an idle agent", "chat", l.chatID, "sandbox", l.sandboxID, "why", why,
+		"idle", time.Since(l.lastUsed()).Round(time.Second))
 	l.shutdown(ctx)
 	return true
 }
@@ -1313,7 +1320,7 @@ func (s *Service) EndBackground(ctx context.Context, envID, chatID string) error
 	if busy() {
 		return Conflict("the agent is working on a turn: stop it first")
 	}
-	s.log().Debug("chat: end an idle agent's background work", "chat", chatID)
+	s.log().Info("chat: end an idle agent's background work", "chat", chatID)
 	l.shutdown(ctx)
 	return nil
 }
@@ -1331,7 +1338,11 @@ func (l *live) rest() {
 	if l.idle != nil {
 		l.idle.Stop()
 	}
-	l.idle = time.AfterFunc(idleTimeout, func() { l.s.retire(l) })
+	after, why := idleTimeout, "no turn for "+idleTimeout.String()
+	if l.unattended && l.prompted {
+		after, why = runIdle, "its scheduled run or check-in ended"
+	}
+	l.idle = time.AfterFunc(after, func() { l.s.retire(l, why) })
 }
 
 // prompt turns p into the agent's content (promptBlocks). A model that reads text only is
@@ -1761,6 +1772,10 @@ func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []
 	l.turn = r
 	l.used = time.Now()
 	l.idle.Stop()
+	if l.prompted { // a message after the run's own: someone works in the chat
+		l.unattended = false
+	}
+	l.prompted = true
 	_, ch := r.f.add(KindUser, &user)
 	l.write(r, ch)
 	l.mu.Unlock()

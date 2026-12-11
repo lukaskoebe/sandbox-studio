@@ -307,10 +307,15 @@ terminal capability. A Claude subscription's chats run `studio-agent claude-acp`
 SIGKILL after 5 s) and runs at most 4 per sandbox, one per chat. Starting a chat's agent while
 its last one is still being stopped, as a restart does right after closing the stream, waits
 up to 8 s for that one to be reaped. Its stderr goes to `/run/studio-agent/acp-<chat>.log`,
-capped at 256 KiB.
+capped at 256 KiB; each start appends after a `--- agent started <time> ---` line, and a full
+log moves to `acp-<chat>.log.1`, so the output of an agent that was stopped is still there
+after the chat started it again.
 
 Studio stops a chat's agent after 30 minutes without a turn, and when a fifth chat of the
-sandbox needs one it stops the agent that sat idle longest. An agent that works, waits on
+sandbox needs one it stops the agent that sat idle longest. The agent of a scheduled run or a
+check-in is stopped a minute after its turn instead, while nobody sent the chat a message, so
+routines don't hold the sandbox's slots for half an hour. Both are logged at Info ("chat:
+retire an idle agent", with why and how long it was idle), as is **End background work**. An agent that works, waits on
 the user, or runs something in the background (an async task of the `background` type, which
 Studio's Claude shim reports, as the task would end with the agent's process) is never
 stopped; with four of those, the fifth chat is told to wait.

@@ -4,6 +4,7 @@ package guest
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
 	"net"
@@ -485,4 +486,40 @@ func waitFile(t *testing.T, path string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("%s never appeared", path)
+}
+
+// An agent's stderr log keeps the starts before, each after a line with its time, until it is
+// full: then it moves aside and a new one begins.
+func TestACPLogKeepsEarlierStarts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acp.log")
+	at := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	for _, line := range []string{"first\n", "second\n"} {
+		f, left, err := openACPLog(path, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := &cappedWriter{w: f, left: left}
+		if _, err := w.Write([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	b, _ := os.ReadFile(path)
+	if want := "--- agent started 2026-12-11T09:00:00Z ---\nfirst\n--- agent started 2026-12-11T09:00:00Z ---\nsecond\n"; string(b) != want {
+		t.Fatalf("log %q, want %q", b, want)
+	}
+	if err := os.WriteFile(path, bytes.Repeat([]byte("x"), agentproto.MaxACPLog), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, left, err := openACPLog(path, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if old, err := os.Stat(path + ".1"); err != nil || old.Size() != agentproto.MaxACPLog {
+		t.Fatalf("the full log wasn't moved aside: %v", err)
+	}
+	if b, _ := os.ReadFile(path); left != agentproto.MaxACPLog-len(b) || !strings.HasPrefix(string(b), "--- agent started") {
+		t.Fatalf("new log %q with %d left", b, left)
+	}
 }

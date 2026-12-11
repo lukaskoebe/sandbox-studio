@@ -209,12 +209,12 @@ func runACP(slots *acpSlots, st net.Conn, br *bufio.Reader, cmd *exec.Cmd, chat,
 	}
 	defer slots.release(chat)
 
-	log, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0o600)
+	log, left, err := openACPLog(logPath, time.Now())
 	if err != nil {
 		return replyError(st, err)
 	}
 	defer log.Close()
-	cmd.Stderr = &cappedWriter{w: log, left: agentproto.MaxACPLog}
+	cmd.Stderr = &cappedWriter{w: log, left: left}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return replyError(st, err)
@@ -369,6 +369,34 @@ func (p *acpProcess) wait() error {
 
 // cappedWriter writes up to left bytes and drops the rest, so a chatty agent can't fill
 // /run.
+// openACPLog opens a chat's agent stderr log for a start at now, and returns how much it may
+// still take. The log keeps the starts before, each after a line with its time, so an agent
+// that was stopped can still be looked into after the chat started it again; once it holds
+// MaxACPLog it moves to path.1, replacing the one there, and a new log begins.
+func openACPLog(path string, now time.Time) (*os.File, int, error) {
+	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() && fi.Size() >= agentproto.MaxACPLog {
+		if err := os.Rename(path, path+".1"); err != nil {
+			return nil, 0, err
+		}
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, 0, err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, 0, err
+	}
+	head := fmt.Sprintf("--- agent started %s ---\n", now.UTC().Format(time.RFC3339))
+	n, err := f.WriteString(head)
+	if err != nil {
+		f.Close()
+		return nil, 0, err
+	}
+	return f, max(agentproto.MaxACPLog-int(fi.Size())-n, 0), nil
+}
+
 type cappedWriter struct {
 	w    io.Writer
 	left int

@@ -1249,15 +1249,45 @@ func TestAgentWithBackgroundTasksIsNotRetired(t *testing.T) {
 	if l == nil {
 		t.Fatal("no agent")
 	}
-	if f.s.retire(l) {
+	if f.s.retire(l, "test") {
 		t.Fatal("an agent with a server in the background was retired")
 	}
 	_, log := f.wait(t, f.send(t, "Stop it").ID)
 	if n := len(log.Items); n != 4 {
 		t.Fatalf("%d items: the task's updates aren't the turn's", n)
 	}
-	if !f.s.retire(l) {
+	if !f.s.retire(l, "test") {
 		t.Fatal("the agent wasn't retired once its task ended")
+	}
+}
+
+// A check-in's or a scheduled run's agent is retired soon after its turn, not after
+// idleTimeout, so it doesn't hold one of the sandbox's agent slots; a chat's agent rests on.
+func TestUnattendedAgentIsReleasedAfterItsTurn(t *testing.T) {
+	defer func(d time.Duration) { runIdle = d }(runIdle)
+	runIdle = 50 * time.Millisecond
+	f := newFixture(t, &acptest.Agent{SessionID: "ses_1", Turns: []acptest.Turn{
+		{Steps: steps(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}`)},
+		{Steps: steps(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}`)},
+	}})
+	f.wait(t, f.send(t, "Hello").ID)
+	ctx := context.Background()
+	beat, err := f.s.CreateHeartbeat(ctx, f.sb, "opencode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := f.chat
+	f.chat = beat
+	f.wait(t, f.send(t, "Check in").ID)
+	deadline := time.Now().Add(5 * time.Second)
+	for f.s.get(beat.ID) != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("the check-in's agent still runs after its turn")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if f.s.get(chat.ID) == nil {
+		t.Fatal("the chat's agent was retired too")
 	}
 }
 
