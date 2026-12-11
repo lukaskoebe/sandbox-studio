@@ -77,13 +77,15 @@ type Network struct {
 
 // Rule is a rule that applies to the sandbox, without its configuration or note.
 type Rule struct {
-	Host      string     `json:"host"`
-	Ports     []int      `json:"ports,omitempty"`
-	Action    string     `json:"action"`
-	Method    string     `json:"method,omitempty"`
-	Path      string     `json:"path,omitempty"`
-	Scope     string     `json:"scope"`
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	Host  string `json:"host"`
+	Ports []int  `json:"ports,omitempty"`
+	// PortRanges are written as 8000-8100.
+	PortRanges []string   `json:"portRanges,omitempty"`
+	Action     string     `json:"action"`
+	Method     string     `json:"method,omitempty"`
+	Path       string     `json:"path,omitempty"`
+	Scope      string     `json:"scope"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 }
 
 var meanings = map[string]string{
@@ -153,10 +155,14 @@ func (s *Service) info(ctx context.Context, sb store.Sandbox, _ json.RawMessage)
 			if action == "" {
 				action = r.Action
 			}
-			out.Network.Rules = append(out.Network.Rules, Rule{
+			info := Rule{
 				Host: r.Host, Ports: r.Ports, Action: action, Method: r.Method, Path: r.PathPrefix,
 				Scope: scope, ExpiresAt: r.ExpiresAt,
-			})
+			}
+			for _, p := range r.PortRanges {
+				info.PortRanges = append(info.PortRanges, p.String())
+			}
+			out.Network.Rules = append(out.Network.Rules, info)
 		}
 	}
 	return out, nil

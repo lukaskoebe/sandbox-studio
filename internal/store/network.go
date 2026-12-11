@@ -82,23 +82,24 @@ var Levels = []string{LevelLocked, LevelGuarded, LevelAssisted, LevelOpen}
 // Rule decides what happens to connections to Host. SandboxID and TeammateID are empty for
 // rules that cover the whole environment; at most one of them is set.
 type Rule struct {
-	ID            string     `json:"id"`
-	EnvironmentID string     `json:"environmentId"`
-	SandboxID     string     `json:"sandboxId,omitempty"`
-	TeammateID    string     `json:"teammateId,omitempty" doc:"Set for rules that apply to every sandbox of one teammate"`
-	Host          string     `json:"host" doc:"example.com, *.example.com (includes example.com), or an IP address"`
-	Ports         []int      `json:"ports" doc:"Empty means any port"`
-	Action        string     `json:"action" enum:"allow,proxy,caddy,deny"`
-	Config        RuleConfig `json:"config"`
-	Note          string     `json:"note"`
-	Origin        string     `json:"origin" enum:"manual,approval,curated,reviewer" doc:"Where the rule came from. Read-only: set when the rule is created"`
-	Method        string     `json:"method,omitempty" doc:"Allow and deny rules only: the request method the rule covers, such as GET; empty covers any method"`
-	PathPrefix    string     `json:"pathPrefix,omitempty" doc:"Allow and deny rules only: the request paths the rule covers, a prefix ending in * such as /repos/*; empty covers any path"`
-	BrowserOnly   bool       `json:"browserOnly,omitempty" doc:"The rule covers only the requests of the environment's browser VMs, not the connections the sandboxes make themselves"`
-	ExpiresAt     *time.Time `json:"expiresAt,omitempty" doc:"When the rule stops matching; empty means it never expires"`
-	Hits          int        `json:"hits" doc:"Connections the rule decided, as of the last write, which happens about once a minute"`
-	LastHitAt     *time.Time `json:"lastHitAt,omitempty" doc:"When the rule last decided a connection, as of the last write"`
-	CreatedAt     time.Time  `json:"createdAt"`
+	ID            string      `json:"id"`
+	EnvironmentID string      `json:"environmentId"`
+	SandboxID     string      `json:"sandboxId,omitempty"`
+	TeammateID    string      `json:"teammateId,omitempty" doc:"Set for rules that apply to every sandbox of one teammate"`
+	Host          string      `json:"host" doc:"example.com, *.example.com (includes example.com), or an IP address"`
+	Ports         []int       `json:"ports" doc:"Empty means any port, unless portRanges names some"`
+	PortRanges    []PortRange `json:"portRanges,omitempty" doc:"Ranges of ports the rule covers besides ports, such as 8000 to 8100. A rule with neither covers any port"`
+	Action        string      `json:"action" enum:"allow,proxy,caddy,deny"`
+	Config        RuleConfig  `json:"config"`
+	Note          string      `json:"note"`
+	Origin        string      `json:"origin" enum:"manual,approval,curated,reviewer" doc:"Where the rule came from. Read-only: set when the rule is created"`
+	Method        string      `json:"method,omitempty" doc:"Allow and deny rules only: the request method the rule covers, such as GET; empty covers any method"`
+	PathPrefix    string      `json:"pathPrefix,omitempty" doc:"Allow and deny rules only: the request paths the rule covers, a prefix ending in * such as /repos/*; empty covers any path"`
+	BrowserOnly   bool        `json:"browserOnly,omitempty" doc:"The rule covers only the requests of the environment's browser VMs, not the connections the sandboxes make themselves"`
+	ExpiresAt     *time.Time  `json:"expiresAt,omitempty" doc:"When the rule stops matching; empty means it never expires"`
+	Hits          int         `json:"hits" doc:"Connections the rule decided, as of the last write, which happens about once a minute"`
+	LastHitAt     *time.Time  `json:"lastHitAt,omitempty" doc:"When the rule last decided a connection, as of the last write"`
+	CreatedAt     time.Time   `json:"createdAt"`
 	// Unreachable is filled in by the API, never stored.
 	Unreachable string `json:"unreachable,omitempty" doc:"Read-only: why no sandbox can make the connections the rule allows, such as an address of this computer; empty when it can or Studio can't tell"`
 	// Helper is filled in by the API, never stored.
@@ -139,12 +140,7 @@ func scanRule(row interface{ Scan(...any) error }) (Rule, error) {
 	if err := row.Scan(&r.ID, &r.EnvironmentID, &r.SandboxID, &r.TeammateID, &r.Host, &ports, &r.Action, &config, &r.Note, &r.Origin, &expires, &r.Hits, &lastHit, &created, &r.Method, &r.PathPrefix, &r.BrowserOnly); err != nil {
 		return r, err
 	}
-	r.Ports = []int{}
-	for _, p := range strings.Split(ports, ",") {
-		if n, err := strconv.Atoi(p); err == nil {
-			r.Ports = append(r.Ports, n)
-		}
-	}
+	r.Ports, r.PortRanges = splitPorts(ports)
 	if expires.Valid {
 		t := time.Unix(expires.Int64, 0)
 		r.ExpiresAt = &t
@@ -157,12 +153,73 @@ func scanRule(row interface{ Scan(...any) error }) (Rule, error) {
 	return r, json.Unmarshal([]byte(config), &r.Config)
 }
 
-func joinPorts(ports []int) string {
-	parts := make([]string, len(ports))
-	for i, p := range ports {
-		parts[i] = strconv.Itoa(p)
+// PortRange is a range of ports a rule covers, both ends included.
+type PortRange struct {
+	From int `json:"from" minimum:"1" maximum:"65535"`
+	To   int `json:"to" minimum:"1" maximum:"65535" doc:"At least from"`
+}
+
+// String is the range as rules write it, such as 8000-8100.
+func (p PortRange) String() string { return strconv.Itoa(p.From) + "-" + strconv.Itoa(p.To) }
+
+// HasPorts reports whether the rule names ports: without any it covers every port.
+func (r Rule) HasPorts() bool { return len(r.Ports) > 0 || len(r.PortRanges) > 0 }
+
+// CoversPort reports whether the rule covers port: any port when it names none, else one of its
+// ports or ranges.
+func (r Rule) CoversPort(port int) bool {
+	if !r.HasPorts() || slices.Contains(r.Ports, port) {
+		return true
+	}
+	return slices.ContainsFunc(r.PortRanges, func(p PortRange) bool { return p.From <= port && port <= p.To })
+}
+
+// PortsText is the ports a rule names as people read them, such as "80, 443, 8000-8100"; empty
+// when it names none.
+func (r Rule) PortsText() string {
+	parts := make([]string, 0, len(r.Ports)+len(r.PortRanges))
+	for _, p := range r.Ports {
+		parts = append(parts, strconv.Itoa(p))
+	}
+	for _, p := range r.PortRanges {
+		parts = append(parts, p.String())
+	}
+	return strings.Join(parts, ", ")
+}
+
+// joinPorts is the ports column: the ports, then the ranges, such as "80,443,8000-8100". The
+// ranges share the column, so a rule stays one row. A Studio from before ranges would read a
+// range as no port, which is any port; it can't open this database, as its migrations stop at
+// 099 (ErrNewerSchema).
+func joinPorts(ports []int, ranges []PortRange) string {
+	parts := make([]string, 0, len(ports)+len(ranges))
+	for _, p := range ports {
+		parts = append(parts, strconv.Itoa(p))
+	}
+	for _, p := range ranges {
+		parts = append(parts, p.String())
 	}
 	return strings.Join(parts, ",")
+}
+
+// splitPorts reads the ports column joinPorts wrote.
+func splitPorts(col string) ([]int, []PortRange) {
+	ports := []int{}
+	var ranges []PortRange
+	for _, part := range strings.Split(col, ",") {
+		if from, to, ok := strings.Cut(part, "-"); ok {
+			f, err1 := strconv.Atoi(from)
+			t, err2 := strconv.Atoi(to)
+			if err1 == nil && err2 == nil {
+				ranges = append(ranges, PortRange{From: f, To: t})
+			}
+			continue
+		}
+		if n, err := strconv.Atoi(part); err == nil {
+			ports = append(ports, n)
+		}
+	}
+	return ports, ranges
 }
 
 func nullable(s string) any {
@@ -211,7 +268,7 @@ func insertRule(ctx context.Context, q execer, r Rule) error {
 		expires = r.ExpiresAt.Unix()
 	}
 	_, err = q.ExecContext(ctx, "INSERT INTO rules (id, environment_id, sandbox_id, teammate_id, host, ports, action, config, note, origin, expires_at, created_at, method, path_prefix, browser_only) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		r.ID, r.EnvironmentID, nullable(r.SandboxID), nullable(r.TeammateID), r.Host, joinPorts(r.Ports), r.Action, string(config), r.Note, r.Origin, expires, r.CreatedAt.Unix(), r.Method, r.PathPrefix, r.BrowserOnly)
+		r.ID, r.EnvironmentID, nullable(r.SandboxID), nullable(r.TeammateID), r.Host, joinPorts(r.Ports, r.PortRanges), r.Action, string(config), r.Note, r.Origin, expires, r.CreatedAt.Unix(), r.Method, r.PathPrefix, r.BrowserOnly)
 	return err
 }
 
@@ -230,7 +287,7 @@ func UpdateRuleTx(ctx context.Context, tx Tx, r Rule) error {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, "UPDATE rules SET sandbox_id = ?, teammate_id = ?, host = ?, ports = ?, action = ?, config = ?, note = ?, method = ?, path_prefix = ?, browser_only = ? WHERE environment_id = ? AND id = ?",
-		nullable(r.SandboxID), nullable(r.TeammateID), r.Host, joinPorts(r.Ports), r.Action, string(config), r.Note, r.Method, r.PathPrefix, r.BrowserOnly, r.EnvironmentID, r.ID)
+		nullable(r.SandboxID), nullable(r.TeammateID), r.Host, joinPorts(r.Ports, r.PortRanges), r.Action, string(config), r.Note, r.Method, r.PathPrefix, r.BrowserOnly, r.EnvironmentID, r.ID)
 	if err != nil {
 		return err
 	}

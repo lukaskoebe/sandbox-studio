@@ -36,6 +36,11 @@ func (g *Gateway) Unreachable(ctx context.Context, r store.Rule) string {
 		return ""
 	}
 	ip, err := netip.ParseAddr(host)
+	if prefix, perr := netip.ParsePrefix(host); perr == nil {
+		// A range is judged by its first address, which is enough for a warning: a range that
+		// mixes kinds of addresses (public and private, say) is rare.
+		ip, err = prefix.Addr(), nil
+	}
 	if err != nil {
 		return ""
 	}
@@ -59,7 +64,7 @@ func (g *Gateway) Unreachable(ctx context.Context, r store.Rule) string {
 		}
 	}
 	addr := ip.String()
-	if len(r.Ports) == 0 {
+	if !r.HasPorts() {
 		if slices.ContainsFunc(list, func(h store.PrivateHost) bool { return entryCovers(h, addr) }) {
 			return ""
 		}
@@ -87,7 +92,7 @@ func (g *Gateway) closedHostPorts(ctx context.Context, r store.Rule) string {
 			return ""
 		}
 	}
-	if len(r.Ports) == 0 {
+	if !r.HasPorts() {
 		if len(open) == 0 {
 			return "No port of this computer is open to sandboxes, so this rule never applies. Open the ports it is for in Settings → Ports and LAN."
 		}

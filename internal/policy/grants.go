@@ -2,7 +2,6 @@ package policy
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
@@ -23,12 +22,8 @@ func ruleWhat(r store.Rule) string {
 		b.WriteString(r.Method + " ")
 	}
 	b.WriteString(r.Host)
-	if len(r.Ports) > 0 {
-		ports := make([]string, len(r.Ports))
-		for i, p := range r.Ports {
-			ports[i] = strconv.Itoa(p)
-		}
-		b.WriteString(":" + strings.Join(ports, ","))
+	if r.HasPorts() {
+		b.WriteString(":" + strings.ReplaceAll(r.PortsText(), ", ", ","))
 	}
 	if r.PathPrefix != "" {
 		b.WriteString(" " + r.PathPrefix)

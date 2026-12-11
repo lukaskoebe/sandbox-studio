@@ -3,7 +3,9 @@ package policy
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"net"
+	"net/netip"
 	"path"
 	"slices"
 	"strings"
@@ -14,7 +16,7 @@ import (
 )
 
 // ErrInvalidPattern is returned for host patterns rules can't use.
-var ErrInvalidPattern = errors.New("host patterns are a name (example.com), a wildcard (*.example.com), an IP address, or *")
+var ErrInvalidPattern = errors.New("host patterns are a name (example.com), a wildcard (*.example.com), an IP address, a range of addresses (198.18.0.0/24), or *")
 
 // Match returns the rule that decides a connection from sandboxID, owned by teammateID
 // (empty for an unowned sandbox), to host:port. Rules that name a method or path don't decide
@@ -41,7 +43,7 @@ func matchRule(rules []store.Rule, sandboxID, teammateID, host string, port int,
 		if !appliesTo(r, sandboxID, teammateID) {
 			continue
 		}
-		if len(r.Ports) > 0 && !slices.Contains(r.Ports, port) {
+		if !r.CoversPort(port) {
 			continue
 		}
 		specificity := hostSpecificity(r.Host, host)
@@ -55,7 +57,7 @@ func matchRule(rules []store.Rule, sandboxID, teammateID, host string, port int,
 			fence:       r.SandboxID == "" && r.TeammateID == "" && r.Action == store.ActionDeny,
 			scope:       scopeOf(r),
 			specificity: specificity,
-			ports:       len(r.Ports) > 0,
+			ports:       r.HasPorts(),
 			request:     r.Method != "" || r.PathPrefix != "",
 			deny:        r.Action == store.ActionDeny,
 		}
@@ -154,11 +156,19 @@ func (a rank) better(b rank) bool {
 }
 
 // hostSpecificity scores how closely pattern matches host, or returns -1 if it doesn't.
-// "*.example.com" also matches example.com itself.
+// "*.example.com" also matches example.com itself. A range of addresses (198.18.0.0/24) matches
+// the addresses in it, as a literal address only: a name never falls in a range. It is more
+// specific than any wildcard and less than one address, and a longer prefix more than a shorter.
 func hostSpecificity(pattern, host string) int {
 	switch {
 	case pattern == "*":
 		return 0
+	case strings.Contains(pattern, "/"):
+		prefix, err := netip.ParsePrefix(pattern)
+		addr, err2 := netip.ParseAddr(host)
+		if err == nil && err2 == nil && prefix.Contains(addr.Unmap()) {
+			return cidrSpecificity + prefix.Bits()
+		}
 	case strings.HasPrefix(pattern, "*."):
 		suffix := pattern[2:]
 		if host == suffix || strings.HasSuffix(host, "."+suffix) {
@@ -169,6 +179,10 @@ func hostSpecificity(pattern, host string) int {
 	}
 	return -1
 }
+
+// cidrSpecificity ranks a range of addresses above every wildcard, whose score is at most
+// 1+253, and below one address (1<<16).
+const cidrSpecificity = 1 << 10
 
 // Covers reports whether pattern matches host.
 func Covers(pattern, host string) bool { return hostSpecificity(pattern, Normalize(host)) >= 0 }
@@ -182,10 +196,48 @@ func ValidPattern(pattern string) (string, error) {
 	if p == "*" && strings.TrimSpace(pattern) == "*" || net.ParseIP(p) != nil {
 		return p, nil
 	}
+	if strings.Contains(p, "/") {
+		return validRange(p)
+	}
 	if !validName(strings.TrimPrefix(p, "*.")) {
 		return "", ErrInvalidPattern
 	}
 	return p, nil
+}
+
+// validRange checks a range of addresses: written with the network's own address
+// (198.18.0.0/24, not 198.18.0.7/24, which would read as one address), IPv4 from /8 and IPv6 from
+// /32, so a slip doesn't make a rule for a large part of the Internet. A whole-address prefix is
+// the address itself.
+func validRange(p string) (string, error) {
+	prefix, err := netip.ParsePrefix(p)
+	if err != nil || prefix.Addr().Zone() != "" {
+		return "", ErrInvalidPattern
+	}
+	if prefix.Addr().Is4In6() {
+		prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		if prefix.Bits() < 0 {
+			return "", ErrInvalidPattern
+		}
+	}
+	if prefix.Masked() != prefix {
+		return "", fmt.Errorf("%w: %s is not where a range starts; its range is %s", ErrInvalidPattern, p, prefix.Masked())
+	}
+	if prefix.IsSingleIP() {
+		return prefix.Addr().String(), nil
+	}
+	if minBits := minRangeBits(prefix.Addr()); prefix.Bits() < minBits {
+		return "", fmt.Errorf("%w: a range is /%d or narrower", ErrInvalidPattern, minBits)
+	}
+	return prefix.String(), nil
+}
+
+// minRangeBits is the widest range a rule names: /8 for IPv4, /32 for IPv6.
+func minRangeBits(a netip.Addr) int {
+	if a.Is4() {
+		return 8
+	}
+	return 32
 }
 
 func validName(name string) bool {
@@ -308,4 +360,29 @@ func PathSuggestion(p string) string {
 		return ""
 	}
 	return "/" + first + "/*"
+}
+
+// maxPortRanges bounds the ranges of ports a rule names.
+const maxPortRanges = 16
+
+// ErrInvalidPortRange is returned for a range of ports a rule can't use.
+var ErrInvalidPortRange = fmt.Errorf("a range of ports runs from a port to a later one, both from 1 to 65535, such as 8000-8100; a rule names at most %d", maxPortRanges)
+
+// ValidPortRanges checks the ranges of ports a rule names and returns them in order. A range of
+// one port is fine, if odd; ranges may overlap, as ports may repeat.
+func ValidPortRanges(ranges []store.PortRange) ([]store.PortRange, error) {
+	if len(ranges) == 0 {
+		return nil, nil
+	}
+	if len(ranges) > maxPortRanges {
+		return nil, ErrInvalidPortRange
+	}
+	out := slices.Clone(ranges)
+	for _, p := range out {
+		if p.From < 1 || p.To > 65535 || p.From > p.To {
+			return nil, ErrInvalidPortRange
+		}
+	}
+	slices.SortFunc(out, func(a, b store.PortRange) int { return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To)) })
+	return slices.Compact(out), nil
 }

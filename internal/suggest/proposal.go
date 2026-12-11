@@ -86,6 +86,9 @@ func (s *Service) proposed(ctx context.Context, a store.Approval) (*approvals.Pr
 // computer or its teammate by name.
 func fileRule(r SuggestedRule, p Payload) manifest.Rule {
 	out := manifest.Rule{Host: r.Host, Ports: r.Ports, Method: r.Method, Path: r.PathPrefix, BrowserOnly: r.BrowserOnly, Note: r.Note}
+	for _, p := range r.PortRanges {
+		out.PortRanges = append(out.PortRanges, p.String())
+	}
 	if r.Action != store.ActionAllow {
 		out.Action = r.Action
 	}

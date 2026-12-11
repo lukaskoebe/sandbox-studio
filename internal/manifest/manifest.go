@@ -65,16 +65,18 @@ func Key(name string) string {
 // Rule is a network rule in the file. An allow rule doesn't say its action. Computer and
 // Teammate name whom it is for; neither is the whole environment.
 type Rule struct {
-	Host        string `yaml:"host"`
-	Ports       []int  `yaml:"ports,flow,omitempty"`
-	Action      string `yaml:"action,omitempty"`
-	Method      string `yaml:"method,omitempty"`
-	Path        string `yaml:"path,omitempty"`
-	Computer    string `yaml:"computer,omitempty"`
-	Teammate    string `yaml:"teammate,omitempty"`
-	BrowserOnly bool   `yaml:"browserOnly,omitempty"`
-	Until       string `yaml:"until,omitempty"`
-	Note        string `yaml:"note,omitempty"`
+	Host  string `yaml:"host"`
+	Ports []int  `yaml:"ports,flow,omitempty"`
+	// PortRanges are written as 8000-8100.
+	PortRanges  []string `yaml:"portRanges,flow,omitempty"`
+	Action      string   `yaml:"action,omitempty"`
+	Method      string   `yaml:"method,omitempty"`
+	Path        string   `yaml:"path,omitempty"`
+	Computer    string   `yaml:"computer,omitempty"`
+	Teammate    string   `yaml:"teammate,omitempty"`
+	BrowserOnly bool     `yaml:"browserOnly,omitempty"`
+	Until       string   `yaml:"until,omitempty"`
+	Note        string   `yaml:"note,omitempty"`
 }
 
 // Schedule is a task's schedule in the file, as store.TaskSchedule has it, with the task it

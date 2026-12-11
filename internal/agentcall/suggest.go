@@ -18,8 +18,8 @@ var (
 		"Suggest a network rule that allows or denies a host for this computer, or for every computer of your teammate. " +
 			"The user applies or declines it; you don't wait.",
 		obj([]string{"host", "reason"}, map[string]any{
-			"host":   str("example.com, *.example.com (includes example.com), or an IP address", "maxLength", 253),
-			"ports":  str("Ports, such as 443 or 80,443; omitted: any port", "maxLength", 64),
+			"host":   str("example.com, *.example.com (includes example.com), an IP address, or a range of addresses such as 198.18.0.0/24", "maxLength", 253),
+			"ports":  str("Ports, such as 443, 80,443 or 8000-8100; omitted: any port", "maxLength", 64),
 			"action": map[string]any{"type": "string", "enum": []string{"allow", "deny"}, "description": "allow (the default) or deny"},
 			"method": str("Only requests with this method, such as GET; omitted: any", "maxLength", 16),
 			"path":   str("Only request paths with this prefix, ending in *, such as /repos/*; omitted: any", "maxLength", 512),
@@ -34,7 +34,7 @@ var (
 			"host":   str("The rule's host, as written", "maxLength", 253),
 			"for":    suggestScope,
 			"id":     str("The rule's ID, when several rules have the host", "maxLength", 64),
-			"ports":  str("New ports, such as 443 or 80,443; any for any port; omitted: as they are", "maxLength", 64),
+			"ports":  str("New ports, such as 443, 80,443 or 8000-8100; any for any port; omitted: as they are", "maxLength", 64),
 			"action": map[string]any{"type": "string", "enum": []string{"allow", "deny"}, "description": "The new action; omitted: as it is"},
 			"method": str("The new method, such as GET; any for any; omitted: as it is", "maxLength", 16),
 			"path":   str("The new path prefix, ending in *; any for any; omitted: as it is", "maxLength", 512),

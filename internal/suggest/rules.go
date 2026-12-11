@@ -72,27 +72,42 @@ func scopeOf(r store.Rule, sandboxID, teammateID string) string {
 	return ""
 }
 
-// parsePorts reads ports as given: 443, 80,443, or any (empty: any port).
-func parsePorts(v string) ([]int, error) {
+// parsePorts reads ports as given: 443, 80,443, 8000-8100, or any (empty: any port).
+func parsePorts(v string) ([]int, []store.PortRange, error) {
 	v = strings.TrimSpace(v)
 	if v == "" || strings.EqualFold(v, "any") {
-		return []int{}, nil
+		return []int{}, nil, nil
 	}
+	bad := integrations.ToolError("--ports are numbers from 1 to 65535 or ranges of them, such as 443, 80,443 or 8000-8100, or any")
 	out := []int{}
+	var ranges []store.PortRange
 	for f := range strings.FieldsFuncSeq(v, func(r rune) bool { return r == ',' || r == ' ' }) {
+		if from, to, ok := strings.Cut(f, "-"); ok {
+			a, err1 := strconv.Atoi(from)
+			b, err2 := strconv.Atoi(to)
+			if err1 != nil || err2 != nil {
+				return nil, nil, bad
+			}
+			ranges = append(ranges, store.PortRange{From: a, To: b})
+			continue
+		}
 		n, err := strconv.Atoi(f)
 		if err != nil || n < 1 || n > 65535 {
-			return nil, integrations.ToolError("--ports are numbers from 1 to 65535, such as 443 or 80,443, or any")
+			return nil, nil, bad
 		}
 		if !slices.Contains(out, n) {
 			out = append(out, n)
 		}
 	}
 	if len(out) > maxPorts {
-		return nil, integrations.ToolError("name at most %d ports, or any", maxPorts)
+		return nil, nil, integrations.ToolError("name at most %d ports, or any", maxPorts)
+	}
+	ranges, err := policy.ValidPortRanges(ranges)
+	if err != nil {
+		return nil, nil, bad
 	}
 	slices.Sort(out)
-	return out, nil
+	return out, ranges, nil
 }
 
 // anyOr is v as given, with "any" for none.
@@ -123,13 +138,13 @@ func view(r store.Rule, sandboxID, teammateID string) SuggestedRule {
 	if ports == nil {
 		ports = []int{}
 	}
-	return SuggestedRule{ID: r.ID, Host: r.Host, Ports: ports, Action: r.Action, Method: r.Method, PathPrefix: r.PathPrefix,
+	return SuggestedRule{ID: r.ID, Host: r.Host, Ports: ports, PortRanges: r.PortRanges, Action: r.Action, Method: r.Method, PathPrefix: r.PathPrefix,
 		Scope: scopeOf(r, sandboxID, teammateID), Note: r.Note, BrowserOnly: r.BrowserOnly, ExpiresAt: r.ExpiresAt}
 }
 
 // storeRule is the rule a suggestion's Rule makes, in its environment.
 func storeRule(env string, p Payload, r SuggestedRule) store.Rule {
-	out := store.Rule{EnvironmentID: env, Host: r.Host, Ports: slices.Clone(r.Ports), Action: r.Action, Method: r.Method,
+	out := store.Rule{EnvironmentID: env, Host: r.Host, Ports: slices.Clone(r.Ports), PortRanges: slices.Clone(r.PortRanges), Action: r.Action, Method: r.Method,
 		PathPrefix: r.PathPrefix, Note: r.Note, BrowserOnly: r.BrowserOnly}
 	switch r.Scope {
 	case ScopeTeammate:
@@ -146,7 +161,8 @@ func storeRule(env string, p Payload, r SuggestedRule) store.Rule {
 // rule for a pattern (*.example.com) is covered only by a rule that is written the same or
 // for every host, which the exists check and the fence of the user's own rules settle.
 func covering(all []store.Rule, r SuggestedRule, sandboxID, teammateID string) (store.Rule, bool) {
-	if strings.Contains(r.Host, "*") || r.BrowserOnly {
+	// A range of ports is many ports; a suggestion naming one isn't checked port by port.
+	if strings.Contains(r.Host, "*") || r.BrowserOnly || len(r.PortRanges) > 0 {
 		return store.Rule{}, false
 	}
 	var live []store.Rule
@@ -180,14 +196,10 @@ func covering(all []store.Rule, r SuggestedRule, sandboxID, teammateID string) (
 func coveredBy(by store.Rule, sandboxID, teammateID string) string {
 	whose := map[string]string{ScopeComputer: "this computer", ScopeTeammate: "the teammate", ScopeEnvironment: "the environment"}[scopeOf(by, sandboxID, teammateID)]
 	ports := "any port"
-	if len(by.Ports) > 0 {
-		parts := make([]string, len(by.Ports))
-		for i, p := range by.Ports {
-			parts[i] = strconv.Itoa(p)
-		}
-		ports = "port " + strings.Join(parts, ", ")
-		if len(by.Ports) > 1 {
-			ports = "ports " + strings.Join(parts, ", ")
+	if by.HasPorts() {
+		ports = "port " + by.PortsText()
+		if len(by.Ports)+len(by.PortRanges) > 1 || len(by.PortRanges) > 0 {
+			ports = "ports " + by.PortsText()
 		}
 	}
 	verb := map[string]string{store.ActionAllow: "allows", store.ActionDeny: "denies"}[by.Action]
@@ -223,7 +235,7 @@ func ruleBase(rules []store.Rule, sandboxID, teammateID string) string {
 		if r.ExpiresAt != nil {
 			expires = r.ExpiresAt.Unix()
 		}
-		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%v\x00%s\x00%s\x00%s\x00%t\x00%s\x00%s\x00%d\n", r.ID, r.SandboxID, r.TeammateID, r.Host, r.Ports,
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%v%v\x00%s\x00%s\x00%s\x00%t\x00%s\x00%s\x00%d\n", r.ID, r.SandboxID, r.TeammateID, r.Host, r.Ports, r.PortRanges,
 			r.Action, r.Method, r.PathPrefix, r.BrowserOnly, r.Note, config, expires)
 	}
 	return hex.EncodeToString(h.Sum(nil)[:12])
@@ -244,12 +256,8 @@ func ruleTitle(r SuggestedRule, sandboxName, teammateName string) string {
 		action = strings.ToUpper(action[:1]) + action[1:]
 	}
 	b.WriteString(action + " " + r.Host)
-	if len(r.Ports) > 0 {
-		parts := make([]string, len(r.Ports))
-		for i, p := range r.Ports {
-			parts[i] = strconv.Itoa(p)
-		}
-		b.WriteString(":" + strings.Join(parts, ","))
+	if ports := (store.Rule{Ports: r.Ports, PortRanges: r.PortRanges}).PortsText(); ports != "" {
+		b.WriteString(":" + strings.ReplaceAll(ports, ", ", ","))
 	}
 	if r.Method != "" || r.PathPrefix != "" {
 		b.WriteString(" (" + strings.TrimSpace(r.Method+" "+r.PathPrefix) + ")")
@@ -319,7 +327,7 @@ func (s *Service) ruleAdd(ctx context.Context, sb store.Sandbox, params json.Raw
 		return nil, integrations.ToolError("--action is allow or deny: proxy rules are the user's alone")
 	}
 	if in.Ports != nil {
-		if r.Ports, err = parsePorts(*in.Ports); err != nil {
+		if r.Ports, r.PortRanges, err = parsePorts(*in.Ports); err != nil {
 			return nil, err
 		}
 	}
@@ -342,7 +350,7 @@ func (s *Service) ruleAdd(ctx context.Context, sb store.Sandbox, params json.Raw
 	after := view(r, sb.ID, sb.TeammateID)
 	for _, have := range rules {
 		v := view(have, sb.ID, sb.TeammateID)
-		if v.Scope == after.Scope && v.Action == after.Action && slices.Equal(v.Ports, after.Ports) && v.Method == after.Method &&
+		if v.Scope == after.Scope && v.Action == after.Action && slices.Equal(v.Ports, after.Ports) && slices.Equal(v.PortRanges, after.PortRanges) && v.Method == after.Method &&
 			v.PathPrefix == after.PathPrefix && !v.BrowserOnly {
 			return nil, integrations.ToolError("that rule exists already")
 		}
@@ -429,7 +437,7 @@ func (s *Service) ruleChange(ctx context.Context, sb store.Sandbox, params json.
 		return nil, err
 	}
 	r := old
-	r.Ports = slices.Clone(old.Ports)
+	r.Ports, r.PortRanges = slices.Clone(old.Ports), slices.Clone(old.PortRanges)
 	switch in.Action {
 	case "":
 	case store.ActionAllow, store.ActionDeny:
@@ -438,7 +446,7 @@ func (s *Service) ruleChange(ctx context.Context, sb store.Sandbox, params json.
 		return nil, integrations.ToolError("--action is allow or deny: proxy rules are the user's alone")
 	}
 	if in.Ports != nil {
-		if r.Ports, err = parsePorts(*in.Ports); err != nil {
+		if r.Ports, r.PortRanges, err = parsePorts(*in.Ports); err != nil {
 			return nil, err
 		}
 	}
@@ -457,7 +465,7 @@ func (s *Service) ruleChange(ctx context.Context, sb store.Sandbox, params json.
 	r.ID = old.ID
 	before, after := view(old, sb.ID, sb.TeammateID), view(r, sb.ID, sb.TeammateID)
 	after.ExpiresAt = before.ExpiresAt
-	if before.Action == after.Action && slices.Equal(before.Ports, after.Ports) && before.Method == after.Method &&
+	if before.Action == after.Action && slices.Equal(before.Ports, after.Ports) && slices.Equal(before.PortRanges, after.PortRanges) && before.Method == after.Method &&
 		before.PathPrefix == after.PathPrefix && before.Note == after.Note {
 		return nil, integrations.ToolError("that is the rule as it is: suggest only a change")
 	}

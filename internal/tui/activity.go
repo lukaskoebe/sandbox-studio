@@ -619,14 +619,10 @@ func noRuleWhy(e activityEntry) string {
 }
 
 func rulePorts(r store.Rule) string {
-	if len(r.Ports) == 0 {
+	if !r.HasPorts() {
 		return "any"
 	}
-	ports := make([]string, len(r.Ports))
-	for i, p := range r.Ports {
-		ports[i] = fmt.Sprint(p)
-	}
-	return strings.Join(ports, ", ")
+	return r.PortsText()
 }
 
 // ruleScope says which sandboxes a rule covers.

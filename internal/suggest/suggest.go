@@ -25,6 +25,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -76,16 +77,17 @@ const (
 // SuggestedRule is a network rule as a suggestion shows it: what it covers, without a proxy rule's
 // configuration.
 type SuggestedRule struct {
-	ID          string     `json:"id,omitempty"`
-	Host        string     `json:"host"`
-	Ports       []int      `json:"ports" doc:"Empty: any port"`
-	Action      string     `json:"action" enum:"allow,proxy,caddy,deny"`
-	Method      string     `json:"method,omitempty"`
-	PathPrefix  string     `json:"pathPrefix,omitempty"`
-	Scope       string     `json:"scope" enum:"computer,teammate,environment" doc:"The asking computer, its teammate's computers, or the environment"`
-	Note        string     `json:"note,omitempty"`
-	BrowserOnly bool       `json:"browserOnly,omitempty"`
-	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
+	ID          string            `json:"id,omitempty"`
+	Host        string            `json:"host"`
+	Ports       []int             `json:"ports" doc:"Empty: any port, unless portRanges names some"`
+	PortRanges  []store.PortRange `json:"portRanges,omitempty" doc:"Ranges of ports besides ports"`
+	Action      string            `json:"action" enum:"allow,proxy,caddy,deny"`
+	Method      string            `json:"method,omitempty"`
+	PathPrefix  string            `json:"pathPrefix,omitempty"`
+	Scope       string            `json:"scope" enum:"computer,teammate,environment" doc:"The asking computer, its teammate's computers, or the environment"`
+	Note        string            `json:"note,omitempty"`
+	BrowserOnly bool              `json:"browserOnly,omitempty"`
+	ExpiresAt   *time.Time        `json:"expiresAt,omitempty"`
 }
 
 // SuggestedPolicy is a tool's policy as a suggestion shows it.
@@ -247,11 +249,12 @@ type Options struct {
 // its action stay the suggestion's: another host or the opposite action is another rule, which
 // the Network page adds.
 type EditedRule struct {
-	Ports      []int  `json:"ports" maxItems:"64" doc:"Empty: any port"`
-	Scope      string `json:"scope" enum:"computer,teammate" doc:"The asking computer, or its teammate's computers"`
-	Method     string `json:"method,omitempty" maxLength:"16"`
-	PathPrefix string `json:"pathPrefix,omitempty" maxLength:"512"`
-	Note       string `json:"note,omitempty" maxLength:"500"`
+	Ports      []int             `json:"ports" maxItems:"64" doc:"Empty: any port, unless portRanges names some"`
+	PortRanges []store.PortRange `json:"portRanges,omitempty" maxItems:"16" doc:"Ranges of ports besides ports"`
+	Scope      string            `json:"scope" enum:"computer,teammate" doc:"The asking computer, or its teammate's computers"`
+	Method     string            `json:"method,omitempty" maxLength:"16"`
+	PathPrefix string            `json:"pathPrefix,omitempty" maxLength:"512"`
+	Note       string            `json:"note,omitempty" maxLength:"500"`
 }
 
 // decode reads a call's arguments, refusing one it doesn't know.
@@ -466,6 +469,11 @@ func edited(a store.Approval, p Payload, e EditedRule) (Payload, error) {
 	if ports == nil {
 		ports = []int{}
 	}
+	ranges, err := policy.ValidPortRanges(e.PortRanges)
+	if err != nil {
+		return p, fmt.Errorf("%w: %v", integrations.ErrAction, err)
+	}
+	r.PortRanges = ranges
 	r.Ports, r.Scope, r.Method, r.PathPrefix, r.Note = ports, e.Scope, strings.TrimSpace(e.Method), strings.TrimSpace(e.PathPrefix), strings.TrimSpace(e.Note)
 	p.Rule, p.Edited = &r, true
 	p.Title = ruleTitle(r, p.SandboxName, p.TeammateName)
