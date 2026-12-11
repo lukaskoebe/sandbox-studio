@@ -211,7 +211,9 @@ function suggestedGroup(name: string, approvals: Approval[]): CardGroup {
     note: (
       <>
         <BellSlashIcon className="size-3 shrink-0" aria-hidden />
-        No notification; {name} doesn't wait
+        <span className="min-w-0 truncate">
+          No notification; {name} doesn&apos;t wait
+        </span>
       </>
     ),
   }
@@ -1064,7 +1066,11 @@ function Waiting({
           {group.label} · {approvals.length}
         </h2>
         {group.note && (
-          <span className="ml-auto inline-flex min-w-0 items-center gap-1 truncate text-caption text-muted-foreground">
+          // Its text truncates itself: a flex box's own ellipsis never shows.
+          <span
+            data-testid="group-note"
+            className="ml-auto inline-flex min-w-0 items-center gap-1 text-caption text-muted-foreground"
+          >
             {group.note}
           </span>
         )}

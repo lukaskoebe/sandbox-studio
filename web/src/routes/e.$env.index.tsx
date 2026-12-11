@@ -433,9 +433,11 @@ function Suggested({ approvals }: { approvals: Approval[] }) {
     >
       <div className="flex min-w-0 items-center gap-2">
         <Label id="suggested">Proposed · {approvals.length}</Label>
-        <span className="ml-auto inline-flex min-w-0 items-center gap-1 truncate text-caption text-muted-foreground">
+        <span className="ml-auto inline-flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
           <BellSlashIcon className="size-3 shrink-0" aria-hidden />
-          No notification; nobody waits on these
+          <span className="min-w-0 truncate">
+            No notification; nobody waits on these
+          </span>
         </span>
       </div>
       <NeedsYouList approvals={approvals} who suggested />
