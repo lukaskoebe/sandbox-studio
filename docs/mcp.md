@@ -740,6 +740,32 @@ user decides the card or sets the tool's policy. A tool the server no longer lis
 it is left out of the list, and its card says so. Allow on the card takes note of the changes;
 Deny turns the new and changed tools off.
 
+## Notes on tools
+
+A tool can carry the user's **note**, such as "always create tickets in English" (`note`,
+`mcp_tools.note`, migration 100). Studio adds it to the tool's description wherever an agent
+lists the server's tools: `tools/list` through Studio, in every harness, and `studio mcp`
+(its `description`, and `note` on its own; `studio mcp <server>` lists the notes under the
+table). The description reads the server's own, a blank
+line, then `Note from the user, through Studio: <note>`. No memory is looked up; the pinned
+definition stays the server's, and a new definition keeps the note.
+
+A note is plain text on one line, at most 300 characters: Studio collapses whitespace and
+removes what a person can't see (`internal/untrusted`) whoever wrote it (`mcp.CleanNote`). Only a
+person writes one, in three ways, which `noteSource` says:
+
+- `manual`: on the server's page (`PUT .../mcp/{id}/tools/{name}/note`, empty clears it).
+- `denial`: **Keep as a note for this tool** when denying an `mcp.call` with a note, the
+  decision's `options.keepNote`. The agent's denied call says the note was kept, and its card's
+  `keptNote` too. From a paired device it needs a passkey check, as the note is a setting.
+- `suggestion`: an agent proposes one with `studio suggest tool-note <server> <tool> "<note>"
+  --reason …` ([agent command](agent-cli.md#suggested-changes)), `suggest.setMCPToolNote`. Its
+  Proposed card says "Adds to `mcp.servers.<slug>.tools.<tool>.note`" (or Changes, when the tool
+  has one), the note before and after, and Edit first, which applies the user's words in its
+  place (`options.toolNote`). Apply refuses it once the tool's note changed since. An agent never
+  writes a note itself: a page it read could have planted the instruction for every later
+  session. A tool that is off takes none, as no agent sees it.
+
 ## The gate
 
 A call to a tool at `review` raises an `mcp.call` approval through
@@ -940,6 +966,29 @@ rather than the user. Studio passes it on as data and says so (`internal/untrust
   watch's message says where its result came from above the code block. Studio's own answers,
   such as a refusal or a denied call, have no such line.
 
+## A failing server
+
+Studio counts each server's failed calls, in memory: those it couldn't make because the server
+couldn't be reached, its connection broke or timed out, or it answered with an error of its own
+(`mcp.failedCall`). A tool's own `isError` result isn't one, nor are invalid arguments, a sign-in
+Studio lacks, a tool that changed, a secret Studio can't read, or a call its agent gave up on.
+
+- After **3 failed calls within 5 minutes**, a server Studio runs itself, a package server's
+  processes in its broker VM, is **restarted once**: its sessions close, so its processes end,
+  and the next call starts them again. The call that made Studio restart it, and any call the
+  restart cut short, answers the agent with Studio's error and `Studio restarted <server>; the
+  call can be made again.`, so it doesn't work around a server that is back.
+- A call that still fails after that restart, or the third of a remote server's, which has
+  nothing to restart, marks the server **failing**. Home shows one line, "`<Server>` fails:
+  `<last error>`", with Restart for a package server and its page for Logs or Test.
+- A call that works clears it, and so does the user's **Restart** (`POST
+  .../mcp/{id}/restart`), which also closes a remote server's sessions. Failures that led to
+  nothing within the 5 minutes are forgotten.
+
+The server's object has `failing` once Studio acted: `state` (`restarted` or `failing`),
+`calls`, `since`, `lastError`, `lastAt`, `restartedAt` and `restartable`. Each change publishes
+`mcp`. A restart of Studio starts afresh.
+
 ## Limits
 
 Every call a computer makes to a server passes rate limits first, per computer and server,
@@ -1106,7 +1155,9 @@ Under `/api/environments/{env}`:
 | `GET /mcp/{id}/companions/{name}/log` | `{output}`: the tail of the companion's output, its secrets masked; empty while the broker is stopped |
 | `GET /mcp/{id}/companions/{name}/terminal?cols=&rows=` | the companion's terminal (WebSocket, framed as a computer's terminal): its screen, and keys to it. 409 while the broker is stopped |
 | `PUT /mcp/{id}/assignments` | `{all, sandboxIds}` |
-| `GET /mcp/{id}/tools`, `PATCH /mcp/{id}/tools/{name}` | the pinned tools, with `definition`, `before` and `treatAsRead`; `{policy}`, `{treatAsRead}` or both |
+| `GET /mcp/{id}/tools`, `PATCH /mcp/{id}/tools/{name}` | the pinned tools, with `definition`, `before`, `treatAsRead` and the [note](#notes-on-tools) (`note`, `noteSource`, `noteAt`); `{policy}`, `{treatAsRead}` or both |
+| `PUT /mcp/{id}/tools/{name}/note` | `{note}`: sets the tool's [note](#notes-on-tools), empty clears it; answers the tool, 422 past 300 characters |
+| `POST /mcp/{id}/restart` | Restart of a [failing server](#a-failing-server): a package server's processes end, a remote server's sessions close, and `failing` clears. Answers the server; 409 while an install runs, 422 when it is off |
 | `POST /mcp/{id}/test` | connects and lists the tools; `changed` says the list differed |
 | `GET /mcp/{id}/calls` | the call log, newest first |
 | `GET /mcp/{id}/views`, `DELETE /mcp/{id}/tools/{name}/view` | the tools' [views](#a-sentence-per-call), each with the definition's `hash`, `source` (`template` or `model`), `view`, `model`, `refused` or `writing`; Reset drops a written view (404 if none), at the tier of a tool's policy |
@@ -1132,7 +1183,7 @@ Without a configured service the endpoints answer 501. Changes publish `events.T
 sign-in), `mcpScripting` (`mcp.ScriptingPayload`), `mcpLimit` (`mcp.LimitPayload`, for
 `mcp.limit` and `mcp.limited`) or `mcpWatch` (`mcp.WatchPayload`, for `mcp.watch` and
 `mcp.watched`). They are decided with the decide endpoint: `allow`, `deny` with a `note`, or `dismiss`,
-with `remember` on `mcp.call` and `mcpId` on `mcp.connect`. An `mcp.call` is also allowed with the
+with `remember` and `options.keepNote` (with `deny`) on `mcp.call` and `mcpId` on `mcp.connect`. An `mcp.call` is also allowed with the
 user's changes by `POST /approvals/{id}/allow-edited` (`{patch, note}`, [Editing a
 call](#editing-a-call)). An `mcp.login` card only takes `dismiss`: a sign-in closes it.
 
@@ -1154,6 +1205,14 @@ utility model (`internal/e2e/mcpview.go`) writes a good view for its `send_messa
 Studio refuses for `rename_label` and one full of markup for `post_note`;
 `web/e2e/mcp-views.spec.ts` checks a template's sentence and Other details, an AI-written one
 arriving on an open card, Reset, the form after a refusal, and markup shown as text.
+
+Notes and failing servers: `notes_test.go` checks the cleaning, the note in `tools/list` and
+`studio mcp`, and a denial's kept note; `failing_test.go` the counting window, the single
+restart of a package server, the remote one marked failing without one, and the agent's error.
+In the e2e build, `PUT /api/e2e/mcp/fail {calls, slug?, error?}` fails a package server's next
+calls (its process exits) or, without a slug, the fake upstream's (a JSON-RPC error, shared by
+every server on it); `web/e2e/mcp-tool-notes.spec.ts` covers a note suggested, edited and
+applied, and a local server restarted once, then failing on Home and restarted there.
 
 For local servers, `internal/mcp/package_test.go` checks parsing, command lines and pins, and
 `broker_test.go` runs installs and processes against a fake broker and guest: install hosts,

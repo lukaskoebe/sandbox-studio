@@ -173,7 +173,7 @@ that file carries no environment-wide setting, and the manifest will.
 ## Proposals
 
 A proposal is an agent asking for a change to configuration: `suggest.createRule`,
-`suggest.updateRule`, `suggest.deleteRule`, `suggest.setMCPToolPolicy`, `teammate.soul`,
+`suggest.updateRule`, `suggest.deleteRule`, `suggest.setMCPToolPolicy`, `suggest.setMCPToolNote`, `teammate.soul`,
 `task.schedule`, `mcp.connect` and `memory.share`
 ([design](design/gates-and-grants.md#three-classes-in-one-table)). Each keeps its payload, its
 decide and its card's body. What they share is one description, which a kind gives with
@@ -182,9 +182,9 @@ decide and its card's body. What they share is one description, which a kind giv
 
 | Field | |
 |---|---|
-| `what` | Network rule, Tool policy, Instructions, Schedule, MCP server, Shared memory |
+| `what` | Network rule, Tool policy, Tool note, Instructions, Schedule, MCP server, Shared memory |
 | `verb` | `adds`, `changes` or `removes` |
-| `path` | the object in the environment file: `network.rules`, `mcp.servers.<slug>.tools`, `teammates.<name>.instructions`, `teammates.<name>.schedules`, `mcp.servers.<slug>.computers`, `mcp.servers`. Absent for shared memory, which the file doesn't carry |
+| `path` | the object in the environment file: `network.rules`, `mcp.servers.<slug>.tools`, `mcp.servers.<slug>.tools.<tool>.note`, `teammates.<name>.instructions`, `teammates.<name>.schedules`, `mcp.servers.<slug>.computers`, `mcp.servers`. Absent for shared memory, which the file doesn't carry |
 | `by`, `on` | the teammate and the sandbox it came from |
 | `patch` | while it waits: the change as lines of the file in YAML, under the keys of the path. Each line is `key`, `same`, `add`, `del` or `skip` (lines left out of a long object) |
 | `stale`, `changedAt` | while it waits: why it can't be applied as it is, and when the object last changed where Studio recorded it |
@@ -193,7 +193,7 @@ decide and its card's body. What they share is one description, which a kind giv
 A decided proposal keeps `what`, `verb`, `path`, `by` and `on`, for Activity.
 
 **The lines.** `internal/manifest` writes the objects proposals touch (a rule, a schedule, a
-tool's policy, a server's computers, a teammate's instructions) in the YAML the environment
+tool's policy or note, a server's computers, a teammate's instructions) in the YAML the environment
 file will have, and `approvals.Patch` and `PatchText` set the object as it is now against the
 object as the proposal leaves it. The lines are always against what is there now, not against
 what the agent saw, so a stale proposal shows both. An object of more than 24 lines keeps

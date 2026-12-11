@@ -224,6 +224,11 @@ and applies or declines it.
   several rules for the host, `--id` names one; the error lists them.
 - `studio suggest tool-policy <server> <tool> --policy allow|review --reason …` sets a tool's
   policy on an MCP server the computer has.
+- `studio suggest tool-note <server> <tool> "<note>" --reason …` gives a tool of an MCP server
+  the computer has a [note](mcp.md#notes-on-tools), such as "always create tickets in
+  English", which Studio adds to the tool's description for every agent once the user applies
+  it. Plain text, at most 300 characters, cleaned of what a person can't see; the user may edit
+  it first. The agent never writes a note itself.
 - `studio suggest withdraw <approval>` takes back a suggestion that still waits, the
   computer's own or one of its teammate's: the card goes, and its record says
   **Withdrawn by** the teammate (`payload.state = "withdrawn"`, status dismissed). A newer
@@ -244,13 +249,13 @@ updates and the teammate's own settings. Those stay the user's, in Studio. A com
 teammate Studio can't find makes no suggestion, so a teammate's rule can't become the
 environment's.
 
-- **Apply** takes the settings page's own step (the rule dialog's, the tool's policy switch's),
+- **Apply** takes the settings page's own step (the rule dialog's, the tool's policy switch's or note's),
   in one transaction with the decision. It refuses a suggestion whose base moved since: the
-  rules for the host that apply to the computer, or the tool's policy and definition. The card
+  rules for the host that apply to the computer, the tool's policy and definition, or its note. The card
   says so, and the agent may suggest again: **Ask again** on the card declines it with a note
   that says what changed. The user may edit a suggested rule before applying it (its ports,
-  whom it is for, its method, path and note); `studio wait <id>` then says `edited` with the
-  rule as applied.
+  whom it is for, its method, path and note), or a suggested tool note's text; `studio wait <id>`
+  then says `edited` with the rule or `note` as applied.
 - **Decline** takes an optional note, which Studio writes into the chat the suggestion came
   from as the user's message, starting the computer if it is off; it spends no turn of the
   day. `studio wait <id>` says what became of a suggestion: `applied`, `declined` with the

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Notes on MCP tools.** A tool of an MCP server can carry your note, such as "always
+  create tickets in English", which Studio adds to the tool's description wherever an agent
+  reads the server's tools, in every harness and in `studio mcp`. Denying a call with a note
+  can keep it as the tool's note, and a teammate can propose one with `studio suggest
+  tool-note`, which you edit, apply or decline on its Proposed card. Notes are plain text of at
+  most 300 characters, and agents never write one themselves.
+- **A failing MCP server is restarted, then shown on Home.** When three calls to a server fail
+  within five minutes, because Studio can't reach it or it answers with an error of its own,
+  Studio restarts a local server once by itself, and the agent reads that it can make the call
+  again. If calls still fail, or the server is a remote one, Home says the server fails, with
+  the last error and Restart. A tool that reports its own failure doesn't count.
 - **A crash in the embedding model no longer takes Studio down.** Teammate memory's model
   (llama.cpp) now runs in a process of its own instead of in Studio's. If it crashes, Studio
   logs how it ended and what it wrote, the memory being embedded is embedded again a minute
