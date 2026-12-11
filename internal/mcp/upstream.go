@@ -291,7 +291,7 @@ func (s *Service) dial(ctx context.Context, e endpoint, computer string, onTools
 func (s *Service) session(ctx context.Context, m store.MCPServer, sandboxID string) (*upstream, endpoint, error) {
 	e, err := s.endpoint(ctx, m)
 	if err != nil {
-		return nil, e, err
+		return nil, e, configError{err}
 	}
 	key := sessionKey{m.ID, sandboxID}
 	for {
@@ -489,8 +489,25 @@ var errToolChanged = errors.New("the tool's definition changed")
 // result as the agent gets it: cleaned of what a person can't see, secrets masked, at most
 // MaxResult, its source in _meta (withSource). A failure the server
 // reports in the result (isError) is a result too. hash is the definition the gate passed;
-// a call of a tool that differs by now isn't made (errToolChanged).
+// a call of a tool that differs by now isn't made (errToolChanged). A call that fails counts
+// towards the server failing (failing.go), and one after which Studio restarted the server says
+// so (restartedError).
 func (s *Service) callUpstream(ctx context.Context, m store.MCPServer, sandboxID, tool, hash string, args json.RawMessage) (*sdk.CallToolResult, error) {
+	start := s.now()
+	res, err := s.callServer(ctx, m, sandboxID, tool, hash, args)
+	switch {
+	case err == nil:
+		s.callWorked(m)
+	case failedCall(ctx, err):
+		if s.callFailed(m, start, err) {
+			err = restartedError{err: err, title: m.Title}
+		}
+	}
+	return res, err
+}
+
+// callServer is callUpstream's call itself.
+func (s *Service) callServer(ctx context.Context, m store.MCPServer, sandboxID, tool, hash string, args json.RawMessage) (*sdk.CallToolResult, error) {
 	u, e, err := s.session(ctx, m, sandboxID)
 	if err != nil {
 		return nil, err

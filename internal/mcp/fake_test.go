@@ -32,6 +32,8 @@ type fakeUpstream struct {
 	extra    bool     // lists a tool "added" too
 	// echo stands in for echo's answer, for the watches' tests.
 	echo func(args map[string]any) *sdk.CallToolResult
+	// fail, when set, is every call's error, for the failing server's tests.
+	fail error
 }
 
 func newFakeUpstream(t *testing.T, transport string) *fakeUpstream {
@@ -78,7 +80,11 @@ func (f *fakeUpstream) server() *sdk.Server {
 			_ = json.Unmarshal(req.Params.Arguments, &args)
 			f.mu.Lock()
 			f.calls = append(f.calls, req.Params.Name+" "+string(req.Params.Arguments))
+			fail := f.fail
 			f.mu.Unlock()
+			if fail != nil {
+				return nil, fail
+			}
 			return h(args), nil
 		})
 	}

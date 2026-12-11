@@ -247,6 +247,15 @@ func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPSer
 // upstreamError is the MCP error the agent gets when the real server can't be reached or
 // refused Studio: it names Studio, never asks for a sign-in of the agent's own.
 func (s *Service) upstreamError(m store.MCPServer, err error) error {
+	var re restartedError
+	if errors.As(err, &re) {
+		out := s.upstreamError(m, re.err)
+		var we *jsonrpc.Error
+		if errors.As(out, &we) {
+			return &jsonrpc.Error{Code: we.Code, Message: we.Message + " " + restartedNote(m.Title), Data: we.Data}
+		}
+		return out
+	}
 	if errors.Is(err, ErrUnauthorized) && m.Auth == "oauth" {
 		return studioError("Studio's sign-in to %s ran out or lacks access. The user signs in again in Studio, which asks them on Home.", m.Title)
 	}

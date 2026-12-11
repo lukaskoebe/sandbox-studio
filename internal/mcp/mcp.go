@@ -120,6 +120,8 @@ type Service struct {
 	watches watchState
 	// views is the views the utility model is writing (views.go).
 	views viewState
+	// fails is each server's failed calls (failing.go).
+	fails failures
 	// clock stands in for time.Now in tests.
 	clock func() time.Time
 	// limitsOf stands in for LimitsOf in tests, whose calls would run into the limits.
