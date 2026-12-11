@@ -204,6 +204,12 @@ name, and Studio drafts Custom JSON of what it finds there (`mcp.Index.Lookup`,
 - **Skipped, with why**: `docker`/`podman` (Studio doesn't run images), `mcp-remote` (add the
   remote itself), other commands (`node`, `python`, `uv run` from a checkout), and what Custom
   JSON refuses. A package lookup leaves out the entries of other packages silently.
+- **From its source**: an entry that runs another command, and a package the repository names
+  that npm or PyPI doesn't have, are marked `fromSource`; the entry also carries `json`, itself
+  as Custom JSON with its example values as fields. When every skipped one is, and nothing was
+  drafted, the tab says the server runs from its source, which Studio can't install yet, and
+  offers a registry search for the repository's name (`search`) and the entry in Custom JSON,
+  to change into a package or a remote. Installing from a clone is a later stage.
 
 Picking a draft reads it as pasted Custom JSON (`Set up`), or opens it in the Custom JSON tab
 to change it first (`Edit JSON`). `GET /api/mcp/lookup?link=` answers `{name, description,

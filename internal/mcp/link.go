@@ -39,6 +39,7 @@ type LinkLookup struct {
 	Name        string `json:"name" doc:"What was looked up, such as github.com/owner/repo or npm some-mcp 1.2.3"`
 	Description string `json:"description,omitempty"`
 	Source      string `json:"source,omitempty" doc:"The source code's address"`
+	Search      string `json:"search,omitempty" doc:"The repository's name, to search the MCP Registry for when Studio can't set the repository up"`
 	// Drafts are Custom JSON, best first.
 	Drafts []LinkDraft `json:"drafts" doc:"Custom JSON for parseMCPServer and createMCPServer, each package pinned to an exact version, best first"`
 	// Skipped are configurations the source shows that Studio can't set up.
@@ -61,6 +62,10 @@ type LinkSkipped struct {
 	Label string `json:"label,omitempty"`
 	From  string `json:"from"`
 	Why   string `json:"why"`
+	// FromSource is a server that runs from its repository's checkout, not a published package.
+	FromSource bool `json:"fromSource,omitempty" doc:"It runs from the repository's source, which Studio can't install yet"`
+	// JSON is the document's entry, to change in Custom JSON into something Studio runs.
+	JSON string `json:"json,omitempty" doc:"The document's entry as Custom JSON, its example values as fields, to change before it is read"`
 }
 
 // PackageHit is an npm package a search found.
@@ -325,7 +330,7 @@ func (x *Index) lookupPackage(ctx context.Context, ref linkRef) (LinkLookup, err
 // npm or PyPI package it publishes. A link to a document drafts that document's entries.
 func (x *Index) lookupGitHub(ctx context.Context, ref linkRef) (LinkLookup, error) {
 	name := "github.com/" + ref.owner + "/" + ref.repo
-	out := LinkLookup{Name: name, Source: "https://" + name}
+	out := LinkLookup{Name: name, Source: "https://" + name, Search: ref.repo}
 	switch {
 	case ref.file != "":
 		out.Name += "/" + ref.file
@@ -380,7 +385,8 @@ func (x *Index) lookupGitHub(ctx context.Context, ref linkRef) (LinkLookup, erro
 		r, err := x.Release(ctx, registry, pkg, "")
 		switch {
 		case errors.Is(err, ErrInvalid):
-			d.skip(LinkSkipped{Title: registryLabel(registry) + " " + pkg, From: file, Why: registryLabel(registry) + " has no package " + pkg + ": Studio installs published packages"})
+			d.skip(LinkSkipped{Title: registryLabel(registry) + " " + pkg, From: file, FromSource: true,
+				Why: registryLabel(registry) + " has no package " + pkg + ": Studio installs published packages"})
 		case err != nil:
 			return out, err
 		case !sameRepository(ref, r.Repository):
@@ -945,9 +951,11 @@ func (d *drafter) draftEntry(ctx context.Context, de docEntry, from string) {
 			}
 			if base == "docker" || base == "podman" {
 				skip("it runs a container image, which Studio doesn't run")
-			} else {
-				skip("it runs " + base + ": Studio installs npm and PyPI packages, run with npx or uvx")
+				return
 			}
+			// node, python, uv run…: a program of the repository's checkout.
+			d.skip(LinkSkipped{Title: cmp.Or(rawURL, title), Label: de.label, From: from, FromSource: true,
+				Why: "it runs " + base + ": Studio installs npm and PyPI packages, run with npx or uvx", JSON: sourceEntry(de)})
 			return
 		}
 		switch {
@@ -976,6 +984,26 @@ func (d *drafter) draftEntry(ctx context.Context, de docEntry, from string) {
 		return
 	}
 	d.entry(cmp.Or(de.name, "server"), de.label, from, out, notes)
+}
+
+// sourceEntry is a document's entry as Custom JSON, named as the document names it, with its
+// example values of env and headers as fields, for the user to change into one Studio runs.
+func sourceEntry(de docEntry) string {
+	entry := map[string]any{}
+	for k, v := range de.entry {
+		entry[k] = v
+	}
+	for _, k := range []string{"env", "headers"} {
+		var values map[string]string
+		if json.Unmarshal(de.entry[k], &values) == nil && len(values) > 0 {
+			entry[k], _ = asFields(values)
+		}
+	}
+	b, err := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{cmp.Or(de.name, "server"): entry}}, "", "  ")
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 // asFields makes each of an example's values a field (asField), and names the literal ones.

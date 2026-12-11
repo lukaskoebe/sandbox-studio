@@ -17,8 +17,9 @@ import (
 //   - PyPI's future-mcp, whose releases need Python >=3.99, which no Python satisfies.
 //
 // npm's search finds <first word>-mcp-server for any words but "nothing". GitHub has the files of
-// gitHubFiles, of two repositories: example/chat-mcp-server, whose README links to a document
-// showing how to run it, and example/weather, with a server.json.
+// gitHubFiles, of three repositories: example/chat-mcp-server, whose README links to a document
+// showing how to run it, example/weather, with a server.json, and example/notes-local, whose
+// README runs it from its checkout.
 const (
 	npmHost    = "registry.npmjs.org"
 	pypiHost   = "pypi.org"
@@ -37,6 +38,8 @@ var gitHubFiles = map[string]string{
 	"/example/chat-mcp-server/HEAD/README.md":     chatReadme,
 	"/example/chat-mcp-server/HEAD/docs/usage.md": chatUsage,
 	"/example/weather/HEAD/server.json":           weatherServer,
+	"/example/notes-local/HEAD/README.md": "# Notes\n\n```json\n" +
+		`{"mcpServers": {"notes": {"command": "node", "args": ["/path/to/notes-local/build/index.js"], "env": {"NOTES_TOKEN": "tok-..."}}}}` + "\n```\n",
 }
 
 // pypiRequires are the fake PyPI projects' requires-python; others say >=3.10.

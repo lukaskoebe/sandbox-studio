@@ -8445,6 +8445,8 @@ export interface components {
             drafts: components["schemas"]["LinkDraft"][] | null;
             /** @description What was looked up, such as github.com/owner/repo or npm some-mcp 1.2.3 */
             name: string;
+            /** @description The repository's name, to search the MCP Registry for when Studio can't set the repository up */
+            search?: string;
             /** @description Configurations the source shows that Studio can't set up, and why */
             skipped: components["schemas"]["LinkSkipped"][] | null;
             /** @description The source code's address */
@@ -8452,6 +8454,10 @@ export interface components {
         };
         LinkSkipped: {
             from: string;
+            /** @description It runs from the repository's source, which Studio can't install yet */
+            fromSource?: boolean;
+            /** @description The document's entry as Custom JSON, its example values as fields, to change before it is read */
+            json?: string;
             label?: string;
             title: string;
             why: string;

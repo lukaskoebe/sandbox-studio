@@ -403,6 +403,29 @@ test("a server no registry lists is found on npm or by its link, and drafted fro
     "paste a link to its GitHub repository, npm package or PyPI project"
   )
   await expect(found).toHaveCount(0)
+
+  // A repository whose server runs from its checkout says so, and offers its README's entry in
+  // Custom JSON and a search of the registry for the repository's name.
+  await search.fill("https://github.com/example/notes-local")
+  const fromSource = found.getByTestId("mcp-from-source")
+  await expect(fromSource).toContainText(
+    "This server runs from its source, which Studio can't install yet."
+  )
+  await expect(found).toContainText("/path/to/notes-local/build/index.js")
+  await expect(found).toContainText("it runs node")
+  await fromSource.getByRole("button", { name: "Edit in Custom JSON" }).click()
+  const custom = dialog.getByRole("textbox", { name: "Custom JSON" })
+  await expect(custom).toHaveValue(/"NOTES_TOKEN": "\$\{NOTES_TOKEN\}"/)
+  await expect(custom).not.toHaveValue(/tok-/)
+  await dialog.getByRole("tab", { name: "Registry" }).click()
+  await search.fill("https://github.com/example/notes-local")
+  await fromSource
+    .getByRole("button", { name: "Search the registry for “notes-local”" })
+    .click()
+  await expect(search).toHaveValue("notes-local")
+  await expect(dialog).toContainText(
+    "The registry has no server whose name holds “notes-local”."
+  )
 })
 
 test("a local server's page shows its VM, how long it may sit idle, and Stop now", async ({

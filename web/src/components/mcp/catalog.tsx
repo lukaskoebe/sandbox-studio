@@ -209,6 +209,11 @@ export function RegistrySearch({
           onBack={picked ? () => setPicked(undefined) : undefined}
           onPick={onPick}
           onEdit={onEdit}
+          onSearch={(name) => {
+            setText(name)
+            setPicked(undefined)
+            setMore(false)
+          }}
           busy={busy}
         />
       ) : search.length < 3 ? (
@@ -376,19 +381,23 @@ function PackageSearch({
  * What a link or a package name points at, read by Studio: the Custom JSON it drafted of the
  * repository's server.json, its package, or the mcpServers entries of its docs, each package
  * pinned to an exact version. Set up reads a draft as Custom JSON is read; Edit opens it in the
- * Custom JSON tab first.
+ * Custom JSON tab first. A repository whose server runs from its source, which Studio can't
+ * install yet, says so, with a registry search for its name and its entry for Custom JSON.
  */
 function LinkLookupView({
   link,
   onBack,
   onPick,
   onEdit,
+  onSearch,
   busy,
 }: {
   link: string
   onBack?: () => void
   onPick: (source: McpSource) => void
   onEdit?: (json: string) => void
+  /** Searches the registry for a name instead. */
+  onSearch?: (name: string) => void
   busy?: string
 }) {
   const [clicked, setClicked] = useState<number>()
@@ -401,6 +410,12 @@ function LinkLookupView({
   const l = lookup.data
   const drafts = l?.drafts ?? []
   const skipped = l?.skipped ?? []
+  const fromSource =
+    drafts.length === 0 &&
+    skipped.length > 0 &&
+    skipped.every((s) => s.fromSource)
+  // The README's entries Custom JSON can be filled with: one goes on the notice, more on their rows.
+  const entries = onEdit ? skipped.filter((s) => s.json) : []
   return (
     <section className="grid min-w-0 gap-2 text-xs" aria-label="Looked up">
       {onBack && (
@@ -445,7 +460,44 @@ function LinkLookupView({
                 </a>
               )}
             </div>
-            {drafts.length === 0 ? (
+            {fromSource ? (
+              <div
+                className="grid min-w-0 gap-1.5 rounded-lg px-2.5 py-2 ring-1 ring-foreground/10"
+                data-testid="mcp-from-source"
+              >
+                <p>
+                  This server runs from its source, which Studio can&apos;t
+                  install yet. The registry may list it as a package or a remote
+                  {entries.length > 0
+                    ? ", or change its entry in Custom JSON to one Studio runs."
+                    : "."}
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {l.search && onSearch && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onSearch(l.search!)}
+                    >
+                      <MagnifyingGlassIcon />
+                      Search the registry for “{l.search}”
+                    </Button>
+                  )}
+                  {entries.length === 1 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!!busy}
+                      onClick={() => onEdit?.(entries[0].json!)}
+                    >
+                      Edit in Custom JSON
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : drafts.length === 0 ? (
               <p className="text-muted-foreground">
                 Studio found nothing here it can set up.
               </p>
@@ -510,6 +562,19 @@ function LinkLookupView({
                         {s.title}
                       </span>
                       <span className="text-caption">{s.why}.</span>
+                      {entries.includes(s) &&
+                        !(fromSource && entries.length === 1) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="link"
+                            className="justify-self-start px-0"
+                            disabled={!!busy}
+                            onClick={() => onEdit?.(s.json!)}
+                          >
+                            Edit JSON
+                          </Button>
+                        )}
                     </li>
                   ))}
                 </ul>

@@ -9392,6 +9392,10 @@
             "description": "What was looked up, such as github.com/owner/repo or npm some-mcp 1.2.3",
             "type": "string"
           },
+          "search": {
+            "description": "The repository's name, to search the MCP Registry for when Studio can't set the repository up",
+            "type": "string"
+          },
           "skipped": {
             "description": "Configurations the source shows that Studio can't set up, and why",
             "items": {
@@ -9418,6 +9422,14 @@
         "additionalProperties": false,
         "properties": {
           "from": {
+            "type": "string"
+          },
+          "fromSource": {
+            "description": "It runs from the repository's source, which Studio can't install yet",
+            "type": "boolean"
+          },
+          "json": {
+            "description": "The document's entry as Custom JSON, its example values as fields, to change before it is read",
             "type": "string"
           },
           "label": {

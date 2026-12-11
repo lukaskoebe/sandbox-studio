@@ -101,6 +101,8 @@ func linkIndex(t *testing.T) *Index {
 		"/example/unpublished/HEAD/package.json":     []byte(`{"name":"never-published-missing"}`),
 		"/example/unpublished/HEAD/README.md":        []byte("No blocks here.\n"),
 		"/example/chat-mcp-server/HEAD/package.json": []byte(`{"name":"chat-mcp-server"}`),
+		"/example/notes-local/HEAD/README.md": []byte("# Notes\n\n```json\n" +
+			`{"mcpServers": {"notes": {"command": "node", "args": ["/path/to/notes-local/build/index.js"], "env": {"NOTES_TOKEN": "tok-..."}}}}` + "\n```\n"),
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/-/v1/search" && !strings.Contains(r.URL.Query().Get("text"), "keywords:mcp") {
@@ -198,6 +200,21 @@ func TestLookupGitHub(t *testing.T) {
 	l, err = x.Lookup(ctx, "example/unpublished")
 	if err != nil || len(l.Skipped) != 1 || !strings.Contains(l.Skipped[0].Why, "npm has no package never-published-missing") {
 		t.Errorf("unpublished %+v, %v", l, err)
+	}
+	// A server that runs from its checkout: skipped, saying so, with its entry for Custom JSON.
+	l, err = x.Lookup(ctx, "example/notes-local")
+	if err != nil || len(l.Drafts) != 0 || len(l.Skipped) != 1 || !l.Skipped[0].FromSource || l.Search != "notes-local" {
+		t.Fatalf("from its source %+v, %v", l, err)
+	}
+	if j := l.Skipped[0].JSON; !strings.Contains(j, `"NOTES_TOKEN": "${NOTES_TOKEN}"`) || strings.Contains(j, "tok-") ||
+		!strings.Contains(j, `"/path/to/notes-local/build/index.js"`) || !strings.Contains(j, `"notes": {`) {
+		t.Errorf("entry %s", j)
+	}
+	if l, _ := x.Lookup(ctx, "example/unpublished"); !l.Skipped[0].FromSource || l.Skipped[0].JSON != "" {
+		t.Errorf("unpublished %+v", l.Skipped)
+	}
+	if l, _ := x.Lookup(ctx, "https://github.com/example/chat-mcp-server"); slices.ContainsFunc(l.Skipped, func(s LinkSkipped) bool { return s.FromSource }) {
+		t.Errorf("a container or a proxy runs from its source: %+v", l.Skipped)
 	}
 	if _, err := x.Lookup(ctx, "example/private-tools"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "found nothing to set up") {
 		t.Errorf("nothing: %v", err)
