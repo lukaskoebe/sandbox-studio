@@ -77,7 +77,11 @@ When a run is due, the scheduler:
 2. **Waits instead of skipping** when it's busy: a user turn running in the sandbox, approvals
    waiting there, or the task's previous run still running. A scheduled time is a promise, so
    the scheduler tries again every minute for up to 30 minutes. Then it skips the run and logs
-   why.
+   why. A reason the user can fix (a provider without its sign-in or key, a teammate without a
+   provider, a sandbox that has no VM or didn't start, the turns of the day used) is logged
+   `skipped` at once and tried again until the hour catch-up allows is out: fixed in time, the
+   run starts in the skip's place; else it is `missed` with the reason. Home shows such a run as
+   one line with the fix and Run now (see [teammates](../teammates.md#routines)).
 3. **Starts a new chat for the run.** The chat is titled after the task and the run's time
    ("CI triage · Mon 20 Oct 09:00"), and the chat list marks it as scheduled. Its prompt:
    - The fixed request: "Scheduled run of your task below. Do it now, then report what you
@@ -260,10 +264,11 @@ check-ins don't count. The day is Studio's local date.
   then asks again: they wait as for the card, rather than being refused. A card of a day before
   closes as "Day ended"; once the user raises the budget in settings, the next turn closes it
   as "Budget raised".
-- **What waits.** A scheduled run waits as for a busy teammate (up to 30 minutes, then it is
-  skipped with the reason); a reminder stays pending and retries; watch and job news go to
-  Home; an own turn of the harness is stopped, as Stop does. Not today skips runs, fails reminders and
-  stops own turns.
+- **What waits.** A scheduled run waits for more turns, logged skipped, for up to an hour past
+  its time, then it is missed with the reason; a reminder stays pending and retries; watch and
+  job news go to Home; an own turn of the harness is stopped, as Stop does. Not today holds runs
+  the same way (a budget raised within the hour lets them go), fails reminders and stops own
+  turns.
 - **The setting.** `GET` and `PUT /api/environments/{env}/teammates/{id}/turns` (`perDay`, 0 to
   1000, 0 for no limit) on the teammate's settings, with the day's count. Changing it is a
   step-up action from a remote device (`internal/api/tiers.go`).

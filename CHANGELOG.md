@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Routines: one list of what starts a teammate's turns without you.** A teammate's tasks
+  open on **Routines**: its check-ins, its scheduled tasks, the reminders it set itself and the
+  watches it started, each as one row that says what it does, when, who set it, and when it
+  runs next and last ran, with its action: Edit, Run now, Cancel or Stop. The task list itself
+  only marks the tasks that have one.
+- **A scheduled run waits for what you can fix.** A run that can't start because a provider
+  needs a sign-in or its API key, the computer didn't start, or the teammate used its turns of
+  the day is tried again for an hour and starts as soon as that is fixed; after the hour it is
+  marked missed with why. A skipped or missed run shows on Home as one line with the fix, such
+  as Sign in, and Run now. Before, such a run was skipped until its next time and only the
+  run log said so.
 - **An MCP server's page in tabs, with its problems on top.** The page opens on the server's
   tools and keeps the rest in Access, Runtime and Calls tabs; the header shows the package or
   address, how many tools it has, which computers use it and its state, with Turn off and

@@ -111,11 +111,17 @@ Check-ins are off until you turn them on in the teammate's settings. With check-
 
 A check-in that can't run is listed under **Check-ins and runs** in the teammate's tasks with the reason: the teammate has no computer, its provider has no key, approvals are waiting on its computer (news, such as a watch's, doesn't count), or its computer isn't ready.
 
-A task can also get a schedule of its own in its dialog: once at a day and time, on some weekdays at a time, or every few hours inside a window. At each time Studio starts a new chat for that task on the teammate's latest computer, or the one you pick, and the chat list marks it as scheduled. If the teammate is busy then, the run waits up to 30 minutes. Each run starts with a clean chat, so the teammate keeps what the next run should know in the task's notes. Check-ins leave scheduled tasks to their own runs. The task list shows each schedule and its next run, and **Run now** starts a run at once. Runs, including the skipped and missed ones, are listed under **Check-ins and runs**.
+A task can also get a schedule of its own in its dialog: once at a day and time, on some weekdays at a time, or every few hours inside a window. At each time Studio starts a new chat for that task on the teammate's latest computer, or the one you pick, and the chat list marks it as scheduled. If the teammate is busy then, the run waits up to 30 minutes. If it can't start for a reason you can fix, such as a provider that needs a sign-in, a computer that didn't start or the turns of the day used up, Studio tries again every minute for an hour and starts it as soon as the reason is gone; after the hour it's marked missed. Each run starts with a clean chat, so the teammate keeps what the next run should know in the task's notes. Check-ins leave scheduled tasks to their own runs. Its schedule, next run and **Run now** are in **Routines**, above the task list. Runs, including the skipped and missed ones, are listed under **Check-ins and runs**.
 
 A schedule can end: under **Ends**, pick **On a day** for its last day, or **After a number of runs**. The task list then says how far it got, such as *3 of 5 runs*, and *ended* once it is done; the task stays for you to schedule again.
 
 Turn on **Only tell me when something changed** for a schedule whose runs are often uneventful, such as an inbox sweep. Studio marks a run quiet when it raised no card, made no change through an MCP server, pushed nothing and changed no files, judged from what Studio saw rather than from what the teammate says. A quiet run's thread isn't marked unread and is labeled **Quiet run**, and the task list folds quiet runs into one line and counts them.
+
+### Routines
+
+**Routines**, at the top of a teammate's tasks, is one list of everything that starts its turns without you: its check-ins, its scheduled tasks, the reminders it set itself and the watches it started on an MCP server. Each row has a dot for its state, its name, and a line that says what it does, when, who set it, and when it runs next and last ran, such as *every 4 h, 09:00–18:00 · set by you · next 14:00 · last: started 10:00*. Each has its action: **Edit** for check-ins, **Run now** for a scheduled task, **Cancel** for a reminder and **Stop** for a watch. A schedule the teammate proposes shows here once you apply it.
+
+A scheduled run that couldn't start says why in its row, with what fixes it: **Sign in**, **Add key**, **Choose provider**, **Open computer** or **More turns**. Home shows it too, as one line with the fix and **Run now**, until a run starts or you close the line.
 
 ### When a teammate proposes a schedule
 
@@ -123,7 +129,7 @@ A teammate can propose a schedule for one of its tasks, for example when you ask
 
 ### Turns of the day
 
-Scheduled runs, reminders the teammate sets itself, messages from its watches and background jobs, and turns its agent starts on its own all start work without you. A teammate may start 48 such turns a day; your own messages, **Run now** and check-ins don't count. Past that, a card says *Iris has used its 48 turns of the day*: **Allow 24 more** lets it go on, **Not today** holds the rest until tomorrow. Until you answer, its runs and reminders wait; closing the card keeps them waiting for an hour, then it asks again. **Turns of the day** in its settings shows today's count and changes the number; 0 means no limit.
+Scheduled runs, reminders the teammate sets itself, messages from its watches and background jobs, and turns its agent starts on its own all start work without you. A teammate may start 48 such turns a day; your own messages, **Run now** and check-ins don't count. Past that, a card says *Iris has used its 48 turns of the day*: **Allow 24 more** lets it go on, **Not today** holds the rest until tomorrow. Until you answer, its runs (for up to an hour) and reminders wait; closing the card keeps them waiting for an hour, then it asks again. **Turns of the day** in its settings shows today's count and changes the number; 0 means no limit.
 
 ## Ownership and deletion
 

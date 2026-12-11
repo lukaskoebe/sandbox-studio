@@ -325,7 +325,15 @@ Each minute the scheduler that runs check-ins also runs the due tasks (`internal
 A due run:
 
 - makes a check-in's checks: a sandbox, a provider with its key, a VM, which it starts or
-  resumes and waits up to 90 seconds for. A run that can't start is skipped and logged with why;
+  resumes and waits up to 90 seconds for;
+- waits for a fix when it can't start for a reason the user can clear: the teammate has no
+  provider, its subscription no sign-in or its provider no API key, it has no sandbox or its
+  sandbox has no VM, didn't start or its agent didn't connect, or it used its turns of the day.
+  The run is logged `skipped` with why at once, keeps the schedule at its time and is tried
+  again every minute (a sandbox every 5 minutes) until `CatchUp` (an hour) past its time: once
+  the reason clears it starts, and the skip becomes the run. Past the hour it is logged `missed`
+  with that reason and the schedule moves on. Studio restarted meanwhile carries the wait on;
+- other reasons, such as an agent that can't be planned, skip the run at once with why;
 - waits while the teammate is busy: a turn running in the sandbox, approvals waiting there, or
   the task's previous run still running. Cards the agent waits on no answer to don't count:
   a watch's news, a report to send, a refused secret, memory to share or a memory conflict
@@ -376,7 +384,7 @@ reminders (`studio remind`, [agent-cli](agent-cli.md#reminders)), MCP watch mess
 messages and its harness's own turns, such as Claude Code waking when a background task ends.
 The user's messages, Run now and check-ins don't count. Past the budget Studio raises one card a
 day, "Atlas has used its 48 turns of the day": **Allow 24 more**, or **Not today**. Until the user
-answers, runs wait (then are skipped), reminders wait, watch and job news go to Home and the
+answers, runs wait for an hour past their time (then are missed), reminders wait, watch and job news go to Home and the
 harness's own turns are stopped. Closing the card without an answer holds them so for an hour,
 then Studio asks again; Not today refuses them until tomorrow, and fails waiting reminders.
 
@@ -386,8 +394,10 @@ step-up action. See [scheduled-tasks](design/scheduled-tasks.md#turn-budget).
 
 ### Run now and the run log
 
-`POST .../tasks/{task}/run` starts a run now (Run now in the tasks sheet). It makes the same
-checks but doesn't wait: a run that can't start is a 409 that says why, and isn't logged.
+`POST .../tasks/{task}/run` starts a run now (Run now in the Routines list and on Home). It
+makes the same checks but doesn't wait: a run that can't start is a 409 that says why, and isn't
+logged. Run now on a run that waits for its fix stands in for it: the skip becomes the run, and
+the schedule moves on.
 `GET .../tasks/{task}/runs` lists a task's runs, newest first, at most 100, and `GET
 .../teammates/{id}/task-runs` the latest 20 of all its tasks, which the Activity list merges
 with the check-ins. Outcomes are `started`, `done`, `skipped` and `missed`. Runs are kept 90
@@ -424,6 +434,32 @@ teammate's last check-in of any outcome. A due check-in:
 Every due check-in moves the schedule, whatever its outcome. The log of started and skipped
 check-ins is listed under Activity in the teammate's tasks sheet. A check-in with nothing to do is
 not logged. Tests use fakes for the sandbox, the chat and the harness, so no model is called.
+
+## Routines
+
+A teammate's turns start without the user in four ways, each kept where it was: its check-ins,
+its scheduled tasks, the reminders its agent sets (`studio remind`) and the MCP watches its agent
+starts (`studio mcp watch`). `GET /api/environments/{env}/routines?teammateId=…` lists them in
+one list (`internal/api/routines.go`), read-only, soonest next first and the ones without a next
+time last: the check-ins, each task with a schedule that isn't done, the pending reminders and
+the live watches of the teammate's computers. Without `teammateId` it lists every teammate's.
+Each row has its `kind` (`checkin`, `schedule`, `reminder`, `watch`) and the `id` its own
+endpoints take, a `state`, who set it (`setBy`), its schedule, next and last time, and where it
+writes. A schedule the teammate proposed is a card until the user allows it; then it is a row.
+
+A scheduled task whose latest run was skipped or missed has a `problem`: the run's time and
+reason, `retryUntil` while Studio still tries it, and the `fix` that would clear what holds the
+teammate now, looked up without changing anything: `provider`, `sign-in` or `api-key` (with the
+provider), `budget` (with the waiting card), or `computer` (with the computer, when it has no
+VM or crashed). An empty fix means nothing Studio knows of holds it.
+
+The teammate's Tasks sheet shows the list under **Routines**, a row per routine: a status dot,
+its name, and a line of what, when, who set it, next and last. Check-ins have **Edit**, which
+opens their settings; a task has **Run now** and, for a skipped run, its fix (**Sign in**,
+**Add key**, **Choose provider**, **Open computer**, **More turns**); a reminder has **Cancel**
+and a watch **Stop**, through their own endpoints. The task's own row says only that it has a
+routine. Home shows each skipped or missed run as one line with the fix and Run now; it goes
+once a run starts, or when closed (remembered in the browser).
 
 ## Copying a teammate
 
