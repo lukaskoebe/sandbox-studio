@@ -199,7 +199,7 @@ func (s *Service) propose(ctx context.Context, sb store.Sandbox, params json.Raw
 	s.publish(events.TopicApprovals, sb.EnvironmentID, a.ID, "")
 	return map[string]any{"approval": a.ID, "status": "awaiting approval",
 		"message": "The user reviews the change on Studio's Home and saves, edits or declines it. Go on with your work; `studio wait " + a.ID +
-			"` or approval_status says what became of it, and a saved soul reaches your instructions from your next session."}, nil
+			"` says what became of it, and a saved soul reaches your instructions from your next session."}, nil
 }
 
 // Options are a teammate.soul decision's own.

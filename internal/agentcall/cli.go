@@ -101,7 +101,7 @@ var commandNames = map[string]struct {
 	agentproto.MethodCorrect:                    {"memory correct", []string{"fact_id", "text"}},
 	agentproto.MethodForget:                     {"memory forget", []string{"fact_id"}},
 	agentproto.MethodMemoryPage:                 {"memory page", []string{"slug"}},
-	agentproto.MethodTasksList:                  {"task list", nil},
+	agentproto.MethodTasksList:                  {"task list", []string{"task_id"}},
 	agentproto.MethodTaskCreate:                 {"task create", []string{"title"}},
 	agentproto.MethodTaskUpdateStatus:           {"task status", []string{"task_id", "status"}},
 	agentproto.MethodTaskAddNote:                {"task note", []string{"task_id", "note"}},
@@ -143,9 +143,16 @@ var commandNames = map[string]struct {
 	agentproto.MethodSuggestWithdraw:            {"suggest withdraw", []string{"approval"}},
 }
 
-// commandTools are the tools the command runs: the MCP tools, the browser's, and its own.
+// CLITools are tools the command runs that MCP doesn't list: pull requests and pushes,
+// reminders and soul proposals. An agent needs them now and then, not in every turn, and each
+// MCP tool's definition is in its context all session long; the instructions name the commands
+// and their --help has the rest.
+var CLITools []Tool
+
+// commandTools are the tools the command runs: the MCP tools, the command's only ones, the
+// browser's, and its own.
 func commandTools() []Tool {
-	return slices.Concat(Tools, BrowserTools, []Tool{ForgeSyncCall}, SuggestTools)
+	return slices.Concat(Tools, CLITools, BrowserTools, []Tool{ForgeSyncCall}, SuggestTools)
 }
 
 // ForgeSyncCall asks Studio to fetch ~/forge again now. It is the command's only, and stays out

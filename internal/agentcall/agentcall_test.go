@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -533,5 +534,63 @@ func TestGitCredentialAsksStudioAndAnswersNothing(t *testing.T) {
 	}
 	if len(fc.calls) != 1 {
 		t.Errorf("calls = %+v", fc.calls)
+	}
+}
+
+// A tool's result reaches the agent as compact JSON in Studio's order, with <, > and & as
+// themselves; an escaped backslash before u003c stays escaped, and a string is its text.
+func TestResultText(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{`{"b": 1,
+  "a": ["x <y> \u0026 z"]}`, `{"b":1,"a":["x <y> & z"]}`},
+		{`{"path":"C:\\u003cdir\\u003e","q":"say \"\u003cb\u003e\""}`, `{"path":"C:\\u003cdir\\u003e","q":"say \"<b>\""}`},
+		{`"plain text\nline two"`, "plain text\nline two"},
+		{`not json`, `not json`},
+	} {
+		got := resultText(json.RawMessage(c.in))
+		if got != c.want {
+			t.Errorf("resultText(%s) = %s, want %s", c.in, got, c.want)
+		}
+		if strings.HasPrefix(c.want, "{") {
+			var v any
+			if err := json.Unmarshal([]byte(got), &v); err != nil {
+				t.Errorf("%s isn't JSON: %v", got, err)
+			}
+		}
+	}
+}
+
+// MCP lists the tools an agent uses in most sessions; the command's only ones stay out of it,
+// as their definitions would sit in every session's context.
+func TestMCPListsNoCommandOnlyTool(t *testing.T) {
+	for _, tl := range Tools {
+		if slices.ContainsFunc(CLITools, func(c Tool) bool { return c.Name == tl.Name }) {
+			t.Errorf("%s is both an MCP tool and the command's only", tl.Name)
+		}
+		if strings.HasPrefix(tl.Name, "git_") || tl.Name == agentproto.MethodRemind || tl.Name == agentproto.MethodSoulPropose {
+			t.Errorf("MCP lists %s", tl.Name)
+		}
+	}
+	// Each still runs as a command, and its text names commands, not tools MCP doesn't list.
+	cmds := commands()
+	for _, tl := range CLITools {
+		if !slices.ContainsFunc(cmds, func(c command) bool { return c.tool.Name == tl.Name }) {
+			t.Errorf("no command runs %s", tl.Name)
+		}
+		b, _ := json.Marshal(tl)
+		text := strings.ReplaceAll(string(b), `"name":"`+tl.Name+`"`, "")
+		for _, other := range CLITools {
+			if !strings.Contains(other.Name, "_") {
+				continue // remind is a word too
+			}
+			if strings.Contains(text, other.Name+" ") || strings.Contains(text, other.Name+",") || strings.Contains(text, other.Name+"\"") {
+				t.Errorf("%s names the tool %s: %s", tl.Name, other.Name, b)
+			}
+		}
+	}
+	// The tool list stays small: it sits in the context of every session of every harness.
+	b, _ := json.Marshal(handle(rpcRequest{Method: "tools/list", ID: json.RawMessage("1")}))
+	if n, max := len(b), 14<<10; n > max {
+		t.Errorf("tools/list is %d bytes, more than %d", n, max)
 	}
 }

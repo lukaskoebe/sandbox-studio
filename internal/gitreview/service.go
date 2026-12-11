@@ -473,7 +473,7 @@ func (s *Service) PromptNote(ctx context.Context, envID, sandboxID, chatID strin
 		}
 	}
 	if len(list) > 0 {
-		b.WriteString("git_push_status lists your pushes and their reviewer's notes.")
+		b.WriteString("`studio git pushes` lists your pushes and their reviewer's notes.")
 	}
 	if len(reviews) > 0 {
 		if b.Len() > 0 {

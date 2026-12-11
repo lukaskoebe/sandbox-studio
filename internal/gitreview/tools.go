@@ -183,7 +183,7 @@ func (s *Service) toolPullRequestCreate(ctx context.Context, sb store.Sandbox, p
 	}
 	switch p.State {
 	case store.PushPending:
-		return nil, integrations.ToolError("your push of %s waits for the user's review; the reviewer can open its pull request while approving it, or call this again once git_push_status says pushed", branch)
+		return nil, integrations.ToolError("your push of %s waits for the user's review; the reviewer can open its pull request while approving it, or ask again once `studio git pushes` says pushed", branch)
 	case store.PushPushed:
 	default:
 		return nil, integrations.ToolError("your newest push of %s is %s, not on the forge; push it again first", branch, p.State)

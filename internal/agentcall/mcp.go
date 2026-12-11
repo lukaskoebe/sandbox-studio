@@ -2,11 +2,13 @@ package agentcall
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,9 +28,10 @@ var mcpVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 // mcpToolTimeout bounds one tool call.
 const mcpToolTimeout = 60 * time.Second
 
-var mcpInstructions = "Studio's memory: search and read what you and the team remember, save what should last, " +
-	"fix or retract your own facts, and propose facts for shared memory (the user approves them). " +
-	"Studio's browser is a shell command, not a tool here: `studio browser --help`."
+// mcpInstructions says what isn't a tool here. When to use the tools is in the instructions
+// file every harness reads (internal/harness), and said once there.
+var mcpInstructions = "More of Studio is the `studio` shell command, not tools here: pull requests and pushes, " +
+	"reminders, soul proposals and the browser. `studio --help` lists them; `studio browser --help` explains the browser."
 
 type rpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -74,9 +77,11 @@ func str(desc string, extra ...any) map[string]any {
 
 var kinds = []string{"preference", "decision", "fact", "procedure", "event"}
 
-// Tools are the memory and task tools; their arguments go to Studio unchanged.
+// Tools are the tools MCP lists, the memory and task tools here and others' init; their
+// arguments go to Studio unchanged. A description says what the tool does: when to use it is in
+// the instructions file, which says it once for every harness.
 var Tools = []Tool{
-	{agentproto.MethodMemorySearch, "Search your memory and the shared memory (facts and pages), ranked by relevance; each hit says why it matched. Use it before non-trivial work in a project, and when the user refers to something from before that you don't have in context.",
+	{agentproto.MethodMemorySearch, "Search your memory and the shared memory (facts and pages), ranked by relevance; each hit says why it matched.",
 		obj([]string{"query"}, map[string]any{
 			"query": str("What to look for, in words", "maxLength", 2000),
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 20, "description": "Default 8"},
@@ -86,7 +91,7 @@ var Tools = []Tool{
 			"id":   str("A fact or page ID from a search hit"),
 			"slug": str("A page slug, e.g. project/github.com/acme/api"),
 		})},
-	{agentproto.MethodRemember, "Save a fact to your own memory right away. Use it when the user states a standing preference or rule, or settles a decision about a project (an answer to your question or a choice for the task at hand is neither), when you verified a procedure by running it, and for facts about people, projects or systems you will need again. Facts about one sandbox's files or tools should name the sandbox.",
+	{agentproto.MethodRemember, "Save a fact to your own memory right away.",
 		obj([]string{"text", "kind"}, map[string]any{
 			"text":     str("One self-contained claim", "maxLength", 2000),
 			"kind":     str("What sort of fact", "enum", kinds),
@@ -102,7 +107,7 @@ var Tools = []Tool{
 			"kind":    str("With text: what sort of fact", "enum", kinds),
 			"entity":  str("With text: what it is about"),
 		})},
-	{agentproto.MethodCorrect, "Replace one of your own facts with a corrected version as soon as you find it wrong; the old one is kept as superseded.",
+	{agentproto.MethodCorrect, "Replace one of your own facts with a corrected version; the old one is kept as superseded.",
 		obj([]string{"fact_id", "text"}, map[string]any{
 			"fact_id": str("The fact to correct"),
 			"text":    str("The corrected claim", "maxLength", 2000),
@@ -111,7 +116,7 @@ var Tools = []Tool{
 		obj([]string{"fact_id"}, map[string]any{
 			"fact_id": str("The fact to retract"),
 		})},
-	{agentproto.MethodMemoryPage, "Write a page in your memory: one page per project, service or recurring topic, its compiled truth on top (what holds now, as markdown) and a dated timeline below. Link other pages with [[slug]]. After real work, update the pages it touched; file a worked-out answer as a page. Your own pages are written at once; a shared page, or new compiled truth for a page the user wrote, waits for the user's approval.",
+	{agentproto.MethodMemoryPage, "Write a page in your memory: its compiled truth on top (what holds now, as markdown) and a dated timeline below. Your own pages are written at once; a shared page, or new compiled truth for a page the user wrote, waits for the user's approval.",
 		obj([]string{"slug"}, map[string]any{
 			"slug":     str("Lowercase words joined by - and /, e.g. project/webshop, topic/deploys, procedure/release", "maxLength", 128),
 			"title":    str("Default: the slug's last part; kept on an existing page", "maxLength", 200),
@@ -120,11 +125,12 @@ var Tools = []Tool{
 			"timeline": str("A dated entry to append, e.g. what changed today", "maxLength", 2000),
 			"scope":    str("teammate (default) for your own memory; shared proposes the page for everyone and needs the user's approval", "enum", []string{"teammate", "shared"}),
 		})},
-	{agentproto.MethodTasksList, "List your tasks: the ones not done, or all of them with include_done. A task the user scheduled shows its schedule and its next run.",
+	{agentproto.MethodTasksList, "List your tasks: the ones not done, or all of them with include_done, each one's details cut short; with task_id, one task whole. A task the user scheduled shows its schedule and its next run.",
 		obj(nil, map[string]any{
 			"include_done": map[string]any{"type": "boolean", "description": "Include the done tasks too; default false"},
+			"task_id":      str("Only this task, with its whole details"),
 		})},
-	{agentproto.MethodTaskCreate, "Add a task to your own list, for work to come back to. The user sees it in the Tasks tab. " +
+	{agentproto.MethodTaskCreate, "Add a task to your own list. " +
 		"With repeat, also propose a schedule for it, as task_schedule does: the task is made at once, and its runs wait for the user's approval.",
 		obj([]string{"title"}, taskCreateProps())},
 	{agentproto.MethodTaskUpdateStatus, "Set the status of one of your tasks. Done on a task that repeats on a schedule ends only the current run.",
@@ -242,17 +248,58 @@ func callTool(ctx context.Context, c Caller, req rpcRequest) rpcResponse {
 		r.Result = toolText(err.Error(), true)
 		return r
 	}
-	text := string(result)
-	var pretty any
-	if json.Unmarshal(result, &pretty) == nil {
-		if s, ok := pretty.(string); ok {
-			text = s
-		} else if b, err := json.MarshalIndent(pretty, "", "  "); err == nil {
-			text = string(b)
-		}
-	}
-	r.Result = toolText(text, false)
+	r.Result = toolText(resultText(result), false)
 	return r
+}
+
+// resultText is a tool's result as the agent reads it: a string as it is, JSON compact, in
+// the order Studio wrote it, with <, > and & as themselves rather than \u003c and the like.
+// The agent's context holds every result for the rest of the session: indenting a pull
+// request's JSON added a fifth to it.
+func resultText(result json.RawMessage) string {
+	var s string
+	if json.Unmarshal(result, &s) == nil {
+		return s
+	}
+	var b bytes.Buffer
+	if json.Compact(&b, result) != nil {
+		return string(result)
+	}
+	return string(unescapeHTML(b.Bytes()))
+}
+
+// unescapeHTML turns the \u003c, \u003e and \u0026 Go's encoder writes for <, > and & back into
+// the characters, which JSON allows as they are. It only looks at a backslash that starts an
+// escape, so an escaped backslash followed by u003c stays as it is.
+func unescapeHTML(js []byte) []byte {
+	out := make([]byte, 0, len(js))
+	inString := false
+	for i := 0; i < len(js); i++ {
+		c := js[i]
+		switch {
+		case c == '"':
+			inString = !inString
+		case c == '\\' && inString && i+1 < len(js):
+			if i+5 < len(js) && js[i+1] == 'u' && js[i+2] == '0' && js[i+3] == '0' {
+				switch strings.ToLower(string(js[i+4 : i+6])) {
+				case "3c":
+					out, i = append(out, '<'), i+5
+					continue
+				case "3e":
+					out, i = append(out, '>'), i+5
+					continue
+				case "26":
+					out, i = append(out, '&'), i+5
+					continue
+				}
+			}
+			out = append(out, c, js[i+1])
+			i++
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 func toolText(text string, isError bool) map[string]any {

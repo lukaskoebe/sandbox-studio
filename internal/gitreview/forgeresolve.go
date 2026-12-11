@@ -110,7 +110,7 @@ func (s *Service) toolPullRequestResolve(ctx context.Context, sb store.Sandbox, 
 		}
 	}
 	if len(ids) == 0 {
-		return nil, integrations.ToolError("give the threads to resolve: git_pull_request_read names each comment's thread")
+		return nil, integrations.ToolError("give the threads to resolve: `studio pr read` names each comment's thread")
 	}
 	if len(ids) > maxResolve {
 		return nil, integrations.ToolError("ask for at most %d threads at a time", maxResolve)
@@ -125,7 +125,7 @@ func (s *Service) toolPullRequestResolve(ctx context.Context, sb store.Sandbox, 
 		return nil, err
 	}
 	if _, ok := rv.(ThreadResolver); !ok {
-		return nil, integrations.ToolError("%s has no API to resolve review threads with; reply on the pull request with git_pull_request_comment instead", f.Name)
+		return nil, integrations.ToolError("%s has no API to resolve review threads with; reply on the pull request with `studio pr comment` instead", f.Name)
 	}
 	owner, repo, err := in.split(f.Kind)
 	if err != nil {
@@ -183,7 +183,7 @@ func (s *Service) toolPullRequestResolve(ctx context.Context, sb store.Sandbox, 
 		if info.threadErr != nil {
 			return nil, integrations.ToolError("the review threads of #%d couldn't be read: %v", in.Number, info.threadErr)
 		}
-		return nil, integrations.ToolError("#%d has no review thread %s; git_pull_request_read names each comment's thread", in.Number, strings.Join(unknown, ", "))
+		return nil, integrations.ToolError("#%d has no review thread %s; `studio pr read` names each comment's thread", in.Number, strings.Join(unknown, ", "))
 	}
 	pr := fmt.Sprintf("%s/%s#%d", owner, repo, in.Number)
 	if len(asked) == 0 {

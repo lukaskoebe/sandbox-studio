@@ -44,7 +44,7 @@ var attachPictures = map[string]any{"type": "array", "maxItems": 10, "items": st
 var GitPullRequestCreateTool = Tool{agentproto.MethodGitPullRequestCreate,
 	"Proposes a pull request (a merge request on GitLab) for a branch you pushed and Studio pushed to the forge. Nothing is opened yet: " +
 		"the user sees the title and description, can edit them, and opens or declines it. The call answers at once with " +
-		"\"awaiting approval\"; git_pull_request_status says what became of it. If a pull request from the branch is open " +
+		"\"awaiting approval\"; `studio pr status` says what became of it. If a pull request from the branch is open " +
 		"already, or waiting for approval, it says so instead. A push still waiting for review can't have one yet: the " +
 		"reviewer can open its pull request while approving it.",
 	obj([]string{"branch", "title"}, map[string]any{
@@ -78,7 +78,7 @@ var GitRepositoriesTool = Tool{agentproto.MethodGitRepositories,
 // GitPullRequestListTool lists a repository's pull requests, anyone's.
 var GitPullRequestListTool = Tool{agentproto.MethodGitPullRequestList,
 	"The pull requests of a repository on a Forgejo, Gitea, GitHub or GitLab forge (merge requests), whoever opened them, most recently updated first: " +
-		"number, title, author, branches, draft, requested reviewers and labels. Read one with git_pull_request_read.",
+		"number, title, author, branches, draft, requested reviewers and labels. Read one with `studio pr read`.",
 	obj([]string{"repository"}, map[string]any{
 		"forge":      pullRequestRef["forge"],
 		"repository": pullRequestRef["repository"],
@@ -100,7 +100,7 @@ var GitPullRequestReviewTool = Tool{agentproto.MethodGitPullRequestReview,
 	"Drafts a review of a pull request, yours or anyone's: a verdict, a summary and comments on lines of its diff. To only " +
 		"comment, use verdict comment. The summary may be left out of an approval, or of a review whose line comments say it all. Nothing is posted yet: the user " +
 		"sees the draft beside the diff, can edit it, and posts or discards it. The call answers at once with \"awaiting approval\" and the approval ID; " +
-		"git_pull_request_review_status says what became of it. A comment must be on a line the diff shows, as added or kept (side new) " +
+		"`studio pr review-status` says what became of it. A comment must be on a line the diff shows, as added or kept (side new) " +
 		"or removed (side old). A new draft for the same pull request replaces one still waiting.",
 	obj([]string{"repository", "number", "verdict"}, map[string]any{
 		"forge":      pullRequestRef["forge"],
@@ -120,9 +120,9 @@ var GitPullRequestReviewTool = Tool{agentproto.MethodGitPullRequestReview,
 
 // GitPullRequestCommentTool asks to comment on a pull request's conversation.
 var GitPullRequestCommentTool = Tool{agentproto.MethodGitPullRequestComment,
-	"Comments on a pull request's conversation, yours or anyone's, as a reply would: not on a line (git_pull_request_review " +
+	"Comments on a pull request's conversation, yours or anyone's, as a reply would: not on a line (`studio pr review` " +
 		"does that). Nothing is posted yet: the user sees the comment, can edit it, and posts or discards it. The call answers at " +
-		"once with \"awaiting approval\" and the approval ID; approval_status says what became of it.",
+		"once with \"awaiting approval\" and the approval ID; `studio wait <id>` says what became of it.",
 	obj([]string{"repository", "number", "body"}, map[string]any{
 		"forge":           pullRequestRef["forge"],
 		"repository":      pullRequestRef["repository"],
@@ -135,14 +135,14 @@ var GitPullRequestCommentTool = Tool{agentproto.MethodGitPullRequestComment,
 // GitPullRequestResolveTool asks to resolve review threads of a pull request.
 var GitPullRequestResolveTool = Tool{agentproto.MethodGitPullRequestResolve,
 	"Asks to mark review threads of a pull request resolved, as its Resolve conversation button does, such as once you've fixed what " +
-		"they asked. git_pull_request_read names each comment's thread: line comments', and on GitLab those on the conversation too. Nothing changes yet: the user sees the threads and resolves " +
-		"them or says no. The call answers at once with \"awaiting approval\" and the approval ID; approval_status says what became of it. " +
-		"To say what you changed, comment with git_pull_request_comment first. GitHub and GitLab only.",
+		"they asked. `studio pr read` names each comment's thread: line comments', and on GitLab those on the conversation too. Nothing changes yet: the user sees the threads and resolves " +
+		"them or says no. The call answers at once with \"awaiting approval\" and the approval ID; `studio wait <id>` says what became of it. " +
+		"To say what you changed, comment with `studio pr comment` first. GitHub and GitLab only.",
 	obj([]string{"repository", "number", "threads"}, map[string]any{
 		"forge":      pullRequestRef["forge"],
 		"repository": pullRequestRef["repository"],
 		"number":     pullRequestRef["number"],
-		"threads": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "description": "The threads' IDs, from git_pull_request_read",
+		"threads": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "description": "The threads' IDs, from `studio pr read`",
 			"items": str("A thread's ID", "maxLength", 200)},
 		"idempotency_key": idempotencyKey,
 	})}
@@ -171,7 +171,7 @@ var GitPullRequestChecksTool = Tool{agentproto.MethodGitPullRequestChecks,
 	})}
 
 func init() {
-	Tools = append(Tools, GitPushStatusTool, GitPullRequestStatusTool, GitPullRequestCreateTool, GitRepositoriesTool, GitPullRequestListTool,
+	CLITools = append(CLITools, GitPushStatusTool, GitPullRequestStatusTool, GitPullRequestCreateTool, GitRepositoriesTool, GitPullRequestListTool,
 		GitPullRequestReadTool, GitPullRequestReviewTool, GitReviewStatusTool, GitPullRequestChecksTool, GitPullRequestCommentTool,
 		GitPullRequestResolveTool)
 }

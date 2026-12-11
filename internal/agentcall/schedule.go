@@ -45,10 +45,10 @@ func taskCreateProps() map[string]any {
 var TaskScheduleTool = Tool{agentproto.MethodTaskSchedule,
 	"Propose a schedule for one of your tasks: Studio runs it at those times, each run in a chat of its own on this computer. " +
 		"Nothing changes yet: the user sees the whole task, the schedule in Studio's time, its end and this computer on a card, and allows " +
-		"or declines it; a proposal replaces the task's one still waiting. A schedule you propose ends (until, runs, or repeat once) and " +
-		"is pinned to this computer. A schedule the user set changes only this way, as a proposal that shows it before and after. With " +
-		"remove, takes the schedule away: at once if you set it, else on the user's approval. The call answers at once with \"awaiting " +
-		"approval\" and the approval ID; approval_status says what became of it.",
+		"or declines it; a proposal replaces the task's one still waiting. It ends, and is pinned to this computer. A schedule the user " +
+		"set changes only this way, as a proposal that shows it before and after. With remove, takes the schedule away: at once if " +
+		"you set it, else on the user's approval. The call answers at once with \"awaiting approval\" and the approval ID; " +
+		"approval_status says what became of it.",
 	obj([]string{"task_id"}, func() map[string]any {
 		props := scheduleProps()
 		props["task_id"] = str("A task ID from tasks_list")
@@ -71,5 +71,6 @@ var RemindTool = Tool{agentproto.MethodRemind,
 	})}
 
 func init() {
-	Tools = append(Tools, TaskScheduleTool, RemindTool)
+	Tools = append(Tools, TaskScheduleTool)
+	CLITools = append(CLITools, RemindTool)
 }
