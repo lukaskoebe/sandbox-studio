@@ -2,12 +2,8 @@ import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import {
-  HeartbeatIcon,
-  ListChecksIcon,
-  PlayIcon,
-  PlusIcon,
-} from "@phosphor-icons/react"
+import { HeartbeatIcon, ListChecksIcon, PlusIcon } from "@phosphor-icons/react"
+import { RoutinesList } from "@/components/routines"
 import { SectionHeader } from "@/components/section-header"
 import { TaskDialog } from "@/components/task-dialog"
 import { Button } from "@/components/ui/button"
@@ -20,16 +16,7 @@ import {
 } from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
 import { $api, errorMessage } from "@/lib/api/client"
-import {
-  beatLabel,
-  heartbeatSentence,
-  runLabel,
-  runTime,
-  scheduleEnd,
-  scheduleSentence,
-  taskStatusLabels,
-  type Task,
-} from "@/lib/tasks"
+import { beatLabel, runLabel, taskStatusLabels, type Task } from "@/lib/tasks"
 import { formatAge } from "@/lib/utils"
 
 type ActivityRow = {
@@ -60,8 +47,9 @@ function foldQuiet(rows: ActivityRow[], titles: Map<string, string>) {
 }
 
 /**
- * A teammate's tasks and what ran them: check-ins that started a chat or were skipped, and the
- * runs of scheduled tasks. Shown in the profile's Tasks sheet.
+ * A teammate's routines (what starts its turns without the user), its tasks, and what ran
+ * them: check-ins that started a chat or were skipped, and the runs of scheduled tasks. Shown
+ * in the profile's Tasks sheet. A task's schedule, next run and Run now are its routine's.
  */
 export function TeammateTasks({
   env,
@@ -82,12 +70,6 @@ export function TeammateTasks({
     "/api/environments/{env}/teammates/{id}/tasks",
     { params: { path: { env, id } } }
   )
-  // A schedule the teammate proposed runs on the computer that proposed it, which it names.
-  const sandboxes = $api.useQuery("get", "/api/environments/{env}/sandboxes", {
-    params: { path: { env } },
-  })
-  const computer = (sandboxId?: string) =>
-    sandboxes.data?.find((s) => s.id === sandboxId)?.name ?? "its computer"
   const beats = $api.useQuery(
     "get",
     "/api/environments/{env}/teammates/{id}/heartbeats",
@@ -116,25 +98,6 @@ export function TeammateTasks({
         }),
       onError: (err) =>
         toast.error("Could not change the task", {
-          description: errorMessage(err),
-        }),
-    }
-  )
-
-  const run = $api.useMutation(
-    "post",
-    "/api/environments/{env}/teammates/{id}/tasks/{task}/run",
-    {
-      onSuccess: () => {
-        toast.success("The run started in a chat of its own")
-        for (const path of [
-          "/api/environments/{env}/teammates/{id}/tasks",
-          "/api/environments/{env}/teammates/{id}/task-runs",
-        ] as const)
-          void queryClient.invalidateQueries({ queryKey: ["get", path] })
-      },
-      onError: (err) =>
-        toast.error("The run did not start", {
           description: errorMessage(err),
         }),
     }
@@ -173,6 +136,16 @@ export function TeammateTasks({
 
   return (
     <div className="max-w-3xl space-y-8">
+      <RoutinesList
+        env={env}
+        teammateId={id}
+        name={name}
+        onCheckins={onCheckins}
+        onTask={(taskId) => {
+          const task = list.find((t) => t.id === taskId)
+          if (task) setDialog({ open: true, task })
+        }}
+      />
       <section className="space-y-3">
         <SectionHeader
           title="Tasks"
@@ -189,7 +162,7 @@ export function TeammateTasks({
         <p className="text-xs text-muted-foreground">
           What {name} works on. Its open tasks are what a check-in gives it to
           do, and it can add its own. A task with a schedule runs at its own
-          times instead, each time in a new chat.
+          times instead, each time in a new chat: it is among the routines.
         </p>
         {tasks.isPending ? (
           <Spinner className="mx-auto block" />
@@ -237,55 +210,11 @@ export function TeammateTasks({
                     {task.createdBy === "teammate" && (
                       <span>Added by {name}</span>
                     )}
-                  </span>
-                  {task.schedule && task.status !== "done" && (
-                    <span className="mt-0.5 flex flex-wrap gap-x-2 text-caption text-muted-foreground">
-                      <span>
-                        ⟳ {scheduleSentence(task.schedule)}
-                        {scheduleEnd(task.schedule, task.scheduleRuns ?? 0)}
-                        {task.schedule.quiet && " · quiet"}
-                        {task.schedule.paused
-                          ? " · paused"
-                          : task.nextRunAt
-                            ? ` · next ${runTime(task.nextRunAt)}`
-                            : task.schedule.repeat === "once"
-                              ? " · no run left"
-                              : " · ended"}
-                      </span>
-                      {task.scheduleBy === "teammate" && (
-                        <span>
-                          Set by {name}, on {computer(task.sandboxId)}
-                        </span>
-                      )}
-                      {task.lastRun && (
-                        <span>
-                          Last run {runTime(task.lastRun.at)},{" "}
-                          {task.lastRun.quiet ? "quiet" : task.lastRun.outcome}
-                        </span>
-                      )}
-                    </span>
-                  )}
-                </button>
-                {task.schedule && task.status !== "done" && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={run.isPending}
-                    onClick={() =>
-                      run.mutate({
-                        params: { path: { env, id, task: task.id } },
-                      })
-                    }
-                  >
-                    {run.isPending &&
-                    run.variables.params.path.task === task.id ? (
-                      <Spinner />
-                    ) : (
-                      <PlayIcon />
+                    {task.schedule && task.status !== "done" && (
+                      <span>⟳ Routine</span>
                     )}
-                    Run now
-                  </Button>
-                )}
+                  </span>
+                </button>
               </li>
             ))}
           </ul>
@@ -300,24 +229,6 @@ export function TeammateTasks({
           count={beats.data || runs.data ? activity.length : undefined}
         />
         <p className="text-xs text-muted-foreground">
-          {teammate?.heartbeat ? (
-            <>
-              It checks in {heartbeatSentence(teammate.heartbeat).toLowerCase()}
-              , when it has open tasks.
-            </>
-          ) : (
-            <>
-              Check-ins are off. Turn them on in{" "}
-              <button
-                type="button"
-                onClick={onCheckins}
-                className="underline underline-offset-4"
-              >
-                Settings
-              </button>
-              .
-            </>
-          )}{" "}
           Only check-ins that started a chat or were skipped are listed, with
           the runs of scheduled tasks.
           {quietRuns > 0 && (

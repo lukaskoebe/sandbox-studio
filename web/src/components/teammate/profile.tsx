@@ -27,7 +27,8 @@ const sheets: Record<
 > = {
   tasks: {
     title: (name) => `${name}'s tasks`,
-    description: "What it works on, and what its check-ins and schedules ran.",
+    description:
+      "What starts its turns without you, what it works on, and what ran.",
   },
   memory: {
     title: (name) => `What ${name} remembers`,

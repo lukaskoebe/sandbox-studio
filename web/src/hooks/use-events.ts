@@ -15,6 +15,7 @@ const stale: Record<string, string[]> = {
   sessions: ["/api/environments/{env}/sessions"],
   approvals: [
     "/api/approvals",
+    "/api/environments/{env}/routines",
     "/api/environments/{env}/approvals",
     "/api/environments/{env}/approvals/{id}",
     "/api/environments/{env}/grants",
@@ -49,6 +50,7 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/mcp/{id}/calls",
     "/api/environments/{env}/mcp/{id}/views",
     "/api/environments/{env}/mcp/watches",
+    "/api/environments/{env}/routines",
     "/api/environments/{env}/mcp/{id}/log",
     "/api/environments/{env}/mcp/{id}/companions/{name}/log",
     "/api/environments/{env}/sandboxes/{id}/mcp",
@@ -58,6 +60,7 @@ const stale: Record<string, string[]> = {
   // A teammate's soul shows in its proposals' cards, against the instructions as they are now.
   teammates: [
     "/api/environments/{env}/teammates",
+    "/api/environments/{env}/routines",
     "/api/environments/{env}/teammates/{id}/turns",
     "/api/environments/{env}/providers",
     "/api/approvals",
@@ -66,6 +69,7 @@ const stale: Record<string, string[]> = {
   ],
   tasks: [
     "/api/environments/{env}/teammates/{id}/tasks",
+    "/api/environments/{env}/routines",
     "/api/environments/{env}/teammates/{id}/heartbeats",
     "/api/environments/{env}/teammates/{id}/task-runs",
     "/api/environments/{env}/teammates/{id}/tasks/{task}/runs",
@@ -82,6 +86,7 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/sandboxes/{id}/chats",
     "/api/environments/{env}/teammates/{id}/timeline",
     "/api/environments/{env}/reminders",
+    "/api/environments/{env}/routines",
   ],
   sandboxes: [
     "/api/environments/{env}/sandboxes",

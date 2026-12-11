@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Notice } from "@/components/notice"
 import { DisksNotice } from "@/components/move-disks"
 import { McpFailingNotice } from "@/components/mcp-failing"
+import { SkippedRunsNotice } from "@/components/routines"
 import { LowDiskAdvice, lowDiskText } from "@/components/low-disk"
 import { NeedsYouList } from "@/components/needs-you"
 import { CreateSandboxDialog } from "@/components/create-sandbox-dialog"
@@ -93,6 +94,7 @@ function Home() {
       <BaseNotice env={env} sandboxes={sandboxes.data ?? []} />
       <DiskNotice env={env} sandboxes={sandboxes.data ?? []} />
       <McpFailingNotice env={env} />
+      <SkippedRunsNotice env={env} />
       {empty ? (
         <GetStarted env={env} />
       ) : (
