@@ -419,7 +419,7 @@ test("a watch's news goes into the chat that started it, as Studio's message", a
   await api.dismissApprovals()
 })
 
-test("a queued call denied with a note tells the agent in its chat", async ({
+test("a queued call denied with a note tells the agent in its chat, and keeps it as the tool's note", async ({
   page,
   api,
   env,
@@ -464,10 +464,30 @@ test("a queued call denied with a note tells the agent in its chat", async ({
     .filter({ hasText: `${name} wants to call create_issue on Atlas desk` })
   await openRow(card)
   await card.getByRole("button", { name: "Deny…" }).click()
+  // The note can be kept as the tool's, once there is one.
+  const keep = page.getByRole("checkbox", {
+    name: /Keep as a note for this tool/,
+  })
+  await expect(keep).toHaveCount(0)
   const note = "Use the board instead; the tracker is frozen this week."
   await page.getByRole("textbox", { name: "Note for the agent" }).fill(note)
+  await keep.click()
   await page.getByRole("button", { name: "Deny the call" }).click()
   await expect(card).toHaveCount(0)
+  await expect
+    .poll(async () =>
+      (await api.json<{ name: string; note?: string; noteSource?: string }[]>(
+        "GET",
+        `/api/environments/${env}/mcp/${mcpId}/tools`
+      ))!.find((t) => t.name === "create_issue")
+    )
+    .toMatchObject({ note, noteSource: "denial" })
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  await expect(
+    page
+      .getByRole("listitem", { name: "create_issue" })
+      .getByTestId("tool-note")
+  ).toContainText(note)
 
   // The note is the agent's next message in the chat the call came from, and says what it answers.
   await page.goto(`/e/${env}/chats/${chat.id}`)

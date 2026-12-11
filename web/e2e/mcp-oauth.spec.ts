@@ -65,27 +65,25 @@ test("an MCP server that wants an OAuth sign-in: Sign in, refresh fails, Sign in
     }))!
 
   // Custom JSON with no key: Studio finds the sign-in it asks for, and sets it up waiting.
-  await page.goto(`/e/${env}/settings/mcp`)
-  await page.getByRole("button", { name: "Add server" }).first().click()
-  const dialog = page.getByRole("dialog")
-  await dialog.getByRole("tab", { name: "Custom JSON" }).click()
-  await dialog.getByRole("textbox", { name: "Custom JSON" }).fill(
-    JSON.stringify({
-      mcpServers: {
-        notes: { type: "http", url: "https://mcp-login.example.test/mcp" },
-      },
-    })
-  )
-  await dialog.getByRole("button", { name: "Next" }).click()
-  await expect(dialog).toContainText("This server takes no key")
-  await dialog.getByLabel("Title", { exact: true }).fill(title)
-  await dialog.getByLabel("Name", { exact: true }).fill(slug)
-  await dialog.getByRole("checkbox", { name: /All my computers/ }).click()
-  await dialog.getByRole("checkbox", { name: new RegExp(name) }).click()
-  await dialog.getByRole("button", { name: "Add server" }).click()
+  // (The Add server dialog for such a server is the next test's.)
+  const server = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/mcp`,
+    {
+      json: JSON.stringify({
+        mcpServers: {
+          notes: { type: "http", url: "https://mcp-login.example.test/mcp" },
+        },
+      }),
+      slug,
+      title,
+      assignAll: false,
+      sandboxIds: [id],
+    }
+  ))!
 
-  // Its page opens, waiting for the sign-in.
-  await expect(page).toHaveURL(new RegExp(`/e/${env}/settings/mcp/[0-9a-z]+$`))
+  // Its page waits for the sign-in.
+  await page.goto(`/e/${env}/settings/mcp/${server.id}`)
   await expect(page.getByRole("heading", { name: title })).toBeVisible()
   const status = page.getByTestId("server-status")
   await expect(status).toContainText("Needs sign-in")
@@ -175,13 +173,7 @@ test("an MCP server that wants an OAuth sign-in: Sign in, refresh fails, Sign in
     signInRegion.getByRole("button", { name: "Sign in", exact: true })
   ).toBeVisible()
 
-  const server = await api.json<{ id: string }[]>(
-    "GET",
-    `/api/environments/${env}/mcp`
-  )
-  for (const s of server ?? [])
-    if ((s as { slug?: string }).slug === slug)
-      await api.json("DELETE", `/api/environments/${env}/mcp/${s.id}`)
+  await api.json("DELETE", `/api/environments/${env}/mcp/${server.id}`)
   await api.dismissApprovals()
 })
 

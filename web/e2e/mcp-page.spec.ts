@@ -1,11 +1,4 @@
-import {
-  addTracker,
-  approvals,
-  expect,
-  openRow,
-  sandboxName,
-  test,
-} from "./fixtures"
+import { addTracker, expect, sandboxName, test } from "./fixtures"
 
 // An MCP server's page (docs/mcp.md#the-servers-page): a header with its status, what is wrong
 // on top, and the tabs Tools, Access, Runtime and Calls, the tab in ?tab=. Try runs a tool as
@@ -206,53 +199,14 @@ test("Try runs a tool as the user, logs it as theirs, and asks before a destruct
   await api.json("DELETE", `/api/environments/${env}/mcp/${chatId}`)
 })
 
-test("a server whose calls fail says so on top, with Restart, and a tool's note is set on its row", async ({
+test("a tool's note for agents is set on its row", async ({
   page,
   api,
   env,
 }) => {
   const base = `/api/environments/${env}/mcp`
-  const slug = sandboxName("flaky")
-  const created = (await api.json<Server>("POST", base, {
-    json: JSON.stringify({
-      mcpServers: {
-        tracker: {
-          command: "npx",
-          args: ["-y", "@e2e/tracker@1.4.2", "--project", "${PROJECT}"],
-          env: { TRACKER_KEY: "${TRACKER_KEY}" },
-        },
-      },
-    }),
-    slug,
-    title: "Flaky page tracker",
-    values: { PROJECT: "core", TRACKER_KEY: "e2e-mcp-key" },
-  }))!
-  await expect
-    .poll(
-      async () => {
-        const s = (await api.json<Server>("GET", `${base}/${created.id}`))!
-        return s.installing ? "installing" : s.status
-      },
-      { timeout: 30_000 }
-    )
-    .toBe("ready")
-
-  // The user's own tries fail as an agent's calls do: Studio restarts it once, then it fails.
-  await api.json("PUT", "/api/e2e/mcp/fail", { slug, calls: 10 })
-  for (let i = 0; i < 4; i++)
-    await api.json("POST", `${base}/${created.id}/tools/search/try`, {
-      arguments: { query: "login" },
-    })
-  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
-  await expect(page.getByTestId("server-status")).toHaveText("Failing")
-  const problems = page.getByRole("region", { name: "Problems" })
-  await expect(problems).toContainText("Flaky page tracker fails:")
-  await expect(problems).toContainText("Studio restarted it once at")
-  await expect(problems.getByRole("button", { name: "Logs" })).toBeVisible()
-  await api.json("PUT", "/api/e2e/mcp/fail", { slug, calls: 0 })
-  await problems.getByRole("button", { name: "Restart" }).click()
-  await expect(problems).toHaveCount(0)
-  await expect(page.getByTestId("server-status")).toHaveText("Ready")
+  const mcpId = await addTracker(api, env, sandboxName("page"), "Noted tools")
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
 
   // A note for agents, from the tool's Details.
   const row = page
@@ -268,62 +222,10 @@ test("a server whose calls fail says so on top, with Restart, and a tool's note 
   )
   const tools = (await api.json<{ name: string; note?: string }[]>(
     "GET",
-    `${base}/${created.id}/tools`
+    `${base}/${mcpId}/tools`
   ))!
   expect(tools.find((t) => t.name === "search")?.note).toBe(
     "Search the open issues first."
   )
-  await api.json("DELETE", `${base}/${created.id}`)
-})
-
-test("a denied call's note can be kept as the tool's note", async ({
-  page,
-  api,
-  env,
-}) => {
-  const mcpId = await addTracker(api, env, sandboxName("page"), "Noted tracker")
-  const slug = (await api.json<{ slug: string }>(
-    "GET",
-    `/api/environments/${env}/mcp/${mcpId}`
-  ))!.slug
-  const name = sandboxName("noted")
-  const id = await api.createSandbox(name)
-  await api.guestReady(id)
-  await page.goto(`/e/${env}`)
-  await api.json("POST", `/api/e2e/sandboxes/${id}/mcp`, {
-    slug,
-    tool: "create_issue",
-    arguments: { title: "Fehler beim Login" },
-    wait: false,
-  })
-  const card = approvals(page)
-    .getByTestId("approval-card")
-    .filter({ hasText: `${name} wants to call create_issue on Noted tracker` })
-  await openRow(card)
-  await card.getByRole("button", { name: "Deny…" }).click()
-  const keep = page.getByRole("checkbox", {
-    name: /Keep as a note for this tool/,
-  })
-  await expect(keep).toHaveCount(0)
-  await page
-    .getByRole("textbox", { name: "Note for the agent" })
-    .fill("Write tickets in English.")
-  await keep.click()
-  await page.getByRole("button", { name: "Deny the call" }).click()
-  await expect(card).toHaveCount(0)
-  await expect
-    .poll(async () =>
-      (await api.json<{ name: string; note?: string; noteSource?: string }[]>(
-        "GET",
-        `/api/environments/${env}/mcp/${mcpId}/tools`
-      ))!.find((t) => t.name === "create_issue")
-    )
-    .toMatchObject({ note: "Write tickets in English.", noteSource: "denial" })
-  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
-  await expect(
-    page
-      .getByRole("listitem", { name: "create_issue" })
-      .getByTestId("tool-note")
-  ).toContainText("Write tickets in English.")
-  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
+  await api.json("DELETE", `${base}/${mcpId}`)
 })

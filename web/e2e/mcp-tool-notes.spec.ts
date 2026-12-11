@@ -112,7 +112,7 @@ test("a suggested tool note is edited first and applied, and the tool's descript
   await api.json("DELETE", `/api/environments/${env}/mcp/${server.id}`)
 })
 
-test("a local server whose calls fail is restarted once, then Home offers Restart", async ({
+test("a local server whose calls fail is restarted once, then Home and its page offer Restart", async ({
   page,
   api,
   env,
@@ -188,6 +188,22 @@ test("a local server whose calls fail is restarted once, then Home offers Restar
   await expect(notice.getByRole("link", { name: "Logs" })).toBeVisible()
   await notice.getByRole("button", { name: "Restart" }).click()
   await expect(notice).toHaveCount(0)
+
+  // The user's own tries fail as an agent's calls do, and the server's page says so on top,
+  // with Restart.
+  for (let i = 0; i < 4; i++)
+    await api.json("POST", `${base}/${created.id}/tools/search/try`, {
+      arguments: { query: "login" },
+    })
+  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  await expect(page.getByTestId("server-status")).toHaveText("Failing")
+  const problems = page.getByRole("region", { name: "Problems" })
+  await expect(problems).toContainText("Flaky tracker fails:")
+  await expect(problems).toContainText("Studio restarted it once at")
+  await expect(problems.getByRole("button", { name: "Logs" })).toBeVisible()
   await api.json("PUT", "/api/e2e/mcp/fail", { slug, calls: 0 })
+  await problems.getByRole("button", { name: "Restart" }).click()
+  await expect(problems).toHaveCount(0)
+  await expect(page.getByTestId("server-status")).toHaveText("Ready")
   await api.json("DELETE", `${base}/${created.id}`)
 })

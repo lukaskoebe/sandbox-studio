@@ -241,9 +241,9 @@ test("an MCP server is set up from Custom JSON in Settings, and its cards are an
   await expect(row).toContainText("1 at review")
   await expect.poll(tools).toEqual(["create_issue", "search"])
 
-  // The agent calls create_issue: its card waits on Home with the exact arguments. Allowed,
-  // the call runs, and a toast says how it went; the agent has the result too, at once or,
-  // after the hold, from studio wait (the first test).
+  // The agent calls create_issue: its card waits on Home (its arguments' form is
+  // mcp-forms.spec.ts's). Allowed, the call runs, and a toast says how it went; the agent has
+  // the result too, at once or, after the hold, from studio wait (the first test).
   await page.goto(`/e/${env}`)
   await api.json("POST", `/api/e2e/sandboxes/${id}/mcp`, {
     slug,
@@ -254,16 +254,6 @@ test("an MCP server is set up from Custom JSON in Settings, and its cards are an
     .getByTestId("approval-card")
     .filter({ hasText: `${name} wants to call create_issue on Issue tracker` })
   await openRow(card)
-  // The arguments as a form from the tool's schema, and under Raw as sent.
-  await expect(
-    card
-      .getByRole("group", { name: "Arguments of create_issue" })
-      .getByRole("group", { name: "title", exact: true })
-  ).toContainText("Fix login")
-  await card.getByRole("button", { name: "Raw" }).click()
-  await expect(card).toContainText('"title": "Fix login"')
-  await card.getByText("What the tool says it does").click()
-  await expect(card).toContainText("Creates an issue in the tracker.")
   await card.getByRole("button", { name: "Allow once" }).click()
   await expect(card).toHaveCount(0)
   await expect(

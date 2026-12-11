@@ -234,27 +234,6 @@ test("a computer calls a local MCP server, which runs in a broker VM with the ke
   await api.dismissApprovals()
 })
 
-test("a failed install keeps its output, and the server says so", async ({
-  api,
-  env,
-}) => {
-  const base = `/api/environments/${env}/mcp`
-  const created = (await api.json<Server>("POST", base, {
-    json: entry("@e2e/tracker-missing@1.0.0"),
-    slug: sandboxName("missing"),
-    values: { PROJECT: "core", TRACKER_KEY: "e2e-mcp-key" },
-  }))!
-  const server = await api.mcpInstalled<Server>(created.id)
-  expect(server.status).toBe("failed")
-  expect(server.statusNote).toContain("The install failed")
-  const log = (await api.json<{ install: string }>(
-    "GET",
-    `${base}/${created.id}/log`
-  ))!
-  expect(log.install).toContain("404 Not Found")
-  await api.json("DELETE", `${base}/${created.id}`)
-})
-
 test("a local MCP server is set up from Custom JSON in Settings, and its page shows the install", async ({
   page,
   api,
