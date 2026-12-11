@@ -22,6 +22,7 @@ import (
 //   - fake-crash-once crashes on its first request unless crashed is next to the model, which
 //     it writes first: the next child works
 //   - fake-crash-always crashes on each request
+//   - fake-crash-on-poison crashes on each text with "poison" in it
 //   - fake-hang never answers a request
 //   - fake-slow-answer answers each request after 300 ms
 //   - fake-version says hello in another protocol's version
@@ -65,6 +66,11 @@ func fakeEmbedChild(in io.Reader, out io.Writer, mode, modelPath string) int {
 		case "fake-crash-always":
 			fmt.Fprintln(os.Stderr, "ggml: a fault in the stand-in")
 			return 3
+		case "fake-crash-on-poison":
+			if strings.Contains(req.Text, "poison") {
+				fmt.Fprintln(os.Stderr, "ggml: a fault in the stand-in")
+				return 3
+			}
 		case "fake-hang":
 			time.Sleep(time.Minute)
 		case "fake-slow-answer":
@@ -191,9 +197,9 @@ func TestEmbedChildCrashLoop(t *testing.T) {
 		t.Fatal(err)
 	}
 	var err error
-	for range crashLimit {
+	for i := range crashLimit {
 		time.Sleep(60 * time.Millisecond) // past the backoff
-		_, err = l.EmbedDocument(t.Context(), "t", "abc")
+		_, err = l.EmbedDocument(t.Context(), "t", fmt.Sprint("text ", i)) // a crash on each, not one text's fault
 		if err == nil {
 			t.Fatal("embedded")
 		}
@@ -332,5 +338,82 @@ func TestEmbedChildWorkerRetries(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if n, err := svc.EmbedPending(t.Context()); err != nil || n != 1 {
 		t.Fatalf("retry: %d, %v", n, err)
+	}
+}
+
+// TestEmbedChildPoisonText: a text that ends the child a second time is the text's fault: the
+// embedding fails with errInputCrashes, neither crash counts toward crashLimit, and other
+// texts embed.
+func TestEmbedChildPoisonText(t *testing.T) {
+	l, _ := fakeLlama(t, "fake-crash-on-poison")
+	if err := l.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for round := range 2 * crashLimit {
+		time.Sleep(60 * time.Millisecond) // past the backoff
+		_, err := l.EmbedDocument(t.Context(), "t", "poison ivy")
+		if err == nil {
+			t.Fatal("embedded")
+		}
+		if got, want := errors.Is(err, errInputCrashes), round%2 == 1; got != want {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		if errors.As(err, new(Unavailable)) || l.Failure() != nil {
+			t.Fatalf("round %d: unavailable: %v", round, err)
+		}
+	}
+	if len(l.crashes) != 0 {
+		t.Fatalf("%d crashes counted", len(l.crashes))
+	}
+	if v, err := l.EmbedDocument(t.Context(), "t", "fine"); err != nil || v[0] != 4 {
+		t.Fatalf("another text: %v, %v", v, err)
+	}
+}
+
+// TestEmbedChildWorkerSkipsPoison: the worker marks a chunk whose text ends the child twice as
+// not embeddable, for good (a new Studio doesn't try it again), embeds the others, and the
+// embedder stays on.
+func TestEmbedChildWorkerSkipsPoison(t *testing.T) {
+	f := newFixture(t)
+	l, logs := fakeLlama(t, "fake-crash-on-poison")
+	svc := New(f.st.DB(), l, slog.New(slog.NewTextHandler(logs, nil)))
+	for _, text := range []string{"heron", "poison ivy", "osprey"} {
+		if _, err := svc.CreateFact(t.Context(), f.env, FactInput{Scope: "shared", Kind: KindFact, Text: text}, UserOrigin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.EmbedPending(t.Context()); err == nil || errors.Is(err, errInputCrashes) {
+		t.Fatalf("first crash: %v", err)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if _, err := svc.EmbedPending(t.Context()); err != nil {
+		t.Fatalf("second round: %v", err)
+	}
+	var embedded, marked int
+	if err := f.st.DB().QueryRow(`SELECT (SELECT COUNT(*) FROM memory_embeddings), (SELECT COUNT(*) FROM memory_unembeddable u
+		JOIN memory_chunks c ON c.id = u.chunk_id WHERE c.text LIKE '%poison%')`).Scan(&embedded, &marked); err != nil {
+		t.Fatal(err)
+	}
+	if embedded != 2 || marked != 1 {
+		t.Fatalf("embedded %d, marked %d", embedded, marked)
+	}
+	if !l.Ready() || l.Failure() != nil || len(l.crashes) != 0 {
+		t.Fatalf("ready %v, failure %v, crashes %d", l.Ready(), l.Failure(), len(l.crashes))
+	}
+	if s := logs.String(); !strings.Contains(s, "searched by keywords only") || strings.Contains(s, "ivy") {
+		t.Fatalf("the log: %s", s)
+	}
+	// A new Studio leaves it alone.
+	l2, _ := fakeLlama(t, "fake-crash-on-poison")
+	if n, err := New(f.st.DB(), l2, nil).EmbedPending(t.Context()); err != nil || n != 0 {
+		t.Fatalf("after a restart: %d, %v", n, err)
+	}
+	if l2.child != nil {
+		t.Fatal("a child started for nothing")
+	}
+	// Search finds it by keywords.
+	hits := f.search(f.env, SearchRequest{Query: "poison"})
+	if len(hits) == 0 {
+		t.Fatal("not found by keywords")
 	}
 }

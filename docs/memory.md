@@ -129,7 +129,11 @@ changes, update the thresholds in the same commit and say why.
   the next sweep, a minute later, embeds it; a search embeds its query and falls back to
   BM25 (`not_ready`). The next embedding starts a new child after a backoff (1 s, doubling,
   at most 30 s). After 5 failures within 10 minutes the embedder is unavailable until Studio
-  restarts, like a library that doesn't load. Each failure is logged with the exit status (on
+  restarts, like a library that doesn't load. A text that ends the child (a crash or a hang,
+  not a slow start) a second time is the text's fault: neither failure counts toward the 5,
+  and the worker records the chunk in `memory_unembeddable` with the model's name, logs its
+  ID (never its text) once, and goes on with the others. That chunk stays searchable by
+  BM25 (`not_embedded`) and isn't tried again, also after a restart, until a new model. Each failure is logged with the exit status (on
   Windows the NTSTATUS, such as `0xC0000005`) and the last 8 KB of the child's stderr, where
   llama.cpp writes its errors. The model is loaded once, in the child: about 420 MB resident
   on Linux, 355 MB of it the mapped model and libraries; Studio's process holds none of it. embeddinggemma attends both ways, so llama.cpp gives its

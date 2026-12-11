@@ -3,6 +3,8 @@ package memory
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,7 +37,9 @@ import (
 // A child that ends or doesn't answer fails the embedding in flight; the memory worker retries
 // it a minute later, and search falls back to keywords. The next embedding starts a new child,
 // after a backoff that grows with each crash. After crashLimit crashes within crashWindow,
-// Llama is Unavailable until Studio restarts, and doctor says so. Each crash is logged with
+// Llama is Unavailable until Studio restarts, and doctor says so. A text that ends the child
+// a second time is the cause, not the child: those crashes don't count, and the embedding
+// fails with errInputCrashes, so the worker leaves that chunk to keyword search. Each crash is logged with
 // the child's exit status and the end of its stderr, where llama.cpp writes its errors.
 //
 // The model is loaded once, in the child: Studio's own process holds none of it.
@@ -73,6 +77,12 @@ var (
 
 // errEmbedNotReady is a child that didn't say hello within embedSpawn. It isn't a crash.
 var errEmbedNotReady = errors.New("the embedding process didn't start in time")
+
+// errInputCrashes is a text that ended the child, by a crash or a hang, twice.
+var errInputCrashes = errors.New("this text ends the embedding process")
+
+// maxSuspects bounds the texts remembered for having ended a child once.
+const maxSuspects = 1024
 
 // embedLoaded is the child's second line.
 type embedLoaded struct {
@@ -180,8 +190,9 @@ type Llama struct {
 	libDir, modelPath string
 	child             *embedChild
 	nextID            uint64
-	crashes           []time.Time // within crashWindow
-	notBefore         time.Time   // no new child before
+	crashes           []crash         // within crashWindow
+	suspects          map[string]bool // the keys of texts that ended a child once
+	notBefore         time.Time       // no new child before
 }
 
 func (l *Llama) Model() string { return ModelName }
@@ -289,6 +300,7 @@ func (l *Llama) call(ctx context.Context, req embedRequest) ([]float32, error) {
 		return nil, err
 	}
 	c.send(append(b, '\n'))
+	key := inputKey(req)
 	timeout := time.NewTimer(embedTimeout)
 	defer timeout.Stop()
 	for {
@@ -300,17 +312,17 @@ func (l *Llama) call(ctx context.Context, req embedRequest) ([]float32, error) {
 			select {
 			case line = <-c.lines:
 			default:
-				return nil, l.lost(c, "while embedding")
+				return nil, l.lost(c, "while embedding", key)
 			}
 		case <-timeout.C:
-			return nil, l.lost(c, fmt.Sprintf("while embedding: no answer within %s", embedTimeout))
+			return nil, l.lost(c, fmt.Sprintf("while embedding: no answer within %s", embedTimeout), key)
 		case <-ctx.Done():
 			// The child goes on with it; the next call skips its answer.
 			return nil, ctx.Err()
 		}
 		var r embedReply
 		if err := json.Unmarshal(line, &r); err != nil {
-			return nil, l.lost(c, fmt.Sprintf("while embedding: an odd answer: %v", err))
+			return nil, l.lost(c, fmt.Sprintf("while embedding: an odd answer: %v", err), "")
 		}
 		if r.ID < req.ID {
 			continue // an embedding whose caller gave up
@@ -338,7 +350,7 @@ func (l *Llama) start(ctx context.Context) error {
 	c, err := startEmbedChild(exe, l.libDir, l.modelPath)
 	if err != nil {
 		l.log().Error("memory: the embedding process didn't start", "err", err)
-		return l.crashed("as it started", err.Error())
+		return l.crashed("as it started", err.Error(), "")
 	}
 	hello, err := c.wait(ctx, embedSpawn)
 	if err != nil {
@@ -346,7 +358,7 @@ func (l *Llama) start(ctx context.Context) error {
 			c.kill() // a busy host, or a caller that gave up: no crash
 			return err
 		}
-		return l.lost(c, "as it started")
+		return l.lost(c, "as it started", "")
 	}
 	if v, ok := strings.CutPrefix(strings.TrimSpace(string(hello)), embedHelloPrefix); !ok || v != strconv.Itoa(embedProtocol) {
 		c.kill()
@@ -357,16 +369,16 @@ func (l *Llama) start(ctx context.Context) error {
 	switch {
 	case err == nil:
 	case errors.Is(err, errEmbedNotReady):
-		return l.lost(c, fmt.Sprintf("while loading the model: not loaded within %s", embedLoad))
+		return l.lost(c, fmt.Sprintf("while loading the model: not loaded within %s", embedLoad), "")
 	case ctx.Err() != nil:
 		c.kill()
 		return err
 	default:
-		return l.lost(c, "while loading the model")
+		return l.lost(c, "while loading the model", "")
 	}
 	var loaded embedLoaded
 	if err := json.Unmarshal(line, &loaded); err != nil {
-		return l.lost(c, fmt.Sprintf("while loading the model: an odd answer: %v", err))
+		return l.lost(c, fmt.Sprintf("while loading the model: an odd answer: %v", err), "")
 	}
 	if loaded.Error != "" {
 		c.close()
@@ -381,8 +393,8 @@ func (l *Llama) start(ctx context.Context) error {
 }
 
 // lost ends a child that crashed or hung, logs how it ended with the end of its stderr, and
-// counts it. Called holding the slot.
-func (l *Llama) lost(c *embedChild, during string) error {
+// counts it; key is the text it was embedding, or "". Called holding the slot.
+func (l *Llama) lost(c *embedChild, during, key string) error {
 	var status string
 	if c.kill() {
 		status = "ended by Studio"
@@ -393,20 +405,39 @@ func (l *Llama) lost(c *embedChild, during string) error {
 		l.child = nil
 	}
 	l.log().Error("memory: the embedding process failed", "during", during, "status", status, "stderr", c.errOut.tail())
-	return l.crashed(during, status)
+	return l.crashed(during, status, key)
 }
 
 // crashed counts a crash: after crashLimit within crashWindow, Llama is Unavailable;
-// before, the next child waits a backoff.
-func (l *Llama) crashed(during, status string) error {
+// before, the next child waits a backoff. The second crash on the same text (key) is that
+// text's fault: it fails with errInputCrashes, and neither it nor the first counts.
+func (l *Llama) crashed(during, status, key string) error {
 	now := time.Now()
+	if key != "" && l.suspects[key] {
+		delete(l.suspects, key)
+		kept := l.crashes[:0]
+		for _, c := range l.crashes {
+			if c.key != key {
+				kept = append(kept, c)
+			}
+		}
+		l.crashes = kept
+		l.notBefore = now
+		return fmt.Errorf("the embedding process failed %s (%s), the second time on this text: %w", during, status, errInputCrashes)
+	}
+	if key != "" {
+		if l.suspects == nil || len(l.suspects) >= maxSuspects {
+			l.suspects = map[string]bool{}
+		}
+		l.suspects[key] = true
+	}
 	kept := l.crashes[:0]
-	for _, t := range l.crashes {
-		if now.Sub(t) < crashWindow {
-			kept = append(kept, t)
+	for _, c := range l.crashes {
+		if now.Sub(c.at) < crashWindow {
+			kept = append(kept, c)
 		}
 	}
-	l.crashes = append(kept, now)
+	l.crashes = append(kept, crash{at: now, key: key})
 	n := len(l.crashes)
 	if n >= crashLimit {
 		return l.fail(Unavailable{
@@ -440,6 +471,18 @@ func exitStatus(err error) string {
 		return "exit status 0"
 	}
 	return err.Error()
+}
+
+// crash is when a child ended, and the key of the text it was embedding, if any.
+type crash struct {
+	at  time.Time
+	key string
+}
+
+// inputKey identifies what a request embeds, without keeping its text.
+func inputKey(req embedRequest) string {
+	h := sha256.Sum256([]byte(req.Kind + "\x00" + req.Title + "\x00" + req.Text))
+	return hex.EncodeToString(h[:16])
 }
 
 // embedChild is one child process.

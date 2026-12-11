@@ -141,8 +141,8 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 // EmbedPending embeds every chunk, in all environments, that lacks a vector of the current
-// model. It prepares the embedder only when there is work, so an unused memory never
-// downloads the model.
+// model, but for those whose text the model can't embed. It prepares the embedder only when
+// there is work, so an unused memory never downloads the model.
 func (s *Service) EmbedPending(ctx context.Context) (int, error) {
 	total := 0
 	for {
@@ -158,8 +158,11 @@ func (s *Service) EmbedPending(ctx context.Context) (int, error) {
 }
 
 func (s *Service) pendingChunks(ctx context.Context, limit int) ([]int64, error) {
+	model := s.emb.Model()
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id FROM memory_chunks c LEFT JOIN memory_embeddings e ON e.chunk_id = c.id
-		WHERE e.chunk_id IS NULL OR e.model != ? ORDER BY c.id LIMIT ?`, s.emb.Model(), limit)
+		WHERE (e.chunk_id IS NULL OR e.model != ?)
+			AND NOT EXISTS (SELECT 1 FROM memory_unembeddable u WHERE u.chunk_id = c.id AND u.model = ?)
+		ORDER BY c.id LIMIT ?`, model, model, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -185,16 +188,29 @@ func (s *Service) embedChunks(ctx context.Context, ids []int64) error {
 	model := s.emb.Model()
 	for _, id := range ids {
 		var title, text string
-		var current int
-		err := s.db.QueryRowContext(ctx, `SELECT c.title, c.text, COUNT(e.chunk_id) FROM memory_chunks c
-			LEFT JOIN memory_embeddings e ON e.chunk_id = c.id AND e.model = ? WHERE c.id = ? GROUP BY c.id`, model, id).Scan(&title, &text, &current)
-		if errors.Is(err, sql.ErrNoRows) || current > 0 {
-			continue // deleted meanwhile, or already embedded
+		var current, skip int
+		err := s.db.QueryRowContext(ctx, `SELECT c.title, c.text, COUNT(e.chunk_id),
+				(SELECT COUNT(*) FROM memory_unembeddable u WHERE u.chunk_id = c.id AND u.model = ?)
+			FROM memory_chunks c LEFT JOIN memory_embeddings e ON e.chunk_id = c.id AND e.model = ? WHERE c.id = ? GROUP BY c.id`,
+			model, model, id).Scan(&title, &text, &current, &skip)
+		if errors.Is(err, sql.ErrNoRows) || current > 0 || skip > 0 {
+			continue // deleted meanwhile, already embedded, or not embeddable
 		}
 		if err != nil {
 			return err
 		}
 		v, err := s.emb.EmbedDocument(ctx, title, text)
+		if errors.Is(err, errInputCrashes) {
+			// Its text ended the model's process twice: keywords find it, and the others go on.
+			s.log.Warn("memory: a chunk's text ends the embedding model's process, so it is searched by keywords only", "chunk", id, "model", model)
+			if _, err := s.db.ExecContext(ctx, `INSERT INTO memory_unembeddable (chunk_id, model, created_at)
+				SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM memory_chunks WHERE id = ?)
+				ON CONFLICT (chunk_id) DO UPDATE SET model = excluded.model, created_at = excluded.created_at`,
+				id, model, s.unix(), id); err != nil {
+				return err
+			}
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("embed chunk %d: %w", id, err)
 		}
