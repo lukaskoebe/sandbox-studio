@@ -40,6 +40,8 @@ type MCPServerView struct {
 	EffectiveLimits mcp.Limits `json:"effectiveLimits" doc:"The limits each computer's calls to the server pass now"`
 	// Broker is how a package server's broker VM stands.
 	Broker *mcp.BrokerState `json:"broker,omitempty" doc:"How a package server's broker VM stands: whether it runs, its processes, and when it stops; absent for a remote server"`
+	// Failing says how the server's calls fail, once Studio acted on them.
+	Failing *mcp.Failure `json:"failing,omitempty" doc:"How the server's calls fail, once Studio acted on it: restarted after 3 failed calls within 5 minutes, or failing. Absent while its calls work; clears after a call that works or restartMCPServer"`
 }
 
 // MCPFieldView is one field of a server's setup and its value; a secret field's value stays in
@@ -157,6 +159,7 @@ func (s *Server) mcpView(ctx context.Context, m store.MCPServer) (MCPServerView,
 		if v.BrokerLogin, err = s.MCP.BrokerLoginOf(ctx, m); err != nil {
 			return v, err
 		}
+		v.Failing = s.MCP.Failing(m)
 	}
 	tools, err := s.Store.MCPTools(ctx, m.ID)
 	if err != nil {
@@ -212,6 +215,7 @@ func (s *Server) registerMCP(api huma.API) {
 	s.registerMCPWatches(api, tags)
 	s.registerMCPEdit(api, tags)
 	s.registerMCPViews(api, tags)
+	s.registerMCPNotes(api, tags)
 	huma.Register(api, huma.Operation{
 		OperationID: "listMCPServers", Method: http.MethodGet, Path: "/api/environments/{env}/mcp", Tags: tags,
 		Description: "The MCP servers Studio owns in the environment. Computers reach each at its endpoint, with no credentials of their own.",

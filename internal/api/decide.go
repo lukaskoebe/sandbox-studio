@@ -15,6 +15,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -230,6 +231,12 @@ func (s *Server) registerDecide(api huma.API) {
 			// The check sees the decision as it will be carried out, whichever way it was spelled.
 			if err := deviceMayDecide(ctx, s.approvalView(ctx, a), d.Action, d.Lifetime, net.Host, net.Ports, d.Scope, keeps(in.Body.Remember, integration, d)); err != nil {
 				return nil, err
+			}
+			// A denied call's note kept as the tool's is a setting, as setMCPToolNote is.
+			if keep, _ := in.Body.Options["keepNote"].(bool); keep && a.Kind == mcp.KindCall {
+				if p := remote.StepUpProblem(ctx); p != nil {
+					return nil, &huma.ErrorModel{Type: p.Type, Status: p.Status, Title: p.Title, Detail: p.Detail}
+				}
 			}
 		}
 		if integration {

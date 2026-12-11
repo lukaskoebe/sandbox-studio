@@ -36,6 +36,13 @@ func TestCLISuggest(t *testing.T) {
 	if got := params(t, f.calls[1]); got["server"] != "chat" || got["tool"] != "send_message" {
 		t.Fatalf("params %v", got)
 	}
+	r = runCLI(t, f, "", nil, "suggest", "tool-note", "tracker", "create_issue", "always create tickets in English", "--reason", "x")
+	if r.code != ExitOK || f.calls[2].Method != agentproto.MethodSuggestToolNote {
+		t.Fatalf("tool-note: code %d, %v", r.code, f.calls)
+	}
+	if got := params(t, f.calls[2]); got["server"] != "tracker" || got["tool"] != "create_issue" || got["note"] != "always create tickets in English" {
+		t.Fatalf("params %v", got)
+	}
 	if r = runCLI(t, f, "", nil, "suggest", "rule-add", "api.example.com", "--action", "proxy", "--reason", "x"); r.code != ExitUsage {
 		t.Fatalf("a proxy rule: code %d", r.code)
 	}

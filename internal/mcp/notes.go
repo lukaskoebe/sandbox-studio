@@ -66,6 +66,10 @@ func (s *Service) SetNote(ctx context.Context, m store.MCPServer, tool, note, so
 	return note, nil
 }
 
+// NoteChanged tells open pages that a tool's note of a server changed. Sessions stay: each
+// tools/list reads the notes as they are.
+func (s *Service) NoteChanged(envID, mcpID string) { s.publish(envID, mcpID) }
+
 // noteForDenial checks a denied call's note the user keeps as the tool's note.
 func noteForDenial(note string) (string, error) {
 	clean, err := CleanNote(note)

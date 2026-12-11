@@ -8,6 +8,8 @@ const (
 	MethodSuggestRuleChange = "suggest_rule_change"
 	MethodSuggestRuleDelete = "suggest_rule_delete"
 	MethodSuggestToolPolicy = "suggest_tool_policy"
+	// MethodSuggestToolNote suggests the user's note on an MCP tool.
+	MethodSuggestToolNote = "suggest_tool_note"
 	// MethodSuggestWithdraw takes back a suggestion of the agent's own that still waits.
 	MethodSuggestWithdraw = "suggest_withdraw"
 )

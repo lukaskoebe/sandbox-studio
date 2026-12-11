@@ -132,6 +132,25 @@ func TestRuleChangeDeleteAndToolPolicyAreProposals(t *testing.T) {
 	if p.What != "Tool policy" || p.Verb != approvals.Changes || p.Path != "mcp.servers.chat.tools" || p.Editable || patch(p) != want {
 		t.Fatalf("a tool policy: %+v\n%s", p, patch(p))
 	}
+
+	note := f.mustCall(t, "suggest_tool_note", map[string]any{"server": "chat", "tool": "send_message", "note": "Always write in English.", "reason": "The team reads English."})
+	p = f.proposed(t, note)
+	want = ` mcp:
+   servers:
+     chat:
+       tools:
+         send_message:
++          note: Always write in English.
+`
+	if p.What != "Tool note" || p.Verb != approvals.Adds || p.Path != "mcp.servers.chat.tools.send_message.note" || !p.Editable || patch(p) != want {
+		t.Fatalf("a tool note: %+v\n%s", p, patch(p))
+	}
+	if err := f.svc.Store.SetMCPToolNote(ctx, f.mcp.ID, "send_message", "Be brief.", store.MCPNoteManual); err != nil {
+		t.Fatal(err)
+	}
+	if p = f.proposed(t, note); p.Verb != approvals.Changes || p.Editable || p.Stale == "" {
+		t.Fatalf("a tool note once the note changed: %+v", p)
+	}
 }
 
 // Edit first: the user changes a suggested rule's ports, whom it is for, its method, path and

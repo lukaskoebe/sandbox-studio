@@ -58,6 +58,15 @@ var (
 			"policy": map[string]any{"type": "string", "enum": []string{"allow", "review"}, "description": "allow or review"},
 			"reason": str(suggestReason, "maxLength", 500),
 		})}
+	SuggestToolNoteCall = Tool{agentproto.MethodSuggestToolNote,
+		"Suggest a note for a tool of an MCP server this computer has, such as always create tickets in English: once the user applies it, " +
+			"Studio adds it to the tool's description for every agent that lists the server's tools. The user applies, edits or declines it; you don't wait.",
+		obj([]string{"server", "tool", "note", "reason"}, map[string]any{
+			"server": str("The server's name, as studio mcp lists it", "maxLength", 64),
+			"tool":   str("The tool's name", "maxLength", 128),
+			"note":   str("The note, plain text on one line: what every agent should know when it calls the tool", "maxLength", 300),
+			"reason": str(suggestReason, "maxLength", 500),
+		})}
 	SuggestWithdrawCall = Tool{agentproto.MethodSuggestWithdraw,
 		"Take back a suggestion of yours that still waits for the user, for example once you found it isn't needed. " +
 			"Its card closes, marked as withdrawn by you; nothing changes in Studio's settings.",
@@ -67,7 +76,7 @@ var (
 )
 
 // SuggestTools are `studio suggest`'s commands. They stay out of Tools, so MCP doesn't list them.
-var SuggestTools = []Tool{SuggestRuleAddCall, SuggestRuleChangeCall, SuggestRuleDeleteCall, SuggestToolPolicyCall, SuggestWithdrawCall}
+var SuggestTools = []Tool{SuggestRuleAddCall, SuggestRuleChangeCall, SuggestRuleDeleteCall, SuggestToolPolicyCall, SuggestToolNoteCall, SuggestWithdrawCall}
 
 const suggestHelp = `studio suggest: suggest a change to Studio's settings. The user sees it on a card marked
 Proposed, with your reason in your words, and applies or declines it; nothing changes until they
@@ -80,7 +89,11 @@ longer needed.
   studio suggest rule-change <host> --reason R [--ports P] [--action A] [--method M] [--path P] [--note N]
   studio suggest rule-delete <host> --reason R [--for computer|teammate]
   studio suggest tool-policy <server> <tool> --policy allow|review --reason R
+  studio suggest tool-note <server> <tool> "<note>" --reason R
   studio suggest withdraw <approval>
+
+A tool's note, such as "always create tickets in English", is added to the tool's description
+for every agent once the user applies it; you never write one yourself.
 
 Rules are for this computer (--for computer, the default) or every computer of your teammate
 (--for teammate); studio info lists the rules that apply here. Proxy rules, secrets, security

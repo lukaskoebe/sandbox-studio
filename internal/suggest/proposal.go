@@ -2,6 +2,7 @@ package suggest
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
@@ -10,7 +11,7 @@ import (
 )
 
 // proposed is a suggestion as the proposals' frame shows it: a rule added to, changed in or
-// removed from network.rules, or a tool's policy under its MCP server, with the change as
+// removed from network.rules, a tool's policy under its MCP server, or a tool's note, with the change as
 // lines of the environment file while it waits.
 func (s *Service) proposed(ctx context.Context, a store.Approval) (*approvals.ProposedChange, error) {
 	v, err := View(ctx, s.Store, a)
@@ -19,7 +20,29 @@ func (s *Service) proposed(ctx context.Context, a store.Approval) (*approvals.Pr
 	}
 	p := v.Payload
 	out := &approvals.ProposedChange{By: p.TeammateName, On: p.SandboxName}
-	if t := p.Tool; t != nil {
+	if n := p.ToolNote; n != nil {
+		out.What, out.Verb, out.Path = "Tool note", approvals.Adds, manifest.ToolNote(n.Server, n.Tool)
+		before := n.Before
+		if v.Now != nil {
+			before = v.Now.Note
+		}
+		if before != "" {
+			out.Verb = approvals.Changes
+		}
+		if v.Now != nil {
+			// The lines name the note under its tool, as the file has it.
+			noteLine := func(note string) string {
+				if note == "" {
+					return ""
+				}
+				return manifest.YAML(map[string]string{"note": note})
+			}
+			tool := strings.TrimSuffix(out.Path, ".note")
+			out.Patch = approvals.Patch(tool, noteLine(before), noteLine(n.Note))
+			// The note can be edited before it is applied, as a rule can, while it isn't stale.
+			out.Editable = v.Now.Stale == ""
+		}
+	} else if t := p.Tool; t != nil {
 		out.What, out.Verb, out.Path = "Tool policy", approvals.Changes, manifest.Tools(t.Server)
 		if v.Now != nil {
 			before := t.Before

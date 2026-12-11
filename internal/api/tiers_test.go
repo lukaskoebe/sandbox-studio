@@ -230,6 +230,7 @@ func TestDeviceMayDecide(t *testing.T) {
 		{"a soul", kind("teammate.soul"), "allow", "", nil, "", false, false, true},
 		{"a suggested rule", kind("suggest.createRule"), "allow", "", nil, "", false, false, true},
 		{"a suggested tool policy", kind("suggest.setMCPToolPolicy"), "allow", "", nil, "", false, false, true},
+		{"a suggested tool note", kind("suggest.setMCPToolNote"), "allow", "", nil, "", false, false, true},
 		{"a suggestion of a local operation", kind("suggest.setGitSigning"), "allow", "", nil, "", false, false, false},
 		{"decline a suggestion", kind("suggest.deleteRule"), "deny", "", nil, "", false, true, true},
 		{"a signature with the host's key", kind("git.sign"), "allow", "", nil, "", false, false, false},

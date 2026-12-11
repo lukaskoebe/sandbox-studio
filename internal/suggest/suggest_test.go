@@ -59,6 +59,12 @@ func (p *pages) SetToolPolicy(_ context.Context, _ string, mcpID, tool, policy s
 	})
 }
 
+func (p *pages) SetToolNote(_ context.Context, _ string, mcpID, tool, note string, commit func(store.Write) error) (string, error) {
+	return note, commit(func(ctx context.Context, tx store.Tx) error {
+		return store.SetMCPToolNoteTx(ctx, tx, mcpID, tool, note, store.MCPNoteSuggestion)
+	})
+}
+
 func (p *pages) SendNote(_ context.Context, _, chatID, text string, from chat.FromSuggestion) error {
 	p.mu.Lock()
 	p.notes = append(p.notes, chatID+": "+text+" ("+from.Title+")")
@@ -426,4 +432,114 @@ func TestPayloadIsStrict(t *testing.T) {
 	if _, err := Read(store.Approval{Payload: json.RawMessage(`{"key":"k","title":"t","extra":1}`)}); err == nil {
 		t.Fatal("read a payload with a field it doesn't know")
 	}
+}
+
+// TestToolNote: an agent suggests a tool's note, which waits for the user: Apply makes it the
+// tool's note, an edit first applies the user's words, a note that changed since makes it stale,
+// and a decline or withdraw leaves the tool as it was. The agent's note is cleaned and bounded.
+func TestToolNote(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	note := func() store.MCPTool {
+		t.Helper()
+		tool, err := f.svc.Store.MCPTool(ctx, f.mcp.ID, "send_message")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tool
+	}
+	k, _ := integrations.Set{f.svc}.Kind(KindToolNote)
+	if _, ok := k.Options.(Options); !ok || !k.NoWait {
+		t.Fatalf("a suggested note: options %T, no wait %v", k.Options, k.NoWait)
+	}
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"server": "chat", "tool": "send_message", "note": "", "reason": "x"}, "give the note"},
+		{map[string]any{"server": "chat", "tool": "send_message", "note": strings.Repeat("x", 301), "reason": "x"}, "at most 300"},
+		{map[string]any{"server": "chat", "tool": "nope", "note": "x", "reason": "x"}, "no tool"},
+		{map[string]any{"server": "mail", "tool": "send", "note": "x", "reason": "x"}, "no MCP server"},
+		{map[string]any{"server": "chat", "tool": "send_message", "note": "x"}, "--reason"},
+	} {
+		_, err := f.call(t, "suggest_tool_note", c.args)
+		toolErr(t, err, c.want)
+	}
+
+	a := f.mustCall(t, "suggest_tool_note", map[string]any{"server": "chat", "tool": "send_message", "note": "Write\u200b in\nEnglish.", "reason": "The team reads English."})
+	p, _ := Read(a)
+	if p.ToolNote == nil || p.ToolNote.Note != "Write in English." || p.ToolNote.Before != "" || p.Title != "Note on send_message on Team chat: Write in English." {
+		t.Fatalf("payload %+v %+v", p, p.ToolNote)
+	}
+	if note().Note != "" {
+		t.Fatal("a suggestion wrote the note")
+	}
+	v, err := View(ctx, f.svc.Store, a)
+	if err != nil || v.Now == nil || v.Now.Stale != "" || v.Now.Note != "" {
+		t.Fatalf("view %+v %v", v.Now, err)
+	}
+	if err := f.decide(t, a, integrations.Decision{Action: integrations.Allow}); err != nil {
+		t.Fatal(err)
+	}
+	if tool := note(); tool.Note != "Write in English." || tool.NoteSource != store.MCPNoteSuggestion {
+		t.Fatalf("after apply: %+v", tool)
+	}
+	a, _ = f.svc.Store.Approval(ctx, a.EnvironmentID, a.ID)
+	if out, settled, _ := f.svc.outcome(ctx, a); !settled || out["status"] != Applied {
+		t.Fatalf("outcome %v", out)
+	}
+	if _, err := f.call(t, "suggest_tool_note", map[string]any{"server": "chat", "tool": "send_message", "note": "Write in English.", "reason": "x"}); err == nil {
+		t.Fatal("suggested the note the tool has")
+	}
+
+	// Edit first: the user's words are applied, and the agent hears so.
+	b := f.mustCall(t, "suggest_tool_note", map[string]any{"server": "chat", "tool": "send_message", "note": "Write in German.", "reason": "x"})
+	edit := "Write in English,\n and sign as the team."
+	if err := f.decide(t, b, integrations.Decision{Action: integrations.Allow, Options: integrations.Options(Options{ToolNote: &edit})}); err != nil {
+		t.Fatal(err)
+	}
+	if tool := note(); tool.Note != "Write in English, and sign as the team." {
+		t.Fatalf("after an edited apply: %+v", tool)
+	}
+	b, _ = f.svc.Store.Approval(ctx, b.EnvironmentID, b.ID)
+	if out, _, _ := f.svc.outcome(ctx, b); out["edited"] != true || out["note"] != "Write in English, and sign as the team." {
+		t.Fatalf("outcome of an edited apply: %v", out)
+	}
+	// A rule's edit is no note's.
+	c := f.mustCall(t, "suggest_tool_note", map[string]any{"server": "chat", "tool": "send_message", "note": "Be brief.", "reason": "x"})
+	if err := f.decide(t, c, integrations.Decision{Action: integrations.Allow, Options: integrations.Options(Options{Rule: &EditedRule{Scope: ScopeComputer}})}); !errors.Is(err, integrations.ErrAction) {
+		t.Fatalf("a rule's edit of a note: %v", err)
+	}
+	// The note changed on the server's page meanwhile: stale, and Apply refuses.
+	if err := f.svc.Store.SetMCPToolNote(ctx, f.mcp.ID, "send_message", "Be polite.", store.MCPNoteManual); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := View(ctx, f.svc.Store, c); v.Now == nil || v.Now.Stale == "" || v.Now.Note != "Be polite." {
+		t.Fatalf("a stale note's view: %+v", v.Now)
+	}
+	if err := f.decide(t, c, integrations.Decision{Action: integrations.Allow}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("apply after a change: %v", err)
+	}
+	// Declined: the note stays as it was.
+	if err := f.decide(t, c, integrations.Decision{Action: integrations.Deny, Note: "No."}); err != nil {
+		t.Fatal(err)
+	}
+	<-f.pages.sent
+	if tool := note(); tool.Note != "Be polite." {
+		t.Fatalf("a declined note changed the tool: %+v", tool)
+	}
+	// Withdrawn: the same.
+	d := f.mustCall(t, "suggest_tool_note", map[string]any{"server": "chat", "tool": "send_message", "note": "Be loud.", "reason": "x"})
+	if out, err := f.call(t, "suggest_withdraw", map[string]any{"approval": d.ID}); err != nil || out["status"] != Withdrawn {
+		t.Fatalf("withdraw: %v %v", out, err)
+	}
+	if tool := note(); tool.Note != "Be polite." {
+		t.Fatalf("a withdrawn note changed the tool: %+v", tool)
+	}
+	// An off tool takes no note: no agent sees it.
+	if err := f.svc.Store.SetMCPToolPolicy(ctx, f.mcp.ID, "send_message", store.MCPOff); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.call(t, "suggest_tool_note", map[string]any{"server": "chat", "tool": "send_message", "note": "x", "reason": "x"})
+	toolErr(t, err, "turned send_message off")
 }

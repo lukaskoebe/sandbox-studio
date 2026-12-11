@@ -38,10 +38,11 @@ const (
 	KindRuleChange = Prefix + "updateRule"
 	KindRuleDelete = Prefix + "deleteRule"
 	KindToolPolicy = Prefix + "setMCPToolPolicy"
+	KindToolNote   = Prefix + "setMCPToolNote"
 )
 
 // Kinds lists the suggestion kinds.
-var Kinds = []string{KindRuleAdd, KindRuleChange, KindRuleDelete, KindToolPolicy}
+var Kinds = []string{KindRuleAdd, KindRuleChange, KindRuleDelete, KindToolPolicy, KindToolNote}
 
 // Is reports whether kind is a suggestion's.
 func Is(kind string) bool { return strings.HasPrefix(kind, Prefix) }
@@ -97,6 +98,16 @@ type SuggestedPolicy struct {
 	Policy string `json:"policy" enum:"allow,review" doc:"The policy suggested"`
 }
 
+// SuggestedNote is a tool's note as a suggestion shows it (internal/mcp/notes.go).
+type SuggestedNote struct {
+	MCPID  string `json:"mcpId"`
+	Server string `json:"server" doc:"The server's slug"`
+	Title  string `json:"title" doc:"The server's title"`
+	Tool   string `json:"tool"`
+	Before string `json:"before,omitempty" doc:"The tool's note when suggested; absent when it had none"`
+	Note   string `json:"note" doc:"The note suggested, as the agent wrote it and Studio cleaned it; once the user edited it, the note as applied"`
+}
+
 // Payload is what a suggestion's card shows, and once decided, what became of it.
 type Payload struct {
 	TeammateID   string `json:"teammateId,omitempty"`
@@ -114,13 +125,15 @@ type Payload struct {
 	Rule   *SuggestedRule   `json:"rule,omitempty" doc:"The rule after the change; absent for a delete"`
 	Before *SuggestedRule   `json:"before,omitempty" doc:"The rule changed or deleted, as it was when suggested"`
 	Tool   *SuggestedPolicy `json:"tool,omitempty"`
+	// ToolNote is a tool's note, for suggest.setMCPToolNote.
+	ToolNote *SuggestedNote `json:"toolNote,omitempty" doc:"For a tool's note: the note suggested, and the one the tool had"`
 	// Base is what the change was suggested against: the rules for the host that apply to the
 	// computer, or the tool's policy and definition. Apply refuses it once that moved.
 	Base   string `json:"base"`
 	State  string `json:"state,omitempty" enum:"applied,declined,dismissed,replaced,withdrawn" doc:"Empty while it waits; withdrawn: the agent took it back"`
 	Note   string `json:"note,omitempty" doc:"The user's note on declining it"`
 	RuleID string `json:"ruleId,omitempty" doc:"The rule applying it added or changed"`
-	Edited bool   `json:"edited,omitempty" doc:"The user edited the rule before applying it: rule is the rule as applied"`
+	Edited bool   `json:"edited,omitempty" doc:"The user edited the rule or the note before applying it: rule or toolNote is what was applied"`
 }
 
 // Read decodes a suggestion's payload, refusing a field it doesn't know.
@@ -145,6 +158,9 @@ type Settings interface {
 	// SetToolPolicy is the MCP server page's policy switch for one tool, whose write commit
 	// makes.
 	SetToolPolicy(ctx context.Context, env, mcpID, tool, policy string, commit func(store.Write) error) error
+	// SetToolNote is the MCP server page's note of one tool, from a suggestion, whose write
+	// commit makes. It returns the note as written, cleaned.
+	SetToolNote(ctx context.Context, env, mcpID, tool, note string, commit func(store.Write) error) (string, error)
 	// SendNote writes the user's note declining a suggestion into the chat it came from.
 	SendNote(ctx context.Context, env, chatID, text string, from chat.FromSuggestion) error
 }
@@ -199,6 +215,7 @@ func (s *Service) Tools() []integrations.Tool {
 		{Def: agentcall.SuggestRuleChangeCall, Handle: s.ruleChange},
 		{Def: agentcall.SuggestRuleDeleteCall, Handle: s.ruleDelete},
 		{Def: agentcall.SuggestToolPolicyCall, Handle: s.toolPolicy},
+		{Def: agentcall.SuggestToolNoteCall, Handle: s.toolNote},
 		{Def: agentcall.SuggestWithdrawCall, Handle: s.withdraw},
 	}
 }
@@ -209,7 +226,7 @@ func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 	out := make([]integrations.ApprovalKind, 0, len(Kinds))
 	for _, k := range Kinds {
 		kind := integrations.ApprovalKind{Kind: k, Decide: s.decide, Outcome: s.outcome, NoWait: true, Proposed: s.proposed}
-		if k == KindRuleAdd || k == KindRuleChange {
+		if k == KindRuleAdd || k == KindRuleChange || k == KindToolNote {
 			kind.Options = Options{}
 		}
 		out = append(out, kind)
@@ -217,10 +234,13 @@ func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 	return out
 }
 
-// Options are the own options of a decision on a suggested rule, an added or changed one.
+// Options are the own options of a decision on a suggested rule, an added or changed one, or a
+// suggested note of a tool.
 type Options struct {
 	// Rule is the rule as the user edited it before applying it. Nil applies it as suggested.
 	Rule *EditedRule `json:"rule,omitempty" doc:"The suggested rule as edited, which Studio applies in its place. Omitted applies it as suggested"`
+	// ToolNote is the note as the user edited it before applying it. Nil applies it as suggested.
+	ToolNote *string `json:"toolNote,omitempty" minLength:"1" maxLength:"1000" doc:"For a suggested note of a tool: the note as edited, which Studio applies in its place, cleaned and at most 300 characters. Omitted applies it as suggested"`
 }
 
 // EditedRule is what the user may change of a suggested rule before applying it. Its host and
@@ -397,6 +417,14 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 				return err
 			}
 		}
+		if o.ToolNote != nil {
+			if p.ToolNote == nil || a.Kind != KindToolNote {
+				return fmt.Errorf("%w: this suggestion has no note to edit", integrations.ErrAction)
+			}
+			n := *p.ToolNote
+			n.Note, p.Edited = *o.ToolNote, true
+			p.ToolNote = &n
+		}
 		if err := s.apply(ctx, x, a, p); err != nil {
 			return s.settled(ctx, a, err)
 		}
@@ -500,6 +528,8 @@ func (s *Service) apply(ctx context.Context, x Settings, a store.Approval, p Pay
 				return write(ctx, tx)
 			})
 		})
+	case KindToolNote:
+		return s.applyNote(ctx, x, a, p)
 	case KindToolPolicy:
 		t := p.Tool
 		if t == nil {
@@ -560,6 +590,10 @@ func (s *Service) outcome(_ context.Context, a store.Approval) (map[string]any, 
 		if p.Edited && p.Rule != nil {
 			v["edited"], v["rule"] = true, p.Rule
 			v["message"] = "The user edited your suggestion before applying it: the rule in Studio's settings is the one rule says."
+		}
+		if p.Edited && p.ToolNote != nil {
+			v["edited"], v["note"] = true, p.ToolNote.Note
+			v["message"] = "The user edited your suggestion before applying it: the tool's note is the one note says."
 		}
 	case Declined:
 		v["message"] = "The user declined your suggestion; nothing changed."

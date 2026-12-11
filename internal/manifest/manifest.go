@@ -31,6 +31,9 @@ func Schedules(teammate string) string { return "teammates." + Key(teammate) + "
 // Tools is the path of the policies of an MCP server's tools.
 func Tools(server string) string { return "mcp.servers." + Key(server) + ".tools" }
 
+// ToolNote is the path of the user's note on a tool of an MCP server.
+func ToolNote(server, tool string) string { return Tools(server) + "." + Key(tool) + ".note" }
+
 // Computers is the path of the computers an MCP server is given to.
 func Computers(server string) string { return "mcp.servers." + Key(server) + ".computers" }
 

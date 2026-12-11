@@ -111,6 +111,7 @@ var tierLists = map[remote.Tier][]string{
 		"createMCPServer", "updateMCPServer", "deleteMCPServer", "parseMCPServer", "testMCPServer", "reinstallMCPServer", "setMCPToolPolicy", "resetMCPToolView",
 		"setMCPAssignments", "setMCPLoginClient", "startMCPLogin", "pasteMCPLogin", "replayMCPLogin", "signOutMCPServer",
 		"openMCPLoginWindow", "getMCPLoginWindow", "closeMCPLoginWindow", "restartMCPCompanion", "getMCPCompanionLog",
+		"setMCPToolNote", "restartMCPServer",
 		// forges
 		"createForge", "deleteForge", "parseForgeURL", "scanForgeHostKey", "pinForgeHostKey", "replaceForgeToken", "setForgeAuth", "setForgeAPI",
 		"removeForgeAPI",

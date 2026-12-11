@@ -20,6 +20,7 @@ type SuggestionNow struct {
 	Rules  []SuggestedRule `json:"rules,omitempty" doc:"For a rule: the rules for its host that apply to the computer now, and for a rule to add that one already covers, the rule that covers it"`
 	Level  string          `json:"level,omitempty" enum:"locked,guarded,assisted,open" doc:"For a rule: the security level that decides the computer's connections no rule covers"`
 	Policy string          `json:"policy,omitempty" enum:"allow,review,off" doc:"For a tool: its policy now"`
+	Note   string          `json:"note,omitempty" doc:"For a tool's note: the tool's note now; absent when it has none"`
 	Stale  string          `json:"stale,omitempty" doc:"Why Apply would refuse the suggestion: what it was suggested against changed since"`
 	// Covered is set for a rule to add that a rule made since already covers.
 	Covered string `json:"covered,omitempty" doc:"For a rule to add: the rule that already does what it would, so applying it changes nothing for the computer. Absent while none does"`
@@ -37,6 +38,19 @@ func View(ctx context.Context, st *store.Store, a store.Approval) (*SuggestedCha
 	}
 	now := &SuggestionNow{}
 	switch {
+	case p.ToolNote != nil:
+		t, err := st.MCPTool(ctx, p.ToolNote.MCPID, p.ToolNote.Tool)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			now.Stale = "The server no longer has " + p.ToolNote.Tool + "."
+		case err != nil:
+			return nil, err
+		default:
+			now.Note = t.Note
+			if noteBase(t) != p.Base {
+				now.Stale = t.Name + "'s note changed since this was suggested."
+			}
+		}
 	case p.Tool != nil:
 		t, err := st.MCPTool(ctx, p.Tool.MCPID, p.Tool.Tool)
 		switch {

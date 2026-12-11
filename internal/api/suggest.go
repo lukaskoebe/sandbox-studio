@@ -132,6 +132,11 @@ func (x suggestSettings) ChangeRule(ctx context.Context, env string, r store.Rul
 	return invalid(err)
 }
 
+func (x suggestSettings) SetToolNote(ctx context.Context, env, mcpID, tool, note string, commit func(store.Write) error) (string, error) {
+	out, err := x.s.setToolNote(ctx, env, mcpID, tool, note, store.MCPNoteSuggestion, commit)
+	return out, invalid(err)
+}
+
 func (x suggestSettings) SetToolPolicy(ctx context.Context, env, mcpID, tool, policy string, commit func(store.Write) error) error {
 	return invalid(x.s.setToolPolicy(ctx, env, mcpID, tool, policy, commit))
 }

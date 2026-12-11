@@ -140,6 +140,7 @@ var commandNames = map[string]struct {
 	agentproto.MethodSuggestRuleChange:          {"suggest rule-change", []string{"host"}},
 	agentproto.MethodSuggestRuleDelete:          {"suggest rule-delete", []string{"host"}},
 	agentproto.MethodSuggestToolPolicy:          {"suggest tool-policy", []string{"server", "tool"}},
+	agentproto.MethodSuggestToolNote:            {"suggest tool-note", []string{"server", "tool", "note"}},
 	agentproto.MethodSuggestWithdraw:            {"suggest withdraw", []string{"approval"}},
 }
 
