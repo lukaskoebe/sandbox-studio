@@ -243,7 +243,9 @@ function NoteField({
 
 /** Who made a call, in a few words. */
 function caller(c: McpCall) {
-  return c.decidedBy === "you" ? "by you" : c.sandboxId ? "by a computer" : ""
+  if (c.decidedBy === "you") return "by you"
+  if (c.decidedBy === "notify") return "by Studio's notifications"
+  return c.sandboxId ? "by a computer" : ""
 }
 
 function ToolRow({

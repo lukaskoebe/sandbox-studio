@@ -42,6 +42,7 @@ import { Route as EEnvSettingsIndexRouteImport } from './routes/e.$env.settings.
 import { Route as EEnvSettingsActivityRouteImport } from './routes/e.$env.settings.activity'
 import { Route as EEnvSettingsAnswersRouteImport } from './routes/e.$env.settings.answers'
 import { Route as EEnvSettingsAppearanceRouteImport } from './routes/e.$env.settings.appearance'
+import { Route as EEnvSettingsDiagnosticsRouteImport } from './routes/e.$env.settings.diagnostics'
 import { Route as EEnvSettingsEnvironmentRouteImport } from './routes/e.$env.settings.environment'
 import { Route as EEnvSettingsForgesRouteImport } from './routes/e.$env.settings.forges'
 import { Route as EEnvSettingsGeneralRouteImport } from './routes/e.$env.settings.general'
@@ -232,6 +233,11 @@ const EEnvSettingsAppearanceRoute = EEnvSettingsAppearanceRouteImport.update({
   path: '/appearance',
   getParentRoute: () => EEnvSettingsRoute,
 } as any)
+const EEnvSettingsDiagnosticsRoute = EEnvSettingsDiagnosticsRouteImport.update({
+  id: '/diagnostics',
+  path: '/diagnostics',
+  getParentRoute: () => EEnvSettingsRoute,
+} as any)
 const EEnvSettingsEnvironmentRoute = EEnvSettingsEnvironmentRouteImport.update({
   id: '/environment',
   path: '/environment',
@@ -381,6 +387,7 @@ export interface FileRoutesByFullPath {
   '/e/$env/settings/activity': typeof EEnvSettingsActivityRoute
   '/e/$env/settings/answers': typeof EEnvSettingsAnswersRoute
   '/e/$env/settings/appearance': typeof EEnvSettingsAppearanceRoute
+  '/e/$env/settings/diagnostics': typeof EEnvSettingsDiagnosticsRoute
   '/e/$env/settings/environment': typeof EEnvSettingsEnvironmentRoute
   '/e/$env/settings/forges': typeof EEnvSettingsForgesRoute
   '/e/$env/settings/general': typeof EEnvSettingsGeneralRoute
@@ -438,6 +445,7 @@ export interface FileRoutesByTo {
   '/e/$env/settings/activity': typeof EEnvSettingsActivityRoute
   '/e/$env/settings/answers': typeof EEnvSettingsAnswersRoute
   '/e/$env/settings/appearance': typeof EEnvSettingsAppearanceRoute
+  '/e/$env/settings/diagnostics': typeof EEnvSettingsDiagnosticsRoute
   '/e/$env/settings/environment': typeof EEnvSettingsEnvironmentRoute
   '/e/$env/settings/forges': typeof EEnvSettingsForgesRoute
   '/e/$env/settings/general': typeof EEnvSettingsGeneralRoute
@@ -498,6 +506,7 @@ export interface FileRoutesById {
   '/e/$env/settings/activity': typeof EEnvSettingsActivityRoute
   '/e/$env/settings/answers': typeof EEnvSettingsAnswersRoute
   '/e/$env/settings/appearance': typeof EEnvSettingsAppearanceRoute
+  '/e/$env/settings/diagnostics': typeof EEnvSettingsDiagnosticsRoute
   '/e/$env/settings/environment': typeof EEnvSettingsEnvironmentRoute
   '/e/$env/settings/forges': typeof EEnvSettingsForgesRoute
   '/e/$env/settings/general': typeof EEnvSettingsGeneralRoute
@@ -559,6 +568,7 @@ export interface FileRouteTypes {
     | '/e/$env/settings/activity'
     | '/e/$env/settings/answers'
     | '/e/$env/settings/appearance'
+    | '/e/$env/settings/diagnostics'
     | '/e/$env/settings/environment'
     | '/e/$env/settings/forges'
     | '/e/$env/settings/general'
@@ -616,6 +626,7 @@ export interface FileRouteTypes {
     | '/e/$env/settings/activity'
     | '/e/$env/settings/answers'
     | '/e/$env/settings/appearance'
+    | '/e/$env/settings/diagnostics'
     | '/e/$env/settings/environment'
     | '/e/$env/settings/forges'
     | '/e/$env/settings/general'
@@ -675,6 +686,7 @@ export interface FileRouteTypes {
     | '/e/$env/settings/activity'
     | '/e/$env/settings/answers'
     | '/e/$env/settings/appearance'
+    | '/e/$env/settings/diagnostics'
     | '/e/$env/settings/environment'
     | '/e/$env/settings/forges'
     | '/e/$env/settings/general'
@@ -949,6 +961,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EEnvSettingsAppearanceRouteImport
       parentRoute: typeof EEnvSettingsRoute
     }
+    '/e/$env/settings/diagnostics': {
+      id: '/e/$env/settings/diagnostics'
+      path: '/diagnostics'
+      fullPath: '/e/$env/settings/diagnostics'
+      preLoaderRoute: typeof EEnvSettingsDiagnosticsRouteImport
+      parentRoute: typeof EEnvSettingsRoute
+    }
     '/e/$env/settings/environment': {
       id: '/e/$env/settings/environment'
       path: '/environment'
@@ -1124,6 +1143,7 @@ interface EEnvSettingsRouteChildren {
   EEnvSettingsActivityRoute: typeof EEnvSettingsActivityRoute
   EEnvSettingsAnswersRoute: typeof EEnvSettingsAnswersRoute
   EEnvSettingsAppearanceRoute: typeof EEnvSettingsAppearanceRoute
+  EEnvSettingsDiagnosticsRoute: typeof EEnvSettingsDiagnosticsRoute
   EEnvSettingsEnvironmentRoute: typeof EEnvSettingsEnvironmentRoute
   EEnvSettingsForgesRoute: typeof EEnvSettingsForgesRoute
   EEnvSettingsGeneralRoute: typeof EEnvSettingsGeneralRoute
@@ -1147,6 +1167,7 @@ const EEnvSettingsRouteChildren: EEnvSettingsRouteChildren = {
   EEnvSettingsActivityRoute: EEnvSettingsActivityRoute,
   EEnvSettingsAnswersRoute: EEnvSettingsAnswersRoute,
   EEnvSettingsAppearanceRoute: EEnvSettingsAppearanceRoute,
+  EEnvSettingsDiagnosticsRoute: EEnvSettingsDiagnosticsRoute,
   EEnvSettingsEnvironmentRoute: EEnvSettingsEnvironmentRoute,
   EEnvSettingsForgesRoute: EEnvSettingsForgesRoute,
   EEnvSettingsGeneralRoute: EEnvSettingsGeneralRoute,

@@ -66,6 +66,11 @@ export const settingsGroups = [
         label: "Remote access",
         keywords: "phone mobile pair devices wifi wireguard vpn certificate",
       },
+      {
+        id: "diagnostics",
+        label: "Diagnostics",
+        keywords: "doctor checks report log support bug issue",
+      },
     ],
   },
   {
@@ -112,7 +117,8 @@ export const settingsGroups = [
       {
         id: "notifications",
         label: "Notifications",
-        keywords: "notify alerts held connections",
+        keywords:
+          "notify alerts held connections elsewhere messenger mail webhook",
       },
     ],
   },
@@ -141,6 +147,7 @@ export const settingsPaths = {
   runtime: "/e/$env/settings/runtime",
   ports: "/e/$env/settings/ports",
   remote: "/e/$env/settings/remote",
+  diagnostics: "/e/$env/settings/diagnostics",
   updates: "/e/$env/settings/updates",
 } as const satisfies Record<SettingsSection, string>
 

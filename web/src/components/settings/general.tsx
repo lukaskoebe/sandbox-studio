@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/dialog"
 import { SettingsLink } from "@/components/settings/link"
 import { SettingsPage } from "@/components/settings/page"
+import { NotifyElsewhere } from "@/components/settings/notify-elsewhere"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { Spinner } from "@/components/ui/spinner"
 import { Ident } from "@/components/ident"
@@ -127,16 +128,20 @@ export function AppearanceSettings() {
   )
 }
 
-/** The notifications this browser shows while Studio isn't in front. */
-export function NotificationsSettings() {
+/**
+ * The notifications this browser shows while Studio isn't in front, and where Studio also
+ * tells the user, for the environment (docs/notifications.md).
+ */
+export function NotificationsSettings({ env }: { env: string }) {
   return (
     <SettingsPage
       title="Notifications"
-      intro="Kept by this browser, for this address."
+      intro="This browser's own notifications, and where Studio also tells you what needs you."
     >
-      <SettingsGroup>
+      <SettingsGroup label="This browser">
         <NotificationsSection />
       </SettingsGroup>
+      <NotifyElsewhere env={env} />
     </SettingsPage>
   )
 }

@@ -792,9 +792,11 @@ function Calls({
                   <TableCell className="whitespace-normal">
                     {c.decidedBy === "you"
                       ? "You"
-                      : c.sandboxId
-                        ? (names.get(c.sandboxId) ?? "a computer")
-                        : "Studio"}
+                      : c.decidedBy === "notify"
+                        ? "Studio notifications"
+                        : c.sandboxId
+                          ? (names.get(c.sandboxId) ?? "a computer")
+                          : "Studio"}
                   </TableCell>
                   <TableCell className="whitespace-normal">
                     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -811,9 +813,11 @@ function Calls({
                         </span>
                       )}
                       <span className="text-muted-foreground">
-                        {c.decidedBy !== "you" && decidedByLabels[c.decidedBy]}
+                        {c.decidedBy !== "you" &&
+                          c.decidedBy !== "notify" &&
+                          decidedByLabels[c.decidedBy]}
                         {c.ms > 0 &&
-                          `${c.decidedBy === "you" ? "" : ", "}${c.ms} ms`}
+                          `${c.decidedBy === "you" || c.decidedBy === "notify" ? "" : ", "}${c.ms} ms`}
                       </span>
                       {c.edited && (
                         <Badge

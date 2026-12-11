@@ -57,6 +57,8 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/grants",
   ],
   secrets: ["/api/environments/{env}/secrets"],
+  // A message to the channel of "Also tell me in" went or failed.
+  notify: ["/api/environments/{env}/notifications/elsewhere"],
   // A teammate's soul shows in its proposals' cards, against the instructions as they are now.
   teammates: [
     "/api/environments/{env}/teammates",

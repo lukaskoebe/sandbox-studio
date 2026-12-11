@@ -97,6 +97,7 @@ export const decidedByLabels: Record<McpCall["decidedBy"], string> = {
   limit: "by Studio's limit",
   watch: "by a watch",
   you: "your own call",
+  notify: "Studio's notification",
 }
 
 type Definition = {
