@@ -657,6 +657,8 @@ func callMCPTool(ctx context.Context, c Caller, server, tool string, params map[
 			Approval   string          `json:"approval"`
 			RetryAfter int             `json:"retryAfter"`
 			Message    string          `json:"message"`
+			Source     string          `json:"source"`
+			Removed    string          `json:"removed"`
 			Edited     *struct {
 				Approval string                 `json:"approval"`
 				Changes  []agentproto.ArgChange `json:"changes"`
@@ -691,12 +693,15 @@ func callMCPTool(ctx context.Context, c Caller, server, tool string, params map[
 					Draft   bool                   `json:"draft"`
 					Edited  bool                   `json:"edited"`
 					Changes []agentproto.ArgChange `json:"changes"`
+					Source  string                 `json:"source"`
+					Removed string                 `json:"removed"`
 				}
 				_ = json.Unmarshal(st.Result, &res)
 				if res.Edited {
 					printEdit(env, ans.Approval, res.Changes, res.Note)
 				}
 				if len(res.Result) > 0 {
+					printSource(env, res.Source, res.Removed)
 					return printToolResult(res.Result, opts, env)
 				}
 				msg := "the user denied the call"
@@ -730,6 +735,7 @@ func callMCPTool(ctx context.Context, c Caller, server, tool string, params map[
 		if e := ans.Edited; e != nil {
 			printEdit(env, e.Approval, e.Changes, e.Note)
 		}
+		printSource(env, ans.Source, ans.Removed)
 		return printToolResult(ans.Result, opts, env)
 	}
 }
@@ -778,6 +784,16 @@ func waitApproval(ctx context.Context, c Caller, id string, env CLIEnv) (approva
 
 // printToolResult prints a tool's answer: its structuredContent as JSON where it has one,
 // else its text; --raw the whole result. An error result exits 1 with its text on stderr.
+// printSource says on stderr where a result came from and what Studio removed from it, so a
+// script's stdout stays the server's own output.
+func printSource(env CLIEnv, source, removed string) {
+	for _, line := range []string{source, removed} {
+		if line != "" {
+			fmt.Fprintln(env.Stderr, line)
+		}
+	}
+}
+
 func printToolResult(raw json.RawMessage, opts mcpOpts, env CLIEnv) int {
 	var res struct {
 		Content []struct {
