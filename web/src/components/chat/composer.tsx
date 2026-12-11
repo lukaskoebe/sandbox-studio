@@ -110,9 +110,10 @@ export function Composer({
    */
   draft?: string
   /**
-   * The user's earlier messages here, oldest first, such as a chat's: Up in an empty box
-   * brings the last one back and walks on from there, as a shell's history does. What this
-   * tab sent from the composer joins them.
+   * The user's earlier messages here, oldest first, such as a chat's: Up with the caret at the
+   * start brings the last one back and walks on from there, as a shell's history does, and
+   * Down at the end comes back to what was being typed. What this tab sent from the composer
+   * joins them.
    */
   history?: string[]
   /** Called as the user types, such as to start the computer the message is for. */
@@ -142,14 +143,20 @@ export function Composer({
   const [mentions, setMentions] = useState<Mention[]>(
     () => loadDraft(draft).mentions
   )
-  // Recall: which earlier message Up brought into the empty box, counted from the newest.
+  // Recall: which earlier message Up brought into the box, counted from the newest; the text
+  // that was there before, which Down past the newest brings back; and whether the arrows are
+  // still walking, so a second Up goes on to an older message wherever the caret is. Any other
+  // key, a click or an edit ends the walk.
   const [recall, setRecall] = useState<number>()
+  const [stash, setStash] = useState("")
+  const walking = useRef(false)
   // Another draft key, as when one composer moves to another chat, swaps the drafts.
   const [draftKey, setDraftKey] = useState(draft)
   if (draft !== draftKey) {
     const d = loadDraft(draft)
     setDraftKey(draft)
     setRecall(undefined)
+    setStash("")
     setText(d.text)
     setFiles(d.files)
     setMentions(d.mentions)
@@ -164,9 +171,12 @@ export function Composer({
     const list = recallable()
     const at = (recall ?? -1) + (older ? 1 : -1)
     if (at >= list.length || at < -1) return false
+    // What was typed is kept as the newest entry.
+    if (recall === undefined) setStash(text)
     setRecall(at === -1 ? undefined : at)
-    // Down past the newest empties the box again.
-    setText(at === -1 ? "" : list[list.length - 1 - at])
+    // Down past the newest brings back what was typed, or the empty box.
+    setText(at === -1 ? stash : list[list.length - 1 - at])
+    if (at === -1) setStash("")
     return true
   }
   const [caret, setCaret] = useState(0)
@@ -287,6 +297,8 @@ export function Composer({
     const sent = keptMentions(text, mentions)
     rememberSent(draftKey, text.trim())
     setRecall(undefined)
+    setStash("")
+    walking.current = false
     // It leaves before its files are read, so what is typed meanwhile stays.
     setText("")
     setFiles([])
@@ -346,32 +358,44 @@ export function Composer({
         return
       }
     }
-    // Up in an empty box, or while walking the earlier messages with the caret on the first
-    // line, brings an older one; Down on the last line a newer one, and at last the empty box.
-    if (
+    // Up with the caret at the very start brings an older message, Down at the very end a
+    // newer one, and at last what was being typed. While walking, the arrows go on without
+    // the caret having to get there first; anywhere else they move the caret, so a message
+    // over several lines can be edited.
+    const arrow =
       (e.key === "ArrowUp" || e.key === "ArrowDown") &&
       !e.shiftKey &&
       !e.altKey &&
       !e.ctrlKey &&
       !e.metaKey &&
       !isComposing(e)
-    ) {
+    if (!arrow) walking.current = false
+    else {
       const el = e.currentTarget
       const collapsed = el.selectionStart === el.selectionEnd
       const up = e.key === "ArrowUp"
       const edge = up
-        ? !text.slice(0, el.selectionStart).includes("\n")
-        : !text.slice(el.selectionEnd).includes("\n")
-      const walking = recall !== undefined
-      if (collapsed && edge && (walking || (up && !text)) && recallBy(up)) {
-        e.preventDefault()
-        // The caret goes to the end, where typing continues the message.
-        requestAnimationFrame(() => {
-          const end = el.value.length
-          el.setSelectionRange(end, end)
-        })
-        return
+        ? el.selectionStart === 0
+        : el.selectionEnd === text.length
+      const walk = walking.current
+      if (walk || (collapsed && edge)) {
+        if (recallBy(up)) {
+          e.preventDefault()
+          walking.current = true
+          // The caret goes to the end, where typing continues the message.
+          requestAnimationFrame(() => {
+            const end = el.value.length
+            el.setSelectionRange(end, end)
+          })
+          return
+        }
+        // Past either end the walk stays put rather than moving the caret.
+        if (walk) {
+          e.preventDefault()
+          return
+        }
       }
+      walking.current = false
     }
     if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) {
       e.preventDefault()
@@ -455,15 +479,23 @@ export function Composer({
               setText(e.target.value)
               // An edit makes the recalled message the user's own draft.
               setRecall(undefined)
+              setStash("")
+              walking.current = false
               setCaret(e.target.selectionStart)
               if (e.target.value.trim()) onInput?.()
             }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onPointerDown={() => {
+              walking.current = false
+            }}
             onScroll={(e) => {
               if (backdrop.current)
                 backdrop.current.scrollTop = e.currentTarget.scrollTop
             }}
-            onBlur={() => setDismissed(at?.at)}
+            onBlur={() => {
+              setDismissed(at?.at)
+              walking.current = false
+            }}
             onFocus={() => setDismissed(undefined)}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
