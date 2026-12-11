@@ -367,3 +367,59 @@ func TestTheTeammateMarksARunDone(t *testing.T) {
 		t.Fatalf("done on a one-off task: %+v", got)
 	}
 }
+
+// tasks_list holds at most maxListedTasks tasks, the ones not done first and then the newest
+// done ones, each one's details cut short; with task_id it answers one task whole.
+func TestTasksListCaps(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	long := strings.Repeat("d", maxListedDetails+500)
+	var first store.Task
+	for i := range maxListedTasks + 5 {
+		task, err := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByTeammate, TaskInput{Title: "task", Details: long})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = task
+		}
+		if i < 10 {
+			if _, err := f.svc.SetStatus(ctx, f.env.ID, f.iris.ID, task.ID, store.TaskDone); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	list, err := f.call(t, f.owned, "tasks_list", `{"include_done":true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := asJSON(t, list)
+	tasks := got["tasks"].([]any)
+	if len(tasks) != maxListedTasks || got["notListed"] != float64(5) || !strings.Contains(got["note"].(string), "5 more tasks") {
+		t.Fatalf("%d tasks, notListed %v, note %v", len(tasks), got["notListed"], got["note"])
+	}
+	// The 45 not done, then the 5 newest done ones: the 5 oldest done are left out.
+	for i, raw := range tasks {
+		task := raw.(map[string]any)
+		if done := task["status"] == store.TaskDone; done != (i >= 45) {
+			t.Fatalf("task %d: %v", i, task["status"])
+		}
+		if task["id"] == first.ID {
+			t.Fatal("the oldest done task is listed")
+		}
+		d := task["details"].(string)
+		if len(d) > maxListedDetails+200 || !strings.Contains(d, "500 more characters; tasks_list with task_id "+task["id"].(string)) {
+			t.Fatalf("details: %d bytes, %q", len(d), d[len(d)-100:])
+		}
+	}
+	one, err := f.call(t, f.owned, "tasks_list", `{"task_id":"`+first.ID+`"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if whole := asJSON(t, one)["tasks"].([]any); len(whole) != 1 || whole[0].(map[string]any)["details"] != long {
+		t.Fatalf("one task: %v", whole)
+	}
+	if _, err := f.call(t, f.owned, "tasks_list", `{"task_id":"nope"}`); !isUserError(err) {
+		t.Fatalf("a missing task: %v", err)
+	}
+}

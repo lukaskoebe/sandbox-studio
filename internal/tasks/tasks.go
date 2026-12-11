@@ -372,11 +372,56 @@ func (s *Service) HandleCall(ctx context.Context, sandboxID, method string, para
 	return nil, errors.New(method + " failed")
 }
 
+// tasks_list's caps. The list is in the agent's context for the rest of its session, and a
+// teammate's list with its done tasks can run to hundreds, each with up to 8 KiB of details.
+const (
+	// maxListedTasks is the most tasks one list holds: the ones not done first, then the newest
+	// done ones. More is a backlog no session works through.
+	maxListedTasks = 50
+	// maxListedDetails is the most of a task's details the list holds: enough to say what the
+	// task is; tasks_list with its task_id has them whole.
+	maxListedDetails = 1 << 10
+)
+
+// listed is tasks_list's answer: the tasks not done, and the done ones with includeDone, at most
+// maxListedTasks of them, each task's details clipped to maxListedDetails.
+func listed(list []store.Task, includeDone bool) map[string]any {
+	var open, done []store.Task
+	for _, t := range list {
+		switch {
+		case t.Status != store.TaskDone:
+			open = append(open, t)
+		case includeDone:
+			done = append(done, t)
+		}
+	}
+	all := len(open) + len(done)
+	if len(open) > maxListedTasks {
+		open = open[:maxListedTasks]
+	}
+	if keep := maxListedTasks - len(open); len(done) > keep {
+		// Done tasks come oldest first: the newest stay.
+		done = done[len(done)-keep:]
+	}
+	out := make([]store.Task, 0, len(open)+len(done))
+	for _, t := range append(open, done...) {
+		t.Details = agentproto.ClipText(t.Details, maxListedDetails, "tasks_list with task_id "+t.ID+" shows them whole")
+		out = append(out, t)
+	}
+	res := map[string]any{"tasks": out}
+	if n := all - len(out); n > 0 {
+		res["notListed"] = n
+		res["note"] = fmt.Sprintf("%d more tasks aren't listed: the list holds at most %d, the ones not done first, then the newest done ones.", n, maxListedTasks)
+	}
+	return res
+}
+
 func (s *Service) call(ctx context.Context, sb store.Sandbox, method string, params json.RawMessage) (any, error) {
 	switch method {
 	case agentproto.MethodTasksList:
 		var in struct {
-			IncludeDone bool `json:"include_done"`
+			IncludeDone bool   `json:"include_done"`
+			TaskID      string `json:"task_id"`
 		}
 		if err := decode(params, &in); err != nil {
 			return nil, err
@@ -385,13 +430,15 @@ func (s *Service) call(ctx context.Context, sb store.Sandbox, method string, par
 		if err != nil {
 			return nil, err
 		}
-		out := []store.Task{}
-		for _, t := range list {
-			if in.IncludeDone || t.Status != store.TaskDone {
-				out = append(out, t)
+		if in.TaskID != "" {
+			for _, t := range list {
+				if t.ID == in.TaskID {
+					return map[string]any{"tasks": []store.Task{t}}, nil
+				}
 			}
+			return nil, store.ErrNotFound
 		}
-		return map[string]any{"tasks": out}, nil
+		return listed(list, in.IncludeDone), nil
 	case agentproto.MethodTaskCreate:
 		var in struct {
 			Title   string `json:"title"`
