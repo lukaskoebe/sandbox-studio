@@ -198,7 +198,7 @@ func TestEmbedChildCrashLoop(t *testing.T) {
 	}
 	var err error
 	for i := range crashLimit {
-		time.Sleep(60 * time.Millisecond) // past the backoff
+		time.Sleep(60 * time.Millisecond)                                  // past the backoff
 		_, err = l.EmbedDocument(t.Context(), "t", fmt.Sprint("text ", i)) // a crash on each, not one text's fault
 		if err == nil {
 			t.Fatal("embedded")
