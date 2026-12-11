@@ -213,6 +213,19 @@ test("a suggested rule whose rules changed since is refused", async ({
     .getByTestId("approval-card")
     .filter({ hasText: made.suggestion })
   await expect(row.getByRole("button", { name: "Apply" })).toBeDisabled()
+  // On a phone the section's note cuts the long name with an ellipsis, inside the page.
+  await page.setViewportSize({ width: 390, height: 844 })
+  const note = page.getByTestId("group-note").locator("span")
+  await expect(note).toContainText("No notification;")
+  expect(
+    await note.evaluate((e) => [
+      getComputedStyle(e).textOverflow,
+      e.scrollWidth > e.clientWidth,
+    ])
+  ).toEqual(["ellipsis", true])
+  const noteBox = (await note.boundingBox())!
+  expect(noteBox.x + noteBox.width).toBeLessThanOrEqual(390)
+  await page.setViewportSize({ width: 1280, height: 800 })
   await row.getByRole("button", { name: "Details" }).click()
   await expect(row.getByTestId("proposal-stale")).toContainText(
     `Can't apply it as it is. The rules for ${host} changed since this was suggested.`
