@@ -76,7 +76,12 @@ function UnknownSetting({ env }: { env: string }) {
       <SettingRow
         icon={HandPalmIcon}
         title="Requests nothing answers"
-        description="Ask me holds what a teammate is doing and waits for your answer. Deny at once is for an environment nobody watches: the request still shows under Needs you, but the action fails right away, so allow what the work needs ahead."
+        // The choice made comes first: a phone shows only the first sentence until More.
+        description={
+          value === "deny"
+            ? "Deny at once fails the action right away and asks nobody: the request still shows under Needs you, so allow what the work needs ahead. It is for an environment nobody watches; Ask me holds what a teammate is doing until you answer."
+            : "Ask me holds what a teammate is doing and waits for your answer. Deny at once is for an environment nobody watches: the request still shows under Needs you, but the action fails right away, so allow what the work needs ahead."
+        }
         control={
           <ToggleGroup
             aria-label="Requests nothing answers"
@@ -168,11 +173,12 @@ export function AnswersSettings({ env }: { env: string }) {
                     </Badge>
                   </TableCell>
                   {/* On a phone the row is the answer, what it covers and Revoke: for whom
-                      and until when move under the name, which wraps there. */}
+                      and until when move under the name. */}
                   <TableCell className="w-full max-w-0 whitespace-normal">
                     <span className="grid">
+                      {/* The host or tool is read whole: it wraps rather than truncates. */}
                       <span
-                        className="font-medium wrap-anywhere md:truncate"
+                        className="font-medium wrap-anywhere"
                         title={g.what}
                       >
                         {g.what}
@@ -191,8 +197,15 @@ export function AnswersSettings({ env }: { env: string }) {
                       </span>
                     </span>
                   </TableCell>
+                  {/* What takes the room: whom it covers gives way, a computer's long name
+                      truncated. */}
                   <TableCell className="whitespace-nowrap max-md:hidden">
-                    {covers(g)}
+                    <span
+                      className="block max-w-40 truncate lg:max-w-48"
+                      title={covers(g)}
+                    >
+                      {covers(g)}
+                    </span>
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground max-md:hidden">
                     {until(g)}

@@ -130,6 +130,21 @@ test("a rule and a tool allowed for an hour are standing answers, and Revoke mak
   await expect(toolRow).toContainText("MCP tool · From an approval")
   await expect(toolRow).toContainText("Everyone")
   await expect(toolRow).toContainText(/Until .*\d{1,2}:\d{2}/)
+  // What takes the room and is read whole, wrapping if it must; whom it covers gives way to it.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  expect(
+    await toolRow
+      .getByTitle(`${title}: create_issue`)
+      .evaluate((e) => e.scrollWidth - e.clientWidth)
+  ).toBe(0)
+  const what = (await toolRow
+    .getByTitle(`${title}: create_issue`)
+    .boundingBox())!
+  const covers = (await ruleRow
+    .getByTitle(name, { exact: true })
+    .boundingBox())!
+  expect(covers.width).toBeLessThanOrEqual(192)
+  expect(what.width).toBeGreaterThan(covers.width)
 
   // Revoked, the tool is at review and its next call asks; the rule's row follows its rule.
   await toolRow
@@ -248,6 +263,12 @@ test("Deny at once fails what nothing answers right away, and a rule made ahead 
     await expect(
       choice.getByRole("button", { name: "Deny at once" })
     ).toHaveAttribute("aria-pressed", "true")
+    // The explanation is of the choice made, first: a phone shows its first sentence.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(
+      page.getByText(/^Deny at once fails the action right away/)
+    ).toBeVisible()
+    await page.setViewportSize({ width: 1280, height: 800 })
     await expect
       .poll(
         async () =>
