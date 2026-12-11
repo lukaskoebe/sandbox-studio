@@ -122,6 +122,13 @@ export function TeammatePage({
     setShownTab(search.tab)
     if (!wide && search.tab) setOverlay(true)
   }
+  // A link to another thread that names no tab, such as review feedback put in its message box,
+  // shows the thread.
+  const [shownThread, setShownThread] = useState(search.thread)
+  if (shownThread !== search.thread) {
+    setShownThread(search.thread)
+    if (!wide && search.thread && !search.tab) setOverlay(false)
+  }
   // Without a thread the screen opens only for a tab: the home has the page otherwise.
   const folded = wide
     ? !!search.fold || (!search.thread && !search.tab)

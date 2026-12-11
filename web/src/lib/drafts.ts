@@ -1,7 +1,16 @@
 import type { Mention } from "@/lib/mentions"
 
-/** What a composer holds but hasn't sent. */
-export type Draft = { text: string; files: File[]; mentions: Mention[] }
+/**
+ * What a composer holds but hasn't sent. feedbackFor is the approval of a push whose outcome
+ * the text tells the agent, as review feedback put there to edit (putInDraft): the prompt
+ * carries it, so the push isn't told again.
+ */
+export type Draft = {
+  text: string
+  files: File[]
+  mentions: Mention[]
+  feedbackFor?: string
+}
 
 const empty: Draft = { text: "", files: [], mentions: [] }
 
@@ -25,6 +34,8 @@ export function loadDraft(key: string | undefined): Draft {
           text: d.text,
           files: [],
           mentions: Array.isArray(d.mentions) ? d.mentions : [],
+          feedbackFor:
+            typeof d.feedbackFor === "string" ? d.feedbackFor : undefined,
         }
     }
   } catch {
@@ -44,11 +55,46 @@ export function saveDraft(key: string | undefined, d: Draft) {
     else
       sessionStorage.setItem(
         storageKey(key),
-        JSON.stringify({ text: d.text, mentions: d.mentions })
+        JSON.stringify({
+          text: d.text,
+          mentions: d.mentions,
+          feedbackFor: d.feedbackFor,
+        })
       )
   } catch {
     // The in-memory draft still comes back when the user returns.
   }
+}
+
+// The composers on screen, by draft key, which take text put in their draft at once.
+const open = new Map<string, (text: string, feedbackFor?: string) => void>()
+
+/** Takes text put in the draft under key while the composer is on screen, until the returned call. */
+export function listenForDraft(
+  key: string | undefined,
+  fn: (text: string, feedbackFor?: string) => void
+) {
+  if (!key) return () => {}
+  open.set(key, fn)
+  return () => {
+    if (open.get(key) === fn) open.delete(key)
+  }
+}
+
+/**
+ * Adds text to the draft under key, after what it has, such as review feedback to edit before
+ * it is sent: into the composer when it is on screen, else into the kept draft, which the
+ * composer opens with.
+ */
+export function putInDraft(key: string, text: string, feedbackFor?: string) {
+  const fn = open.get(key)
+  if (fn) return fn(text, feedbackFor)
+  const d = loadDraft(key)
+  saveDraft(key, {
+    ...d,
+    text: d.text.trim() ? `${d.text}\n\n${text}` : text,
+    feedbackFor: feedbackFor ?? d.feedbackFor,
+  })
 }
 
 // What the user sent from a composer, by its draft key, oldest first: the messages Up brings

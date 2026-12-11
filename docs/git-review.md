@@ -541,6 +541,17 @@ push that still waits.
   user's own message to the agent, not quoted data like the prompt note above. The web sends
   it right after the decision, or alone with **Send without deciding**, which keeps the push
   waiting; a later push to the branch supersedes it.
+- **Edit the message first.** With a chat chosen, a checkbox under Send to (remembered in
+  `studio.review.edit-first`) has the web ask for the message with `preview: true` once the
+  decision is in, which returns it as `text` and sends or leaves nothing. It goes into the
+  chat's draft (`putInDraft` in `web/src/lib/drafts.ts`: the composer on screen takes it at
+  once, else the kept draft), with the approval as the draft's `feedbackFor`, and the chat
+  opens. The prompt the user then sends carries `feedbackFor` (`PromptRequest`, on
+  `…/prompt` and `…/queue`; 422 for an approval of another sandbox than the chat's), which
+  marks the push delivered and notified, or the review notified, once it went
+  (`gitreview.Service.FeedbackTold`). Send without deciding reads Write without deciding
+  then and does the same with the push still waiting. Emptying the box, or sending a recalled message
+  instead, drops it. Terminals and a new chat keep the direct send.
 - **To a chat** it is a prompt (`chat.Service.Queue`): sent now if the chat is idle, or kept
   in memory and sent when the running turn ends. A prompt still waiting when Studio stops is
   lost; the push's prompt note then still delivers a rejection.

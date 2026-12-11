@@ -24,6 +24,7 @@ import type { components } from "@/lib/api/schema.gen"
 import { maxAttachmentBytes, readBase64 } from "@/lib/chats"
 import { pastedFiles } from "@/lib/clipboard"
 import {
+  listenForDraft,
   loadDraft,
   recallList,
   rememberSent,
@@ -143,6 +144,10 @@ export function Composer({
   const [mentions, setMentions] = useState<Mention[]>(
     () => loadDraft(draft).mentions
   )
+  // The push whose outcome the text tells the agent, when review feedback was put here.
+  const [feedbackFor, setFeedbackFor] = useState(
+    () => loadDraft(draft).feedbackFor
+  )
   // Recall: which earlier message Up brought into the box, counted from the newest; the text
   // that was there before, which Down past the newest brings back; and whether the arrows are
   // still walking, so a second Up goes on to an older message wherever the caret is. Any other
@@ -160,10 +165,28 @@ export function Composer({
     setText(d.text)
     setFiles(d.files)
     setMentions(d.mentions)
+    setFeedbackFor(d.feedbackFor)
   }
   useEffect(() => {
-    saveDraft(draftKey, { text, files, mentions })
-  }, [draftKey, text, files, mentions])
+    saveDraft(draftKey, { text, files, mentions, feedbackFor })
+  }, [draftKey, text, files, mentions, feedbackFor])
+  // Text put in the draft from elsewhere, such as review feedback to edit, joins what is here.
+  useEffect(
+    () =>
+      listenForDraft(draftKey, (added, push) => {
+        setRecall(undefined)
+        setStash("")
+        setText((t) => (t.trim() ? `${t}\n\n${added}` : added))
+        if (push) setFeedbackFor(push)
+        requestAnimationFrame(() => {
+          const el = area.current
+          if (!el) return
+          el.focus()
+          el.setSelectionRange(el.value.length, el.value.length)
+        })
+      }),
+    [draftKey]
+  )
   const recallable = () => recallList(history ?? [], sentHistory(draftKey))
   // Moves through the earlier messages: older with Up, newer with Down. False when there is
   // nowhere to go, so the key does what it does in any text box.
@@ -286,13 +309,20 @@ export function Composer({
     if (sending || disabled) return
     if (!text.trim() && files.length === 0) return
     setSending(true)
-    const sentDraft = { text, files, mentions }
+    // A recalled message tells nothing about the push the draft it took the place of did.
+    const sentDraft = {
+      text,
+      files,
+      mentions,
+      feedbackFor: recall === undefined ? feedbackFor : undefined,
+    }
     // The message leaves the box at once, and comes back if it didn't go, ahead of anything
     // typed meanwhile.
     const restore = () => {
       setText((t) => (t.trim() ? `${sentDraft.text}\n\n${t}` : sentDraft.text))
       setFiles((f) => [...sentDraft.files, ...f])
       setMentions((m) => [...sentDraft.mentions, ...m])
+      setFeedbackFor((f) => f ?? sentDraft.feedbackFor)
     }
     const sent = keptMentions(text, mentions)
     rememberSent(draftKey, text.trim())
@@ -303,6 +333,7 @@ export function Composer({
     setText("")
     setFiles([])
     setMentions([])
+    setFeedbackFor(undefined)
     setProblem(undefined)
     try {
       const attachments = await Promise.all(
@@ -317,6 +348,7 @@ export function Composer({
           text: text.trim() || undefined,
           attachments: attachments.length > 0 ? attachments : undefined,
           mentions: sent.length > 0 ? sent : undefined,
+          feedbackFor: sentDraft.feedbackFor,
         },
         { after: running && after }
       )
@@ -481,6 +513,8 @@ export function Composer({
               setRecall(undefined)
               setStash("")
               walking.current = false
+              // Emptied, the box no longer tells the agent about a push.
+              if (!e.target.value.trim()) setFeedbackFor(undefined)
               setCaret(e.target.selectionStart)
               if (e.target.value.trim()) onInput?.()
             }}

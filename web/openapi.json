@@ -5006,6 +5006,10 @@
             "maxLength": 8000,
             "type": "string"
           },
+          "preview": {
+            "description": "Return the message as text instead of sending it or leaving the note, so the user can edit it and send it with feedbackFor",
+            "type": "boolean"
+          },
           "terminal": {
             "description": "Or an agent's terminal in that sandbox: a tmux session where claude, codex or opencode runs",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
@@ -5028,6 +5032,10 @@
           "queued": {
             "description": "The chat was busy: the feedback goes out when its running turn ends",
             "type": "boolean"
+          },
+          "text": {
+            "description": "With preview: the message, which was not sent",
+            "type": "string"
           }
         },
         "required": [
@@ -11557,6 +11565,11 @@
               "null"
             ]
           },
+          "feedbackFor": {
+            "description": "The approval of a git push, pull request or review in the chat's sandbox the text tells the agent about, as from POST …/approvals/{id}/feedback with preview: once it went, that push isn't told again",
+            "maxLength": 64,
+            "type": "string"
+          },
           "mentions": {
             "description": "Files of the workspace the text names as @path, and other chats of the environment it names as @\"title\" (at most 5); the agent gets a link to each file and each chat's conversation, condensed",
             "items": {
@@ -13402,6 +13415,11 @@
               "array",
               "null"
             ]
+          },
+          "feedbackFor": {
+            "description": "The approval of a git push, pull request or review in the chat's sandbox the text tells the agent about, as from POST …/approvals/{id}/feedback with preview: once it went, that push isn't told again",
+            "maxLength": 64,
+            "type": "string"
           },
           "mentions": {
             "description": "Files of the workspace the text names as @path, and other chats of the environment it names as @\"title\" (at most 5); the agent gets a link to each file and each chat's conversation, condensed",
@@ -21591,7 +21609,7 @@
     },
     "/api/environments/{env}/approvals/{id}/feedback": {
       "post": {
-        "description": "Tells an agent in the approval's sandbox how its push or pull request was reviewed, or what became of its review of a pull request, with the note: as a prompt in one of its chats (after the running turn, if one runs), as the first prompt of a new chat, or pasted into an agent's terminal and submitted. A plain shell takes no feedback, since the text would run as commands. Once sent, the push's next fetch and next prompt don't repeat it. With neither, the note is left on a push that still waits, for any agent in the sandbox to read: git_push_status and approval_status show it, and the sandbox's next chat prompt carries it; an empty note takes it back.",
+        "description": "Tells an agent in the approval's sandbox how its push or pull request was reviewed, or what became of its review of a pull request, with the note: as a prompt in one of its chats (after the running turn, if one runs), as the first prompt of a new chat, or pasted into an agent's terminal and submitted. A plain shell takes no feedback, since the text would run as commands. Once sent, the push's next fetch and next prompt don't repeat it. With neither, the note is left on a push that still waits, for any agent in the sandbox to read: git_push_status and approval_status show it, and the sandbox's next chat prompt carries it; an empty note takes it back. With preview, nothing is sent or left: text is the message, for a prompt the user sends with feedbackFor.",
         "operationId": "sendReviewFeedback",
         "parameters": [
           {

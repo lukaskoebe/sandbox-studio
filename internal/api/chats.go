@@ -38,6 +38,7 @@ type PromptRequest struct {
 	Text        string         `json:"text,omitempty" maxLength:"262144"`
 	Attachments []PromptFile   `json:"attachments,omitempty" maxItems:"20" doc:"At most 10 MiB in total"`
 	Mentions    []chat.Mention `json:"mentions,omitempty" maxItems:"50" doc:"Files of the workspace the text names as @path, and other chats of the environment it names as @\"title\" (at most 5); the agent gets a link to each file and each chat's conversation, condensed"`
+	FeedbackFor string         `json:"feedbackFor,omitempty" maxLength:"64" doc:"The approval of a git push, pull request or review in the chat's sandbox the text tells the agent about, as from POST …/approvals/{id}/feedback with preview: once it went, that push isn't told again"`
 }
 
 // NewChatRequest is a new chat's first prompt, and the model it starts on.
@@ -259,7 +260,14 @@ func (s *Server) registerChats(api huma.API) {
 		if err != nil {
 			return nil, err
 		}
+		told, err := s.feedbackTold(ctx, in.Env, in.Chat, in.Body.FeedbackFor)
+		if err != nil {
+			return nil, err
+		}
 		t, err := chats.Send(context.WithoutCancel(ctx), in.Env, in.Chat, launch, in.Body.prompt())
+		if err == nil && told != nil {
+			told()
+		}
 		return &struct{ Body chat.Turn }{chat.TurnView(t)}, apiError(err)
 	})
 
@@ -290,15 +298,19 @@ func (s *Server) registerChats(api huma.API) {
 		if err != nil {
 			return nil, err
 		}
+		told, err := s.feedbackTold(ctx, in.Env, in.Chat, in.Body.FeedbackFor)
+		if err != nil {
+			return nil, err
+		}
 		var d chat.Delivery
 		if in.After {
 			var q chat.QueuedPrompt
 			var queued bool
-			if q, queued, err = chats.Enqueue(context.WithoutCancel(ctx), in.Env, in.Chat, launch, in.Body.prompt(), nil); queued {
+			if q, queued, err = chats.Enqueue(context.WithoutCancel(ctx), in.Env, in.Chat, launch, in.Body.prompt(), told); queued {
 				d.Queued = &q
 			}
 		} else {
-			d, err = chats.Steer(context.WithoutCancel(ctx), in.Env, in.Chat, launch, in.Body.prompt(), nil)
+			d, err = chats.Steer(context.WithoutCancel(ctx), in.Env, in.Chat, launch, in.Body.prompt(), told)
 		}
 		if err != nil {
 			return nil, apiError(err)

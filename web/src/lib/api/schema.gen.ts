@@ -196,7 +196,7 @@ export interface paths {
         put?: never;
         /**
          * Send review feedback to the agent
-         * @description Tells an agent in the approval's sandbox how its push or pull request was reviewed, or what became of its review of a pull request, with the note: as a prompt in one of its chats (after the running turn, if one runs), as the first prompt of a new chat, or pasted into an agent's terminal and submitted. A plain shell takes no feedback, since the text would run as commands. Once sent, the push's next fetch and next prompt don't repeat it. With neither, the note is left on a push that still waits, for any agent in the sandbox to read: git_push_status and approval_status show it, and the sandbox's next chat prompt carries it; an empty note takes it back.
+         * @description Tells an agent in the approval's sandbox how its push or pull request was reviewed, or what became of its review of a pull request, with the note: as a prompt in one of its chats (after the running turn, if one runs), as the first prompt of a new chat, or pasted into an agent's terminal and submitted. A plain shell takes no feedback, since the text would run as commands. Once sent, the push's next fetch and next prompt don't repeat it. With neither, the note is left on a push that still waits, for any agent in the sandbox to read: git_push_status and approval_status show it, and the sandbox's next chat prompt carries it; an empty note takes it back. With preview, nothing is sent or left: text is the message, for a prompt the user sends with feedbackFor.
          */
         post: operations["sendReviewFeedback"];
         delete?: never;
@@ -6923,6 +6923,8 @@ export interface components {
             newChat?: boolean;
             /** @description The reviewer's comments, line comments included */
             note?: string;
+            /** @description Return the message as text instead of sending it or leaving the note, so the user can edit it and send it with feedbackFor */
+            preview?: boolean;
             /** @description Or an agent's terminal in that sandbox: a tmux session where claude, codex or opencode runs */
             terminal?: string;
         };
@@ -6933,6 +6935,8 @@ export interface components {
             left?: boolean;
             /** @description The chat was busy: the feedback goes out when its running turn ends */
             queued: boolean;
+            /** @description With preview: the message, which was not sent */
+            text?: string;
         };
         Field: {
             hint?: string;
@@ -9221,6 +9225,8 @@ export interface components {
         NewChatRequest: {
             /** @description At most 10 MiB in total */
             attachments?: components["schemas"]["PromptFile"][] | null;
+            /** @description The approval of a git push, pull request or review in the chat's sandbox the text tells the agent about, as from POST …/approvals/{id}/feedback with preview: once it went, that push isn't told again */
+            feedbackFor?: string;
             /** @description Files of the workspace the text names as @path, and other chats of the environment it names as @"title" (at most 5); the agent gets a link to each file and each chat's conversation, condensed */
             mentions?: components["schemas"]["Mention"][] | null;
             /** @description One of the models the sandbox's teammate offers; omitted for its default */
@@ -9846,6 +9852,8 @@ export interface components {
         PromptRequest: {
             /** @description At most 10 MiB in total */
             attachments?: components["schemas"]["PromptFile"][] | null;
+            /** @description The approval of a git push, pull request or review in the chat's sandbox the text tells the agent about, as from POST …/approvals/{id}/feedback with preview: once it went, that push isn't told again */
+            feedbackFor?: string;
             /** @description Files of the workspace the text names as @path, and other chats of the environment it names as @"title" (at most 5); the agent gets a link to each file and each chat's conversation, condensed */
             mentions?: components["schemas"]["Mention"][] | null;
             text?: string;
