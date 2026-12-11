@@ -144,7 +144,11 @@ Memory uses them, and so do the [host sleep notes](#host-sleep-notes).
   entrypoint ([promise plugin API](https://github.com/anomalyco/opencode/blob/v2.4.5/packages/plugin/src/promise/index.ts)),
   which 2.4.5 calls. It also keeps the V1 `server()` one, which OpenCode 1.18.35 calls in
   computers on an older base image; OpenCode 2 never calls it. V2 uses the `prompt`, `context`
-  and `compaction` session hooks plus an abortable event subscription. Turn-end extraction
+  and `compaction` session hooks plus an abortable event subscription. The memory pack goes
+  into the system prompt and stays the same for the session, so the prompt cache holds; a
+  prompt's recall goes into the prompt's `metadata`, which `context` adds to that message on
+  every request (1.x: a synthetic text part that `chat.message` adds to the user's message;
+  [memory.md](memory.md#in-agent-sessions)). Turn-end extraction
   reads `ctx.session.context`, the
   [session messages](https://github.com/anomalyco/opencode/blob/v2.4.5/packages/schema/src/session-message.ts)
   the model sees: user text and assistant text content. That is only what follows a

@@ -342,7 +342,7 @@ stdin, answers within 5 s (2.5 s at session end) and on any failure prints the n
 answer (`{}`) and exits 0. The tool events, which carry no memory, read up to 16 MiB and
 answer within 2 s ([host sleep notes](harnesses.md#host-sleep-notes)).
 
-- *Session start* (also resume and compact) injects a context pack of at most 12 000
+- *Session start* (also clear and compact) injects a context pack of at most 12 000
   characters inside `<studio-memory>` tags: core pages (teammate, then shared), "Pages in
   memory" (the other pages' slugs and titles, at most 1500 characters, then "and N more"), the project
   page for the repository's normalized git remote (`project/<host/owner/repo>`, then
@@ -351,9 +351,24 @@ answer within 2 s ([host sleep notes](harnesses.md#host-sleep-notes)).
   other teammates changed since the teammate's previous session (or the last 7 days, at most
   10), and up to 5 open conflicts that touch them or the teammate's own facts. The soul is not
   in it: it is in the harness's instructions file ([harnesses.md](harnesses.md#files)).
+- *Resume* (Claude Code's `--resume`, Codex's resume, a chat coming back after it went idle)
+  of a session that already got a pack sends only what changed since that pack, as a "Memory
+  update" in the same tags: core and project pages edited since, pages created since, shared
+  facts changed since, and sessions and open conflicts the session wasn't given yet; nothing
+  when nothing changed. The pack is still in the resumed transcript, so sending it again only
+  doubled it. When the session got that pack is the newest `context` row of its session log,
+  so this holds across Studio restarts. A resume of a session with no pack in the log (it
+  started before Studio knew it, or its log was pruned) gets the whole pack, and so does
+  OpenCode's: its plugin keeps the pack in the system prompt, which a restarted OpenCode
+  builds anew. Within one OpenCode process the pack stays the same from request to request,
+  so the provider's prompt cache holds; it changes only after a compaction.
 - *Prompt* runs hybrid search and injects at most 5 hits, about 500 tokens (2000
   characters), each with similarity ≥ 0.45 or at least 2 matching prompt words, and none
-  already given to the session.
+  already given to the session. Claude Code and Codex put it next to the prompt. OpenCode's
+  plugin does too: on OpenCode 1.x as a synthetic text part of the user's message, on
+  OpenCode 2 in the message's metadata, which the plugin's `context` hook adds to that
+  message on every request. It used to go into the system prompt, where it changed the
+  prompt with every prompt and was gone again by the next one.
 - *Pre-compact, stop, session end* send the transcript delta for extraction. The guest
   keeps a per-session offset (`~/.local/state/studio-agent/transcripts.json`) that moves
   only when Studio accepted the delta. It reads only regular files under the harness's

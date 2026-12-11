@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A resumed session no longer gets its memory a second time.** When a chat comes back after
+  it went idle, or a session is resumed in the terminal, its earlier memory is still in it:
+  Studio now sends only what changed since, such as a shared fact or an edited page, or
+  nothing at all, instead of the whole memory again (up to about 3000 tokens each time). A
+  new, cleared or compacted session still gets all of it.
+- **OpenCode keeps its prompt cache between prompts.** The memories recalled for a prompt now
+  go with that prompt instead of into the system prompt, which changed with every prompt
+  and made the model read the whole conversation again at full price. They also stay in the
+  conversation now, where before they were gone by the next prompt.
+
 ## v0.39.0 — 2026-12-11
 
 - **Scheduled tasks and check-ins run for teammates on a subscription.** A scheduled run or a
