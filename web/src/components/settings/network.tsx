@@ -207,7 +207,7 @@ function LocalNetworkSection({ env }: { env: string }) {
       >
         Computers reach public addresses only. List the devices on your local
         network or behind this machine's VPN that they may reach too, such as a
-        NAS at 192.168.178.20 or git.company.local. Each connection still needs
+        NAS at 192.168.178.20 or git.example.local. Each connection still needs
         a rule or an approval.
       </TrustNote>
 
@@ -391,7 +391,7 @@ function HostForm({
           autoComplete="off"
           spellCheck={false}
           autoFocus={!!initial}
-          placeholder="e.g. 192.168.178.20, 192.168.178.0/24 or git.company.local"
+          placeholder="e.g. 192.168.178.20, 192.168.178.0/24 or git.example.local"
           value={host}
           onChange={(e) => {
             setHost(e.target.value)
@@ -402,7 +402,7 @@ function HostForm({
           <FieldError>{error}</FieldError>
         ) : (
           <FieldDescription>
-            An address, a range, a name or a wildcard such as *.company.local.
+            An address, a range, a name or a wildcard such as *.example.local.
           </FieldDescription>
         )}
       </Field>

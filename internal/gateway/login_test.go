@@ -76,7 +76,7 @@ func TestLoginWindowReachesTheSitesOfItsSignIn(t *testing.T) {
 	// A page with an http Referer, or one of another site, sends nothing anywhere new.
 	refused("https://idp.corp.net/sso", append([]string{"Referer", "http://auth.example.com/"}, navigate...)...)
 	refused("https://idp.corp.net/sso", append([]string{"Referer", "https://cdn.static.net/"}, navigate...)...)
-	// A form of the provider's posts to the company's identity provider: its site joins.
+	// A form of the provider's posts to an identity provider: its site joins.
 	ok("https://idp.corp.net/sso", append([]string{"Origin", "https://auth.example.com"}, navigate...)...)
 	ok("https://www.corp.net/logo.png")
 	// The provider redirects to another site: it joins too. A redirect to the program's

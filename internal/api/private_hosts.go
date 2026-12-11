@@ -20,7 +20,7 @@ import (
 func (s *Server) registerPrivateHosts(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "listPrivateHosts", Method: http.MethodGet, Path: "/api/environments/{env}/private-hosts", Tags: []string{"network"},
-		Description: "The local network list: names whose connections may reach private addresses, such as company hosts behind a VPN, and private addresses sandboxes may reach, such as a NAS.",
+		Description: "The local network list: names whose connections may reach private addresses, such as hosts behind a VPN, and private addresses sandboxes may reach, such as a NAS.",
 	}, func(ctx context.Context, in *envPath) (*struct{ Body []store.PrivateHost }, error) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
@@ -111,7 +111,7 @@ func (s *Server) withHostReach(list []store.PrivateHost) []store.PrivateHost {
 
 // privateHostInput is an entry of a private hosts list. Ports empty means 80 and 443.
 type privateHostInput struct {
-	Host  string `json:"host" minLength:"1" maxLength:"253" doc:"A host name or a wildcard, such as git.company.local or *.company.local, a private IPv4 address such as 192.168.178.20, or a range such as 192.168.178.0/24"`
+	Host  string `json:"host" minLength:"1" maxLength:"253" doc:"A host name or a wildcard, such as git.example.local or *.example.local, a private IPv4 address such as 192.168.178.20, or a range such as 192.168.178.0/24"`
 	Ports []int  `json:"ports,omitempty" maxItems:"64" doc:"Ports the host may be reached on. Empty or omitted means 80 and 443"`
 }
 

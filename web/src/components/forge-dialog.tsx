@@ -1109,7 +1109,7 @@ function ForgeForm({
               .{" "}
               {local
                 ? "Filled in from the folder."
-                : "Filled in from the host, without git. or www. and the domain ending: forgejo.mycompany.com is forgejo-mycompany."}
+                : "Filled in from the host, without git. or www. and the domain ending: forgejo.example.com is forgejo-example."}
             </FieldDescription>
           </Field>
           {!manual && (

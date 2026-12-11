@@ -45,7 +45,7 @@ A lookup leaves Studio only for a name the computer may already connect to: one 
 - TXT, MX and SRV lookups come back empty, and Connections says so. A tool that needs those records, such as `mongodb+srv://`, needs a rule for the name first.
 - A name under no real top-level domain, such as `metadata.google.internal` or `nas.local`, fails at once, unless a rule or the [local network](#local-network) list covers it.
 - A name a deny rule refuses doesn't exist for the computer.
-- A name that resolves to a private address, such as a company host behind a VPN, doesn't resolve either until it is on the [local network](#local-network) list, even if a rule allows it. Connections says so, with the address.
+- A name that resolves to a private address, such as a host behind a VPN, doesn't resolve either until it is on the [local network](#local-network) list, even if a rule allows it. Connections says so, with the address.
 
 Studio asks the resolvers this machine uses, and follows them when they change, so a VPN you connect later is asked too.
 
@@ -125,14 +125,14 @@ Computers never reach the machine Studio runs on, so `ssh you@192.168.178.20` or
 
 ## Local network
 
-Computers reach public addresses only, so a NAS at `192.168.178.20` or a company host behind a VPN, such as `git.company.local`, is unreachable by default. To let computers reach one, add it under **Local network** on **Settings → Ports and LAN**:
+Computers reach public addresses only, so a NAS at `192.168.178.20` or a host behind a VPN, such as `git.example.local`, is unreachable by default. To let computers reach one, add it under **Local network** on **Settings → Ports and LAN**:
 
-- A **name** or a wildcard such as `*.company.local`. Computers use the name as it is.
+- A **name** or a wildcard such as `*.example.local`. Computers use the name as it is.
 - A **private IPv4 address**, such as `192.168.178.20`, or a **range**, such as `192.168.178.0/24`. Computers can't connect to private addresses directly, so they use the name the list shows, `192-168-178-20.lan.studio.internal`; rules and approvals name the address itself.
 
 Ports default to 80 and 443; list others, such as 22 for SSH. **Edit** changes an entry's address or ports in place. Adding an entry, or an edit that lets computers reach more, asks you to type the host first, so none is listed by a slip or by someone else's instructions. Each connection still needs a rule or an approval, never a security level. Approvals, rules, and imported environment files never add to the list, and loopback, link-local, and this machine's own addresses stay unreachable: use **This machine** for those.
 
-A computer made by Studio 0.38 or older can't look up names ending in `.local` at all, listed or not: `getent hosts git.company.local` prints nothing in it. If your list has such a name, the computer's **Details** tab says *Can't look up .local names*, with **Rebase…**. Rebase it once, onto the current base or its own template, and it resolves them; new computers do from the start.
+A computer made by Studio 0.38 or older can't look up names ending in `.local` at all, listed or not: `getent hosts git.example.local` prints nothing in it. If your list has such a name, the computer's **Details** tab says *Can't look up .local names*, with **Rebase…**. Rebase it once, onto the current base or its own template, and it resolves them; new computers do from the start.
 
 An entry for one of this machine's own addresses, such as its address on your Wi-Fi, does nothing, so the list marks it and says so; the note's **Open port … under This machine** opens the entry's ports there, where computers reach them as `host.studio.internal`. A range that includes this machine's addresses names them: computers reach the rest of the range.
 

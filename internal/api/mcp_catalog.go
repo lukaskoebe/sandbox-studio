@@ -120,7 +120,7 @@ func (s *Server) registerMCPCatalog(api huma.API) {
 	})
 
 	type searchIn struct {
-		Search string `query:"search" minLength:"3" maxLength:"500" required:"true" doc:"Part of a server's name in the registry, or a link to the website of the company that publishes it"`
+		Search string `query:"search" minLength:"3" maxLength:"500" required:"true" doc:"Part of a server's name in the registry, or a link to its publisher's site"`
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "searchMCPRegistry", Method: http.MethodGet, Path: "/api/mcp/registry", Tags: tags,

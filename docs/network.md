@@ -42,7 +42,7 @@ covers it, its security level (the curated list at `guarded` and `assisted`, pub
   pointed at the local network. An AAAA question gets no records instead, since a name may have
   public IPv4 addresses beside it, and a DNS64 address counts as the IPv4 address inside it.
   The sandbox's connection log says which address it was and that
-  the name belongs on the list, once a minute per name: without that, an allowed company host
+  the name belongs on the list, once a minute per name: without that, an allowed host behind a VPN
   that isn't listed would only look like a name that doesn't exist.
 
 The host's resolvers are the nameservers of `/etc/resolv.conf`, then 1.1.1.1 and 9.9.9.9, asked
@@ -52,8 +52,8 @@ at every two seconds at most), so a VPN that connects after Studio started is as
 **microsandbox's own filter is off.** microsandbox forwards a VM's DNS to the sandbox's resolver
 and, with its rebind protection on, filters on the way: it drops answers with private addresses,
 and since 0.7.16, which Studio got with 0.8, it answers every name under `.local` with NXDOMAIN itself, without asking the
-resolver, unless the VM may reach all private addresses directly. No sandbox may, so a company's
-`.local` hosts on the local network list could not be looked up at all. `Create` therefore turns
+resolver, unless the VM may reach all private addresses directly. No sandbox may, so
+`.local` hosts behind a VPN on the local network list could not be looked up at all. `Create` therefore turns
 the protection off (`DNSConfig.RebindProtection`), and the sandbox's resolver, the only one a VM
 reaches, does the filtering above itself. Nothing else relied on it: the VM's firewall still
 allows TCP to public addresses only, and the gateway checks every address it dials. A VM keeps
@@ -592,8 +592,8 @@ environment's host ports (Settings → Ports and LAN → This machine; `store.Ho
 
 ## Local network
 
-Upstream connections refuse non-public addresses, so a NAS at `192.168.178.20` or a company host
-that resolves to a private address, such as `git.company.local` behind a VPN, is unreachable by
+Upstream connections refuse non-public addresses, so a NAS at `192.168.178.20` or a host
+that resolves to a private address, such as `git.example.local` behind a VPN, is unreachable by
 default. An environment's local network list (Settings → Ports and LAN; `store.PrivateHost`, "private
 hosts" in the code and the API) is the opt-in for such hosts:
 
@@ -618,8 +618,8 @@ hosts" in the code and the API) is the opt-in for such hosts:
   needs an allow rule or an approval. A level never allows a private address or a listed name,
   nor does the AI reviewer. Approvals, rules and imports never add to the list. An environment
   file doesn't carry it, so an import starts without one.
-- A name entry is a host name or a wildcard over a domain of its own: `git.company.local` or
-  `*.company.local`. Not `*`, and not a public suffix such as `*.com`. Ports default to 80 and
+- A name entry is a host name or a wildcard over a domain of its own: `git.example.local` or
+  `*.example.local`. Not `*`, and not a public suffix such as `*.com`. Ports default to 80 and
   443; other ports, such as 22 for SSH, must be listed.
 
 **Names.** The sandbox asks its own resolver, which asks the host's resolvers, so the VPN's
@@ -635,7 +635,7 @@ resolver through cgo), and checks each address it connects to. That is why the s
 answers never matter for a listed name, and why a `.local` name must resolve through
 unicast DNS on the host. mDNS-only names (answered on the LAN by multicast) aren't supported.
 On systemd-resolved, a `.local` name goes to the VPN's DNS only when the VPN link has a routing
-domain for it. Check with `resolvectl query git.company.local`.
+domain for it. Check with `resolvectl query git.example.local`.
 
 **Other protocols.** The gateway dials the name of any TCP connection that has one (from SOCKS,
 the sandbox's DNS answers, or the TLS server name or HTTP Host), so `ssh` to a listed host works
@@ -646,18 +646,18 @@ VPN was available.
 
 **Setup.**
 
-1. In Settings → Ports and LAN → Local network, add `*.company.local` (or `git.company.local`). Add a port such as
+1. In Settings → Ports and LAN → Local network, add `*.example.local` (or `git.example.local`). Add a port such as
    `22` only if a protocol other than web needs it.
-2. On the host, check the name resolves: `resolvectl query git.company.local`.
+2. On the host, check the name resolves: `resolvectl query git.example.local`.
 3. Allow the host: approve the sandbox's request on Home, or add an allow rule for
-   `*.company.local` on Settings → Network.
-4. From a sandbox, check the connection: `curl -v https://git.company.local/`. A refusal says
+   `*.example.local` on Settings → Network.
+4. From a sandbox, check the connection: `curl -v https://git.example.local/`. A refusal says
    which rule or address refused it.
 
-If the name doesn't resolve in the sandbox (`getent hosts git.company.local` prints nothing)
+If the name doesn't resolve in the sandbox (`getent hosts git.example.local` prints nothing)
 although it does on the host: a computer made by Studio 0.38 or older can't look up a name
 under `.local` until it is rebased once (its Details tab says so); and the sandbox's resolver
-asks the nameservers of `/etc/resolv.conf` directly, so `dig @<first nameserver> git.company.local`
+asks the nameservers of `/etc/resolv.conf` directly, so `dig @<first nameserver> git.example.local`
 on the host must answer too, not only `getent hosts`, which also reads `/etc/hosts` and mDNS.
 
 Removing an entry takes effect on the next connection. It doesn't close connections already

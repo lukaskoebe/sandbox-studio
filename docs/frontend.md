@@ -120,7 +120,7 @@ that scrolls sideways, with a rule between the groups. Its sections:
 | | Updates (`updates`) | the update check (the whole installation) |
 | | Templates (`templates`) | template builds and templates of the environment |
 | | Runtime (`runtime`) | host checks (doctor) |
-| | Ports and LAN (`ports`) | this machine's ports open to computers (`host.studio.internal`) and the local network list: private addresses, ranges and names, such as a company VPN's ([network](network.md)) |
+| | Ports and LAN (`ports`) | this machine's ports open to computers (`host.studio.internal`) and the local network list: private addresses, ranges and names, such as hosts behind a VPN ([network](network.md)) |
 | | Diagnostics (`diagnostics`) | the host checks in a line and a list, with Run again, and a diagnostics report, anonymized, with Copy and Save… ([diagnostics](diagnostics.md)) |
 | Environment | Name and file (`environment`) | the environment's name, the environment file (export and import), and deleting the environment after its name is typed |
 | | AI providers (`providers`) | AI providers of the environment |

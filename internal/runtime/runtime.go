@@ -154,7 +154,7 @@ func (r *Runtime) Create(ctx context.Context, name string, spec Spec, agentSocke
 // QUIC falls back to TCP.
 //
 // microsandbox's own rebind protection is off: with it, 0.8 answers every name under .local with
-// NXDOMAIN before the sandbox's resolver hears of it, so a company's .local hosts on the local
+// NXDOMAIN before the sandbox's resolver hears of it, so .local hosts behind a VPN on the local
 // network list could not be looked up (RefusesLocalNames). The sandbox's resolver is Studio's
 // and the only one a VM reaches, and it keeps private answers from a sandbox itself
 // (gateway/dns.go).

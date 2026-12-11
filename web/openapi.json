@@ -13228,7 +13228,7 @@
         "additionalProperties": false,
         "properties": {
           "host": {
-            "description": "A host name or a wildcard, as in rules (git.company.local or *.company.local), a private IPv4 address (192.168.178.20) or a range of them (192.168.178.0/24)",
+            "description": "A host name or a wildcard, as in rules (git.example.local or *.example.local), a private IPv4 address (192.168.178.20) or a range of them (192.168.178.0/24)",
             "type": "string"
           },
           "ports": {
@@ -13261,7 +13261,7 @@
         "additionalProperties": false,
         "properties": {
           "host": {
-            "description": "A host name or a wildcard, such as git.company.local or *.company.local, a private IPv4 address such as 192.168.178.20, or a range such as 192.168.178.0/24",
+            "description": "A host name or a wildcard, such as git.example.local or *.example.local, a private IPv4 address such as 192.168.178.20, or a range such as 192.168.178.0/24",
             "maxLength": 253,
             "minLength": 1,
             "type": "string"
@@ -29635,7 +29635,7 @@
     },
     "/api/environments/{env}/private-hosts": {
       "get": {
-        "description": "The local network list: names whose connections may reach private addresses, such as company hosts behind a VPN, and private addresses sandboxes may reach, such as a NAS.",
+        "description": "The local network list: names whose connections may reach private addresses, such as hosts behind a VPN, and private addresses sandboxes may reach, such as a NAS.",
         "operationId": "listPrivateHosts",
         "parameters": [
           {
@@ -38587,13 +38587,13 @@
         "operationId": "searchMCPRegistry",
         "parameters": [
           {
-            "description": "Part of a server's name in the registry, or a link to the website of the company that publishes it",
+            "description": "Part of a server's name in the registry, or a link to its publisher's site",
             "explode": false,
             "in": "query",
             "name": "search",
             "required": true,
             "schema": {
-              "description": "Part of a server's name in the registry, or a link to the website of the company that publishes it",
+              "description": "Part of a server's name in the registry, or a link to its publisher's site",
               "maxLength": 500,
               "minLength": 3,
               "type": "string"

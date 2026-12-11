@@ -37,8 +37,8 @@ an API for pull requests.
   show the kinds to pick from; an HTTPS address stays when another HTTPS kind is picked.
   **More** holds the name ("Name in Studio") and the addresses. The name comes from the host
   in kebab case, without its domain ending or a leading `www`, `git`, `ssh` or `altssh`, or a
-  `git-` prefix: `forgejo.mycompany.com`, `git.example.org` and `ssh.github.com` become
-  `forgejo-mycompany`, `example` and `github`; a folder is `local`; `-2` and so on if taken.
+  `git-` prefix: `forgejo.example.com`, `git.example.org` and `ssh.github.com` become
+  `forgejo-example`, `example` and `github`; a folder is `local`; `-2` and so on if taken.
   It stays the host's until the user types their own, and the dialog shows the remote URL
   sandboxes will use.
 - Kinds:

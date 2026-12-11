@@ -46,7 +46,7 @@ type levelInput struct {
 
 // decide is the decision table. Locked asks for everything, as Studio did before levels. A request
 // that carries a placeholder to a host the secret isn't bound to, an address that isn't public and
-// a private host (a company host behind a VPN) are asked at every level: only a rule the user made
+// a private host (a host behind a VPN) are asked at every level: only a rule the user made
 // or an approval reaches them, never a level or the AI reviewer.
 func (in levelInput) decide() verdict {
 	switch {

@@ -2200,7 +2200,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The local network list: names whose connections may reach private addresses, such as company hosts behind a VPN, and private addresses sandboxes may reach, such as a NAS. */
+        /** @description The local network list: names whose connections may reach private addresses, such as hosts behind a VPN, and private addresses sandboxes may reach, such as a NAS. */
         get: operations["listPrivateHosts"];
         /** @description Replaces the local network list. Only the owner changes it, in Network settings. */
         put: operations["setPrivateHosts"];
@@ -9794,7 +9794,7 @@ export interface components {
             notice: boolean;
         };
         PrivateHost: {
-            /** @description A host name or a wildcard, as in rules (git.company.local or *.company.local), a private IPv4 address (192.168.178.20) or a range of them (192.168.178.0/24) */
+            /** @description A host name or a wildcard, as in rules (git.example.local or *.example.local), a private IPv4 address (192.168.178.20) or a range of them (192.168.178.0/24) */
             host: string;
             /** @description Ports the host may be reached on. Empty means 80 and 443 */
             ports: number[] | null;
@@ -9804,7 +9804,7 @@ export interface components {
             unreachableFix?: string;
         };
         PrivateHostInput: {
-            /** @description A host name or a wildcard, such as git.company.local or *.company.local, a private IPv4 address such as 192.168.178.20, or a range such as 192.168.178.0/24 */
+            /** @description A host name or a wildcard, such as git.example.local or *.example.local, a private IPv4 address such as 192.168.178.20, or a range such as 192.168.178.0/24 */
             host: string;
             /** @description Ports the host may be reached on. Empty or omitted means 80 and 443 */
             ports?: number[] | null;
@@ -23345,7 +23345,7 @@ export interface operations {
     searchMCPRegistry: {
         parameters: {
             query: {
-                /** @description Part of a server's name in the registry, or a link to the website of the company that publishes it */
+                /** @description Part of a server's name in the registry, or a link to its publisher's site */
                 search: string;
             };
             header?: never;

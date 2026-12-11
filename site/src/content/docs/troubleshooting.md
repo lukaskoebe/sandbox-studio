@@ -58,7 +58,7 @@ Computers reach public addresses only, so `localhost`, the Studio machine's own 
 
 ## A name doesn't resolve in a computer
 
-A name that resolves to a private address, such as a company host behind a VPN, doesn't resolve in a computer until it is on the **Local network** list, even when a rule allows it: the computer's **Connections** name the address and the list. A computer made by Studio 0.38 or older can't look up names ending in `.local` at all, and its **Details** tab says *Can't look up .local names*: rebase it once. See [Names and lookups](../network/#names-and-lookups) and [Local network](../network/#local-network).
+A name that resolves to a private address, such as a host behind a VPN, doesn't resolve in a computer until it is on the **Local network** list, even when a rule allows it: the computer's **Connections** name the address and the list. A computer made by Studio 0.38 or older can't look up names ending in `.local` at all, and its **Details** tab says *Can't look up .local names*: rebase it once. See [Names and lookups](../network/#names-and-lookups) and [Local network](../network/#local-network).
 
 ## A page says "Your login ended"
 

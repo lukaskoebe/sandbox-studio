@@ -140,8 +140,8 @@ func parseRepoURL(raw string, known map[string]string) (RepoURL, error) {
 }
 
 // shortName names a forge after its host, in kebab case: its labels without the domain ending,
-// or a leading www, git, ssh or altssh, or a git- prefix, so forgejo.mycompany.com,
-// git.example.org and ssh.github.com become forgejo-mycompany, example and github.
+// or a leading www, git, ssh or altssh, or a git- prefix, so forgejo.example.com,
+// git.example.org and ssh.github.com become forgejo-example, example and github.
 func shortName(host string) string {
 	if net.ParseIP(host) != nil {
 		return "git"

@@ -214,7 +214,7 @@ export function RegistrySearch({
       ) : search.length < 3 ? (
         <p className="text-xs text-muted-foreground">
           Type at least 3 letters of the server's name, or paste a link to its
-          company's site, GitHub repository, npm package or PyPI project.
+          publisher's site, GitHub repository, npm package or PyPI project.
         </p>
       ) : results.isPending ? (
         <Spinner className="mx-auto block" />

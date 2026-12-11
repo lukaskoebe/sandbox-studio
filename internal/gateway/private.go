@@ -21,7 +21,7 @@ import (
 )
 
 // The local network (the private hosts list, internally). Upstream dials refuse non-public
-// addresses, so a company host that resolves to a private address (git.company.local behind a
+// addresses, so a host that resolves to a private address (git.example.local behind a
 // VPN, say) or a NAS on the LAN is unreachable. An environment's local network list is the one
 // opt-in to that: a connection to a listed name may also reach the private addresses that name
 // resolves to, and a listed private address or range may be reached itself. Nothing else
@@ -63,7 +63,7 @@ func ValidPrivateHost(h store.PrivateHost) (store.PrivateHost, error) {
 	}
 	if domain, wild := strings.CutPrefix(pattern, "*."); wild {
 		if _, err := publicsuffix.EffectiveTLDPlusOne(domain); err != nil {
-			return h, fmt.Errorf("%s is too broad: a wildcard names a domain of its own, such as *.company.local, not a public suffix such as *.com", pattern)
+			return h, fmt.Errorf("%s is too broad: a wildcard names a domain of its own, such as *.example.local, not a public suffix such as *.com", pattern)
 		}
 	}
 	ports := slices.Clone(h.Ports)
@@ -101,7 +101,7 @@ func validPrivatePattern(host string) (string, error) {
 		return "", err
 	}
 	if pattern == "*" {
-		return "", errors.New("list a name, a wildcard such as *.company.local, or a private address, not *")
+		return "", errors.New("list a name, a wildcard such as *.example.local, or a private address, not *")
 	}
 	if ip, err := netip.ParseAddr(pattern); err == nil {
 		ip = ip.Unmap()

@@ -436,7 +436,7 @@ test("the computer's Details open fork and rebase, and link the export", async (
 })
 
 // microsandbox 0.8 answers every name under .local itself in a VM made by Studio 0.38 or older,
-// so a company's .local hosts on the local network list never resolve there. Such a computer says
+// so .local hosts behind a VPN on the local network list never resolve there. Such a computer says
 // so once its environment lists such a name, and a rebase gives it a VM that looks them up.
 test("a computer that can't look up .local names says so once the environment lists one", async ({
   page,

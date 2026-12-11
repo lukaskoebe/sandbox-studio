@@ -373,7 +373,7 @@ func (s *Server) resolve(network string, q query) []byte {
 	}
 	for _, up := range s.resolvers() {
 		// A virtualized name is a private host: the public fallbacks can't answer it and must
-		// not learn the company's internal names.
+		// not learn the internal names behind a VPN.
 		if virtualize && slices.Contains(fallbackUpstreams, up) {
 			continue
 		}

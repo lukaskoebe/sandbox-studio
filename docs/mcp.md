@@ -526,7 +526,7 @@ only draw inside the frame. No agent drives the window; only the user's input re
 - **Its network.** The gateway takes a login VM's connections down a branch of their own
   (`internal/gateway/login.go`). It reaches HTTPS on port 443 of public names, and of those only
   the site of the authorize URL's host and the sites a page of an allowed site sends it to, by a
-  redirect or a navigation it starts (a form that posts to the company's identity provider), as
+  redirect or a navigation it starts (a form that posts to an identity provider), as
   `Sec-Fetch-Mode: navigate` and the `Referer` or `Origin` tell. What an allowed page loads passes
   without adding its site. At most 24 sites, by registrable domain, for the window's lifetime. It
   never reaches Studio's names (`*.studio.internal`), an IP address, a name on the environment's

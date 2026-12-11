@@ -67,8 +67,8 @@ const hostWords = new Set(["www", "git", "ssh", "altssh"])
 /**
  * The name a forge gets in Studio when the user doesn't pick one, as the server names a forge
  * from a pasted repository URL: the host in kebab case, without its domain ending, a leading
- * www, git, ssh or altssh, or a git- prefix (forgejo.mycompany.com, git.example.org and
- * ssh.github.com become forgejo-mycompany, example and github), local for a folder, and
+ * www, git, ssh or altssh, or a git- prefix (forgejo.example.com, git.example.org and
+ * ssh.github.com become forgejo-example, example and github), local for a folder, and
  * kind's own name until there is a host.
  */
 export function suggestedName(kind: Kind, baseUrl: string) {
