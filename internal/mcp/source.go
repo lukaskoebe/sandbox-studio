@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"golang.org/x/net/http/httpguts"
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -252,10 +254,7 @@ func parseClaude(name string, raw []byte) (Parsed, error) {
 	}
 	if name == "" {
 		if u, err := url.Parse(e.URL); err == nil {
-			name = strings.Split(u.Hostname(), ".")[0]
-			if name == "mcp" && strings.Count(u.Hostname(), ".") > 1 {
-				name = strings.Split(u.Hostname(), ".")[1]
-			}
+			name = hostLabel(u.Hostname())
 		}
 	}
 	sj := ServerJSON{Name: "custom/" + slugFrom(name), Title: name, Remotes: []Remote{r}}
@@ -264,6 +263,29 @@ func parseClaude(name string, raw []byte) (Parsed, error) {
 		return Parsed{}, err
 	}
 	return Parsed{ServerJSON: b, Server: sj, Slug: slugFrom(name), Title: name, Values: values}, nil
+}
+
+// hostLabel names a server after the host it answers at: the first label of its registrable
+// domain, so www.name.app, mcp.example.com and api.foo.co.uk are name, example and foo. An
+// address, localhost or a name without a registrable domain gives its first label that isn't
+// www, mcp, api or app.
+func hostLabel(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	skip := []string{"www", "mcp", "api", "app"}
+	if _, err := netip.ParseAddr(host); err != nil && strings.Contains(host, ".") {
+		if domain, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
+			if l, _, _ := strings.Cut(domain, "."); !slices.Contains(skip, l) {
+				return l
+			}
+		}
+	}
+	labels := strings.Split(host, ".")
+	for _, l := range labels {
+		if !slices.Contains(skip, l) {
+			return l
+		}
+	}
+	return labels[0]
 }
 
 // slugFrom makes a slug of a name: lower case, other characters as dashes, at most 32.

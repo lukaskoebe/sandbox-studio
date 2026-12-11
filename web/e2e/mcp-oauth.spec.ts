@@ -195,7 +195,7 @@ test("an MCP server is set up from the link it answers at", async ({
   await address.getByRole("button", { name: "Set up from this link" }).click()
   await expect(dialog).toContainText("This server takes no key")
   await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(
-    "mcp-login"
+    "example"
   )
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()

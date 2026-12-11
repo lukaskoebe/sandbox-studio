@@ -256,7 +256,7 @@ func TestLookupEndpoint(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", in, err)
 		}
-		if p.Slug != "tools" || len(p.Server.Remotes) != 1 || p.Server.Remotes[0].Type != "streamable-http" ||
+		if p.Slug != "example" || len(p.Server.Remotes) != 1 || p.Server.Remotes[0].Type != "streamable-http" ||
 			p.Server.Remotes[0].URL != "https://tools.example.com/api/mcp" {
 			t.Fatalf("%q parsed as %+v", in, p)
 		}

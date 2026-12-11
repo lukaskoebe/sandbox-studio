@@ -44,7 +44,10 @@ JSON, which is one of:
 
 Studio refuses plain `http://`, a user name or password in the URL, and the headers Studio sets
 itself, such as `Host`. The slug comes from the name, and `studio` is taken: it is Studio's own
-MCP server in every harness.
+MCP server in every harness. A link alone, or an entry without a name, is named after the first
+label of its host's registrable domain (`publicsuffix`): `www.name.app`, `mcp.example.com` and
+`api.foo.co.uk` give `name`, `example` and `foo`; an address or `localhost` gives its first label
+that isn't `www`, `mcp`, `api` or `app`.
 
 **Instances.** An environment may have any number of servers from the same source: two sites of
 one tracker, two workspaces of one chat (`internal/mcp/names.go`). Only the slug is unique (per

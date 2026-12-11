@@ -53,3 +53,29 @@ func TestParseCustom(t *testing.T) {
 		}
 	}
 }
+
+func TestHostLabel(t *testing.T) {
+	for host, want := range map[string]string{
+		"www.name.app":           "name",
+		"mcp.example.com":        "example",
+		"api.foo.co.uk":          "foo",
+		"tools.example.com":      "example",
+		"Example.COM.":           "example",
+		"mcp.name.github.io":     "name",
+		"mcp-login.example.test": "example",
+		"localhost":              "localhost",
+		"mcp.localhost":          "localhost",
+		"api.mcp.internal":       "internal",
+		"10.0.0.5":               "10",
+		"::1":                    "::1",
+		"mcp":                    "mcp",
+	} {
+		if got := hostLabel(host); got != want {
+			t.Errorf("hostLabel(%q) = %q, want %q", host, got, want)
+		}
+	}
+	p, err := ParseCustom([]byte("https://www.name.app/api/mcp"))
+	if err != nil || p.Slug != "name" || p.Title != "name" {
+		t.Fatalf("parsed as %+v, %v", p, err)
+	}
+}
