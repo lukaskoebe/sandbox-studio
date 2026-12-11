@@ -6,6 +6,7 @@ import {
   Questionnaire,
   QuestionnaireActions,
   QuestionnaireChoice,
+  QuestionnaireChoiceDescription,
   QuestionnaireChoices,
   QuestionnaireDescription,
   QuestionnaireInput,
@@ -21,13 +22,28 @@ import { Spinner } from "@/components/ui/spinner"
 import { errorMessage, fetchClient } from "@/lib/api/client"
 import type { ChatItem } from "@/lib/chats"
 
+/** A labelled option of oneOf or anyOf, as the elicitation schema writes one. */
+type Option = { const?: unknown; title?: string; description?: string }
+
 /** One property of the question's form, in the JSON Schema subset Studio accepts. */
 type Prop = {
   type?: string | string[]
   title?: string
   description?: string
   enum?: unknown[]
-  items?: { enum?: unknown[] }
+  enumNames?: string[]
+  oneOf?: Option[]
+  anyOf?: Option[]
+  format?: string
+  items?: Pick<Prop, "enum" | "enumNames" | "oneOf" | "anyOf">
+}
+
+/** A choice of a field: its form value, what it says, and the value the schema wants. */
+type Choice = {
+  value: string
+  label: string
+  description?: string
+  raw: unknown
 }
 
 type Field = {
@@ -37,12 +53,40 @@ type Field = {
   required: boolean
   /** How the field is asked: pick one, pick several, a yes/no, a number or text. */
   kind: "one" | "many" | "bool" | "number" | "text"
-  choices: string[]
+  choices: Choice[]
+  /** The input's type for a text field, after the schema's format. */
+  input: "text" | "number" | "email" | "url" | "date" | "datetime-local"
 }
 
 function typeOf(p: Prop) {
   const t = Array.isArray(p.type) ? p.type.find((x) => x !== "null") : p.type
   return t ?? "string"
+}
+
+/** A property's choices: labelled options (oneOf, anyOf), or an enum with its enumNames. */
+function choicesOf(p: Prop | undefined): Choice[] | undefined {
+  const labelled = p?.oneOf ?? p?.anyOf
+  if (labelled)
+    return labelled.map((o) => ({
+      value: String(o.const),
+      label: o.title || String(o.const),
+      description: o.description,
+      raw: o.const,
+    }))
+  if (p?.enum)
+    return p.enum.map((e, i) => ({
+      value: String(e),
+      label: p.enumNames?.[i] || String(e),
+      raw: e,
+    }))
+  return undefined
+}
+
+const inputs: Record<string, Field["input"]> = {
+  email: "email",
+  uri: "url",
+  date: "date",
+  "date-time": "datetime-local",
 }
 
 /** The form's fields; a schema that isn't an object of properties asks nothing. */
@@ -52,7 +96,8 @@ export function fields(schema: unknown): Field[] {
   const required = Array.isArray(s.required) ? s.required : []
   return Object.entries(s.properties ?? {}).map(([name, p]) => {
     const t = typeOf(p)
-    const kind: Field["kind"] = p.enum
+    const own = choicesOf(p)
+    const kind: Field["kind"] = own
       ? "one"
       : t === "array"
         ? "many"
@@ -61,13 +106,16 @@ export function fields(schema: unknown): Field[] {
           : t === "number" || t === "integer"
             ? "number"
             : "text"
-    const choices =
+    const choices: Choice[] =
       kind === "one"
-        ? (p.enum ?? []).map(String)
+        ? (own ?? [])
         : kind === "many"
-          ? (p.items?.enum ?? []).map(String)
+          ? (choicesOf(p.items) ?? [])
           : kind === "bool"
-            ? ["Yes", "No"]
+            ? [
+                { value: "Yes", label: "Yes", raw: true },
+                { value: "No", label: "No", raw: false },
+              ]
             : []
     return {
       name,
@@ -76,30 +124,31 @@ export function fields(schema: unknown): Field[] {
       required: required.includes(name),
       kind,
       choices,
+      input: kind === "number" ? "number" : (inputs[p.format ?? ""] ?? "text"),
     }
   })
 }
 
 /** The form's values as the schema wants them; empty optional answers are left out. */
-function answer(form: FormData, list: Field[], schema: unknown) {
-  const props =
-    (schema as { properties?: Record<string, Prop> } | null)?.properties ?? {}
+function answer(form: FormData, list: Field[]) {
   const out: Record<string, unknown> = {}
+  // A choice's value keeps its JSON type: a number stays a number.
+  const raw = (f: Field, v: string) =>
+    f.choices.find((c) => c.value === v)?.raw ?? v
   for (const f of list) {
     if (f.kind === "many") {
-      out[f.name] = form.getAll(f.name).map(String)
+      out[f.name] = form.getAll(f.name).map((v) => raw(f, String(v)))
       continue
     }
     const v = form.get(f.name)
     if (v === null || v === "") continue
-    const raw = String(v)
-    if (f.kind === "bool") out[f.name] = raw === "Yes"
-    else if (f.kind === "number") out[f.name] = Number(raw)
-    else if (f.kind === "one") {
-      // Enum values keep their JSON type: a number stays a number.
-      const match = props[f.name].enum?.find((e) => String(e) === raw)
-      out[f.name] = match ?? raw
-    } else out[f.name] = raw
+    const text = String(v)
+    if (f.kind === "number") out[f.name] = Number(text)
+    else if (f.kind === "one" || f.kind === "bool") out[f.name] = raw(f, text)
+    else if (f.input === "datetime-local")
+      // A date-time is RFC 3339, with its offset; the input gives local time without one.
+      out[f.name] = new Date(text).toISOString()
+    else out[f.name] = text
   }
   return out
 }
@@ -153,7 +202,7 @@ export function QuestionCard({
   }
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    void send("accept", answer(new FormData(e.currentTarget), list, q.schema))
+    void send("accept", answer(new FormData(e.currentTarget), list))
   }
 
   return (
@@ -179,7 +228,7 @@ export function QuestionCard({
           items={list.map((f) => ({
             name: f.name,
             required: f.required,
-            choices: f.choices.map((value) => ({ value })),
+            choices: f.choices.map((c) => ({ value: c.value })),
           }))}
         >
           {list.length > 1 && <QuestionnaireProgress />}
@@ -199,16 +248,18 @@ export function QuestionCard({
               {f.choices.length > 0 ? (
                 <QuestionnaireChoices>
                   {f.choices.map((c) => (
-                    <QuestionnaireChoice key={c} value={c}>
-                      {c}
+                    <QuestionnaireChoice key={c.value} value={c.value}>
+                      {c.label}
+                      {c.description && (
+                        <QuestionnaireChoiceDescription>
+                          {c.description}
+                        </QuestionnaireChoiceDescription>
+                      )}
                     </QuestionnaireChoice>
                   ))}
                 </QuestionnaireChoices>
               ) : (
-                <QuestionnaireInput
-                  type={f.kind === "number" ? "number" : "text"}
-                  placeholder="Your answer"
-                />
+                <QuestionnaireInput type={f.input} placeholder="Your answer" />
               )}
             </QuestionnaireItem>
           ))}
@@ -259,24 +310,29 @@ export function QuestionCard({
 function Answers({ value, list }: { value: unknown; list: Field[] }) {
   if (!value || typeof value !== "object") return null
   const v = value as Record<string, unknown>
-  const show = (x: unknown) =>
+  // A choice shows as its label, as the form showed it.
+  const label = (f: Field | undefined, x: unknown) =>
+    f?.choices.find((c) => Object.is(c.raw, x) || c.value === String(x))
+      ?.label ?? String(x)
+  const show = (f: Field | undefined, x: unknown) =>
     Array.isArray(x)
-      ? x.map(String).join(", ")
+      ? x.map((y) => label(f, y)).join(", ")
       : typeof x === "boolean"
         ? x
           ? "Yes"
           : "No"
-        : String(x)
+        : label(f, x)
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-      {Object.entries(v).map(([k, x]) => (
-        <div key={k} className="contents">
-          <dt className="text-muted-foreground">
-            {list.find((f) => f.name === k)?.title ?? k}
-          </dt>
-          <dd className="min-w-0 wrap-break-word">{show(x)}</dd>
-        </div>
-      ))}
+      {Object.entries(v).map(([k, x]) => {
+        const f = list.find((field) => field.name === k)
+        return (
+          <div key={k} className="contents">
+            <dt className="text-muted-foreground">{f?.title ?? k}</dt>
+            <dd className="min-w-0 wrap-break-word">{show(f, x)}</dd>
+          </div>
+        )
+      })}
     </dl>
   )
 }

@@ -18741,6 +18741,10 @@
             "description": "One emoji, sprite:\u003cname\u003e for a drawn sprite, shape:\u003cname\u003e for a generated shape, initials, or empty for a sprite picked from the name",
             "type": "string"
           },
+          "browserOwnLocalhost": {
+            "description": "Agents click, fill, type, press and select on their own computer's localhost without asking: a page at a port Studio forwarded from the computer that drives the browser",
+            "type": "boolean"
+          },
           "browserOwnTab": {
             "description": "Agents may open a tab of their own with a copy of the browser's logins, also while the user drives it",
             "type": "boolean"
@@ -18857,6 +18861,7 @@
           "browserStealth",
           "browserSharePages",
           "browserOwnTab",
+          "browserOwnLocalhost",
           "memoryLearn",
           "memoryDream"
         ],
@@ -37313,6 +37318,70 @@
           "browser"
         ],
         "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/teammates/{teammate}/browser/own-localhost": {
+      "put": {
+        "description": "Sets whether the teammate's agents click, fill, type, press and select on their own computer's localhost without asking: a page on localhost at a port Studio forwarded from the computer that drives the browser (docs/browser.md#localhost). Deny rules still apply, and credentials, downloads and other sites still ask.",
+        "operationId": "setBrowserOwnLocalhost",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "teammate",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetStealthInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Teammate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "browser"
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/own-tab": {

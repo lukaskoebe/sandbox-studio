@@ -340,12 +340,24 @@ func TestQuestionFormReadsTheSchema(t *testing.T) {
 		{`{"type":"object","properties":{"go":{"type":"boolean"}}}`, true, "bool", 2},
 		{`{"type":"object","properties":{"n":{"type":["null","number"]}}}`, true, "number", 0},
 		{`{"type":"object","properties":{"tags":{"type":"array","items":{"enum":["a","b"]}}}}`, false, "", 0},
+		{`{"type":"object","properties":{"tags":{"type":"array","items":{"anyOf":[{"const":"a"}]}}}}`, false, "", 0},
+		{`{"type":"object","properties":{"db":{"type":"string","oneOf":[{"const":"pg","title":"PostgreSQL"},{"const":"lite"}]}}}`, true, "one", 2},
+		{`{"type":"object","properties":{"size":{"type":"string","enum":["s","l"],"enumNames":["Small","Large"]}}}`, true, "one", 2},
 	}
 	for _, c := range cases {
 		f, ok := questionForm(json.RawMessage(c.schema))
 		if ok != c.ok || f.kind != c.kind || len(f.picks) != c.picks {
 			t.Errorf("%s: ok %v, kind %q, %d picks", c.schema, ok, f.kind, len(f.picks))
 		}
+	}
+	// A labelled option shows its title and answers with its const.
+	f, _ := questionForm(json.RawMessage(`{"type":"object","properties":{"db":{"type":"string","oneOf":[{"const":"pg","title":"PostgreSQL"},{"const":"lite"}]}}}`))
+	if f.picks[0].label != "PostgreSQL" || f.picks[0].value != "pg" || f.picks[1].label != "lite" {
+		t.Errorf("picks %+v", f.picks)
+	}
+	f, _ = questionForm(json.RawMessage(`{"type":"object","properties":{"size":{"type":"string","enum":["s","l"],"enumNames":["Small","Large"]}}}`))
+	if f.picks[1].label != "Large" || f.picks[1].value != "l" {
+		t.Errorf("enumNames picks %+v", f.picks)
 	}
 }
 

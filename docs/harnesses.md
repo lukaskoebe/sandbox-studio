@@ -442,8 +442,17 @@ is `0600` in the shim's private run directory. The shim asks Studio with
 `session/request_permission`, offering **Allow** (`allow_once`) and **Deny** (`reject_once`);
 Studio's Ignore is a denial. Studio's own MCP tools run without asking, through
 `--allowedTools`, since the `studio` server decides what the teammate may read and write.
-`AskUserQuestion` is denied with a message, because chats don't take answers yet. The options
-don't include "don't ask again": the shim doesn't write Claude Code rules, and the prompt tool's
+`AskUserQuestion` is no action to allow but questions to answer: the shim asks them with
+`elicitation/create` as a form (`claudeacp/questions.go`), one field per question, its options
+as `oneOf` (or `anyOf` under `items` for `multiSelect`) with the label as `const` and `title`
+and the description as `description`, plus an optional `<field>_other` text field for an answer
+of the user's own, as Claude Code's own prompt offers "Other". Accepted, it allows the tool with
+the input as it came plus `answers`, which maps each question's text to the label chosen, the
+labels joined with `", "` for several, or the user's own text; that is the shape Claude Code's
+Agent SDK documents for `canUseTool` (`TestQuestionsAreAskedAsAForm`). It has not been checked
+against a real Claude Code run yet, which reads the prompt tool's answer, not the SDK's.
+Skipped, cancelled, or with nothing answered, the tool is denied with a message that says so
+and suggests asking in plain text. The options don't include "don't ask again": the shim doesn't write Claude Code rules, and the prompt tool's
 rule-writing result isn't verified.
 
 **Plugin.** The shim writes a plugin and loads it with `--plugin-dir`: a manifest named

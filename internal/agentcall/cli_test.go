@@ -300,6 +300,29 @@ func TestCLIWaitsForTheUser(t *testing.T) {
 	}
 }
 
+// The refusal of a browser action that waits says what waits: it is the last line, and --wait
+// prints it once as it starts waiting.
+func TestCLIWaitingLineIsLast(t *testing.T) {
+	const line = `waiting for approval: fill textbox "Username" on http://localhost:18083 (Needs you in Studio). Nothing was done.`
+	n := 0
+	f := &fakeCaller{reply: func(string, json.RawMessage) (any, error) {
+		n++
+		if n < 4 {
+			return nil, errors.New(line)
+		}
+		return "done", nil
+	}}
+	r := runCLI(t, f, "", nil, "browser", "fill", "e1", "ada")
+	lines := strings.Split(strings.TrimSpace(r.stderr), "\n")
+	if r.code != ExitWaiting || lines[len(lines)-1] != "studio: "+line || !strings.Contains(r.stderr, "--wait") {
+		t.Fatalf("code %d, stderr %q", r.code, r.stderr)
+	}
+	r = runCLI(t, f, "", nil, "browser", "fill", "e1", "ada", "--wait")
+	if r.code != ExitOK || r.stdout != "done\n" || r.stderr != "studio: "+line+"\n" {
+		t.Fatalf("code %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	}
+}
+
 // A pull request waits for approval: create prints the proposal and exits 75; with --wait it
 // asks git_pull_request_status until the user decides.
 func TestCLIWaitsForAPullRequest(t *testing.T) {

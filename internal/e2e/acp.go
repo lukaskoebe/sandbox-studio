@@ -95,12 +95,39 @@ func acpQuietTurns(n int) []acptest.Turn {
 	return turns
 }
 
+// The question of an asking guest's agents (PUT /api/e2e/sandboxes/{id}/asks), which the
+// Playwright suite answers, and what they say after it.
+const (
+	ACPQuestion = "Which database should the app use?"
+	ACPAsked    = "Thanks, I'll set it up that way."
+)
+
+// acpAskingTurns is the script of an asking guest's agents: each prompt first asks a question
+// whose schema Studio refuses, which the chat marks, then one with labelled options, the way
+// OpenCode's ACP layer writes them (oneOf for one, anyOf for several), and says it got the answer.
+func acpAskingTurns(n int) []acptest.Turn {
+	invalid := json.RawMessage(`{"mode":"form","message":"Pick a branch","requestedSchema":{"type":"object","properties":{"branch":{"$ref":"#/branches"}}}}`)
+	question := json.RawMessage(`{"mode":"form","message":"` + ACPQuestion + `","requestedSchema":{"type":"object","properties":{` +
+		`"db":{"type":"string","title":"Database","oneOf":[{"const":"sqlite","title":"SQLite","description":"One file, no server"},{"const":"pg","title":"PostgreSQL","description":"A server of its own"}]},` +
+		`"extras":{"type":"array","title":"Extras","items":{"anyOf":[{"const":"cache","title":"A cache"},{"const":"queue","title":"A job queue"}]}}},"required":["db"]}}`)
+	done, err := json.Marshal(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": ACPAsked}})
+	if err != nil {
+		panic(err)
+	}
+	turns := make([]acptest.Turn, n)
+	for i := range turns {
+		turns[i] = acptest.Turn{Steps: []acptest.Step{{Pause: 300 * time.Millisecond}, {Elicit: invalid}, {Elicit: question}, {Update: done}}}
+	}
+	return turns
+}
+
 // ACPAgent is what the control API reports about one chat's scripted agent.
 type ACPAgent struct {
 	Chat     string            `json:"chat"`
 	Harness  string            `json:"harness"`
 	Prompts  []json.RawMessage `json:"prompts"`
 	Outcomes []json.RawMessage `json:"outcomes"`
+	Answers  []json.RawMessage `json:"answers" doc:"The answers to its questions (elicitation/create), in order"`
 	Steers   []json.RawMessage `json:"steers" doc:"Messages steered or joined into a running turn"`
 	Models   []string          `json:"models" doc:"The models session/set_config_option switched to, in order"`
 }
@@ -132,6 +159,9 @@ func (g *Guest) serveACP(st net.Conn, br *bufio.Reader) error {
 	if g.quiet {
 		a.Turns = acpQuietTurns(20)
 	}
+	if g.asks {
+		a.Turns = acpAskingTurns(20)
+	}
 	g.acp = append(g.acp, &acpProcess{start: req, agent: a})
 	g.mu.Unlock()
 	if err := agentproto.WriteJSONLine(st, struct{}{}); err != nil {
@@ -156,8 +186,8 @@ func (g *Guest) acpState() []ACPAgent {
 	g.mu.Unlock()
 	out := []ACPAgent{}
 	for _, p := range procs {
-		prompts, outcomes, _ := p.agent.Snapshot()
-		out = append(out, ACPAgent{Chat: p.start.Chat, Harness: p.start.Harness, Prompts: orEmpty(prompts), Outcomes: orEmpty(outcomes), Steers: orEmpty(p.agent.Steered()), Models: append([]string{}, p.agent.SwitchedModels()...)})
+		prompts, outcomes, answers := p.agent.Snapshot()
+		out = append(out, ACPAgent{Chat: p.start.Chat, Harness: p.start.Harness, Prompts: orEmpty(prompts), Outcomes: orEmpty(outcomes), Answers: orEmpty(answers), Steers: orEmpty(p.agent.Steered()), Models: append([]string{}, p.agent.SwitchedModels()...)})
 	}
 	return out
 }

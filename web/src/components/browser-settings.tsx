@@ -9,8 +9,9 @@ import { $api, errorMessage, type Teammate } from "@/lib/api/client"
 /**
  * The teammate's browser switches: stealth mode (docs/browser.md#stealth-mode), for sites
  * that turn automated browsers away, whether its agents may open tabs of their own with a copy
- * of the browser's logins (docs/browser.md#tabs-of-their-own), and whether they hear which
- * pages the browser was on while the user drove it.
+ * of the browser's logins (docs/browser.md#tabs-of-their-own), whether their clicks and typing
+ * on their own computer's localhost go through without asking (docs/browser.md#localhost), and
+ * whether they hear which pages the browser was on while the user drove it.
  */
 export function BrowserSettings({
   env,
@@ -63,6 +64,17 @@ export function BrowserSettings({
         }),
     }
   )
+  const ownLocalhost = $api.useMutation(
+    "put",
+    "/api/environments/{env}/teammates/{teammate}/browser/own-localhost",
+    {
+      onSuccess: refresh,
+      onError: (err) =>
+        toast.error("Could not change own localhost", {
+          description: errorMessage(err),
+        }),
+    }
+  )
   const path = { env, teammate: teammate.id }
   return (
     <section className="space-y-3">
@@ -89,6 +101,19 @@ export function BrowserSettings({
         also while you drive it, so they keep working instead of waiting for
         you. What they log into there isn't kept. Off, they wait for you to hand
         the browser back.
+      </Toggle>
+      <Toggle
+        label="Own localhost without asking"
+        checked={teammate.browserOwnLocalhost}
+        disabled={ownLocalhost.isPending}
+        onChange={(on) =>
+          ownLocalhost.mutate({ params: { path }, body: { on } })
+        }
+      >
+        Agents click and type on a server of their own computer, at localhost,
+        without asking you, as on their own laptop. Deny rules still apply, and
+        saved logins, downloads and other sites still ask. Off, localhost asks
+        like any site.
       </Toggle>
       <Toggle
         label="Tell agents where you browsed"

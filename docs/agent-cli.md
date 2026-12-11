@@ -116,8 +116,11 @@ A call waits for the user when one of these is true:
 
 - The result's `status` is `awaiting approval`, as for `pr create`, `pr review`, `pr comment`,
   `pr resolve` and `soul propose`.
-- The error starts with "waiting for the user" or says "call again", as for a browser action
-  on a site not yet allowed, or for a takeover.
+- The error starts with "waiting for approval:" or "waiting for the user", or says "call
+  again", as for a browser action on a site not yet allowed, or for a takeover. Such a refusal
+  is the last line on stderr, after the hint to run it again or with `--wait`, so an agent
+  that reads only the tail sees what waits: `waiting for approval: fill textbox "Username" on
+  http://localhost:18083 (Needs you in Studio). Nothing was done.`
 
 With `--wait` the command keeps asking every 5 seconds:
 
@@ -125,7 +128,8 @@ With `--wait` the command keeps asking every 5 seconds:
 - `pr review` waits through `git_pull_request_review_status`.
 - `pr comment`, `pr resolve` and `soul propose`, which have no status tool of their own, wait
   through `approval_status`.
-- A refusal that only waits is retried as it was.
+- A refusal that only waits is retried as it was; the command prints it once, as it starts
+  waiting.
 
 ### Waiting for the user
 

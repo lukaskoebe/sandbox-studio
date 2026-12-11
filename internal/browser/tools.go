@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,8 @@ type call struct {
 	// tab asks browser_open for a tab of the agent's own: a new ephemeral session that
 	// starts with a copy of the profile's logins.
 	tab bool
+	// allowedBy says why an action went through without the policy or the user, for the log.
+	allowedBy string
 }
 
 // userError is a refusal the agent should read as is.
@@ -290,6 +293,20 @@ func (c *call) scrub(s string) string {
 
 var refPattern = regexp.MustCompile(`^@?(e[0-9]{1,6})$`)
 
+// refsGone tells the agent that a page change took its refs.
+const refsGone = "Refs from earlier snapshots are no longer valid."
+
+// unknownRef is element's refusal of a ref the page's last snapshot did not have; staleRef
+// tells the agent why, with a fresh snapshot.
+type unknownRef struct {
+	ref  string
+	none bool // the page has had no snapshot since it changed
+}
+
+func (e unknownRef) Error() string {
+	return "unknown ref " + e.ref + ": run `studio browser snapshot` on the current page first"
+}
+
 // element resolves a ref from the last snapshot.
 func (c *call) element(ref string) (string, refInfo, error) {
 	m := refPattern.FindStringSubmatch(strings.TrimSpace(ref))
@@ -298,11 +315,39 @@ func (c *call) element(ref string) (string, refInfo, error) {
 	}
 	c.s.mu.Lock()
 	info, ok := c.pg.refs[m[1]]
+	none := len(c.pg.refs) == 0
 	c.s.mu.Unlock()
 	if !ok {
-		return "", refInfo{}, refuse("unknown ref %s: run `studio browser snapshot` on the current page first", m[1])
+		return "", refInfo{}, unknownRef{ref: m[1], none: none}
 	}
 	return m[1], info, nil
+}
+
+// freshSnapshotLimit is how much of a fresh snapshot a refusal of an unknown ref carries.
+const freshSnapshotLimit = 4 << 10
+
+// staleRef turns element's refusal of an unknown ref into what the agent needs to go on: that
+// the page changed, where it is now (url) and a fresh snapshot, cut to about 4 KB, whose refs
+// replace the old ones. Other errors pass as they are.
+func (c *call) staleRef(ctx context.Context, err error, url string) error {
+	var u unknownRef
+	if !errors.As(err, &u) {
+		return err
+	}
+	msg := fmt.Sprintf("unknown ref %s: the page changed since the snapshot that had it, and is at %s now. %s", u.ref, url, refsGone)
+	if !u.none {
+		msg = fmt.Sprintf("unknown ref %s: the last snapshot of the page at %s has no such ref.", u.ref, url)
+	}
+	res, serr := c.snapshot(ctx, nil)
+	text, _ := res.(string)
+	if serr != nil || text == "" {
+		return refuse("%s Run `studio browser snapshot` to see the page before you act on it.", c.scrub(msg))
+	}
+	if len(text) > freshSnapshotLimit {
+		text = clip(text, freshSnapshotLimit) + "\n(cut: run `studio browser snapshot` for the whole page)"
+	}
+	// The snapshot is the page's text, which an error doesn't pass through cleaned.
+	return refuse("%s Nothing was done. A fresh snapshot, whose refs to use instead:\n%s", c.scrub(msg), cleanText(text))
 }
 
 // authorize applies the policy to an action, asking the user when it says so.
@@ -314,7 +359,8 @@ func (c *call) authorize(ctx context.Context, r Request, url, text string) error
 // is one. What the user approves is that element on that site: an approval or a grant made
 // for it covers only an element that still says the same about itself (fieldPrint), as a
 // page can change under a ref without changing its address, and once the user allowed it
-// the page must still be on the site.
+// the page must still be on the site. A page action the hold ends on undecided, or that the
+// user denies, stops the page actions after it (blockedBy).
 func (c *call) authorizeOn(ctx context.Context, r Request, url, text string, onPage bool, ref string) error {
 	r.Digest = textDigest(text)
 	patterns, err := c.s.Store.BrowserPatterns(ctx, c.st.env, c.st.teammate)
@@ -329,6 +375,11 @@ func (c *call) authorizeOn(ctx context.Context, r Request, url, text string, onP
 		c.s.record(ctx, c.st, c.pg, entry{actor: "agent", sandbox: c.sb.ID, action: r.Action, target: target(r.Role, r.Label), url: url, outcome: "denied", detail: reason})
 		return refuse("%s", reason)
 	}
+	// After a deny pattern had its say: the agent's own dev server needs no approval.
+	if c.ownLocalhost(ctx, r, url) {
+		c.allowedBy = "own localhost"
+		return nil
+	}
 	print := ""
 	if ref != "" {
 		print = c.s.fieldPrint(ctx, c.st, c.pg, ref)
@@ -337,6 +388,12 @@ func (c *call) authorizeOn(ctx context.Context, r Request, url, text string, onP
 	if c.s.takeGrant(c.st, c.pg.id, r) {
 		return nil
 	}
+	key := ""
+	if r.Action == "press" {
+		key = text
+	}
+	what := actionText(r, key)
+	chain := slices.Contains(pageActions, r.Action)
 	teammate, _ := c.s.Store.Teammate(ctx, c.st.env, c.st.teammate)
 	p := ActionPayload{TeammateID: c.st.teammate, TeammateName: teammate.Name, SandboxID: c.sb.ID, SandboxName: c.sb.Name,
 		Session: c.pg.id, Action: r.Action, Origin: r.Origin, URL: url, Role: r.Role, Label: r.Label, Text: clip(text, 500), Digest: r.Digest}
@@ -366,9 +423,15 @@ func (c *call) authorizeOn(ctx context.Context, r Request, url, text string, onP
 		}
 		return nil
 	case store.StatusPending:
-		return refuse("waiting for the user to approve %s on %s in Studio; call again in a minute to retry", r.Action, r.Origin)
+		if chain {
+			c.waitOn(r, a.ID, what, false)
+		}
+		return refuse("%s", waitingLine(what, r.Origin))
 	}
-	return refuse("the user did not allow %s on %s", r.Action, r.Origin)
+	if chain {
+		c.waitOn(r, a.ID, what, true)
+	}
+	return refuse("the user did not allow %s on %s", what, r.Origin)
 }
 
 // stillThere checks, once the user allowed an action, that the page is still on the site the
@@ -405,7 +468,7 @@ func (c *call) act(ctx context.Context, action, ref string, args []string, text,
 	var info refInfo
 	if ref != "" {
 		if ref, info, err = c.element(ref); err != nil {
-			return nil, err
+			return nil, c.staleRef(ctx, err, url)
 		}
 		args[1] = "@" + ref
 	}
@@ -413,8 +476,15 @@ func (c *call) act(ctx context.Context, action, ref string, args []string, text,
 	if r.Origin == "" {
 		return nil, refuse("the page is not a web page (%s); open one first with `studio browser open`", clip(url, 100))
 	}
+	if err := c.blockedBy(ctx, r); err != nil {
+		return nil, err
+	}
 	if err := c.authorizeOn(ctx, r, url, text, true, ref); err != nil {
 		return nil, err
+	}
+	c.settled(r)
+	if c.allowedBy != "" {
+		detail = strings.TrimSpace(detail + " (" + c.allowedBy + ")")
 	}
 	c.s.mu.Lock()
 	visible := c.pg.visible || c.pg.hasPassword
@@ -436,6 +506,9 @@ func (c *call) act(ctx context.Context, action, ref string, args []string, text,
 	}
 	after, _ := c.currentURL(ctx)
 	c.s.record(ctx, c.st, c.pg, e)
+	if after != url {
+		return c.scrub(fmt.Sprintf("done; the page is at %s now. %s Run `studio browser snapshot` to see it.", after, refsGone)), nil
+	}
 	return c.scrub(fmt.Sprintf("done; the page is at %s. Run `studio browser snapshot` to see it.", after)), nil
 }
 
@@ -530,7 +603,7 @@ func (c *call) openPage(ctx context.Context, url, origin string) (string, error)
 		if rerr == nil && Origin(at) == origin {
 			e.outcome, e.detail = "ok", "the reply did not arrive, so there is no screenshot"
 			c.s.record(ctx, c.st, c.pg, e)
-			return c.scrub(fmt.Sprintf("opened %s, but its reply did not arrive (%v), so there is no screenshot or title. The page is at %s. Run `studio browser snapshot` to see the page.", url, err, at)), nil
+			return c.scrub(fmt.Sprintf("opened %s, but its reply did not arrive (%v), so there is no screenshot or title. The page is at %s. %s Run `studio browser snapshot` to see the page.", url, err, at, refsGone)), nil
 		}
 		msg := c.scrub(lostMessage("studio browser open", err, rerr == nil, at))
 		e.outcome, e.detail = "failed", msg
@@ -552,7 +625,7 @@ func (c *call) openPage(ctx context.Context, url, origin string) (string, error)
 	c.s.mu.Unlock()
 	e.detail = v.Title
 	c.s.record(ctx, c.st, c.pg, e)
-	return Scrub(fmt.Sprintf("opened %s (%s). Run `studio browser snapshot` to see the page.", v.URL, v.Title), secrets), nil
+	return Scrub(fmt.Sprintf("opened %s (%s). %s Run `studio browser snapshot` to see the page.", v.URL, v.Title, refsGone), secrets), nil
 }
 
 // sessionNote marks approval subjects of an ephemeral session.
@@ -611,6 +684,7 @@ func (c *call) snapshot(ctx context.Context, params json.RawMessage) (any, error
 	}
 	c.pg.refs = refs
 	c.s.mu.Unlock()
+	c.forgetDenial()
 	if text == "" {
 		text = "(no elements)"
 	}
@@ -777,11 +851,11 @@ func (c *call) getText(ctx context.Context, params json.RawMessage) (any, error)
 	if err := decode(params, &in); err != nil {
 		return nil, err
 	}
+	url, _ := c.currentURL(ctx)
 	ref, info, err := c.element(in.Ref)
 	if err != nil {
-		return nil, err
+		return nil, c.staleRef(ctx, err, url)
 	}
-	url, _ := c.currentURL(ctx)
 	if err := c.authorizeOn(ctx, Request{Action: "get_text", Origin: Origin(url), Role: info.Role, Label: info.Name}, url, "", true, ref); err != nil {
 		return nil, err
 	}
@@ -890,5 +964,5 @@ func (c *call) back(ctx context.Context, params json.RawMessage) (any, error) {
 	}
 	after, _ := c.currentURL(ctx)
 	c.s.record(ctx, c.st, c.pg, entry{actor: "agent", sandbox: c.sb.ID, action: "back", url: after, outcome: "ok", shot: shot})
-	return c.scrub("went back to " + after), nil
+	return c.scrub("went back to " + after + ". " + refsGone), nil
 }

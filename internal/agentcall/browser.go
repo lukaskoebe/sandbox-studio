@@ -14,12 +14,22 @@ const browserHelp = `Your browser, a separate VM Studio runs: open a page, snaps
 elements; --full adds the page's text. Grep a snapshot rather than reading it all, and loop in
 the shell over many pages.
 
-An action on a new site waits for the user's approval: the command exits 75, and --wait asks
-again until they decide. Log in with fill-credential: Studio fills the vault secret itself after
-the user approves, and you never see its value. Script, cookie and storage access is not
-available. A screenshot is an image file whose path is printed: read the file to see it, and
-show it to the user in your message as ![what it shows](<the path>). To see a page as a phone
-or a laptop shows it, set viewport phone (or tablet, laptop, desktop, 375x667) first.
+An action on a new site waits for the user's approval: the command exits 75 and its last line
+says what waits, and --wait asks again until they decide. Clicks and typing on a server of your
+own at localhost need none, unless the user turned that off. Refs last until the page changes: take
+a new snapshot after open, or after an action that moved the page. Chain the steps of a form
+with && and --wait:
+
+  studio browser fill e1 ada --wait && studio browser click e3 --wait
+
+While one action waits for the user, or after they denied it, the page's later actions are
+refused, so a chain never runs on without it.
+
+Log in with fill-credential: Studio fills the vault secret itself after the user approves, and
+you never see its value. Script, cookie and storage access is not available. A screenshot is an
+image file whose path is printed: read the file to see it, and show it to the user in your
+message as ![what it shows](<the path>). To see a page as a phone or a laptop shows it, set
+viewport phone (or tablet, laptop, desktop, 375x667) first.
 
 For a throwaway browser that keeps no cookies or storage, open --ephemeral, pass the session it
 prints to the other commands as --session, and close it when done. open --tab does the same with

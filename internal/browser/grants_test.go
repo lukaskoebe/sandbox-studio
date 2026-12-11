@@ -92,7 +92,7 @@ func TestActionAllowedForATimeIsAGrant(t *testing.T) {
 	f.svc.mu.Lock()
 	f.svc.states[f.ada.ID].grants = nil
 	f.svc.mu.Unlock()
-	if _, err := f.call(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`); err == nil || !strings.Contains(err.Error(), "call again") {
+	if _, err := f.call(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`); err == nil || !strings.HasPrefix(err.Error(), "waiting for approval:") {
 		t.Fatalf("a click after its pattern was revoked: %v", err)
 	}
 }

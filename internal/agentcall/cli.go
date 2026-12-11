@@ -631,11 +631,18 @@ func studioRemote(ctx context.Context, env CLIEnv) (forge, repo string, ok bool)
 // the user decides.
 func invoke(ctx context.Context, c Caller, tool string, inv invocation, env CLIEnv) int {
 	result, err := call(ctx, c, tool, inv.params)
+	told := false
 	for err != nil && waitingError(err) {
+		// The refusal says what waits for whom: it is the last line, so an agent that reads
+		// only the tail sees it, and --wait says it once as it starts waiting.
 		if !inv.wait {
+			fmt.Fprintln(env.Stderr, "studio: run it again once the user decided, or with --wait to wait for it")
 			fmt.Fprintf(env.Stderr, "studio: %v\n", err)
-			fmt.Fprintln(env.Stderr, "studio: waiting for the user; run it again later, or with --wait")
 			return ExitWaiting
+		}
+		if !told {
+			fmt.Fprintf(env.Stderr, "studio: %v\n", err)
+			told = true
 		}
 		if !sleep(ctx, env.Poll) {
 			return ExitFailed
@@ -815,7 +822,7 @@ func sleep(ctx context.Context, d time.Duration) bool {
 // asking again later may go through.
 func waitingError(err error) bool {
 	msg := strings.ToLower(err.Error())
-	return strings.HasPrefix(msg, "waiting for the user") || strings.Contains(msg, "call again")
+	return strings.HasPrefix(msg, "waiting for approval:") || strings.HasPrefix(msg, "waiting for the user") || strings.Contains(msg, "call again")
 }
 
 // awaiting is a result whose status says the user hasn't decided yet.

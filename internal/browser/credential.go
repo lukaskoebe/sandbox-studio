@@ -144,7 +144,7 @@ func (c *call) fillCredential(ctx context.Context, params json.RawMessage) (any,
 	}
 	ref, info, err := c.element(in.Ref)
 	if err != nil {
-		return nil, err
+		return nil, c.staleRef(ctx, err, pageURL)
 	}
 	origin := Origin(pageURL)
 	sec, err := c.s.credential(ctx, c.st.env, c.st.teammate, c.sb.ID, in.Name, pageURL)
@@ -156,6 +156,9 @@ func (c *call) fillCredential(ctx context.Context, params json.RawMessage) (any,
 		return nil, err
 	}
 	r := Request{Action: "fill_credential", Origin: origin, Role: info.Role, Label: info.Name}
+	if err := c.blockedBy(ctx, r); err != nil {
+		return nil, err
+	}
 	if v, reason := Decide(r, patterns); v == Deny {
 		c.s.record(ctx, c.st, c.pg, entry{actor: "agent", sandbox: c.sb.ID, action: r.Action, target: target(info.Role, info.Name), url: pageURL, outcome: "denied", detail: reason})
 		return nil, refuse("%s", reason)
@@ -166,6 +169,7 @@ func (c *call) fillCredential(ctx context.Context, params json.RawMessage) (any,
 	result := map[string]string{"filled": ref, "credential": in.Name}
 	// A retry after the user approved while the agent was not waiting.
 	if o, ok := c.s.finishedOutcome(key); ok {
+		c.settled(r)
 		if o.err != nil {
 			return nil, userError{o.err}
 		}
@@ -212,10 +216,16 @@ func (c *call) fillCredential(ctx context.Context, params json.RawMessage) (any,
 	case <-o.done:
 	case <-hold.C:
 		st, _ := c.s.Store.Approval(ctx, c.st.env, a.ID)
+		what := "fill credential " + in.Name
+		if t := target(info.Role, info.Name); t != "" {
+			what += " into " + t
+		}
 		if st.Status == store.StatusPending {
-			return nil, refuse("waiting for the user to approve credential %s in Studio; call again in a minute to retry", in.Name)
+			c.waitOn(r, a.ID, what, false)
+			return nil, refuse("%s", waitingLine(what, origin))
 		}
 		if st.Status != store.StatusApproved {
+			c.waitOn(r, a.ID, what, true)
 			return nil, refuse("the user did not allow credential %s here", in.Name)
 		}
 		return nil, refuse("the credential is being filled; call again to see the result")
@@ -223,6 +233,7 @@ func (c *call) fillCredential(ctx context.Context, params json.RawMessage) (any,
 		return nil, ctx.Err()
 	}
 	c.s.finishedOutcome(key) // consumed here
+	c.settled(r)
 	if o.err != nil {
 		return nil, userError{o.err}
 	}

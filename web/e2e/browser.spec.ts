@@ -1123,6 +1123,34 @@ test("while you drive, an agent works in a tab of its own, unless switched off",
   expect(refused.error).toContain("turned off tabs of your own")
 })
 
+// Clicks and typing on the agent's own localhost need no approval unless the teammate's
+// switch is off; it is on for a new teammate.
+test("own localhost without asking is on by default and turns off", async ({
+  page,
+  api,
+  env,
+}) => {
+  const tm = await addTeammate(
+    api,
+    env,
+    `Ada ${Math.random().toString(36).slice(2, 8)}`
+  )
+  await page.goto(`/e/${env}/teammates/${tm}?profile=settings&open=browser`)
+  const own = page.getByRole("switch", { name: "Own localhost without asking" })
+  await expect(own).toBeChecked()
+  await expect(page.getByText("Deny rules still apply")).toBeVisible()
+  await own.click()
+  await expect(own).not.toBeChecked()
+  await expect
+    .poll(async () => {
+      const list = (await api.json<
+        { id: string; browserOwnLocalhost: boolean }[]
+      >("GET", `/api/environments/${env}/teammates`))!
+      return list.find((t) => t.id === tm)?.browserOwnLocalhost
+    })
+    .toBe(false)
+})
+
 // The fake browser saves nothing, so its downloads and the send are answered here.
 test("a download is sent to the computer picked by name, and the toast names that one", async ({
   page,

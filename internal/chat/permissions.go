@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"reflect"
 	"regexp"
 	"slices"
@@ -534,13 +535,21 @@ func (s *Service) dismissStalePermission(ctx context.Context, a store.Approval, 
 
 // CreateElicitation shows a form question and waits for the answer.
 func (l *live) CreateElicitation(ctx context.Context, req acp.ElicitationRequest) (acp.ElicitationResponse, error) {
-	if err := validateQuestionSchema(req.RequestedSchema); err != nil {
-		l.s.log().Warn("chat: invalid question schema", "chat", l.chatID, "err", err)
-		return acp.ElicitationResponse{Action: acp.ElicitCancel}, nil
+	invalid := validateQuestionSchema(req.RequestedSchema)
+	if invalid != nil {
+		l.s.log().Warn("chat: invalid question schema", "chat", l.chatID, "err", invalid)
 	}
 	l.mu.Lock()
 	r := l.turn
 	if r == nil || r.cancelled || r.ended || (req.SessionID != "" && req.SessionID != l.session) || (req.Mode != "" && req.Mode != "form") {
+		l.mu.Unlock()
+		return acp.ElicitationResponse{Action: acp.ElicitCancel}, nil
+	}
+	if invalid != nil {
+		// The chat says so: a question dropped without a trace looks like an agent that never asked.
+		e, ch := r.f.add(KindMarker, &MarkerBody{Kind: MarkerError, Text: clip("The agent asked a question Studio can't show, so it was cancelled ("+invalid.Error()+"): "+oneLine(req.Message, 300), 4096)})
+		e.dirty = true
+		l.write(r, ch)
 		l.mu.Unlock()
 		return acp.ElicitationResponse{Action: acp.ElicitCancel}, nil
 	}
@@ -681,17 +690,74 @@ func validateQuestionSchema(schemaRaw json.RawMessage) error {
 
 // The enforced validation subset is type, properties, required, enum, const,
 // additionalProperties, items, minLength, maxLength, pattern, minimum, maximum,
-// exclusiveMinimum, exclusiveMaximum, minItems, maxItems, uniqueItems, minProperties
-// and maxProperties. Annotation keywords $schema, $id, $comment, title, description,
-// default, examples, deprecated, readOnly and writeOnly are retained but ignored.
-// References, combinators and every other validation keyword are rejected; this is
-// intentionally not a general JSON Schema implementation.
+// exclusiveMinimum, exclusiveMaximum, minItems, maxItems, uniqueItems, minProperties,
+// maxProperties and format (email, uri, date and date-time are checked, others are
+// annotations). Labelled options, as the elicitation schema writes them, are accepted too:
+// oneOf or anyOf as a list of {const, title, description} options, and enumNames beside an
+// enum. Annotation keywords $schema, $id, $comment, title, description, default, examples,
+// deprecated, readOnly and writeOnly are retained but ignored. References, other combinators
+// and every other validation keyword are rejected; this is intentionally not a general JSON
+// Schema implementation.
 var questionSchemaKeywords = map[string]struct{}{
 	"$schema": {}, "$id": {}, "$comment": {},
 	"title": {}, "description": {}, "default": {}, "examples": {}, "deprecated": {}, "readOnly": {}, "writeOnly": {},
 	"type": {}, "properties": {}, "required": {}, "enum": {}, "const": {}, "additionalProperties": {}, "items": {},
 	"minLength": {}, "maxLength": {}, "pattern": {}, "minimum": {}, "maximum": {}, "exclusiveMinimum": {}, "exclusiveMaximum": {},
 	"minItems": {}, "maxItems": {}, "uniqueItems": {}, "minProperties": {}, "maxProperties": {},
+	"oneOf": {}, "anyOf": {}, "enumNames": {}, "format": {},
+}
+
+// labelledOptions are the options of oneOf or anyOf: each a const with an optional title and
+// description, and nothing else.
+func labelledOptions(raw any, name string) ([]any, error) {
+	list, ok := raw.([]any)
+	if !ok || len(list) == 0 {
+		return nil, fmt.Errorf("%s must be a list of options", name)
+	}
+	consts := make([]any, 0, len(list))
+	for _, item := range list {
+		opt, ok := item.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%s options must be objects", name)
+		}
+		c, ok := opt["const"]
+		if !ok {
+			return nil, fmt.Errorf("%s options need a const", name)
+		}
+		for key, v := range opt {
+			switch key {
+			case "const":
+			case "title", "description":
+				if _, ok := v.(string); !ok {
+					return nil, fmt.Errorf("%s option %s must be a string", name, key)
+				}
+			default:
+				return nil, fmt.Errorf("unsupported keyword %q in a %s option", key, name)
+			}
+		}
+		consts = append(consts, c)
+	}
+	return consts, nil
+}
+
+// checkFormat checks a string against the formats the elicitation schema names; other
+// formats are only annotations.
+func checkFormat(format, v string) bool {
+	switch format {
+	case "email":
+		at := strings.LastIndex(v, "@")
+		return at > 0 && at < len(v)-1 && !strings.ContainsAny(v, " \t\n")
+	case "uri":
+		u, err := url.Parse(v)
+		return err == nil && u.Scheme != ""
+	case "date":
+		_, err := time.Parse(time.DateOnly, v)
+		return err == nil
+	case "date-time":
+		_, err := time.Parse(time.RFC3339, v)
+		return err == nil
+	}
+	return true
 }
 
 func validateSchemaDefinition(schema map[string]any, depth int) error {
@@ -745,6 +811,30 @@ func validateSchemaDefinition(schema map[string]any, depth int) error {
 	if raw, ok := schema["enum"]; ok {
 		if _, ok := raw.([]any); !ok {
 			return fmt.Errorf("enum must be an array")
+		}
+	}
+	if raw, ok := schema["enumNames"]; ok {
+		names, ok := raw.([]any)
+		values, _ := schema["enum"].([]any)
+		if !ok || len(names) != len(values) {
+			return fmt.Errorf("enumNames must be an array as long as enum")
+		}
+		for _, n := range names {
+			if _, ok := n.(string); !ok {
+				return fmt.Errorf("enumNames entries must be strings")
+			}
+		}
+	}
+	for _, name := range []string{"oneOf", "anyOf"} {
+		if raw, ok := schema[name]; ok {
+			if _, err := labelledOptions(raw, name); err != nil {
+				return err
+			}
+		}
+	}
+	if raw, ok := schema["format"]; ok {
+		if _, ok := raw.(string); !ok {
+			return fmt.Errorf("format must be a string")
 		}
 	}
 	if raw, ok := schema["properties"]; ok {
@@ -833,6 +923,19 @@ func validateSchemaValue(value any, schema map[string]any, path string) error {
 	}
 	if raw, ok := schema["const"]; ok && !reflect.DeepEqual(value, raw) {
 		return fmt.Errorf("%s does not match the required value", path)
+	}
+	for _, name := range []string{"oneOf", "anyOf"} {
+		if raw, ok := schema[name]; ok {
+			consts, _ := labelledOptions(raw, name)
+			if !slices.ContainsFunc(consts, func(c any) bool { return reflect.DeepEqual(value, c) }) {
+				return fmt.Errorf("%s is not one of the options", path)
+			}
+		}
+	}
+	if format, ok := schema["format"].(string); ok {
+		if v, ok := value.(string); ok && !checkFormat(format, v) {
+			return fmt.Errorf("%s is not a valid %s", path, format)
+		}
 	}
 	switch v := value.(type) {
 	case map[string]any:

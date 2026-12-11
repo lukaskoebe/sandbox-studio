@@ -678,7 +678,7 @@ func TestActionApprovalAndRemember(t *testing.T) {
 	// Not answered within the hold: the agent is told to retry, and the retry after the
 	// user allowed goes through without asking again.
 	f.svc.Hold = 100 * time.Millisecond
-	if _, err := f.call(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`); err == nil || !strings.Contains(err.Error(), "call again") {
+	if _, err := f.call(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`); err == nil || !strings.HasPrefix(err.Error(), "waiting for approval:") {
 		t.Fatalf("unanswered: %v", err)
 	}
 	// Allowed for this origin from now on.
@@ -1528,12 +1528,12 @@ func TestActionApprovalHoldsForItsElementAndSite(t *testing.T) {
 
 	// Allowed after the hold, but the button under e4 is another one by the retry.
 	f.svc.Hold = 100 * time.Millisecond
-	if _, err := f.call(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`); err == nil || !strings.Contains(err.Error(), "call again") {
+	if _, err := f.call(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`); err == nil || !strings.HasPrefix(err.Error(), "waiting for approval:") {
 		t.Fatalf("unanswered: %v", err)
 	}
 	allow(f.pending(KindAction))
 	relabel("Delete account")
-	if _, err := f.call(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`); err == nil || !strings.Contains(err.Error(), "call again") {
+	if _, err := f.call(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`); err == nil || !strings.HasPrefix(err.Error(), "waiting for approval:") {
 		t.Fatalf("a grant for another element: %v", err)
 	}
 	if clicked() {

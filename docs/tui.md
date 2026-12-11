@@ -362,7 +362,8 @@ The transcript:
     `i` ignores it. It is decided as its row on Home is. `←/→` move over its choices as
     buttons, and `space` or `enter` presses one.
   - a question: `i` skips it (`decline`). One with no field takes `1` for OK; a choice, or yes
-    or no, takes `1`–`9`; text or a number takes `r`, which opens a line for the answer in the
+    or no, takes `1`–`9`, listed by its title (`oneOf`, `anyOf`, or `enumNames` beside an
+    `enum`) and answered with its value; text or a number takes `r`, which opens a line for the answer in the
     notice line. The answer goes to `POST .../chats/{chat}/items/{item}/answer` with
     `{action: "accept", content: {field: value}}`, as the web's form sends it. A question with
     several fields, or a list, is a form; its keys print the chat's URL instead.

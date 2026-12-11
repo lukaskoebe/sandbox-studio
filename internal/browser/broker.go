@@ -191,11 +191,15 @@ type page struct {
 	// user shares them.
 	handback, handbackPages string
 	control                 string // the agent's pending request for the session back, if any
-	refs                    map[string]refInfo
-	url                     string
-	loading                 string          // the site an allowed navigation is loading, until url is known
-	secrets                 []string        // credential values filled in this run, for Scrub
-	credRefs                map[string]bool // refs Studio filled with a credential
+	// waiting is the agent's action that waits for the user, or that the user denied, which
+	// stops the page-changing actions after it until it is decided, retried or the page
+	// navigates (blockedBy).
+	waiting  *waitingFor
+	refs     map[string]refInfo
+	url      string
+	loading  string          // the site an allowed navigation is loading, until url is known
+	secrets  []string        // credential values filled in this run, for Scrub
+	credRefs map[string]bool // refs Studio filled with a credential
 	// visible is set when a credential went into a field that shows it: agent screenshots,
 	// history screenshots and frames stop until the page changes.
 	visible bool
@@ -548,12 +552,14 @@ func (st *state) reset() {
 	st.session, st.grants, st.eph, st.sites, st.hosts = "", nil, nil, nil, nil
 	st.fwdFrom, st.fwdPorts = "", nil
 	st.url, st.loading, st.refs, st.credRefs, st.secrets, st.visible, st.hasPassword = "", "", nil, nil, nil, false, false
+	st.waiting = nil
 	st.frame, st.frameAt, st.size = nil, time.Time{}, nil
 }
 
 // navigated forgets what belonged to the previous page: url is another document.
 func (pg *page) navigated(url string) {
 	pg.url, pg.loading, pg.refs, pg.credRefs, pg.visible, pg.hasPassword = url, "", nil, nil, false, false
+	pg.waiting = nil
 	pg.turn.saw(url)
 }
 
@@ -582,7 +588,7 @@ func (pg *page) observedURL(url string) {
 		if pg.url != "" && !samePage(pg.url, url) {
 			pg.hasPassword = false
 		}
-		pg.url, pg.refs, pg.credRefs = url, nil, nil
+		pg.url, pg.refs, pg.credRefs, pg.waiting = url, nil, nil, nil
 	}
 	pg.loading = ""
 	pg.turn.saw(url)

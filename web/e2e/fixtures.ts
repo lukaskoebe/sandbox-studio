@@ -33,6 +33,8 @@ export type GuestState = {
     harness: string
     prompts: unknown[]
     outcomes: { outcome: { outcome: string; optionId?: string } }[]
+    /** The answers to its questions, in order. */
+    answers: { action: string; content?: unknown }[]
     steers: unknown[]
     /** The models the chat's agent was switched to, in order. */
     models: string[]
