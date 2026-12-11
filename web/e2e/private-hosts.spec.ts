@@ -198,11 +198,23 @@ test("an entry for this machine's own address says so, and opens its port under 
       "Port 8123 is open under This machine: computers connect to host.studio.internal."
     )
     await expect(row.getByRole("button", { name: /^Open port/ })).toHaveCount(0)
+    // The note no longer says to open the port that is open.
+    await expect(row.getByRole("note")).toHaveText(
+      "192.168.178.40 is this machine's own address, which computers never reach by address."
+    )
     await expect
       .poll(() =>
         api.json<number[]>("GET", `/api/environments/${env}/host-ports`)
       )
       .toEqual([8123])
+
+    // On a phone the entry and its note take the row's width; its ports go under them.
+    await page.setViewportSize({ width: 390, height: 844 })
+    const noteBox = (await row.getByRole("note").boundingBox())!
+    const rowBox = (await row.boundingBox())!
+    expect(noteBox.width).toBeGreaterThan(rowBox.width - 60)
+    const portsBox = (await row.getByText("Ports 8123").boundingBox())!
+    expect(portsBox.y).toBeGreaterThan(noteBox.y + noteBox.height - 1)
   } finally {
     await api.json("PUT", url, {
       hosts: before.map((h) => ({ host: h.host, ports: h.ports ?? [] })),

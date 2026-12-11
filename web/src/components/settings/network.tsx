@@ -245,11 +245,13 @@ function LocalNetworkSection({ env }: { env: string }) {
                   />
                 </li>
               ) : (
+                // On a phone the entry and its notes take the row's width, its ports and
+                // buttons the line under them.
                 <li
                   key={h.host}
-                  className="flex min-h-(--wb-row) items-center gap-3 px-3 py-1.5"
+                  className="flex min-h-(--wb-row) items-center gap-3 px-3 py-1.5 max-sm:flex-wrap max-sm:gap-y-1"
                 >
-                  <span className="grid min-w-0 flex-1 gap-0.5">
+                  <span className="grid min-w-0 flex-1 gap-0.5 max-sm:basis-full">
                     <span className="truncate font-mono">{h.host}</span>
                     {/* The name of this machine's own address reaches nothing. */}
                     {!(h.unreachable && isAddress(h.host)) && (
@@ -269,7 +271,7 @@ function LocalNetworkSection({ env }: { env: string }) {
                       />
                     )}
                   </span>
-                  <span className="shrink-0 font-mono text-caption text-muted-foreground">
+                  <span className="shrink-0 font-mono text-caption text-muted-foreground max-sm:mr-auto">
                     Ports {portsOf(h).join(", ")}
                   </span>
                   <span className="flex shrink-0 items-center">
@@ -594,6 +596,13 @@ function HostUnreachable({
   const ports = portsOf(entry)
   const closed = open ? ports.filter((p) => !open.includes(p)) : []
   const many = ports.length > 1
+  // Once its ports are open under This machine, the line below says how computers reach them:
+  // the note keeps why the address isn't, without the advice to open them (internal/gateway's
+  // PrivateHostUnreachable ends with it).
+  const opened = isAddress(entry.host) && !!open && closed.length === 0
+  const note = opened
+    ? (entry.unreachable ?? "").split(" For a service on this machine,")[0]
+    : entry.unreachable
   return (
     <span className="grid justify-items-start gap-1.5">
       <span
@@ -601,7 +610,7 @@ function HostUnreachable({
         className="flex gap-1.5 text-caption/relaxed whitespace-normal text-amber-700 dark:text-amber-400"
       >
         <WarningIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
-        <span>{entry.unreachable}</span>
+        <span>{note}</span>
       </span>
       {isAddress(entry.host) &&
         open &&
