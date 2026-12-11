@@ -34,3 +34,26 @@ func TestAnonymize(t *testing.T) {
 		t.Errorf("count %d", n)
 	}
 }
+
+func TestReplacerGivesEachValueItsOwnStandIn(t *testing.T) {
+	names := []Name{{"checkout-service", "computer"}, {"billing", "computer"}, {"devbox", "machine"}}
+	var r Replacer
+	got, n := r.Anonymize("checkout-service reached git.corp.internal from 10.0.0.12; billing reached nas.local; "+
+		"checkout-service again reached GIT.corp.internal as sam@example.com from /home/sam/data on devbox", names)
+	want := "<computer-1> reached <host-1> from <ip-1>; <computer-2> reached <host-2>; " +
+		"<computer-1> again reached <host-1> as <email-1> from /home/<user-1>/data on <machine-1>"
+	if got != want {
+		t.Errorf("Replacer\n got %q\nwant %q", got, want)
+	}
+	if n != 10 {
+		t.Errorf("count %d", n)
+	}
+	// The same replacer keeps its stand-ins across texts.
+	if got, _ := r.Anonymize("then nas.local and mia@example.com and sam@example.com", nil); got != "then <host-2> and <email-2> and <email-1>" {
+		t.Errorf("second text: %q", got)
+	}
+	// A URL's host and path each get theirs.
+	if got, _ := r.Anonymize("https://git.corp.internal/team/app and https://git.corp.internal/team/app", nil); got != "https://<host-1>/<path-1> and https://<host-1>/<path-1>" {
+		t.Errorf("URL: %q", got)
+	}
+}

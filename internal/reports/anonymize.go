@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -61,8 +62,43 @@ var publicHosts = map[string]bool{
 // Anonymize takes out of text what could tell who sent it: the names Studio knows (the
 // computer's, the teammate's, repositories and hosts), email addresses, IP addresses, the
 // user part of home folders, the names of projects under /workspace, hosts that aren't
-// public services, and secrets. It returns the text and how many things it replaced.
+// public services, and secrets. It returns the text and how many things it replaced. Every
+// replacement is its kind's label, such as <host>.
 func Anonymize(text string, names []Name) (string, int) {
+	return anonymize(text, names, func(label, _ string) string { return "<" + label + ">" })
+}
+
+// Replacer anonymizes as Anonymize does, but gives each value a stand-in of its own that
+// stays the same for every text it replaces: the first host it meets reads <host-1> wherever
+// it appears, the next <host-2>. Diagnostics reports use it, so a log still says which lines
+// are about the same computer. The zero value is ready to use; it is not safe for concurrent
+// use.
+type Replacer struct {
+	seen map[string]string // label and value, lower case, → stand-in
+	next map[string]int    // label → the last number given
+}
+
+// Anonymize replaces what Anonymize would, each value by its own numbered stand-in.
+func (r *Replacer) Anonymize(text string, names []Name) (string, int) {
+	return anonymize(text, names, r.stand)
+}
+
+func (r *Replacer) stand(label, value string) string {
+	if r.seen == nil {
+		r.seen, r.next = map[string]string{}, map[string]int{}
+	}
+	key := label + "\x00" + strings.ToLower(value)
+	if s, ok := r.seen[key]; ok {
+		return s
+	}
+	r.next[label]++
+	s := "<" + label + "-" + strconv.Itoa(r.next[label]) + ">"
+	r.seen[key] = s
+	return s
+}
+
+// anonymize is Anonymize with stand giving the stand-in for a value of a kind (label).
+func anonymize(text string, names []Name, stand func(label, value string) string) (string, int) {
 	n := 0
 	sub := func(re *regexp.Regexp, s string, f func(m string) string) string {
 		return re.ReplaceAllStringFunc(s, func(m string) string {
@@ -73,54 +109,55 @@ func Anonymize(text string, names []Name) (string, int) {
 			return r
 		})
 	}
-	text = sub(secretPattern, text, func(string) string { return "<secret>" })
+	text = sub(secretPattern, text, func(m string) string { return stand("secret", m) })
 	text = sub(tokenPattern, text, func(m string) string {
 		if looksLikeToken(m) {
-			return "<secret>"
+			return stand("secret", m)
 		}
 		return m
 	})
-	text = sub(urlPattern, text, anonymizeURL)
+	text = sub(urlPattern, text, func(m string) string { return anonymizeURL(m, stand) })
 	text = sub(scpPattern, text, func(m string) string {
-		host := strings.ToLower(scpPattern.FindStringSubmatch(m)[1])
+		g := scpPattern.FindStringSubmatch(m)
+		host := strings.ToLower(g[1])
 		if _, ok := publicHosts[host]; !ok {
-			host = "<host>"
+			host = stand("host", host)
 		}
-		return "git@" + host + ":<repository>"
+		return "git@" + host + ":" + stand("repository", m[strings.LastIndexByte(m, ':')+1:])
 	})
-	text = privateHosts(text, &n)
+	text = privateHosts(text, &n, stand)
 	text = sub(emailPattern, text, func(m string) string {
 		if strings.HasPrefix(m, "git@") {
 			return m // an SSH remote's user, kept above
 		}
-		return "<email>"
+		return stand("email", m)
 	})
 	text = sub(ipv4Pattern, text, func(m string) string {
 		ip := net.ParseIP(strings.Split(m, "/")[0])
 		if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
 			return m
 		}
-		return "<ip>"
+		return stand("ip", m)
 	})
 	text = sub(ipv6Pattern, text, func(m string) string {
 		ip := net.ParseIP(m)
 		if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
 			return m
 		}
-		return "<ip>"
+		return stand("ip", m)
 	})
 	text = sub(homePattern, text, func(m string) string {
 		g := homePattern.FindStringSubmatch(m)
-		if g[2] == "agent" || g[2] == "<user>" {
+		if g[2] == "agent" || strings.HasPrefix(g[2], "<") {
 			return m
 		}
-		return g[1] + "<user>"
+		return g[1] + stand("user", g[2])
 	})
 	text = sub(workspace, text, func(m string) string {
 		if strings.HasPrefix(m, "/workspace/<") {
 			return m
 		}
-		return "/workspace/<project>"
+		return "/workspace/" + stand("project", strings.TrimPrefix(m, "/workspace/"))
 	})
 	// Longest first, so a repository named after its computer is replaced whole.
 	names = slices.Clone(names)
@@ -132,13 +169,18 @@ func Anonymize(text string, names []Name) (string, int) {
 		}
 		// Not inside a label already put in, as <computer> would be for a computer named so.
 		re := regexp.MustCompile(`(?i)(^|[^\pL\pN_<])` + regexp.QuoteMeta(t) + `($|[^\pL\pN_>])`)
-		label := "<" + nm.Label + ">"
+		label := stand(nm.Label, t)
 		for {
-			next := re.ReplaceAllString(text, "${1}"+strings.ReplaceAll(label, "$", "$$")+"${2}")
+			replaced := 0
+			next := re.ReplaceAllStringFunc(text, func(m string) string {
+				g := re.FindStringSubmatch(m)
+				replaced++
+				return g[1] + label + g[2]
+			})
 			if next == text {
 				break
 			}
-			n += strings.Count(next, label) - strings.Count(text, label)
+			n += replaced
 			text = next
 		}
 	}
@@ -165,7 +207,7 @@ func looksLikeToken(s string) bool {
 // anonymizeURL keeps a URL's scheme, and its host where that is a public service or one of
 // Studio's own; it drops credentials, query and fragment, and the path except on registries
 // and Studio's hosts, since a path names the user's repository or page.
-func anonymizeURL(raw string) string {
+func anonymizeURL(raw string, stand func(label, value string) string) string {
 	trail := ""
 	for strings.ContainsAny(raw[len(raw)-1:], ".,;:!?") {
 		trail = raw[len(raw)-1:] + trail
@@ -173,7 +215,7 @@ func anonymizeURL(raw string) string {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return "<url>" + trail
+		return stand("url", raw) + trail
 	}
 	host := strings.ToLower(u.Hostname())
 	keepPath, public := publicHosts[host]
@@ -184,25 +226,25 @@ func anonymizeURL(raw string) string {
 	case studio, local, public:
 		out += u.Host
 	default:
-		out += "<host>"
+		out += stand("host", host)
 	}
 	switch {
 	case u.Path == "" || u.Path == "/":
 		out += u.Path
 	case host == "git.studio.internal":
 		// git.studio.internal/<forge>/<owner>/<repo>.git
-		out += "/<forge>/<repository>"
+		out += "/" + stand("forge", firstSegment(u.Path)) + "/" + stand("repository", u.Path)
 	case studio || local || keepPath:
 		out += u.EscapedPath()
 	default:
-		out += "/<path>"
+		out += "/" + stand("path", u.Path)
 	}
 	return out + trail
 }
 
 // privateHosts replaces the hosts under a suffix for private use that the URL and SSH remote
 // rules left, but not Studio's own, nor a file name such as .env.local or settings.local.json.
-func privateHosts(text string, n *int) string {
+func privateHosts(text string, n *int, stand func(label, value string) string) string {
 	var b strings.Builder
 	last := 0
 	for _, m := range privateHostPattern.FindAllStringIndex(text, -1) {
@@ -213,7 +255,7 @@ func privateHosts(text string, n *int) string {
 			continue
 		}
 		b.WriteString(text[last:m[0]])
-		b.WriteString("<host>")
+		b.WriteString(stand("host", host))
 		last = m[1]
 		*n++
 	}
@@ -222,3 +264,12 @@ func privateHosts(text string, n *int) string {
 }
 
 func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+// firstSegment is the first segment of a URL's path.
+func firstSegment(p string) string {
+	p = strings.TrimPrefix(p, "/")
+	if i := strings.IndexByte(p, '/'); i >= 0 {
+		return p[:i]
+	}
+	return p
+}
