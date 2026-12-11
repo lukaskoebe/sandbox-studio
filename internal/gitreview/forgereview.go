@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -183,7 +184,32 @@ func (s *Service) toolPullRequestRead(ctx context.Context, sb store.Sandbox, par
 		name = f.Name
 	}
 	s.noteRead(sb.ID, prKey{forge: name, repo: owner + "/" + repo, number: in.Number}, f, time.Time{}, info)
-	return info, nil
+	return clipBodies(info, fmt.Sprintf("~/%s/%s/%s/%s/pulls/%d/ has it whole after `studio forge sync`", ForgeDir, forgeFolder(f), owner, repo, in.Number)), nil
+}
+
+// maxReadBody is the most of each text a pull request read carries: its description, and each
+// review's, line comment's and comment's body. A read lists up to 50 of each, which people on
+// the forge wrote at any length, and the answer stays in the agent's context for the rest of its
+// session; 4 KiB holds most of them whole. ~/forge has them in full.
+const maxReadBody = 4 << 10
+
+// clipBodies is info with each text clipped to maxReadBody, rest saying where the whole is. The
+// lists are copies: info itself is kept for ~/forge.
+func clipBodies(info PullRequestInfo, rest string) PullRequestInfo {
+	info.Body = agentproto.ClipText(info.Body, maxReadBody, rest)
+	info.Reviews = slices.Clone(info.Reviews)
+	for i := range info.Reviews {
+		info.Reviews[i].Body = agentproto.ClipText(info.Reviews[i].Body, maxReadBody, rest)
+	}
+	info.LineComments = slices.Clone(info.LineComments)
+	for i := range info.LineComments {
+		info.LineComments[i].Body = agentproto.ClipText(info.LineComments[i].Body, maxReadBody, rest)
+	}
+	info.Comments = slices.Clone(info.Comments)
+	for i := range info.Comments {
+		info.Comments[i].Body = agentproto.ClipText(info.Comments[i].Body, maxReadBody, rest)
+	}
+	return info
 }
 
 func (s *Service) toolPullRequestReview(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {

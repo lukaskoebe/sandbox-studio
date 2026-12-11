@@ -478,3 +478,23 @@ func TestReviewHeadCountsTheCommitsSinceTheDraft(t *testing.T) {
 		}
 	}
 }
+
+// A read clips each text to maxReadBody and says where the whole is; ~/forge keeps the whole,
+// so the info it was given stays as it is.
+func TestPullRequestReadClipsBodies(t *testing.T) {
+	long := strings.Repeat("b", maxReadBody+100)
+	info := PullRequestInfo{Body: long, Reviews: []PRReview{{Body: long}}, LineComments: []PRLineComment{{Body: "short"}},
+		Comments: []PRComment{{Body: long}}}
+	got := clipBodies(info, "see ~/forge")
+	for _, b := range []string{got.Body, got.Reviews[0].Body, got.Comments[0].Body} {
+		if len(b) > maxReadBody+100 || !strings.HasSuffix(b, "…(truncated, 100 more characters; see ~/forge)") {
+			t.Fatalf("clipped: %d bytes, %q", len(b), b[len(b)-60:])
+		}
+	}
+	if got.LineComments[0].Body != "short" {
+		t.Fatalf("short: %q", got.LineComments[0].Body)
+	}
+	if info.Reviews[0].Body != long || info.Comments[0].Body != long {
+		t.Fatal("the read changed what ~/forge keeps")
+	}
+}
