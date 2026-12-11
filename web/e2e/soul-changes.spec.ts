@@ -113,6 +113,25 @@ test("a teammate's soul proposal shows as a diff, and the user's edit is saved",
     "+ Ask before renaming public APIs."
   )
   await expect(patch.locator("[data-op=del]")).toHaveCount(0)
+  // A line that wraps goes on under its own indent, after the mark, never at column 0.
+  const hang = await patch
+    .locator("[data-op=add]")
+    .last()
+    .locator("span")
+    .last()
+    .evaluate((e) => {
+      const s = getComputedStyle(e)
+      return parseFloat(s.paddingLeft) + parseFloat(s.textIndent)
+    })
+  expect(hang).toBe(0)
+  expect(
+    await patch
+      .locator("[data-op=add]")
+      .last()
+      .locator("span")
+      .last()
+      .evaluate((e) => parseFloat(getComputedStyle(e).paddingLeft))
+  ).toBeGreaterThan(0)
 
   // The user edits the proposal: the diff follows the edit, and Apply says it saves the edit.
   await card.getByRole("button", { name: "Edit first" }).click()

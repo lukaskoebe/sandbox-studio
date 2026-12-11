@@ -77,21 +77,36 @@ function PatchLines({ lines, id }: { lines: PatchLine[]; id: string }) {
       data-testid="proposal-patch"
       className="max-h-72 overflow-auto rounded-(--radius) border py-1 font-mono text-xs/relaxed"
     >
-      {lines.map((l, i) => (
-        <span
-          key={i}
-          data-op={l.op}
-          className={cn(
-            "block min-w-0 px-2 break-words whitespace-pre-wrap",
-            l.op === "add" && "bg-emerald-500/15",
-            l.op === "del" && "bg-destructive/10",
-            (l.op === "key" || l.op === "skip") && "text-muted-foreground"
-          )}
-        >
-          {marks[l.op]}
-          {l.op === "skip" ? "…" : l.text}
-        </span>
-      ))}
+      {lines.map((l, i) => {
+        const text = l.op === "skip" ? "…" : l.text
+        // A wrapped line goes on under its own indent, after the mark, so a continuation that
+        // starts with a dash never reads as a removed line.
+        const indent = text.length - text.trimStart().length
+        return (
+          <span
+            key={i}
+            data-op={l.op}
+            className={cn(
+              "grid min-w-0 grid-cols-[2ch_minmax(0,1fr)] px-2",
+              l.op === "add" && "bg-emerald-500/15",
+              l.op === "del" && "bg-destructive/10",
+              (l.op === "key" || l.op === "skip") && "text-muted-foreground"
+            )}
+          >
+            <span className="whitespace-pre select-none">{marks[l.op]}</span>
+            <span
+              className="break-words whitespace-pre-wrap"
+              style={
+                indent
+                  ? { paddingLeft: `${indent}ch`, textIndent: `-${indent}ch` }
+                  : undefined
+              }
+            >
+              {text}
+            </span>
+          </span>
+        )
+      })}
     </div>
   )
 }
