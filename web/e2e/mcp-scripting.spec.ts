@@ -525,6 +525,21 @@ test("a queued call denied with a note tells the agent in its chat", async ({
   await expect(main).toContainText(
     "You denied the call: create_issue on Atlas desk"
   )
+  // The note answers the call: it doesn't name the thread, in the top bar or the sidebar.
+  await expect(
+    page
+      .getByRole("navigation", { name: "Where you are" })
+      .getByRole("button", { name: "Thread options: New chat" })
+  ).toBeVisible()
+  await expect(
+    page.getByRole("link", { name: new RegExp(`^Use the board`) })
+  ).toHaveCount(0)
+  expect(
+    (await api.json<{ chat: { title?: string } }>(
+      "GET",
+      `/api/environments/${env}/chats/${chat.id}`
+    ))!.chat.title ?? ""
+  ).not.toContain("Use the board")
   await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
   await api.dismissApprovals()
 })

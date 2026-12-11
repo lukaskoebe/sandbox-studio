@@ -397,6 +397,23 @@ func steps(updates ...string) []acptest.Step {
 	return out
 }
 
+// A note on a denied call, the first message of its chat, doesn't name the chat.
+func TestANoteDoesNotNameTheChat(t *testing.T) {
+	f := newFixture(t, &acptest.Agent{Turns: []acptest.Turn{{
+		Steps: steps(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Noted"}}`),
+	}}})
+	turn, err := f.s.Send(context.Background(), f.sb.EnvironmentID, f.chat.ID, f.launch(), Prompt{
+		Text:       "Use the board instead.",
+		Suggestion: &FromSuggestion{ID: "a1", Title: "create_issue on Tracker", Call: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, log := f.wait(t, turn.ID); log.Chat.Title != "" {
+		t.Fatalf("title %q", log.Chat.Title)
+	}
+}
+
 func TestChatTurn(t *testing.T) {
 	f := newFixture(t, &acptest.Agent{Turns: []acptest.Turn{{
 		Steps: steps(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hello"}}`,

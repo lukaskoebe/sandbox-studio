@@ -1742,7 +1742,9 @@ func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []
 	_, ch := r.f.add(KindUser, &user)
 	l.write(r, ch)
 	l.mu.Unlock()
-	if c.Title == "" {
+	// A chat is named after its first prompt, unless that is the user's note on a declined
+	// suggestion or a denied call: the note answers something, it doesn't name the thread.
+	if c.Title == "" && user.Suggestion == nil {
 		l.s.retitle(c, titleOf(user.Text, user.Attachments))
 	}
 	// Publish the turn before writing so early updates are retained. Cancel waits on
