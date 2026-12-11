@@ -16,7 +16,7 @@ import (
 func TestCleanNote(t *testing.T) {
 	for in, want := range map[string]string{
 		"  always create tickets\n in English ": "always create tickets in English",
-		"in​ English‮":                          "in English",
+		"in\u200b English\u202e":                "in English",
 		"tab\tand\x00null":                      "tab and null",
 		"":                                      "",
 	} {
