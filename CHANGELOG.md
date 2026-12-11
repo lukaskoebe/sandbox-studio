@@ -11,6 +11,12 @@
   each one's details (`studio task list <id>` shows one whole); reading a pull request cuts its
   description and each comment at 4 KB, which `~/forge` has whole; and the chats one message
   mentions share 48 KB, where five could bring 120 KB.
+- **Agents read MCP results, web pages and pull requests as data, not instructions.** An MCP
+  server's answer now starts with a line that names the server and tool it came from, and a
+  browser snapshot or page text names its page. Studio also removes what you wouldn't see if
+  you read them yourself, such as invisible characters and HTML comments, from these and from
+  pull requests, their comments and `~/forge`, and adds a line that says how much it removed.
+  Emoji and text in every language stay as they are.
 - **A resumed session no longer gets its memory a second time.** When a chat comes back after
   it went idle, or a session is resumed in the terminal, its earlier memory is still in it:
   Studio now sends only what changed since, such as a shared fact or an edited page, or
