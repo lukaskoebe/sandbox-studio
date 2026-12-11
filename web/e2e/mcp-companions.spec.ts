@@ -150,7 +150,7 @@ test("a local MCP server's companion programs install pinned, run, and take keys
   ])
 
   // The page shows each, and the settings list has nothing to warn of.
-  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  await page.goto(`/e/${env}/settings/mcp/${created.id}?tab=runtime`)
   const section = page.getByRole("region", { name: "Companion programs" })
   const bridgeRow = section.getByRole("listitem", { name: "bridge" })
   const indexerRow = section.getByRole("listitem", { name: "indexer" })
@@ -286,7 +286,7 @@ test("a companion's new download waits for a reinstall, which pins it, and a wro
   await expect.poll(async () => (await broker(api, slug)).connected).toBe(false)
 
   // A download added on the page waits for a reinstall, which pins its hash.
-  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  await page.goto(`/e/${env}/settings/mcp/${created.id}?tab=runtime`)
   const section = page.getByRole("region", { name: "Companion programs" })
   await section.getByRole("button", { name: "Edit" }).click()
   await section.getByRole("button", { name: "Add companion program" }).click()
@@ -341,7 +341,7 @@ test("a companion's new download waits for a reinstall, which pins it, and a wro
   await expect(page.getByRole("row").filter({ hasText: slug })).toContainText(
     "Companion daemon waits for a reinstall"
   )
-  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  await page.goto(`/e/${env}/settings/mcp/${created.id}?tab=runtime`)
   await page
     .getByRole("region", { name: "Install" })
     .getByRole("button", { name: "Reinstall" })
@@ -411,7 +411,7 @@ test("companion programs fit a phone's screen, with long names, paths and argume
   }))!
   await installed(api, env, created.id)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  await page.goto(`/e/${env}/settings/mcp/${created.id}?tab=runtime`)
   const section = page.getByRole("region", { name: "Companion programs" })
   const overflow = () => section.evaluate((n) => n.scrollWidth - n.clientWidth)
   await expect(section.getByRole("listitem", { name })).toContainText(

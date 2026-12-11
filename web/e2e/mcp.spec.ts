@@ -249,6 +249,9 @@ test("an MCP server is set up from Custom JSON in Settings, and its cards are an
   await expect(
     createIssue.getByRole("button", { name: "Review", exact: true })
   ).toHaveAttribute("aria-pressed", "true")
+  // The computers that have it are under Access.
+  await page.getByRole("tab", { name: "Access" }).click()
+  await expect(page).toHaveURL(/[?&]tab=access/)
   await expect(
     page
       .getByRole("region", { name: "Computers" })
@@ -340,8 +343,9 @@ test("an MCP server is set up from Custom JSON in Settings, and its cards are an
   await expect(createIssue).not.toContainText("Changed")
   await expect.poll(tools).toEqual(["search"])
 
-  // Deleted after a confirmation, it leaves the list.
-  await page.getByRole("button", { name: "Delete Issue tracker" }).click()
+  // Deleted from the header's menu after a confirmation, it leaves the list.
+  await page.getByRole("button", { name: "More for Issue tracker" }).click()
+  await page.getByRole("menuitem", { name: "Delete server" }).click()
   await page
     .getByRole("alertdialog")
     .getByRole("button", { name: "Delete" })

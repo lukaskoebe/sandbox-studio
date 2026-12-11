@@ -233,7 +233,7 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
     // The companion runs beside the server's program, on a terminal of its own that shows
     // the program's screen. The page opens in a tab of its own, so the computer's stays.
     const companions = await page.context().newPage()
-    await companions.goto(`/e/${env}/settings/mcp/${mcpId}`)
+    await companions.goto(`/e/${env}/settings/mcp/${mcpId}?tab=runtime`)
     const http = companions
       .getByRole("region", { name: "Companion programs" })
       .getByRole("listitem", { name: "http" })

@@ -255,7 +255,7 @@ test("a call's card is a form, and Allow with changes runs the call as edited", 
       .getByRole("row")
       .filter({ hasText: `${name} wants to call create_issue` })
   ).toContainText("Allowed with your edits · ran")
-  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}?tab=calls`)
   await expect(
     page
       .getByRole("region", { name: "Recent calls" })

@@ -135,7 +135,7 @@ test("a local MCP server's sign-in in Studio's login window: the provider, the r
   const again = await api.request.post(windowURL)
   expect(again.status()).toBe(422)
 
-  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  await page.goto(`/e/${env}/settings/mcp/${created.id}?tab=access`)
   await expect(page.getByRole("region", { name: "Sign-in" })).toContainText(
     "in Studio's login window"
   )

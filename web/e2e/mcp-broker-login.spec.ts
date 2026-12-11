@@ -152,7 +152,7 @@ test("a local MCP server's program asks for a sign-in: the card, the user's own 
   )
 
   // Its page knows when and how, and that the program keeps the sign-in.
-  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  await page.goto(`/e/${env}/settings/mcp/${created.id}?tab=access`)
   const region = page.getByRole("region", { name: "Sign-in" })
   await expect(region).toContainText("with the address you pasted")
   await expect(region).toContainText("auth.example.test")

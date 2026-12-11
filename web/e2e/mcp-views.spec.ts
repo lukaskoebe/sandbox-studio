@@ -171,6 +171,7 @@ test("a template's sentence shows the call's values, the rest under Other detail
   const row = page
     .getByRole("region", { name: "Tools" })
     .getByRole("listitem", { name: "create_issue" })
+  await row.getByRole("button", { name: "Details" }).click()
   await expect(row.getByTestId("tool-view")).toContainText(
     "Studio’s card sentence:"
   )
@@ -229,6 +230,7 @@ test("the utility model writes a tool's sentence at its first review; Reset drop
   const row = page
     .getByRole("region", { name: "Tools" })
     .getByRole("listitem", { name: "send_message" })
+  await row.getByRole("button", { name: "Details" }).click()
   await expect(row.getByTestId("tool-view")).toContainText("AI-written")
   await expect(row.getByTestId("tool-view")).toContainText(
     "Send a message to {chat_jid}: {message}"

@@ -87,7 +87,7 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
   const { start, outcome, call } = caller(api, id)
 
   // Scripting starts off, and the limits' placeholders are its defaults.
-  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}?tab=access`)
   const scripting = page.getByRole("region", { name: "Scripting" })
   await expect(
     scripting.getByRole("switch", { name: "Scripting" })
@@ -142,7 +142,7 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
   expect(done.result?.content[0].text).toBe("found 1 issue for login")
 
   // On, the switch says so and the placeholders are the higher defaults.
-  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}?tab=access`)
   await expect(
     scripting.getByRole("switch", { name: "Scripting" })
   ).toBeChecked()
@@ -182,14 +182,14 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
     limits: { reads: 1, writes: 0, day: 0 },
   })
   for (let i = 0; i < 5; i++) await call<ScriptCall>("mcp_call", search)
-  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}?tab=calls`)
   const recent = page.getByRole("region", { name: "Recent calls" })
   await expect(
     recent.getByRole("row").filter({ hasText: /Limited\s*×[2-5]/ })
   ).not.toHaveCount(0)
 
   // Off again, a call asks again.
-  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}?tab=access`)
   await scripting.getByRole("switch", { name: "Scripting" }).click()
   await expect(
     scripting.getByRole("switch", { name: "Scripting" })
@@ -235,7 +235,7 @@ test("a watch is listed on the server's and the computer's pages, asks once at R
   expect(started.status).toBe("watching")
   await expect.poll(async () => (await watches())[0]?.calls).toBeGreaterThan(0)
 
-  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}?tab=calls`)
   const list = page.getByRole("region", { name: "Watches" })
   const row = list.getByRole("listitem", { name: "Watch of search" })
   await expect(row).toContainText(name)
@@ -257,7 +257,7 @@ test("a watch is listed on the server's and the computer's pages, asks once at R
   ).toContainText(slug)
 
   // Stopped from the server's page, it says who stopped it.
-  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}?tab=calls`)
   await row.getByRole("button", { name: "Stop the watch of search" }).click()
   await expect(row).toContainText("Stopped")
   await expect(row).toContainText("You stopped it")
@@ -298,7 +298,8 @@ test("a watch is listed on the server's and the computer's pages, asks once at R
   )
   expect(pending.status).toBe("awaiting approval")
 
-  // Waiting, its row leads to its card, in the top bar's list.
+  // Waiting, its row under Calls leads to its card, in the top bar's list.
+  await page.getByRole("tab", { name: "Calls" }).click()
   const waiting = list
     .getByRole("listitem", { name: "Watch of search" })
     .filter({ hasText: "Waiting for you" })
@@ -579,11 +580,14 @@ test("a tool the server doesn't mark read-only can be watched once the user trea
   await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
   const tools = page.getByRole("region", { name: "Tools" })
   const tool = tools.getByRole("listitem", { name: "create_issue" })
+  const search = tools.getByRole("listitem", { name: "search" })
+  // The switch is in a tool's Details.
+  await search.getByRole("button", { name: "Details" }).click()
+  await expect(search).toContainText("The server marks it read-only")
   await expect(
-    tools
-      .getByRole("listitem", { name: "search" })
-      .getByRole("switch", { name: "Treat search as read" })
+    search.getByRole("switch", { name: "Treat search as read" })
   ).toHaveCount(0)
+  await tool.getByRole("button", { name: "Details" }).click()
   const toggle = tool.getByRole("switch", {
     name: "Treat create_issue as read",
   })

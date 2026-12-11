@@ -148,6 +148,7 @@ test("a registry package that declares nothing gets extra variables, a value and
   })
 
   // The page shows the value, and the secret Studio keeps by name only, as a declared one's.
+  await page.getByRole("tab", { name: "Runtime" }).click()
   const setup = page.getByRole("region", { name: "Setup" })
   const group = setup.getByRole("group", { name: "Environment variables" })
   await expect(group.getByLabel("The value of HUB_URL")).toHaveValue(

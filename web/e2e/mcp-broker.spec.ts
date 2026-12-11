@@ -314,15 +314,15 @@ test("a local MCP server is set up from Custom JSON in Settings, and its page sh
 
   // The page shows the install as it goes, then the server ready, with its command.
   await expect(page).toHaveURL(new RegExp(`/e/${env}/settings/mcp/[0-9a-z]+$`))
+  await page.getByRole("tab", { name: "Runtime" }).click()
   const install = page.getByRole("region", { name: "Install" })
   // Any of its steps: under load the page can refresh around the 3-second one.
   await expect(install).toContainText(
     /Starting the broker VM|Installing|Listing the tools/
   )
-  await expect(page.getByRole("region", { name: "Status" })).toContainText(
-    "Ready",
-    { timeout: 30_000 }
-  )
+  await expect(page.getByTestId("server-status")).toContainText("Ready", {
+    timeout: 30_000,
+  })
   await expect(install).toContainText("Installed")
   await expect(install).toContainText("npm @e2e/tracker-slow 1.4.2")
   await expect(install).toContainText(
@@ -464,7 +464,7 @@ test("a local server's page shows its VM, how long it may sit idle, and Stop now
     status: "ready",
   })
 
-  await page.goto(`/e/${env}/settings/mcp/${created.id}`)
+  await page.goto(`/e/${env}/settings/mcp/${created.id}?tab=runtime`)
   const vm = page.getByRole("region", { name: "VM" })
   await expect(vm).toContainText("Stopped")
   await expect(vm.getByRole("term").nth(1)).toHaveText("Starts")

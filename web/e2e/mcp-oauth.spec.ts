@@ -87,8 +87,15 @@ test("an MCP server that wants an OAuth sign-in: Sign in, refresh fails, Sign in
   // Its page opens, waiting for the sign-in.
   await expect(page).toHaveURL(new RegExp(`/e/${env}/settings/mcp/[0-9a-z]+$`))
   await expect(page.getByRole("heading", { name: title })).toBeVisible()
-  const status = page.getByRole("region", { name: "Status" })
+  const status = page.getByTestId("server-status")
   await expect(status).toContainText("Needs sign-in")
+  // The sign-in it needs is on top, with its button, whatever the tab.
+  const problems = page.getByRole("region", { name: "Problems" })
+  await expect(problems).toContainText(`Sign in to ${title}`)
+  await expect(
+    problems.getByRole("button", { name: "Sign in", exact: true })
+  ).toBeVisible()
+  await page.getByRole("tab", { name: "Access" }).click()
   const signInRegion = page.getByRole("region", { name: "Sign-in" })
   await expect(signInRegion).toContainText("Not signed in")
   await expect(signInRegion).toContainText(
@@ -105,6 +112,7 @@ test("an MCP server that wants an OAuth sign-in: Sign in, refresh fails, Sign in
     title
   )
   await expect(status).toContainText("Ready")
+  await expect(problems).toHaveCount(0)
   await expect(signInRegion).toContainText("Signed in")
   await expect(signInRegion).toContainText("https://auth.example.test")
   await expect(signInRegion).toContainText("tracker")
@@ -112,6 +120,7 @@ test("an MCP server that wants an OAuth sign-in: Sign in, refresh fails, Sign in
   await expect(signInRegion).toContainText(
     "Studio registered itself at the provider"
   )
+  await page.getByRole("tab", { name: /^Tools/ }).click()
   await expect(
     page.getByRole("region", { name: "Tools" }).getByRole("listitem")
   ).toHaveCount(2)
@@ -154,6 +163,7 @@ test("an MCP server that wants an OAuth sign-in: Sign in, refresh fails, Sign in
     .getByRole("link", { name: new RegExp(title) })
     .first()
     .click()
+  await page.getByRole("tab", { name: "Access" }).click()
   await signInRegion.getByRole("button", { name: "Sign out" }).click()
   await page
     .getByRole("alertdialog")
