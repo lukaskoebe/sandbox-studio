@@ -1,7 +1,8 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider } from "@tanstack/react-router"
+import { StudioQueryClient } from "@/lib/query-client"
 import { AuthGate } from "./components/auth-gate"
 import { bootstrapAuth } from "./lib/auth"
 import { createRouter } from "./router"
@@ -17,7 +18,7 @@ if (inApp) installTextSizeKeys()
 // route loaders. The promise also exchanges it before checking the cookie.
 const authBootstrap = bootstrapAuth()
 
-const queryClient = new QueryClient({
+const queryClient = new StudioQueryClient({
   defaultOptions: { queries: { staleTime: 1000, retry: 1 } },
 })
 const router = createRouter(queryClient)

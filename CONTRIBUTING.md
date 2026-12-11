@@ -56,10 +56,15 @@ A failing input is written to `testdata/fuzz/` and then runs as a regression tes
 ## End-to-end tests
 
 `make e2e` builds the web UI and a Studio with the `e2e` build tag, then runs the Playwright
-suite in `web/e2e` with two workers, each with its own Studio. The e2e build keeps the real
-gateway, approvals, secrets and stores, but replaces the VM runtime and the guest agent with
-in-process fakes, so no VM or network access is needed. To use an installed Chromium instead
-of Playwright's download, set `PW_CHROMIUM`:
+suite in `web/e2e` with one worker per two cores (at least two), each with its own Studio. The
+e2e build keeps the real gateway, approvals, secrets and stores, but replaces the VM runtime and
+the guest agent with in-process fakes, so no VM or network access is needed. In the tests the
+web app polls a tenth as often as usual (`web/src/lib/query-client.ts`), so a test doesn't sit
+out a page's refresh; `STUDIO_E2E_POLL_SCALE=1` runs them at the real pace, and a spec that
+needs it says `test.use({ pollScale: 1 })`. Shared set-up, such as an agent's call
+(`api.agentCall`) or a started browser (`api.startBrowser`), lives in `web/e2e/fixtures.ts`:
+add helpers there rather than copying one into a second spec. To use an installed Chromium
+instead of Playwright's download, set `PW_CHROMIUM`:
 
 ```sh
 PW_CHROMIUM=/usr/bin/chromium make e2e

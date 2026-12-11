@@ -1,6 +1,9 @@
 import type { Page } from "@playwright/test"
 import { addTeammate, expect, sandboxName, test } from "./fixtures"
 
+// offScale waits for the network to go quiet, which the e2e's short polls never let it.
+test.use({ pollScale: 1 })
+
 /** The type scale of styles.css, in px; each style's section label size is in it too. */
 const scale = new Set([10, 10.5, 11, 12, 13, 14])
 

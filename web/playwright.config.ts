@@ -1,11 +1,13 @@
+import { availableParallelism } from "node:os"
 import { defineConfig, devices } from "@playwright/test"
 
 // End-to-end tests against Studio built with in-process fakes (`make e2e`, see
-// CONTRIBUTING.md). Each worker runs its own Studio, so two workers are plenty.
+// CONTRIBUTING.md). Each worker runs its own Studio and browser, so one worker per two
+// cores: four on an 8-core machine, two on CI's runners.
 export default defineConfig({
   testDir: "e2e",
   globalSetup: "./e2e/global-setup.ts",
-  workers: 2,
+  workers: Math.max(2, Math.floor(availableParallelism() / 2)),
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   timeout: 60_000,
