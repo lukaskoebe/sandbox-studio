@@ -24,7 +24,8 @@ import {
 } from "@phosphor-icons/react"
 import { plural } from "@/lib/approval-kinds"
 import { cn } from "@/lib/utils"
-import { $api, errorMessage } from "@/lib/api/client"
+import { $api, errorMessage, fetchClient } from "@/lib/api/client"
+import { putInDraft } from "@/lib/drafts"
 import { harnessLabels } from "@/lib/teammates"
 import type { DiffPlace } from "@/lib/review-drafts"
 import { ErrorBoundary } from "@/components/error-boundary"
@@ -616,6 +617,61 @@ export function useSendFeedback() {
         }),
     }
   )
+}
+
+/** The chat a target names, or undefined for a terminal, a new chat or none. */
+export function targetChat(target: FeedbackTarget) {
+  return target.startsWith("chat:") ? target.slice("chat:".length) : undefined
+}
+
+const editFirstKey = "studio.review.edit-first"
+
+/** Whether feedback to a chat goes into its message box to edit first, as last chosen. */
+export function rememberedEditFirst() {
+  try {
+    return localStorage.getItem(editFirstKey) === "1"
+  } catch {
+    return false
+  }
+}
+
+export function rememberEditFirst(on: boolean) {
+  try {
+    if (on) localStorage.setItem(editFirstKey, "1")
+    else localStorage.removeItem(editFirstKey)
+  } catch {
+    // Storage can be unavailable (private windows); the choice still applies to this review.
+  }
+}
+
+/**
+ * Puts the message review feedback would send to the target's chat into that chat's message
+ * box, to edit and send from there, and returns the chat; the sent prompt carries the
+ * approval, so the push isn't told again. undefined, with a toast, when it can't.
+ */
+export async function feedbackToEdit(
+  env: string,
+  approvalId: string,
+  target: FeedbackTarget,
+  note: string
+) {
+  const chat = targetChat(target)
+  if (!chat) return undefined
+  const res = await fetchClient.POST(
+    "/api/environments/{env}/approvals/{id}/feedback",
+    {
+      params: { path: { env, id: approvalId } },
+      body: { ...feedbackBody(target, note), preview: true },
+    }
+  )
+  if (res.error || !res.data.text) {
+    toast.error("Could not write the message for the agent", {
+      description: res.error ? errorMessage(res.error) : undefined,
+    })
+    return undefined
+  }
+  putInDraft(`chat:${chat}`, res.data.text, approvalId)
+  return chat
 }
 
 /** The request body for a target; with none, the comments stay on the waiting push. */

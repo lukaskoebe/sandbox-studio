@@ -523,6 +523,102 @@ test("review comments are sent to the agent's chat, terminal or a new chat", asy
   await expect(page.getByRole("main")).toContainText("Keep the todo list short")
 })
 
+// Approving a push can put the message for the agent into its chat's message box instead, to
+// edit and send from there; once sent, the push counts as told.
+test("approving a push can put the message for the agent into the chat's message box", async ({
+  page,
+  api,
+  env,
+}) => editFirst(page, api, env))
+
+test.describe("a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test("the message put into the chat's message box shows with the chat", async ({
+    page,
+    api,
+    env,
+  }) => editFirst(page, api, env))
+})
+
+async function editFirst(page: Page, api: Api, env: string) {
+  await api.dismissApprovals()
+  const forge = await forgeWithRepo(api, env)
+  const teammate = await addTeammate(
+    api,
+    env,
+    `Edited ${Math.random().toString(36).slice(2, 6)}`
+  )
+  const id = await api.createSandbox(sandboxName("edit"), teammate)
+  await api.guestReady(id)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  const pushed = await api.push(id, {
+    url: forge.url,
+    file: "hello.txt",
+    content: "hello\n",
+    message: "Add a greeting",
+    chat: chat.id,
+  })
+  expect(pushed.error, pushed.output).toBeUndefined()
+  const waiting = await api.json<
+    { id: string; sandboxId?: string; kind: string }[]
+  >("GET", `/api/environments/${env}/approvals`)
+  const approval = waiting!.find(
+    (a) => a.sandboxId === id && a.kind === "git.push"
+  )!
+
+  await page.goto(`/e/${env}`)
+  await approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: "team/app" })
+    .getByRole("button", { name: "Review" })
+    .click()
+  const pane = page.getByTestId("git-review")
+  await expect(pane.getByRole("combobox", { name: "Send to" })).toContainText(
+    /^Chat/
+  )
+  await pane.getByRole("button", { name: "Add a note" }).click()
+  await pane
+    .getByRole("textbox", { name: "Note for the agent" })
+    .fill("Thanks, now add a test")
+  await pane.getByRole("checkbox", { name: "Edit the message first" }).click()
+  await expect(pane).toContainText("into the chat's message box")
+  await pane.getByRole("button", { name: "Approve and push" }).click()
+
+  // The chat opens with the message in its box, which tells how the push went; nothing went.
+  await expect(page).toHaveURL(new RegExp(`thread=${chat.id}`))
+  const main = page.getByRole("main")
+  const box = main.getByRole("textbox", { name: "Message" })
+  await expect(box).toHaveValue(
+    /^Review of your push of \w+ to main in team\/app on .+: approved and pushed\./
+  )
+  await expect(box).toHaveValue(/My comments:\nThanks, now add a test$/)
+  const told = async () =>
+    (
+      await api.json<{ git?: { push: { delivered: boolean } } }>(
+        "GET",
+        `/api/environments/${env}/approvals/${approval.id}`
+      )
+    )?.git?.push.delivered
+  expect(await told()).toBe(false)
+
+  // Edited and sent, it is the user's message, and the push is told.
+  // On a phone too: the chat shows rather than its computer.
+  await box.click()
+  await page.keyboard.press("ControlOrMeta+End")
+  await box.pressSequentially(" in the table style.")
+  await box.press("Enter")
+  await expect(main).toContainText("Thanks, now add a test in the table style.")
+  await expect.poll(told).toBe(true)
+  // The choice is remembered for the next review.
+  expect(
+    await page.evaluate(() => localStorage.getItem("studio.review.edit-first"))
+  ).toBe("1")
+}
+
 // With no chat or terminal to send to, comments stay on the waiting push for its agent to
 // read; an agent someone started by hand in a terminal can take them too.
 test("comments are left on a waiting push, or typed into an agent started by hand", async ({

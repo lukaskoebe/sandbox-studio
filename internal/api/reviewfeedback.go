@@ -17,6 +17,7 @@ type FeedbackOut struct {
 	Queued bool   `json:"queued" doc:"The chat was busy: the feedback goes out when its running turn ends"`
 	Chat   string `json:"chat,omitempty" doc:"The chat started for it, when sent to a new chat"`
 	Left   bool   `json:"left,omitempty" doc:"The comments were left on the waiting push for its agent to read"`
+	Text   string `json:"text,omitempty" doc:"With preview: the message, which was not sent"`
 }
 
 func (s *Server) registerReviewFeedback(api huma.API) {
@@ -28,6 +29,7 @@ func (s *Server) registerReviewFeedback(api huma.API) {
 			Chat     string `json:"chat,omitempty" doc:"A chat of the approval's sandbox to send the feedback to"`
 			Terminal string `json:"terminal,omitempty" pattern:"^[A-Za-z0-9_-]{1,64}$" doc:"Or an agent's terminal in that sandbox: a tmux session where claude, codex or opencode runs"`
 			NewChat  bool   `json:"newChat,omitempty" doc:"Or a new chat in that sandbox, with the feedback as its first prompt"`
+			Preview  bool   `json:"preview,omitempty" doc:"Return the message as text instead of sending it or leaving the note, so the user can edit it and send it with feedbackFor"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -38,7 +40,8 @@ func (s *Server) registerReviewFeedback(api huma.API) {
 			"submitted. A plain shell takes no " +
 			"feedback, since the text would run as commands. Once sent, the push's next fetch and next prompt don't repeat it. " +
 			"With neither, the note is left on a push that still waits, for any agent in the sandbox to read: git_push_status and " +
-			"approval_status show it, and the sandbox's next chat prompt carries it; an empty note takes it back.",
+			"approval_status show it, and the sandbox's next chat prompt carries it; an empty note takes it back. " +
+			"With preview, nothing is sent or left: text is the message, for a prompt the user sends with feedbackFor.",
 	}, func(ctx context.Context, in *feedbackIn) (*struct{ Body FeedbackOut }, error) {
 		n := btoi(in.Body.Chat != "") + btoi(in.Body.Terminal != "") + btoi(in.Body.NewChat)
 		if n > 1 {
@@ -47,7 +50,7 @@ func (s *Server) registerReviewFeedback(api huma.API) {
 		if s.Git == nil {
 			return nil, huma.Error503ServiceUnavailable("git review is not available")
 		}
-		if n == 0 {
+		if n == 0 && !in.Body.Preview {
 			if err := s.Git.LeaveNote(ctx, in.Env, in.ID, in.Body.Note); err != nil {
 				return nil, apiError(err)
 			}
@@ -68,6 +71,9 @@ func (s *Server) registerReviewFeedback(api huma.API) {
 		}
 		if err != nil {
 			return nil, apiError(err)
+		}
+		if in.Body.Preview {
+			return &struct{ Body FeedbackOut }{FeedbackOut{Text: text}}, nil
 		}
 
 		if in.Body.Terminal != "" {
@@ -136,6 +142,30 @@ func (s *Server) registerReviewHead(api huma.API) {
 		}
 		return &struct{ Body gitreview.ReviewHead }{h}, apiError(err)
 	})
+}
+
+// feedbackTold is what records that a prompt to chatID told its agent how the push, pull
+// request or review of approvalID went (PromptRequest.FeedbackFor), to call once the prompt
+// went; nil without one. 422 when the approval is of another sandbox than the chat.
+func (s *Server) feedbackTold(ctx context.Context, env, chatID, approvalID string) (func(), error) {
+	if approvalID == "" {
+		return nil, nil
+	}
+	if s.Git == nil {
+		return nil, huma.Error503ServiceUnavailable("git review is not available")
+	}
+	c, err := s.Store.Chat(ctx, env, chatID)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	sandbox, done, err := s.Git.FeedbackTold(ctx, env, approvalID)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	if sandbox != c.SandboxID {
+		return nil, huma.Error422UnprocessableEntity("the chat is in another sandbox than the push")
+	}
+	return done, nil
 }
 
 func btoi(b bool) int {

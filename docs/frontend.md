@@ -175,10 +175,13 @@ it, and +, a new thread: its home, with the composer focused (`lib/new-thread.ts
 "New thread with X" does the same). New chat, on Chats and in ⌘K, asks "Who should do it?",
 the teammate used last first, and then does the same; with one teammate it goes straight there
 (`components/new-chat-dialog.tsx`, `lib/new-chat.ts`). The composer (`components/chat/composer.tsx`)
-recalls sent messages as a shell does: Up in the empty box walks back through `history` (a
-chat's own user messages, steering ones too) joined with what this tab sent from that composer
-(`lib/drafts.ts`: `sentHistory`, 50 per draft key in sessionStorage), Down forward and at last
-to the empty box; an edit makes the recalled text a draft, and text being typed is never replaced. All teammates ends the group and opens their list; the
+recalls sent messages as a shell does: Up with the caret at position 0 walks back through
+`history` (a chat's own user messages, steering ones too) joined with what this tab sent from
+that composer (`lib/drafts.ts`: `sentHistory`, 50 per draft key in sessionStorage), Down with
+the caret at the end forward and at last back to what was typed, which is kept as the newest
+entry meanwhile. After a recall the caret sits at the end, so repeated arrows keep walking
+until another key, a click or a blur ends the walk; elsewhere the arrows move the caret, and
+an edit makes the recalled text a draft. All teammates ends the group and opens their list; the
 group's label is plain text. Your computers lists the sandboxes without a teammate, each with its
 status dot; Environment has Computers (every computer), Network, Secrets, Memory and Activity;
 the footer has Settings, the version and the theme switch. A number beside an entry is always
@@ -428,7 +431,10 @@ per run in the log by its first item's ID. What stays outside: the agent's messa
 markers, an ask that waits, a run that is a single thought (which folds already), and a failed
 tool call that ended a finished turn with no message after it, shown open. **Show every step**
 in Settings → General (`/api/system/chat-steps`, Studio-wide, `lib/chat-steps-setting.ts`) turns
-the folding off. A tool call to an MCP server, in any harness's form or as a `studio mcp`
+the folding off. A command's card (kind `execute`, not an MCP call) opens to the whole command
+line first, wrapped and with Copy (`shellCommand` in `lib/mcp-call.ts`: the input's `command`,
+or the title), so a title cut short reads on a phone too, even when the call returned nothing.
+A tool call to an MCP server, in any harness's form or as a `studio mcp`
 command (`lib/mcp-call.ts`, [mcp.md](mcp.md#in-a-chat)), is titled `<server> · <tool>` with a plug
 icon, on its line, on a permission card and on that card's line once answered, and opens to its
 arguments as a list (`mcp/call-args.tsx`, which the `mcp.call` approval card uses too).

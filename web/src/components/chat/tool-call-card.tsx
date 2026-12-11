@@ -3,6 +3,7 @@ import {
   ArrowsLeftRightIcon,
   BrainIcon,
   CaretRightIcon,
+  CopyIcon,
   FileTextIcon,
   GlobeIcon,
   MagnifyingGlassIcon,
@@ -14,7 +15,9 @@ import {
   WrenchIcon,
   type Icon,
 } from "@phosphor-icons/react"
+import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import {
   Collapsible,
   CollapsibleContent,
@@ -28,7 +31,8 @@ import { Tokens, useDiffTokens } from "@/components/code-view"
 import { EditedCallArgs, McpCallArgs } from "@/components/mcp/call-args"
 import type { components } from "@/lib/api/schema.gen"
 import type { ToolBody } from "@/lib/chats"
-import { editedCallApproval, useMcpCall } from "@/lib/mcp-call"
+import { copyText } from "@/lib/clipboard"
+import { editedCallApproval, shellCommand, useMcpCall } from "@/lib/mcp-call"
 import { diffSequences } from "@/lib/myers"
 import { cn } from "@/lib/utils"
 
@@ -98,7 +102,8 @@ const statuses: Record<
  * folded away. A running call's status keeps updating in place. `line` draws it as one quiet
  * line, as inside a fold of steps, where a finished call needs no badge: a failed one says so
  * in red, and an edit says how many lines it added and removed. A call to an MCP server
- * reads as "<server> · <tool>", however the agent made it, with its arguments as a list.
+ * reads as "<server> · <tool>", however the agent made it, with its arguments as a list. A
+ * command's body starts with the whole command line, wrapped, which the title cuts short.
  */
 export function ToolCallCard({
   tool,
@@ -120,8 +125,14 @@ export function ToolCallCard({
   const status = statuses[tool.status ?? "pending"]
   const content = tool.content ?? []
   const locations = tool.locations ?? []
+  const command =
+    !mcp && tool.kind === "execute" ? shellCommand(tool).trim() : ""
   const hasBody =
-    !!mcp || content.length > 0 || locations.length > 0 || tool.truncated
+    !!mcp ||
+    !!command ||
+    content.length > 0 ||
+    locations.length > 0 ||
+    tool.truncated
   const counts = useMemo(
     () => (line ? diffCounts(content) : undefined),
     [line, content]
@@ -201,6 +212,7 @@ export function ToolCallCard({
       >
         <ScrollArea className="min-h-0" viewportClassName="max-h-80">
           <div className="grid min-w-0 gap-2 p-2.5">
+            {command && <CommandLine command={command} />}
             {locations.length > 0 && <Locations list={locations} />}
             {mcp &&
               (edited ? (
@@ -234,6 +246,34 @@ export function ToolCallCard({
         </ScrollArea>
       </CollapsibleContent>
     </Collapsible>
+  )
+}
+
+/** A command line in full, wrapped to the width, with a button that copies it. */
+function CommandLine({ command }: { command: string }) {
+  return (
+    <div className="flex min-w-0 items-start gap-1 rounded-md bg-muted py-1 pr-1 pl-2.5">
+      <pre
+        aria-label="Command"
+        className="min-w-0 flex-1 py-1 font-mono text-caption leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap"
+      >
+        <code>{command}</code>
+      </pre>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        title="Copy the command"
+        aria-label="Copy the command"
+        onClick={() =>
+          copyText(command).then(
+            () => toast.success("Copied"),
+            () => toast.error("Couldn't copy the command")
+          )
+        }
+      >
+        <CopyIcon />
+      </Button>
+    </div>
   )
 }
 

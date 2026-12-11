@@ -69,8 +69,12 @@ import {
   commentWhere,
   composeNote,
   feedbackBody,
+  feedbackToEdit,
   newChatTarget,
   parseDiff,
+  rememberEditFirst,
+  rememberedEditFirst,
+  targetChat,
   useSendFeedback,
   type FeedbackTarget,
   type LineComment,
@@ -560,24 +564,44 @@ function PushReview({
   const openLater = useOpenPullRequest()
   const pushAgain = usePushAgain()
   const feedback = useSendFeedback()
+  // Feedback to a chat can go into its message box instead, to edit and send from there.
+  const [editFirst, setEditFirst] = useState(rememberedEditFirst)
+  const [writing, setWriting] = useState(false)
+  const navigate = useNavigate()
   if (!git) return null
   const params = {
     params: { path: { env: approval.environmentId, id: approval.id } },
   }
   const lines = parseDiff(git.review?.diff ?? "")
   const fullNote = () => composeNote(note, lines, comments)
+  const editing = editFirst && !!targetChat(target)
+  // The message, written once the decision is in as it tells how the push went, goes into
+  // the chat's message box, and the chat opens. Without a decision the note moves there.
+  const edit = (decided: boolean) => {
+    setWriting(true)
+    const env = approval.environmentId
+    void feedbackToEdit(env, approval.id, target, fullNote())
+      .then((chat) => {
+        if (!chat) return
+        if (!decided) saved.change({ note: "", comments: [] })
+        void navigate({ to: "/e/$env/chats/$chat", params: { env, chat } })
+      })
+      .finally(() => setWriting(false))
+  }
   // With no chat or terminal chosen, the comments stay on the push for its agent to read,
   // and the draft clears: the push shows them as left.
-  const send = () =>
-    feedback.mutate(
-      { ...params, body: feedbackBody(target, fullNote()) },
-      {
-        onSuccess: (out) => {
-          if (!out.left) return
-          saved.change({ note: "", comments: [] })
-        },
-      }
-    )
+  const send = (decided = false) =>
+    editing
+      ? edit(decided)
+      : feedback.mutate(
+          { ...params, body: feedbackBody(target, fullNote()) },
+          {
+            onSuccess: (out) => {
+              if (!out.left) return
+              saved.change({ note: "", comments: [] })
+            },
+          }
+        )
   const busy = (action: Action) =>
     decide.isPending && decide.variables.body.action === action
   // A new chat starts only when there is something to tell it beyond the outcome.
@@ -611,7 +635,7 @@ function PushReview({
       .then(
         () => {
           saved.drop()
-          if (sends()) send()
+          if (sends()) send(true)
         },
         () => {} // the hook says what failed
       )
@@ -698,11 +722,13 @@ function PushReview({
       <p className="text-xs text-muted-foreground">
         {target === newChatTarget
           ? "With a note or line comments, deciding starts a chat on the computer that tells the agent the outcome and your comments."
-          : target
-            ? "Deciding sends the outcome, the note and your line comments there."
-            : pr
-              ? "The agent sees a rejection and its note when it next fetches or gets a prompt."
-              : "The agent reads the outcome and your comments when it checks on the push or gets its next prompt."}
+          : editing
+            ? "Deciding puts the outcome, the note and your line comments into the chat's message box and opens the chat, to edit and send from there."
+            : target
+              ? "Deciding sends the outcome, the note and your line comments there."
+              : pr
+                ? "The agent sees a rejection and its note when it next fetches or gets a prompt."
+                : "The agent reads the outcome and your comments when it checks on the push or gets its next prompt."}
       </p>
     </div>
   )
@@ -923,6 +949,21 @@ function PushReview({
                 onChange={setTarget}
               />
             )}
+            {targetChat(target) && (
+              <label
+                className="mt-1.5 flex items-center gap-2 text-xs"
+                title="Puts the message for the agent into the chat's message box and opens the chat, instead of sending it"
+              >
+                <Checkbox
+                  checked={editFirst}
+                  onCheckedChange={(on) => {
+                    setEditFirst(on)
+                    rememberEditFirst(on)
+                  }}
+                />
+                Edit the message first
+              </label>
+            )}
           </div>
           {rv && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -967,14 +1008,18 @@ function PushReview({
               <DropdownMenuContent align="end" className="w-64">
                 {target ? (
                   <DropdownMenuItem
-                    disabled={feedback.isPending || !fullNote()}
-                    onClick={send}
+                    disabled={feedback.isPending || writing || !fullNote()}
+                    onClick={() => send()}
                   >
                     <PaperPlaneRightIcon />
                     <span className="grid">
-                      Send without deciding
+                      {editing
+                        ? "Write without deciding"
+                        : "Send without deciding"}
                       <span className="text-caption text-muted-foreground">
-                        The note and comments; the push keeps waiting
+                        {editing
+                          ? "The note and comments, into the chat's message box; the push keeps waiting"
+                          : "The note and comments; the push keeps waiting"}
                       </span>
                     </span>
                   </DropdownMenuItem>
@@ -982,7 +1027,7 @@ function PushReview({
                   !pr && (
                     <DropdownMenuItem
                       disabled={feedback.isPending || !fullNote()}
-                      onClick={send}
+                      onClick={() => send()}
                     >
                       <ChatCircleTextIcon />
                       <span className="grid">

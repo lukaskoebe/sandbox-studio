@@ -637,12 +637,16 @@ func (s *Service) ReviewFeedback(ctx context.Context, envID, approvalID, note st
 		b.WriteString("\n\nMy comments:\n")
 		b.WriteString(note)
 	}
-	sent := func() {
+	return b.String(), s.reviewSent(ctx, envID, r), nil
+}
+
+// reviewSent records, when called, that the agent was told about r, so no prompt tells it again.
+func (s *Service) reviewSent(ctx context.Context, envID string, r store.GitReview) func() {
+	return func() {
 		if err := s.Store.MarkGitReviewNotified(context.WithoutCancel(ctx), envID, r.ID); err != nil {
 			s.Log.Error("git remote: mark review notified", "review", r.ID, "err", err)
 		}
 	}
-	return b.String(), sent, nil
 }
 
 // reviewNotes are the lines a chat prompt starts with about the sandbox's reviews that were

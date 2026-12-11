@@ -83,22 +83,26 @@ function record(v: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * The command a call runs when it is `studio mcp`: the input's command, as a string or as
- * Codex's words (`bash -lc <script>`), or else the title, which Claude Code starts with Run.
+ * The command line a shell call runs: the input's command, as a string or as Codex's words
+ * (`bash -lc <script>`), or else the title, which Claude Code starts with Run.
  */
-function commandOf(tool: ToolLike): string | undefined {
+export function shellCommand(tool: ToolLike): string {
   const c = record(tool.input)?.command
   const words = Array.isArray(c)
     ? c.filter((w): w is string => typeof w === "string")
     : undefined
-  const text =
-    typeof c === "string"
-      ? c
-      : words
-        ? words.length === 3 && /^-l?c$/.test(words[1])
-          ? words[2]
-          : words.join(" ")
-        : (tool.title ?? "").replace(/^Run /, "")
+  return typeof c === "string"
+    ? c
+    : words
+      ? words.length === 3 && /^-l?c$/.test(words[1])
+        ? words[2]
+        : words.join(" ")
+      : (tool.title ?? "").replace(/^Run /, "")
+}
+
+/** The command a call runs when it is `studio mcp` (shellCommand). */
+function commandOf(tool: ToolLike): string | undefined {
+  const text = shellCommand(tool)
   return studioMcpWords(text) ? text : undefined
 }
 

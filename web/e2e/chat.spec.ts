@@ -5,6 +5,7 @@ import {
   sandboxName,
   test,
 } from "./fixtures"
+import type { Locator } from "@playwright/test"
 
 // The e2e build's guest answers a chat's acp stream with a scripted ACP agent
 // (internal/e2e/acp.go) instead of the harness's adapter. Every prompt plays the same turn.
@@ -367,9 +368,13 @@ test("a chat keeps what was typed but not sent while the user is elsewhere", asy
   await expect(box).toHaveValue("")
 })
 
-// Up in the empty box walks back through what the user sent, as a shell's history does, and Down
-// forward again; text the user is typing stays theirs.
-test("Up and Down in the empty composer recall the messages sent before", async ({
+const caretOf = (box: Locator) =>
+  box.evaluate((el: HTMLTextAreaElement) => el.selectionStart)
+
+// Up with the caret at the start walks back through what the user sent, as a shell's history
+// does, and Down at the end forward again, back to what was being typed; elsewhere they move
+// the caret.
+test("Up and Down at the composer's ends recall the messages sent before", async ({
   page,
   api,
   env,
@@ -410,21 +415,56 @@ test("Up and Down in the empty composer recall the messages sent before", async 
   await box.press("ArrowDown")
   await expect(box).toHaveValue("")
 
-  // A recalled message that was edited is a draft: the arrows move the caret in it.
+  // A recalled message that was edited is a draft: the arrows move the caret in it, and only
+  // at its very start does Up recall again.
   await box.press("ArrowUp")
   await box.pressSequentially(" again")
   await box.press("ArrowUp")
   await expect(box).toHaveValue("Second question again")
-  // What is being typed is never replaced.
+  await expect.poll(() => caretOf(box)).toBe(0)
+  // A draft is kept as the newest entry: Up at its start recalls, Down comes back to it.
   await box.fill("Something new")
+  await box.press("Home")
   await box.press("ArrowUp")
+  await expect(box).toHaveValue("Second question")
+  await box.press("ArrowDown")
   await expect(box).toHaveValue("Something new")
   await box.fill("")
+
+  // A recalled message over several lines: right after the recall, Up walks on; once the
+  // caret moved, the arrows move it through the lines, and recall only at the very start.
+  const long = Array.from({ length: 3 }, (_, i) => `Line ${i + 1}`).join("\n")
+  await box.fill(long)
+  await box.press("Enter")
+  await expect(box).toHaveValue("")
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue(long)
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue("Second question")
+  await box.press("ArrowDown")
+  await expect(box).toHaveValue(long)
+  await box.press("ArrowLeft")
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue(long)
+  await box.press("ArrowDown")
+  await expect(box).toHaveValue(long)
+  await box.press("ArrowUp")
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue(long)
+  await box.press("Home")
+  await expect.poll(() => caretOf(box)).toBe(0)
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue("Second question")
+  await box.press("ArrowDown")
+  await box.press("ArrowDown")
+  await expect(box).toHaveValue("")
 
   // Another tab has no history of its own: the chat's messages serve.
   await page.evaluate(() => sessionStorage.clear())
   await page.reload()
-  await expect(main).toContainText("Second question")
+  await expect(main).toContainText("Line 3")
+  await box.press("ArrowUp")
+  await expect(box).toHaveValue(long)
   await box.press("ArrowUp")
   await expect(box).toHaveValue("Second question")
 })

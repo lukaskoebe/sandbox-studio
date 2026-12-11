@@ -125,6 +125,33 @@ func statusWords(status, it string) string {
 	}
 }
 
+// FeedbackTold is what records that the agent of approvalID's sandbox was told how its push,
+// pull request or review went, by a message the user sent themselves, as when they edited
+// Feedback's text in a chat's composer first (feedbackFor on a prompt). It returns the
+// approval's sandbox, so the caller can check the message goes to a chat there, and done, to
+// call once the message went.
+func (s *Service) FeedbackTold(ctx context.Context, envID, approvalID string) (string, func(), error) {
+	a, err := s.Store.Approval(ctx, envID, approvalID)
+	if err != nil {
+		return "", nil, err
+	}
+	switch a.Kind {
+	case KindPush, KindPR:
+		p, err := s.Store.GitPushByApproval(ctx, envID, approvalID)
+		if err != nil {
+			return "", nil, err
+		}
+		return a.SandboxID, func() { s.FeedbackSent(ctx, p) }, nil
+	case KindReview:
+		r, err := s.Store.GitReviewByApproval(ctx, envID, approvalID)
+		if err != nil {
+			return "", nil, err
+		}
+		return a.SandboxID, s.reviewSent(ctx, envID, r), nil
+	}
+	return "", nil, ErrNotReview
+}
+
 // FeedbackSent records that the agent was told about p, so neither its next fetch nor its
 // next prompt tells it again.
 func (s *Service) FeedbackSent(ctx context.Context, p store.GitPush) {
