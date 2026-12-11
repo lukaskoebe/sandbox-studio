@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/acp"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -18,6 +20,10 @@ const (
 	MaxChatMentions = 5
 	// maxChatDigest is the most of a mentioned chat's conversation the agent gets: its end.
 	maxChatDigest = 24 << 10
+	// maxChatDigests is the most of all the chats one message mentions together. Five whole
+	// digests would put 120 KiB into one prompt, which then stays in the session's context; a
+	// short digest leaves its share to the others (shareDigests).
+	maxChatDigests = 48 << 10
 	// maxChatDigestItems is the most items read for it, the newest.
 	maxChatDigestItems = 400
 	// maxDigestLine is the most of a tool call's or question's line.
@@ -28,7 +34,13 @@ const (
 // each: what the chat is, and the end of its conversation (chatDigest). A chat must be another
 // one of c's environment.
 func (s *Service) chatMentions(ctx context.Context, c store.Chat, ms []Mention) ([]acp.ContentBlock, error) {
-	var blocks []acp.ContentBlock
+	type mentioned struct {
+		chat store.Chat
+		m    Mention
+	}
+	var chats []mentioned
+	var digests []string
+	var cuts []bool
 	seen := map[string]bool{}
 	for _, m := range ms {
 		if m.Chat == "" || seen[m.Chat] {
@@ -54,14 +66,52 @@ func (s *Service) chatMentions(ctx context.Context, c store.Chat, ms []Mention) 
 		if err != nil {
 			return nil, err
 		}
-		blocks = append(blocks, acp.ContentBlock{Type: "text", Text: s.mentionedChat(ctx, c, other, m, items)})
+		digest, cut := chatDigest(items)
+		chats, digests, cuts = append(chats, mentioned{other, m}), append(digests, digest), append(cuts, cut)
+	}
+	shareDigests(digests, cuts, maxChatDigests)
+	var blocks []acp.ContentBlock
+	for i, x := range chats {
+		blocks = append(blocks, acp.ContentBlock{Type: "text", Text: s.mentionedChat(ctx, c, x.chat, x.m, digests[i], cuts[i])})
 	}
 	return blocks, nil
 }
 
+// shareDigests cuts the digests to total bytes together, each to its end: the shortest keep
+// what they have, and what they leave is shared by the longer ones. cuts marks the digests cut.
+func shareDigests(digests []string, cuts []bool, total int) {
+	order := make([]int, len(digests))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return len(digests[a]) - len(digests[b]) })
+	left := total
+	for k, i := range order {
+		if share := left / (len(order) - k); len(digests[i]) > share {
+			digests[i], cuts[i] = keepEnd(digests[i], share), true
+		}
+		left -= len(digests[i])
+	}
+}
+
+// keepEnd is the end of a digest, at most n bytes of it, from a line's start.
+func keepEnd(digest string, n int) string {
+	if len(digest) <= n {
+		return digest
+	}
+	out := digest[len(digest)-n:]
+	if i := strings.IndexByte(out, '\n'); i >= 0 {
+		return out[i+1:]
+	}
+	for out != "" && !utf8.RuneStart(out[0]) {
+		out = out[1:]
+	}
+	return out
+}
+
 // mentionedChat is a mentioned chat as the agent reads it: which @ of the message it is, its
 // title, teammate, computer and state, then its conversation.
-func (s *Service) mentionedChat(ctx context.Context, from, c store.Chat, m Mention, items []store.ChatItem) string {
+func (s *Service) mentionedChat(ctx context.Context, from, c store.Chat, m Mention, digest string, cut bool) string {
 	var b strings.Builder
 	label := m.Title
 	if label == "" {
@@ -93,7 +143,6 @@ func (s *Service) mentionedChat(ctx context.Context, from, c store.Chat, m Menti
 	}
 	fmt.Fprintf(&b, "State: %s; started %s, last active %s\n", state, c.CreatedAt.UTC().Format(time.DateTime+" UTC"),
 		c.UpdatedAt.UTC().Format(time.DateTime+" UTC"))
-	digest, cut := chatDigest(items)
 	switch {
 	case digest == "":
 		b.WriteString("Its conversation is empty.\n")
@@ -143,11 +192,7 @@ func chatDigest(items []store.ChatItem) (digest string, cut bool) {
 	out := b.String()
 	cut = len(items) >= maxChatDigestItems && len(items) > 0 && items[0].Seq > 1
 	if len(out) > maxChatDigest {
-		out = out[len(out)-maxChatDigest:]
-		if i := strings.IndexByte(out, '\n'); i >= 0 {
-			out = out[i+1:]
-		}
-		cut = true
+		out, cut = keepEnd(out, maxChatDigest), true
 	}
 	return out, cut
 }

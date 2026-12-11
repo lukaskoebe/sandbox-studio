@@ -113,3 +113,24 @@ func mustSend(t *testing.T, f *fixture, chatID string, p Prompt) store.ChatTurn 
 	}
 	return turn
 }
+
+// The chats one message mentions share maxChatDigests: a short digest stays whole and leaves
+// the rest to the long ones, each of which keeps its end.
+func TestShareDigests(t *testing.T) {
+	long := func(c byte) string { return strings.Repeat(strings.Repeat(string(c), 99)+"\n", maxChatDigest/100) }
+	digests := []string{long('a'), "user: short\n", long('b'), long('c')}
+	cuts := make([]bool, len(digests))
+	shareDigests(digests, cuts, maxChatDigests)
+	total := 0
+	for _, d := range digests {
+		total += len(d)
+	}
+	if total > maxChatDigests || digests[1] != "user: short\n" || cuts[1] {
+		t.Fatalf("%d bytes, short %q cut %v", total, digests[1], cuts[1])
+	}
+	for _, i := range []int{0, 2, 3} {
+		if !cuts[i] || len(digests[i]) < maxChatDigests/3-200 || !strings.HasSuffix(digests[i], "\n") || digests[i][0] == '\n' {
+			t.Fatalf("digest %d: cut %v, %d bytes", i, cuts[i], len(digests[i]))
+		}
+	}
+}

@@ -435,8 +435,8 @@ A chat mention is `{chat, title}`, the title its label, numbered when another me
 same. The server sends the agent that chat's conversation after the message, as a text block
 every agent takes: a `<studio-chat>` header with the title, teammate, computer and state, then
 its last 400 items condensed to `user:` and `assistant:` lines, the messages in full, each tool
-call, question and ask as one line, thoughts and tool output left out, at most 24 KiB of its end
-(`internal/chat/mentions.go`). A chat can't mention itself, a deleted chat or another
+call, question and ask as one line, thoughts and tool output left out, at most 24 KiB of its end, and 48 KiB for all the chats a
+message mentions, which a short one leaves to the longer ones (`internal/chat/mentions.go`). A chat can't mention itself, a deleted chat or another
 environment's (422), nor more than five.
 
 A composer keeps what was typed but not sent under its `draft` key (a chat, a new chat's
