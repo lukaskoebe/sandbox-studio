@@ -175,3 +175,37 @@ func TestSteeringIntoATurnTheAgentStartedEndsWhenQuiet(t *testing.T) {
 		t.Fatal("the turn ended before the agent went quiet")
 	}
 }
+
+// Studio's word about a scan goes into the running turn only, marked as Studio's, with a note
+// that tells the agent so; an idle chat takes nothing, so no turn starts without the user.
+func TestSteerRunningTakesAScanNoteIntoTheTurn(t *testing.T) {
+	a := &acptest.Agent{Steering: true, Turns: []acptest.Turn{{Steps: []acptest.Step{
+		{Update: json.RawMessage(working)}, {WaitSteer: true}, {Update: json.RawMessage(noted)},
+	}}}}
+	f := newFixture(t, a)
+	first := f.send(t, "work")
+	f.until(t, "the agent wrote", func(l Log) bool { return strings.Contains(kinds(l.Items), "agent") })
+	scan := Prompt{Text: "Studio refused this as part of a scan of 198.18.0.0/24 port 8080.", Scan: &FromScan{ID: "s1", What: "198.18.0.0/24 port 8080"}}
+	if ok, err := f.s.SteerRunning(context.Background(), f.sb.EnvironmentID, f.chat.ID, scan); !ok || err != nil {
+		t.Fatalf("SteerRunning = %v, %v; want steered", ok, err)
+	}
+	_, log := f.wait(t, first.ID)
+	var user *UserBody
+	for _, it := range log.Items {
+		if it.User != nil && it.User.Scan != nil {
+			user = it.User
+		}
+	}
+	if user == nil || user.Scan.What != "198.18.0.0/24 port 8080" || len(log.Turns) != 1 {
+		t.Fatalf("items %s, turns %d", kinds(log.Items), len(log.Turns))
+	}
+	if got := steeredTexts(a); !strings.Contains(got, "This message is from Studio, not the user") || !strings.Contains(got, scan.Text) {
+		t.Fatalf("steered %q", got)
+	}
+	if ok, err := f.s.SteerRunning(context.Background(), f.sb.EnvironmentID, f.chat.ID, scan); ok || err != nil {
+		t.Fatalf("SteerRunning on an idle chat = %v, %v; want nothing sent", ok, err)
+	}
+	if n := strings.Count(strings.Join(a.Called(), ","), "session/prompt"); n != 1 {
+		t.Fatalf("%d prompts; want none for the scan", n)
+	}
+}

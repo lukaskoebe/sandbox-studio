@@ -354,6 +354,14 @@ func (g *Gateway) handle(c net.Conn) {
 		verdict, problem = VerdictUndecided, "too many requests wait for approval"
 		g.refuse(c, br, sb.EnvironmentID, host, proto, tooManyAsks(fmt.Sprintf("connecting to %s:%d", host, port)))
 		return
+	case errors.Is(err, policy.ErrScan):
+		// Refused at once, without a card: the scan's card counts it (policy/scan.go).
+		verdict, problem = VerdictDenied, "part of a scan"
+		if se := (*policy.ScanError)(nil); errors.As(err, &se) {
+			problem = "part of a scan of " + se.Scan.What()
+		}
+		g.refuse(c, br, sb.EnvironmentID, host, proto, err.Error())
+		return
 	case err != nil:
 		problem = err.Error()
 		g.Log.Error("network policy", "sandbox", sb.ID, "host", host, "err", err)

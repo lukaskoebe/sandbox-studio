@@ -636,7 +636,7 @@ func apiError(err error) error {
 		return huma.Error422UnprocessableEntity(err.Error(), &huma.ErrorDetail{Location: "body.attachments", Message: "the agent can't take images"})
 	case errors.Is(err, runtime.ErrInvalidName), errors.Is(err, sandboxes.ErrInvalidSpec), errors.Is(err, sandboxes.ErrWritersRunning),
 		errors.Is(err, policy.ErrDoesNotCover), errors.Is(err, policy.ErrInvalidPattern), errors.Is(err, policy.ErrExpired),
-		errors.Is(err, policy.ErrNoteTooLong), errors.Is(err, approvals.ErrLifetime),
+		errors.Is(err, policy.ErrNoteTooLong), errors.Is(err, approvals.ErrLifetime), errors.Is(err, policy.ErrScanOptions),
 		errors.Is(err, policy.ErrNotSite), errors.Is(err, policy.ErrNotBrowser), errors.Is(err, policy.ErrNotRequest), errors.Is(err, policy.ErrInvalidRequest),
 		errors.Is(err, secrets.ErrInvalid), errors.Is(err, teammates.ErrInvalid), errors.Is(err, policy.ErrNoTeammate),
 		errors.Is(err, chat.ErrInvalid), errors.Is(err, chat.ErrInvalidAnswer), errors.Is(err, chat.ErrInvalidDecision):
@@ -651,7 +651,7 @@ func apiError(err error) error {
 	case errors.Is(err, gitreview.ErrInvalid), errors.Is(err, gitreview.ErrNotReview), errors.Is(err, integrations.ErrAction),
 		errors.Is(err, sandboxes.ErrNotAgentTerminal):
 		return huma.Error422UnprocessableEntity(err.Error())
-	case errors.Is(err, policy.ErrDecided), errors.Is(err, policy.ErrNotReviewed), errors.Is(err, gitreview.ErrDecided),
+	case errors.Is(err, policy.ErrDecided), errors.Is(err, policy.ErrNotReviewed), errors.Is(err, gitreview.ErrDecided), errors.Is(err, policy.ErrNoScan),
 		errors.Is(err, store.ErrApprovalReplaced), errors.Is(err, store.ErrApprovalDecided):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, runtime.ErrCatalog):

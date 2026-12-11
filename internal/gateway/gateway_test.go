@@ -264,6 +264,30 @@ func TestHTTPRefusalWhenTooManyWait(t *testing.T) {
 	}
 }
 
+// A connection refused at once as part of a scan tells the agent so in the body of its refused
+// HTTP request, and the connection log says which scan.
+func TestHTTPRefusalOfAScan(t *testing.T) {
+	h := newHarness(t, "")
+	scan := policy.ScanView{Kind: policy.ScanAddresses, Host: "198.18.0.0/24", Port: 8080}
+	h.policy.errs = map[string]error{"198.18.0.31": &policy.ScanError{Scan: scan}}
+	c, err := h.dial(t, Password([]byte("key"), "sb1"), "198.18.0.31:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Write([]byte("GET / HTTP/1.1\r\nHost: 198.18.0.31:8080\r\nUser-Agent: test\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	resp, _ := io.ReadAll(c)
+	c.Close()
+	want := "Studio refused this as part of a scan of 198.18.0.0/24 port 8080. Say what you are looking for, or suggest a rule with `studio suggest rule-add`."
+	if !strings.HasPrefix(string(resp), "HTTP/1.1 403 ") || !strings.Contains(string(resp), want) {
+		t.Errorf("got %q", resp)
+	}
+	if log := h.gw.Conns.List("sb1"); len(log) != 1 || log[0].Verdict != VerdictDenied || log[0].Error != "part of a scan of 198.18.0.0/24 port 8080" {
+		t.Fatalf("connection log: %+v", log)
+	}
+}
+
 // A sandbox has at most MaxConns connections open: the next one fails at the SOCKS reply and is
 // logged, and once one closes there is room again.
 func TestASandboxHasAtMostMaxConnsOpen(t *testing.T) {

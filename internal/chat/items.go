@@ -58,6 +58,9 @@ type UserBody struct {
 	// Suggestion is set on the user's note declining a change the chat's agent suggested with
 	// `studio suggest`, which Studio writes into the chat.
 	Suggestion *FromSuggestion `json:"suggestion,omitempty"`
+	// Scan is set on Studio's word about connections of the computer it refused as part of a
+	// network scan, which it writes into the running chat once per scan.
+	Scan *FromScan `json:"scan,omitempty"`
 	// kept are the attached pictures Studio copied into its chat-images folder for the thread,
 	// recorded once the message is (Service.keepAttached).
 	kept []store.ChatImage
@@ -79,6 +82,13 @@ type FromWatch struct {
 	Server string `json:"server" doc:"The MCP server's slug"`
 	Tool   string `json:"tool"`
 	Event  string `json:"event" enum:"fired,failed" doc:"It fired, or three errors in a row ended it"`
+}
+
+// FromScan says which network scan of the computer's a message of Studio's is about
+// (docs/network.md#scans).
+type FromScan struct {
+	ID   string `json:"id"`
+	What string `json:"what" doc:"The scan in words, such as 198.18.0.0/24 port 8080"`
 }
 
 // FromJob says which of the agent's jobs a message is the news of (docs/agent-cli.md#jobs).

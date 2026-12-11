@@ -108,7 +108,7 @@ type suggestSettings struct{ s *Server }
 
 // ruleInputOf is a rule as the Rules page sends it.
 func ruleInputOf(r store.Rule) RuleInput {
-	return RuleInput{Host: r.Host, Ports: r.Ports, Action: r.Action, Method: r.Method, PathPrefix: r.PathPrefix, SandboxID: r.SandboxID,
+	return RuleInput{Host: r.Host, Ports: r.Ports, PortRanges: r.PortRanges, Action: r.Action, Method: r.Method, PathPrefix: r.PathPrefix, SandboxID: r.SandboxID,
 		TeammateID: r.TeammateID, BrowserOnly: r.BrowserOnly, Note: r.Note}
 }
 

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
@@ -198,6 +199,9 @@ type Engine struct {
 	ownWaiters approvals.Waiters
 
 	preflights preflightGrants // the requests a preflight's "Once" lets through
+	scans      scanBook        // the computers' recent attempts by address, and their scans
+	// scanNews writes a scan's message into its computer's running chat (SetScanNews).
+	scanNews atomic.Pointer[func(ctx context.Context, n ScanNews) error]
 
 	reviewMu sync.Mutex
 	reviews  map[string]*question   // the reviewer's questions this session, by reviewKey
@@ -309,6 +313,11 @@ func (e *Engine) decide(ctx context.Context, req Request, teammate string) (r st
 			return r, false, nil
 		}
 	}
+	if addr, ok := scanAddr(req, host); ok {
+		if err := e.joinScan(ctx, req, addr); err != nil {
+			return store.Rule{}, false, err
+		}
+	}
 	for {
 		r, chosen, again, err := e.ask(ctx, req, host, teammate, wake)
 		if !again {
@@ -339,6 +348,9 @@ func (e *Engine) ask(ctx context.Context, req Request, host, teammate string, wa
 		Subject:       subject,
 		Payload:       payload,
 	})
+	if addr, ok := scanAddr(req, host); ok && (err == nil || errors.Is(err, store.ErrTooManyAsks)) {
+		e.noteScan(req, addr, a.ID)
+	}
 	if err != nil {
 		return store.Rule{}, false, false, err
 	}
@@ -412,7 +424,7 @@ func (e *Engine) Terminates(ctx context.Context, req Request) bool {
 		if r.SandboxID != "" && r.SandboxID != req.SandboxID || r.TeammateID != "" && r.TeammateID != teammate {
 			continue
 		}
-		if len(r.Ports) > 0 && !slices.Contains(r.Ports, req.Port) || hostSpecificity(r.Host, host) < 0 {
+		if !r.CoversPort(req.Port) || hostSpecificity(r.Host, host) < 0 {
 			continue
 		}
 		return true
@@ -553,6 +565,10 @@ type Decision struct {
 	PathPrefix string
 	// BrowserOnly limits the rule to the requests of browser VMs.
 	BrowserOnly bool
+	// Range makes one rule for the whole scan the request is part of (ScanView): its network on
+	// its port, or its address on the range of ports it tried. Host and Ports are then the
+	// scan's.
+	Range bool
 	// Note is why the rule was made. Empty gets one that says where it came from (RuleNote).
 	Note string
 	// Lifetime is how long an allow or a deny holds, in the words every kind of approval
@@ -651,6 +667,9 @@ func (e *Engine) Resolve(ctx context.Context, envID, id string, d Decision) (sto
 		e.changed(envID, false)
 		return e.Store.Approval(ctx, envID, id)
 	}
+	if d.Range && d.Action != store.ActionAllow && d.Action != store.ActionDeny {
+		return a, fmt.Errorf("%w: a decision for the whole scan makes a rule; dismiss its requests to ignore it", approvals.ErrLifetime)
+	}
 	if d.Action == ActionAllowOnce || d.Action == ActionDenyOnce {
 		return e.decideOnce(ctx, a, d.Action == ActionAllowOnce)
 	}
@@ -677,6 +696,14 @@ func (e *Engine) Resolve(ctx context.Context, envID, id string, d Decision) (sto
 	}
 	if d.Host != "" {
 		rule.Host = d.Host
+	}
+	if d.Range {
+		if rule, err = e.scanRule(a, d, rule); err != nil {
+			return a, err
+		}
+		if strings.TrimSpace(d.Note) == "" {
+			rule.Note = scanNote(d.Action, req.SandboxName, rule, e.now())
+		}
 	}
 	if rule.Ports == nil {
 		rule.Ports = DefaultPorts(req.Port)
@@ -717,7 +744,7 @@ func (e *Engine) Resolve(ctx context.Context, envID, id string, d Decision) (sto
 	if rule.Host, err = ValidPattern(rule.Host); err != nil {
 		return a, err
 	}
-	if !Covers(rule.Host, req.Host) || (len(rule.Ports) > 0 && !slices.Contains(rule.Ports, req.Port)) || !requestFits(rule, http) {
+	if !Covers(rule.Host, req.Host) || !rule.CoversPort(req.Port) || !requestFits(rule, http) {
 		return a, ErrDoesNotCover
 	}
 	if !d.ExpiresAt.IsZero() {
@@ -941,7 +968,7 @@ func (e *Engine) Refused(ctx context.Context, req Request) (store.Rule, bool, er
 	host := Normalize(req.Host)
 	live := e.live(rules, req)
 	for _, r := range live {
-		narrower := len(r.Ports) > 0 || r.Method != "" || r.PathPrefix != ""
+		narrower := r.HasPorts() || r.Method != "" || r.PathPrefix != ""
 		if narrower && appliesTo(r, sandboxID, teammate) && hostSpecificity(r.Host, host) >= 0 {
 			return store.Rule{}, false, nil
 		}

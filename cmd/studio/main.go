@@ -829,6 +829,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		jobSvc.Connected(id)
 	}
 	rem.SetMessenger(apiServer.ReminderMessenger())
+	// A network scan the gateway refused is told to the computer's running chat, once.
+	engine.SetScanNews(apiServer.ScanNews)
 	// Applying a suggestion takes the settings pages' own steps.
 	sug.SetSettings(apiServer.SuggestionSettings())
 	apiServer.Integrations = integs

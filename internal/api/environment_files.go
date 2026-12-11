@@ -85,6 +85,7 @@ type FileTeammate struct {
 type FileRule struct {
 	Host        string            `json:"host" minLength:"1" maxLength:"253"`
 	Ports       []int             `json:"ports,omitempty" maxItems:"64"`
+	PortRanges  []store.PortRange `json:"portRanges,omitempty" maxItems:"16" doc:"Ranges of ports the rule covers besides ports, such as from 8000 to 8100"`
 	Action      string            `json:"action" enum:"allow,proxy,caddy,deny"`
 	Headers     map[string]string `json:"headers,omitempty" maxProperties:"32"`
 	Caddyfile   string            `json:"caddyfile,omitempty" maxLength:"32768"`
@@ -202,7 +203,7 @@ func (s *Server) buildEnvironmentFile(ctx context.Context, envID string) (Enviro
 			ports = r.Ports
 		}
 		f.Rules = append(f.Rules, FileRule{
-			Host: r.Host, Ports: ports, Action: r.Action, Headers: r.Config.Headers, Caddyfile: r.Config.Caddyfile,
+			Host: r.Host, Ports: ports, PortRanges: r.PortRanges, Action: r.Action, Headers: r.Config.Headers, Caddyfile: r.Config.Caddyfile,
 			Upstream: r.Config.Upstream, HostHeader: r.Config.HostHeader, SNI: r.Config.SNI, CA: r.Config.CA,
 			Note: r.Note, Teammate: teammateName[r.TeammateID], BrowserOnly: r.BrowserOnly,
 			Method: r.Method, PathPrefix: r.PathPrefix,
@@ -522,6 +523,10 @@ func (s *Server) checkEnvironmentFile(f EnvironmentFile) (importPlan, error) {
 				return plan, bad("rule for %s has port %d; ports are 1 to 65535", fr.Host, port)
 			}
 		}
+		ranges, err := policy.ValidPortRanges(fr.PortRanges)
+		if err != nil {
+			return plan, bad("rule for %s: %s", fr.Host, err)
+		}
 		if !slices.Contains([]string{store.ActionAllow, store.ActionProxy, store.ActionCaddy, store.ActionDeny}, fr.Action) {
 			return plan, bad("rule for %s has an unknown action", fr.Host)
 		}
@@ -531,7 +536,7 @@ func (s *Server) checkEnvironmentFile(f EnvironmentFile) (importPlan, error) {
 		if err != nil {
 			return plan, bad("rule for %s: %s", fr.Host, problemText(err))
 		}
-		r := store.Rule{ID: store.NewID(), Host: host, Ports: fr.Ports, Action: fr.Action, Note: fr.Note, BrowserOnly: fr.BrowserOnly, Method: method, PathPrefix: pathPrefix}
+		r := store.Rule{ID: store.NewID(), Host: host, Ports: fr.Ports, PortRanges: ranges, Action: fr.Action, Note: fr.Note, BrowserOnly: fr.BrowserOnly, Method: method, PathPrefix: pathPrefix}
 		if fr.Teammate != "" {
 			if r.TeammateID = teammateIDs[fr.Teammate]; r.TeammateID == "" {
 				return plan, bad("rule for %s is scoped to teammate %q, which the file does not list", fr.Host, fr.Teammate)

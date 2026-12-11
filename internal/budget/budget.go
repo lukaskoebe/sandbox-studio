@@ -45,6 +45,9 @@ const (
 	Watch = "watch"
 	// Job is a message from a job the agent started; the jobs service calls Spend with it.
 	Job = "job"
+	// Scan is Studio's word about a network scan it refused, when it starts a turn
+	// (internal/api/scans.go); one that goes into the running turn spends none.
+	Scan = "scan"
 	// Own is a turn the harness started by itself, such as Claude Code's once a command it
 	// ran in the background ended (internal/chat claim).
 	Own = "own"
@@ -67,7 +70,7 @@ type TurnCard struct {
 	Day          string         `json:"day" doc:"Studio's local date"`
 	Limit        int            `json:"limit" doc:"The teammate's turns a day"`
 	Used         int            `json:"used" doc:"The turns it started that day when the card was raised, with the ones the user allowed past the budget"`
-	Kinds        map[string]int `json:"kinds" doc:"Of those, how many of each kind: schedule, reminder, watch, job, own"`
+	Kinds        map[string]int `json:"kinds" doc:"Of those, how many of each kind: schedule, reminder, watch, job, scan, own"`
 	More         int            `json:"more" doc:"How many more turns Allow gives that day"`
 	State        string         `json:"state,omitempty" enum:"allowed,refused,dismissed,expired,raised" doc:"Empty while it waits"`
 }
@@ -341,7 +344,7 @@ type TurnBudget struct {
 	PerDay int            `json:"perDay" minimum:"0" maximum:"1000" doc:"Turns a day the teammate's agent may start without you; 0 for no limit"`
 	Day    string         `json:"day" doc:"Studio's local date"`
 	Used   int            `json:"used" doc:"The turns it started today"`
-	Kinds  map[string]int `json:"kinds" doc:"Of those, how many of each kind: schedule, reminder, watch, job, own"`
+	Kinds  map[string]int `json:"kinds" doc:"Of those, how many of each kind: schedule, reminder, watch, job, scan, own"`
 	Extra  int            `json:"extra" doc:"The turns you allowed past the budget today"`
 	Card   string         `json:"card,omitempty" doc:"The card that asks you for more, while one does"`
 	// Refused is set once you said not today.

@@ -30,7 +30,7 @@ type DecideBody struct {
 	Lifetime string         `json:"lifetime,omitempty" maxLength:"32" doc:"How long an allow or a deny holds: once (this request only, nothing is kept), session (until the run ends: the sandbox stops, or the browser's session), always (until someone removes it), or a time such as 1h or 30m, a minute at least and 30 days at most, which Studio counts from now. An approval's lifetimes lists what its kind takes. Omitted is the kind's usual one: always for a network request, until the sandbox stops for credential.issue, once for the others"`
 	Scope    string         `json:"scope,omitempty" enum:"sandbox,teammate,environment" default:"environment" doc:"Whom a kept answer covers: only the requesting sandbox, the sandboxes of its teammate, or the environment. Kinds whose scope is fixed ignore it"`
 	Note     string         `json:"note,omitempty" maxLength:"8000" doc:"For git approvals, mcp.call and mcp.connect: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when"`
-	Options  map[string]any `json:"options,omitempty" doc:"The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling"`
+	Options  map[string]any `json:"options,omitempty" doc:"The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly, range. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling"`
 
 	Host             string                       `json:"host,omitempty" doc:"Network requests: the host pattern the rule covers; empty means the requested host"`
 	Ports            []int                        `json:"ports,omitempty" minimum:"1" maximum:"65535" doc:"Network requests: the ports the rule covers; omitted means the default ports for the request, empty means any port"`
@@ -55,6 +55,7 @@ type NetworkOptions struct {
 	Method      string `json:"method,omitempty" maxLength:"16" doc:"The request method the rule covers; empty covers any"`
 	PathPrefix  string `json:"pathPrefix,omitempty" maxLength:"512" doc:"A path prefix ending in *, such as /repos/*, that the rule covers; empty covers any path"`
 	BrowserOnly bool   `json:"browserOnly,omitempty" doc:"The rule covers only the requests of the environment's browser VMs"`
+	Range       bool   `json:"range,omitempty" doc:"For a request that is part of a scan (its view's scan): one rule for the whole scan, its network on its port or its address on the range of ports it tried, instead of one for the request. Takes neither host nor ports"`
 }
 
 // options are the kind's options of the body: those under options, and those in their older
@@ -228,8 +229,12 @@ func (s *Server) registerDecide(api huma.API) {
 			}
 		}
 		if _, ok := remote.DeviceFrom(ctx); ok {
+			host := net.Host
+			if net.Range {
+				host = "*" // a rule for a whole scan covers more than the request: as for a wildcard
+			}
 			// The check sees the decision as it will be carried out, whichever way it was spelled.
-			if err := deviceMayDecide(ctx, s.approvalView(ctx, a), d.Action, d.Lifetime, net.Host, net.Ports, d.Scope, keeps(in.Body.Remember, integration, d)); err != nil {
+			if err := deviceMayDecide(ctx, s.approvalView(ctx, a), d.Action, d.Lifetime, host, net.Ports, d.Scope, keeps(in.Body.Remember, integration, d)); err != nil {
 				return nil, err
 			}
 			// A denied call's note kept as the tool's is a setting, as setMCPToolNote is.
@@ -247,7 +252,7 @@ func (s *Server) registerDecide(api huma.API) {
 			return &struct{ Body ApprovalView }{s.approvalView(ctx, decided)}, nil
 		}
 		pd := policy.Decision{Action: d.Action, Host: net.Host, Ports: net.Ports, Scope: d.Scope, Method: net.Method, PathPrefix: net.PathPrefix,
-			BrowserOnly: net.BrowserOnly, Note: in.Body.Note, Lifetime: d.Lifetime}
+			BrowserOnly: net.BrowserOnly, Range: net.Range, Note: in.Body.Note, Lifetime: d.Lifetime}
 		if in.Body.ExpiresAt != nil {
 			pd.ExpiresAt = *in.Body.ExpiresAt
 		}

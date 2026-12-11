@@ -60,6 +60,8 @@ type ApprovalView struct {
 	// Held and HeldUntil say whether an action waits on a pending approval's answer now.
 	Held      bool       `json:"held,omitempty" doc:"Whether an action is held for this approval's answer now: a connection, a tool call, a command that asks for credentials, an agent's own permission request. Absent when nothing waits, as after the hold ran out or a restart: an answer then only helps the next attempt, or runs a queued call"`
 	HeldUntil *time.Time `json:"heldUntil,omitempty" doc:"When the last action held for this approval gives up. Absent when nothing is held, and when what is held waits for as long as it takes, as an agent's permission request does"`
+	// Scan is set for a pending network request that is part of a scan.
+	Scan *policy.ScanView `json:"scan,omitempty" doc:"For a pending network request that is part of a scan: many addresses of one network on one port, or many ports of one address, from one computer within seconds. The scan's requests show as one, and the attempts after them are refused at once and counted here"`
 	// Teammate is set for network approvals from a sandbox that a teammate owns.
 	Teammate *ApprovalTeammate    `json:"teammate,omitempty"`
 	Git      *gitreview.GitDetail `json:"git,omitempty" doc:"Set for git.push and git.pr approvals"`
@@ -257,6 +259,11 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 	v.Proposed = s.Integrations.Proposed(ctx, a)
 	if policy.IsNetworkKind(a.Kind) {
 		v.Teammate = s.approvalOwner(ctx, a)
+		if s.Policy != nil && a.Status == store.StatusPending {
+			if scan, ok := s.Policy.Scan(a.ID); ok {
+				v.Scan = &scan
+			}
+		}
 	}
 	return v
 }
@@ -304,16 +311,17 @@ func (s *Server) checkEnvironment(ctx context.Context, env string) error {
 
 // RuleInput is the editable part of a network rule.
 type RuleInput struct {
-	Host        string          `json:"host" minLength:"1" doc:"example.com, *.example.com (includes example.com), or an IP address"`
-	Ports       []int           `json:"ports,omitempty" minimum:"1" maximum:"65535" doc:"Empty or omitted means any port"`
-	Action      string          `json:"action" enum:"allow,proxy,caddy,deny" doc:"allow passes connections through untouched; proxy lets Studio handle the HTTP requests, to set headers; caddy hands them to a Caddyfile"`
-	Config      RuleConfigInput `json:"config,omitempty"`
-	Method      string          `json:"method,omitempty" doc:"allow and deny rules only: the request method the rule covers, one of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; empty covers any method. Only requests on connections Studio terminates (a browser VM's HTTPS, and hosts of proxy rules) are matched against it"`
-	PathPrefix  string          `json:"pathPrefix,omitempty" maxLength:"512" doc:"allow and deny rules only: the request paths the rule covers, a prefix ending in * such as /repos/*; empty covers any path"`
-	SandboxID   string          `json:"sandboxId,omitempty" doc:"Limits the rule to one sandbox of this environment"`
-	TeammateID  string          `json:"teammateId,omitempty" doc:"Limits the rule to the sandboxes one teammate of this environment owns; excludes sandboxId"`
-	BrowserOnly bool            `json:"browserOnly,omitempty" doc:"Limits the rule to the requests of the environment's browser VMs: the sandboxes' own connections aren't covered"`
-	Note        string          `json:"note,omitempty" maxLength:"500"`
+	Host        string            `json:"host" minLength:"1" doc:"example.com, *.example.com (includes example.com), an IP address, or a range of addresses such as 198.18.0.0/24 (IPv4 /8 or narrower, IPv6 /32 or narrower), which covers connections to its addresses but no name"`
+	Ports       []int             `json:"ports,omitempty" minimum:"1" maximum:"65535" doc:"Empty or omitted means any port, unless portRanges names some"`
+	PortRanges  []store.PortRange `json:"portRanges,omitempty" maxItems:"16" doc:"Ranges of ports the rule covers besides ports, such as from 8000 to 8100"`
+	Action      string            `json:"action" enum:"allow,proxy,caddy,deny" doc:"allow passes connections through untouched; proxy lets Studio handle the HTTP requests, to set headers; caddy hands them to a Caddyfile"`
+	Config      RuleConfigInput   `json:"config,omitempty"`
+	Method      string            `json:"method,omitempty" doc:"allow and deny rules only: the request method the rule covers, one of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; empty covers any method. Only requests on connections Studio terminates (a browser VM's HTTPS, and hosts of proxy rules) are matched against it"`
+	PathPrefix  string            `json:"pathPrefix,omitempty" maxLength:"512" doc:"allow and deny rules only: the request paths the rule covers, a prefix ending in * such as /repos/*; empty covers any path"`
+	SandboxID   string            `json:"sandboxId,omitempty" doc:"Limits the rule to one sandbox of this environment"`
+	TeammateID  string            `json:"teammateId,omitempty" doc:"Limits the rule to the sandboxes one teammate of this environment owns; excludes sandboxId"`
+	BrowserOnly bool              `json:"browserOnly,omitempty" doc:"Limits the rule to the requests of the environment's browser VMs: the sandboxes' own connections aren't covered"`
+	Note        string            `json:"note,omitempty" maxLength:"500"`
 }
 
 // RuleConfigInput is the editable part of a rule's config.
@@ -556,7 +564,11 @@ func (s *Server) ruleFrom(ctx context.Context, env string, in RuleInput) (store.
 	if err != nil {
 		return store.Rule{}, err
 	}
-	return store.Rule{EnvironmentID: env, SandboxID: in.SandboxID, TeammateID: in.TeammateID, Host: host, Ports: in.Ports, Action: in.Action, Config: config, Note: in.Note, Method: method, PathPrefix: path, BrowserOnly: in.BrowserOnly}, nil
+	ranges, err := policy.ValidPortRanges(in.PortRanges)
+	if err != nil {
+		return store.Rule{}, huma.Error422UnprocessableEntity(err.Error())
+	}
+	return store.Rule{EnvironmentID: env, SandboxID: in.SandboxID, TeammateID: in.TeammateID, Host: host, Ports: in.Ports, PortRanges: ranges, Action: in.Action, Config: config, Note: in.Note, Method: method, PathPrefix: path, BrowserOnly: in.BrowserOnly}, nil
 }
 
 // requestPattern checks the method and path a rule names: only allow and deny rules can name
