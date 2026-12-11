@@ -14,6 +14,9 @@ type Heartbeat struct {
 	EveryHours int `json:"everyHours" minimum:"1" maximum:"24" doc:"Hours between check-ins"`
 	FromHour   int `json:"fromHour" minimum:"0" maximum:"23" doc:"The first local hour a check-in may start in"`
 	ToHour     int `json:"toHour" minimum:"1" maximum:"24" doc:"The local hour the check-ins stop before"`
+	// Model is the model the check-ins' chats start on, one the teammate offers; empty for its
+	// default. A model it no longer offers runs on the default.
+	Model string `json:"model,omitempty" maxLength:"200" doc:"The model the check-ins start on, one the teammate offers; empty for its default"`
 }
 
 // Beat outcomes.
@@ -36,17 +39,17 @@ type Beat struct {
 // SetHeartbeat turns a teammate's check-in schedule on, or off with nil. Turning it off keeps
 // the window, so turning it on again restores it only when h gives it.
 func (s *Store) SetHeartbeat(ctx context.Context, envID, id string, h *Heartbeat) (Teammate, error) {
-	every, from, to := 0, 0, 0
+	every, from, to, model := 0, 0, 0, ""
 	if h != nil {
-		every, from, to = h.EveryHours, h.FromHour, h.ToHour
+		every, from, to, model = h.EveryHours, h.FromHour, h.ToHour, h.Model
 	}
 	var res sql.Result
 	var err error
 	if h == nil {
 		res, err = s.db.ExecContext(ctx, "UPDATE teammates SET heartbeat_every = 0, updated_at = ? WHERE environment_id = ? AND id = ?", now(), envID, id)
 	} else {
-		res, err = s.db.ExecContext(ctx, "UPDATE teammates SET heartbeat_every = ?, heartbeat_from = ?, heartbeat_to = ?, updated_at = ? WHERE environment_id = ? AND id = ?",
-			every, from, to, now(), envID, id)
+		res, err = s.db.ExecContext(ctx, "UPDATE teammates SET heartbeat_every = ?, heartbeat_from = ?, heartbeat_to = ?, heartbeat_model = ?, updated_at = ? WHERE environment_id = ? AND id = ?",
+			every, from, to, model, now(), envID, id)
 	}
 	if err != nil {
 		return Teammate{}, err

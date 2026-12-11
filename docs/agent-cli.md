@@ -169,7 +169,8 @@ Asking again, as after a timeout, doesn't make a second card:
   14:00`, `--repeat days --days weekdays --time 09:00` or `--repeat hours --every-hours 4
   --from-hour 8 --to-hour 20`, in Studio's local time, with an end (`--until <YYYY-MM-DD>` or
   `--runs <n>`, unless it runs once), `--quiet` for runs that only tell the user when they
-  changed something, and `--reason` for the card. Nothing changes until the user allows the
+  changed something, `--model <id>` for a model the teammate offers in chats that the runs
+  start on (else its default; another is refused), and `--reason` for the card. Nothing changes until the user allows the
   `task.schedule` card; the command answers at once with `awaiting approval` and the approval
   ID, which `studio wait <id>` follows. `studio task schedule <task-id> --remove` takes a
   schedule away: at once if the teammate set it, else on the card. A card is made against the

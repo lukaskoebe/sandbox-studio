@@ -87,8 +87,9 @@ type fakeChats struct {
 	onRun     func()        // called as a run's chat is made
 }
 
-func (f *fakeChats) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness string) (store.Chat, error) {
-	c, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harness, Heartbeat: true})
+func (f *fakeChats) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness, model string) (store.Chat, error) {
+	c, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harness, Heartbeat: true,
+		Model: model})
 	if err == nil {
 		f.mu.Lock()
 		f.created = append(f.created, c)
@@ -97,14 +98,15 @@ func (f *fakeChats) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harne
 	return c, err
 }
 
-func (f *fakeChats) CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title string) (store.Chat, error) {
+func (f *fakeChats) CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title, model string) (store.Chat, error) {
 	if f.onRun != nil {
 		f.onRun()
 	}
 	if f.createErr != nil {
 		return store.Chat{}, f.createErr
 	}
-	c, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harness, TaskID: taskID, Title: title})
+	c, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harness, TaskID: taskID, Title: title,
+		Model: model})
 	if err == nil {
 		f.mu.Lock()
 		f.created = append(f.created, c)
@@ -210,11 +212,11 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-func (f *fixture) plan(context.Context, store.Sandbox) (chat.Launch, error) {
+func (f *fixture) plan(_ context.Context, _ store.Sandbox, model string) (chat.Launch, error) {
 	if f.planErr != nil {
 		return chat.Launch{}, f.planErr
 	}
-	return chat.Launch{Harness: fakeHarness{}}, nil
+	return chat.Launch{Harness: fakeHarness{}, ModelName: model}, nil
 }
 
 // teammateWith makes the fixture's teammate: scheduled from 9 to 18, with a provider.

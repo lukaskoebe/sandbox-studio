@@ -223,8 +223,16 @@ soul" and names the command ([harnesses](harnesses.md#files)).
   message with 409, which says to pick another model or start a new chat; nothing else changes.
 - Each turn keeps the model it ran on (`chat_turns.model`), and the thread shows a line where it
   changed.
-- The terminal, check-ins and scheduled tasks always use the default. A chat opened in the
-  terminal runs the TUI on the default too.
+- Check-ins and a scheduled task's runs start on their own model when one is set: `model` on
+  the check-in schedule (`teammates.heartbeat_model`, migration 102) and on the task's
+  schedule (JSON, no migration), empty for the default. Saving one the teammate doesn't offer
+  is refused (`teammates.CheckRunModel`, 422; a proposal's tool error). The run's or check-in's
+  chat is created on it (`chats.model`, as a pick), so the chat's later messages stay on it;
+  one the teammate stopped offering runs on the default (`teammates.RunModel`, `chatModel`).
+  The task dialog and the check-in settings have a **Model** select while the teammate offers
+  more than its default, and Routines and the proposal card name a model that isn't it.
+- The terminal always uses the default. A chat opened in the terminal runs the TUI on the
+  default too.
 
 A chat is named after its first prompt, then by the agent's `session_info_update` titles. The
 user can rename it from its **⋯** menu or by right-clicking it in the sidebar or on the home:

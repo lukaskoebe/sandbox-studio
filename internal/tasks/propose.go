@@ -18,6 +18,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/manifest"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
 // Schedules agents propose (docs/design/scheduled-tasks.md#schedules-agents-propose): task_create
@@ -196,18 +197,19 @@ type scheduleParams struct {
 	Until      string          `json:"until"`
 	Runs       int             `json:"runs"`
 	Quiet      bool            `json:"quiet"`
+	Model      string          `json:"model"`
 }
 
 // any reports whether the call names a schedule at all.
 func (p scheduleParams) any() bool {
 	return p.Repeat != "" || p.Date != "" || p.Time != "" || len(p.Days) > 0 || p.EveryHours != 0 || p.FromHour != 0 ||
-		p.ToHour != 0 || p.Until != "" || p.Runs != 0 || p.Quiet
+		p.ToHour != 0 || p.Until != "" || p.Runs != 0 || p.Quiet || p.Model != ""
 }
 
 // schedule is the schedule p proposes, checked as the user's are, and with an end.
 func (p scheduleParams) schedule() (store.TaskSchedule, error) {
 	s := store.TaskSchedule{Repeat: strings.TrimSpace(p.Repeat), Date: strings.TrimSpace(p.Date), Time: strings.TrimSpace(p.Time),
-		EveryHours: p.EveryHours, FromHour: p.FromHour, ToHour: p.ToHour, Until: p.Until, Runs: p.Runs, Quiet: p.Quiet}
+		EveryHours: p.EveryHours, FromHour: p.FromHour, ToHour: p.ToHour, Until: p.Until, Runs: p.Runs, Quiet: p.Quiet, Model: p.Model}
 	if s.Repeat == "" {
 		return s, userErrorf("give repeat: once (with date and time), days (with days and time) or hours (with every_hours)")
 	}
@@ -261,6 +263,9 @@ func (s *Service) createScheduled(ctx context.Context, sb store.Sandbox, in Task
 		return nil, err
 	}
 	if _, _, err := checkProposal(&sched, "", reason, s.now().In(time.Local)); err != nil {
+		return nil, err
+	}
+	if err := s.checkModel(ctx, sb, &sched); err != nil {
 		return nil, err
 	}
 	if err := s.mayPropose(ctx, sb, ""); err != nil {
@@ -387,11 +392,30 @@ func checkProposal(sched *store.TaskSchedule, id, reason string, now time.Time) 
 	return reason, first, nil
 }
 
+// checkModel refuses the model of sched (nil: none), a schedule sb's teammate proposes, when
+// the teammate doesn't offer it.
+func (s *Service) checkModel(ctx context.Context, sb store.Sandbox, sched *store.TaskSchedule) error {
+	if sched == nil || sched.Model == "" {
+		return nil
+	}
+	tm, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
+	if err != nil {
+		return err
+	}
+	if err := teammates.CheckRunModel(tm, sched.Model); err != nil {
+		return userErrorf("%s", strings.TrimPrefix(err.Error(), "invalid: "))
+	}
+	return nil
+}
+
 // propose raises the card for sched, a new schedule for t (nil: none), which runs on sb.
 func (s *Service) propose(ctx context.Context, sb store.Sandbox, t store.Task, sched *store.TaskSchedule, reason string, isNew bool) (map[string]any, error) {
 	now := s.now().In(time.Local)
 	reason, first, err := checkProposal(sched, t.ID, reason, now)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkModel(ctx, sb, sched); err != nil {
 		return nil, err
 	}
 	tm, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
@@ -614,7 +638,7 @@ func Zone(t time.Time) string {
 }
 
 // Sentence is a schedule in words, as the Tasks tab says it: "Every weekday at 09:00, until
-// Thu 31 Dec, quiet".
+// Thu 31 Dec, quiet, on claude-haiku-5".
 func Sentence(s store.TaskSchedule) string {
 	var b strings.Builder
 	switch s.Repeat {
@@ -637,6 +661,9 @@ func Sentence(s store.TaskSchedule) string {
 	}
 	if s.Quiet {
 		b.WriteString(", quiet")
+	}
+	if s.Model != "" {
+		b.WriteString(", on " + s.Model)
 	}
 	if s.Paused {
 		b.WriteString(", paused")

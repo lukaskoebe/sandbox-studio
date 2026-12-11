@@ -73,6 +73,9 @@ type TaskSchedule struct {
 	Until string `json:"until,omitempty" doc:"The last day it runs, YYYY-MM-DD; empty for no last day"`
 	Runs  int    `json:"runs,omitempty" minimum:"0" maximum:"1000" doc:"How many runs it starts before it ends; 0 for no limit"`
 	Quiet bool   `json:"quiet,omitempty" doc:"Only tell the user when something changed: a run that raised no card, made no write call, pushed nothing and changed no files is marked quiet and isn't news"`
+	// Model is the model the runs' chats start on, one the teammate offers; empty for its
+	// default. A model it no longer offers runs on the default.
+	Model string `json:"model,omitempty" maxLength:"200" doc:"The model the runs start on, one the teammate offers; empty for its default"`
 }
 
 // Repeats reports whether the schedule runs more than once.

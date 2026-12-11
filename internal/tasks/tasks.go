@@ -36,7 +36,7 @@ type TaskInput struct {
 // Merge is a PUT's input with the fields the request left out taken from the task as it is,
 // so a client that doesn't know a field, such as the TUI or a page loaded before it existed,
 // doesn't drop it. sent holds the request's fields by name. Of a schedule, the fields older
-// clients send are its own; the end and quiet, which they don't know, are kept when left out.
+// clients send are its own; the end, quiet and model, which they don't know, are kept when left out.
 func Merge(old store.Task, in TaskInput, sent map[string]json.RawMessage) TaskInput {
 	has := func(m map[string]json.RawMessage, k string) bool {
 		_, ok := m[k]
@@ -76,6 +76,9 @@ func Merge(old store.Task, in TaskInput, sent map[string]json.RawMessage) TaskIn
 		}
 		if !has(fields, "quiet") {
 			in.Schedule.Quiet = old.Schedule.Quiet
+		}
+		if !has(fields, "model") {
+			in.Schedule.Model = old.Schedule.Model
 		}
 	}
 	return in
@@ -239,6 +242,15 @@ func (s *Service) schedule(ctx context.Context, t *store.Task, in TaskInput, old
 	if err := CheckSchedule(*t.Schedule); err != nil {
 		return err
 	}
+	if t.Schedule.Model != "" {
+		tm, err := s.Store.Teammate(ctx, t.EnvironmentID, t.TeammateID)
+		if err != nil {
+			return err
+		}
+		if err := teammates.CheckRunModel(tm, t.Schedule.Model); err != nil {
+			return err
+		}
+	}
 	if old == nil || old.Schedule == nil || old.Status == store.TaskDone {
 		id := ""
 		if old != nil {
@@ -259,13 +271,14 @@ func (s *Service) schedule(ctx context.Context, t *store.Task, in TaskInput, old
 }
 
 // sameTimes reports whether two schedules run at the same times: they differ at most in
-// whether the runs are quiet.
+// whether the runs are quiet and the model they run on.
 func sameTimes(a, b *store.TaskSchedule) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
 	x, y := *a, *b
 	x.Quiet, y.Quiet = false, false
+	x.Model, y.Model = "", ""
 	return reflect.DeepEqual(x, y)
 }
 

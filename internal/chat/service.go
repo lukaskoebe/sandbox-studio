@@ -240,15 +240,18 @@ func (s *Service) CreateTitled(ctx context.Context, sb store.Sandbox, harnessNam
 	return s.create(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harnessName, Title: title})
 }
 
-// CreateHeartbeat adds an idle chat that a heartbeat opens, which the chat list marks as one.
-func (s *Service) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harnessName string) (store.Chat, error) {
-	return s.create(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harnessName, Heartbeat: true})
+// CreateHeartbeat adds an idle chat that a heartbeat opens, which the chat list marks as one,
+// on model ("" for the teammate's default).
+func (s *Service) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harnessName, model string) (store.Chat, error) {
+	return s.create(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harnessName, Heartbeat: true,
+		Model: model})
 }
 
 // CreateRun adds an idle chat for a scheduled run of a task, titled title, which the chat
-// list marks as scheduled. Its title stays.
-func (s *Service) CreateRun(ctx context.Context, sb store.Sandbox, harnessName, taskID, title string) (store.Chat, error) {
-	return s.create(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harnessName, TaskID: taskID, Title: title})
+// list marks as scheduled, on model ("" for the teammate's default). Its title stays.
+func (s *Service) CreateRun(ctx context.Context, sb store.Sandbox, harnessName, taskID, title, model string) (store.Chat, error) {
+	return s.create(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harnessName, TaskID: taskID, Title: title,
+		Model: model})
 }
 
 func (s *Service) create(ctx context.Context, c store.Chat) (store.Chat, error) {

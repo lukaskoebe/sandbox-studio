@@ -535,3 +535,44 @@ func TestDueTimesKeepTheJitter(t *testing.T) {
 		t.Errorf("two days late: %v", got)
 	}
 }
+
+// A run starts on its schedule's model while the teammate offers it, else on the default; a
+// check-in on the check-ins' model.
+func TestRunsAndCheckInsStartOnTheirModel(t *testing.T) {
+	f := newFixture(t)
+	f.sandbox(runtime.StatusRunning, true)
+	ctx := context.Background()
+	f.teammate.Models = []string{"claude-haiku-5"}
+	tm, err := f.st.UpdateTeammate(ctx, f.teammate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.teammate = tm
+	small := daily
+	small.Model = "claude-haiku-5"
+	f.due(f.scheduled("Triage", small, f.now))
+	f.idle()
+	retired := daily
+	retired.Model = "claude-retired"
+	f.due(f.scheduled("Sweep", retired, f.now))
+	f.idle()
+	if got := f.chats.started(); len(got) != 2 || got[0].Model != "claude-haiku-5" || got[1].Model != "" {
+		t.Fatalf("run chats: %+v", got)
+	}
+
+	h := *f.teammate.Heartbeat
+	h.Model = "claude-haiku-5"
+	if f.teammate, err = f.st.SetHeartbeat(ctx, f.env.ID, f.teammate.ID, &h); err != nil {
+		t.Fatal(err)
+	}
+	if f.teammate.Heartbeat.Model != "claude-haiku-5" {
+		t.Fatalf("heartbeat %+v", f.teammate.Heartbeat)
+	}
+	f.openTask("Look at the logs", "")
+	if err := f.svc.Beat(ctx, f.teammate, f.now); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.chats.started(); len(got) != 3 || !got[2].Heartbeat || got[2].Model != "claude-haiku-5" {
+		t.Fatalf("check-in chat: %+v", got)
+	}
+}

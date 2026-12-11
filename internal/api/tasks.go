@@ -138,6 +138,13 @@ func (s *Server) registerTasks(api huma.API) {
 		if err := teammates.CheckHeartbeat(in.Body); err != nil {
 			return nil, apiError(err)
 		}
+		tm, err := s.Store.Teammate(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		if err := teammates.CheckRunModel(tm, in.Body.Model); err != nil {
+			return nil, apiError(err)
+		}
 		p, err := s.Store.SetHeartbeat(ctx, in.Env, in.ID, &in.Body)
 		if err != nil {
 			return nil, apiError(err)

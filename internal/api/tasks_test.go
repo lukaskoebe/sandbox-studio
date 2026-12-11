@@ -74,6 +74,10 @@ func TestTeammateTasksAndHeartbeatAPI(t *testing.T) {
 	if rec := do(h, "PUT", base+"/heartbeat", `{"everyHours":0,"fromHour":9,"toHour":18}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("zero hours: %d %s", rec.Code, rec.Body)
 	}
+	if rec := do(h, "PUT", base+"/heartbeat", `{"everyHours":4,"fromHour":9,"toHour":18,"model":"not-offered"}`); rec.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(rec.Body.String(), "doesn't offer the model") {
+		t.Fatalf("a model the teammate doesn't offer: %d %s", rec.Code, rec.Body)
+	}
 	rec = do(h, "GET", base, "")
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Heartbeat == nil {
 		t.Fatalf("teammate after set: %s (%v)", rec.Body, err)

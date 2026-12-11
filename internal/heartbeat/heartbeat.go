@@ -57,8 +57,8 @@ type Sandboxes interface {
 
 // Chats is the part of the chat service that check-ins and task runs use.
 type Chats interface {
-	CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness string) (store.Chat, error)
-	CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title string) (store.Chat, error)
+	CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness, model string) (store.Chat, error)
+	CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title, model string) (store.Chat, error)
 	Send(ctx context.Context, envID, chatID string, launch chat.Launch, p chat.Prompt) (store.ChatTurn, error)
 	Delete(ctx context.Context, envID, chatID string) error
 }
@@ -69,7 +69,7 @@ type Service struct {
 	Sandboxes Sandboxes
 	Chats     Chats
 	// Plan plans the agent of a chat in a sandbox, as a chat prompt does.
-	Plan func(ctx context.Context, sb store.Sandbox) (chat.Launch, error)
+	Plan func(ctx context.Context, sb store.Sandbox, model string) (chat.Launch, error)
 	Bus  *events.Bus
 	Log  *slog.Logger
 	// NoWait are the approval kinds the agent waits on no answer to: a card of one doesn't
@@ -281,11 +281,12 @@ func (s *Service) decide(ctx context.Context, t store.Teammate) (verdict, error)
 	} else if reason != "" {
 		return skip("%s", reason), nil
 	}
-	launch, err := s.Plan(ctx, sb)
+	model := teammates.RunModel(t, t.Heartbeat.Model)
+	launch, err := s.Plan(ctx, sb, model)
 	if err != nil {
 		return skip("%v", err), nil
 	}
-	c, err := s.Chats.CreateHeartbeat(ctx, sb, launch.Harness.Name())
+	c, err := s.Chats.CreateHeartbeat(ctx, sb, launch.Harness.Name(), model)
 	if err != nil {
 		return verdict{}, err
 	}

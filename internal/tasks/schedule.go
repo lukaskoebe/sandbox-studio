@@ -88,7 +88,7 @@ func Ends(s store.TaskSchedule) bool {
 // normalizeSchedule keeps only the fields s's repeat uses, and its days once each, in the
 // week's order.
 func normalizeSchedule(s store.TaskSchedule) store.TaskSchedule {
-	out := store.TaskSchedule{Repeat: s.Repeat, Paused: s.Paused, Until: strings.TrimSpace(s.Until), Runs: s.Runs, Quiet: s.Quiet}
+	out := store.TaskSchedule{Repeat: s.Repeat, Paused: s.Paused, Until: strings.TrimSpace(s.Until), Runs: s.Runs, Quiet: s.Quiet, Model: strings.TrimSpace(s.Model)}
 	switch s.Repeat {
 	case store.RepeatOnce:
 		out.Date, out.Time = s.Date, s.Time

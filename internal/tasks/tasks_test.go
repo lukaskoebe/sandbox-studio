@@ -444,3 +444,42 @@ func TestTasksListCaps(t *testing.T) {
 		t.Fatalf("a missing task: %v", err)
 	}
 }
+
+// A schedule's model is one the teammate offers. Changing only it keeps the next run; a PUT
+// that leaves it out keeps it, and a proposal names one the teammate offers too.
+func TestScheduleModel(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.iris.Model, f.iris.Models = "big", []string{"small"}
+	if _, err := f.st.UpdateTeammate(ctx, f.iris); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Now = func() time.Time { return time.Date(2026, 10, 19, 8, 0, 0, 0, time.Local) }
+	daily := store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"mon"}, Time: "09:00", Model: "huge"}
+	if _, err := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByUser, TaskInput{Title: "x", Schedule: &daily}); !errors.Is(err, teammates.ErrInvalid) {
+		t.Fatalf("a model Iris doesn't offer: %v", err)
+	}
+	daily.Model = "small"
+	task, err := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByUser, TaskInput{Title: "x", Schedule: &daily})
+	if err != nil || task.Schedule.Model != "small" {
+		t.Fatalf("create: %+v (%v)", task.Schedule, err)
+	}
+	next := *task.NextRunAt
+	f.svc.Now = func() time.Time { return time.Date(2026, 10, 19, 8, 30, 0, 0, time.Local) }
+	big := daily
+	big.Model = "big"
+	if task, err = f.svc.Update(ctx, f.env.ID, f.iris.ID, task.ID, TaskInput{Title: "x", Status: store.TaskOpen, Schedule: &big}); err != nil ||
+		task.Schedule.Model != "big" || !task.NextRunAt.Equal(next) {
+		t.Fatalf("model changed: %+v next %v (%v)", task.Schedule, task.NextRunAt, err)
+	}
+	merged := Merge(task, TaskInput{Title: "x", Schedule: &store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"mon"}, Time: "09:00"}},
+		map[string]json.RawMessage{"title": nil, "schedule": json.RawMessage(`{"repeat":"days","days":["mon"],"time":"09:00"}`)})
+	if merged.Schedule.Model != "big" {
+		t.Fatalf("a PUT without the model dropped it: %+v", merged.Schedule)
+	}
+
+	if _, err := f.call(t, f.owned, "task_create", `{"title":"y","repeat":"once","date":"2026-10-20","time":"09:00","model":"huge"}`); !isUserError(err) ||
+		!strings.Contains(err.Error(), "doesn't offer the model") {
+		t.Fatalf("a proposal on a model Iris doesn't offer: %v", err)
+	}
+}

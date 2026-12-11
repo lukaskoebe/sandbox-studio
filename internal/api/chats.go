@@ -544,9 +544,14 @@ func (s *Server) chats() (*chat.Service, error) {
 	return s.Chats, nil
 }
 
-// ChatLaunch plans a chat's agent in a sandbox, as sending a chat prompt does. Heartbeats use it.
-func (s *Server) ChatLaunch(ctx context.Context, sb store.Sandbox) (chat.Launch, error) {
-	return s.chatLaunch(ctx, sb)
+// ChatLaunch plans a chat's agent in a sandbox on model ("" for the teammate's default), as
+// sending a chat prompt does. Check-ins and scheduled runs use it.
+func (s *Server) ChatLaunch(ctx context.Context, sb store.Sandbox, model string) (chat.Launch, error) {
+	launch, plan, err := s.chatPlan(ctx, sb)
+	if err != nil {
+		return launch, err
+	}
+	return chatModel(launch, plan, store.Chat{Model: model}), nil
 }
 
 // chatLaunch plans a chat's agent like an agent session. The command depends on the provider:

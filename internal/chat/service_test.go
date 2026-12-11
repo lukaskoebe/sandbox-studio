@@ -1272,7 +1272,7 @@ func TestUnattendedAgentIsReleasedAfterItsTurn(t *testing.T) {
 	}})
 	f.wait(t, f.send(t, "Hello").ID)
 	ctx := context.Background()
-	beat, err := f.s.CreateHeartbeat(ctx, f.sb, "opencode")
+	beat, err := f.s.CreateHeartbeat(ctx, f.sb, "opencode", "")
 	if err != nil {
 		t.Fatal(err)
 	}

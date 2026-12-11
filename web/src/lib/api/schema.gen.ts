@@ -7556,6 +7556,8 @@ export interface components {
              * @description The first local hour a check-in may start in
              */
             fromHour: number;
+            /** @description The model the check-ins start on, one the teammate offers; empty for its default */
+            model?: string;
             /**
              * Format: int64
              * @description The local hour the check-ins stop before
@@ -11841,6 +11843,8 @@ export interface components {
              * @description hours: the local hour of the first run
              */
             fromHour?: number;
+            /** @description The model the runs start on, one the teammate offers; empty for its default */
+            model?: string;
             /** @description Keeps the schedule and stops the runs */
             paused?: boolean;
             /** @description Only tell the user when something changed: a run that raised no card, made no write call, pushed nothing and changed no files is marked quiet and isn't news */
