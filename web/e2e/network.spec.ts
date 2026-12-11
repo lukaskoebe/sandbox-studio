@@ -347,7 +347,10 @@ test("allow once and deny once answer the held connection without a rule; Activi
 
   // Neither answer made a rule, and Activity names both.
   await page.goto(`/e/${env}/network?q=once-`)
-  await expect(page.getByText("No rules match these filters.")).toBeVisible()
+  // A Studio of its own may have no rules at all yet.
+  await expect(
+    page.getByText(/^No rules (match these filters\.|yet\.)/)
+  ).toBeVisible()
   await page.goto(`/e/${env}/activity?kind=network`)
   await expect(
     page.getByRole("row").filter({ hasText: allowed })
