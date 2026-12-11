@@ -208,13 +208,30 @@ test("V1 retains prompt/context hooks and bounded transcript extraction", async 
   await hooks.event({
     event: { type: "session.created", properties: { info: sessionInfo("ses-v1", "/workspace/v1-session") } },
   })
-  await hooks["chat.message"](
-    { sessionID: "ses-v1" },
-    { parts: [{ type: "text", text: "Where is the setting?" }, { type: "text", text: "synthetic", synthetic: true }] },
-  )
+  const message = {
+    message: { id: "msg_0001", sessionID: "ses-v1", role: "user" },
+    parts: [
+      { id: "prt_0001a", sessionID: "ses-v1", messageID: "msg_0001", type: "text", text: "Where is the setting?" },
+      { id: "prt_0001b", sessionID: "ses-v1", messageID: "msg_0001", type: "text", text: "synthetic", synthetic: true },
+    ],
+  }
+  await hooks["chat.message"]({ sessionID: "ses-v1", messageID: "msg_0001" }, message)
+  // The recall goes with the user's message, after its parts; the system prompt keeps the pack only.
+  assert.deepEqual(plain(message.parts[2]), {
+    id: "prt_0001b-studio-memory",
+    sessionID: "ses-v1",
+    messageID: "msg_0001",
+    type: "text",
+    text: "prompt memory",
+    synthetic: true,
+  })
+  assert.ok(message.parts.map((part) => part.id).every((id, i, ids) => i === 0 || ids[i - 1] < id))
   const output = { system: [] }
   await hooks["experimental.chat.system.transform"]({ sessionID: "ses-v1" }, output)
-  assert.deepEqual(output.system, ["startup memory", "prompt memory"])
+  assert.deepEqual(output.system, ["startup memory"])
+  const again = { system: [] }
+  await hooks["experimental.chat.system.transform"]({ sessionID: "ses-v1" }, again)
+  assert.deepEqual(again.system, output.system)
 
   const compactOutput = { context: [] }
   await hooks["experimental.session.compacting"]({ sessionID: "ses-v1" }, compactOutput)
@@ -407,15 +424,21 @@ test("V2 resolves session directories, injects prompt context, extracts on compa
     },
   })
   await settleUntil(() => records.some((record) => record.args[1] === "session-start"))
-  await registered.get("prompt")({
+  const promptEvent = {
     sessionID: "ses_v2",
+    messageID: "msg_v2_user",
     prompt: { text: "Find the API port" },
-  })
-  const modelEvent = modelHookEvent("ses_v2", [{ type: "text", text: "prompt memory" }])
+    metadata: { from: "client" },
+    delivery: "steer",
+  }
+  await registered.get("prompt")(promptEvent)
+  // The recall rides in the message's metadata, and the prompt the user typed is unchanged.
+  assert.equal(promptEvent.prompt.text, "Find the API port")
+  assert.deepEqual(plain(promptEvent.metadata), { from: "client", sandboxStudioRecall: "prompt memory" })
+  const modelEvent = modelHookEvent("ses_v2", [{ type: "text", text: "start:startup" }])
   await registered.get("context")(modelEvent)
   await registered.get("context")(modelEvent)
   assert.deepEqual(modelEvent.system.map((part) => ({ type: part.type, text: part.text })), [
-    { type: "text", text: "prompt memory" },
     { type: "text", text: "start:startup" },
   ])
 
@@ -588,6 +611,64 @@ test("V2 leaves a tool result alone when Studio has no note or is unavailable", 
   const without = await plugin.setup(v2Context(createEventQueue(), registered))
   assert.deepEqual(plain([...registered.keys()]), ["prompt", "context", "compaction"])
   await without()
+})
+
+test("V2 adds each prompt's recall to its own message on every request, the system prompt unchanged", async () => {
+  let n = 0
+  const plugin = loadPlugin(fakeSpawn((event) => {
+    if (event === "session-start") return { context: "pack" }
+    if (event === "user-prompt") return { context: `recall ${++n}` }
+    return {}
+  }))
+  const registered = new Map()
+  const cleanup = await plugin.setup(v2Context(createEventQueue(), registered))
+  const metadata = []
+  for (const text of ["first question", "second question"]) {
+    const event = { sessionID: "ses_cache", messageID: `msg_${text}`, prompt: { text }, delivery: "steer" }
+    await registered.get("prompt")(event)
+    metadata.push(event.metadata)
+  }
+  // OpenCode builds each request from the stored messages, with their metadata.
+  const user = (id, text, meta) => ({ id, role: "user", content: [{ type: "text", text }], ...(meta ? { metadata: meta } : {}) })
+  const assistant = { id: "msg_a", role: "assistant", content: [{ type: "text", text: "answer" }] }
+  const request = (messages) => {
+    const event = modelHookEvent("ses_cache", [], messages)
+    return registered.get("context")(event).then(() => event)
+  }
+  const stored = [user("msg_1", "first question", metadata[0]), assistant, user("msg_2", "second question", metadata[1])]
+  const one = await request(stored)
+  const two = await request(stored)
+  assert.deepEqual(plain(one.messages.map((m) => m.content.map((part) => part.text))), [
+    ["first question", "recall 1"],
+    ["answer"],
+    ["second question", "recall 2"],
+  ])
+  assert.deepEqual(plain(two.messages), plain(one.messages))
+  assert.deepEqual(plain(one.system), [{ type: "text", text: "pack" }])
+  assert.deepEqual(plain(two.system), plain(one.system))
+  // The session's own messages are left as they were.
+  assert.equal(stored[0].content.length, 1)
+  // A request built again from messages that already carry the recall adds it once.
+  const built = await request(plain(one.messages).map((m, i) => ({ ...m, metadata: stored[i].metadata })))
+  assert.deepEqual(plain(built.messages.map((m) => m.content.length)), [2, 1, 2])
+  await cleanup()
+})
+
+test("V1 sends no recall part when OpenCode gave the message no part ID, and none for an empty recall", async () => {
+  const plugin = loadPlugin(fakeSpawn((event, payload) => {
+    if (event === "user-prompt") return { context: payload.prompt === "quiet" ? "" : "recall" }
+    return {}
+  }))
+  const hooks = await plugin.server({ client: {}, directory: "/plugin-root" })
+  const unnamed = { message: { id: "msg_1" }, parts: [{ type: "text", text: "no id" }] }
+  await hooks["chat.message"]({ sessionID: "ses-x" }, unnamed)
+  assert.equal(unnamed.parts.length, 1)
+  const quiet = { message: { id: "msg_2" }, parts: [{ id: "prt_2", type: "text", text: "quiet" }] }
+  await hooks["chat.message"]({ sessionID: "ses-x" }, quiet)
+  assert.equal(quiet.parts.length, 1)
+  const output = { system: [] }
+  await hooks["experimental.chat.system.transform"]({ sessionID: "ses-x" }, output)
+  assert.deepEqual(output.system, [])
 })
 
 test("V2 session.moved updates the directory and refreshes session context", async () => {

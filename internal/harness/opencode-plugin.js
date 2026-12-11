@@ -213,6 +213,50 @@ function appendUniqueSystemParts(target, contexts) {
   }
 }
 
+// Studio's recall for a prompt goes with the prompt, not into the system prompt: a system
+// prompt that changed with every prompt would miss the provider's prompt cache each time,
+// and recall that lived only there was gone by the next prompt.
+//
+// OpenCode 1.x saves the parts chat.message leaves in its output as they are, so the recall
+// is a synthetic text part of the user's message (left out of the transcript Studio
+// extracts from). Its ID extends the message's last part's, which sorts it right after that
+// part and before any part made later.
+function v1RecallPart(input, output, recall) {
+  const parts = output?.parts
+  const last = Array.isArray(parts) ? parts[parts.length - 1] : undefined
+  const messageID = output?.message?.id ?? input?.messageID ?? last?.messageID
+  if (!recall || !Array.isArray(parts) || typeof last?.id !== "string" || !messageID) return false
+  parts.push({
+    id: `${last.id}-studio-memory`,
+    sessionID: input.sessionID,
+    messageID,
+    type: "text",
+    text: recall,
+    synthetic: true,
+  })
+  return true
+}
+
+// OpenCode 2 stores a prompt's metadata with its message and hands it to the context hook
+// on the messages built from it, never to the model. The recall rides there and the
+// context hook adds it to its message on every request, so earlier messages read the same
+// each time and the prompt cache holds.
+const RECALL_KEY = "sandboxStudioRecall"
+
+function withRecall(messages) {
+  if (!Array.isArray(messages)) return messages
+  let changed = false
+  const out = messages.map((message) => {
+    const recall = message?.metadata?.[RECALL_KEY]
+    if (typeof recall !== "string" || !recall || message.role !== "user") return message
+    const content = typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content
+    if (!Array.isArray(content) || content.some((part) => part?.type === "text" && part.text === recall)) return message
+    changed = true
+    return { ...message, content: [...content, { type: "text", text: recall }] }
+  })
+  return changed ? out : messages
+}
+
 function v1EventProperties(event) {
   return event?.properties ?? {}
 }
@@ -274,7 +318,6 @@ function v2ErrorWithNote(error, note) {
 // OpenCode 2 never calls it.
 async function StudioMemory({ client, directory }) {
   const started = new Map()
-  const prompts = new Map()
   const directories = new Map()
   // Tool calls running, by call ID, and Studio's notes about failed calls for the next
   // model request of their session: tool.execute.after never runs for a call that threw.
@@ -344,7 +387,6 @@ async function StudioMemory({ client, directory }) {
         const sessionID = props.sessionID
         const cwd = await sessionDirectory(sessionID, props)
         await hook("stop", { sessionID, cwd, ...(await transcript(sessionID)) })
-        prompts.delete(sessionID)
       } else if (event?.type === "message.part.updated") {
         // A tool call that threw ends as a tool part in the error state, with its times.
         const part = props.part
@@ -365,7 +407,6 @@ async function StudioMemory({ client, directory }) {
       } else if (event?.type === "session.deleted") {
         const sessionID = props.info?.id
         started.delete(sessionID)
-        prompts.delete(sessionID)
         directories.delete(sessionID)
         failedNotes.delete(sessionID)
       }
@@ -392,9 +433,11 @@ async function StudioMemory({ client, directory }) {
       if (!sessionID || !prompt) return
       const cwd = await sessionDirectory(sessionID, input)
       if (!started.has(sessionID)) await start(sessionID, "resume", cwd)
-      prompts.set(sessionID, await hook("user-prompt", { sessionID, prompt, cwd }))
+      v1RecallPart(input, output, await hook("user-prompt", { sessionID, prompt, cwd }))
     },
 
+    // The pack stays the same for the whole session, so the system prompt does too. A note
+    // about a failed call is there for the next model request only.
     "experimental.chat.system.transform": async (input, output) => {
       const sessionID = input?.sessionID
       if (!sessionID) return
@@ -402,7 +445,6 @@ async function StudioMemory({ client, directory }) {
       failedNotes.delete(sessionID)
       appendUniqueStrings(output?.system, [
         started.has(sessionID) ? await started.get(sessionID) : "",
-        prompts.get(sessionID) ?? "",
         failed ? await failed : "",
       ])
     },
@@ -413,7 +455,6 @@ async function StudioMemory({ client, directory }) {
 
     dispose: async () => {
       started.clear()
-      prompts.clear()
       directories.clear()
       running.clear()
       failedNotes.clear()
@@ -426,7 +467,6 @@ async function StudioMemory({ client, directory }) {
 // from its event or session record before falling back to the plugin location.
 async function setupV2(ctx) {
   const started = new Map()
-  const prompts = new Map()
   const directories = new Map()
   // Tool calls running, by call ID.
   const running = new Map()
@@ -492,7 +532,8 @@ async function setupV2(ctx) {
       if (!sessionID || !prompt) return
       const cwd = await sessionDirectory(sessionID)
       if (!started.has(sessionID)) await start(sessionID, "resume", cwd)
-      prompts.set(sessionID, await hook("user-prompt", { sessionID, prompt, cwd }))
+      const recall = await hook("user-prompt", { sessionID, prompt, cwd })
+      if (recall) event.metadata = { ...(event.metadata ?? {}), [RECALL_KEY]: recall }
     })
 
     await register("context", async (event) => {
@@ -502,10 +543,9 @@ async function setupV2(ctx) {
         const cwd = await sessionDirectory(sessionID)
         await start(sessionID, "resume", cwd)
       }
-      appendUniqueSystemParts(event.system, [
-        started.has(sessionID) ? await started.get(sessionID) : "",
-        prompts.get(sessionID) ?? "",
-      ])
+      appendUniqueSystemParts(event.system, [started.has(sessionID) ? await started.get(sessionID) : ""])
+      // A new array: the one given may be the session's own.
+      event.messages = withRecall(event.messages)
     })
 
     await register("compaction", async (event) => {
@@ -599,7 +639,6 @@ async function setupV2(ctx) {
           if (sessionID) {
             const cwd = await sessionDirectory(sessionID)
             await hook("stop", { sessionID, cwd, ...(await transcript(sessionID)) })
-            prompts.delete(sessionID)
           }
         } else if (event?.type === "session.moved") {
           const sessionID = data.sessionID
@@ -607,14 +646,12 @@ async function setupV2(ctx) {
             const cwd = v2DirectoryIn(data)
             if (cwd) directories.set(sessionID, cwd)
             else directories.delete(sessionID)
-            prompts.delete(sessionID)
             await start(sessionID, "resume", cwd || (await sessionDirectory(sessionID)), true)
           }
         } else if (event?.type === "session.deleted") {
           const sessionID = data.sessionID
           if (sessionID) {
             started.delete(sessionID)
-            prompts.delete(sessionID)
             directories.delete(sessionID)
           }
         }
@@ -626,7 +663,6 @@ async function setupV2(ctx) {
     controller.abort()
     await disposeRegistrations()
     started.clear()
-    prompts.clear()
     directories.clear()
     running.clear()
   }
