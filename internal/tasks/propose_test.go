@@ -76,7 +76,7 @@ func TestTaskCreateProposesASchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := asJSON(t, got)
-	if out["status"] != "awaiting approval" || out["approval"] == "" || out["firstRun"] != "Mon 19 Oct 2026 09:00" ||
+	if out["status"] != "awaiting approval" || out["approval"] == "" || !strings.HasPrefix(out["firstRun"].(string), "Mon 19 Oct 2026 09:0") || // 09:00 and its jitter
 		!strings.HasPrefix(out["schedule"].(string), "Every weekday at 09:00, 5 runs, quiet") {
 		t.Fatalf("answer: %v", out)
 	}
@@ -97,7 +97,7 @@ func TestTaskCreateProposesASchedule(t *testing.T) {
 	}
 	got2, err := f.st.Task(ctx, f.env.ID, created.ID)
 	if err != nil || got2.Schedule == nil || got2.ScheduleBy != store.TaskByTeammate || got2.SandboxID != f.owned.ID ||
-		got2.NextRunAt == nil || !got2.NextRunAt.Equal(time.Date(2026, 10, 19, 9, 0, 0, 0, time.Local)) {
+		got2.NextRunAt == nil || !got2.NextRunAt.Equal(time.Date(2026, 10, 19, 9, 0, 0, 0, time.Local).Add(Jitter(*got2.Schedule, created.ID))) {
 		t.Fatalf("allowed: %+v (%v)", got2, err)
 	}
 	decided, _ := f.st.Approval(ctx, f.env.ID, a.ID)

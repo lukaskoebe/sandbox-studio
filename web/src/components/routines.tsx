@@ -67,18 +67,27 @@ function every(seconds: number) {
   return `every ${seconds} s`
 }
 
-/** What it does and when: "every 4 h, 09:00–18:00", "every weekday at 09:00, 2 of 5 runs". */
+/** The model a routine starts on, when it isn't the teammate's default: " · on claude-haiku-5". */
+function onModel(model: string | undefined) {
+  return model ? ` · on ${model}` : ""
+}
+
+/**
+ * What it does and when: "every 4 h, 09:00–18:00", "every weekday at 09:00, 2 of 5 runs", with
+ * the model it starts on when that isn't the default.
+ */
 function what(r: Routine) {
   switch (r.kind) {
     case "checkin": {
       const h = r.heartbeat!
-      return `every ${h.everyHours} h, ${hourLabel(h.fromHour)}–${hourLabel(h.toHour)}`
+      return `every ${h.everyHours} h, ${hourLabel(h.fromHour)}–${hourLabel(h.toHour)}${onModel(h.model)}`
     }
     case "schedule":
       return (
         lower(scheduleSentence(r.schedule!)) +
         scheduleEnd(r.schedule!, r.scheduleRuns ?? 0) +
-        (r.schedule!.quiet ? " · quiet" : "")
+        (r.schedule!.quiet ? " · quiet" : "") +
+        onModel(r.schedule!.model)
       )
     case "reminder":
       return `once, ${dated(r.nextAt!)}`

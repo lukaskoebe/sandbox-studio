@@ -36,7 +36,7 @@ type TaskInput struct {
 // Merge is a PUT's input with the fields the request left out taken from the task as it is,
 // so a client that doesn't know a field, such as the TUI or a page loaded before it existed,
 // doesn't drop it. sent holds the request's fields by name. Of a schedule, the fields older
-// clients send are its own; the end and quiet, which they don't know, are kept when left out.
+// clients send are its own; the end, quiet and model, which they don't know, are kept when left out.
 func Merge(old store.Task, in TaskInput, sent map[string]json.RawMessage) TaskInput {
 	has := func(m map[string]json.RawMessage, k string) bool {
 		_, ok := m[k]
@@ -76,6 +76,9 @@ func Merge(old store.Task, in TaskInput, sent map[string]json.RawMessage) TaskIn
 		}
 		if !has(fields, "quiet") {
 			in.Schedule.Quiet = old.Schedule.Quiet
+		}
+		if !has(fields, "model") {
+			in.Schedule.Model = old.Schedule.Model
 		}
 	}
 	return in
@@ -118,7 +121,7 @@ func (s *Service) Create(ctx context.Context, envID, teammateID, by string, in T
 		return store.Task{}, err
 	}
 	t := store.Task{
-		EnvironmentID: envID, TeammateID: teammateID, Title: in.Title, Details: in.Details,
+		ID: store.NewID(), EnvironmentID: envID, TeammateID: teammateID, Title: in.Title, Details: in.Details,
 		Due: in.Due, Status: store.TaskOpen, CreatedBy: by,
 	}
 	if err := s.schedule(ctx, &t, in, nil); err != nil {
@@ -239,6 +242,15 @@ func (s *Service) schedule(ctx context.Context, t *store.Task, in TaskInput, old
 	if err := CheckSchedule(*t.Schedule); err != nil {
 		return err
 	}
+	if t.Schedule.Model != "" {
+		tm, err := s.Store.Teammate(ctx, t.EnvironmentID, t.TeammateID)
+		if err != nil {
+			return err
+		}
+		if err := teammates.CheckRunModel(tm, t.Schedule.Model); err != nil {
+			return err
+		}
+	}
 	if old == nil || old.Schedule == nil || old.Status == store.TaskDone {
 		id := ""
 		if old != nil {
@@ -254,18 +266,19 @@ func (s *Service) schedule(ctx context.Context, t *store.Task, in TaskInput, old
 		t.NextRunAt = old.NextRunAt
 		return nil
 	}
-	t.NextRunAt = NextRun(t.Schedule, t.ScheduleRuns, s.now().In(time.Local))
+	t.NextRunAt = NextRun(t.Schedule, t.ID, t.ScheduleRuns, s.now().In(time.Local))
 	return nil
 }
 
 // sameTimes reports whether two schedules run at the same times: they differ at most in
-// whether the runs are quiet.
+// whether the runs are quiet and the model they run on.
 func sameTimes(a, b *store.TaskSchedule) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
 	x, y := *a, *b
 	x.Quiet, y.Quiet = false, false
+	x.Model, y.Model = "", ""
 	return reflect.DeepEqual(x, y)
 }
 
@@ -433,12 +446,12 @@ func (s *Service) call(ctx context.Context, sb store.Sandbox, method string, par
 		if in.TaskID != "" {
 			for _, t := range list {
 				if t.ID == in.TaskID {
-					return map[string]any{"tasks": []store.Task{t}}, nil
+					return s.withPickup(ctx, sb, map[string]any{"tasks": []store.Task{t}}, []store.Task{t})
 				}
 			}
 			return nil, store.ErrNotFound
 		}
-		return listed(list, in.IncludeDone), nil
+		return s.withPickup(ctx, sb, listed(list, in.IncludeDone), list)
 	case agentproto.MethodTaskCreate:
 		var in struct {
 			Title   string `json:"title"`
@@ -454,7 +467,15 @@ func (s *Service) call(ctx context.Context, sb store.Sandbox, method string, par
 		if in.any() {
 			return s.createScheduled(ctx, sb, task, in.scheduleParams, in.Reason)
 		}
-		return s.Create(ctx, sb.EnvironmentID, sb.TeammateID, store.TaskByTeammate, task)
+		t, err := s.Create(ctx, sb.EnvironmentID, sb.TeammateID, store.TaskByTeammate, task)
+		if err != nil {
+			return nil, err
+		}
+		p, err := s.pickup(ctx, sb, []store.Task{t})
+		if err != nil {
+			return nil, err
+		}
+		return created{Task: t, Pickup: p}, nil
 	case agentproto.MethodTaskUpdateStatus:
 		var in struct {
 			TaskID string `json:"task_id"`
@@ -475,6 +496,32 @@ func (s *Service) call(ctx context.Context, sb store.Sandbox, method string, par
 		return s.AddNote(ctx, sb.EnvironmentID, sb.TeammateID, in.TaskID, in.Note)
 	}
 	return nil, userErrorf("unknown task tool %q", method)
+}
+
+// created is task_create's answer for a task without a schedule: the task, and whether anything
+// will start work on it.
+type created struct {
+	store.Task
+	Pickup Pickup `json:"pickup"`
+}
+
+// pickup is what starts work on the tasks of sb's teammate, of which list are in question.
+func (s *Service) pickup(ctx context.Context, sb store.Sandbox, list []store.Task) (Pickup, error) {
+	tm, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
+	if err != nil {
+		return Pickup{}, err
+	}
+	return PickupOf(tm, Unscheduled(list), s.now()), nil
+}
+
+// withPickup adds to tasks_list's answer res what starts work on the tasks of list.
+func (s *Service) withPickup(ctx context.Context, sb store.Sandbox, res map[string]any, list []store.Task) (map[string]any, error) {
+	p, err := s.pickup(ctx, sb, list)
+	if err != nil {
+		return nil, err
+	}
+	res["pickup"] = p
+	return res, nil
 }
 
 // decode reads tool arguments strictly: an argument the tool doesn't take is refused.

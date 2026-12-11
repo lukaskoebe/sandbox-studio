@@ -87,8 +87,9 @@ type fakeChats struct {
 	onRun     func()        // called as a run's chat is made
 }
 
-func (f *fakeChats) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness string) (store.Chat, error) {
-	c, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harness, Heartbeat: true})
+func (f *fakeChats) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness, model string) (store.Chat, error) {
+	c, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harness, Heartbeat: true,
+		Model: model})
 	if err == nil {
 		f.mu.Lock()
 		f.created = append(f.created, c)
@@ -97,14 +98,15 @@ func (f *fakeChats) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harne
 	return c, err
 }
 
-func (f *fakeChats) CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title string) (store.Chat, error) {
+func (f *fakeChats) CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title, model string) (store.Chat, error) {
 	if f.onRun != nil {
 		f.onRun()
 	}
 	if f.createErr != nil {
 		return store.Chat{}, f.createErr
 	}
-	c, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harness, TaskID: taskID, Title: title})
+	c, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harness, TaskID: taskID, Title: title,
+		Model: model})
 	if err == nil {
 		f.mu.Lock()
 		f.created = append(f.created, c)
@@ -210,11 +212,11 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-func (f *fixture) plan(context.Context, store.Sandbox) (chat.Launch, error) {
+func (f *fixture) plan(_ context.Context, _ store.Sandbox, model string) (chat.Launch, error) {
 	if f.planErr != nil {
 		return chat.Launch{}, f.planErr
 	}
-	return chat.Launch{Harness: fakeHarness{}}, nil
+	return chat.Launch{Harness: fakeHarness{}, ModelName: model}, nil
 }
 
 // teammateWith makes the fixture's teammate: scheduled from 9 to 18, with a provider.
@@ -295,31 +297,6 @@ func (f *fixture) scheduleMoved() bool {
 		f.t.Fatal(err)
 	}
 	return tm.HeartbeatAt.Equal(f.now)
-}
-
-func TestDueFollowsTheWindowAndTheInterval(t *testing.T) {
-	h := &store.Heartbeat{EveryHours: 4, FromHour: 9, ToHour: 18}
-	at := func(hour, minute int) time.Time { return time.Date(2026, 10, 13, hour, minute, 0, 0, time.Local) }
-	never := time.Unix(0, 0)
-	for _, tc := range []struct {
-		name string
-		h    *store.Heartbeat
-		last time.Time
-		now  time.Time
-		want bool
-	}{
-		{"off", nil, never, at(10, 0), false},
-		{"the window opens", h, never, at(9, 0), true},
-		{"before the window", h, never, at(8, 59), false},
-		{"the window closes before 18", h, never, at(18, 0), false},
-		{"inside the window, never checked in", h, never, at(17, 59), true},
-		{"three hours and 59 minutes later", h, at(9, 0), at(12, 59), false},
-		{"four hours later", h, at(9, 0), at(13, 0), true},
-	} {
-		if got := Due(tc.h, tc.last, tc.now); got != tc.want {
-			t.Errorf("%s: Due = %v", tc.name, got)
-		}
-	}
 }
 
 func TestBeatDecisions(t *testing.T) {
@@ -653,24 +630,5 @@ func TestMessageBoundsTheTaskList(t *testing.T) {
 	}
 	if !strings.Contains(text, "more open tasks, not shown: list them with tasks_list") {
 		t.Errorf("the message does not say that tasks were left out")
-	}
-}
-
-func TestNextBeat(t *testing.T) {
-	h := store.Heartbeat{EveryHours: 4, FromHour: 9, ToHour: 18}
-	at := func(d, hour, minute int) time.Time { return time.Date(2026, 10, d, hour, minute, 0, 0, time.Local) }
-	for _, c := range []struct {
-		name      string
-		last, now time.Time
-		want      time.Time
-	}{
-		{"four hours after the last", at(13, 10, 0), at(13, 11, 0), at(13, 14, 0)},
-		{"never checked in, inside the window", time.Time{}, at(13, 11, 30), at(13, 11, 30)},
-		{"before the window", time.Time{}, at(13, 7, 0), at(13, 9, 0)},
-		{"past the window", at(13, 16, 0), at(13, 17, 0), at(14, 9, 0)},
-	} {
-		if got := NextBeat(h, c.last, c.now); !got.Equal(c.want) {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
-		}
 	}
 }

@@ -177,8 +177,8 @@ func (s *Store) CreateChat(ctx context.Context, c Chat) (Chat, error) {
 		c.ID = NewID()
 	}
 	t := now()
-	_, err := s.db.ExecContext(ctx, "INSERT INTO chats (id, environment_id, sandbox_id, teammate_id, harness, title, state, rev, created_at, updated_at, heartbeat, task_id) VALUES (?, ?, ?, ?, ?, ?, 'idle', 1, ?, ?, ?, ?)",
-		c.ID, c.EnvironmentID, c.SandboxID, c.TeammateID, c.Harness, c.Title, t, t, c.Heartbeat, c.TaskID)
+	_, err := s.db.ExecContext(ctx, "INSERT INTO chats (id, environment_id, sandbox_id, teammate_id, harness, title, state, rev, created_at, updated_at, heartbeat, task_id, model) VALUES (?, ?, ?, ?, ?, ?, 'idle', 1, ?, ?, ?, ?, ?)",
+		c.ID, c.EnvironmentID, c.SandboxID, c.TeammateID, c.Harness, c.Title, t, t, c.Heartbeat, c.TaskID, c.Model)
 	if err != nil {
 		return c, err
 	}

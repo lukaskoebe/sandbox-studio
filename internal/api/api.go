@@ -633,7 +633,7 @@ func apiError(err error) error {
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, sandboxes.ErrNoNestedVirt):
 		return huma.Error422UnprocessableEntity(err.Error())
-	case errors.Is(err, sandboxes.ErrTransferUnsupported):
+	case errors.Is(err, sandboxes.ErrTransferUnsupported), errors.Is(err, runtime.ErrRuntimeSlow):
 		return huma.Error503ServiceUnavailable(err.Error())
 	case errors.Is(err, agentchan.ErrNotConnected):
 		return huma.Error409Conflict("the sandbox is not running or still booting")

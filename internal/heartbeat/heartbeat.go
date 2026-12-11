@@ -23,6 +23,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
@@ -56,8 +57,8 @@ type Sandboxes interface {
 
 // Chats is the part of the chat service that check-ins and task runs use.
 type Chats interface {
-	CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness string) (store.Chat, error)
-	CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title string) (store.Chat, error)
+	CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness, model string) (store.Chat, error)
+	CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title, model string) (store.Chat, error)
 	Send(ctx context.Context, envID, chatID string, launch chat.Launch, p chat.Prompt) (store.ChatTurn, error)
 	Delete(ctx context.Context, envID, chatID string) error
 }
@@ -68,7 +69,7 @@ type Service struct {
 	Sandboxes Sandboxes
 	Chats     Chats
 	// Plan plans the agent of a chat in a sandbox, as a chat prompt does.
-	Plan func(ctx context.Context, sb store.Sandbox) (chat.Launch, error)
+	Plan func(ctx context.Context, sb store.Sandbox, model string) (chat.Launch, error)
 	Bus  *events.Bus
 	Log  *slog.Logger
 	// NoWait are the approval kinds the agent waits on no answer to: a card of one doesn't
@@ -162,46 +163,13 @@ func (s *Service) beatDue(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		if !Due(t.Heartbeat, t.HeartbeatAt, now) {
+		if !tasks.CheckInDue(t.Heartbeat, t.ID, t.HeartbeatAt, now) {
 			continue
 		}
 		if err := s.Beat(ctx, t, now); err != nil && ctx.Err() == nil {
 			s.log().Warn("heartbeat failed", "teammate", t.ID, "err", err)
 		}
 	}
-}
-
-// Due reports whether a check-in is due at now, for a schedule h whose last check-in was at
-// last: the local hour is inside the window, and the interval has passed since last.
-func Due(h *store.Heartbeat, last, now time.Time) bool {
-	if h == nil {
-		return false
-	}
-	if hour := now.In(time.Local).Hour(); hour < h.FromHour || hour >= h.ToHour {
-		return false
-	}
-	return now.Sub(last) >= time.Duration(h.EveryHours)*time.Hour
-}
-
-// NextBeat is when a check-in of schedule h, whose last check-in was at last, is next due
-// after now: once the interval has passed, at the first moment inside the window. The
-// scheduler looks every Tick, so the check-in starts within one of it.
-func NextBeat(h store.Heartbeat, last, now time.Time) time.Time {
-	at := last.Add(time.Duration(h.EveryHours) * time.Hour)
-	if at.Before(now) {
-		at = now
-	}
-	at = at.In(time.Local)
-	day := func(t time.Time, add int) time.Time {
-		return time.Date(t.Year(), t.Month(), t.Day()+add, h.FromHour, 0, 0, 0, time.Local)
-	}
-	switch {
-	case at.Hour() < h.FromHour:
-		return day(at, 0)
-	case at.Hour() >= h.ToHour:
-		return day(at, 1)
-	}
-	return at
 }
 
 // verdict is what a check-in or a task run decided: nothing to log, a skip with its reason,
@@ -313,11 +281,12 @@ func (s *Service) decide(ctx context.Context, t store.Teammate) (verdict, error)
 	} else if reason != "" {
 		return skip("%s", reason), nil
 	}
-	launch, err := s.Plan(ctx, sb)
+	model := teammates.RunModel(t, t.Heartbeat.Model)
+	launch, err := s.Plan(ctx, sb, model)
 	if err != nil {
 		return skip("%v", err), nil
 	}
-	c, err := s.Chats.CreateHeartbeat(ctx, sb, launch.Harness.Name())
+	c, err := s.Chats.CreateHeartbeat(ctx, sb, launch.Harness.Name(), model)
 	if err != nil {
 		return verdict{}, err
 	}

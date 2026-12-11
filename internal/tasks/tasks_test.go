@@ -143,13 +143,18 @@ func TestTaskToolsActForTheSandboxOwnerOnly(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
 
-	created, err := f.call(t, f.owned, "task_create", `{"title":"Check the flaky test","details":"It fails on CI only.","due":"2026-10-21"}`)
+	answer, err := f.call(t, f.owned, "task_create", `{"title":"Check the flaky test","details":"It fails on CI only.","due":"2026-10-21"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	task := created.(store.Task)
+	task := answer.(created).Task
 	if task.TeammateID != f.iris.ID || task.CreatedBy != store.TaskByTeammate || task.Status != store.TaskOpen {
 		t.Fatalf("task_create: %+v", task)
+	}
+	// Iris's check-ins are off: the answer says nothing starts work on the task by itself.
+	if out := asJSON(t, answer); out["id"] != task.ID || out["pickup"].(map[string]any)["checkIns"] != "off" ||
+		out["pickup"].(map[string]any)["note"] != NoPickup {
+		t.Fatalf("task_create's answer: %v", out)
 	}
 	// The sibling's sandbox adds to the sibling's list, never to Iris's.
 	if _, err := f.call(t, f.siblingS, "task_create", `{"title":"Ada's own"}`); err != nil {
@@ -178,6 +183,22 @@ func TestTaskToolsActForTheSandboxOwnerOnly(t *testing.T) {
 	list, err = f.call(t, f.owned, "tasks_list", `{"include_done":true}`)
 	if err != nil || len(asJSON(t, list)["tasks"].([]any)) != 1 {
 		t.Fatalf("all tasks: %v (%v)", asJSON(t, list), err)
+	}
+	// With nothing left undone, there is nothing to warn of.
+	if p := asJSON(t, list)["pickup"].(map[string]any); p["checkIns"] != "off" || p["note"] != nil {
+		t.Fatalf("pickup with every task done: %v", p)
+	}
+
+	// With check-ins on, the answer says when the next one is.
+	if _, err := f.st.SetHeartbeat(ctx, f.env.ID, f.iris.ID, &store.Heartbeat{EveryHours: 2, FromHour: 9, ToHour: 18}); err != nil {
+		t.Fatal(err)
+	}
+	created2, err := f.call(t, f.owned, "task_create", `{"title":"Look at the logs"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := asJSON(t, created2)["pickup"].(map[string]any); p["checkIns"] != "every 2 h, 09–18" || p["next"] == "" || p["note"] != nil {
+		t.Fatalf("pickup with check-ins on: %v", p)
 	}
 }
 
@@ -249,7 +270,7 @@ func TestTaskSchedulesFromTheTab(t *testing.T) {
 		t.Fatal(err)
 	}
 	if task.Schedule == nil || task.Schedule.Days[0] != "mon" || task.SandboxID != f.owned.ID || task.NextRunAt == nil ||
-		!task.NextRunAt.Equal(time.Date(2026, 10, 19, 9, 0, 0, 0, time.Local)) {
+		!task.NextRunAt.Equal(time.Date(2026, 10, 19, 9, 0, 0, 0, time.Local).Add(Jitter(*weekdays, task.ID))) {
 		t.Fatalf("created: %+v next %v", task, task.NextRunAt)
 	}
 
@@ -421,5 +442,44 @@ func TestTasksListCaps(t *testing.T) {
 	}
 	if _, err := f.call(t, f.owned, "tasks_list", `{"task_id":"nope"}`); !isUserError(err) {
 		t.Fatalf("a missing task: %v", err)
+	}
+}
+
+// A schedule's model is one the teammate offers. Changing only it keeps the next run; a PUT
+// that leaves it out keeps it, and a proposal names one the teammate offers too.
+func TestScheduleModel(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.iris.Model, f.iris.Models = "big", []string{"small"}
+	if _, err := f.st.UpdateTeammate(ctx, f.iris); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Now = func() time.Time { return time.Date(2026, 10, 19, 8, 0, 0, 0, time.Local) }
+	daily := store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"mon"}, Time: "09:00", Model: "huge"}
+	if _, err := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByUser, TaskInput{Title: "x", Schedule: &daily}); !errors.Is(err, teammates.ErrInvalid) {
+		t.Fatalf("a model Iris doesn't offer: %v", err)
+	}
+	daily.Model = "small"
+	task, err := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByUser, TaskInput{Title: "x", Schedule: &daily})
+	if err != nil || task.Schedule.Model != "small" {
+		t.Fatalf("create: %+v (%v)", task.Schedule, err)
+	}
+	next := *task.NextRunAt
+	f.svc.Now = func() time.Time { return time.Date(2026, 10, 19, 8, 30, 0, 0, time.Local) }
+	big := daily
+	big.Model = "big"
+	if task, err = f.svc.Update(ctx, f.env.ID, f.iris.ID, task.ID, TaskInput{Title: "x", Status: store.TaskOpen, Schedule: &big}); err != nil ||
+		task.Schedule.Model != "big" || !task.NextRunAt.Equal(next) {
+		t.Fatalf("model changed: %+v next %v (%v)", task.Schedule, task.NextRunAt, err)
+	}
+	merged := Merge(task, TaskInput{Title: "x", Schedule: &store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"mon"}, Time: "09:00"}},
+		map[string]json.RawMessage{"title": nil, "schedule": json.RawMessage(`{"repeat":"days","days":["mon"],"time":"09:00"}`)})
+	if merged.Schedule.Model != "big" {
+		t.Fatalf("a PUT without the model dropped it: %+v", merged.Schedule)
+	}
+
+	if _, err := f.call(t, f.owned, "task_create", `{"title":"y","repeat":"once","date":"2026-10-20","time":"09:00","model":"huge"}`); !isUserError(err) ||
+		!strings.Contains(err.Error(), "doesn't offer the model") {
+		t.Fatalf("a proposal on a model Iris doesn't offer: %v", err)
 	}
 }

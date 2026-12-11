@@ -344,20 +344,20 @@ type Teammate struct {
 }
 
 // teammateCols selects a teammate; provider_id reads as "" for a teammate without a provider.
-const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_at, browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream"
+const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream"
 
 func scanTeammate(row interface{ Scan(...any) error }) (Teammate, error) {
 	var p Teammate
 	var created, updated, beat int64
 	var every, from, to int
-	var models string
-	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beat, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream)
+	var models, beatModel string
+	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream)
 	p.Models = []string{}
 	if err == nil {
 		err = json.Unmarshal([]byte(models), &p.Models)
 	}
 	if every > 0 {
-		p.Heartbeat = &Heartbeat{EveryHours: every, FromHour: from, ToHour: to}
+		p.Heartbeat = &Heartbeat{EveryHours: every, FromHour: from, ToHour: to, Model: beatModel}
 	}
 	p.CreatedAt, p.UpdatedAt = time.Unix(created, 0), time.Unix(updated, 0)
 	p.HeartbeatAt = time.Unix(beat, 0)

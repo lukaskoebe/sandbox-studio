@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { HeartbeatIcon } from "@phosphor-icons/react"
 import { useSavePart } from "@/components/auto-save"
+import { RunModelField } from "@/components/chat/model-picker"
 import { SectionHeader } from "@/components/section-header"
 import { Button } from "@/components/ui/button"
 import {
@@ -85,7 +86,8 @@ export function TeammateHeartbeat({
     saved !== undefined &&
     saved.everyHours === draft.everyHours &&
     saved.fromHour === draft.fromHour &&
-    saved.toHour === draft.toHour
+    saved.toHour === draft.toHour &&
+    (saved.model ?? "") === (draft.model ?? "")
   // In an AutoSave the times save as they are changed, with the teammate's other changes.
   const inBar = useSavePart("checkins", {
     dirty: saved !== undefined && !unchanged,
@@ -177,9 +179,18 @@ export function TeammateHeartbeat({
             </Select>
             {windowError && <FieldError>{windowError}</FieldError>}
           </Field>
+          <div className="sm:col-span-3 sm:max-w-sm">
+            <RunModelField
+              id="heartbeat-model"
+              teammate={teammate}
+              value={draft.model ?? ""}
+              onChange={(model) => setDraft({ ...draft, model })}
+              description="Each check-in starts on it."
+            />
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-3">
             <FieldDescription>
-              {heartbeatSentence(draft)}, in this Studio's local time.
+              {heartbeatSentence(draft, true)}, in this Studio's local time.
             </FieldDescription>
             {!inBar && (
               <Button type="submit" disabled={!valid || busy || unchanged}>

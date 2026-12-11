@@ -6846,6 +6846,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "model": {
+            "description": "The model the check-ins start on, one the teammate offers; empty for its default",
+            "maxLength": 200,
+            "type": "string"
+          },
           "toHour": {
             "description": "The local hour the check-ins stop before",
             "format": "int64",
@@ -18698,6 +18703,11 @@
             "maximum": 23,
             "minimum": 0,
             "type": "integer"
+          },
+          "model": {
+            "description": "The model the runs start on, one the teammate offers; empty for its default",
+            "maxLength": 200,
+            "type": "string"
           },
           "paused": {
             "description": "Keeps the schedule and stops the runs",

@@ -2,6 +2,7 @@ package teammates
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -20,4 +21,26 @@ func CheckHeartbeat(h store.Heartbeat) error {
 		return fmt.Errorf("%w: the window must end after it starts", ErrInvalid)
 	}
 	return nil
+}
+
+// CheckRunModel validates the model of a check-in or a scheduled task's runs: empty for the
+// teammate's default, else one tm offers in chats.
+func CheckRunModel(tm store.Teammate, model string) error {
+	if model == "" || tm.Offers(model) {
+		return nil
+	}
+	offered := append([]string{tm.Model + " (its default)"}, tm.Models...)
+	if tm.Model == "" {
+		offered[0] = "its default"
+	}
+	return fmt.Errorf("%w: %s doesn't offer the model %q; it offers %s", ErrInvalid, tm.Name, model, strings.Join(offered, ", "))
+}
+
+// RunModel is the model a check-in or a scheduled run of tm starts on, for its schedule's
+// model: that one while tm still offers it, else "" for its default.
+func RunModel(tm store.Teammate, model string) string {
+	if model == "" || model == tm.Model || !tm.Offers(model) {
+		return ""
+	}
+	return model
 }

@@ -1,4 +1,12 @@
 import { CaretDownIcon } from "@phosphor-icons/react"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -77,5 +85,60 @@ export function ModelPicker({
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** RunModelField's value for the teammate's default, which the API sends as "". */
+const defaultRun = ":default"
+
+/**
+ * The model a teammate's check-ins or a task's scheduled runs start on: "" for its default, or
+ * one it also offers in chats. It shows only when the teammate offers some, or value is set: a
+ * model it no longer offers is kept, marked, and runs on the default.
+ */
+export function RunModelField({
+  id,
+  teammate,
+  value,
+  onChange,
+  description,
+}: {
+  id: string
+  teammate: Teammate | undefined
+  value: string
+  onChange: (model: string) => void
+  description?: string
+}) {
+  if (!teammate || (!offersModels(teammate) && !value)) return null
+  const offered = teammate.models ?? []
+  const items: Record<string, string> = {
+    [defaultRun]: `${modelLabel(teammate, "")} (default)`,
+    ...Object.fromEntries(offered.map((m) => [m, m])),
+  }
+  if (value && value !== teammate.model && !offered.includes(value))
+    items[value] = `${value} (no longer offered: runs on the default)`
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>Model</FieldLabel>
+      <Select
+        value={value && value !== teammate.model ? value : defaultRun}
+        onValueChange={(v) => {
+          if (v) onChange(v === defaultRun ? "" : v)
+        }}
+        items={items}
+      >
+        <SelectTrigger id={id} className="w-full font-mono">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {Object.entries(items).map(([v, label]) => (
+            <SelectItem key={v} value={v} className="font-mono">
+              {label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {description && <FieldDescription>{description}</FieldDescription>}
+    </Field>
   )
 }

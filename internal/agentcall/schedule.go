@@ -26,6 +26,7 @@ func scheduleProps() map[string]any {
 			"maxLength", 10),
 		"runs":   map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "description": "How many runs it starts before it ends"},
 		"quiet":  map[string]any{"type": "boolean", "description": "Only tell the user when a run changed something: a run that raised no card, made no write call, pushed nothing and changed no files isn't news"},
+		"model":  str("The model the runs start on: one your teammate offers in chats; default your default model", "maxLength", 200),
 		"reason": str("One or two sentences for the user's card: why the task should run on this schedule", "maxLength", 500),
 	}
 }

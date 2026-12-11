@@ -368,7 +368,9 @@ answer (`{}`) and exits 0. The tool events, which carry no memory, read up to 16
 answer within 2 s ([host sleep notes](harnesses.md#host-sleep-notes)).
 
 - *Session start* (also clear and compact) injects a context pack of at most 12 000
-  characters inside `<studio-memory>` tags: core pages (teammate, then shared), "Pages in
+  characters inside `<studio-memory>` tags: first, when the teammate's check-ins are off and
+  it has tasks without a schedule that aren't done, a "Your tasks" line saying nothing starts
+  work on them by itself (`tasks.NoPickup`); core pages (teammate, then shared), "Pages in
   memory" (the other pages' slugs and titles, at most 1500 characters, then "and N more"), the project
   page for the repository's normalized git remote (`project/<host/owner/repo>`, then
   `project/<repo>`, teammate scope first), the summaries of the teammate's 3 latest other

@@ -591,6 +591,9 @@ environment's host ports (Settings → Ports and LAN → This machine; `store.Ho
 - Secrets are swapped into plain `http://` requests to `host.studio.internal`: the gateway
   reaches it over loopback, so the value never crosses a network. Any other host gets
   placeholders only over TLS.
+- The agent is told the name in its instructions (`machineInstructions`, the Network bullet),
+  and `sandbox_info` lists it with the open ports under `network.host`, so it doesn't try
+  `localhost` or the LAN address and asks the user to open a port it needs.
 
 ## Local network
 

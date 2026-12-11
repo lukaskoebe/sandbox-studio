@@ -121,7 +121,7 @@ Create the secret first and bind it to `api.example.com`. Studio checks Caddy ru
 
 ## This machine
 
-Computers never reach the machine Studio runs on, so `ssh you@192.168.178.20` or `curl localhost:3000` from a computer fails: `localhost` is the computer itself, and this machine's own addresses are refused. To let computers reach a service here, open its port under **This machine** on **Settings → Ports and LAN**. Computers then connect to `host.studio.internal` on that port, for example `ssh you@host.studio.internal`, and Studio connects them to the port on this machine's loopback, so a service listening on `127.0.0.1` or `0.0.0.0` answers. Each connection still needs a rule for `host.studio.internal` or an approval; a security level never allows it. Studio's own ports stay closed.
+Computers never reach the machine Studio runs on, so `ssh you@192.168.178.20` or `curl localhost:3000` from a computer fails: `localhost` is the computer itself, and this machine's own addresses are refused. To let computers reach a service here, open its port under **This machine** on **Settings → Ports and LAN**. Computers then connect to `host.studio.internal` on that port, for example `ssh you@host.studio.internal`, and Studio connects them to the port on this machine's loopback, so a service listening on `127.0.0.1` or `0.0.0.0` answers. Each connection still needs a rule for `host.studio.internal` or an approval; a security level never allows it. Studio's own ports stay closed. Agents are told this name, and that a closed port is yours to open, so they ask you instead of trying `localhost`.
 
 ## Local network
 

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -64,7 +65,31 @@ func onSDK[T any](ctx context.Context, call func(msb.Context) (T, error)) (T, er
 	}
 	v, err := call(c)
 	forgetOnRefusal(err)
-	return v, err
+	return v, slowProbe(err)
+}
+
+// ErrRuntimeSlow means msb's runtime didn't answer the version probe msb makes before every VM
+// start in time, as under heavy load. msb reports that as "upgrade required", which it isn't.
+var ErrRuntimeSlow = errors.New("microsandbox's runtime didn't answer in time, likely because the machine is busy: try again in a moment")
+
+// slowProbeError is ErrRuntimeSlow with msb's own error kept for errors.Is and the logs, but not
+// in its text: msb's tells the user to upgrade.
+type slowProbeError struct{ msb error }
+
+func (e *slowProbeError) Error() string   { return ErrRuntimeSlow.Error() }
+func (e *slowProbeError) Unwrap() []error { return []error{ErrRuntimeSlow, e.msb} }
+
+// slowProbe returns err as ErrRuntimeSlow if msb refused a start only because its runtime's
+// version probe timed out, else err.
+func slowProbe(err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "does not advertise protected sandbox state") && strings.Contains(msg, "probe timed out") {
+		return &slowProbeError{msb: err}
+	}
+	return err
 }
 
 // forgetOnRefusal drops Studio's context if msb refused err for an install operation.
@@ -119,6 +144,7 @@ func createSandboxWithProgress(ctx context.Context, name string, options ...msb.
 		defer close(out)
 		for r := range results {
 			forgetOnRefusal(r.Err)
+			r.Err = slowProbe(r.Err)
 			out <- r
 		}
 	}()

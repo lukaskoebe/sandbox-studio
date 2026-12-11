@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { RunModelField } from "@/components/chat/model-picker"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -155,11 +156,17 @@ function TaskForm({
   const [until, setUntil] = useState(current?.until ?? inDays(30))
   const [runs, setRuns] = useState(current?.runs ?? 10)
   const [quiet, setQuiet] = useState(current?.quiet ?? false)
+  const [model, setModel] = useState(current?.model ?? "")
   const [sandboxId, setSandboxId] = useState(task?.sandboxId || latest)
   const [formError, setFormError] = useState<string>()
   const sandboxes = $api.useQuery("get", "/api/environments/{env}/sandboxes", {
     params: { path: { env } },
   })
+  const teammate = $api.useQuery(
+    "get",
+    "/api/environments/{env}/teammates/{id}",
+    { params: { path: { env, id: teammateId } } }
+  ).data
   const owned = (sandboxes.data ?? []).filter(
     (s) => s.teammateId === teammateId
   )
@@ -168,12 +175,13 @@ function TaskForm({
     ...Object.fromEntries(owned.map((s) => [s.id, s.name])),
   }
 
-  // The end and quiet go with every schedule, empty to clear them: a PUT keeps what it
-  // leaves out of a schedule's end and quiet.
+  // The end, quiet and model go with every schedule, empty to clear them: a PUT keeps what
+  // it leaves out of a schedule's end, quiet and model.
   const end = {
     until: repeat !== "once" && ends === "until" ? until : "",
     runs: repeat !== "once" && ends === "runs" ? runs : 0,
     quiet,
+    model,
   }
   const schedule: TaskSchedule | undefined =
     repeat === "off"
@@ -483,7 +491,7 @@ function TaskForm({
             <FieldError>{scheduleError}</FieldError>
           ) : (
             <FieldDescription>
-              {scheduleSentence(schedule)}
+              {scheduleSentence(schedule, true)}
               {scheduleEnd(schedule)}, in this Studio&apos;s local time. Each
               run is a new chat.
             </FieldDescription>
@@ -579,6 +587,13 @@ function TaskForm({
                 </SelectContent>
               </Select>
             </Field>
+            <RunModelField
+              id="task-model"
+              teammate={teammate}
+              value={model}
+              onChange={setModel}
+              description="Each run starts on it; the chat can switch later."
+            />
             {task?.schedule && (
               <label className="flex items-center gap-2 self-end pb-2 text-xs">
                 <Switch checked={paused} onCheckedChange={setPaused} />

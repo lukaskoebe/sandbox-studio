@@ -2,6 +2,8 @@ package sandboxinfo
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,6 +55,9 @@ func TestInfoDescribesTheCallersSandbox(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := st.SetHostPorts(ctx, env.ID, []int{8123}); err != nil {
+		t.Fatal(err)
+	}
 	var levelFor string
 	s := &Service{
 		Store: st,
@@ -103,5 +108,8 @@ func TestInfoDescribesTheCallersSandbox(t *testing.T) {
 	}
 	if info.Network.Rules[0].Host != "mine.example" {
 		t.Errorf("the sandbox's own rule comes first, got %+v", info.Network.Rules[0])
+	}
+	if h := info.Network.Host; h.Name != "host.studio.internal" || !slices.Equal(h.OpenPorts, []int{8123}) || !strings.Contains(h.Meaning, "Ports and LAN") {
+		t.Errorf("host = %+v", h)
 	}
 }

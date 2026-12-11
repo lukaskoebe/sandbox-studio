@@ -11,7 +11,7 @@ import (
 // SandboxInfoTool describes the sandbox the agent runs in; internal/sandboxinfo serves it.
 var SandboxInfoTool = Tool{agentproto.MethodSandboxInfo,
 	"This sandbox as Studio sees it: its name and ID, your teammate, the TCP ports listening in it, and its network " +
-		"policy, the security level and the rules that apply. Each port has a link to give the user: they can't open the " +
+		"policy, the security level and the rules that apply, and the user's computer as you reach it: host.studio.internal and its open ports. Each port has a link to give the user: they can't open the " +
 		"sandbox's localhost themselves, but Studio's chat turns the link into a button that opens the port for them. " +
 		"Ask again after starting a server; nothing here changes what you may do.",
 	obj(nil, map[string]any{})}

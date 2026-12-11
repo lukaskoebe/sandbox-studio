@@ -102,7 +102,7 @@ test("a task gets a schedule in its dialog, its routine shows the next run, and 
   )
   await dialog.getByLabel("Time").fill("09:30")
   await expect(
-    dialog.getByText("Every weekday at 09:30, in this Studio's local time.")
+    dialog.getByText("Every weekday around 09:30, in this Studio's local time.")
   ).toBeVisible()
   await dialog.getByRole("button", { name: "Add task", exact: true }).click()
   await expect(dialog).toBeHidden()
@@ -122,7 +122,10 @@ test("a task gets a schedule in its dialog, its routine shows the next run, and 
   const saved = await listed()
   expect(saved?.schedule?.days).toEqual(["mon", "tue", "wed", "thu", "fri"])
   expect(saved?.nextRunAt).toBeTruthy()
-  expect(new Date(saved!.nextRunAt!).getMinutes()).toBe(30)
+  // A few minutes past its time, the same for the task every day.
+  const minute = new Date(saved!.nextRunAt!).getMinutes()
+  expect(minute).toBeGreaterThanOrEqual(30)
+  expect(minute).toBeLessThanOrEqual(35)
 
   // The teammate has no sandbox, so Run now is refused with why.
   await routine.getByRole("button", { name: "Run now" }).click()
@@ -134,7 +137,9 @@ test("a task gets a schedule in its dialog, its routine shows the next run, and 
   await dialog.getByLabel("Schedule").click()
   await page.getByRole("option", { name: "Every N hours" }).click()
   await expect(
-    dialog.getByText("Every 4 hours, 08:00–20:00, in this Studio's local time.")
+    dialog.getByText(
+      "Every 4 hours, 08:00–20:00, a few minutes past the hour, in this Studio's local time."
+    )
   ).toBeVisible()
   await dialog.getByRole("button", { name: "Save" }).click()
   await expect(dialog).toBeHidden()
@@ -149,4 +154,79 @@ test("a task gets a schedule in its dialog, its routine shows the next run, and 
   await expect(row).not.toContainText("⟳")
   await expect.poll(async () => (await listed())?.schedule).toBeUndefined()
   await expect(routine).toHaveCount(0)
+})
+
+test("a schedule and the check-ins pick the model their runs start on, and Routines names it", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = sandboxName("Picker")
+  const id = await addTeammate(api, env, name, { models: ["claude-opus-5-5"] })
+  const title = `Nightly sweep ${name}`
+  const shots = process.env.STUDIO_E2E_SHOTS
+
+  await page.goto(`/e/${env}/teammates/${id}?profile=tasks`)
+  await page.getByRole("button", { name: "Add task", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: /^(New|Edit) task$/ })
+  await dialog.getByLabel("Title").fill(title)
+  await dialog.getByLabel("Schedule").click()
+  await page.getByRole("option", { name: "Days" }).click()
+  const model = dialog.getByLabel("Model")
+  await expect(model).toContainText("claude-sonnet-5-5 (default)")
+  await model.click()
+  await page.getByRole("option", { name: "claude-opus-5-5" }).click()
+  await expect(model).toContainText("claude-opus-5-5")
+  if (shots)
+    for (const scheme of ["light", "dark"] as const)
+      for (const width of [1280, 390]) {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width, height: 900 })
+        await model.scrollIntoViewIfNeeded()
+        await page.screenshot({
+          path: `${shots}/task-model-${width}-${scheme}.png`,
+        })
+      }
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await dialog.getByRole("button", { name: "Add task", exact: true }).click()
+  await expect(dialog).toBeHidden()
+
+  const tasks = await api.json<
+    { title: string; schedule?: { model?: string } }[]
+  >("GET", `/api/environments/${env}/teammates/${id}/tasks`)
+  expect(tasks?.find((t) => t.title === title)?.schedule?.model).toBe(
+    "claude-opus-5-5"
+  )
+  const routine = page
+    .getByRole("region", { name: "Routines" })
+    .getByRole("listitem", { name: `Scheduled task: ${title}` })
+  await expect(routine).toContainText("· on claude-opus-5-5")
+
+  // The check-ins have the same choice.
+  await page.goto(`/e/${env}/teammates/${id}?profile=settings&open=checkins`)
+  await page.getByRole("switch", { name: "Check in on open tasks" }).click()
+  const checkins = page.getByLabel("Model", { exact: true })
+  await checkins.click()
+  await page.getByRole("option", { name: "claude-opus-5-5" }).click()
+  await expect
+    .poll(
+      async () =>
+        (
+          await api.json<{ heartbeat?: { model?: string } }>(
+            "GET",
+            `/api/environments/${env}/teammates/${id}`
+          )
+        )?.heartbeat?.model
+    )
+    .toBe("claude-opus-5-5")
+  if (shots)
+    for (const scheme of ["light", "dark"] as const)
+      for (const width of [1280, 390]) {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width, height: 900 })
+        await page.screenshot({
+          path: `${shots}/checkin-model-${width}-${scheme}.png`,
+        })
+      }
 })

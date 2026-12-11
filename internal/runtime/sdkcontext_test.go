@@ -71,3 +71,24 @@ func TestForgetOnRefusal(t *testing.T) {
 		t.Fatal("a refusal for an install operation kept Studio's context")
 	}
 }
+
+func TestSlowProbeIsNotAnUpgrade(t *testing.T) {
+	timedOut := errors.New("runtime error: upgrade required: selected runtime /x/msb does not advertise protected sandbox state. " +
+		"Update the runtime in the configured home, or select a patched runtime explicitly, then retry. " +
+		"Updating the SDK alone may leave an older installed runtime selected. Probe failed: runtime error: runtime version probe timed out.")
+	err := slowProbe(timedOut)
+	if !errors.Is(err, ErrRuntimeSlow) || !errors.Is(err, timedOut) {
+		t.Fatalf("slowProbe = %v, want ErrRuntimeSlow wrapping msb's error", err)
+	}
+	if strings.Contains(err.Error(), "upgrade") || !strings.Contains(err.Error(), "try again") {
+		t.Fatalf("message %q tells the user to upgrade or not to retry", err)
+	}
+	// A runtime that really lacks the capability still says so.
+	old := errors.New("runtime error: upgrade required: selected runtime /x/msb does not advertise protected sandbox state. Update the runtime")
+	if got := slowProbe(old); got != old {
+		t.Fatalf("slowProbe(old runtime) = %v, want it unchanged", got)
+	}
+	if slowProbe(nil) != nil {
+		t.Fatal("slowProbe(nil) != nil")
+	}
+}

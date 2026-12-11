@@ -53,13 +53,49 @@ func TestNextRun(t *testing.T) {
 		{"days over the autumn change", store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"sat", "sun"}, Time: "09:00"},
 			at(2026, 10, 24, 9, 0), at(2026, 10, 25, 9, 0)},
 	} {
-		got := Next(tc.s, tc.after)
+		got := Next(tc.s, "", tc.after)
 		if !got.Equal(tc.want) {
 			t.Errorf("%s: Next = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 	if d := at(2026, 10, 25, 9, 0).Sub(at(2026, 10, 24, 9, 0)); d != 25*time.Hour {
 		t.Errorf("the autumn change: %v between two days at 09:00", d)
+	}
+}
+
+// A repeating task runs a few minutes past its set times, the same few every time, so the
+// runs of a round hour don't all start at once. A run's own time, or a set time it is past,
+// is never next: a time kept from before the jitter doesn't run twice.
+func TestNextRunIsJittered(t *testing.T) {
+	at := func(d, hour, minute int) time.Time { return time.Date(2026, 10, d, hour, minute, 0, 0, time.Local) }
+	every4 := store.TaskSchedule{Repeat: store.RepeatHours, EveryHours: 4, FromHour: 8, ToHour: 20}
+	daily := store.TaskSchedule{Repeat: store.RepeatDays, Days: weekdays, Time: "09:00"}
+	once := store.TaskSchedule{Repeat: store.RepeatOnce, Date: "2026-10-24", Time: "14:00"}
+	for _, tc := range []struct {
+		s    store.TaskSchedule
+		most time.Duration
+	}{{every4, hoursJitter}, {daily, daysJitter}} {
+		id := jitteredID(t, func(id string) time.Duration { return Jitter(tc.s, id) })
+		j := Jitter(tc.s, id)
+		if j != Jitter(tc.s, id) || j > tc.most || j%time.Minute != 0 {
+			t.Fatalf("%s: jitter %v", tc.s.Repeat, j)
+		}
+		first := Next(tc.s, id, at(19, 7, 0))
+		if !first.Equal(at(19, 8, 0).Add(j)) && !first.Equal(at(19, 9, 0).Add(j)) {
+			t.Fatalf("%s: first run %v with jitter %v", tc.s.Repeat, first, j)
+		}
+		second := Next(tc.s, id, first)
+		if Next(tc.s, id, first.Add(-j)) != second || Next(tc.s, id, first.Add(-j+time.Second)) != second {
+			t.Errorf("%s: the run at %v comes again after its set time", tc.s.Repeat, first)
+		}
+		if second.Sub(first.Add(-j)) < 4*time.Hour || second.Sub(first) > 24*time.Hour || second.Add(-j).Minute() != 0 {
+			t.Errorf("%s: the run after %v is %v", tc.s.Repeat, first, second)
+		}
+	}
+	for _, id := range []string{"a", "b", "c", "d"} {
+		if got := Next(once, id, at(18, 12, 0)); !got.Equal(at(24, 14, 0)) {
+			t.Errorf("once runs at %v, not its time", got)
+		}
 	}
 }
 

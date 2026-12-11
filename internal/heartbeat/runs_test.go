@@ -25,6 +25,9 @@ func (f *fixture) scheduled(title string, s store.TaskSchedule, next time.Time) 
 	return task
 }
 
+// jitter is how far past its set times task runs (tasks.Jitter).
+func jitter(task store.Task) time.Duration { return tasks.Jitter(*task.Schedule, task.ID) }
+
 // due runs the due task again as the scheduler would, at the fixture's time.
 func (f *fixture) due(task store.Task) store.Task {
 	f.t.Helper()
@@ -185,7 +188,7 @@ func TestABusyRunWaitsThenRuns(t *testing.T) {
 		t.Fatalf("runs after the wait: %+v", runs)
 	}
 	// A repeating task stays open and moves to its next time.
-	if task.Status != store.TaskOpen || !task.NextRunAt.Equal(time.Date(2026, 10, 14, 10, 0, 0, 0, time.Local)) {
+	if task.Status != store.TaskOpen || !task.NextRunAt.Equal(time.Date(2026, 10, 14, 10, 0, 0, 0, time.Local).Add(jitter(task))) {
 		t.Fatalf("task: %+v next %v", task, task.NextRunAt)
 	}
 }
@@ -226,7 +229,7 @@ func TestABusyRunIsSkippedAfterTheWait(t *testing.T) {
 	if len(runs) != 1 || runs[0].Outcome != store.RunSkipped || !strings.Contains(runs[0].Reason, "approvals in sandbox dev wait") {
 		t.Fatalf("runs: %+v", runs)
 	}
-	if !task.NextRunAt.Equal(time.Date(2026, 10, 14, 10, 0, 0, 0, time.Local)) {
+	if !task.NextRunAt.Equal(time.Date(2026, 10, 14, 10, 0, 0, 0, time.Local).Add(jitter(task))) {
 		t.Fatalf("next %v", task.NextRunAt)
 	}
 }
@@ -271,7 +274,7 @@ func TestARunWaitsForItsSignIn(t *testing.T) {
 		runs[0].Reason != "" {
 		t.Fatalf("after the sign-in: %+v", runs)
 	}
-	if !task.NextRunAt.Equal(due.Add(24*time.Hour)) || task.ScheduleRuns != 1 {
+	if !task.NextRunAt.Equal(due.Add(24*time.Hour+jitter(task))) || task.ScheduleRuns != 1 {
 		t.Fatalf("next %v, runs %d", task.NextRunAt, task.ScheduleRuns)
 	}
 }
@@ -292,7 +295,7 @@ func TestARunThatWaitsPastTheHourIsMissed(t *testing.T) {
 	if len(runs) != 1 || runs[0].Outcome != store.RunMissed || !strings.Contains(runs[0].Reason, "needs a sign-in") || !runs[0].DueAt.Equal(due) {
 		t.Fatalf("past the hour: %+v", runs)
 	}
-	if !task.NextRunAt.Equal(due.Add(24 * time.Hour)) {
+	if !task.NextRunAt.Equal(due.Add(24*time.Hour + jitter(task))) {
 		t.Fatalf("next %v", task.NextRunAt)
 	}
 	if n := len(f.chats.started()); n != 0 {
@@ -388,7 +391,7 @@ func TestMissedRunsAndCatchUp(t *testing.T) {
 			t.Fatalf("missed run: %+v", r)
 		}
 	}
-	if !runs[0].DueAt.Equal(day(13, 10, 0)) || !off.NextRunAt.Equal(day(14, 10, 0)) {
+	if !runs[0].DueAt.Equal(day(13, 10, 0).Add(jitter(off))) || !off.NextRunAt.Equal(day(14, 10, 0).Add(jitter(off))) {
 		t.Fatalf("newest miss %v, next %v", runs[0].DueAt, off.NextRunAt)
 	}
 
@@ -396,11 +399,11 @@ func TestMissedRunsAndCatchUp(t *testing.T) {
 	f.now = day(13, 10, 40)
 	late := f.due(f.scheduled("Forty minutes late", daily, day(12, 10, 0)))
 	runs = f.runs(late)
-	if len(runs) != 2 || runs[0].Outcome != store.RunStarted || !runs[0].DueAt.Equal(day(13, 10, 0)) ||
+	if len(runs) != 2 || runs[0].Outcome != store.RunStarted || !runs[0].DueAt.Equal(day(13, 10, 0).Add(jitter(late))) ||
 		runs[1].Outcome != store.RunMissed || !runs[1].DueAt.Equal(day(12, 10, 0)) {
 		t.Fatalf("catch-up runs: %+v", runs)
 	}
-	if !late.NextRunAt.Equal(day(14, 10, 0)) {
+	if !late.NextRunAt.Equal(day(14, 10, 0).Add(jitter(late))) {
 		t.Fatalf("next %v", late.NextRunAt)
 	}
 }
@@ -505,5 +508,71 @@ func (f *fixture) signIn(id string) {
 	if _, err := f.st.AttachProviderSecret(context.Background(), f.env.ID, id, store.Secret{ID: "sec-" + id, EnvironmentID: f.env.ID,
 		Name: "PROVIDER_CLAUDE_LOGIN_2", Sealed: []byte("sealed"), Hosts: []string{"api.anthropic.com"}, Placeholder: "studio-sec-" + id}); err != nil {
 		f.t.Fatal(err)
+	}
+}
+
+// The due times of a jittered schedule are its runs', so none is logged missed: from a run's
+// own time, and from a time kept before the jitter, which runs once and not again minutes
+// later.
+func TestDueTimesKeepTheJitter(t *testing.T) {
+	var id string
+	for _, c := range []string{"a", "b", "c", "d", "e", "f"} {
+		if tasks.Jitter(daily, c) > 0 {
+			id = c
+			break
+		}
+	}
+	j := tasks.Jitter(daily, id)
+	day := func(d, hour, minute int) time.Time { return time.Date(2026, 10, d, hour, minute, 0, 0, time.Local) }
+	first := day(13, 10, 0).Add(j)
+	if got := dueTimes(daily, id, first, first.Add(time.Minute)); len(got) != 1 || !got[0].Equal(first) {
+		t.Errorf("from its own time: %v", got)
+	}
+	if got := dueTimes(daily, id, day(13, 10, 0), first.Add(time.Minute)); len(got) != 1 || !got[0].Equal(day(13, 10, 0)) {
+		t.Errorf("from a time kept before the jitter: %v", got)
+	}
+	if got := dueTimes(daily, id, day(11, 10, 0).Add(j), first); len(got) != 3 || !got[2].Equal(first) || !got[1].Equal(day(12, 10, 0).Add(j)) {
+		t.Errorf("two days late: %v", got)
+	}
+}
+
+// A run starts on its schedule's model while the teammate offers it, else on the default; a
+// check-in on the check-ins' model.
+func TestRunsAndCheckInsStartOnTheirModel(t *testing.T) {
+	f := newFixture(t)
+	f.sandbox(runtime.StatusRunning, true)
+	ctx := context.Background()
+	f.teammate.Models = []string{"claude-haiku-5"}
+	tm, err := f.st.UpdateTeammate(ctx, f.teammate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.teammate = tm
+	small := daily
+	small.Model = "claude-haiku-5"
+	f.due(f.scheduled("Triage", small, f.now))
+	f.idle()
+	retired := daily
+	retired.Model = "claude-retired"
+	f.due(f.scheduled("Sweep", retired, f.now))
+	f.idle()
+	if got := f.chats.started(); len(got) != 2 || got[0].Model != "claude-haiku-5" || got[1].Model != "" {
+		t.Fatalf("run chats: %+v", got)
+	}
+
+	h := *f.teammate.Heartbeat
+	h.Model = "claude-haiku-5"
+	if f.teammate, err = f.st.SetHeartbeat(ctx, f.env.ID, f.teammate.ID, &h); err != nil {
+		t.Fatal(err)
+	}
+	if f.teammate.Heartbeat.Model != "claude-haiku-5" {
+		t.Fatalf("heartbeat %+v", f.teammate.Heartbeat)
+	}
+	f.openTask("Look at the logs", "")
+	if err := f.svc.Beat(ctx, f.teammate, f.now); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.chats.started(); len(got) != 3 || !got[2].Heartbeat || got[2].Model != "claude-haiku-5" {
+		t.Fatalf("check-in chat: %+v", got)
 	}
 }
