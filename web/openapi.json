@@ -19293,6 +19293,45 @@
         ],
         "type": "object"
       },
+      "TryInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "description": "The call's arguments: a JSON object, as the tool's input schema asks. Omitted is {}"
+          }
+        },
+        "type": "object"
+      },
+      "TryResult": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Why the call didn't reach the server or got no answer",
+            "type": "string"
+          },
+          "ms": {
+            "description": "How long the call took",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ok": {
+            "description": "The server answered and its result isn't an error",
+            "type": "boolean"
+          },
+          "removed": {
+            "description": "What the cleaning took out, when it took something",
+            "type": "string"
+          },
+          "result": {
+            "description": "The server's answer (an MCP CallToolResult), cleaned of what a person can't see and with Studio's secrets masked, as agents get it"
+          }
+        },
+        "required": [
+          "ok",
+          "ms"
+        ],
+        "type": "object"
+      },
       "Turn": {
         "additionalProperties": false,
         "properties": {
@@ -26753,6 +26792,80 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MCPTool"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/tools/{name}/try": {
+      "post": {
+        "description": "Runs one call of the tool as the user: no review and no computer's limits, whatever the tool's policy. The result is cleaned and masked as an agent's is, and the call is logged with decidedBy you. A call the server refused or failed is still 200, with ok false and error or the server's error result. 404 for a tool the server doesn't list, 409 while the server is off or installing, 422 for arguments that aren't an object.",
+        "operationId": "tryMCPTool",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tool name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "Tool name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TryResult"
                 }
               }
             },

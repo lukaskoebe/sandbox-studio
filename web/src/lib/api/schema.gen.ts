@@ -1600,6 +1600,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/mcp/{id}/tools/{name}/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Runs one call of the tool as the user: no review and no computer's limits, whatever the tool's policy. The result is cleaned and masked as an agent's is, and the call is logged with decidedBy you. A call the server refused or failed is still 200, with ok false and error or the server's error result. 404 for a tool the server doesn't list, 409 while the server is off or installing, 422 for arguments that aren't an object. */
+        post: operations["tryMCPTool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/mcp/{id}/tools/{name}/view": {
         parameters: {
             query?: never;
@@ -11902,6 +11919,25 @@ export interface components {
             /** @description The version of the built-in tracker list */
             version: string;
         };
+        TryInBody: {
+            /** @description The call's arguments: a JSON object, as the tool's input schema asks. Omitted is {} */
+            arguments?: unknown;
+        };
+        TryResult: {
+            /** @description Why the call didn't reach the server or got no answer */
+            error?: string;
+            /**
+             * Format: int64
+             * @description How long the call took
+             */
+            ms: number;
+            /** @description The server answered and its result isn't an error */
+            ok: boolean;
+            /** @description What the cleaning took out, when it took something */
+            removed?: string;
+            /** @description The server's answer (an MCP CallToolResult), cleaned of what a person can't see and with Studio's secrets masked, as agents get it */
+            result?: unknown;
+        };
         Turn: {
             /** @description The files the turn changed, once it ended */
             changes?: components["schemas"]["TurnChanges"];
@@ -16249,6 +16285,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MCPTool"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    tryMCPTool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description Tool name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TryInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TryResult"];
                 };
             };
             /** @description Error */
