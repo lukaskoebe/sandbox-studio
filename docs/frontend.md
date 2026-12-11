@@ -99,6 +99,7 @@ to an environment.
 | `/e/$env/sandboxes/$id/work` | the old workspace: redirects to the screen, on the tab its `?terminal=`, `?session=`, `?review=` or `?panel=` named |
 | `/e/$env/chats`, `/chats/new`, `/chats/$chat` | chats ([design](design/chat-mode.md)): all of them, linked from Home. A chat is a thread on its teammate's page, so `/chats/$chat` redirects there with `?thread=`, and is left only for a chat the list doesn't know, such as one just deleted. `/chats/new` is gone as a page: with `?teammate=`, or `?sandbox=` of a teammate's computer, it opens that teammate's home with the composer focused (and that computer on the screen); without, Chats with "Who should do it?" open, or the only teammate's home |
 | `/e/$env/settings/<section>` | Settings (below) |
+| `/e/$env/settings/mcp/$id` | one MCP server's page: problems on top, then Tools, Access, Runtime and Calls tabs; `?tab=` picks one, Tools without it ([The server's page](mcp.md#the-servers-page)) |
 | `/e/$env/lead`, `/lead/$day`, `/lead/settings` | [Lead](lead.md): today (written or so far), a written day, its settings |
 | `/e/$env/teammates` | every teammate, Lead first: its agent (Claude Code, Codex, OpenCode, or Studio for Lead), provider, model, state (working, needs you, idle, or off while none of its computers runs, with what keeps its sessions from starting, such as a missing key) and the identity it commits as |
 | `/e/$env/teammates/$id` | the teammate and its computer side by side ([design](design/teammate-computer.md)), below |

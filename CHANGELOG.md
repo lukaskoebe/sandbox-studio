@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **An MCP server's page in tabs, with its problems on top.** The page opens on the server's
+  tools and keeps the rest in Access, Runtime and Calls tabs; the header shows the package or
+  address, how many tools it has, which computers use it and its state, with Turn off and
+  Delete in a menu. What's wrong, such as calls that keep failing, a sign-in it needs or a
+  failed install, is said above the tabs with the buttons that fix it. A tool's note is written
+  in its Details. **Try** runs a tool once as you, from a form or as JSON, and shows what it
+  answers; a destructive tool asks first, and the call is listed under Calls as You.
 - **Notes on MCP tools.** A tool of an MCP server can carry your note, such as "always
   create tickets in English", which Studio adds to the tool's description wherever an agent
   reads the server's tools, in every harness and in `studio mcp`. Denying a call with a note

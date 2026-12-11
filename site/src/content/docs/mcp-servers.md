@@ -72,7 +72,7 @@ Before you add one, the form shows exactly what Studio will run: the install, th
 - **Keep the real value in the server's VM**, the default: the server's process gets the key when it starts. No computer can reach that VM.
 - **Give it a placeholder:** the VM gets a stand-in, and Studio swaps in the real value only on the server's requests to the hosts you name, such as `api.example.com`. The VM never holds the key, but a server that signs with the key or checks its format fails.
 
-**Add server** starts the install, and the server's page shows how it goes: **Installing**, then **Ready** once Studio has listed the tools. Its **Install** section shows the package, what Studio pinned, and the command. **Log** shows the install's output and what each process writes to stderr. **Reinstall** installs it again; it must find the same files the first install pinned, or the server fails and the log says what changed.
+**Add server** starts the install, and the server's page shows how it goes: **Installing**, then **Ready** once Studio has listed the tools. On its **Runtime** tab, **Install** shows the package, what Studio pinned, and the command. **Log** shows the install's output and what each process writes to stderr. **Reinstall** installs it again; it must find the same files the first install pinned, or the server fails and the log says what changed.
 
 A host the server's VM reaches, other than the package registry during the install, asks on Home like a computer's connection, naming the server: "Tracker MCP server", for example. What you allow there is for that server only.
 
@@ -97,11 +97,11 @@ The card works for 10 minutes. Studio passes on only an address on `localhost` o
 
 Some programs print a code instead: the card then says "Open auth.example.com and enter ABCD-EFGH", with a button to copy the code. Enter it on that page, and the program finishes by itself.
 
-The program keeps its sign-in in its VM; Studio holds no token, and **Reinstall** keeps it. The server's page has a **Sign-in** section: when and how you last signed in through Studio, and a sign-in the program is waiting for, with the card's buttons. **Sign out** deletes the program's sign-in files, when the server says where they are. Otherwise **Forget the sign-in** empties the program's home folder in its VM, which removes the sign-in with everything else the program saved there; the install stays. Either way the program asks you to sign in again the next time an agent uses it.
+The program keeps its sign-in in its VM; Studio holds no token, and **Reinstall** keeps it. The server's **Access** tab has a **Sign-in** section: when and how you last signed in through Studio, and a sign-in the program is waiting for, with the card's buttons. **Sign out** deletes the program's sign-in files, when the server says where they are. Otherwise **Forget the sign-in** empties the program's home folder in its VM, which removes the sign-in with everything else the program saved there; the install stays. Either way the program asks you to sign in again the next time an agent uses it.
 
 ### Companion programs
 
-Some local servers only work with a program of their own running beside them: a bridge that holds a login, a local database, an indexer. The server's docs then say to start that program first. Add it as a companion program, under **Advanced** in **Add server** or in the **Companion programs** section of the server's page. A server can have up to 4.
+Some local servers only work with a program of their own running beside them: a bridge that holds a login, a local database, an indexer. The server's docs then say to start that program first. Add it as a companion program, under **Advanced** in **Add server** or in the **Companion programs** section of the server's **Runtime** tab. A server can have up to 4.
 
 - **Program:** another program of the server's package, by name, or a download over https. In the download's address, `{arch}` stands for `amd64` or `arm64`, and `{os}` for `linux`. A `.tar.gz` or `.zip` is unpacked; name the program inside it.
 - **Checked by:** Studio runs a download only once its SHA-256 matches. Paste the hash, or give the release's checksum file. With neither, Studio pins the hash of the first download and shows it, and a later reinstall must find the same file.
@@ -124,7 +124,7 @@ The agent never gets the key: you set the server up in Studio. It hears your ans
 
 ## Tools and what agents may do
 
-A server's page lists its tools, each with its full description as the server wrote it: agents read the same text. Each tool has one of three settings:
+A server's page opens on its **Tools** tab, which lists its tools, each with its description as the server wrote it: agents read the same text, and **Details** shows all of a long one. Each tool has one of three settings:
 
 - **Allow:** calls go through.
 - **Review:** each call waits for you on Home.
@@ -132,7 +132,7 @@ A server's page lists its tools, each with its full description as the server wr
 
 A tool the server marks **Read-only** starts at **Allow**; every other tool starts at **Review**. The mark is the server's word only, so read what a tool does before you allow it.
 
-Some servers mark none of their tools **Read-only**, and some tools are in between. For a tool you know only reads, turn on **Treat as read** under it: agents may then watch it, and its calls count as reads. A watch may call it as often as every 30 seconds, so turn it on only for a tool that changes nothing however often it runs. Only you can set it, and a new definition of the tool turns it off again.
+Some servers mark none of their tools **Read-only**, and some tools are in between. For a tool you know only reads, turn on **Treat as read** under its **Details**: agents may then watch it, and its calls count as reads. A watch may call it as often as every 30 seconds, so turn it on only for a tool that changes nothing however often it runs. Only you can set it, and a new definition of the tool turns it off again.
 
 A teammate can suggest **Allow** or **Review** for a tool of a server its computer has, with `studio suggest tool-policy`. The server's page shows a banner with the **proposed changes** above its tools, and Home and the teammate's home list them too, marked **Proposed** and without a notification. **Apply** sets the tool as its switch does. If its setting or definition changed since, the card says it can't be applied as it is, and **Ask** *the teammate* **again** declines it with a note of what changed. **Decline…** takes a note for the teammate. **Off** and **Treat as read** stay yours to set.
 
@@ -140,13 +140,13 @@ A teammate can suggest **Allow** or **Review** for a tool of a server its comput
 
 A tool can carry your **note**, such as *always create tickets in English*. Studio adds it to the end of the tool's description wherever an agent reads the server's tools, in every harness and in `studio mcp`, so each agent knows it before it calls the tool. A note is plain text on one line, at most 300 characters.
 
-- Write or clear it on the server's page, under the tool.
+- Write or clear it on the server's page, in the tool's **Details**. The tool's row shows it.
 - When you deny a call with a note, **Keep as a note for this tool** keeps your note as the tool's note too, for every later call.
 - A teammate can propose one with `studio suggest tool-note`. Its card, marked **Proposed**, shows the note before and after; **Edit first** lets you change the words before you **Apply** them. Agents never write a note themselves: a page an agent read could otherwise leave an instruction for every later session.
 
 ## When a server keeps failing
 
-When calls to a server fail three times within five minutes, because Studio can't reach it or the server answers with an error of its own, Studio acts. A local server is restarted once, by itself, and the agent whose call failed reads that Studio restarted it and that it can make the call again. If calls still fail after that, or the server is a remote one, which Studio can't restart, Home shows one line, *Tracker fails:* and the last error, with **Restart** for a local server and a link to the server's page for its logs and **Test**. The line goes once a call works again or you restart the server. A tool that reports a failure of its own, such as *no such issue*, doesn't count.
+When calls to a server fail three times within five minutes, because Studio can't reach it or the server answers with an error of its own, Studio acts. A local server is restarted once, by itself, and the agent whose call failed reads that Studio restarted it and that it can make the call again. If calls still fail after that, or the server is a remote one, which Studio can't restart, Home shows one line, *Tracker fails:* and the last error, with **Restart** for a local server and a link to the server's page for its logs and **Test**. The server's page says so on top, with how many calls failed and when Studio restarted it. The line goes once a call works again or you restart the server. A tool that reports a failure of its own, such as *no such issue*, doesn't count.
 
 ## What agents read of a result
 
@@ -188,7 +188,7 @@ Studio limits how often each computer calls each server, however the call is mad
 
 Short bursts go through at once. Past a minute's limit a call fails at once, and the agent reads which limit it hit and when to try again; **Activity** notes it. At the day's limit an **MCP daily limit** card asks you: **Allow 1,000 more today**, or **Not today**, which refuses that computer's calls to the server until tomorrow. Until you answer, its calls to the server wait; closing the card without an answer refuses them for an hour, then Studio asks again. A card you leave closes by itself at the end of its day, or once you raise the limit on the server's page. A limited call never raises a review card.
 
-Set a server's own numbers under **Limits** on its page; an empty field is the default, which the line under it names.
+Set a server's own numbers under **Limits** on its page's **Access** tab; an empty field is the default, which the line under it names.
 
 ## Scripting and watches
 
@@ -203,7 +203,7 @@ A **watch** has Studio call one of the server's **Read-only** tools, or one you 
 - A tool at **Allow** is watched at once. For a tool at **Review**, an **MCP watch** card shows the tool, its arguments, how often and how long, what fires it, and where its news will go: **Allow watch** covers all its calls, and its time starts then. Other tools can't be watched.
 - When it fires, Studio writes the news into the agent's chat as a message from Studio, its result as a code block, after the turn that runs, and starts the computer if it's off. A watch started from a terminal shows on Home instead, where a computer's news gathers in one card, newest first, with **Seen**.
 - Its calls count toward the limits. A computer has at most 5 watches at once and starts at most 30 an hour; an environment has at most 20.
-- **Watches** on the server's page, and **MCP watches** in a computer's Details, list them, with **Stop**: the tool's arguments, how often, when it ends and what fires it, and for one that ended why, or what it fired with. A watch waiting for you links to its card. A watch also ends when its time runs out, after three errors in a row, or when you turn Scripting or the server off, take the server from the computer, or set the tool to **Off** or **Review**, or turn its **Treat as read** off. **Activity** keeps each one's start and end.
+- **Watches** on the server's **Calls** tab, and **MCP watches** in a computer's Details, list them, with **Stop**: the tool's arguments, how often, when it ends and what fires it, and for one that ended why, or what it fired with. A watch waiting for you links to its card. A watch also ends when its time runs out, after three errors in a row, or when you turn Scripting or the server off, take the server from the computer, or set the tool to **Off** or **Review**, or turn its **Treat as read** off. **Activity** keeps each one's start and end.
 
 ## When a server changes its tools
 
@@ -217,18 +217,19 @@ Agents read their MCP servers when they start. When a computer gets or loses a s
 
 While Studio owns a server, the computers' Claude Code, Codex and OpenCode use only Studio's servers: an agent can't add an MCP server of its own. A computer with no server keeps its harnesses' own MCP settings.
 
-## Change or remove a server
+## A server's page
 
-On a server's page:
+**Settings → MCP servers** opens a server's page. Its header has the title, then the package or address, how many tools it has and which computers use it, and the server's state: **Ready**, **Installing…**, **Signing in…**, **Needs sign-in**, **Failing**, **Restarted** after Studio restarted it, or **Off**. **Test** connects and lists the tools. The **…** menu has **Turn off**, which takes the server from every computer and keeps its setup for **Turn on** later, and **Delete**, which removes the server and the secrets Studio made for it.
 
-- **Status** says whether Studio reaches it: **Ready**, **Installing** for a local server, **Needs sign-in** when the server refused the key or wants a sign-in, **Failed**, or **Off**.
-- **Sign-in**, for a server you sign in to: **Sign in** or **Sign in again**, and **Sign out**.
-- **Setup** changes the title and the fields, and for a local server where its VM gets each key. Studio tries a new value before it keeps it, as it does when you add a server.
-- **Computers** changes which computers have it.
-- **Scripting**, **Limits** and **Watches**: see [Scripting and watches](#scripting-and-watches).
-- **Test** connects and lists the tools.
-- **Turn off** takes the server from every computer and keeps its setup, for **Turn on** later.
-- **Delete** removes the server and the secrets Studio made for it.
-- **Recent calls** lists the latest calls: when, the tool, the computer and how each went. Studio keeps a week of calls, and never their arguments.
+When something is wrong, a box on top says what, with the buttons that fix it: calls that keep failing (**Restart**, **Logs**), a sign-in Studio needs or the program asks for (**Sign in**), a failed install (**Reinstall**, **Logs**), or a companion that isn't running. Below it, four tabs; the address keeps the one you're on:
+
+- **Tools**: each tool with **Allow**, **Review** or **Off**, its marks, when it was last called, **Try**, and **Details** for its whole description, its note, **Treat as read** and its sentence. See [Tools and what agents may do](#tools-and-what-agents-may-do).
+- **Access**: **Sign-in** for a server you sign in to (**Sign in** or **Sign in again**, and **Sign out**), the program's own sign-in for a local server, **Computers** (which computers have it), **Scripting** and **Limits** ([Scripting and watches](#scripting-and-watches)).
+- **Runtime**: the package or address and the address agents call, a local server's **Install**, its VM and **Companion programs**, and **Setup**, which changes the title and the fields, and for a local server where its VM gets each key. Studio tries a new value before it keeps it, as it does when you add a server.
+- **Calls**: the latest calls, with when, the tool, who called it and how each went, and the agents' **Watches**. Studio keeps a week of calls, and never their arguments.
+
+### Try a tool
+
+**Try** on a tool's row runs it once, as you, to see what it answers before you let agents use it. It asks for the tool's arguments in a form, or as JSON with **Arguments as JSON**, and shows the result as an agent would read it, with how long it took. A tool the server marks destructive asks **Run it for real?** first. The call is listed under **Calls** as **You**. It isn't reviewed, doesn't count toward a computer's limits, and works whatever the tool's setting is, as long as the server is on.
 
 A secret a server uses can't be deleted from **Secrets** while the server uses it.

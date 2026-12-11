@@ -444,7 +444,7 @@ gets one too). A rule for a broker can't be browser-only.
 three tabs. With several usable packages, or a remote and packages, the form asks which one; a
 package it can't use says why. The form shows the command, and each secret field offers the two
 modes, with the hosts for a placeholder; Add stays off until each placeholder has a host. The
-server's page has an Install section: the state with the status note, the package and its pin,
+server's page has an Install section on its Runtime tab: the state with the status note, the package and its pin,
 the command, **Reinstall**, and a **Log** that reads `GET /mcp/{id}/log` when opened. Setup
 changes a field's mode (`placeholders` on `PATCH`).
 
@@ -704,6 +704,50 @@ To set it up:
 The release has no `linux-arm64` bridge. On an arm64 host the download fails with a 404, and the
 install log shows it.
 
+## The server's page
+
+`web/src/components/settings/mcp-server.tsx`, at `/e/{env}/settings/mcp/{id}?tab=`. The header
+has the title, a mono line (the address, or the package and version, the listed tools' count,
+and which computers use it), a status pill (Off, Installing…, Signing in…, Needs sign-in,
+Failing, Restarted or Ready), Test, and a ⋯ menu with Turn off or on and Delete.
+
+**Problems** (`web/src/components/mcp/problems.tsx`) sits above the tabs while something is
+wrong, worst first, each with the buttons that fix it: a failed install (Reinstall, Logs), the
+server's [failing](#a-failing-server) state (Restart when restartable, Logs or Test again), a
+failed connection, a needed OAuth sign-in (Sign in), a refused credential (Setup), a sign-in
+the program waits for (Sign in), and a companion that isn't running. Everything comes from the
+server's object: `status`, `statusNote`, `install`, `failing`, `brokerLogin` and
+`companionStates`. A button that only opens a tab is left out on that tab, and so is one the
+tab already has (Sign in on Access, Reinstall on Runtime).
+
+Four tabs; `?tab=` keeps one, Tools without it:
+
+- **Tools** (`server-tools.tsx`): the proposed changes, then a row per tool: name, marks
+  (Read-only, Destructive, Changed, New, No longer listed, Until), the policy switch, **Try**,
+  the description in two lines, the note, the last call and who made it. **Details** opens the
+  whole description, the [note](#notes-on-tools), Treat as read and the tool's sentence.
+- **Access**: Sign-in, the broker's sign-in, Computers, Scripting and Limits.
+- **Runtime**: the package or address, the slug agents call at `mcp.studio.internal`, Install,
+  the broker VM, Companion programs and Setup.
+- **Calls**: the recent calls (Caller: the computer, or You) and the watches.
+
+### Trying a tool
+
+**Try** (`try-tool.tsx`) runs a tool once as the user, from the tool's schema with the review
+card's form or as JSON; a tool with `destructiveHint` asks "Run it for real?" first. It calls
+`POST .../mcp/{id}/tools/{name}/try` with `{arguments}` (`mcp.Service.TryTool`, step-up tier),
+which answers `{ok, ms, result, removed, error}`: `result` is the tool's result as an agent
+reads it, cleaned and masked by the same cap (`capResult`), without Studio's source meta;
+`removed` says what the cleaning took out; `ok` is false for the tool's own `isError`, and
+`error` says why a call couldn't be made, in words for the page (a needed sign-in, a refused
+credential, a changed tool). The call skips the gate, policies and limits, and runs whatever
+the tool's policy, Off included: only the user reaches the route. A package server runs it in a
+process of its own, under the computer name `you` (`mcp.UserComputer`), so it never takes a
+computer's process or the listing's. It is logged with `decidedBy` `you` and no `sandboxId`,
+and counts toward the server's [failed calls](#a-failing-server) as any call does. 404 for a
+tool the server doesn't list, 409 while the server is off or installing, 422 for arguments that
+aren't an object.
+
 ## Tools and policies
 
 Studio keeps each tool's definition as the server listed it, with its hash. Each tool has a
@@ -728,8 +772,8 @@ and its help says it is the user's word.
 
 An agent can suggest Allow or Review for a tool of a server its computer has, with `studio
 suggest tool-policy <server> <tool> --policy allow|review --reason …` ([agent
-command](agent-cli.md#suggested-changes)). The server's Tools section shows a banner, "N
-proposed changes", with the policy before and after; Apply sets it as the policy switch does
+command](agent-cli.md#suggested-changes)). The server's Tools tab shows a banner, "N
+proposed changes" (a [suggested note](#notes-on-tools) too), with the policy before and after; Apply sets it as the policy switch does
 (`suggest.setMCPToolPolicy`), and refuses it when the tool's policy or definition changed since.
 Off, Treat as read and a tool that is `changed` stay the user's alone.
 
@@ -754,7 +798,8 @@ A note is plain text on one line, at most 300 characters: Studio collapses white
 removes what a person can't see (`internal/untrusted`) whoever wrote it (`mcp.CleanNote`). Only a
 person writes one, in three ways, which `noteSource` says:
 
-- `manual`: on the server's page (`PUT .../mcp/{id}/tools/{name}/note`, empty clears it).
+- `manual`: on the server's page, in the tool's Details (`PUT .../mcp/{id}/tools/{name}/note`,
+  empty clears it). The tool's row shows the note while Details is closed.
 - `denial`: **Keep as a note for this tool** when denying an `mcp.call` with a note, the
   decision's `options.keepNote`. The agent's denied call says the note was kept, and its card's
   `keptNote` too. From a paired device it needs a passkey check, as the note is a setting.
@@ -985,6 +1030,11 @@ Studio lacks, a tool that changed, a secret Studio can't read, or a call its age
   .../mcp/{id}/restart`), which also closes a remote server's sessions. Failures that led to
   nothing within the 5 minutes are forgotten.
 
+The server's page shows it above its tabs too ([The server's page](#the-servers-page)): "`<Server>`
+fails: `<last error>`" with the count and the time of Studio's restart, or for `restarted`
+"N calls failed since …", with Restart when `restartable`, and Logs for a package server or
+Test again for a remote one. Its status reads Failing, or Restarted.
+
 The server's object has `failing` once Studio acted: `state` (`restarted` or `failing`),
 `calls`, `since`, `lastError`, `lastAt`, `restartedAt` and `restartable`. Each change publishes
 `mcp`. A restart of Studio starts afresh.
@@ -1159,7 +1209,8 @@ Under `/api/environments/{env}`:
 | `PUT /mcp/{id}/tools/{name}/note` | `{note}`: sets the tool's [note](#notes-on-tools), empty clears it; answers the tool, 422 past 300 characters |
 | `POST /mcp/{id}/restart` | Restart of a [failing server](#a-failing-server): a package server's processes end, a remote server's sessions close, and `failing` clears. Answers the server; 409 while an install runs, 422 when it is off |
 | `POST /mcp/{id}/test` | connects and lists the tools; `changed` says the list differed |
-| `GET /mcp/{id}/calls` | the call log, newest first |
+| `GET /mcp/{id}/calls` | the call log, newest first; `decidedBy` `you` for the user's [own calls](#trying-a-tool) |
+| `POST /mcp/{id}/tools/{name}/try` | `{arguments}`: runs the tool once as the user ([Trying a tool](#trying-a-tool)); `{ok, ms, result, removed, error}`, 404 for an unknown tool, 409 while off or installing, 422 for arguments that aren't an object |
 | `GET /mcp/{id}/views`, `DELETE /mcp/{id}/tools/{name}/view` | the tools' [views](#a-sentence-per-call), each with the definition's `hash`, `source` (`template` or `model`), `view`, `model`, `refused` or `writing`; Reset drops a written view (404 if none), at the tier of a tool's policy |
 | `GET /mcp/watches?sandboxId=&mcpId=&live=&limit=` | the agents' [watches](#scripting-and-watches): the live ones first, then the newest, with the server's slug and title, the computer's name, and for an ended one its `cause` |
 | `POST /mcp/watches/{id}/stop` | stops a live watch; answers it |
@@ -1213,6 +1264,13 @@ In the e2e build, `PUT /api/e2e/mcp/fail {calls, slug?, error?}` fails a package
 calls (its process exits) or, without a slug, the fake upstream's (a JSON-RPC error, shared by
 every server on it); `web/e2e/mcp-tool-notes.spec.ts` covers a note suggested, edited and
 applied, and a local server restarted once, then failing on Home and restarted there.
+
+The server's page: `internal/api/mcptry_test.go` runs Try against its own upstream (masking,
+cleaning, no source meta, an `isError` result, the log's `you`, 404, 409 and 422), and
+`web/e2e/mcp-page.spec.ts` covers the tabs and `?tab=`, the ⋯ menu, a failed install and a
+failing server in Problems with Restart, a note set from Details and one kept from a denial,
+and Try through the form and as JSON, logged as You, with a destructive tool's question (the
+fake chat server's `delete_note`).
 
 For local servers, `internal/mcp/package_test.go` checks parsing, command lines and pins, and
 `broker_test.go` runs installs and processes against a fake broker and guest: install hosts,
