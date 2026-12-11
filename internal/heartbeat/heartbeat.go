@@ -86,6 +86,7 @@ type Service struct {
 	mu     sync.Mutex
 	busy   map[string]bool     // teammates whose check-in or task run is being decided
 	waits  map[string]waitInfo // due runs that wait for a busy teammate, by task
+	tried  map[string]tryInfo  // due runs that wait for a fix, by task: when they last tried
 	pruned time.Time           // when the logs were last pruned
 }
 
@@ -182,18 +183,55 @@ func Due(h *store.Heartbeat, last, now time.Time) bool {
 	return now.Sub(last) >= time.Duration(h.EveryHours)*time.Hour
 }
 
+// NextBeat is when a check-in of schedule h, whose last check-in was at last, is next due
+// after now: once the interval has passed, at the first moment inside the window. The
+// scheduler looks every Tick, so the check-in starts within one of it.
+func NextBeat(h store.Heartbeat, last, now time.Time) time.Time {
+	at := last.Add(time.Duration(h.EveryHours) * time.Hour)
+	if at.Before(now) {
+		at = now
+	}
+	at = at.In(time.Local)
+	day := func(t time.Time, add int) time.Time {
+		return time.Date(t.Year(), t.Month(), t.Day()+add, h.FromHour, 0, 0, 0, time.Local)
+	}
+	switch {
+	case at.Hour() < h.FromHour:
+		return day(at, 0)
+	case at.Hour() >= h.ToHour:
+		return day(at, 1)
+	}
+	return at
+}
+
 // verdict is what a check-in or a task run decided: nothing to log, a skip with its reason,
-// or a started chat. A busy verdict is a skip that a due task run waits out.
+// or a started chat. A busy verdict is a skip that a due task run waits out; a skip with a fix
+// is one the user can clear, which a due task run waits for (runs.go).
 type verdict struct {
 	outcome, reason, chat string
 	busy                  bool
+	fix                   string
 	gone                  bool // the task was paused or edited while its run was deciding
 }
+
+// The fixes a run that can't start waits for: what the user does so it can.
+const (
+	FixProvider = "provider" // the teammate has no provider: choose one in its settings
+	FixSignIn   = "sign-in"  // its subscription provider has no sign-in
+	FixAPIKey   = "api-key"  // its provider has no API key
+	FixComputer = "computer" // it has no computer, or its computer didn't start
+	FixBudget   = "budget"   // it used its turns of the day
+)
 
 var quiet = verdict{}
 
 func skip(format string, args ...any) verdict {
 	return verdict{outcome: store.BeatSkipped, reason: fmt.Sprintf(format, args...)}
+}
+
+// fixable is a skip for a reason the user can clear with fix.
+func fixable(fix, format string, args ...any) verdict {
+	return verdict{outcome: store.BeatSkipped, reason: fmt.Sprintf(format, args...), fix: fix}
 }
 
 func busy(format string, args ...any) verdict {
@@ -246,7 +284,7 @@ func (s *Service) decide(ctx context.Context, t store.Teammate) (verdict, error)
 	if err != nil {
 		return verdict{}, err
 	}
-	if reason, err := s.provider(ctx, t); err != nil || reason != "" {
+	if _, reason, err := ProviderProblem(ctx, s.Store, t); err != nil || reason != "" {
 		return skip("%s", reason), err
 	}
 	if n, err := s.Store.RunningHeartbeats(ctx, env, t.ID); err != nil {
@@ -290,24 +328,25 @@ func (s *Service) decide(ctx context.Context, t store.Teammate) (verdict, error)
 	return verdict{outcome: store.BeatStarted, chat: c.ID}, nil
 }
 
-// provider checks that t has a provider that can answer: a subscription with its sign-in
-// stored, or one with the API key its kind needs. When it hasn't, the reason says what to do.
-// A lapsed sign-in is found when the chat starts, which is a reason too.
-func (s *Service) provider(ctx context.Context, t store.Teammate) (string, error) {
+// ProviderProblem checks that t has a provider that can answer: a subscription with its
+// sign-in stored, or one with the API key its kind needs. When it hasn't, fix names what the
+// user does about it and the reason says so. A lapsed sign-in is found when the chat starts,
+// which is a reason too.
+func ProviderProblem(ctx context.Context, st *store.Store, t store.Teammate) (fix, reason string, err error) {
 	if t.ProviderID == "" {
-		return fmt.Sprintf("%s has no provider; choose one in its settings", t.Name), nil
+		return FixProvider, fmt.Sprintf("%s has no provider; choose one in its settings", t.Name), nil
 	}
-	prov, err := s.Store.Provider(ctx, t.EnvironmentID, t.ProviderID)
+	prov, err := st.Provider(ctx, t.EnvironmentID, t.ProviderID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	switch k, _ := teammates.LookupKind(prov.Kind); {
 	case k.Login && prov.SecretID == "":
-		return fmt.Sprintf("provider %s needs a sign-in", prov.Name), nil
+		return FixSignIn, fmt.Sprintf("provider %s needs a sign-in", prov.Name), nil
 	case k.APIKey && !k.KeyOptional && prov.SecretID == "":
-		return fmt.Sprintf("provider %s needs its API key", prov.Name), nil
+		return FixAPIKey, fmt.Sprintf("provider %s needs its API key", prov.Name), nil
 	}
-	return "", nil
+	return "", "", nil
 }
 
 // ready brings a sandbox to a connected agent. A stopped or suspended sandbox is started or

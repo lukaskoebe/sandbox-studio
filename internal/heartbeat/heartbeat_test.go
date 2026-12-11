@@ -655,3 +655,22 @@ func TestMessageBoundsTheTaskList(t *testing.T) {
 		t.Errorf("the message does not say that tasks were left out")
 	}
 }
+
+func TestNextBeat(t *testing.T) {
+	h := store.Heartbeat{EveryHours: 4, FromHour: 9, ToHour: 18}
+	at := func(d, hour, minute int) time.Time { return time.Date(2026, 10, d, hour, minute, 0, 0, time.Local) }
+	for _, c := range []struct {
+		name      string
+		last, now time.Time
+		want      time.Time
+	}{
+		{"four hours after the last", at(13, 10, 0), at(13, 11, 0), at(13, 14, 0)},
+		{"never checked in, inside the window", time.Time{}, at(13, 11, 30), at(13, 11, 30)},
+		{"before the window", time.Time{}, at(13, 7, 0), at(13, 9, 0)},
+		{"past the window", at(13, 16, 0), at(13, 17, 0), at(14, 9, 0)},
+	} {
+		if got := NextBeat(h, c.last, c.now); !got.Equal(c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}

@@ -33,9 +33,19 @@ const maxMissed = 24
 // notRunning is why a run was missed.
 const notRunning = "Studio was not running"
 
+// RetryComputer is how often a due run that waits for its computer tries to start it again.
+// The other fixes are looked for every Tick: they cost a read.
+const RetryComputer = 5 * time.Minute
+
 // waitInfo is a due run that waits for a busy teammate: its time and when the wait began.
 type waitInfo struct {
 	due, since time.Time
+}
+
+// tryInfo is a due run that waits for a fix: its time, the fix and when it last tried.
+type tryInfo struct {
+	due, at time.Time
+	fix     string
 }
 
 // runDue runs the tasks whose next run is due at now.
@@ -58,8 +68,11 @@ func (s *Service) runDue(ctx context.Context, now time.Time) {
 
 // Due handles task t, whose next run is due at now. The latest due time runs when it is less
 // than CatchUp late, or when a busy teammate made it wait; earlier times are logged as missed.
-// A run that finds the teammate busy waits up to RunWait, then is skipped with why. The schedule
-// moves to its next time after now just before the run starts, or once it is skipped, so a crash
+// A run that finds the teammate busy waits up to RunWait, then is skipped with why. A run that
+// can't start for a reason the user can fix (a sign-in, an API key, its computer, its turns of
+// the day) is logged skipped with why at once and tried again until CatchUp past its time: it
+// starts once the reason clears, else it is missed with that reason. The schedule moves to its
+// next time after now just before the run starts, or once it is skipped or missed, so a crash
 // in between loses that run instead of running it twice: a repeated task can do more harm than
 // a run that didn't happen. A task paused or edited meanwhile keeps what that made of it.
 func (s *Service) Due(ctx context.Context, t store.Task, now time.Time) error {
@@ -71,11 +84,25 @@ func (s *Service) Due(ctx context.Context, t store.Task, now time.Time) error {
 	}
 	defer s.leave(t.TeammateID)
 	now = now.In(time.Local)
+	retry, err := s.retrying(ctx, t)
+	if err != nil {
+		return err
+	}
 	times := dueTimes(*t.Schedule, *t.NextRunAt, now)
 	due, missed := times[len(times)-1], times[:len(times)-1]
 	w, waiting := s.waiting(t.ID, due)
 	if !waiting && now.Sub(due) >= CatchUp {
 		due, missed = time.Time{}, times
+	}
+	// The run that waited for its fix past its hour is missed with why it waited.
+	if retry != nil && (due.IsZero() || !due.Equal(*retry.DueAt)) {
+		retry.Outcome, retry.At = store.RunMissed, now
+		if err := s.Store.UpdateTaskRun(ctx, *retry); err != nil {
+			return err
+		}
+		s.untry(t.ID)
+		missed = slices.DeleteFunc(missed, func(at time.Time) bool { return at.Equal(*retry.DueAt) })
+		retry = nil
 	}
 	for _, at := range missed[max(len(missed)-maxMissed, 0):] {
 		if _, err := s.Store.AddTaskRun(ctx, store.TaskRun{EnvironmentID: t.EnvironmentID, TeammateID: t.TeammateID, TaskID: t.ID,
@@ -89,11 +116,15 @@ func (s *Service) Due(ctx context.Context, t store.Task, now time.Time) error {
 		_, err := s.moved(ctx, t, at, next)
 		return err
 	}
-	if len(missed) > 0 {
+	if !at.Equal(due) {
 		if _, err := s.moved(ctx, t, at, &due); err != nil { // the misses are logged; the due run is next
 			return err
 		}
 		at = due
+	}
+	// A computer that didn't start is tried again every RetryComputer, not every tick.
+	if tr, ok := s.lastTry(t.ID, due); ok && tr.fix == FixComputer && now.Sub(tr.at) < RetryComputer {
+		return nil
 	}
 	tm, err := s.Store.Teammate(ctx, t.EnvironmentID, t.TeammateID)
 	if err != nil {
@@ -105,7 +136,27 @@ func (s *Service) Due(ctx context.Context, t store.Task, now time.Time) error {
 	}
 	if v.gone {
 		s.unwait(t.ID)
+		s.untry(t.ID)
 		return nil
+	}
+	if v.fix != "" {
+		// The run waits for its fix, its skip logged once with the latest reason; past CatchUp
+		// the next tick marks it missed.
+		s.unwait(t.ID)
+		s.try(t.ID, tryInfo{due: due, at: now, fix: v.fix})
+		if retry == nil {
+			_, err = s.Store.AddTaskRun(ctx, store.TaskRun{EnvironmentID: t.EnvironmentID, TeammateID: t.TeammateID, TaskID: t.ID,
+				DueAt: &due, At: now, Outcome: store.RunSkipped, Reason: v.reason})
+		} else if retry.Reason != v.reason {
+			retry.Reason = v.reason
+			err = s.Store.UpdateTaskRun(ctx, *retry)
+		} else {
+			return nil
+		}
+		if err == nil {
+			s.publish(t.EnvironmentID)
+		}
+		return err
 	}
 	if v.busy {
 		if !waiting {
@@ -117,10 +168,14 @@ func (s *Service) Due(ctx context.Context, t store.Task, now time.Time) error {
 		}
 	}
 	s.unwait(t.ID)
+	s.untry(t.ID)
 	run := store.TaskRun{EnvironmentID: t.EnvironmentID, TeammateID: t.TeammateID, TaskID: t.ID, DueAt: &due, At: now,
 		Outcome: store.RunSkipped, Reason: v.reason}
 	if v.outcome == store.BeatStarted {
 		run.Outcome, run.Reason, run.ChatID = store.RunStarted, "", v.chat
+	}
+	if retry != nil {
+		run.ID = retry.ID // the skip it waited with becomes what became of it
 	}
 	if _, err := s.logRun(ctx, t, run); err != nil {
 		return err
@@ -131,6 +186,23 @@ func (s *Service) Due(ctx context.Context, t store.Task, now time.Time) error {
 	}
 	_, err = s.moved(ctx, t, at, next)
 	return err
+}
+
+// retrying returns the logged skip of t's due run that waits for a fix: its latest run,
+// skipped at the time the schedule is still at. Nil for none.
+func (s *Service) retrying(ctx context.Context, t store.Task) (*store.TaskRun, error) {
+	if t.NextRunAt == nil {
+		return nil, nil
+	}
+	runs, err := s.Store.TaskRuns(ctx, t.EnvironmentID, t.ID, 1)
+	if err != nil || len(runs) == 0 {
+		return nil, err
+	}
+	r := runs[0]
+	if r.Outcome != store.RunSkipped || r.DueAt == nil || !r.DueAt.Equal(*t.NextRunAt) {
+		return nil, nil
+	}
+	return &r, nil
 }
 
 // RunNow starts a run of a teammate's task at once, for Run now. It makes the checks a due run
@@ -164,6 +236,18 @@ func (s *Service) RunNow(ctx context.Context, envID, teammateID, taskID string) 
 		return store.TaskRun{}, fmt.Errorf("%w: %s", tasks.ErrCannotRun, v.reason)
 	}
 	run := store.TaskRun{EnvironmentID: envID, TeammateID: tm.ID, TaskID: t.ID, At: now, Outcome: store.RunStarted, ChatID: v.chat}
+	// Run now stands in for a due run that waits for its fix: the schedule moves on, and the
+	// run counts toward its end.
+	if retry, err := s.retrying(ctx, t); err != nil {
+		return store.TaskRun{}, err
+	} else if retry != nil {
+		if ok, err := s.claimed(ctx, t, *retry.DueAt, tasks.NextRun(t.Schedule, t.ScheduleRuns+1, now)); err != nil {
+			return store.TaskRun{}, err
+		} else if ok {
+			run.ID, run.DueAt = retry.ID, retry.DueAt
+			s.untry(t.ID)
+		}
+	}
 	if run, err = s.logRun(ctx, t, run); err != nil {
 		return store.TaskRun{}, err
 	}
@@ -184,13 +268,13 @@ func (s *Service) startRun(ctx context.Context, tm store.Teammate, t store.Task,
 		sb, err = s.Store.TeammateSandbox(ctx, env, tm.ID)
 	}
 	if errors.Is(err, store.ErrNotFound) {
-		return skip("%s has no sandbox to work in; create one first", tm.Name), nil
+		return fixable(FixComputer, "%s has no sandbox to work in; create one first", tm.Name), nil
 	}
 	if err != nil {
 		return verdict{}, err
 	}
-	if reason, err := s.provider(ctx, tm); err != nil || reason != "" {
-		return skip("%s", reason), err
+	if fix, reason, err := ProviderProblem(ctx, s.Store, tm); err != nil || reason != "" {
+		return fixable(fix, "%s", reason), err
 	}
 	if n, err := s.Store.RunningTaskChats(ctx, env, t.ID); err != nil {
 		return verdict{}, err
@@ -216,23 +300,20 @@ func (s *Service) startRun(ctx context.Context, tm store.Teammate, t store.Task,
 	if reason, err := s.ready(ctx, view); err != nil {
 		return verdict{}, err
 	} else if reason != "" {
-		return skip("%s", reason), nil
+		return fixable(FixComputer, "%s", reason), nil
 	}
 	launch, err := s.Plan(ctx, sb)
 	if err != nil {
 		return skip("%v", err), nil
 	}
 	// A scheduled run is a turn the agent starts without the user: past its teammate's turns
-	// of the day it waits for the card that asks for more, or while the card the user closed
-	// holds the turns, as for a busy teammate (so past RunWait it is skipped, with why), or is
-	// skipped once the user said not today.
+	// of the day it waits for the user to give more (the card that asks, or a larger budget),
+	// as for any fix, also once they said not today.
 	if claim != nil && s.Budget != nil {
 		if v, err := s.Budget.Spend(ctx, sb, budget.ScheduleRun); err != nil {
 			return verdict{}, err
-		} else if v.Refused {
-			return skip("%s", v.Reason), nil
 		} else if !v.OK {
-			return busy("%s", v.Reason), nil
+			return fixable(FixBudget, "%s", v.Reason), nil
 		}
 	}
 	if claim != nil {
@@ -255,10 +336,15 @@ func (s *Service) startRun(ctx context.Context, tm store.Teammate, t store.Task,
 	return verdict{outcome: store.BeatStarted, chat: c.ID}, nil
 }
 
-// logRun logs a run of t. A one-off task goes in progress as its run starts; a repeating task
-// keeps its status.
+// logRun logs a run of t, or rewrites the skip logged with run's ID. A one-off task goes in
+// progress as its run starts; a repeating task keeps its status.
 func (s *Service) logRun(ctx context.Context, t store.Task, run store.TaskRun) (store.TaskRun, error) {
-	run, err := s.Store.AddTaskRun(ctx, run)
+	var err error
+	if run.ID != "" {
+		err = s.Store.UpdateTaskRun(ctx, run)
+	} else {
+		run, err = s.Store.AddTaskRun(ctx, run)
+	}
 	if err == nil && run.Outcome == store.RunStarted && !t.Schedule.Repeats() {
 		err = s.Store.StartTask(ctx, t.EnvironmentID, t.ID)
 	}
@@ -344,13 +430,42 @@ func (s *Service) unwait(taskID string) {
 	delete(s.waits, taskID)
 }
 
-// forgetWaits drops the waits of tasks that are no longer due: paused, edited or done.
+func (s *Service) lastTry(taskID string, due time.Time) (tryInfo, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tr, ok := s.tried[taskID]
+	return tr, ok && tr.due.Equal(due)
+}
+
+func (s *Service) try(taskID string, tr tryInfo) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tried == nil {
+		s.tried = map[string]tryInfo{}
+	}
+	s.tried[taskID] = tr
+}
+
+func (s *Service) untry(taskID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.tried, taskID)
+}
+
+// forgetWaits drops the waits and tries of tasks that are no longer due: paused, edited or
+// done.
 func (s *Service) forgetWaits(due []store.Task) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	gone := func(id string) bool { return !slices.ContainsFunc(due, func(t store.Task) bool { return t.ID == id }) }
 	for id := range s.waits {
-		if !slices.ContainsFunc(due, func(t store.Task) bool { return t.ID == id }) {
+		if gone(id) {
 			delete(s.waits, id)
+		}
+	}
+	for id := range s.tried {
+		if gone(id) {
+			delete(s.tried, id)
 		}
 	}
 }

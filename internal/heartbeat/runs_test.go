@@ -231,13 +231,132 @@ func TestABusyRunIsSkippedAfterTheWait(t *testing.T) {
 	}
 }
 
+// A run whose agent can't be planned has nothing the user can fix to wait for: it is skipped
+// at once and the schedule moves on.
 func TestARunThatCannotStartIsSkippedAtOnce(t *testing.T) {
 	f := newFixture(t)
-	f.sandbox(runtime.StatusAbsent, false)
+	f.sandbox(runtime.StatusRunning, true)
+	f.planErr = errors.New("the harness is not installed")
 	task := f.due(f.scheduled("CI triage", daily, f.now))
 	runs := f.runs(task)
-	if len(runs) != 1 || runs[0].Outcome != store.RunSkipped || !strings.Contains(runs[0].Reason, "needs to be created") || task.NextRunAt == nil || !task.NextRunAt.After(f.now) {
+	if len(runs) != 1 || runs[0].Outcome != store.RunSkipped || !strings.Contains(runs[0].Reason, "not installed") || task.NextRunAt == nil || !task.NextRunAt.After(f.now) {
 		t.Fatalf("runs: %+v, next %v", runs, task.NextRunAt)
+	}
+}
+
+// A run that can't start for a reason the user can fix is logged skipped at once and tried
+// again every minute: a sign-in that comes within the hour runs it, in place of its skip.
+func TestARunWaitsForItsSignIn(t *testing.T) {
+	f := newFixture(t)
+	f.teammateWith("p-sub") // a subscription without its sign-in
+	f.sandbox(runtime.StatusRunning, true)
+	task := f.due(f.scheduled("CI triage", daily, f.now))
+	due := f.now
+	runs := f.runs(task)
+	if len(runs) != 1 || runs[0].Outcome != store.RunSkipped || !strings.Contains(runs[0].Reason, "needs a sign-in") || !task.NextRunAt.Equal(due) {
+		t.Fatalf("without the sign-in: %+v, next %v", runs, task.NextRunAt)
+	}
+	skipped := runs[0].ID
+	// Still missing a minute later: nothing more is logged.
+	f.now = due.Add(time.Minute)
+	if task = f.due(task); len(f.runs(task)) != 1 {
+		t.Fatalf("logged again: %+v", f.runs(task))
+	}
+	// Signed in 40 minutes late, the run starts, as the skip it was.
+	f.signIn("p-sub")
+	f.now = due.Add(40 * time.Minute)
+	task = f.due(task)
+	runs = f.runs(task)
+	if len(runs) != 1 || runs[0].ID != skipped || runs[0].Outcome != store.RunStarted || runs[0].ChatID == "" || !runs[0].DueAt.Equal(due) ||
+		runs[0].Reason != "" {
+		t.Fatalf("after the sign-in: %+v", runs)
+	}
+	if !task.NextRunAt.Equal(due.Add(24*time.Hour)) || task.ScheduleRuns != 1 {
+		t.Fatalf("next %v, runs %d", task.NextRunAt, task.ScheduleRuns)
+	}
+}
+
+// Past the hour catch-up allows, a run that waited for its fix is missed with why; the next
+// time is a new run.
+func TestARunThatWaitsPastTheHourIsMissed(t *testing.T) {
+	f := newFixture(t)
+	f.teammateWith("p-sub")
+	f.sandbox(runtime.StatusRunning, true)
+	task := f.due(f.scheduled("CI triage", daily, f.now))
+	due := f.now
+	f.now = due.Add(CatchUp - time.Minute)
+	task = f.due(task)
+	f.now = due.Add(CatchUp)
+	task = f.due(task)
+	runs := f.runs(task)
+	if len(runs) != 1 || runs[0].Outcome != store.RunMissed || !strings.Contains(runs[0].Reason, "needs a sign-in") || !runs[0].DueAt.Equal(due) {
+		t.Fatalf("past the hour: %+v", runs)
+	}
+	if !task.NextRunAt.Equal(due.Add(24 * time.Hour)) {
+		t.Fatalf("next %v", task.NextRunAt)
+	}
+	if n := len(f.chats.started()); n != 0 {
+		t.Fatalf("a missed run ran: %d chats", n)
+	}
+}
+
+// Studio restarted while a run waited for its fix: the logged skip carries the wait on, and is
+// missed with its reason, not as Studio not running.
+func TestAWaitingRunSurvivesARestart(t *testing.T) {
+	f := newFixture(t)
+	f.teammateWith("p-sub")
+	f.sandbox(runtime.StatusRunning, true)
+	task := f.due(f.scheduled("CI triage", daily, f.now))
+	due := f.now
+	f.svc = &Service{Store: f.st, Sandboxes: f.vms, Chats: f.chats, Plan: f.plan, Now: f.svc.Now, Log: f.svc.Log}
+	f.now = due.Add(3 * time.Hour)
+	task = f.due(task)
+	runs := f.runs(task)
+	if len(runs) != 1 || runs[0].Outcome != store.RunMissed || !strings.Contains(runs[0].Reason, "needs a sign-in") {
+		t.Fatalf("after a restart: %+v", runs)
+	}
+}
+
+// A computer that didn't start is tried again every RetryComputer, not every minute.
+func TestARunRetriesItsComputerEveryFewMinutes(t *testing.T) {
+	f := newFixture(t)
+	f.sandbox(runtime.StatusStopped, false)
+	f.vms.startErr = errors.New("out of memory")
+	task := f.due(f.scheduled("CI triage", daily, f.now))
+	due := f.now
+	if runs := f.runs(task); len(runs) != 1 || runs[0].Outcome != store.RunSkipped || !strings.Contains(runs[0].Reason, "did not start") {
+		t.Fatalf("runs: %+v", f.runs(task))
+	}
+	f.now = due.Add(time.Minute)
+	f.due(task)
+	if n := len(f.vms.calls); n != 1 {
+		t.Fatalf("started again within the retry interval: %v", f.vms.calls)
+	}
+	f.vms.startErr = nil
+	f.now = due.Add(RetryComputer)
+	task = f.due(task)
+	if runs := f.runs(task); len(runs) != 1 || runs[0].Outcome != store.RunStarted {
+		t.Fatalf("after the computer started: %+v (%v)", runs, f.vms.calls)
+	}
+}
+
+// Run now on a run that waits for its fix stands in for it: the schedule moves on.
+func TestRunNowTakesTheWaitingRun(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.teammateWith("p-sub")
+	f.sandbox(runtime.StatusRunning, true)
+	task := f.due(f.scheduled("CI triage", daily, f.now))
+	skipped := f.runs(task)[0].ID
+	f.signIn("p-sub")
+	f.now = f.now.Add(10 * time.Minute)
+	run, err := f.svc.RunNow(ctx, f.env.ID, f.teammate.ID, task.ID)
+	if err != nil || run.ID != skipped || run.DueAt == nil {
+		t.Fatalf("run now: %+v (%v)", run, err)
+	}
+	task, _ = f.st.Task(ctx, f.env.ID, task.ID)
+	if !task.NextRunAt.After(f.now) || task.ScheduleRuns != 1 {
+		t.Fatalf("task after run now: %+v", task)
 	}
 }
 
@@ -377,5 +496,14 @@ func TestRunNow(t *testing.T) {
 	f.teammateWith("p-anthropic")
 	if _, err := f.svc.RunNow(ctx, f.env.ID, f.teammate.ID, task.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("another teammate's task: %v", err)
+	}
+}
+
+// signIn stores the sign-in of the fixture's subscription provider id, as its sign-in does.
+func (f *fixture) signIn(id string) {
+	f.t.Helper()
+	if _, err := f.st.AttachProviderSecret(context.Background(), f.env.ID, id, store.Secret{ID: "sec-" + id, EnvironmentID: f.env.ID,
+		Name: "PROVIDER_CLAUDE_LOGIN_2", Sealed: []byte("sealed"), Hosts: []string{"api.anthropic.com"}, Placeholder: "studio-sec-" + id}); err != nil {
+		f.t.Fatal(err)
 	}
 }

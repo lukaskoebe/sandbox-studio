@@ -360,6 +360,20 @@ func (s *Store) AddTaskRun(ctx context.Context, r TaskRun) (TaskRun, error) {
 	return r, err
 }
 
+// UpdateTaskRun rewrites a logged run's outcome, reason, time and chat: a run skipped for a
+// reason the user can fix, which started once it was fixed or was missed when its hour passed.
+func (s *Store) UpdateTaskRun(ctx context.Context, r TaskRun) error {
+	res, err := s.db.ExecContext(ctx, "UPDATE task_runs SET outcome = ?, reason = ?, at = ?, chat_id = ? WHERE environment_id = ? AND id = ?",
+		r.Outcome, r.Reason, r.At.Unix(), nullable(r.ChatID), r.EnvironmentID, r.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // FinishTaskRun logs a task's latest started run done, when the teammate marked its work done.
 // It reports whether there was one.
 func (s *Store) FinishTaskRun(ctx context.Context, envID, taskID string) (bool, error) {
