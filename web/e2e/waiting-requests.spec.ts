@@ -52,7 +52,13 @@ test("a sandbox's held connections show as a count, answered there and in Connec
     held.getByTestId("waiting-request").filter({ hasText: host })
   await expect(row(hosts[0])).toContainText(/\d+ s left/)
 
-  await row(hosts[0]).getByRole("button", { name: "Allow" }).click()
+  // Each row answers as the bundle on Home does: Ignore, Deny, and Allow with its lengths.
+  await expect(
+    row(hosts[0]).getByRole("button", { name: "Ignore", exact: true })
+  ).toBeVisible()
+  await row(hosts[0])
+    .getByRole("button", { name: "Always allow", exact: true })
+    .click()
   await expect(held).toContainText("Needs you · 2")
   await expect
     .poll(async () =>
@@ -72,7 +78,9 @@ test("a sandbox's held connections show as a count, answered there and in Connec
     .locator("button")
     .first()
     .click()
-  await held.getByRole("button", { name: "Allow all" }).click()
+  await held
+    .getByRole("button", { name: "Always allow all", exact: true })
+    .click()
   await expect(held).toBeHidden()
   await expect
     .poll(
@@ -98,7 +106,7 @@ test("the count's Allow all answers them, and the next request finds it closed",
   await page.getByRole("button", { name: "2 requests need you" }).click()
   const popover = page.getByTestId("waiting-popover")
   await expect(popover).toContainText("Each host gets a lasting rule")
-  await popover.getByRole("button", { name: "Allow all" }).click()
+  await popover.getByRole("button", { name: "Allow all", exact: true }).click()
   await expect(
     page.getByRole("button", { name: /requests? needs? you/ })
   ).toHaveCount(0)
@@ -110,6 +118,48 @@ test("the count's Allow all answers them, and the next request finds it closed",
   ).toBeVisible()
   await expect(popover).toBeHidden()
   await api.dismissApprovals()
+})
+
+test("the count's Ignore all refuses them this time and leaves no rule", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const id = await api.createSandbox(sandboxName("wait"))
+  const hosts = [freshHost("ignored"), freshHost("ignored")]
+
+  await page.goto(`/e/${env}/sandboxes/${id}`)
+  for (const host of hosts) await api.connect(id, host)
+  await page.getByRole("button", { name: "2 requests need you" }).click()
+  const popover = page.getByTestId("waiting-popover")
+  // The caret allows for another length, or once while they're held.
+  await popover
+    .getByRole("button", { name: "Other ways to allow them all" })
+    .click()
+  await expect(
+    page.getByRole("menuitem", { name: "Allow all for 1 hour" })
+  ).toBeVisible()
+  await expect(
+    page.getByRole("menuitem", { name: /Allow all once/ })
+  ).toBeVisible()
+  await page.keyboard.press("Escape")
+  await popover.getByRole("button", { name: "Ignore all", exact: true }).click()
+  await expect(
+    page.getByRole("button", { name: /requests? needs? you/ })
+  ).toHaveCount(0)
+  await expect
+    .poll(
+      async () => (await api.guest(id)).connections.filter((c) => c.done).length
+    )
+    .toBe(2)
+
+  // No rule was made: the next attempt asks again.
+  await page.goto(`/e/${env}/network?q=ignored-`)
+  for (const host of hosts)
+    await expect(
+      page.getByRole("cell", { name: host, exact: true })
+    ).toHaveCount(0)
 })
 
 // On a phone a teammate's long name gives way: the row keeps to the card, its hold in view.

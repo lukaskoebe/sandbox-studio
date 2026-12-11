@@ -261,7 +261,9 @@ test("Connections group a domain's hosts, with what waits on top", async ({
     .getByTestId("waiting-held")
     .getByTestId("waiting-request")
     .filter({ hasText: held })
-  await expect(waiting.getByRole("button", { name: "Allow" })).toBeVisible()
+  await expect(
+    waiting.getByRole("button", { name: "Always allow", exact: true })
+  ).toBeVisible()
 
   const group = sheet.getByRole("button", {
     name: new RegExp(

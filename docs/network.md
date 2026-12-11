@@ -339,9 +339,11 @@ notice a client that disconnects early: the gateway waits on the answer, not on 
 such a request shows as held until its time runs out.
 
 Connections from one sandbox that arrive within 3 seconds of each other show as one row on
-Home and in the top bar's list, with Each, Allow all, and Deny all and Ignore all behind its
-arrow (Ignore all dismisses each request: refused this time, no rule; see
-[approvals](approvals.md#realtime-and-ui)). A browser's requests group by the page they belong
+Home and in the top bar's list, with Each, Ignore all, Deny all, and Allow all with another
+length behind its arrow (Ignore all dismisses each request: refused this time, no rule; see
+[approvals](approvals.md#realtime-and-ui)). The computer's count of held connections and its
+Connections answer with the same buttons (`ConnectionAnswerButtons` in
+`web/src/components/waiting-requests.tsx`). A browser's requests group by the page they belong
 to instead: one sandbox's pending requests to one top-level site are one row, titled with the
 site. A navigation keeps its own row, since it needs the site decision.
 

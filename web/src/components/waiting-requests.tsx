@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { CaretDownIcon } from "@phosphor-icons/react"
 import {
   decideEach,
   decisionBody,
@@ -14,6 +15,12 @@ import {
 import { Ident } from "@/components/ident"
 import { StatusDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
 import { $api, type Approval, type Sandbox } from "@/lib/api/client"
 import { heldFor, useHoldClock } from "@/lib/connection-holds"
@@ -25,7 +32,131 @@ export function approvalHost(a: Approval) {
   return a.network ? hostPort(a.network.host, a.network.port) : a.subject
 }
 
-type Action = "allow" | "deny" | "dismiss"
+export type ConnectionAction = "allow" | "deny" | "dismiss"
+type Action = ConnectionAction
+
+/**
+ * The answers to one connection or several, the same wherever they're answered (the count on
+ * a computer's screen, Connections, a Needs you row of a computer's requests): Ignore refuses
+ * them this time and leaves no rule, Deny, and Allow, whose caret allows for another length.
+ * Allow and Deny decide for lifetime; many says "all". The caller sends the answer.
+ */
+export function ConnectionAnswerButtons({
+  many = false,
+  lifetime = "always",
+  sayLifetime = false,
+  once = false,
+  gaveUp = false,
+  primary = true,
+  title,
+  working,
+  disabled = false,
+  size = "sm",
+  onAnswer,
+}: {
+  many?: boolean
+  /** What Allow and Deny decide for. */
+  lifetime?: Lifetime
+  /** Whether Allow and Deny say their lifetime, where it can be changed beside them. */
+  sayLifetime?: boolean
+  /** Whether the caret offers Allow once: the connections are held. */
+  once?: boolean
+  /** Nothing holds them open any more: Ignore forgets them, and the next attempt asks again. */
+  gaveUp?: boolean
+  /** Whether Allow is the filled button. */
+  primary?: boolean
+  /** Who the rules cover and for how long, on Allow and Deny. */
+  title?: string
+  /** The answer being sent, which shows a spinner. */
+  working?: Action
+  disabled?: boolean
+  size?: "xs" | "sm"
+  onAnswer: (action: Action, lifetime?: Lifetime) => void
+}) {
+  const label = (action: "allow" | "deny") =>
+    sayLifetime
+      ? decisionLabel(action, lifetime, many)
+      : `${action === "allow" ? "Allow" : "Deny"}${many ? " all" : ""}`
+  const others = (["always", "hour", "once"] as const).filter(
+    (l) => l !== lifetime && (l !== "once" || once)
+  )
+  const spin = (action: Action) =>
+    working === action && (
+      <Spinner className={size === "xs" ? "size-3" : undefined} />
+    )
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size={size}
+        disabled={disabled}
+        title={
+          gaveUp
+            ? `Forget ${many ? "them" : "it"}; the next attempt asks again`
+            : `Refuse ${many ? "them" : "it"} this time without creating ${many ? "rules" : "a rule"}`
+        }
+        onClick={() => onAnswer("dismiss")}
+      >
+        {spin("dismiss")}
+        {many ? "Ignore all" : "Ignore"}
+      </Button>
+      <Button
+        variant="outline"
+        size={size}
+        title={title}
+        disabled={disabled}
+        onClick={() => onAnswer("deny", lifetime)}
+      >
+        {spin("deny")}
+        {label("deny")}
+      </Button>
+      <span className="inline-flex">
+        <Button
+          variant={primary ? "default" : "outline"}
+          size={size}
+          title={title}
+          disabled={disabled}
+          onClick={() => onAnswer("allow", lifetime)}
+          className="rounded-r-none"
+        >
+          {spin("allow")}
+          {label("allow")}
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant={primary ? "default" : "outline"}
+                size={size}
+                aria-label={
+                  many ? "Other ways to allow them all" : "Other ways to allow"
+                }
+                disabled={disabled}
+                className={
+                  primary
+                    ? "rounded-l-none border-l border-l-primary-foreground/25 px-1.5"
+                    : "-ml-px rounded-l-none px-1.5"
+                }
+              />
+            }
+          >
+            <CaretDownIcon aria-hidden className="size-3" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52">
+            {others.map((l) => (
+              <DropdownMenuItem key={l} onClick={() => onAnswer("allow", l)}>
+                {decisionLabel("allow", l, many)}
+                {l === "once" && (
+                  <span className="text-muted-foreground">, with no rule</span>
+                )}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </span>
+    </>
+  )
+}
 
 /**
  * Answers a sandbox's waiting connections as a rule per host, for the scope and time given: the
@@ -141,28 +272,33 @@ export function WaitingRequests({
   // "Once" answers only connections that are held, so it does nothing for the ones that aren't.
   const later: Lifetime = lifetime === "once" ? "always" : lifetime
   const busy = working !== undefined
-  const button = (
+  // Answers for the connections of list under key; a key's answer in flight shows its spinner.
+  const answers = (
     key: string,
     list: Approval[],
-    action: Action,
-    label: string,
-    primary = false
-  ) => (
-    <Button
-      variant={primary ? "default" : "outline"}
-      size="xs"
-      disabled={busy}
-      onClick={() =>
-        void answer(key, list, action, {
-          scope,
-          lifetime: gone.includes(list[0]) ? later : lifetime,
-        })
-      }
-    >
-      {working === key && <Spinner className="size-3" />}
-      {label}
-    </Button>
-  )
+    more: { many?: boolean; primary?: boolean } = {}
+  ) => {
+    const holding = !gone.includes(list[0])
+    const [k, sending] = working?.split(":") ?? []
+    return (
+      <ConnectionAnswerButtons
+        {...more}
+        size="xs"
+        sayLifetime
+        lifetime={holding ? lifetime : later}
+        once={holding}
+        gaveUp={!holding}
+        working={k === key ? (sending as Action) : undefined}
+        disabled={busy}
+        onAnswer={(action, l) =>
+          void answer(`${key}:${action}`, list, action, {
+            scope,
+            lifetime: l ?? (holding ? lifetime : later),
+          })
+        }
+      />
+    )
+  }
   const options = (
     <div className="grid gap-2 pt-1">
       <Button
@@ -207,20 +343,8 @@ export function WaitingRequests({
               Needs you · {held.length}
             </h3>
             {held.length > 1 && (
-              <span className="flex gap-1.5">
-                {button(
-                  "deny-all",
-                  held,
-                  "deny",
-                  decisionLabel("deny", lifetime, true)
-                )}
-                {button(
-                  "allow-all",
-                  held,
-                  "allow",
-                  decisionLabel("allow", lifetime, true),
-                  true
-                )}
+              <span className="flex flex-wrap gap-1.5">
+                {answers("held", held, { many: true })}
               </span>
             )}
           </div>
@@ -232,19 +356,7 @@ export function WaitingRequests({
                 status="waiting"
                 detail={leftTime(heldFor(a, now) ?? 0)}
               >
-                {button(
-                  `deny-${a.id}`,
-                  [a],
-                  "deny",
-                  decisionLabel("deny", lifetime)
-                )}
-                {button(
-                  `allow-${a.id}`,
-                  [a],
-                  "allow",
-                  decisionLabel("allow", lifetime),
-                  held.length === 1
-                )}
+                {answers(a.id, [a], { primary: held.length === 1 })}
               </WaitingRow>
             ))}
           </ul>
@@ -262,27 +374,15 @@ export function WaitingRequests({
               Gave up waiting · {gone.length}
             </h3>
             {gone.length > 1 && (
-              <span className="flex gap-1.5">
-                {button("dismiss-all", gone, "dismiss", "Ignore all")}
-                {button(
-                  "later-all",
-                  gone,
-                  "allow",
-                  decisionLabel("allow", later, true)
-                )}
+              <span className="flex flex-wrap gap-1.5">
+                {answers("gone", gone, { many: true, primary: false })}
               </span>
             )}
           </div>
           <ul>
             {gone.map((a) => (
               <WaitingRow key={a.id} approval={a} status="stopped">
-                {button(`dismiss-${a.id}`, [a], "dismiss", "Ignore")}
-                {button(
-                  `later-${a.id}`,
-                  [a],
-                  "allow",
-                  decisionLabel("allow", later)
-                )}
+                {answers(a.id, [a], { primary: false })}
               </WaitingRow>
             ))}
           </ul>

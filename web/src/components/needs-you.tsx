@@ -89,7 +89,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
-import { approvalHost } from "@/components/waiting-requests"
+import {
+  approvalHost,
+  ConnectionAnswerButtons,
+} from "@/components/waiting-requests"
 import { $api, type Approval } from "@/lib/api/client"
 import { useJustArrived } from "@/lib/approval-arrivals"
 import {
@@ -860,8 +863,8 @@ function NetworkActions({
 
 /**
  * A computer's requests together: Each splits them into a row per host; Allow all gives each
- * host the rule its own row's Allow would, and the caret picks another length, denies them
- * all, or ignores them all: refused this time, with no rule left behind.
+ * host the rule its own row's Allow would, and its caret picks another length; Deny all, and
+ * Ignore all: refused this time, with no rule left behind.
  */
 function GroupActions({
   approvals,
@@ -906,51 +909,15 @@ function GroupActions({
       <Button size="sm" variant="ghost" onClick={onSplit}>
         Each
       </Button>
-      <span className="inline-flex">
-        <Button
-          size="sm"
-          title={rule}
-          disabled={working !== undefined}
-          onClick={() => void decideAll("allow")}
-          className="rounded-r-none"
-        >
-          {working === "allow" && <Spinner />}
-          Allow all
-        </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                size="sm"
-                aria-label="Other ways to answer them all"
-                disabled={working !== undefined}
-                className="rounded-l-none border-l border-l-primary-foreground/25 px-1.5"
-              />
-            }
-          >
-            <CaretDownIcon aria-hidden className="size-3" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuItem
-              onClick={() => void decideAll("allow", { lifetime: "hour" })}
-            >
-              Allow all for 1 hour
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => void decideAll("deny")}>
-              {working === "deny" && <Spinner />}
-              Deny all
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              title="Refuse them this time without creating rules"
-              onClick={() => void decideAll("dismiss")}
-            >
-              {working === "dismiss" && <Spinner />}
-              Ignore all
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </span>
+      <ConnectionAnswerButtons
+        many
+        title={rule}
+        working={working}
+        disabled={working !== undefined}
+        onAnswer={(action, lifetime) =>
+          void decideAll(action, lifetime && { lifetime })
+        }
+      />
     </>
   )
 }

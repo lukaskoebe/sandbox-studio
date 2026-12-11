@@ -161,10 +161,7 @@ test("Ignore all refuses a card's requests this time and leaves no rule", async 
 
   const group = approvals(page).getByTestId("approval-group")
   await expect(group).toContainText("Network access · 3")
-  await group
-    .getByRole("button", { name: "Other ways to answer them all" })
-    .click()
-  await page.getByRole("menuitem", { name: "Ignore all" }).click()
+  await group.getByRole("button", { name: "Ignore all", exact: true }).click()
   await expect(group).toBeHidden()
 
   // No rule was made: the hosts ask again at their next attempt.

@@ -8,9 +8,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { Spinner } from "@/components/ui/spinner"
 import {
   approvalHost,
+  ConnectionAnswerButtons,
+  type ConnectionAction,
   useAnswerConnections,
 } from "@/components/waiting-requests"
 import { usePendingApprovals } from "@/hooks/use-pending-approvals"
@@ -52,10 +53,11 @@ export function WaitingChip({
   const busy = working !== undefined || !settled
   const { permission, request } = useNotificationPermission()
   const anyHeld = waiting.some((a) => heldFor(a, now) !== undefined)
+  // Once answers held connections only, so it is offered while every one is.
+  const allHeld = waiting.every((a) => heldFor(a, now) !== undefined)
   const words = anyHeld
     ? `${waiting.length} ${waiting.length === 1 ? "request needs" : "requests need"} you`
     : `${waiting.length} gave up waiting`
-  const choice = { scope: "sandbox", lifetime: "always" } as const
   return (
     <>
       {waiting.length > 0 && (
@@ -119,36 +121,33 @@ export function WaitingChip({
             <p className="text-caption text-muted-foreground">
               Each host gets a lasting rule for this computer.
             </p>
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <Button
+            <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+              <ConnectionAnswerButtons
+                many={waiting.length > 1}
                 size="xs"
+                once={allHeld}
+                gaveUp={!anyHeld}
+                working={working as ConnectionAction | undefined}
                 disabled={busy}
-                onClick={() => void answer("allow", waiting, "allow", choice)}
-              >
-                {working === "allow" && <Spinner className="size-3" />}
-                Always allow all
-              </Button>
-              <Button
-                variant="outline"
-                size="xs"
-                disabled={busy}
-                onClick={() => void answer("deny", waiting, "deny", choice)}
-              >
-                {working === "deny" && <Spinner className="size-3" />}
-                Always deny all
-              </Button>
-              <Button
-                variant="ghost"
-                size="xs"
-                className="ml-auto"
-                onClick={() => {
-                  setOpen(false)
-                  setReviewing(true)
-                }}
-              >
-                Review individually
-              </Button>
+                onAnswer={(action, lifetime) =>
+                  void answer(action, waiting, action, {
+                    scope: "sandbox",
+                    lifetime: lifetime ?? "always",
+                  })
+                }
+              />
             </div>
+            <Button
+              variant="link"
+              size="xs"
+              className="justify-self-start px-0"
+              onClick={() => {
+                setOpen(false)
+                setReviewing(true)
+              }}
+            >
+              Review individually
+            </Button>
             {permission === "default" && (
               <Button
                 variant="link"
