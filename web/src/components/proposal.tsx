@@ -170,8 +170,9 @@ function againNote(p: Proposed) {
  * A proposal's footer: why it can't be applied when what it was proposed against changed, the
  * change as lines of the environment file, and its answers. While it can be applied they are
  * Decline…, Edit first where the kind takes an edit, and Apply. Once it can't, Apply gives way
- * to See both, which opens the lines against what is there now, and to asking the agent to
- * propose it again; an edit stays where the kind saves one against what is there now.
+ * to See both, which opens the lines against what is there now (unless the kind's body already
+ * compares them), and to asking the agent to propose it again; an edit stays where the kind
+ * saves one against what is there now.
  */
 export function ProposalFoot({
   approval,
@@ -181,6 +182,7 @@ export function ProposalFoot({
   more,
   aside,
   edited,
+  compared,
 }: {
   approval: Approval
   /** Decline…, with the kind's own note. */
@@ -194,6 +196,8 @@ export function ProposalFoot({
   aside?: ReactNode
   /** The user changed what is proposed: Apply takes the edit, the lines show the proposal. */
   edited?: boolean
+  /** The kind's body already compares the setting now with the proposed one: no See both. */
+  compared?: boolean
 }) {
   const p = approval.proposed
   const decide = useDecideApproval()
@@ -253,33 +257,40 @@ export function ProposalFoot({
             {p?.path && aside && " · "}
             {aside}
           </span>
-          {decline}
-          {stale ? (
-            <>
-              {p?.patch?.length ? (
-                <Button size="sm" variant="outline" onClick={seeBoth}>
-                  See both
-                </Button>
-              ) : null}
-              {p?.editable && edit}
-              {p?.again && (
-                <Button
-                  size="sm"
-                  disabled={decide.isPending}
-                  title={`Declines it with a note for ${who}: what changed, and to propose it again against what is there now`}
-                  onClick={askAgain}
-                >
-                  {decide.isPending && <Spinner />}
-                  Ask {who} again
-                </Button>
-              )}
-            </>
-          ) : (
-            <>
-              {p?.editable && edit}
-              {apply}
-            </>
-          )}
+          {/* The answers wrap as one group, on the right, rather than one by one. */}
+          <div
+            data-testid="proposal-answers"
+            className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1.5"
+          >
+            {decline}
+            {stale ? (
+              <>
+                {p?.patch?.length && !compared ? (
+                  <Button size="sm" variant="outline" onClick={seeBoth}>
+                    See both
+                  </Button>
+                ) : null}
+                {p?.editable && edit}
+                {p?.again && (
+                  <Button
+                    size="sm"
+                    disabled={decide.isPending}
+                    title={`Declines it with a note for ${who}: what changed, and to propose it again against what is there now`}
+                    onClick={askAgain}
+                    className="max-w-full min-w-0 shrink"
+                  >
+                    {decide.isPending && <Spinner />}
+                    <span className="min-w-0 truncate">Ask {who} again</span>
+                  </Button>
+                )}
+              </>
+            ) : (
+              <>
+                {p?.editable && edit}
+                {apply}
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>

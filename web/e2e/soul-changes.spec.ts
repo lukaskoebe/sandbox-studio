@@ -352,8 +352,15 @@ test("a soul proposal against changed instructions can't be applied as it is", a
   expect(res.status()).toBe(409)
   expect(await soulOf(api, env, teammate)).toBe("Quiet. Never force-push.")
 
-  // See both: the lines of the file, against the instructions as they are now.
-  await card.getByRole("button", { name: "See both" }).click()
+  // The stale box says it once: no second note above it. The word diff is already the
+  // instructions now against the proposed ones, so there is no See both.
+  await expect(card.getByRole("note")).toHaveCount(0)
+  await expect(card).not.toContainText("The changes are against")
+  await expect(card.getByRole("button", { name: "See both" })).toHaveCount(0)
+  // The lines of the file, against the instructions as they are now.
+  await card
+    .getByRole("button", { name: "As a change to the environment file" })
+    .click()
   const patch = card.getByTestId("proposal-patch")
   await expect(patch.locator("[data-op=del]")).toHaveText(
     "- Quiet. Never force-push."

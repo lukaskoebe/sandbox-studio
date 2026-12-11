@@ -47,8 +47,9 @@
   **Allow schedule** now read **Apply**.
 - **A proposal says when it can't be applied as it is.** When what a teammate proposed against
   changed before you answered, the card says so, with **See both** for the setting as it is now
-  beside the proposed one, and **Ask** *the teammate* **again**, which declines it with a note
-  of what changed. New instructions were the exception until now: applying them replaced
+  beside the proposed one (new instructions show that already, as their changes against the
+  instructions now), and **Ask** *the teammate* **again**, which declines it with a note of what
+  changed. New instructions were the exception until now: applying them replaced
   instructions you had edited in the meantime. Studio now refuses that, and **Edit first**
   lets you combine the two.
 - **A suggested rule can be edited before you apply it.** **Edit first** changes its ports,

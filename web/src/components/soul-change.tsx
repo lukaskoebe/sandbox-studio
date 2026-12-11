@@ -190,12 +190,14 @@ export function SoulChangeDecision({ approval }: { approval: Approval }) {
       <blockquote className="border-l-2 pl-2 break-words text-muted-foreground">
         {p.reason}
       </blockquote>
-      {moved && (
-        <p className="text-muted-foreground" role="note">
-          The changes are against the instructions as they are now. Edit the
-          proposal to keep what you changed, or ask {who} to propose it again.
-        </p>
-      )}
+      {/* Once Studio calls it stale, the footer's box says so; this note is for the rest. */}
+      {moved &&
+        !(approval.status === "pending" && approval.proposed?.stale) && (
+          <p className="text-muted-foreground" role="note">
+            The changes are against the instructions as they are now. Edit the
+            proposal to keep what you changed, or ask {who} to propose it again.
+          </p>
+        )}
       {carried !== undefined && (
         <div className="grid gap-1" data-testid="soul-newer">
           <p role="note">
@@ -248,6 +250,8 @@ export function SoulChangeDecision({ approval }: { approval: Approval }) {
       <ProposalFoot
         approval={approval}
         edited={edited}
+        // The diff above is already the instructions now against the proposed ones.
+        compared
         more={
           <DropdownMenu>
             <DropdownMenuTrigger

@@ -53,8 +53,12 @@ async function rulesFor(api: Api, env: string, host: string) {
 }
 
 /** A teammate with a computer whose fake guest is up, and a chat on it with one turn done. */
-async function teammateWithChat(page: Page, api: Api, env: string) {
-  const name = `Atlas ${sandboxName("")}`
+async function teammateWithChat(
+  page: Page,
+  api: Api,
+  env: string,
+  name = `Atlas ${sandboxName("")}`
+) {
   const teammate = await addTeammate(api, env, name)
   const computer = sandboxName("web")
   const sb = await api.createSandbox(computer, teammate)
@@ -182,7 +186,13 @@ test("a suggested rule whose rules changed since is refused", async ({
   api,
   env,
 }) => {
-  const { name, teammate, sb, chat } = await teammateWithChat(page, api, env)
+  // A long name, so that asking it again makes a long button.
+  const { name, teammate, sb, chat } = await teammateWithChat(
+    page,
+    api,
+    env,
+    `Maximiliane-Theodora Wolkenstein ${sandboxName("").slice(-4)}`
+  )
   const host = `stale-${sandboxName("")}.example.com`
   const made = await call<Suggested>(
     api,
@@ -210,6 +220,15 @@ test("a suggested rule whose rules changed since is refused", async ({
   // Apply and Edit first give way to See both and asking for it again.
   await expect(row.getByRole("button", { name: "Apply" })).toHaveCount(0)
   await expect(row.getByRole("button", { name: "Edit first" })).toHaveCount(0)
+  // The answers keep together on one line, the long name's button among them.
+  const answers = row.getByTestId("proposal-answers")
+  const tops = await Promise.all(
+    ["Decline…", "See both", `Ask ${name} again`].map(
+      async (b) =>
+        (await answers.getByRole("button", { name: b }).boundingBox())!.y
+    )
+  )
+  expect(new Set(tops).size).toBe(1)
   await row.getByRole("button", { name: "See both" }).click()
   const patch = row.getByTestId("proposal-patch")
   await expect(patch).toContainText("action: deny")

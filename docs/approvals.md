@@ -228,7 +228,8 @@ any decline note does: in the chat for a suggestion, in `studio wait` for the ot
 ("Adds to `network.rules`"), the kind's own body, and `ProposalFoot`: the stale note, "As a
 change to the environment file" with the lines, "Proposed against the file as of 14:02", and
 Decline…, Edit first, Apply. On a stale proposal Apply gives way to See both, which opens the
-lines, and Ask *name* again. `mcp.connect` has the path and the lines above its own answers.
+lines (not on new instructions, whose word diff is already against the instructions now), and
+Ask *name* again. `mcp.connect` has the path and the lines above its own answers.
 Suggestions still wait in their own section without a notification, now headed **Proposed**;
 the others wait under Needs you.
 
