@@ -165,7 +165,7 @@ function RulesTab() {
   // Rules teammates suggested: a banner over the table opens them, which has no rows of them.
   const suggestions = usePendingSuggestions()
   const suggested = (suggestions.data ?? []).filter(
-    (a) => a.environmentId === env && a.kind !== "suggest.setMCPToolPolicy"
+    (a) => a.environmentId === env && !a.kind.startsWith("suggest.setMCPTool")
   )
 
   // Filters live in the URL, so a filtered view can be bookmarked or shared.

@@ -17,6 +17,7 @@ import {
   HourglassMediumIcon,
   KeyIcon,
   MegaphoneIcon,
+  NotePencilIcon,
   PlugsConnectedIcon,
   PlugsIcon,
   ScalesIcon,
@@ -495,7 +496,7 @@ const kinds: Record<string, ApprovalKind> = {
 
 kinds["network.request"] = kinds.network
 
-// Changes to settings an agent suggests: a network rule of its computer, a tool's policy.
+// Changes to settings an agent suggests: a network rule of its computer, a tool's policy or note.
 const suggestedRule: ApprovalKind = {
   title: "Network rule",
   summary: (a) => a.suggestion?.title ?? a.subject,
@@ -509,6 +510,13 @@ kinds["suggest.setMCPToolPolicy"] = {
   title: "MCP tool policy",
   summary: (a) => a.suggestion?.title ?? a.subject,
   icon: SlidersHorizontalIcon,
+  area: "network",
+}
+
+kinds["suggest.setMCPToolNote"] = {
+  title: "MCP tool note",
+  summary: (a) => a.suggestion?.title ?? a.subject,
+  icon: NotePencilIcon,
   area: "network",
 }
 

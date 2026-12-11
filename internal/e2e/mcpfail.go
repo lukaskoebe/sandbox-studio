@@ -19,7 +19,9 @@ import (
 // with a JSON-RPC internal error, error or "the tracker's database is down"; with the slug of a
 // package server, its broker VM's process exits on each instead of answering, as one that
 // crashed. A Restart doesn't reset the count, so calls: 3 fails until Studio restarts the server
-// and works after, and a larger count keeps it failing. calls: 0 stops it.
+// and works after, and a larger count keeps it failing. calls: 0 stops it. The fake upstream's
+// switch is every remote server's on it, so a test that uses it must not share the upstream with
+// others running at the same time; a package server's is its own.
 var mcpFails = struct {
 	mu    sync.Mutex
 	calls map[string]int // by slug, "" for the fake upstream

@@ -51,6 +51,12 @@ type EditedRule = {
   note?: string
 }
 
+/** What Apply may send of the user's edit: a rule's fields, or a tool's note (suggest.Options). */
+type EditOptions = { rule?: EditedRule; toolNote?: string }
+
+/** The most a tool's note holds, as Studio keeps it (internal/mcp.MaxNote). */
+const maxToolNote = 300
+
 /** Who suggested it, as the card names it: the teammate, else the agent. */
 function suggester(s: Suggestion) {
   return s.teammateName || "The agent"
@@ -181,7 +187,19 @@ function BeforeAfter({ a, s }: { a: Approval; s: Suggestion }) {
   const now = s.now
   let before: ReactNode
   let after: ReactNode
-  if (s.tool) {
+  if (s.toolNote) {
+    const was = now ? now.note : s.toolNote.before
+    before = was ? (
+      <span className="break-words">{was}</span>
+    ) : (
+      <span className="text-muted-foreground">No note.</span>
+    )
+    after = (
+      <span className="break-words" data-testid="suggestion-note">
+        {s.toolNote.note}
+      </span>
+    )
+  } else if (s.tool) {
     before = policyWords[now?.policy ?? s.tool.before]
     after = policyWords[s.tool.policy]
   } else {
@@ -256,7 +274,7 @@ function useSuggestionDecision(a: Approval) {
   const params = { path: { env: a.environmentId, id: a.id } }
   const busy = (action: string) =>
     decide.isPending && decide.variables.body.action === action
-  const send = (action: "allow" | "deny", note?: string, rule?: EditedRule) =>
+  const send = (action: "allow" | "deny", note?: string, edit?: EditOptions) =>
     decide
       .mutateAsync({
         params,
@@ -264,7 +282,7 @@ function useSuggestionDecision(a: Approval) {
           action,
           scope: "environment",
           note: note || undefined,
-          options: rule ? { rule } : undefined,
+          options: edit,
         },
       })
       .then(
@@ -351,8 +369,8 @@ function Apply({
 }: {
   s: Suggestion
   decision: ReturnType<typeof useSuggestionDecision>
-  /** The rule as the user edited it, which is applied in the suggested one's place. */
-  edit?: EditedRule
+  /** The rule or note as the user edited it, which is applied in the suggested one's place. */
+  edit?: EditOptions
   invalid?: boolean
 }) {
   const stale = s.now?.stale
@@ -507,6 +525,43 @@ function RuleEdit({
   )
 }
 
+/** Edit first, for a suggested note of a tool: the note in the user's words. */
+function NoteEdit({
+  draft,
+  onChange,
+}: {
+  draft: string
+  onChange: (d: string) => void
+}) {
+  const long = draft.trim().length > maxToolNote
+  return (
+    <label
+      className="grid gap-1 rounded-sm border p-2.5"
+      data-testid="suggestion-note-edit"
+    >
+      <span className="text-muted-foreground">
+        Your note, which every agent reads with the tool
+      </span>
+      <textarea
+        aria-label="Your edit of the note"
+        rows={2}
+        value={draft}
+        aria-invalid={long || !draft.trim()}
+        onChange={(e) => onChange(e.target.value)}
+        className={textareaClass}
+      />
+      <span
+        className={cn(
+          "text-caption text-muted-foreground",
+          long && "text-destructive"
+        )}
+      >
+        {draft.trim().length}/{maxToolNote} characters, plain text on one line
+      </span>
+    </label>
+  )
+}
+
 /** A Needs you row's answers to a suggestion: Details opens it, Decline… and Apply. */
 export function SuggestionActions({
   approval: a,
@@ -537,8 +592,19 @@ export function SuggestionDecision({ approval: a }: { approval: Approval }) {
   const decision = useSuggestionDecision(a)
   // Edit first: the rule's fields as the user changes them, while the form is open.
   const [draft, setDraft] = useState<RuleDraft>()
+  // Edit first of a tool's note: its text, while the form is open.
+  const [noteDraft, setNoteDraft] = useState<string>()
   const s = a.suggestion
   if (!s) return null
+  // The note as Studio will keep it: on one line, spaces collapsed.
+  const noteText =
+    noteDraft === undefined
+      ? undefined
+      : noteDraft.trim().split(/\s+/).join(" ")
+  const noteEdited =
+    !!s.toolNote && noteText !== undefined && noteText !== s.toolNote.note
+  const noteInvalid =
+    noteText !== undefined && (!noteText || noteText.length > maxToolNote)
   const edit = draft ? editOf(draft) : undefined
   // The form open and untouched applies the rule as suggested.
   const edited =
@@ -553,24 +619,29 @@ export function SuggestionDecision({ approval: a }: { approval: Approval }) {
       ? editOf({ ...draft, ports: draftOf(s.rule).ports })
       : undefined)
   const shown: Suggestion =
-    s.rule && preview && edited
-      ? {
-          ...s,
-          rule: {
-            ...s.rule,
-            ports: preview.ports,
-            scope: preview.scope,
-            method: preview.method,
-            pathPrefix: preview.pathPrefix,
-            note: preview.note,
-          },
-        }
-      : s
+    s.toolNote && noteEdited
+      ? { ...s, toolNote: { ...s.toolNote, note: noteText } }
+      : s.rule && preview && edited
+        ? {
+            ...s,
+            rule: {
+              ...s.rule,
+              ports: preview.ports,
+              scope: preview.scope,
+              method: preview.method,
+              pathPrefix: preview.pathPrefix,
+              note: preview.note,
+            },
+          }
+        : s
   return (
     <div className="grid min-w-0 gap-2.5 text-xs" data-testid="suggestion">
       <ProposalPath approval={a} />
       <BeforeAfter a={a} s={shown} />
       {draft && <RuleEdit s={s} draft={draft} onChange={setDraft} />}
+      {noteDraft !== undefined && (
+        <NoteEdit draft={noteDraft} onChange={setNoteDraft} />
+      )}
       {s.now?.covered && (
         // A rule added since the agent asked allows this already: applying it adds nothing.
         <p
@@ -584,7 +655,7 @@ export function SuggestionDecision({ approval: a }: { approval: Approval }) {
       <Reason env={a.environmentId} s={s} />
       <ProposalFoot
         approval={a}
-        edited={edited}
+        edited={edited || noteEdited}
         aside={
           <span className="inline-flex items-center gap-1">
             <BellSlashIcon className="size-3" aria-hidden />
@@ -593,7 +664,7 @@ export function SuggestionDecision({ approval: a }: { approval: Approval }) {
         }
         decline={<Decline s={s} decision={decision} />}
         edit={
-          s.rule && (
+          s.rule ? (
             <Button
               size="sm"
               variant="outline"
@@ -602,14 +673,35 @@ export function SuggestionDecision({ approval: a }: { approval: Approval }) {
             >
               {draft ? "Discard my edits" : "Edit first"}
             </Button>
+          ) : (
+            s.toolNote && (
+              <Button
+                size="sm"
+                variant="outline"
+                aria-pressed={noteDraft !== undefined}
+                onClick={() =>
+                  setNoteDraft(
+                    noteDraft !== undefined ? undefined : s.toolNote!.note
+                  )
+                }
+              >
+                {noteDraft !== undefined ? "Discard my edits" : "Edit first"}
+              </Button>
+            )
           )
         }
         apply={
           <Apply
             s={s}
             decision={decision}
-            edit={edited ? edit : undefined}
-            invalid={!!draft && !edit}
+            edit={
+              noteEdited
+                ? { toolNote: noteText }
+                : edited && edit
+                  ? { rule: edit }
+                  : undefined
+            }
+            invalid={(!!draft && !edit) || noteInvalid}
           />
         }
       />
