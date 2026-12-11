@@ -545,18 +545,24 @@ export function SuggestionDecision({ approval: a }: { approval: Approval }) {
     !!draft &&
     !!s.rule &&
     JSON.stringify(draft) !== JSON.stringify(draftOf(s.rule))
-  // After shows the rule as the edit leaves it.
+  // After shows the rule as the edit leaves it. While the ports don't read, it keeps the
+  // proposed ports and still shows the other edits.
+  const preview =
+    edit ??
+    (draft && s.rule
+      ? editOf({ ...draft, ports: draftOf(s.rule).ports })
+      : undefined)
   const shown: Suggestion =
-    s.rule && edit && edited
+    s.rule && preview && edited
       ? {
           ...s,
           rule: {
             ...s.rule,
-            ports: edit.ports,
-            scope: edit.scope,
-            method: edit.method,
-            pathPrefix: edit.pathPrefix,
-            note: edit.note,
+            ports: preview.ports,
+            scope: preview.scope,
+            method: preview.method,
+            pathPrefix: preview.pathPrefix,
+            note: preview.note,
           },
         }
       : s

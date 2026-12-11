@@ -330,11 +330,14 @@ test("Edit first changes a suggested rule before it is applied", async ({
   await form.getByRole("textbox", { name: "Ports" }).fill("443, https")
   await expect(form.getByRole("alert")).toContainText("numbers from 1 to 65535")
   await expect(row.getByRole("button", { name: /^Apply/ })).toBeDisabled()
-  await form.getByRole("textbox", { name: "Ports" }).fill("443, 8443")
   await form.getByRole("radio", { name: `${name}'s computers` }).check()
   await form.getByRole("textbox", { name: "Method" }).fill("get")
   await form.getByRole("textbox", { name: "Path" }).fill("/releases/*")
   await form.getByRole("textbox", { name: "Note" }).fill("Read only")
+  // While the ports don't read, After keeps the proposed ones and shows the other edits.
+  await expect(row.getByLabel("After")).toContainText("/releases/*")
+  await expect(row.getByLabel("After")).toContainText(`${name}'s computers`)
+  await form.getByRole("textbox", { name: "Ports" }).fill("443, 8443")
   // After follows the edit.
   await expect(row.getByLabel("After")).toContainText("443, 8443")
   await expect(row.getByLabel("After")).toContainText(`${name}'s computers`)
