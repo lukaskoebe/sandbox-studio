@@ -599,151 +599,6 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// kindTitle is what an approval kind is called.
-func kindTitle(kind string) string {
-	switch kind {
-	case "network", "network.request":
-		return "Network access"
-	case "git.push":
-		return "Git push"
-	case "git.pr":
-		return "Pull request"
-	case "git.review":
-		return "Pull request review"
-	case "git.comment":
-		return "Pull request comment"
-	case "git.resolve":
-		return "Resolve review threads"
-	case "memory.share":
-		return "Memory share"
-	case "memory.conflict":
-		return "Memory conflict"
-	case "browser.action":
-		return "Browser action"
-	case "browser.credential":
-		return "Browser credential"
-	case "browser.control":
-		return "Browser handback"
-	case "chat.permission":
-		return "Agent permission"
-	}
-	return "Request"
-}
-
-// approvalSource is the sandbox or teammate that asked, when the request names one.
-func approvalSource(a api.ApprovalView) string {
-	switch {
-	case a.Network != nil:
-		return a.Network.SandboxName
-	case a.Git != nil && a.Git.Review != nil:
-		return a.Git.Review.Sandbox
-	case a.ForgeReview != nil:
-		return firstNonEmpty(a.ForgeReview.Draft.Teammate, a.ForgeReview.Draft.Sandbox)
-	case a.ForgeComment != nil:
-		return firstNonEmpty(a.ForgeComment.Teammate, a.ForgeComment.Sandbox)
-	case a.ForgeResolve != nil:
-		return firstNonEmpty(a.ForgeResolve.Teammate, a.ForgeResolve.Sandbox)
-	case a.MemoryShare != nil:
-		return a.MemoryShare.TeammateName
-	case a.BrowserAction != nil:
-		return a.BrowserAction.SandboxName
-	case a.BrowserCredential != nil:
-		return a.BrowserCredential.SandboxName
-	case a.BrowserControl != nil:
-		return a.BrowserControl.SandboxName
-	case a.ChatPermission != nil:
-		return a.ChatPermission.SandboxName
-	}
-	return ""
-}
-
-// summary says what a non-network approval asks, from its payload. It never shows a secret's
-// value: a credential approval names the vault secret.
-func summary(a api.ApprovalView) string {
-	switch {
-	case a.Git != nil:
-		return gitSummary(a)
-	case a.ForgeReview != nil:
-		d := a.ForgeReview.Draft
-		verdict := strings.ReplaceAll(d.Verdict, "_", " ")
-		return fmt.Sprintf("Review %s/%s#%d: %s, %d %s", d.Owner, d.Repo, d.PullRequest.Number, verdict, len(d.Comments), plural(len(d.Comments), "comment", "comments"))
-	case a.ForgeComment != nil:
-		d := a.ForgeComment
-		return fmt.Sprintf("Comment on %s/%s#%d: %s", d.Owner, d.Repo, d.Number, oneLine(d.Body))
-	case a.ForgeResolve != nil:
-		d := a.ForgeResolve
-		return fmt.Sprintf("Resolve %d review %s on %s/%s#%d: %s", len(d.Threads), plural(len(d.Threads), "thread", "threads"), d.Owner, d.Repo, d.Number, d.Title)
-	case a.MemoryShare != nil:
-		return firstNonEmpty(a.MemoryShare.TeammateName, "A teammate") + " wants to share a fact with every teammate"
-	case a.MemoryConflict != nil:
-		return conflictSummary(a.MemoryConflict.Verdict)
-	case a.BrowserAction != nil:
-		act := a.BrowserAction
-		target := ""
-		switch {
-		case act.Label != "":
-			target = " “" + act.Label + "”"
-		case act.Role != "":
-			target = " " + act.Role
-		}
-		return act.Action + target + " on " + act.Origin
-	case a.BrowserCredential != nil:
-		return "Fill " + a.BrowserCredential.Credential + " on " + a.BrowserCredential.Origin
-	case a.BrowserControl != nil:
-		return firstNonEmpty(a.BrowserControl.TeammateName, "An agent") + " asks for the browser back: " + oneLine(a.BrowserControl.Reason)
-	case a.ChatPermission != nil:
-		return a.ChatPermission.Title
-	case a.LeadPlan != nil:
-		n := len(planMessages(a.LeadPlan.Steps))
-		return fmt.Sprintf("%s wants to send %d %s: %s", firstNonEmpty(a.LeadPlan.Lead, "Lead"), n, plural(n, "message", "messages"), a.LeadPlan.Title)
-	}
-	return a.Subject
-}
-
-// planMessages are a plan's steps that send something: messages and new threads.
-func planMessages(steps []lead.PlanStep) []lead.PlanStep {
-	var out []lead.PlanStep
-	for _, st := range steps {
-		if st.Kind == lead.StepMessage || st.Kind == lead.StepStart {
-			out = append(out, st)
-		}
-	}
-	return out
-}
-
-// gitSummary says what a push or pull request asks.
-func gitSummary(a api.ApprovalView) string {
-	git := a.Git
-	where := strings.Join(nonEmpty(git.Push.ForgeName, git.Push.Owner, git.Push.Repo), "/")
-	if git.PullRequest != nil {
-		return fmt.Sprintf("Open a pull request %s → %s on %s", git.PullRequest.Head, git.PullRequest.Base, where)
-	}
-	commits := 0
-	branch := strings.TrimPrefix(git.Push.Ref, "refs/heads/")
-	if git.Review != nil {
-		commits = len(git.Review.Commits) + git.Review.MoreCommits
-		if git.Review.Branch != "" {
-			branch = git.Review.Branch
-		}
-	}
-	return fmt.Sprintf("Push %d %s to %s on %s", commits, plural(commits, "commit", "commits"), branch, where)
-}
-
-// conflictSummary says why two memory facts disagree.
-func conflictSummary(verdict string) string {
-	switch verdict {
-	case "contradiction":
-		return "Two memory facts contradict each other"
-	case "temporal_supersession":
-		return "A memory fact may replace an older one"
-	case "context_dependent":
-		return "Two memory facts disagree depending on context"
-	case "duplicate":
-		return "Two memory facts look like duplicates"
-	}
-	return "Two memory facts disagree"
-}
-
 func nonEmpty(values ...string) []string {
 	var out []string
 	for _, v := range values {
@@ -769,3 +624,18 @@ func age(d time.Duration) string {
 	}
 	return fmt.Sprintf("%dd ago", s/86400)
 }
+
+// kindTitle is what an approval kind is called (api.ApprovalKindTitle).
+func kindTitle(kind string) string { return api.ApprovalKindTitle(kind) }
+
+// approvalSource is the sandbox or teammate that asked, when the request names one.
+func approvalSource(a api.ApprovalView) string { return api.ApprovalSource(a) }
+
+// summary says what a non-network approval asks, from its payload (api.ApprovalSummary).
+func summary(a api.ApprovalView) string { return api.ApprovalSummary(a) }
+
+// planMessages are a plan's steps that send something: messages and new threads.
+func planMessages(steps []lead.PlanStep) []lead.PlanStep { return api.PlanMessages(steps) }
+
+// gitSummary says what a push or pull request asks.
+func gitSummary(a api.ApprovalView) string { return api.GitApprovalSummary(a) }
