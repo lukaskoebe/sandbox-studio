@@ -11,6 +11,8 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agenthook"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 )
 
 // Context budgets, in characters (about four per token).
@@ -135,6 +137,13 @@ func (s *Service) pack(ctx context.Context, c caller, se session, remote, source
 	} else {
 		b.add(openTag+"\n# Memory update from Sandbox Studio\n\nWhat changed since the memory given earlier in this session; the rest of it still holds.\n\n", 200)
 	}
+	if upd == nil {
+		if line, err := s.unpickedTasks(ctx, c); err != nil {
+			return "", err
+		} else if line != "" && b.add(line, 400) {
+			logged = append(logged, entry{kind: LogContext, summary: "open tasks with check-ins off"})
+		}
+	}
 
 	// Core pages: the teammate's first, then shared.
 	var core, listed []memory.Page
@@ -255,6 +264,29 @@ func (s *Service) pack(ctx context.Context, c caller, se session, remote, source
 	}
 	s.log(ctx, c, se.id, logged...)
 	return b.b.String(), nil
+}
+
+// unpickedTasks is the pack's line for a teammate whose check-ins are off and that has tasks
+// without a schedule, not done: nothing starts work on them by itself (tasks.NoPickup). Empty
+// otherwise.
+func (s *Service) unpickedTasks(ctx context.Context, c caller) (string, error) {
+	if c.teammate.Heartbeat != nil {
+		return "", nil
+	}
+	list, err := s.Store.TeammateTasks(ctx, c.env, c.teammate.ID)
+	if err != nil {
+		return "", err
+	}
+	n := 0
+	for _, t := range list {
+		if t.Status != store.TaskDone && t.Schedule == nil {
+			n++
+		}
+	}
+	if n == 0 {
+		return "", nil
+	}
+	return fmt.Sprintf("## Your tasks\n\n%d of your tasks have no schedule and aren't done (tasks_list). %s\n\n", n, tasks.NoPickup), nil
 }
 
 // indexSection lists the pages that aren't core by slug and title, so the teammate knows

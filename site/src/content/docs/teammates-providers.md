@@ -107,7 +107,7 @@ Studio sets up the harness inside the computer. The teammate's name, role, and i
 
 The teammate's tasks, under **Tasks** in its settings (or ⌘K, *Iris's tasks*), list the work it should do. A task has a title, optional details in Markdown, and an optional due day. You add, edit, and mark tasks done; the teammate can add tasks to its own list while it works.
 
-Check-ins are off until you turn them on in the teammate's settings. With check-ins on, Studio gives the teammate a chat turn every few hours, during the hours you pick, whenever it has open tasks. The turn runs on the teammate's most recent computer, and its thread is marked **Check-in**. If that computer is stopped, Studio starts it for the check-in, and it keeps running afterwards.
+Check-ins are off until you turn them on in the teammate's settings. With check-ins on, Studio gives the teammate a chat turn every few hours, during the hours you pick, whenever it has open tasks. The turn runs on the teammate's most recent computer, and its thread is marked **Check-in**. If that computer is stopped, Studio starts it for the check-in, and it keeps running afterwards. While check-ins are off, nothing starts work on a task without a schedule by itself, and the teammate is told so when it adds one, so it does the work at once, sets a reminder, proposes a schedule or tells you instead of leaving it there.
 
 A check-in that can't run is listed under **Check-ins and runs** in the teammate's tasks with the reason: the teammate has no computer, its provider has no key, approvals are waiting on its computer (news, such as a watch's, doesn't count), or its computer isn't ready.
 

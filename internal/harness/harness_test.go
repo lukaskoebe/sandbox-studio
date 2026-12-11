@@ -370,9 +370,10 @@ func TestInstructionsNameTheSandboxes(t *testing.T) {
 // schedules agents propose and reminders, which agents would otherwise keep in a loop of sleeps;
 // 7950 since host.studio.internal, as agents tried localhost or the LAN address for the user's
 // computer and never learnt a closed port is the user's to open; 8050 since long builds go to
-// jobs, as an agent ran a two-hour build in its tool's background and lost it when it was stopped.
+// jobs, as an agent ran a two-hour build in its tool's background and lost it when it was stopped;
+// 8150 since what picks a task up, as agents left work in tasks that nothing would ever start.
 func TestInstructionsStayShort(t *testing.T) {
-	const max = 8050
+	const max = 8150
 	p := teammate
 	p.Soul = ""
 	if n := len(instructions(p, Sandbox{Name: "api"}).Content); n > max {

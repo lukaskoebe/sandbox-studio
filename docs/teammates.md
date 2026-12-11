@@ -287,6 +287,13 @@ list.
   `task_add_note`, which appends to the details after a blank line and keeps them within 8 KiB,
   and `task_schedule`. `task_create` and `task_schedule` propose a schedule
   ([below](#schedules-the-teammate-proposes)).
+- Only check-ins start work on a task without a schedule, and they are off by default.
+  `task_create` (without a schedule) and `tasks_list` answer with `pickup`: `checkIns` ("off",
+  or "every 2 h, 09–18") and `next`, the next check-in; with check-ins off and such a task, a
+  `note` says nothing starts work on it by itself and to do it now, set a reminder, propose a
+  schedule or tell the user (`tasks.PickupOf`). The instructions say a task is worked on by
+  itself only at check-ins or on its schedule, and the session-start pack says so too while it
+  applies ([memory](memory.md)).
   Calls act on the sandbox's owner teammate, whatever the arguments name. A sandbox without an
   owner, and a browser VM, has no tasks.
 - Task text is data. It reaches a prompt only inside `<studio-tasks>` tags, which the text

@@ -143,13 +143,18 @@ func TestTaskToolsActForTheSandboxOwnerOnly(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
 
-	created, err := f.call(t, f.owned, "task_create", `{"title":"Check the flaky test","details":"It fails on CI only.","due":"2026-10-21"}`)
+	answer, err := f.call(t, f.owned, "task_create", `{"title":"Check the flaky test","details":"It fails on CI only.","due":"2026-10-21"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	task := created.(store.Task)
+	task := answer.(created).Task
 	if task.TeammateID != f.iris.ID || task.CreatedBy != store.TaskByTeammate || task.Status != store.TaskOpen {
 		t.Fatalf("task_create: %+v", task)
+	}
+	// Iris's check-ins are off: the answer says nothing starts work on the task by itself.
+	if out := asJSON(t, answer); out["id"] != task.ID || out["pickup"].(map[string]any)["checkIns"] != "off" ||
+		out["pickup"].(map[string]any)["note"] != NoPickup {
+		t.Fatalf("task_create's answer: %v", out)
 	}
 	// The sibling's sandbox adds to the sibling's list, never to Iris's.
 	if _, err := f.call(t, f.siblingS, "task_create", `{"title":"Ada's own"}`); err != nil {
@@ -178,6 +183,22 @@ func TestTaskToolsActForTheSandboxOwnerOnly(t *testing.T) {
 	list, err = f.call(t, f.owned, "tasks_list", `{"include_done":true}`)
 	if err != nil || len(asJSON(t, list)["tasks"].([]any)) != 1 {
 		t.Fatalf("all tasks: %v (%v)", asJSON(t, list), err)
+	}
+	// With nothing left undone, there is nothing to warn of.
+	if p := asJSON(t, list)["pickup"].(map[string]any); p["checkIns"] != "off" || p["note"] != nil {
+		t.Fatalf("pickup with every task done: %v", p)
+	}
+
+	// With check-ins on, the answer says when the next one is.
+	if _, err := f.st.SetHeartbeat(ctx, f.env.ID, f.iris.ID, &store.Heartbeat{EveryHours: 2, FromHour: 9, ToHour: 18}); err != nil {
+		t.Fatal(err)
+	}
+	created2, err := f.call(t, f.owned, "task_create", `{"title":"Look at the logs"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := asJSON(t, created2)["pickup"].(map[string]any); p["checkIns"] != "every 2 h, 09–18" || p["next"] == "" || p["note"] != nil {
+		t.Fatalf("pickup with check-ins on: %v", p)
 	}
 }
 

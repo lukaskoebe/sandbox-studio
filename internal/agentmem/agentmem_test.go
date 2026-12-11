@@ -354,6 +354,32 @@ func TestSessionStartPack(t *testing.T) {
 	}
 }
 
+// A teammate whose check-ins are off is told at session start that nothing works on its tasks
+// without a schedule by itself; with check-ins on, or no such task, the pack says nothing of it.
+func TestPackSaysWhenNothingPicksTasksUp(t *testing.T) {
+	f := newFixture(t)
+	start := func(id string) string {
+		t.Helper()
+		return f.hook(f.sbAda.ID, map[string]any{"event": agenthook.SessionStart, "sessionId": id, "source": "startup"}).Context
+	}
+	if pack := start("s0"); strings.Contains(pack, "Check-ins are off") {
+		t.Fatalf("a teammate without tasks is warned:\n%s", pack)
+	}
+	if _, err := f.st.CreateTask(f.ctx, store.Task{EnvironmentID: f.env, TeammateID: f.ada.ID, Title: "Look at the logs",
+		Status: store.TaskOpen, CreatedBy: store.TaskByTeammate}); err != nil {
+		t.Fatal(err)
+	}
+	if pack := start("s1"); !strings.Contains(pack, "1 of your tasks have no schedule") || !strings.Contains(pack, "Check-ins are off for you") {
+		t.Fatalf("pack:\n%s", pack)
+	}
+	if _, err := f.st.SetHeartbeat(f.ctx, f.env, f.ada.ID, &store.Heartbeat{EveryHours: 2, FromHour: 9, ToHour: 18}); err != nil {
+		t.Fatal(err)
+	}
+	if pack := start("s2"); strings.Contains(pack, "Check-ins are off") {
+		t.Fatalf("warned with check-ins on:\n%s", pack)
+	}
+}
+
 // A resumed session still has its pack in the transcript: it gets only what changed since,
 // or nothing. Startup, compact and a session Studio gave no pack to get the whole pack.
 func TestResumeGetsOnlyWhatChanged(t *testing.T) {

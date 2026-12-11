@@ -125,13 +125,14 @@ var Tools = []Tool{
 			"timeline": str("A dated entry to append, e.g. what changed today", "maxLength", 2000),
 			"scope":    str("teammate (default) for your own memory; shared proposes the page for everyone and needs the user's approval", "enum", []string{"teammate", "shared"}),
 		})},
-	{agentproto.MethodTasksList, "List your tasks: the ones not done, or all of them with include_done, each one's details cut short; with task_id, one task whole. A task the user scheduled shows its schedule and its next run.",
+	{agentproto.MethodTasksList, "List your tasks: the ones not done, or all of them with include_done, each one's details cut short; with task_id, one task whole. A task the user scheduled shows its schedule and its next run. pickup says what starts work on the others by itself: your check-ins, or, with them off, nothing.",
 		obj(nil, map[string]any{
 			"include_done": map[string]any{"type": "boolean", "description": "Include the done tasks too; default false"},
 			"task_id":      str("Only this task, with its whole details"),
 		})},
 	{agentproto.MethodTaskCreate, "Add a task to your own list. " +
-		"With repeat, also propose a schedule for it, as task_schedule does: the task is made at once, and its runs wait for the user's approval.",
+		"With repeat, also propose a schedule for it, as task_schedule does: the task is made at once, and its runs wait for the user's approval. " +
+		"Without, the answer's pickup says whether anything will start work on it by itself: your check-ins, or nothing.",
 		obj([]string{"title"}, taskCreateProps())},
 	{agentproto.MethodTaskUpdateStatus, "Set the status of one of your tasks. Done on a task that repeats on a schedule ends only the current run.",
 		obj([]string{"task_id", "status"}, map[string]any{
