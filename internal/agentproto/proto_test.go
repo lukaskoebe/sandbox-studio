@@ -43,3 +43,16 @@ func TestFrameTooLarge(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestClipText(t *testing.T) {
+	if got := ClipText("short", 10, "x"); got != "short" {
+		t.Fatalf("short: %q", got)
+	}
+	if got := ClipText("abcdef", 3, ""); got != "abc…(truncated, 3 more characters)" {
+		t.Fatalf("cut: %q", got)
+	}
+	// A cut inside a character goes back to its start, and counts characters, not bytes.
+	if got := ClipText("aéé", 2, "see the file"); got != "a…(truncated, 2 more characters; see the file)" {
+		t.Fatalf("utf-8: %q", got)
+	}
+}
