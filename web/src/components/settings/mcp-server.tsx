@@ -228,7 +228,7 @@ function Subline({
         ? "used by no computer"
         : `used by ${ids.length} computers`
   return (
-    <span data-testid="server-subline" className="font-mono break-all">
+    <span data-testid="server-subline" className="font-mono wrap-anywhere">
       {m.install ? `${m.install.package}@${m.install.version}` : m.url}
       {tools !== undefined && ` · ${plural(tools, "tool")}`} · {used}
     </span>
