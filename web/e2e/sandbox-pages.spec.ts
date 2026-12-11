@@ -1,21 +1,17 @@
 import type { Locator, Page } from "@playwright/test"
-import { addTeammate, expect, sandboxName, terminal, test } from "./fixtures"
+import {
+  addTeammate,
+  expect,
+  sandboxName,
+  terminal,
+  test,
+  computerScreen,
+} from "./fixtures"
 
 /** The session the URL names; the router quotes a name that reads as a number. */
 function termOf(page: Page) {
   const term = new URL(page.url()).searchParams.get("term") ?? ""
   return term.replace(/^"(.*)"$/, "$1")
-}
-
-/** A computer without a teammate, on its screen once it is up. */
-async function screenOf(page: Page, env: string, id: string, name: string) {
-  await page.goto(`/e/${env}/sandboxes/${id}`)
-  const screen = page.getByRole("region", { name: `${name}'s screen` })
-  // Creation runs in the background; the tabs show once the computer is up.
-  await expect(
-    screen.getByRole("tablist", { name: `${name}'s screen` })
-  ).toBeVisible()
-  return screen
 }
 
 /** The screen's Details tab, which holds what the computer's ⋯ menu doesn't. */
@@ -33,7 +29,7 @@ test("a computer opens on its screen, with its facts in its menu and its Details
 }) => {
   const name = sandboxName("pages")
   const id = await api.createSandbox(name)
-  const screen = await screenOf(page, env, id, name)
+  const screen = await computerScreen(page, env, id, name)
   await expect(page).toHaveURL(new RegExp(`/sandboxes/${id}$`))
   await expect(screen.getByRole("tab", { name: "Terminal" })).toHaveAttribute(
     "aria-selected",
@@ -83,7 +79,7 @@ test("the terminal's tabs open, switch, rename and close sessions", async ({
 }) => {
   const name = sandboxName("terms")
   const id = await api.createSandbox(name)
-  const screen = await screenOf(page, env, id, name)
+  const screen = await computerScreen(page, env, id, name)
   const sessions = screen.getByRole("tablist", { name: "Terminal sessions" })
   await terminal(page).run("echo first")
   // A shell is named for its directory, the fake guest's /workspace.
@@ -144,7 +140,10 @@ test("Connections opens from the computer's Details as a sheet", async ({
 }) => {
   const name = sandboxName("conns")
   const id = await api.createSandbox(name)
-  const details = await detailsOf(await screenOf(page, env, id, name), name)
+  const details = await detailsOf(
+    await computerScreen(page, env, id, name),
+    name
+  )
   await details.getByRole("button", { name: "Show its connections…" }).click()
   const sheet = page.getByRole("dialog", { name: "Connections" })
   await expect(sheet).toBeVisible()
@@ -160,7 +159,10 @@ test("Details shows how full each disk is, and their sizes while it is off", asy
 }) => {
   const name = sandboxName("disk-use")
   const id = await api.createSandbox(name)
-  const details = await detailsOf(await screenOf(page, env, id, name), name)
+  const details = await detailsOf(
+    await computerScreen(page, env, id, name),
+    name
+  )
   const disks = details.getByRole("region", { name: "Disks" })
   const meter = (disk: string) => disks.getByRole("meter", { name: disk })
   await expect(meter("Workspace")).toHaveAttribute(
@@ -245,7 +247,10 @@ test("Connections group a domain's hosts, with what waits on top", async ({
       action: "allow",
       sandboxId: id,
     })
-  const details = await detailsOf(await screenOf(page, env, id, name), name)
+  const details = await detailsOf(
+    await computerScreen(page, env, id, name),
+    name
+  )
   for (const host of [`api.${domain}`, `www.${domain}`, `cdn.${domain}`, solo])
     await api.connect(id, host)
   await api.connect(id, held)
@@ -324,7 +329,10 @@ test("Connections say why a private name was refused", async ({
       ],
     })
   })
-  const details = await detailsOf(await screenOf(page, env, id, name), name)
+  const details = await detailsOf(
+    await computerScreen(page, env, id, name),
+    name
+  )
   await details.getByRole("button", { name: "Show its connections…" }).click()
   const sheet = page.getByRole("dialog", { name: "Connections" })
   const why = sheet
@@ -341,7 +349,7 @@ test("Connections say why a private name was refused", async ({
 test("the computer's menu lists its actions", async ({ page, api, env }) => {
   const name = sandboxName("menu")
   const id = await api.createSandbox(name)
-  const screen = await screenOf(page, env, id, name)
+  const screen = await computerScreen(page, env, id, name)
   await screen.getByRole("button", { name: `More for ${name}` }).click()
   // Five actions, and a way to the rest.
   await expect(page.getByRole("menuitem")).toHaveText([
@@ -363,7 +371,10 @@ test("a running computer takes what fits now and the rest on a restart", async (
 }) => {
   const name = sandboxName("resize")
   const id = await api.createSandbox(name)
-  const details = await detailsOf(await screenOf(page, env, id, name), name)
+  const details = await detailsOf(
+    await computerScreen(page, env, id, name),
+    name
+  )
   const state = details.getByRole("region", { name: "State" })
   await state.getByRole("button", { name: "Resources…" }).click()
   const dialog = page.getByRole("dialog", { name: `Resources of ${name}` })
@@ -402,7 +413,10 @@ test("the computer's Details open fork and rebase, and link the export", async (
 }) => {
   const name = sandboxName("menu-dialogs")
   const id = await api.createSandbox(name)
-  const details = await detailsOf(await screenOf(page, env, id, name), name)
+  const details = await detailsOf(
+    await computerScreen(page, env, id, name),
+    name
+  )
   const maintenance = details.getByRole("region", { name: "Maintenance" })
   // The fake runtime doesn't copy disks, so a fork or rebase is only checked to open its dialog.
   for (const action of ["Fork", "Rebase"]) {
@@ -434,7 +448,7 @@ test("a computer that can't look up .local names says so once the environment li
   const before = (await api.json<Entry[] | null>("GET", url)) ?? []
   const name = sandboxName("old-dns")
   const id = await api.createSandbox(name)
-  const screen = await screenOf(page, env, id, name)
+  const screen = await computerScreen(page, env, id, name)
   await api.json("PUT", `/api/e2e/sandboxes/${id}/resolver`, { old: true })
   const refused = async () =>
     (
@@ -497,7 +511,7 @@ test("a computer on an older base says so and rebases onto the current one", asy
   const name = sandboxName("old-base")
   const id = await api.createSandbox(name)
   // Once it is up: the creation's last event would carry the base it was made with.
-  const screen = await screenOf(page, env, id, name)
+  const screen = await computerScreen(page, env, id, name)
   await api.json("PUT", `/api/e2e/sandboxes/${id}/base`, {
     image: "ghcr.io/lukaskoebe/sandbox-studio-base:v0.7.0",
     version: "v0.7.0",
@@ -575,7 +589,7 @@ test("the screen suspends, resumes and stops a computer", async ({
 }) => {
   const name = sandboxName("menu-state")
   const id = await api.createSandbox(name)
-  const screen = await screenOf(page, env, id, name)
+  const screen = await computerScreen(page, env, id, name)
   const choose = async (action: string) => {
     await screen.getByRole("button", { name: `More for ${name}` }).click()
     await page.getByRole("menuitem", { name: action, exact: true }).click()
@@ -626,7 +640,7 @@ test("the screen fits a 390px screen", async ({ page, api, env }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const name = sandboxName("narrow")
   const id = await api.createSandbox(name)
-  const screen = await screenOf(page, env, id, name)
+  const screen = await computerScreen(page, env, id, name)
   const fits = () =>
     page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth
@@ -658,7 +672,7 @@ test("the computer's Details show CPU and memory use while it runs", async ({
   expect(use!.cpuPercent).toBeCloseTo(50 / use!.cpus)
   expect(use!.memoryBytes).toBe(768 << 20)
 
-  const screen = await screenOf(page, env, id, name)
+  const screen = await computerScreen(page, env, id, name)
   const state = (await detailsOf(screen, name)).getByRole("region", {
     name: "State",
   })
@@ -684,7 +698,7 @@ test("the computer's Details show CPU and memory use while it runs", async ({
 test("a checkpoint schedule takes a checkpoint", async ({ page, api, env }) => {
   const name = sandboxName("sched")
   const id = await api.createSandbox(name)
-  const screen = await screenOf(page, env, id, name)
+  const screen = await computerScreen(page, env, id, name)
   const openHistory = async () => {
     await (
       await detailsOf(screen, name)
@@ -735,7 +749,7 @@ test("a computer becomes a base, and new computers and forks start from it", asy
   await api.dismissApprovals()
   const name = sandboxName("base")
   const id = await api.createSandbox(name)
-  const screen = await screenOf(page, env, id, name)
+  const screen = await computerScreen(page, env, id, name)
   const maintenance = (await detailsOf(screen, name)).getByRole("region", {
     name: "Maintenance",
   })
@@ -851,7 +865,7 @@ test("a stopped computer gets another teammate from its Details", async ({
   const owner = await addTeammate(api, env, teammate)
   const name = sandboxName("owner")
   const id = await api.createSandbox(name)
-  const screen = await screenOf(page, env, id, name)
+  const screen = await computerScreen(page, env, id, name)
   const reach = (await detailsOf(screen, name)).getByRole("region", {
     name: "Reach it",
   })

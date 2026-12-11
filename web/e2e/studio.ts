@@ -3,7 +3,11 @@ import { access, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
-import type { APIRequestContext, BrowserContext } from "@playwright/test"
+import type {
+  APIRequestContext,
+  APIResponse,
+  BrowserContext,
+} from "@playwright/test"
 
 /** The Studio binary built with `-tags e2e` (`make e2e-bin`). */
 export const studioBinary = path.resolve(
@@ -36,31 +40,43 @@ export type Studio = {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /**
- * Logs a browser context or request context in to a Studio of a test's own, with a fresh
- * login link, and puts the guided setup and the onboarding away. It returns the first
- * environment's ID.
+ * Logs a browser context or request context in to a Studio with a fresh login link, and puts
+ * the guided setup and the onboarding away, so tests start on the app's pages rather than on
+ * /setup. notes are the onboarding's notes to count as seen. It returns the first environment's ID.
  */
 export async function logInTo(
   studio: Studio,
-  ctx: BrowserContext | APIRequestContext
+  ctx: BrowserContext | APIRequestContext,
+  notes: string[] = []
 ): Promise<string> {
   const req = "request" in ctx ? ctx.request : ctx
   const link = new URL(await studio.loginURL())
   const token = new URLSearchParams(link.hash.slice(1)).get("studio-login")
-  const res = await req.post(`${studio.url}/api/auth/exchange`, {
-    data: { token },
-  })
-  if (!res.ok()) throw new Error(`exchange: ${res.status()}`)
+  const ok = async (what: string, res: Promise<APIResponse>) => {
+    const r = await res
+    if (!r.ok()) throw new Error(`${what}: ${r.status()} ${await r.text()}`)
+    return r
+  }
+  await ok(
+    "exchange",
+    req.post(`${studio.url}/api/auth/exchange`, { data: { token } })
+  )
   const envs = (await (
-    await req.get(`${studio.url}/api/environments`)
+    await ok("environments", req.get(`${studio.url}/api/environments`))
   ).json()) as { id: string }[]
   const env = envs[0].id
-  await req.put(`${studio.url}/api/setup?env=${env}`, {
-    data: { steps: {}, dismissed: true },
-  })
-  await req.put(`${studio.url}/api/onboarding?env=${env}`, {
-    data: { seen: [], dismissed: true, tipsOff: true, notes: [] },
-  })
+  await ok(
+    "setup",
+    req.put(`${studio.url}/api/setup?env=${env}`, {
+      data: { steps: {}, dismissed: true },
+    })
+  )
+  await ok(
+    "onboarding",
+    req.put(`${studio.url}/api/onboarding?env=${env}`, {
+      data: { seen: [], dismissed: true, tipsOff: true, notes },
+    })
+  )
   return env
 }
 

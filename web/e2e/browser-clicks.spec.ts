@@ -91,10 +91,7 @@ async function driving(page: Page, api: Api, env: string) {
   )
   await api.createSandbox(sandboxName("clicks"), tm)
   const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.json("POST", `${base}/start`)
-  await expect
-    .poll(async () => (await api.json<{ vm: string }>("GET", base))!.vm)
-    .toBe("running")
+  await api.startBrowser(base)
   await page.goto(`/e/${env}/teammates/${tm}?tab=browser`)
   const address = page.getByLabel("Browser address")
   await address.fill("https://example.com/clicks")

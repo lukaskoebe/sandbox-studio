@@ -180,10 +180,7 @@ test("a browser action allowed for an hour is a pattern that expires, listed wit
   const tm = await addTeammate(api, env, name)
   const sb = await api.createSandbox(sandboxName("web"), tm)
   const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.json("POST", `${base}/start`)
-  await expect
-    .poll(async () => (await api.json<{ vm: string }>("GET", base))!.vm)
-    .toBe("running")
+  await api.startBrowser(base)
   const call = (method: string, params: object, wait = true) =>
     api.json<Call>("POST", `/api/e2e/sandboxes/${sb}/calls`, {
       method,

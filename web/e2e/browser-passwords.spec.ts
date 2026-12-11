@@ -39,10 +39,7 @@ async function signInPage(page: Page, api: Api, env: string) {
   const tm = await addTeammate(api, env, name)
   const sb = await api.createSandbox(sandboxName("web"), tm)
   const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.json("POST", `${base}/start`)
-  await expect
-    .poll(async () => (await api.json<Status>("GET", base))!.vm)
-    .toBe("running")
+  await api.startBrowser(base)
   const call = (method: string, params: object) =>
     api.json<Call>("POST", `/api/e2e/sandboxes/${sb}/calls`, {
       method,
@@ -183,10 +180,7 @@ test("a filled login keeps the agent from screenshots of its page", async ({
   )
   const sb = await api.createSandbox(sandboxName("web"), tm)
   const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.json("POST", `${base}/start`)
-  await expect
-    .poll(async () => (await api.json<Status>("GET", base))!.vm)
-    .toBe("running")
+  await api.startBrowser(base)
   const login = `SHOP_${Math.random().toString(36).slice(2, 8).toUpperCase()}`
   await api.json("POST", `/api/environments/${env}/secrets`, {
     name: login,

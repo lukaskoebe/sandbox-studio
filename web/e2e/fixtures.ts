@@ -6,7 +6,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test"
-import { startStudio, studioPort, type Studio } from "./studio"
+import { logInTo, startStudio, studioPort, type Studio } from "./studio"
 
 /** What the fake guest of a sandbox recorded (internal/e2e, GET /api/e2e/sandboxes/{id}). */
 export type GuestState = {
@@ -175,6 +175,79 @@ export class Api {
     ))!
   }
 
+  /**
+   * Makes one of the agent's calls (studio-agent's MCP tools and the studio command) from the fake
+   * guest of sandbox sb, in chat if one is given, and returns its result; an error fails the test.
+   */
+  async agentCall<T>(
+    sb: string,
+    method: string,
+    params: Record<string, unknown>,
+    chat = ""
+  ) {
+    const res = (await this.json<{ result?: T; error?: string }>(
+      "POST",
+      `/api/e2e/sandboxes/${sb}/calls`,
+      { method, params, wait: true, chat }
+    ))!
+    expect(res.error, method).toBeUndefined()
+    return res.result!
+  }
+
+  /** The environment's pending approvals. */
+  async pending<T extends { kind: string }>() {
+    return (
+      (await this.json<T[]>(
+        "GET",
+        `/api/environments/${this.env}/approvals?status=pending`
+      )) ?? []
+    )
+  }
+
+  /** Waits for the pending card of an agent's call of an MCP tool, and returns it. */
+  async pendingMCPCall<
+    T extends { id: string; kind: string; mcpCall?: { tool: string } },
+  >(tool: string) {
+    let card: T | undefined
+    await expect
+      .poll(async () => {
+        card = (await this.pending<T>()).find(
+          (a) => a.kind === "mcp.call" && a.mcpCall?.tool === tool
+        )
+        return card !== undefined
+      })
+      .toBe(true)
+    return card!
+  }
+
+  /** Waits until an MCP server's package is no longer installing, and returns the server. */
+  async mcpInstalled<T extends { installing: boolean; status: string }>(
+    id: string
+  ) {
+    let server: T | undefined
+    await expect
+      .poll(
+        async () => {
+          server = await this.json<T>(
+            "GET",
+            `/api/environments/${this.env}/mcp/${id}`
+          )
+          return server!.installing ? "installing" : server!.status
+        },
+        { timeout: 30_000 }
+      )
+      .not.toBe("installing")
+    return server!
+  }
+
+  /** Starts a teammate's browser (base is its …/teammates/{id}/browser) and waits for its VM. */
+  async startBrowser(base: string) {
+    await this.json("POST", `${base}/start`)
+    await expect
+      .poll(async () => (await this.json<{ vm: string }>("GET", base))!.vm)
+      .toBe("running")
+  }
+
   /** Dismisses every pending approval, so tests don't see each other's. */
   async dismissApprovals() {
     const pending =
@@ -193,45 +266,19 @@ export class Api {
 type StorageState = Awaited<ReturnType<APIRequestContext["storageState"]>>
 
 /**
- * Exchanges a fresh login link for a session cookie. The guided setup is dismissed, so that
- * tests start on the app's pages rather than on /setup, and the onboarding is put away.
+ * A worker's logged-in session. The onboarding's card, tips and notes are put away;
+ * onboarding.spec.ts and browser-passwords.spec.ts bring them back.
  */
 async function logIn(studio: Studio): Promise<StorageState> {
   const ctx = await request.newContext({ baseURL: studio.url })
-  const link = new URL(await studio.loginURL())
-  const token = new URLSearchParams(link.hash.slice(1)).get("studio-login")
-  expect((await ctx.post("/api/auth/exchange", { data: { token } })).ok()).toBe(
-    true
-  )
-  const envs = await (await ctx.get("/api/environments")).json()
-  expect(
-    (
-      await ctx.put(`/api/setup?env=${envs[0].id}`, {
-        data: { steps: {}, dismissed: true },
-      })
-    ).ok()
-  ).toBe(true)
-  // The onboarding's card, tips and notes too; onboarding.spec.ts and
-  // browser-passwords.spec.ts bring them back.
-  expect(
-    (
-      await ctx.put(`/api/onboarding?env=${envs[0].id}`, {
-        data: {
-          seen: [],
-          dismissed: true,
-          tipsOff: true,
-          notes: ["browser-password"],
-        },
-      })
-    ).ok()
-  ).toBe(true)
+  await logInTo(studio, ctx, ["browser-password"])
   const state = await ctx.storageState()
   await ctx.dispose()
   return state
 }
 
 export const test = base.extend<
-  { api: Api; env: string },
+  { api: Api; env: string; pollScale: number },
   { studio: Studio; session: StorageState }
 >({
   // One Studio per worker, on its own port and data directory.
@@ -250,6 +297,19 @@ export const test = base.extend<
     { scope: "worker" },
   ],
   baseURL: async ({ studio }, use) => use(studio.url),
+  // The app polls a tenth as long (src/lib/query-client.ts), so tests don't sit out its
+  // refreshes. A spec that waits for the network to go quiet takes the real pace with
+  // test.use({ pollScale: 1 }), as does every test with STUDIO_E2E_POLL_SCALE=1.
+  pollScale: [
+    Number(process.env.STUDIO_E2E_POLL_SCALE) || 0.1,
+    { option: true },
+  ],
+  context: async ({ context, pollScale }, use) => {
+    await context.addInitScript((s) => {
+      window.__studioPollScale = s
+    }, pollScale)
+    await use(context)
+  },
   storageState: async ({ session }, use) => use(session),
   api: async ({ studio, session }, use) => {
     const ctx = await request.newContext({
@@ -265,7 +325,6 @@ export const test = base.extend<
 
 export { expect }
 
-/** A unique sandbox name for a test. */
 /** A teammate on a fake Anthropic key, added through the API if the environment has none yet. */
 export async function addTeammate(
   api: Api,
@@ -306,6 +365,22 @@ export async function teammateMenu(page: Page, name: string, item: string) {
   await page.getByRole("menuitem", { name: item, exact: true }).click()
 }
 
+/** Opens a computer's page and returns its screen, once its tabs show: creation runs in the background. */
+export async function computerScreen(
+  page: Page,
+  env: string,
+  id: string,
+  name: string
+) {
+  await page.goto(`/e/${env}/sandboxes/${id}`)
+  const screen = page.getByRole("region", { name: `${name}'s screen` })
+  await expect(
+    screen.getByRole("tablist", { name: `${name}'s screen` })
+  ).toBeVisible()
+  return screen
+}
+
+/** A unique sandbox name for a test. */
 export function sandboxName(prefix: string) {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}`
 }

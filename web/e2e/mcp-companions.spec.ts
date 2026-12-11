@@ -79,23 +79,6 @@ const indexer: Companion = {
   mode: "server",
 }
 
-async function installed(api: Api, env: string, id: string) {
-  let server: Server | undefined
-  await expect
-    .poll(
-      async () => {
-        server = await api.json<Server>(
-          "GET",
-          `/api/environments/${env}/mcp/${id}`
-        )
-        return server!.installing ? "installing" : server!.status
-      },
-      { timeout: 30_000 }
-    )
-    .not.toBe("installing")
-  return server!
-}
-
 async function broker(api: Api, slug: string) {
   return (await api.json<Broker>("GET", `/api/e2e/mcp/${slug}/broker`))!
 }
@@ -116,7 +99,7 @@ test("a local MCP server's companion programs install pinned, run, and take keys
 
   // The install downloaded the bridge from its host, checked it against its checksum file,
   // and the server's program started once the bridge's port answered.
-  const server = await installed(api, env, created.id)
+  const server = await api.mcpInstalled<Server>(created.id)
   expect(server.status).toBe("ready")
   const log = (await api.json<{ install: string }>(
     "GET",
@@ -281,7 +264,7 @@ test("a companion's new download waits for a reinstall, which pins it, and a wro
     slug,
     companions: [indexer],
   }))!
-  expect((await installed(api, env, created.id)).status).toBe("ready")
+  expect((await api.mcpInstalled<Server>(created.id)).status).toBe("ready")
   // With companions that run only with the server, the install stops the VM.
   await expect.poll(async () => (await broker(api, slug)).connected).toBe(false)
 
@@ -346,7 +329,7 @@ test("a companion's new download waits for a reinstall, which pins it, and a wro
     .getByRole("region", { name: "Install" })
     .getByRole("button", { name: "Reinstall" })
     .click()
-  const server = await installed(api, env, created.id)
+  const server = await api.mcpInstalled<Server>(created.id)
   expect(server.status).toBe("ready")
   const daemon = server.companionStates.find((s) => s.name === "daemon")
   expect(daemon?.state).not.toBe("not-installed")
@@ -374,7 +357,7 @@ test("a companion's new download waits for a reinstall, which pins it, and a wro
       },
     ],
   }))!
-  const failed = await installed(api, env, wrong.id)
+  const failed = await api.mcpInstalled<Server>(wrong.id)
   expect(failed.status).toBe("failed")
   const failedLog = (await api.json<{ install: string }>(
     "GET",
@@ -409,7 +392,7 @@ test("companion programs fit a phone's screen, with long names, paths and argume
       },
     ],
   }))!
-  await installed(api, env, created.id)
+  await api.mcpInstalled<Server>(created.id)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`/e/${env}/settings/mcp/${created.id}?tab=runtime`)
   const section = page.getByRole("region", { name: "Companion programs" })

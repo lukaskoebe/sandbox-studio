@@ -77,24 +77,6 @@ function caller(api: Api, id: string) {
   return { start, outcome }
 }
 
-/** The ID of the pending mcp.call card for a call of tool. */
-async function pendingCall(api: Api, env: string, tool: string) {
-  let id: string | undefined
-  await expect
-    .poll(async () => {
-      const list =
-        (await api.json<
-          { id: string; kind: string; mcpCall?: { tool: string } }[]
-        >("GET", `/api/environments/${env}/approvals?status=pending`)) ?? []
-      id = list.find(
-        (a) => a.kind === "mcp.call" && a.mcpCall?.tool === tool
-      )?.id
-      return id !== undefined
-    })
-    .toBe(true)
-  return id!
-}
-
 /** An approval's mcp.call payload, by its ID. */
 async function payload(api: Api, env: string, approval: string) {
   const a = await api.json<{ status: string; mcpCall: CallPayload }>(
@@ -132,7 +114,7 @@ test("a call's card is a form, and Allow with changes runs the call as edited", 
     },
     wait: false,
   })
-  const approval = await pendingCall(api, env, "create_issue")
+  const approval = await (await api.pendingMCPCall("create_issue")).id
   const card = approvals(page)
     .getByTestId("approval-card")
     .filter({ hasText: `${name} wants to call create_issue on Issue tracker` })
@@ -401,7 +383,9 @@ async function editCall(
     arguments: args,
     wait: false,
   })
-  await pendingCall(api, env, "create_issue")
+  await (
+    await api.pendingMCPCall("create_issue")
+  ).id
   const card = approvals(page)
     .getByTestId("approval-card")
     .filter({ hasText: `${name} wants to call create_issue on List tracker` })

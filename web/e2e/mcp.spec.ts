@@ -1,11 +1,4 @@
-import {
-  approvals,
-  expect,
-  openRow,
-  sandboxName,
-  test,
-  type Api,
-} from "./fixtures"
+import { approvals, expect, openRow, sandboxName, test } from "./fixtures"
 
 // An MCP server Studio owns, through the API and the fake guest (docs/mcp.md). Studio keeps
 // the key, the computer's config carries the harnesses' locks, and the computer reaches the
@@ -36,23 +29,6 @@ type Approval = {
     sandboxId: string
     state?: string
   }
-}
-
-/** The pending mcp.call card for a call of tool. */
-async function pendingCall(api: Api, env: string, tool: string) {
-  let card: Approval | undefined
-  await expect
-    .poll(async () => {
-      const list =
-        (await api.json<Approval[]>(
-          "GET",
-          `/api/environments/${env}/approvals?status=pending`
-        )) ?? []
-      card = list.find((a) => a.kind === "mcp.call" && a.mcpCall?.tool === tool)
-      return card !== undefined
-    })
-    .toBe(true)
-  return card!
 }
 
 test("a computer calls an MCP server Studio owns, and a call to review waits for the user", async ({
@@ -130,7 +106,7 @@ test("a computer calls an MCP server Studio owns, and a call to review waits for
 
   // Allowed in time, the agent gets the server's answer.
   const held = await call("create_issue", { title: "Fix login" }, false)
-  let card = await pendingCall(api, env, "create_issue")
+  let card = await api.pendingMCPCall<Approval>("create_issue")
   expect(card.mcpCall).toMatchObject({
     mcp: slug,
     tool: "create_issue",
@@ -167,7 +143,7 @@ test("a computer calls an MCP server Studio owns, and a call to review waits for
 
   // Denied, the agent gets an error with the user's note.
   const denied = await call("create_issue", { title: "Nope" }, false)
-  card = await pendingCall(api, env, "create_issue")
+  card = await api.pendingMCPCall<Approval>("create_issue")
   await decide(card.id, { action: "deny", note: "Use the board instead." })
   const refused = await outcome(denied.id)
   expect(refused.isError).toBe(true)

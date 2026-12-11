@@ -1,4 +1,4 @@
-import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
+import { addTeammate, expect, sandboxName, test } from "./fixtures"
 
 // Notes on tools and failing servers (docs/mcp.md#notes-on-tools, #a-failing-server): an agent
 // suggests a tool's note, which the user edits and applies on its Proposed card; and a local
@@ -20,21 +20,6 @@ type Server = {
   status: string
   installing: boolean
   failing?: { state: string; restartable: boolean; restartedAt?: string }
-}
-
-async function call<T>(
-  api: Api,
-  sb: string,
-  method: string,
-  params: Record<string, unknown>
-) {
-  const res = (await api.json<{ result?: T; error?: string }>(
-    "POST",
-    `/api/e2e/sandboxes/${sb}/calls`,
-    { method, params, wait: true }
-  ))!
-  expect(res.error).toBeUndefined()
-  return res.result!
 }
 
 test("a suggested tool note is edited first and applied, and the tool's description says it", async ({
@@ -71,7 +56,7 @@ test("a suggested tool note is edited first and applied, and the tool's descript
   const sb = await api.createSandbox(sandboxName("web"), teammate)
   await api.guestReady(sb)
 
-  const made = await call<Suggested>(api, sb, "suggest_tool_note", {
+  const made = await api.agentCall<Suggested>(sb, "suggest_tool_note", {
     server: slug,
     tool: "create_issue",
     note: "Write tickets in German.",
@@ -108,17 +93,17 @@ test("a suggested tool note is edited first and applied, and the tool's descript
   })
 
   // The agent hears it was edited, and studio mcp shows the note with the tool.
-  const status = await call<{
+  const status = await api.agentCall<{
     result?: { status: string; edited?: boolean; note?: string }
-  }>(api, sb, "approval_status", { approval: made.approval })
+  }>(sb, "approval_status", { approval: made.approval })
   expect(status.result).toMatchObject({
     status: "applied",
     edited: true,
     note: "Always create tickets in English.",
   })
-  const listed = await call<{
+  const listed = await api.agentCall<{
     tools: { name: string; description: string; note?: string }[]
-  }>(api, sb, "mcp_tools", { server: slug })
+  }>(sb, "mcp_tools", { server: slug })
   expect(listed.tools.find((t) => t.name === "create_issue")).toMatchObject({
     note: "Always create tickets in English.",
     description: expect.stringContaining("Always create tickets in English."),

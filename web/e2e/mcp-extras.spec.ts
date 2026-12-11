@@ -33,24 +33,6 @@ type BrokerState = {
 
 const token = "hub-token-e2e-4821"
 
-/** Waits for a server's install to end, and returns the server. */
-async function installed(api: Api, env: string, id: string) {
-  let server: Server | undefined
-  await expect
-    .poll(
-      async () => {
-        server = await api.json<Server>(
-          "GET",
-          `/api/environments/${env}/mcp/${id}`
-        )
-        return server!.installing ? "installing" : server!.status
-      },
-      { timeout: 30_000 }
-    )
-    .toBe("ready")
-  return server!
-}
-
 /** The environment of the latest process the server's broker VM started. */
 async function lastProcessEnv(api: Api, server: Server) {
   const broker = (await api.json<BrokerState>(
@@ -117,7 +99,8 @@ test("a registry package that declares nothing gets extra variables, a value and
     `/api/environments/${env}/mcp`
   ))!
   const id = list.find((s) => s.slug === slug)!.id
-  let server = await installed(api, env, id)
+  let server = await api.mcpInstalled<Server>(id)
+  expect(server.status).toBe("ready")
   const raw = await (
     await api.request.get(`/api/environments/${env}/mcp/${id}`)
   ).text()
@@ -184,7 +167,8 @@ test("a registry package that declares nothing gets extra variables, a value and
     `/api/environments/${env}/mcp/${id}/install`
   )
   expect(again.status(), await again.text()).toBe(202)
-  server = await installed(api, env, id)
+  server = await api.mcpInstalled<Server>(id)
+  expect(server.status).toBe("ready")
   expect(server.extras.map((e) => e.name)).toEqual(["HUB_URL", "HUB_TOKEN"])
   await expect
     .poll(() => lastProcessEnv(api, server))

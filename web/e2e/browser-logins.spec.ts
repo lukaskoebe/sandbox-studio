@@ -19,10 +19,7 @@ async function signInPage(page: Page, api: Api, env: string) {
   const tm = await addTeammate(api, env, name)
   await api.createSandbox(sandboxName("web"), tm)
   const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.json("POST", `${base}/start`)
-  await expect
-    .poll(async () => (await api.json<Status>("GET", base))!.vm)
-    .toBe("running")
+  await api.startBrowser(base)
   await page.goto(`/e/${env}/teammates/${tm}?tab=browser`)
   const address = page.getByLabel("Browser address")
   await address.fill(`https://${host}/login`)

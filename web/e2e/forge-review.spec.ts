@@ -52,19 +52,6 @@ async function draftReview(api: Api, sb: string, forge: string) {
   expect(call.result.status).toBe("awaiting approval")
 }
 
-async function call<T>(
-  api: Api,
-  sb: string,
-  method: string,
-  params: Record<string, unknown>
-) {
-  return (await api.json<{ result: T }>(
-    "POST",
-    `/api/e2e/sandboxes/${sb}/calls`,
-    { method, params, wait: true }
-  ))!.result
-}
-
 test("an agent finds the repositories and their pull requests to review", async ({
   api,
   env,
@@ -72,14 +59,14 @@ test("an agent finds the repositories and their pull requests to review", async 
   const forge = await forgejo(api, env)
   const sb = await api.createSandbox(sandboxName("prlist"))
 
-  const repos = await call<{
+  const repos = await api.agentCall<{
     forges: {
       name: string
       pullRequests: boolean
       remote: string
       repositories?: { path: string }[]
     }[]
-  }>(api, sb, "git_repositories", { forge: forge.name })
+  }>(sb, "git_repositories", { forge: forge.name })
   expect(repos.forges).toEqual([
     expect.objectContaining({
       name: forge.name,
@@ -92,8 +79,7 @@ test("an agent finds the repositories and their pull requests to review", async 
     }),
   ])
 
-  const list = await call<{ pullRequests: Record<string, unknown>[] }>(
-    api,
+  const list = await api.agentCall<{ pullRequests: Record<string, unknown>[] }>(
     sb,
     "git_pull_request_list",
     { forge: forge.name, repository: "acme/web" }
@@ -107,16 +93,14 @@ test("an agent finds the repositories and their pull requests to review", async 
       base: "main",
     }),
   ])
-  const closed = await call<{ pullRequests: unknown[] }>(
-    api,
+  const closed = await api.agentCall<{ pullRequests: unknown[] }>(
     sb,
     "git_pull_request_list",
     { forge: forge.name, repository: "acme/web", state: "closed" }
   )
   expect(closed.pullRequests).toEqual([])
 
-  const pr = await call<{ title: string; files: { path: string }[] }>(
-    api,
+  const pr = await api.agentCall<{ title: string; files: { path: string }[] }>(
     sb,
     "git_pull_request_read",
     { forge: forge.name, repository: "acme/web", number: 1 }
@@ -262,12 +246,11 @@ test("a teammate's ask to resolve a review thread waits for approval", async ({
   const sb = await api.createSandbox(sandboxName("resolve"))
   const pr = { forge, repository: "acme/web", number: 1 }
   type Read = { lineComments: { thread?: string; resolved?: boolean }[] }
-  const read = await call<Read>(api, sb, "git_pull_request_read", pr)
+  const read = await api.agentCall<Read>(sb, "git_pull_request_read", pr)
   const thread = read.lineComments[0].thread!
   expect(thread).toMatch(/^PRRT_/)
   expect(read.lineComments[0].resolved).toBeFalsy()
-  const asked = await call<{ status: string; approval: string }>(
-    api,
+  const asked = await api.agentCall<{ status: string; approval: string }>(
     sb,
     "git_pull_request_resolve",
     { ...pr, threads: [thread] }
@@ -295,15 +278,13 @@ test("a teammate's ask to resolve a review thread waits for approval", async ({
     .filter((r) => r.repo === `${host}/acme/web`)
     .at(-1)!
   expect(posted.body.resolved).toBe(thread)
-  const status = await call<{ settled: boolean; result: { status: string } }>(
-    api,
-    sb,
-    "approval_status",
-    { approval: asked.approval }
-  )
+  const status = await api.agentCall<{
+    settled: boolean
+    result: { status: string }
+  }>(sb, "approval_status", { approval: asked.approval })
   expect(status.settled).toBe(true)
   expect(status.result.status).toBe("resolved")
-  const again = await call<Read>(api, sb, "git_pull_request_read", pr)
+  const again = await api.agentCall<Read>(sb, "git_pull_request_read", pr)
   expect(again.lineComments[0].resolved).toBe(true)
 })
 
@@ -316,8 +297,7 @@ test("a teammate's comment on a pull request waits for approval and posts as edi
   const forge = await forgejo(api, env)
   const name = sandboxName("comment")
   const sb = await api.createSandbox(name)
-  const asked = await call<{ status: string; approval: string }>(
-    api,
+  const asked = await api.agentCall<{ status: string; approval: string }>(
     sb,
     "git_pull_request_comment",
     {
@@ -353,12 +333,10 @@ test("a teammate's comment on a pull request waits for approval and posts as edi
   expect(posted.body.comment).toBe(
     `The coupon tests fail on main too; see #40.\n\n— Comment by an agent in ${name}`
   )
-  const status = await call<{ settled: boolean; result: { url: string } }>(
-    api,
-    sb,
-    "approval_status",
-    { approval: asked.approval }
-  )
+  const status = await api.agentCall<{
+    settled: boolean
+    result: { url: string }
+  }>(sb, "approval_status", { approval: asked.approval })
   expect(status.settled).toBe(true)
   expect(status.result.url).toContain("#issuecomment-")
 
@@ -380,8 +358,7 @@ test("a teammate's comment shows its pictures and uploads them once posted", asy
   await api.dismissApprovals()
   const forge = await forgejo(api, env)
   const sb = await api.createSandbox(sandboxName("picture"))
-  const asked = await call<{ status: string; approval: string }>(
-    api,
+  const asked = await api.agentCall<{ status: string; approval: string }>(
     sb,
     "git_pull_request_comment",
     {

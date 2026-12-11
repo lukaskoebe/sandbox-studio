@@ -14,22 +14,8 @@ type Status = {
   result?: Record<string, unknown>
 }
 
-async function call<T>(
-  api: Api,
-  sb: string,
-  method: string,
-  params: Record<string, unknown>
-) {
-  return (await api.json<{ result: T }>(
-    "POST",
-    `/api/e2e/sandboxes/${sb}/calls`,
-    { method, params, wait: true }
-  ))!.result
-}
-
 async function propose(api: Api, sb: string, soul: string, reason: string) {
-  const res = await call<{ status: string; approval: string }>(
-    api,
+  const res = await api.agentCall<{ status: string; approval: string }>(
     sb,
     "soul_propose",
     { soul, reason }
@@ -150,7 +136,9 @@ test("a teammate's soul proposal shows as a diff, and the user's edit is saved",
   await expect
     .poll(() => soulOf(api, env, teammate))
     .toBe("Careful and brief.\n\nAsk before renaming public or exported APIs.")
-  const status = await call<Status>(api, id, "approval_status", { approval })
+  const status = await api.agentCall<Status>(id, "approval_status", {
+    approval,
+  })
   expect(status).toMatchObject({
     status: "approved",
     settled: true,
@@ -193,7 +181,7 @@ test("a newer soul proposal replaces the card, and declining sends the note", as
   await openRow(cards)
   await expect(cards).toContainText("You found out late that I was stuck.")
   expect(
-    await call<Status>(api, first, "approval_status", { approval: old })
+    await api.agentCall<Status>(first, "approval_status", { approval: old })
   ).toMatchObject({
     status: "dismissed",
     settled: true,
@@ -207,7 +195,7 @@ test("a newer soul proposal replaces the card, and declining sends the note", as
   await page.getByRole("button", { name: "Decline the change" }).click()
   await expect(cards).toHaveCount(0)
   expect(
-    await call<Status>(api, second, "approval_status", { approval: newer })
+    await api.agentCall<Status>(second, "approval_status", { approval: newer })
   ).toMatchObject({
     status: "denied",
     settled: true,
@@ -401,7 +389,9 @@ test("Ask again declines a stale soul proposal with what changed", async ({
   await openRow(card)
   await card.getByRole("button", { name: `Ask ${who} again` }).click()
   await expect(card).toHaveCount(0)
-  const status = await call<Status>(api, id, "approval_status", { approval })
+  const status = await api.agentCall<Status>(id, "approval_status", {
+    approval,
+  })
   expect(status).toMatchObject({ status: "denied", settled: true })
   expect(String(status.result?.note)).toContain(
     `${who}'s instructions changed after ${who} proposed this.`

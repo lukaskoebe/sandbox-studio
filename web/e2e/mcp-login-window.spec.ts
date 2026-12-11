@@ -32,13 +32,10 @@ const entry = JSON.stringify({
   },
 })
 
-async function brokerCards(api: Api, env: string) {
-  const all =
-    (await api.json<Approval[]>(
-      "GET",
-      `/api/environments/${env}/approvals?status=pending`
-    )) ?? []
-  return all.filter((a) => a.kind === "mcp.login" && a.mcpLogin?.broker)
+async function brokerCards(api: Api) {
+  return (await api.pending<Approval>()).filter(
+    (a) => a.kind === "mcp.login" && a.mcpLogin?.broker
+  )
 }
 
 test("a local MCP server's sign-in in Studio's login window: the provider, the redirect to the program, the window closes", async ({
@@ -75,8 +72,8 @@ test("a local MCP server's sign-in in Studio's login window: the provider, the r
   expect((await call("account")).result?.content[1].text).toBe(
     "not signed in: Studio asked the user to sign in"
   )
-  await expect.poll(async () => (await brokerCards(api, env)).length).toBe(1)
-  const attempt = (await brokerCards(api, env))[0].mcpLogin!.broker!.attempt
+  await expect.poll(async () => (await brokerCards(api)).length).toBe(1)
+  const attempt = (await brokerCards(api))[0].mcpLogin!.broker!.attempt
   const windowURL = `${base}/${created.id}/login/${attempt}/window`
 
   await page.goto(`/e/${env}`)
@@ -123,7 +120,7 @@ test("a local MCP server's sign-in in Studio's login window: the provider, the r
   await expect(win).toHaveCount(0, { timeout: 15_000 })
   await expect(page.getByText(`Signed in to ${title}`)).toBeVisible()
   await expect(card).toHaveCount(0)
-  expect((await brokerCards(api, env)).length).toBe(0)
+  expect((await brokerCards(api)).length).toBe(0)
   expect((await call("account")).result?.content[1].text).toMatch(
     /^signed in with token access-/
   )

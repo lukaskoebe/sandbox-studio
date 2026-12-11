@@ -1,4 +1,4 @@
-import { expect, sandboxName, test, type Api } from "./fixtures"
+import { expect, sandboxName, test } from "./fixtures"
 
 // A local MCP server Studio owns, through the API and the fake guests (docs/mcp.md#local-servers).
 // Studio installs its package in a broker VM of its own, then runs a process of it for each
@@ -77,24 +77,6 @@ const entry = (pkg: string) =>
     },
   })
 
-/** Waits for a server's install to end, and returns the server. */
-async function installed(api: Api, env: string, id: string) {
-  let server: Server | undefined
-  await expect
-    .poll(
-      async () => {
-        server = await api.json<Server>(
-          "GET",
-          `/api/environments/${env}/mcp/${id}`
-        )
-        return server!.installing ? "installing" : server!.status
-      },
-      { timeout: 30_000 }
-    )
-    .not.toBe("installing")
-  return server!
-}
-
 test("a computer calls a local MCP server, which runs in a broker VM with the key as a placeholder", async ({
   api,
   env,
@@ -141,7 +123,7 @@ test("a computer calls a local MCP server, which runs in a broker VM with the ke
   expect(created.command!.env!.TRACKER_KEY).toMatch(/^studio-/)
 
   // The install reached the registry without a card, and pinned what it found.
-  const server = await installed(api, env, created.id)
+  const server = await api.mcpInstalled<Server>(created.id)
   expect(server).toMatchObject({
     status: "ready",
     tools: { allow: 2, review: 0 },
@@ -241,7 +223,7 @@ test("a computer calls a local MCP server, which runs in a broker VM with the ke
   // A reinstall finds the same files and keeps the server ready.
   const again = await api.request.post(`${base}/${created.id}/install`)
   expect(again.status(), await again.text()).toBe(202)
-  expect(await installed(api, env, created.id)).toMatchObject({
+  expect(await api.mcpInstalled<Server>(created.id)).toMatchObject({
     status: "ready",
   })
 
@@ -262,7 +244,7 @@ test("a failed install keeps its output, and the server says so", async ({
     slug: sandboxName("missing"),
     values: { PROJECT: "core", TRACKER_KEY: "e2e-mcp-key" },
   }))!
-  const server = await installed(api, env, created.id)
+  const server = await api.mcpInstalled<Server>(created.id)
   expect(server.status).toBe("failed")
   expect(server.statusNote).toContain("The install failed")
   const log = (await api.json<{ install: string }>(
@@ -460,7 +442,7 @@ test("a local server's page shows its VM, how long it may sit idle, and Stop now
   })
   expect(res.status(), await res.text()).toBe(201)
   const created = (await res.json()) as Server
-  expect(await installed(api, env, created.id)).toMatchObject({
+  expect(await api.mcpInstalled<Server>(created.id)).toMatchObject({
     status: "ready",
   })
 

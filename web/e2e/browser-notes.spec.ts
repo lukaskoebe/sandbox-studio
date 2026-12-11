@@ -37,10 +37,7 @@ async function browsing(
   ))!.id
   await api.guestReady(sb)
   const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.json("POST", `${base}/start`)
-  await expect
-    .poll(async () => (await api.json<Status>("GET", base))!.vm)
-    .toBe("running")
+  await api.startBrowser(base)
   await page.goto(`/e/${env}/teammates/${tm}?tab=browser`)
   return { name, tm, sb, base }
 }

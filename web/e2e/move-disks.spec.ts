@@ -1,15 +1,4 @@
-import type { Page } from "@playwright/test"
-import { expect, sandboxName, test } from "./fixtures"
-
-/** The sandbox's screen, once its creation is done. */
-async function screenOf(page: Page, env: string, id: string, name: string) {
-  await page.goto(`/e/${env}/sandboxes/${id}`)
-  const screen = page.getByRole("region", { name: `${name}'s screen` })
-  await expect(
-    screen.getByRole("tablist", { name: `${name}'s screen` })
-  ).toBeVisible()
-  return screen
-}
+import { expect, sandboxName, test, computerScreen } from "./fixtures"
 
 // After the update to microsandbox 0.7.15 a Mac keeps the sandboxes' disks in the old layout
 // until they're moved: Studio refuses a copy before it stops a sandbox that runs, says what to
@@ -23,8 +12,8 @@ test("disks in microsandbox's old layout are moved from Home after the person co
   const stopped = sandboxName("old-stop")
   const runningID = await api.createSandbox(running)
   const stoppedID = await api.createSandbox(stopped)
-  await screenOf(page, env, runningID, running)
-  const screen = await screenOf(page, env, stoppedID, stopped)
+  await computerScreen(page, env, runningID, running)
+  const screen = await computerScreen(page, env, stoppedID, stopped)
   await api.json("POST", `/api/environments/${env}/sandboxes/${stoppedID}/stop`)
   for (const id of [runningID, stoppedID])
     await api.json("PUT", `/api/e2e/sandboxes/${id}/layout`, { old: true })
@@ -100,7 +89,7 @@ test("disks in microsandbox's old layout are moved from Home after the person co
   )
   expect(after?.status).toBe("running")
   expect(after?.oldDiskLayout).toBeFalsy()
-  await screenOf(page, env, runningID, running)
+  await computerScreen(page, env, runningID, running)
   await page.goto(`/e/${env}/sandboxes/${stoppedID}`)
   await expect(
     screen.getByRole("button", { name: "Start", exact: true })

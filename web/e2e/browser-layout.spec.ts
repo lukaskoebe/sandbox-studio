@@ -13,10 +13,7 @@ async function running(api: Api, env: string) {
   const tm = await addTeammate(api, env, name)
   await api.createSandbox(sandboxName("layout"), tm)
   const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.json("POST", `${base}/start`)
-  await expect
-    .poll(async () => (await api.json<{ vm: string }>("GET", base))!.vm)
-    .toBe("running")
+  await api.startBrowser(base)
   return { name, tm }
 }
 

@@ -131,10 +131,7 @@ async function browsing(
   const tm = await addTeammate(api, env, name)
   const sb = await api.createSandbox(sandboxName("web"), tm)
   const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.json("POST", `${base}/start`)
-  await expect
-    .poll(async () => (await api.json<Status>("GET", base))!.vm)
-    .toBe("running")
+  await api.startBrowser(base)
   const call = (method: string, params: object, wait = true) =>
     api.json<Call>("POST", `/api/e2e/sandboxes/${sb}/calls`, {
       method,
@@ -1215,10 +1212,7 @@ test("a download is sent to the computer picked by name, and the toast names tha
   const firstId = await api.createSandbox(first, tm)
   await api.createSandbox(second, tm)
   const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.json("POST", `${base}/start`)
-  await expect
-    .poll(async () => (await api.json<Status>("GET", base))!.vm)
-    .toBe("running")
+  await api.startBrowser(base)
   await page.route(`**${base}/downloads`, (route) =>
     route.fulfill({
       json: [

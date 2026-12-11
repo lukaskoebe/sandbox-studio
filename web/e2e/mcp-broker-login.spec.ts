@@ -33,13 +33,10 @@ const entry = JSON.stringify({
 })
 
 /** The pending sign-in cards a local server's program raised. */
-async function brokerCards(api: Api, env: string) {
-  const all =
-    (await api.json<Approval[]>(
-      "GET",
-      `/api/environments/${env}/approvals?status=pending`
-    )) ?? []
-  return all.filter((a) => a.kind === "mcp.login" && a.mcpLogin?.broker)
+async function brokerCards(api: Api) {
+  return (await api.pending<Approval>()).filter(
+    (a) => a.kind === "mcp.login" && a.mcpLogin?.broker
+  )
 }
 
 test("a local MCP server's program asks for a sign-in: the card, the user's own browser, the pasted address", async ({
@@ -95,8 +92,8 @@ test("a local MCP server's program asks for a sign-in: the card, the user's own 
   expect(first.result?.content[1].text).toBe(
     "not signed in: Studio asked the user to sign in"
   )
-  await expect.poll(async () => (await brokerCards(api, env)).length).toBe(1)
-  const payload = (await brokerCards(api, env))[0].mcpLogin!.broker!
+  await expect.poll(async () => (await brokerCards(api)).length).toBe(1)
+  const payload = (await brokerCards(api))[0].mcpLogin!.broker!
   expect(payload).toMatchObject({ host: "auth.example.test" })
   expect(payload.port).toBeGreaterThan(43000)
 
@@ -168,7 +165,7 @@ test("a local MCP server's program asks for a sign-in: the card, the user's own 
   expect(forgotten.result?.content[1].text).toBe(
     "not signed in: Studio asked the user to sign in"
   )
-  await expect.poll(async () => (await brokerCards(api, env)).length).toBe(1)
+  await expect.poll(async () => (await brokerCards(api)).length).toBe(1)
 
   await api.json("DELETE", `${base}/${created.id}`)
   await api.dismissApprovals()
