@@ -449,8 +449,10 @@ and the description as `description`, plus an optional `<field>_other` text fiel
 of the user's own, as Claude Code's own prompt offers "Other". Accepted, it allows the tool with
 the input as it came plus `answers`, which maps each question's text to the label chosen, the
 labels joined with `", "` for several, or the user's own text; that is the shape Claude Code's
-Agent SDK documents for `canUseTool` (`TestQuestionsAreAskedAsAForm`). It has not been checked
-against a real Claude Code run yet, which reads the prompt tool's answer, not the SDK's.
+Agent SDK documents for `canUseTool` (`TestQuestionsAreAskedAsAForm`). Checked on 2026-12-12 against the real
+Claude Code 2.1.346 through its prompt tool, offline against a fake Messages API: it writes the
+tool result itself ("Your questions have been answered: …"), and words it more cautiously when
+an answer isn't one of the labels.
 Skipped, cancelled, or with nothing answered, the tool is denied with a message that says so
 and suggests asking in plain text. The options don't include "don't ask again": the shim doesn't write Claude Code rules, and the prompt tool's
 rule-writing result isn't verified.
