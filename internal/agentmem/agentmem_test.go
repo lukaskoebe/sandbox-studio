@@ -354,6 +354,103 @@ func TestSessionStartPack(t *testing.T) {
 	}
 }
 
+// A resumed session still has its pack in the transcript: it gets only what changed since,
+// or nothing. Startup, compact and a session Studio gave no pack to get the whole pack.
+func TestResumeGetsOnlyWhatChanged(t *testing.T) {
+	f := newFixture(t)
+	// Memory stamps writes with the real clock and the log with f.now: the pages below are
+	// moved an hour back, the packs come before the writes and the update after them.
+	real := time.Now().UTC()
+	scope := memory.TeammateScope(f.ada.ID)
+	mk := func(in memory.PageInput) memory.Page {
+		p, err := f.mem.CreatePage(f.ctx, f.env, in, memory.Origin{Tier: memory.TierUser})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	core := mk(memory.PageInput{Scope: scope, Slug: "habits", Title: "Habits", Kind: "topic", Compiled: "I prefer small commits.", AlwaysLoad: true})
+	mk(memory.PageInput{Scope: memory.SharedScope, Slug: "project/github.com/acme/api", Title: "Acme API", Kind: "project",
+		Compiled: "Go service; make check runs tests. " + strings.Repeat("The API serves the billing and the accounts teams. ", 40)})
+	mk(memory.PageInput{Scope: scope, Slug: "runbook", Title: "Runbook", Kind: "procedure", Compiled: "Restart with make restart."})
+	if _, err := f.st.DB().ExecContext(f.ctx, "UPDATE memory_pages SET created_at = created_at - 3600, updated_at = updated_at - 3600"); err != nil {
+		t.Fatal(err)
+	}
+	start := func(ref, source, harness string) string {
+		t.Helper()
+		return f.hook(f.sbAda.ID, map[string]any{"harness": harness, "event": agenthook.SessionStart, "sessionId": ref, "source": source,
+			"gitRemote": "github.com/acme/api"}).Context
+	}
+
+	f.now = real.Add(-30 * time.Minute)
+	full := start("s1", "startup", "claude")
+	if !strings.Contains(full, "small commits") || !strings.Contains(full, "make check runs tests") || !strings.Contains(full, "runbook") {
+		t.Fatalf("startup pack:\n%s", full)
+	}
+	f.now = real.Add(-20 * time.Minute)
+	if got := start("s1", "resume", "claude"); got != "" {
+		t.Fatalf("resume with nothing new got:\n%s", got)
+	}
+
+	// Bob shares a fact, the user edits Ada's core page and adds a page.
+	shared, err := f.mem.CreateFact(f.ctx, f.env, memory.FactInput{Scope: memory.SharedScope, Kind: "fact", Text: "The staging database moved to db-two"},
+		memory.Origin{Tier: memory.TierVerified, AuthorTeammate: f.bob.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.mem.UpdatePage(f.ctx, f.env, core.ID, memory.PageInput{Scope: scope, Slug: "habits", Title: "Habits", Kind: "topic",
+		Compiled: "I prefer small commits and rebase before pushing.", AlwaysLoad: true}, memory.UserOrigin); err != nil {
+		t.Fatal(err)
+	}
+	mk(memory.PageInput{Scope: scope, Slug: "oncall", Title: "On-call", Kind: "topic", Compiled: "Pager rota."})
+	f.now = time.Now().UTC().Add(time.Minute)
+
+	upd := start("s1", "resume", "claude")
+	for _, want := range []string{"Memory update", "rebase before pushing", shared.ID, "oncall"} {
+		if !strings.Contains(upd, want) {
+			t.Errorf("update lacks %q:\n%s", want, upd)
+		}
+	}
+	for _, not := range []string{"make check runs tests", "runbook"} {
+		if strings.Contains(upd, not) {
+			t.Errorf("update repeats %q:\n%s", not, upd)
+		}
+	}
+	t.Logf("whole pack %d chars, update %d chars", len(full), len(upd))
+	if len(upd) >= len(full) {
+		t.Errorf("the update (%d chars) is no smaller than the pack (%d)", len(upd), len(full))
+	}
+	var updates int
+	for _, e := range f.logOf("s1") {
+		if strings.HasSuffix(e.Summary, "(session resume: update)") {
+			updates++
+		}
+	}
+	if updates == 0 {
+		t.Fatal("the update was not logged")
+	}
+	// The update is in the transcript now: the next resume has nothing to add.
+	f.now = f.now.Add(time.Minute)
+	if got := start("s1", "resume", "claude"); got != "" {
+		t.Fatalf("second resume got:\n%s", got)
+	}
+
+	// Compaction lost the context: the whole pack again.
+	if got := start("s1", "compact", "claude"); !strings.Contains(got, "make check runs tests") || strings.Contains(got, "Memory update") {
+		t.Fatalf("compact:\n%s", got)
+	}
+	// A resume Studio has no pack for, and OpenCode's (its pack is in the system prompt), get the whole pack.
+	if got := start("s-unknown", "resume", "claude"); !strings.Contains(got, "make check runs tests") {
+		t.Fatalf("unknown session resume:\n%s", got)
+	}
+	f.now = f.now.Add(time.Minute)
+	start("s-oc", "startup", "opencode")
+	f.now = f.now.Add(time.Minute)
+	if got := start("s-oc", "resume", "opencode"); !strings.Contains(got, "make check runs tests") {
+		t.Fatalf("opencode resume:\n%s", got)
+	}
+}
+
 func TestRecallThresholdAndBudget(t *testing.T) {
 	f := newFixture(t)
 	relevant := f.remember(f.sbAda.ID, "The billing service deploys with make release-billing")

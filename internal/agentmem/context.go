@@ -54,7 +54,7 @@ func (s *Service) hook(ctx context.Context, c caller, ev agenthook.Event) (agent
 	}
 	switch ev.Event {
 	case agenthook.SessionStart:
-		res.Context, err = s.pack(ctx, c, se, remote, ev.Source)
+		res.Context, err = s.sessionStart(ctx, c, se, remote, ev.Source, ev.Harness)
 	case agenthook.UserPrompt:
 		res.Context, err = s.recall(ctx, c, se, ev.Prompt)
 	default:
@@ -87,13 +87,54 @@ func (b *budget) add(text string, limit int) bool {
 	return true
 }
 
+// sessionStart answers a session-start. A session that resumes with its earlier pack still in
+// its transcript gets only what changed since that pack, or nothing; every other start gets
+// the whole pack: a new session, a cleared or compacted one (its context is gone), and one
+// Studio gave no pack to. OpenCode's plugin puts the pack in the system prompt, which a
+// restarted OpenCode builds anew, so a resume there gets the whole pack too.
+func (s *Service) sessionStart(ctx context.Context, c caller, se session, remote, source, harness string) (string, error) {
+	if source != "resume" || orDefault(harness, c.teammate.Harness) == "opencode" {
+		return s.pack(ctx, c, se, remote, source, nil)
+	}
+	last, err := s.lastPack(ctx, se.id)
+	if err != nil {
+		return "", err
+	}
+	if last.IsZero() {
+		return s.pack(ctx, c, se, remote, source, nil)
+	}
+	given, err := s.injectedIDs(ctx, se.id)
+	if err != nil {
+		return "", err
+	}
+	return s.pack(ctx, c, se, remote, source, &packUpdate{since: last, given: given})
+}
+
+// packUpdate makes pack an update to the pack a session already has: only the items
+// changed since then or not given to it yet.
+type packUpdate struct {
+	since time.Time
+	given map[string]bool
+}
+
+// wants reports whether an item goes in: always in a whole pack; in an update when the
+// session doesn't have it yet or it changed after since (zero changed: only when new).
+func (u *packUpdate) wants(id string, changed time.Time) bool {
+	return u == nil || !u.given[id] || (!changed.IsZero() && changed.Unix() > u.since.Unix())
+}
+
 // pack is the session-start context: core pages, the project page, the summaries of the
 // teammate's recent sessions, shared changes since its last session and open conflicts on them. The soul is not in it: it is in
 // the harness's instructions file (harness.instructions), which every session reads.
-func (s *Service) pack(ctx context.Context, c caller, se session, remote, source string) (string, error) {
+// With upd it is the update for a resumed session instead (sessionStart).
+func (s *Service) pack(ctx context.Context, c caller, se session, remote, source string, upd *packUpdate) (string, error) {
 	b := &budget{left: PackBudget}
 	var logged []entry
-	b.add(openTag+"\n# Memory from Sandbox Studio\n\n", 200)
+	if upd == nil {
+		b.add(openTag+"\n# Memory from Sandbox Studio\n\n", 200)
+	} else {
+		b.add(openTag+"\n# Memory update from Sandbox Studio\n\nWhat changed since the memory given earlier in this session; the rest of it still holds.\n\n", 200)
+	}
 
 	// Core pages: the teammate's first, then shared.
 	var core, listed []memory.Page
@@ -105,14 +146,22 @@ func (s *Service) pack(ctx context.Context, c caller, se session, remote, source
 		for _, p := range pages {
 			switch {
 			case p.AlwaysLoad:
-				core = append(core, p)
+				if upd.wants(p.ID, p.UpdatedAt) {
+					core = append(core, p)
+				}
 			case p.Kind != "teammate-self":
-				listed = append(listed, p)
+				if upd == nil || p.CreatedAt.Unix() > upd.since.Unix() {
+					listed = append(listed, p)
+				}
 			}
 		}
 	}
 	if len(core) > 0 {
-		b.add("## Core memory\n\n", 100)
+		head := "## Core memory\n\n"
+		if upd != nil {
+			head = "## Core memory, changed\n\n"
+		}
+		b.add(head, 100)
 		for _, p := range core {
 			if b.add(fmt.Sprintf("### %s (%s, %s)\n\n%s\n\n", p.Title, scopeLabel(p.Scope), p.Slug, strings.TrimSpace(p.Compiled)), memory.CoreBudget+200) {
 				logged = append(logged, entry{kind: LogContext, itemType: "page", itemID: p.ID, summary: "core page " + p.Scope + "/" + p.Slug})
@@ -120,13 +169,13 @@ func (s *Service) pack(ctx context.Context, c caller, se session, remote, source
 		}
 	}
 
-	if len(listed) > 0 && b.add(indexSection(listed), indexBudget) {
+	if len(listed) > 0 && b.add(indexSection(listed, upd != nil), indexBudget) {
 		logged = append(logged, entry{kind: LogContext, summary: fmt.Sprintf("pages index: %d pages", len(listed))})
 	}
 
 	if p, ok, err := s.projectPage(ctx, c, remote); err != nil {
 		return "", err
-	} else if ok && !p.AlwaysLoad {
+	} else if ok && !p.AlwaysLoad && upd.wants(p.ID, p.UpdatedAt) {
 		if b.add(fmt.Sprintf("## This project: %s (%s)\n\n%s\n\n", p.Title, scopeLabel(p.Scope), strings.TrimSpace(p.Compiled)), projectBudget) {
 			logged = append(logged, entry{kind: LogContext, itemType: "page", itemID: p.ID, summary: "project page " + p.Slug + " for remote " + remote})
 		}
@@ -136,6 +185,7 @@ func (s *Service) pack(ctx context.Context, c caller, se session, remote, source
 	if err != nil {
 		return "", err
 	}
+	past = slices.DeleteFunc(past, func(p pastSession) bool { return !upd.wants(p.id, time.Time{}) })
 	if len(past) > 0 {
 		b.add("## Your recent sessions\n\nEach ran in its own sandbox; what one left on disk is only there.\n\n", 200)
 		for _, p := range past {
@@ -155,7 +205,10 @@ func (s *Service) pack(ctx context.Context, c caller, se session, remote, source
 		return "", err
 	}
 	sinceWhat := "your last session"
-	if since.IsZero() {
+	switch {
+	case upd != nil:
+		since, sinceWhat = upd.since, "then"
+	case since.IsZero():
 		since, sinceWhat = se.startedAt.Add(-defaultLookback), "the last week"
 	}
 	changes, err := s.Memory.FactsChangedSince(ctx, c.env, memory.SharedScope, since, c.teammate.ID, maxChanges)
@@ -177,6 +230,7 @@ func (s *Service) pack(ctx context.Context, c caller, se session, remote, source
 	if err != nil {
 		return "", err
 	}
+	conflicts = slices.DeleteFunc(conflicts, func(cf memory.Conflict) bool { return !upd.wants(cf.ID, time.Time{}) })
 	if len(conflicts) > 0 {
 		b.add("## Open conflicts\n\nThe user hasn't resolved these yet. Until then the shared fact wins; check before relying on either.\n\n", 200)
 		for _, cf := range conflicts {
@@ -192,17 +246,25 @@ func (s *Service) pack(ctx context.Context, c caller, se session, remote, source
 	}
 	b.left += len(closeTag) + 1 // the closing tag always fits
 	b.add(closeTag+"\n", len(closeTag)+1)
+	how := " (session start: " + orDefault(source, "startup") + ")"
+	if upd != nil {
+		how = " (session resume: update)"
+	}
 	for i := range logged {
-		logged[i].summary += " (session start: " + orDefault(source, "startup") + ")"
+		logged[i].summary += how
 	}
 	s.log(ctx, c, se.id, logged...)
 	return b.b.String(), nil
 }
 
 // indexSection lists the pages that aren't core by slug and title, so the teammate knows
-// what exists and opens one with memory_get. Pages past the budget are counted.
-func indexSection(pages []memory.Page) string {
+// what exists and opens one with memory_get. Pages past the budget are counted. In an
+// update (added) they are the pages new since the session's pack.
+func indexSection(pages []memory.Page, added bool) string {
 	head := "## Pages in memory\n\nOpen one with memory_get(slug). Pages link each other with [[slug]].\n\n"
+	if added {
+		head = "## New pages in memory\n\n"
+	}
 	var b strings.Builder
 	b.WriteString(head)
 	left := indexBudget - len(head) - 40

@@ -356,6 +356,17 @@ func (s *Service) injectedIDs(ctx context.Context, sessionID string) (map[string
 	return out, rows.Err()
 }
 
+// lastPack is when the session last got a context pack or an update to it; zero if never.
+// The log is in the database, so it holds across Studio restarts until prune drops it.
+func (s *Service) lastPack(ctx context.Context, sessionID string) (time.Time, error) {
+	var at sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT MAX(at) FROM memory_session_log WHERE session_id = ? AND kind = 'context'`, sessionID).Scan(&at)
+	if err != nil || !at.Valid {
+		return time.Time{}, err
+	}
+	return time.Unix(at.Int64, 0).UTC(), nil
+}
+
 func truncate(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {
