@@ -116,7 +116,8 @@ func (f *fakeStudio) handler(t *testing.T) http.Handler {
 			f.mu.Unlock()
 			reply(w, store.Environment{ID: envID, Name: "Default", Unknown: fmt.Sprint(body["unknown"])})
 		case "GET /api/environments/env1/grants":
-			soon := time.Now().Add(50 * time.Minute)
+			// Half a minute short of 50, so a coarse clock (Windows) still reads 49 minutes.
+			soon := time.Now().Add(50*time.Minute - 30*time.Second)
 			reply(w, []approvals.Grant{
 				{ID: "mcp-tool:m1/create_issue", Source: "mcp-tool", Kind: "mcp.call", Effect: "allow", What: "Tracker: create_issue", Scope: "environment", Lifetime: "time", ExpiresAt: &soon, Origin: "approval"},
 				{ID: "rule:r1", Source: "rule", Kind: "network", Effect: "deny", What: "*.example.com:443", Scope: "teammate", TeammateID: "tm1", Teammate: "Finn", Lifetime: "always", Origin: "manual"},
