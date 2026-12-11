@@ -43,7 +43,9 @@ form is the last step. Studio runs no service to receive reports and keeps no Gi
   hashes stay.
 
 Names shorter than three characters are left alone, and each replacement is a `<label>` so the
-text still reads. It is a best effort: the card says how much it took out and asks the user to
+text still reads. The [diagnostics report](diagnostics.md) uses the same rules through
+`reports.Replacer`, which numbers each value's stand-in (`<host-1>`, `<host-2>`) so that the same
+value reads the same everywhere in it. It is a best effort: the card says how much it took out and asks the user to
 read the report before sending it.
 
 ## Limits

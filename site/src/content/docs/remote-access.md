@@ -89,6 +89,17 @@ A passkey belongs to the name the phone opens Studio by, such as `my-pc.fritz.bo
 
 While a Studio page is open on the phone, it notifies you of new approvals, as on the computer: allow notifications when Studio asks, or in **Settings → Notifications**. On an iPhone, add Studio to the Home Screen first: Safari notifies only for Home Screen apps. Studio doesn't send push notifications to a closed page, since those go through Apple's or Google's push service.
 
+### Tell me elsewhere
+
+To hear of a request while no Studio page is open, let Studio tell you in a channel you already read, such as a messenger, mail or a webhook. Set that channel up as an [MCP server](../mcp-servers/) of the environment, then open **Settings → Notifications** and, under **Also tell me in**:
+
+1. Pick the **Server** and its **Tool**, such as the one that sends a message.
+2. Fill in the tool's fields. Studio puts `{text}` and `Open: {link}` in the field that reads as the message; anything else you write goes as it is, such as the chat to send to. `{text}` becomes a line such as *Iris (web-app) wants to push 3 commits to main on github/acme/web: “Fix coupon rounding”.* and `{link}` the page that answers it, at the phone's address while remote access is on.
+3. Choose **What to send**: **What needs me**, **Also proposals** (changes agents propose), or **Also finished work** (a chat's turn that ended with its answer).
+4. **Send a test**, then **Save**.
+
+The channel only tells you. You answer in Studio or on your paired phone: nothing written back into the channel is read, so nobody who can write there can approve anything. The message says what the request's card says, never a tool call's arguments or a diff. Several requests at once go in one message ("2 more requests wait."), at most 6 messages a minute. A message that fails is tried once more after a minute; **Messages** shows when the last one went, or why it failed. Studio's messages appear in the server's **Calls** as **Studio notifications**.
+
 The notes Studio shows on top of the page, such as **Copied** or how an allowed call went, leave by themselves after a few seconds. Swipe one up, or sideways, to send it off sooner.
 
 ### Devices and the log

@@ -5,13 +5,17 @@ description: Fix common setup, network, provider, Git, and checkpoint issues.
 
 ## Studio will not start a computer
 
-Run `studio doctor` or open **Settings → Runtime**. Check that hardware virtualization is available and that the host has enough free disk space. On Linux, verify your user can read and write `/dev/kvm`; on Windows, enable Windows Hypervisor Platform and reboot. See [Getting started](../getting-started/).
+Run `studio doctor` or open **Settings → Diagnostics**. Check that hardware virtualization is available and that the host has enough free disk space. On Linux, verify your user can read and write `/dev/kvm`; on Windows, enable Windows Hypervisor Platform and reboot. See [Getting started](../getting-started/).
 
 On Windows, if creating a computer fails with "Access is denied", Studio was started inside a job object that keeps it from starting VMs detached, as CI runners and some service managers do. Start Studio from a normal terminal or the Start menu instead.
 
 On first start, Studio may need to download the runtime and base image. Check the host's network connection and available disk space. The app listens on loopback at `127.0.0.1:7878` by default.
 
 If creating a computer or signing in says that `ghcr.io` refused the login saved on this computer, a `docker login ghcr.io` from earlier has probably expired. microsandbox pulls with a saved login when there is one and doesn't fall back to pulling without it, although Studio's images are public. Run `docker logout ghcr.io` (or `msb registry logout ghcr.io` if you logged in through msb), then try again. `studio doctor` mentions a saved login for the base image's registry while the image isn't downloaded yet.
+
+## Report a problem
+
+**Settings → Diagnostics** runs the host checks and creates a report to paste into an issue: Studio's and microsandbox's versions, the system, the checks, how many computers, chats, teammates and MCP servers you have, and the last 500 lines of Studio's log. Before you see it, Studio replaces names, hosts, paths, addresses and emails, each value with the same stand-in everywhere, such as `<host-1>`. **Copy** or **Save…** it; Studio sends it nowhere. Read it before you share it: the replacing is a best effort. The report can only be created on the computer Studio runs on.
 
 ## Studio stops answering on Windows
 

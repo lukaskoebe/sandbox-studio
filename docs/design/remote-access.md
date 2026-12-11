@@ -268,6 +268,7 @@ A local-only control shows on a device as disabled, with "Do this on the host".
 | Host folders and host logins (`/api/system/folders`, `host_logins.go`) | they read the host's file tree and its Claude, Codex and opencode tokens |
 | DevTools, keyed preview hosts | full CDP, and bearer-in-the-host addresses; `*.localhost` only |
 | Quit, restart, uninstall, the keychain wait page, `/api/auth/launch` | host process control; the control token never leaves loopback |
+| The diagnostics report (`POST /api/system/diagnostics/report`) | it reads Studio's own log, anonymized but still the host's |
 
 ### Rate limits and the log
 

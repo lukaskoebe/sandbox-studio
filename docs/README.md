@@ -27,6 +27,8 @@ data locations, repository layout, security model, testing and conventions.
 | [Harnesses and agent sessions](harnesses.md) | adapters, files, hooks, host sleep notes, versions, chats over ACP | `internal/harness`, `internal/chat`, `internal/hostsleep` |
 | [Agent command](agent-cli.md) | `studio` in the sandbox: the MCP tools as commands, flags from schemas, exit codes, `--wait`; `~/forge` | `internal/agentcall`, `internal/gitreview/forgefiles.go` |
 | [MCP servers Studio owns](mcp.md) | remote MCP servers at `mcp.studio.internal`: setup, pinned tools and policies, the call gate, the harnesses' locks under `/etc` | `internal/mcp`, `internal/harness/mcp.go` |
+| [Notifications](notifications.md) | the browser's notices, and "Also tell me in": an MCP server's tool Studio calls with what needs you | `internal/notify` |
+| [Diagnostics](diagnostics.md) | Settings → Diagnostics: the host checks, and an anonymized report with the log's last lines | `internal/diagnostics`, `internal/logring` |
 | [Reports from agents](reports.md) | `studio report`: what Studio takes out, the card, GitHub's new-issue page | `internal/reports` |
 | [Lead](lead.md) | the day written up: notes, facts, sentences, budget, API, pages | `internal/lead` |
 | [Memory](memory.md) | store, search, embeddings, hooks and tools, extraction, consolidation | `internal/memory`, `internal/agentmem` |

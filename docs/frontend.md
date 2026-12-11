@@ -121,12 +121,13 @@ that scrolls sideways, with a rule between the groups. Its sections:
 | | Templates (`templates`) | template builds and templates of the environment |
 | | Runtime (`runtime`) | host checks (doctor) |
 | | Ports and LAN (`ports`) | this machine's ports open to computers (`host.studio.internal`) and the local network list: private addresses, ranges and names, such as a company VPN's ([network](network.md)) |
+| | Diagnostics (`diagnostics`) | the host checks in a line and a list, with Run again, and a diagnostics report, anonymized, with Copy and Save… ([diagnostics](diagnostics.md)) |
 | Environment | Name and file (`environment`) | the environment's name, the environment file (export and import), and deleting the environment after its name is typed |
 | | AI providers (`providers`) | AI providers of the environment |
 | | Git forges (`forges`) | the git forges of the environment |
 | | Standing answers (`answers`) | what becomes of a request nothing answers (Ask me or Deny at once, [approvals](approvals.md#nobody-to-ask)), and every kept answer of the environment across kinds, with Revoke (`components/settings/answers.tsx`, [approvals](approvals.md#standing-answers)); on a phone a row keeps the answer, what it covers and Revoke, and whom it covers and until when move under the name |
 | This browser | Appearance (`appearance`) | the style (Pixel or Quiet), the text size, and light or dark, which the sidebar's foot also sets |
-| | Notifications (`notifications`) | the browser's permission to notify, and the notice about held connections |
+| | Notifications (`notifications`) | the browser's permission to notify, and the notice about held connections; under "Also tell me in", with the environment's chip, the MCP server and tool Studio calls to tell the user elsewhere, the tool's arguments as a template, what to send, Send a test and how the last message went ([notifications](notifications.md#also-tell-me-in)) |
 
 A page with one group of rows leaves out the group's label, as its title says it. On phones a
 row's switch shares its title's row, and a description longer than a sentence keeps the first

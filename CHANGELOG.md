@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Tell me elsewhere.** Settings → Notifications has **Also tell me in**: Studio calls one tool
+  of an MCP server you picked, such as a messenger, mail or a webhook, with what needs you in a
+  line ("Iris (web-app) wants to push 3 commits to main on github/acme/web: “Fix coupon
+  rounding”.") and a link to it, at the phone's address while remote access is on. You fill
+  the tool's fields with `{text}` and `{link}` where they go, choose what to send (what needs
+  you, also proposals, also finished work), and **Send a test**. The channel only tells: you
+  answer in Studio or on your paired phone, and nothing written back is read. Several requests
+  go in one message, at most 6 a minute; a failed one is tried once more, and the settings say
+  how the last one went. The calls show in the server's Calls as Studio notifications.
+- **Diagnostics.** Settings → Diagnostics runs the host checks ("8 checks passed · 1 warning:
+  Disk space") and creates a report to paste into an issue: versions, the system, the checks,
+  counts, and the last 500 lines of Studio's log, with names, hosts, paths, addresses and emails
+  replaced, the same value by the same stand-in. Copy it or save it; Studio sends it nowhere.
 - **A network scan is one request.** When a computer tries 8 or more addresses of one network
   on one port, or 8 or more ports of one address, within 10 seconds, its requests show as one
   row: "api tried 30 addresses on port 8080", with the range under it. **Ignore all** is the

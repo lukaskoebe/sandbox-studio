@@ -18,9 +18,9 @@ For example, keep work credentials and network rules in a **Work** environment a
 
 **Settings** groups its sections by what they apply to:
 
-- **Studio**, for the whole of Studio on this machine: **General** (Start at login, browser sessions, SSH access, previews, the terminal shell), **Updates**, **Runtime**, **Ports and LAN** and **Remote access**. **Templates** is listed there too, and shows the templates of the environment you are in.
+- **Studio**, for the whole of Studio on this machine: **General** (Start at login, browser sessions, SSH access, previews, the terminal shell), **Updates**, **Runtime**, **Ports and LAN**, **Remote access** and **Diagnostics**. **Templates** is listed there too, and shows the templates of the environment you are in.
 - **Environment**, which names the environment you are in: **Name and file**, **AI providers**, **Git forges**, **MCP servers** and **Standing answers**.
-- **This browser**: **Appearance** (the style, text size and light or dark) and **Notifications**, which each browser keeps for itself.
+- **This browser**: **Appearance** (the style, text size and light or dark) and **Notifications**, which each browser keeps for itself. **Notifications** also has **Also tell me in**, which belongs to the environment you are in (see [Remote access](../remote-access/#tell-me-elsewhere)).
 
 ![The environment switcher open at the top of the sidebar, listing Default and Private](../../assets/screenshots/environments.jpg)
 

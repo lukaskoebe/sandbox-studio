@@ -748,6 +748,9 @@ and counts toward the server's [failed calls](#a-failing-server) as any call doe
 tool the server doesn't list, 409 while the server is off or installing, 422 for arguments that
 aren't an object.
 
+Studio's [notifications elsewhere](notifications.md#also-tell-me-in) call the tool the user
+picked the same way (`mcp.Service.Notify`), logged with `decidedBy` `notify`.
+
 ## Tools and policies
 
 Studio keeps each tool's definition as the server listed it, with its hash. Each tool has a
@@ -1209,7 +1212,7 @@ Under `/api/environments/{env}`:
 | `PUT /mcp/{id}/tools/{name}/note` | `{note}`: sets the tool's [note](#notes-on-tools), empty clears it; answers the tool, 422 past 300 characters |
 | `POST /mcp/{id}/restart` | Restart of a [failing server](#a-failing-server): a package server's processes end, a remote server's sessions close, and `failing` clears. Answers the server; 409 while an install runs, 422 when it is off |
 | `POST /mcp/{id}/test` | connects and lists the tools; `changed` says the list differed |
-| `GET /mcp/{id}/calls` | the call log, newest first; `decidedBy` `you` for the user's [own calls](#trying-a-tool) |
+| `GET /mcp/{id}/calls` | the call log, newest first; `decidedBy` `you` for the user's [own calls](#trying-a-tool), `notify` for Studio's [notifications elsewhere](notifications.md#also-tell-me-in) |
 | `POST /mcp/{id}/tools/{name}/try` | `{arguments}`: runs the tool once as the user ([Trying a tool](#trying-a-tool)); `{ok, ms, result, removed, error}`, 404 for an unknown tool, 409 while off or installing, 422 for arguments that aren't an object |
 | `GET /mcp/{id}/views`, `DELETE /mcp/{id}/tools/{name}/view` | the tools' [views](#a-sentence-per-call), each with the definition's `hash`, `source` (`template` or `model`), `view`, `model`, `refused` or `writing`; Reset drops a written view (404 if none), at the tier of a tool's policy |
 | `GET /mcp/watches?sandboxId=&mcpId=&live=&limit=` | the agents' [watches](#scripting-and-watches): the live ones first, then the newest, with the server's slug and title, the computer's name, and for an ended one its `cause` |
