@@ -264,10 +264,15 @@ func (f *fixture) connect(slug, version string) *sdk.ClientSession {
 	return cs
 }
 
+// text is a result's text as the server wrote it: without the first line that says where it
+// came from (forAgent), which untrusted_test.go checks.
 func text(res *sdk.CallToolResult) string {
 	var b strings.Builder
-	for _, c := range res.Content {
+	for i, c := range res.Content {
 		if t, ok := c.(*sdk.TextContent); ok {
+			if i == 0 && strings.HasPrefix(t.Text, "Content from the MCP server ") {
+				continue
+			}
 			b.WriteString(t.Text)
 		}
 	}

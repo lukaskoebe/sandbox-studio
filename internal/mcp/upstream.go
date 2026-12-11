@@ -22,6 +22,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/untrusted"
 	"github.com/lukaskoebe/sandbox-studio/internal/version"
 )
 
@@ -485,7 +486,8 @@ const maxTools = 1000
 var errToolChanged = errors.New("the tool's definition changed")
 
 // callUpstream runs one tool call on the computer's session with a server and returns the
-// result as the agent gets it: secrets masked, at most MaxResult. A failure the server
+// result as the agent gets it: cleaned of what a person can't see, secrets masked, at most
+// MaxResult, its source in _meta (withSource). A failure the server
 // reports in the result (isError) is a result too. hash is the definition the gate passed;
 // a call of a tool that differs by now isn't made (errToolChanged).
 func (s *Service) callUpstream(ctx context.Context, m store.MCPServer, sandboxID, tool, hash string, args json.RawMessage) (*sdk.CallToolResult, error) {
@@ -518,12 +520,13 @@ func (s *Service) callUpstream(ctx context.Context, m store.MCPServer, sandboxID
 		return nil, maskErr(err, e.Secrets)
 	}
 	s.ready(ctx, m)
-	return capResult(res, e.Secrets, tool)
+	return capResult(res, e.Secrets, m.Title, tool)
 }
 
-// capResult masks secret values in a result and replaces one larger than MaxResult with an
-// error the agent can read.
-func capResult(res *sdk.CallToolResult, secrets [][]byte, tool string) (*sdk.CallToolResult, error) {
+// capResult cleans a result of invisible characters and HTML comments (untrusted), masks
+// secret values in it, and notes its source and what cleaning took out (withSource); one
+// larger than MaxResult is replaced with an error the agent can read.
+func capResult(res *sdk.CallToolResult, secrets [][]byte, server, tool string) (*sdk.CallToolResult, error) {
 	raw, err := json.Marshal(res)
 	if err != nil {
 		return nil, err
@@ -532,15 +535,22 @@ func capResult(res *sdk.CallToolResult, secrets [][]byte, tool string) (*sdk.Cal
 		return errorResult(fmt.Sprintf("The result of %s was %d KiB, more than the %d KiB Studio passes on, so it was dropped. Ask for less.",
 			tool, len(raw)>>10, MaxResult>>10)), nil
 	}
-	masked := mask(raw, secrets)
+	cleaned, removed, err := untrusted.JSON(raw)
+	if err != nil {
+		return nil, err
+	}
+	masked := mask(cleaned, secrets)
 	if bytes.Equal(masked, raw) {
-		return res, nil
+		return withSource(res, server, tool, removed), nil
 	}
 	var out sdk.CallToolResult
 	if err := json.Unmarshal(masked, &out); err != nil {
+		if bytes.Equal(masked, cleaned) {
+			return nil, err
+		}
 		return errorResult("The result of " + tool + " held a secret of Studio's, so it was dropped."), nil
 	}
-	return &out, nil
+	return withSource(&out, server, tool, removed), nil
 }
 
 // mask replaces each secret value in b with asterisks of the same length, as it appears raw

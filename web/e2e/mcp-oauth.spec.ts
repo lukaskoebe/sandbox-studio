@@ -122,7 +122,7 @@ test("an MCP server that wants an OAuth sign-in: Sign in, refresh fails, Sign in
     .toEqual(["create_issue", "search"])
   const found = await call("search", { query: "login" })
   expect(found.error).toBeUndefined()
-  expect(found.result?.content[0].text).toBe("found 1 issue for login")
+  expect(found.result?.content[1].text).toBe("found 1 issue for login")
 
   // The grant is revoked at the provider: the refresh fails, the agent gets an error that
   // names Studio, not a 401, and a card on Home asks for a new sign-in.
@@ -146,7 +146,7 @@ test("an MCP server that wants an OAuth sign-in: Sign in, refresh fails, Sign in
   await expect(card).toHaveCount(0)
   const again = await call("search", { query: "back" })
   expect(again.error).toBeUndefined()
-  expect(again.result?.content[0].text).toBe("found 1 issue for back")
+  expect(again.result?.content[1].text).toBe("found 1 issue for back")
 
   // Sign out: the server waits for a sign-in again.
   await page.goto(`/e/${env}/settings/mcp`)

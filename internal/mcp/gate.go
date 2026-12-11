@@ -418,7 +418,21 @@ func (s *Service) callResult(_ context.Context, a store.Approval) (map[string]an
 		}
 	case CallDone:
 		var res any
-		_ = json.Unmarshal(p.Result, &res)
+		var r sdk.CallToolResult
+		if err := json.Unmarshal(p.Result, &r); err == nil {
+			if plain, src, ok := takeSource(&r); ok {
+				out["source"] = src.line()
+				if note := src.note(); note != "" {
+					out["removed"] = note
+				}
+				if b, err := json.Marshal(plain); err == nil {
+					_ = json.Unmarshal(b, &res)
+				}
+			}
+		}
+		if res == nil {
+			_ = json.Unmarshal(p.Result, &res)
+		}
 		out["result"] = res
 		if r, ok := res.(map[string]any); ok && r["isError"] == true {
 			out["status"] = CallFailed

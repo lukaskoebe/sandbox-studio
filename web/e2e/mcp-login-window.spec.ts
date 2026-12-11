@@ -72,7 +72,7 @@ test("a local MCP server's sign-in in Studio's login window: the provider, the r
       wait: true,
     }))!
   await expect.poll(async () => (await call("")).tools).toContain("account")
-  expect((await call("account")).result?.content[0].text).toBe(
+  expect((await call("account")).result?.content[1].text).toBe(
     "not signed in: Studio asked the user to sign in"
   )
   await expect.poll(async () => (await brokerCards(api, env)).length).toBe(1)
@@ -124,7 +124,7 @@ test("a local MCP server's sign-in in Studio's login window: the provider, the r
   await expect(page.getByText(`Signed in to ${title}`)).toBeVisible()
   await expect(card).toHaveCount(0)
   expect((await brokerCards(api, env)).length).toBe(0)
-  expect((await call("account")).result?.content[0].text).toMatch(
+  expect((await call("account")).result?.content[1].text).toMatch(
     /^signed in with token access-/
   )
   expect((await api.json<LoginWindow>("GET", windowURL))!).toMatchObject({

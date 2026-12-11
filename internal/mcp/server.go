@@ -142,7 +142,8 @@ func usable(m store.MCPServer) error {
 
 // callForAgent passes a call through the gate: an allowed tool's call goes upstream at once,
 // a tool at review raises an mcp.call card first, and an off or unknown tool is refused. A
-// call the user edited before it ran answers with what they changed first.
+// call the user edited before it ran answers with what they changed first; the server's answer
+// says where it came from (forAgent).
 func (s *Service) callForAgent(ctx context.Context, sb store.Sandbox, slug string, p *sdk.CallToolParamsRaw) (*sdk.CallToolResult, error) {
 	m, err := s.assigned(ctx, sb, slug)
 	if err != nil {
@@ -156,7 +157,7 @@ func (s *Service) callForAgent(ctx context.Context, sb store.Sandbox, slug strin
 	}
 	res, edit, g, err := s.gateCall(ctx, sb, m, p.Name, p.Arguments, false)
 	if err != nil || g == nil {
-		return withEdit(res, edit), err
+		return withEdit(forAgent(res), edit), err
 	}
 	if g.kind == gateWaiting && g.message == "" {
 		return textResult(fmt.Sprintf("Queued for review (approval %s): the user decides on Studio's Home whether this call of %s runs. "+

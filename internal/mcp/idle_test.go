@@ -201,7 +201,7 @@ func TestStopIdleLongCall(t *testing.T) {
 	}
 	release()
 	r := <-got
-	if r.err != nil || r.res.IsError || !strings.Contains(r.res.Content[0].(*sdk.TextContent).Text, "computer=") {
+	if r.err != nil || r.res.IsError || !strings.Contains(text(r.res), "computer=") {
 		t.Fatalf("the long call: %+v %v", r.res, r.err)
 	}
 

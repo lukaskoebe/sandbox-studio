@@ -182,7 +182,7 @@ test("a computer calls a local MCP server, which runs in a broker VM with the ke
   expect((await call("")).tools?.sort()).toEqual(["lookup", "search"])
   const found = await call("search", { query: "login" })
   expect(found.error).toBeUndefined()
-  expect(found.result?.content[0].text).toBe(
+  expect(found.result?.content[1].text).toBe(
     `found 1 issue for login, in the process of ${id}`
   )
 
@@ -209,7 +209,7 @@ test("a computer calls a local MCP server, which runs in a broker VM with the ke
         "GET",
         `/api/e2e/sandboxes/${id}/mcp/${lookup.id}`
       ))!
-      return c.done ? (c.error ?? c.result?.content[0].text) : undefined
+      return c.done ? (c.error ?? c.result?.content[1].text) : undefined
     })
     .toBe("200 hello from mcp.example.test")
 

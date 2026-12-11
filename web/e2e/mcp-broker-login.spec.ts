@@ -92,7 +92,7 @@ test("a local MCP server's program asks for a sign-in: the card, the user's own 
 
   // The program wants a sign-in: it opened the provider's page, and Studio raised a card.
   const first = await call("account")
-  expect(first.result?.content[0].text).toBe(
+  expect(first.result?.content[1].text).toBe(
     "not signed in: Studio asked the user to sign in"
   )
   await expect.poll(async () => (await brokerCards(api, env)).length).toBe(1)
@@ -147,7 +147,7 @@ test("a local MCP server's program asks for a sign-in: the card, the user's own 
   await card.getByRole("button", { name: "Hand it over" }).click()
   await expect(card).toHaveCount(0)
   const signedIn = await call("account")
-  expect(signedIn.result?.content[0].text).toMatch(
+  expect(signedIn.result?.content[1].text).toMatch(
     /^signed in with token access-/
   )
 
@@ -165,7 +165,7 @@ test("a local MCP server's program asks for a sign-in: the card, the user's own 
   await confirm.getByRole("button", { name: "Forget the sign-in" }).click()
   await expect(region).toContainText("No sign-in through Studio yet")
   const forgotten = await call("account")
-  expect(forgotten.result?.content[0].text).toBe(
+  expect(forgotten.result?.content[1].text).toBe(
     "not signed in: Studio asked the user to sign in"
   )
   await expect.poll(async () => (await brokerCards(api, env)).length).toBe(1)
@@ -212,7 +212,7 @@ test("a local MCP server's program that prints a device code: the card shows it"
       wait: true,
     }))!
   await expect.poll(async () => (await call("")).tools).toContain("account")
-  expect((await call("account")).result?.content[0].text).toBe(
+  expect((await call("account")).result?.content[1].text).toBe(
     "not signed in: Studio asked the user to sign in"
   )
 

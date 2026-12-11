@@ -15,6 +15,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/untrusted"
 )
 
 // Watches (docs/design/mcp-scripting.md#watches): `studio mcp watch` has Studio call a read
@@ -830,7 +831,11 @@ func newsText(w store.MCPWatch, p WatchPayload) string {
 		for strings.Contains(w.Result, fence) {
 			fence += "`"
 		}
-		fmt.Fprintf(&b, "\n\n%s\n%s\n%s", fence, w.Result, fence)
+		title := p.Title
+		if title == "" {
+			title = p.Slug
+		}
+		fmt.Fprintf(&b, "\n\n%s\n%s\n%s\n%s", untrusted.Source("the MCP server "+title+" ("+w.Tool+")"), fence, w.Result, fence)
 	}
 	if w.State == store.WatchFired {
 		b.WriteString("\n\nIt ended; `studio mcp watch` starts another.")
