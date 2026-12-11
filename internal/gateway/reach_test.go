@@ -65,14 +65,13 @@ func TestUnreachableRules(t *testing.T) {
 func TestPrivateHostUnreachable(t *testing.T) {
 	fakeHostAddrs(t, "192.168.178.40", "192.168.178.1", "10.1.2.3", "1.2.3.63", "fd00::40")
 	g := &Gateway{}
-	const toHost = "For a service on this machine, open its port under This machine and connect to host.studio.internal instead."
 	cases := []struct {
 		host, want string
 	}{
-		{"192.168.178.40", "192.168.178.40 is this machine's own address, which computers never reach by address. " + toHost},
+		{"192.168.178.40", "192.168.178.40 is this machine's own address, which computers never reach by address."},
 		{"192.168.178.20", ""},
-		{"192.168.178.0/24", "Computers reach every address in 192.168.178.0/24 except this machine's own, 192.168.178.1 and 192.168.178.40. " + toHost},
-		{"10.1.0.0/16", "Computers reach every address in 10.1.0.0/16 except this machine's own, 10.1.2.3. " + toHost},
+		{"192.168.178.0/24", "Computers reach every address in 192.168.178.0/24 except this machine's own, 192.168.178.1 and 192.168.178.40."},
+		{"10.1.0.0/16", "Computers reach every address in 10.1.0.0/16 except this machine's own, 10.1.2.3."},
 		{"172.16.0.0/12", ""},
 		{"git.company.local", ""},
 		{"*.company.local", ""},
@@ -85,7 +84,7 @@ func TestPrivateHostUnreachable(t *testing.T) {
 
 	fakeHostAddrs(t, "192.168.0.1", "192.168.16.1", "192.168.32.1", "192.168.48.1", "192.168.178.40")
 	if got, want := g.PrivateHostUnreachable(store.PrivateHost{Host: "192.168.0.0/16"}),
-		"Computers reach every address in 192.168.0.0/16 except this machine's own, 192.168.0.1, 192.168.16.1, 192.168.32.1 and 2 more. "+toHost; got != want {
+		"Computers reach every address in 192.168.0.0/16 except this machine's own, 192.168.0.1, 192.168.16.1, 192.168.32.1 and 2 more."; got != want {
 		t.Errorf("many:\n got %q\nwant %q", got, want)
 	}
 

@@ -9538,6 +9538,8 @@ export interface components {
             ports: number[] | null;
             /** @description Read-only: why sandboxes don't reach some of the addresses the entry lists, such as an address of this computer; empty when they reach them all or Studio can't tell */
             unreachable?: string;
+            /** @description Read-only: what to do about Unreachable, such as opening the service's port under This machine; empty with it */
+            unreachableFix?: string;
         };
         PrivateHostInput: {
             /** @description A host name or a wildcard, such as git.company.local or *.company.local, a private IPv4 address such as 192.168.178.20, or a range such as 192.168.178.0/24 */

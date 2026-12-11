@@ -597,12 +597,12 @@ function HostUnreachable({
   const closed = open ? ports.filter((p) => !open.includes(p)) : []
   const many = ports.length > 1
   // Once its ports are open under This machine, the line below says how computers reach them:
-  // the note keeps why the address isn't, without the advice to open them (internal/gateway's
-  // PrivateHostUnreachable ends with it).
+  // the note keeps why the address isn't, without the advice to open them.
   const opened = isAddress(entry.host) && !!open && closed.length === 0
-  const note = opened
-    ? (entry.unreachable ?? "").split(" For a service on this machine,")[0]
-    : entry.unreachable
+  const note =
+    opened || !entry.unreachableFix
+      ? entry.unreachable
+      : `${entry.unreachable} ${entry.unreachableFix}`
   return (
     <span className="grid justify-items-start gap-1.5">
       <span

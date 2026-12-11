@@ -15,6 +15,8 @@ type PrivateHost struct {
 	Ports []int  `json:"ports" doc:"Ports the host may be reached on. Empty means 80 and 443"`
 	// Unreachable is filled in by the API, never stored.
 	Unreachable string `json:"unreachable,omitempty" doc:"Read-only: why sandboxes don't reach some of the addresses the entry lists, such as an address of this computer; empty when they reach them all or Studio can't tell"`
+	// UnreachableFix is filled in by the API with Unreachable, never stored.
+	UnreachableFix string `json:"unreachableFix,omitempty" doc:"Read-only: what to do about Unreachable, such as opening the service's port under This machine; empty with it"`
 }
 
 // PrivateHosts returns the private hosts of an environment.

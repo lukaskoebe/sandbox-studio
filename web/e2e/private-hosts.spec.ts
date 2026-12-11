@@ -154,9 +154,17 @@ test("an entry for this machine's own address says so, and opens its port under 
   env,
 }) => {
   const host = "192.168.178.40"
-  const note =
-    "192.168.178.40 is this machine's own address, which computers never reach by address. For a service on this machine, open its port under This machine and connect to host.studio.internal instead."
-  type Entry = { host: string; ports: number[] | null; unreachable?: string }
+  const why =
+    "192.168.178.40 is this machine's own address, which computers never reach by address."
+  const fix =
+    "For a service on this machine, open its port under This machine and connect to host.studio.internal instead."
+  const note = `${why} ${fix}`
+  type Entry = {
+    host: string
+    ports: number[] | null
+    unreachable?: string
+    unreachableFix?: string
+  }
   const url = `/api/environments/${env}/private-hosts`
   const before = (await api.json<Entry[] | null>("GET", url)) ?? []
   // Which addresses are this machine's differs from one machine to the next, so the list Studio
@@ -168,7 +176,7 @@ test("an entry for this machine's own address says so, and opens its port under 
     await route.fulfill({
       response,
       json: list.map((h) =>
-        h.host === host ? { ...h, unreachable: note } : h
+        h.host === host ? { ...h, unreachable: why, unreachableFix: fix } : h
       ),
     })
   })
@@ -199,9 +207,7 @@ test("an entry for this machine's own address says so, and opens its port under 
     )
     await expect(row.getByRole("button", { name: /^Open port/ })).toHaveCount(0)
     // The note no longer says to open the port that is open.
-    await expect(row.getByRole("note")).toHaveText(
-      "192.168.178.40 is this machine's own address, which computers never reach by address."
-    )
+    await expect(row.getByRole("note")).toHaveText(why)
     await expect
       .poll(() =>
         api.json<number[]>("GET", `/api/environments/${env}/host-ports`)

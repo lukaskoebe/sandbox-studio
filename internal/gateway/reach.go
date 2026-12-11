@@ -108,6 +108,9 @@ func (g *Gateway) closedHostPorts(ctx context.Context, r store.Rule) string {
 	return fmt.Sprintf("Ports %s of this computer are not open to sandboxes: open them in Settings → Ports and LAN.", strings.Join(closed, ", "))
 }
 
+// OwnAddressFix is what to do about an entry that PrivateHostUnreachable finds unreachable.
+const OwnAddressFix = "For a service on this machine, open its port under This machine and connect to host.studio.internal instead."
+
 // PrivateHostUnreachable says which addresses that local network entry h lists no sandbox
 // reaches, or "" when it reaches them all (or the gateway can't tell: a name's addresses aren't
 // looked up here, and nothing is said before the host's own addresses could be read). This
@@ -132,12 +135,11 @@ func (g *Gateway) PrivateHostUnreachable(h store.PrivateHost) string {
 	if len(own) == 0 {
 		return ""
 	}
-	const toHost = "For a service on this machine, open its port under This machine and connect to host.studio.internal instead."
 	if prefix.IsSingleIP() {
-		return fmt.Sprintf("%s is this machine's own address, which computers never reach by address. %s", own[0], toHost)
+		return fmt.Sprintf("%s is this machine's own address, which computers never reach by address.", own[0])
 	}
 	slices.SortFunc(own, netip.Addr.Compare)
-	return fmt.Sprintf("Computers reach every address in %s except this machine's own, %s. %s", prefix, listAddrs(own), toHost)
+	return fmt.Sprintf("Computers reach every address in %s except this machine's own, %s.", prefix, listAddrs(own))
 }
 
 // listAddrs names addresses in a sentence, the first three and how many more.

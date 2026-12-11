@@ -101,7 +101,9 @@ func (s *Server) registerPrivateHosts(api huma.API) {
 func (s *Server) withHostReach(list []store.PrivateHost) []store.PrivateHost {
 	if s.Reach != nil {
 		for i := range list {
-			list[i].Unreachable = s.Reach.PrivateHostUnreachable(list[i])
+			if why := s.Reach.PrivateHostUnreachable(list[i]); why != "" {
+				list[i].Unreachable, list[i].UnreachableFix = why, gateway.OwnAddressFix
+			}
 		}
 	}
 	return list
