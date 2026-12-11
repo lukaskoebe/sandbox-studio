@@ -109,9 +109,30 @@ changes, update the thresholds in the same commit and say why.
 
 - `memory.Embedder` has a production implementation (`Llama`: embeddinggemma-300m Q8_0
   through llama.cpp, loaded with yzma) and a deterministic `FakeEmbedder` for tests.
-  `TestLlamaEmbeds` runs the real model when `STUDIO_EMBED_ASSETS` names a directory with
-  the pinned assets, such as `~/.local/share/sandbox-studio/memory`; run it after changing
-  `llama.go` or the pinned build. embeddinggemma attends both ways, so llama.cpp gives its
+  `TestLlamaEmbeds` runs the real model in the test's process and `TestLlamaEmbedsChild` in
+  a child process, as Studio does, when `STUDIO_EMBED_ASSETS` names a directory with the
+  pinned assets, such as `~/.local/share/sandbox-studio/memory`; run them after changing
+  `llama.go`, `embedchild.go` or the pinned build.
+- The model runs in a child process, never in Studio's own (`embedchild.go`): llama.cpp is
+  native code, and a fault in it ends the process it runs in (on Windows CI the test that
+  embeds ended its process without a word about once in 15 runs). Studio downloads the
+  assets, then starts its own binary with the hidden command `__memory-embed`, the library
+  directory and the model's path, an environment with only what finds libraries (`PATH`,
+  `LD_LIBRARY_PATH`, `NIX_LD*`, `DYLD_*`, the temp dirs), and ties it to itself: Pdeathsig on
+  Linux, a job object that kills on close on Windows, and on every system the child ends when
+  its stdin closes. The child says hello with the protocol's version at once (a binary
+  replaced on disk speaks another, which makes the embedder unavailable until Studio
+  restarts), loads the model and says its dimensions, then embeds one newline-delimited JSON
+  request at a time (`{id, kind, title, text}` → `{id, vector | error}`). Starting (15 s),
+  loading (3 min) and each embedding (2 min) have their own times. A child that crashes or
+  doesn't answer fails the embedding in flight: the worker's chunk stays without a vector and
+  the next sweep, a minute later, embeds it; a search embeds its query and falls back to
+  BM25 (`not_ready`). The next embedding starts a new child after a backoff (1 s, doubling,
+  at most 30 s). After 5 failures within 10 minutes the embedder is unavailable until Studio
+  restarts, like a library that doesn't load. Each failure is logged with the exit status (on
+  Windows the NTSTATUS, such as `0xC0000005`) and the last 8 KB of the child's stderr, where
+  llama.cpp writes its errors. The model is loaded once, in the child: about 420 MB resident
+  on Linux, 355 MB of it the mapped model and libraries; Studio's process holds none of it. embeddinggemma attends both ways, so llama.cpp gives its
   context no KV memory (`llama_get_memory` is NULL) and `embed` clears memory only when
   there is some. Up to v0.3.2 it cleared unconditionally, every embedding failed with
   "invalid memory handle", and search ran on BM25 alone.

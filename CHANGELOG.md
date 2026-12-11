@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A crash in the embedding model no longer takes Studio down.** Teammate memory's model
+  (llama.cpp) now runs in a process of its own instead of in Studio's. If it crashes, Studio
+  logs how it ended and what it wrote, the memory being embedded is embedded again a minute
+  later, search uses keywords meanwhile, and the model starts again. After five crashes in ten
+  minutes Studio stops restarting it until Studio restarts, and the Runtime settings say so.
+  The model takes no more memory than before.
 - **Agents start each session with less of their context taken.** Studio's MCP server now
   lists only the memory, task and sandbox tools, 13 KB of definitions instead of 30 KB. Pull
   requests, pushes, reminders and soul proposals are `studio` commands the agent's
