@@ -159,12 +159,16 @@ jobs:
             echo "::warning::This runner has no Hypervisor.framework (no nested virtualization); the sandbox boot is skipped."
             echo "boot=false" >> "$GITHUB_OUTPUT"
           fi
-      # Teammate memory embeds on the host with llama.cpp: the real model on each OS (spike S9).
+      # Teammate memory embeds on the host with llama.cpp: the real model on each OS (spike S9),
+      # as Studio runs it, in a child process, then loaded in the test's own process (apart, so
+      # a native crash in the second still lets the first report).
       - name: Local embeddings
         timeout-minutes: 15
         env:
           CGO_ENABLED: "1"
-        run: STUDIO_EMBED_ASSETS="$RUNNER_TEMP/embed" go test -tags "$GO_TAGS" -run '^TestLlamaEmbeds$' -v ./internal/memory/
+        run: |
+          STUDIO_EMBED_ASSETS="$RUNNER_TEMP/embed" go test -tags "$GO_TAGS" -run '^TestLlamaEmbedsChild$' -v ./internal/memory/
+          STUDIO_EMBED_ASSETS="$RUNNER_TEMP/embed" go test -tags "$GO_TAGS" -run '^TestLlamaEmbeds$' -v ./internal/memory/
       - name: Create a sandbox and wait until its agent connects
         if: steps.doctor.outputs.boot != 'false'
         timeout-minutes: 25

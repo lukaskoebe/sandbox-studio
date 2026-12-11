@@ -123,6 +123,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == mcp.JQChildCommand {
 		os.Exit(mcp.RunJQChild(os.Stdin, os.Stdout))
 	}
+	// The embedding model runs in a process of this binary too (internal/memory/embedchild.go).
+	if len(os.Args) > 1 && os.Args[1] == memory.EmbedChildCommand {
+		os.Exit(memory.RunEmbedChild(os.Stdin, os.Stdout, os.Args[2:]))
+	}
 	addr := flag.String("addr", "127.0.0.1:7878", "listen address (loopback only)")
 	image := flag.String("image", defaultImage(), "base image for new sandboxes")
 	noBrowser := flag.Bool("no-browser", false, "don't open the login link in the browser on start")
@@ -581,9 +585,9 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		}
 	}()
 
-	// Memory embeds in the background. The model is downloaded on the first memory write,
-	// never at startup.
-	embedder := &memory.Llama{Assets: memory.DefaultAssets(filepath.Join(p.Data, "memory"))}
+	// Memory embeds in the background, with the model in a child process. The model is
+	// downloaded on the first memory write, never at startup.
+	embedder := &memory.Llama{Assets: memory.DefaultAssets(filepath.Join(p.Data, "memory")), Log: log}
 	mem := memory.New(st.DB(), embedder, log)
 	memDone := make(chan struct{})
 	go func() { defer close(memDone); mem.Run(ctx) }()

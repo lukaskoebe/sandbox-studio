@@ -1,0 +1,336 @@
+package memory
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeEmbedChild stands in for RunEmbedChild in the test binary (TestMain), as mode says:
+//
+//   - fake-ok embeds each text as (its length, 1, 0)
+//   - fake-crash-once crashes on its first request unless crashed is next to the model, which
+//     it writes first: the next child works
+//   - fake-crash-always crashes on each request
+//   - fake-hang never answers a request
+//   - fake-slow-answer answers each request after 300 ms
+//   - fake-version says hello in another protocol's version
+//   - fake-slow says nothing for a minute
+//   - fake-unavailable can't load its library
+//   - fake-env answers with the names of its environment's variables, as its error
+func fakeEmbedChild(in io.Reader, out io.Writer, mode, modelPath string) int {
+	say := func(v any) {
+		b, _ := json.Marshal(v)
+		_, _ = out.Write(append(b, '\n'))
+	}
+	switch mode {
+	case "fake-slow":
+		time.Sleep(time.Minute)
+		return 0
+	case "fake-version":
+		fmt.Fprintf(out, "%s99\n", embedHelloPrefix)
+		_, _ = io.Copy(io.Discard, in)
+		return 0
+	}
+	fmt.Fprintf(out, "%s%d\n", embedHelloPrefix, embedProtocol)
+	if mode == "fake-unavailable" {
+		say(embedLoaded{Error: "load llama.cpp: no such library", Fix: "Install it.", Unavailable: true})
+		return 1
+	}
+	say(embedLoaded{Dims: 3})
+	dec := json.NewDecoder(in)
+	for {
+		var req embedRequest
+		if err := dec.Decode(&req); err != nil {
+			return 0
+		}
+		marker := filepath.Join(filepath.Dir(modelPath), "crashed")
+		switch mode {
+		case "fake-crash-once":
+			if _, err := os.Stat(marker); err != nil {
+				_ = os.WriteFile(marker, nil, 0o600)
+				fmt.Fprintln(os.Stderr, "ggml: a fault in the stand-in")
+				return 3
+			}
+		case "fake-crash-always":
+			fmt.Fprintln(os.Stderr, "ggml: a fault in the stand-in")
+			return 3
+		case "fake-hang":
+			time.Sleep(time.Minute)
+		case "fake-slow-answer":
+			time.Sleep(300 * time.Millisecond)
+		case "fake-env":
+			var names []string
+			for _, kv := range os.Environ() {
+				names = append(names, strings.SplitN(kv, "=", 2)[0])
+			}
+			say(embedReply{ID: req.ID, Error: strings.Join(names, ",")})
+			continue
+		}
+		say(embedReply{ID: req.ID, Vector: []float32{float32(len(req.Text)), 1, 0}})
+	}
+}
+
+// fakeLlama is a Llama whose child is fakeEmbedChild in mode, with times short for a test.
+// Its log goes to the returned buffer.
+func fakeLlama(t *testing.T, mode string) (*Llama, *syncBuffer) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "m.gguf"), []byte("model"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "m.gguf.sha256"), []byte("00\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	short := func(v *time.Duration, d time.Duration) {
+		old := *v
+		*v = d
+		t.Cleanup(func() { *v = old })
+	}
+	short(&embedSpawn, 10*time.Second)
+	short(&restartBackoff, 10*time.Millisecond)
+	short(&maxBackoff, 50*time.Millisecond)
+	logs := &syncBuffer{}
+	l := &Llama{
+		Assets: Assets{Dir: dir, LibDir: mode, Model: Asset{URL: "https://example.invalid/m.gguf", SHA256: "00"}},
+		Log:    slog.New(slog.NewTextHandler(logs, nil)),
+	}
+	t.Cleanup(l.Close)
+	return l, logs
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// TestEmbedChild: Prepare starts the child, and embeddings go to it; Close ends it.
+func TestEmbedChild(t *testing.T) {
+	l, _ := fakeLlama(t, "fake-ok")
+	if _, err := l.EmbedDocument(t.Context(), "t", "x"); err == nil {
+		t.Fatal("embedded before Prepare")
+	}
+	if err := l.Prepare(t.Context()); err != nil || !l.Ready() {
+		t.Fatalf("prepare: %v, ready %v", err, l.Ready())
+	}
+	for _, text := range []string{"one", "three"} {
+		v, err := l.EmbedQuery(t.Context(), text)
+		if err != nil || len(v) != 3 || v[0] != float32(len(text)) {
+			t.Fatalf("%q: %v, %v", text, v, err)
+		}
+	}
+	c := l.child
+	l.Close()
+	select {
+	case <-c.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the child still runs after Close")
+	}
+	if l.Ready() {
+		t.Fatal("ready after Close")
+	}
+}
+
+// TestEmbedChildCrash: a child that crashes mid-request fails that embedding, with its exit
+// status and stderr in Studio's log, and the next embedding starts a new child.
+func TestEmbedChildCrash(t *testing.T) {
+	l, logs := fakeLlama(t, "fake-crash-once")
+	restartBackoff = 300 * time.Millisecond // fakeLlama puts it back
+	maxBackoff = time.Second
+	if err := l.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := l.EmbedDocument(t.Context(), "t", "abc")
+	if err == nil || !strings.Contains(err.Error(), "failed while embedding") || !strings.Contains(err.Error(), "exit status 3") {
+		t.Fatalf("got %v", err)
+	}
+	if errors.As(err, new(Unavailable)) || !l.Ready() || l.Failure() != nil {
+		t.Fatalf("one crash made it unavailable: %v", err)
+	}
+	if s := logs.String(); !strings.Contains(s, "a fault in the stand-in") || !strings.Contains(s, "exit status 3") {
+		t.Fatalf("the log has no stderr or status: %s", s)
+	}
+	// Within the backoff it doesn't start one.
+	if _, err := l.EmbedDocument(t.Context(), "t", "abc"); err == nil || !strings.Contains(err.Error(), "starts again in") {
+		t.Fatalf("within the backoff: %v", err)
+	}
+	time.Sleep(400 * time.Millisecond)
+	v, err := l.EmbedDocument(t.Context(), "t", "abcd")
+	if err != nil || v[0] != 4 {
+		t.Fatalf("after the restart: %v, %v", v, err)
+	}
+}
+
+// TestEmbedChildCrashLoop: after crashLimit crashes, it is Unavailable until Studio restarts
+// and starts no more children.
+func TestEmbedChildCrashLoop(t *testing.T) {
+	l, _ := fakeLlama(t, "fake-crash-always")
+	if err := l.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	for range crashLimit {
+		time.Sleep(60 * time.Millisecond) // past the backoff
+		_, err = l.EmbedDocument(t.Context(), "t", "abc")
+		if err == nil {
+			t.Fatal("embedded")
+		}
+	}
+	var u Unavailable
+	if !errors.As(err, &u) || !strings.Contains(err.Error(), fmt.Sprintf("failed %d times", crashLimit)) {
+		t.Fatalf("after %d crashes: %v", crashLimit, err)
+	}
+	if l.Ready() || l.Failure() == nil {
+		t.Fatalf("ready %v, failure %v", l.Ready(), l.Failure())
+	}
+	if l.child != nil {
+		t.Fatal("a child runs")
+	}
+	time.Sleep(60 * time.Millisecond)
+	if _, err := l.EmbedDocument(t.Context(), "t", "abc"); !errors.As(err, &u) {
+		t.Fatalf("after: %v", err)
+	}
+	if err := l.Prepare(t.Context()); !errors.As(err, &u) {
+		t.Fatalf("Prepare after: %v", err)
+	}
+}
+
+// TestEmbedChildHang: a child that doesn't answer within embedTimeout is ended, and the
+// embedding fails.
+func TestEmbedChildHang(t *testing.T) {
+	l, _ := fakeLlama(t, "fake-hang")
+	old := embedTimeout
+	embedTimeout = 300 * time.Millisecond
+	defer func() { embedTimeout = old }()
+	if err := l.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	c := l.child
+	start := time.Now()
+	_, err := l.EmbedDocument(t.Context(), "t", "abc")
+	if err == nil || !strings.Contains(err.Error(), "no answer within") || !strings.Contains(err.Error(), "ended by Studio") {
+		t.Fatalf("got %v", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("it took %s", took)
+	}
+	select {
+	case <-c.done:
+	default:
+		t.Fatal("the hung child still runs")
+	}
+}
+
+// TestEmbedChildCanceled: a caller that gives up leaves the child to finish; the next call
+// skips that answer and gets its own.
+func TestEmbedChildCanceled(t *testing.T) {
+	l, _ := fakeLlama(t, "fake-slow-answer")
+	if err := l.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := l.EmbedQuery(ctx, "a"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v", err)
+	}
+	v, err := l.EmbedQuery(t.Context(), "abcde")
+	if err != nil || v[0] != 5 {
+		t.Fatalf("got %v, %v", v, err)
+	}
+}
+
+// TestEmbedChildProtocol: a child of another protocol's version is a binary replaced on disk:
+// Unavailable until Studio restarts. One that can't load its library is too, with its fix. One
+// slow to start fails the attempt without counting as a crash.
+func TestEmbedChildProtocol(t *testing.T) {
+	t.Run("another version", func(t *testing.T) {
+		l, _ := fakeLlama(t, "fake-version")
+		err := l.Prepare(t.Context())
+		var u Unavailable
+		if !errors.As(err, &u) || !strings.Contains(err.Error(), "Restart Studio") || l.Failure() == nil || l.Ready() {
+			t.Fatalf("got %v", err)
+		}
+	})
+	t.Run("library doesn't load", func(t *testing.T) {
+		l, _ := fakeLlama(t, "fake-unavailable")
+		err := l.Prepare(t.Context())
+		var u Unavailable
+		if !errors.As(err, &u) || u.Fix != "Install it." || !strings.Contains(u.Err.Error(), "no such library") {
+			t.Fatalf("got %v", err)
+		}
+	})
+	t.Run("slow to start", func(t *testing.T) {
+		l, _ := fakeLlama(t, "fake-slow")
+		embedSpawn = 300 * time.Millisecond // fakeLlama puts it back
+		start := time.Now()
+		if err := l.Prepare(t.Context()); !errors.Is(err, errEmbedNotReady) {
+			t.Fatalf("got %v", err)
+		}
+		if took := time.Since(start); took > 5*time.Second {
+			t.Fatalf("it took %s", took)
+		}
+		if l.Failure() != nil || len(l.crashes) != 0 || l.Ready() {
+			t.Fatalf("failure %v, crashes %d", l.Failure(), len(l.crashes))
+		}
+	})
+	t.Run("not Studio", func(t *testing.T) {
+		l, _ := fakeLlama(t, "fake-ok")
+		l.Exe = filepath.Join(t.TempDir(), "gone")
+		if err := l.Prepare(t.Context()); err == nil || errors.As(err, new(Unavailable)) {
+			t.Fatalf("got %v", err)
+		}
+	})
+}
+
+// TestEmbedChildEnv: the child gets none of Studio's environment but what finds libraries.
+func TestEmbedChildEnv(t *testing.T) {
+	t.Setenv("STUDIO_EMBED_TEST_SECRET", "x")
+	l, _ := fakeLlama(t, "fake-env")
+	if err := l.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := l.EmbedQuery(t.Context(), "q")
+	if err == nil || strings.Contains(err.Error(), "STUDIO_EMBED_TEST_SECRET") {
+		t.Fatalf("the child's environment: %v", err)
+	}
+}
+
+// TestEmbedChildWorkerRetries: an embedding lost to a crash isn't lost: the chunk stays
+// pending, and the next round embeds it with a new child.
+func TestEmbedChildWorkerRetries(t *testing.T) {
+	f := newFixture(t)
+	l, _ := fakeLlama(t, "fake-crash-once")
+	svc := New(f.st.DB(), l, nil)
+	if _, err := svc.CreateFact(t.Context(), f.env, FactInput{Scope: "shared", Kind: KindFact, Text: "heron"}, UserOrigin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.EmbedPending(t.Context()); err == nil {
+		t.Fatal("the crash was swallowed")
+	}
+	time.Sleep(20 * time.Millisecond)
+	if n, err := svc.EmbedPending(t.Context()); err != nil || n != 1 {
+		t.Fatalf("retry: %d, %v", n, err)
+	}
+}

@@ -2,33 +2,64 @@ package memory
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"testing"
 )
 
-// TestLlamaEmbeds loads the real model from STUDIO_EMBED_ASSETS, a directory with the pinned
-// assets (such as Studio's data dir's memory/), and embeds three texts: later calls must not trip
-// over state the first left, and the query must be closest to its text. Without the variable it is skipped, as it needs the
-// 300 MB model.
-func TestLlamaEmbeds(t *testing.T) {
+// embedAssets is STUDIO_EMBED_ASSETS, a directory with the pinned assets (such as Studio's
+// data dir's memory/); without it the test is skipped, as it needs the 300 MB model.
+func embedAssets(t *testing.T) string {
+	t.Helper()
 	dir := os.Getenv("STUDIO_EMBED_ASSETS")
 	if dir == "" {
 		t.Skip("STUDIO_EMBED_ASSETS not set")
 	}
-	l := &Llama{Assets: DefaultAssets(dir)}
+	return dir
+}
+
+// TestLlamaEmbeds loads the real model in the test's process and embeds three texts: later
+// calls must not trip over state the first left, and the query must be closest to its text.
+func TestLlamaEmbeds(t *testing.T) {
+	libDir, modelPath, err := DefaultAssets(embedAssets(t)).Ensure(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := loadLlama(libDir, modelPath, os.Stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.close()
+	checkEmbeds(t,
+		func(title, text string) ([]float32, error) { return m.embed(documentPrompt(title, text)) },
+		func(text string) ([]float32, error) { return m.embed(queryPrompt(text)) })
+}
+
+// TestLlamaEmbedsChild is TestLlamaEmbeds the way Studio embeds: with the model in a child
+// process, this test binary again (TestMain).
+func TestLlamaEmbedsChild(t *testing.T) {
+	// A crash's exit status and stderr show in the test's output.
+	l := &Llama{Assets: DefaultAssets(embedAssets(t)), Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
 	if err := l.Prepare(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	a, err := l.EmbedDocument(context.Background(), "deploy", "We deploy on Fridays with make release.")
+	checkEmbeds(t,
+		func(title, text string) ([]float32, error) { return l.EmbedDocument(context.Background(), title, text) },
+		func(text string) ([]float32, error) { return l.EmbedQuery(context.Background(), text) })
+}
+
+func checkEmbeds(t *testing.T, doc func(title, text string) ([]float32, error), query func(string) ([]float32, error)) {
+	t.Helper()
+	a, err := doc("deploy", "We deploy on Fridays with make release.")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := l.EmbedDocument(context.Background(), "lunch", "The cafeteria serves soup on Mondays.")
+	other, err := doc("lunch", "The cafeteria serves soup on Mondays.")
 	if err != nil {
 		t.Fatal(err)
 	}
-	q, err := l.EmbedQuery(context.Background(), "when do we deploy?")
+	q, err := query("when do we deploy?")
 	if err != nil {
 		t.Fatal(err)
 	}

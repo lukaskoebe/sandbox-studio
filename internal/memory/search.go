@@ -181,11 +181,17 @@ func (s *Service) Search(ctx context.Context, envID string, req SearchRequest) (
 	embedded := map[string]bool{}
 	if s.emb != nil && s.emb.Ready() {
 		qv, err := s.emb.EmbedQuery(ctx, req.Query)
-		if err != nil {
-			return nil, err
-		}
-		if vec, err = s.vectors(ctx, envID, scopeIn, scopeArgs, qv, embedded); err != nil {
-			return nil, err
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case err != nil:
+			// Such as its process restarting after a crash: keywords answer meanwhile.
+			s.log.Warn("memory: embedding the query failed; searching by keywords", "err", err)
+			vectorState = "not_ready"
+		default:
+			if vec, err = s.vectors(ctx, envID, scopeIn, scopeArgs, qv, embedded); err != nil {
+				return nil, err
+			}
 		}
 	} else {
 		vectorState = "not_ready"
