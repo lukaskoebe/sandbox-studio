@@ -74,6 +74,7 @@ test("the settings nav opens sections by URL and by click, grouped by what they 
     "Runtime",
     "Ports and LAN",
     "Remote access",
+    "Diagnostics",
     "Name and file",
     "AI providers",
     "Git forges",
@@ -195,6 +196,8 @@ test("every settings section and environment page fits a 390px screen", async ({
     ["runtime", "Runtime"],
     ["ports", "Ports and LAN"],
     ["remote", "Remote access"],
+    ["diagnostics", "Diagnostics"],
+    ["notifications", "Notifications"],
     ["updates", "Updates"],
   ] as const) {
     await page.goto(`/e/${env}/settings/${section}`)
