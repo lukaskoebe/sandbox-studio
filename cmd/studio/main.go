@@ -669,7 +669,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		gitRemote.NoteCall(id, method, params) // a session runs: ~/forge stays current
 		return route(callerChat(ctx, st, id), id, method, params)
 	}
-	go gitRemote.RunForgeFiles(ctx, hub) // ~/forge in the sandboxes that run a session
+	go gitRemote.RunForgeFiles(ctx, forgeHub{hub}) // ~/forge in the sandboxes that run a session, cleaned
 	hub.OnForward = brw.DialForward
 	brw.Runner, brw.VMs, brw.Conns = hub, mgr, conns
 	// An MCP login window runs a browser VM of its own, whose localhost reaches the program

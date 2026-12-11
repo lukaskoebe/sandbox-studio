@@ -108,6 +108,9 @@ func routeCalls(st *store.Store, integs integrations.Set, brw *browser.Service, 
 				log.Warn("tool failed", "tool", method, "sandbox", id, "err", err)
 				return nil, errors.New(method + " failed")
 			}
+			if err == nil && forgeContent[method] {
+				res = fromForge(res, params)
+			}
 			return res, err
 		}
 		if strings.HasPrefix(method, agentproto.BrowserMethodPrefix) {
