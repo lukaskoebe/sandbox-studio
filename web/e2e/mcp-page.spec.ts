@@ -1,10 +1,10 @@
 import {
+  addTracker,
   approvals,
   expect,
   openRow,
   sandboxName,
   test,
-  type Api,
 } from "./fixtures"
 
 // An MCP server's page (docs/mcp.md#the-servers-page): a header with its status, what is wrong
@@ -15,36 +15,13 @@ type Server = { id: string; status: string; installing: boolean }
 
 type Call = { tool: string; decidedBy: string; status: string }
 
-/** Adds a server of the fake upstream for every computer: the tracker, or the chat server. */
-async function addServer(
-  api: Api,
-  env: string,
-  title: string,
-  path: "mcp" | "chat" = "mcp"
-) {
-  return (await api.json<Server>("POST", `/api/environments/${env}/mcp`, {
-    json: JSON.stringify({
-      mcpServers: {
-        tracker: {
-          type: "http",
-          url: `https://mcp.example.test/${path}`,
-          headers: { "X-Api-Key": "${TRACKER_KEY}" },
-        },
-      },
-    }),
-    slug: sandboxName("page"),
-    title,
-    values: { TRACKER_KEY: "e2e-mcp-key" },
-  }))!
-}
-
 test("a server's page opens on its tools, keeps its tab in the URL, and puts a failed install on top", async ({
   page,
   api,
   env,
 }) => {
-  const server = await addServer(api, env, "Page tracker")
-  const url = `/e/${env}/settings/mcp/${server.id}`
+  const mcpId = await addTracker(api, env, sandboxName("page"), "Page tracker")
+  const url = `/e/${env}/settings/mcp/${mcpId}`
   await page.goto(url)
   await expect(
     page.getByRole("heading", { name: "Page tracker" })
@@ -74,7 +51,7 @@ test("a server's page opens on its tools, keeps its tab in the URL, and puts a f
   await expect(page.getByRole("region", { name: "Setup" })).toBeVisible()
   await expect(page.getByRole("region", { name: "Computers" })).toHaveCount(0)
   await page.getByRole("tab", { name: /^Tools/ }).click()
-  await expect(page).toHaveURL(new RegExp(`${server.id}$`))
+  await expect(page).toHaveURL(new RegExp(`${mcpId}$`))
   await page.goBack()
   await expect(page).toHaveURL(/\?tab=runtime$/)
 
@@ -96,7 +73,7 @@ test("a server's page opens on its tools, keeps its tab in the URL, and puts a f
   await expect(
     page.getByRole("button", { name: "Try create_issue" })
   ).toBeDisabled()
-  await api.json("DELETE", `/api/environments/${env}/mcp/${server.id}`)
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
 
   // An install that failed is on top, whatever the tab, with Reinstall and its log.
   const broken = (await api.json<Server>(
@@ -154,8 +131,8 @@ test("Try runs a tool as the user, logs it as theirs, and asks before a destruct
   api,
   env,
 }) => {
-  const server = await addServer(api, env, "Try tracker")
-  await page.goto(`/e/${env}/settings/mcp/${server.id}`)
+  const mcpId = await addTracker(api, env, sandboxName("page"), "Try tracker")
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
 
   // A form from the tool's schema, its required title in place.
   await page.getByRole("button", { name: "Try create_issue" }).click()
@@ -195,17 +172,23 @@ test("Try runs a tool as the user, logs it as theirs, and asks before a destruct
   await expect(rows.first()).toContainText("Done")
   const calls = (await api.json<Call[]>(
     "GET",
-    `/api/environments/${env}/mcp/${server.id}/calls`
+    `/api/environments/${env}/mcp/${mcpId}/calls`
   ))!
   expect(calls.map((c) => [c.tool, c.decidedBy, c.status])).toEqual([
     ["create_issue", "you", "ok"],
     ["create_issue", "you", "ok"],
   ])
-  await api.json("DELETE", `/api/environments/${env}/mcp/${server.id}`)
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
 
   // A tool the server marks destructive asks once more before it runs.
-  const chat = await addServer(api, env, "Try notes", "chat")
-  await page.goto(`/e/${env}/settings/mcp/${chat.id}`)
+  const chatId = await addTracker(
+    api,
+    env,
+    sandboxName("page"),
+    "Try notes",
+    "chat"
+  )
+  await page.goto(`/e/${env}/settings/mcp/${chatId}`)
   const row = page
     .getByRole("region", { name: "Tools" })
     .getByRole("listitem", { name: "delete_note" })
@@ -220,7 +203,7 @@ test("Try runs a tool as the user, logs it as theirs, and asks before a destruct
   await expect(second.getByRole("region", { name: "Result" })).toContainText(
     'delete_note done: {"id":"n1"}'
   )
-  await api.json("DELETE", `/api/environments/${env}/mcp/${chat.id}`)
+  await api.json("DELETE", `/api/environments/${env}/mcp/${chatId}`)
 })
 
 test("a server whose calls fail says so on top, with Restart, and a tool's note is set on its row", async ({
@@ -298,10 +281,10 @@ test("a denied call's note can be kept as the tool's note", async ({
   api,
   env,
 }) => {
-  const server = await addServer(api, env, "Noted tracker")
+  const mcpId = await addTracker(api, env, sandboxName("page"), "Noted tracker")
   const slug = (await api.json<{ slug: string }>(
     "GET",
-    `/api/environments/${env}/mcp/${server.id}`
+    `/api/environments/${env}/mcp/${mcpId}`
   ))!.slug
   const name = sandboxName("noted")
   const id = await api.createSandbox(name)
@@ -332,15 +315,15 @@ test("a denied call's note can be kept as the tool's note", async ({
     .poll(async () =>
       (await api.json<{ name: string; note?: string; noteSource?: string }[]>(
         "GET",
-        `/api/environments/${env}/mcp/${server.id}/tools`
+        `/api/environments/${env}/mcp/${mcpId}/tools`
       ))!.find((t) => t.name === "create_issue")
     )
     .toMatchObject({ note: "Write tickets in English.", noteSource: "denial" })
-  await page.goto(`/e/${env}/settings/mcp/${server.id}`)
+  await page.goto(`/e/${env}/settings/mcp/${mcpId}`)
   await expect(
     page
       .getByRole("listitem", { name: "create_issue" })
       .getByTestId("tool-note")
   ).toContainText("Write tickets in English.")
-  await api.json("DELETE", `/api/environments/${env}/mcp/${server.id}`)
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
 })

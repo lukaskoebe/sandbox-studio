@@ -1,11 +1,11 @@
-import type { Page } from "@playwright/test"
 import {
   addTeammate,
+  browsing,
   expect,
   openRow,
   sandboxName,
   test,
-  type Api,
+  type GuestCall,
 } from "./fixtures"
 
 type Pattern = { id: string; origin: string; action: string; verdict: string }
@@ -94,7 +94,6 @@ type Status = {
   takeover?: boolean
   sessions?: { id: string }[]
 }
-type Call = { id: number; done: boolean; result?: unknown; error?: string }
 type FakeBrowser = {
   browser?: {
     sessions: {
@@ -119,27 +118,6 @@ type FakeBrowser = {
     }[]
     stealth: boolean
   }
-}
-
-/** A teammate with a sandbox and a running browser, on its Browser tab. */
-async function browsing(
-  page: Page,
-  api: Api,
-  env: string,
-  name = `Ada ${Math.random().toString(36).slice(2, 8)}`
-) {
-  const tm = await addTeammate(api, env, name)
-  const sb = await api.createSandbox(sandboxName("web"), tm)
-  const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.startBrowser(base)
-  const call = (method: string, params: object, wait = true) =>
-    api.json<Call>("POST", `/api/e2e/sandboxes/${sb}/calls`, {
-      method,
-      params,
-      wait,
-    })
-  await page.goto(`/e/${env}/teammates/${tm}?tab=browser`)
-  return { name, tm, sb, base, call }
 }
 
 // Typing an address takes the wheel and opens the page; Back moves in its history, and Hand
@@ -335,7 +313,7 @@ test("an agent asks for the browser back while the user drives", async ({
   await expect(page.getByTitle(/^You're driving/)).toBeVisible()
 
   const state = (id: number) =>
-    api.json<Call>("GET", `/api/e2e/sandboxes/${sb}/calls/${id}`)
+    api.json<GuestCall>("GET", `/api/e2e/sandboxes/${sb}/calls/${id}`)
   const ask = page.getByRole("alertdialog", { name: `${name} is asking` })
   const request = () =>
     call("browser_request_control", { reason: "to finish the order" }, false)
@@ -1036,13 +1014,13 @@ test("an agent's question shows on the page, and its step replays from the activ
   await expect
     .poll(
       async () =>
-        (await api.json<Call>(
+        (await api.json<GuestCall>(
           "GET",
           `/api/e2e/sandboxes/${sb}/calls/${click.id}`
         ))!
     )
     .toMatchObject({ done: true })
-  const done = (await api.json<Call>(
+  const done = (await api.json<GuestCall>(
     "GET",
     `/api/e2e/sandboxes/${sb}/calls/${click.id}`
   ))!
@@ -1094,7 +1072,7 @@ test("a long teammate name leaves the address its room", async ({
   env,
 }) => {
   const name = `Maximiliane-Theodora von Hohenzollern ${Math.random().toString(36).slice(2, 6)}`
-  await browsing(page, api, env, name)
+  await browsing(page, api, env, { name })
   const address = page.getByLabel("Browser address")
   await expect(
     page.getByTitle(`${name} isn't using the browser`, { exact: false })

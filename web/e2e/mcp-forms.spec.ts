@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 import {
   addTeammate,
+  addTracker,
   approvals,
   expect,
   openRow,
@@ -14,8 +15,6 @@ import {
 // has a field of each kind, an api_token that looks like a secret, and openWorldHint; its
 // answer names the title, the priority and the labels it got. The e2e Studio holds a call 5 s.
 
-type Call = { id: number; done: boolean; result?: unknown; error?: string }
-
 type ToolResult = {
   content: { type: string; text: string }[]
   isError?: boolean
@@ -28,53 +27,6 @@ type CallPayload = {
   draft?: boolean
   note?: string
   changes?: { op: string; path: string }[]
-}
-
-/** Adds the fake tracker as an MCP server for every computer, and returns its ID. */
-async function addTracker(api: Api, env: string, slug: string, title: string) {
-  const server = (await api.json<{ id: string }>(
-    "POST",
-    `/api/environments/${env}/mcp`,
-    {
-      json: JSON.stringify({
-        mcpServers: {
-          tracker: {
-            type: "http",
-            url: "https://mcp.example.test/mcp",
-            headers: { "X-Api-Key": "${TRACKER_KEY}" },
-          },
-        },
-      }),
-      slug,
-      title,
-      values: { TRACKER_KEY: "e2e-mcp-key" },
-    }
-  ))!
-  return server.id
-}
-
-/** A call from the computer to Studio, as the studio command makes it, and its outcome. */
-function caller(api: Api, id: string) {
-  const start = async (method: string, params: object) =>
-    (await api.json<Call>("POST", `/api/e2e/sandboxes/${id}/calls`, {
-      method,
-      params,
-    }))!.id
-  const outcome = async <T>(n: number) => {
-    let c: Call | undefined
-    await expect
-      .poll(
-        async () => {
-          c = await api.json<Call>("GET", `/api/e2e/sandboxes/${id}/calls/${n}`)
-          return c!.done
-        },
-        { timeout: 40_000 }
-      )
-      .toBe(true)
-    expect(c!.error).toBeUndefined()
-    return c!.result as T
-  }
-  return { start, outcome }
 }
 
 /** An approval's mcp.call payload, by its ID. */
@@ -193,7 +145,7 @@ test("a call's card is a form, and Allow with changes runs the call as edited", 
 
   // The agent hears what changed, with the note and the server's answer (approval_status, which
   // studio wait and studio mcp --wait print; held, the call's answer says it first).
-  const { start, outcome } = caller(api, id)
+  const { start, outcome } = api.caller(id)
   const status = await outcome<{
     status: string
     result: {
@@ -272,7 +224,7 @@ test("an agent's draft opens as a form, and Send runs it as the user left it", a
     await addTeammate(api, env, teammate)
   )
   await api.guestReady(id)
-  const { start, outcome } = caller(api, id)
+  const { start, outcome } = api.caller(id)
 
   await page.goto(`/e/${env}`)
   const asked = await start("mcp_call", {

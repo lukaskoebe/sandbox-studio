@@ -3,14 +3,11 @@ import {
   addTeammate,
   approvals,
   expect,
+  freshHost,
   openApprovals,
   sandboxName,
   test,
 } from "./fixtures"
-
-function freshHost(label: string) {
-  return `${label}-${Math.random().toString(36).slice(2, 8)}.example.org`
-}
 
 /** Pages see nothing held any more, as they would once the client's connection gave up. */
 async function holdsEnded(page: Page) {

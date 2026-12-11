@@ -1,19 +1,18 @@
 import {
   addTeammate,
+  addTracker,
   approvals,
   expect,
   openRow,
   sandboxName,
   test,
-  type Api,
+  type GuestCall,
 } from "./fixtures"
 
 // An MCP server's Scripting switch, its limits and its watches (docs/design/mcp-scripting.md).
 // The calls come from the fake guest as `studio mcp` makes them (POST /api/e2e/sandboxes/{id}/calls);
 // the fake upstream is internal/e2e/mcp.go, whose search tool is read-only. The e2e Studio holds
 // a request to script 30 s, which leaves a test time to answer it in the UI.
-
-type Call = { id: number; done: boolean; result?: unknown; error?: string }
 
 type ScriptCall = {
   status: string
@@ -23,55 +22,6 @@ type ScriptCall = {
 }
 
 type Watch = { id: string; state: string; reason?: string; calls: number }
-
-/** Adds the fake tracker as an MCP server for every computer, and returns its ID. */
-async function addTracker(api: Api, env: string, slug: string, title: string) {
-  const server = (await api.json<{ id: string }>(
-    "POST",
-    `/api/environments/${env}/mcp`,
-    {
-      json: JSON.stringify({
-        mcpServers: {
-          tracker: {
-            type: "http",
-            url: "https://mcp.example.test/mcp",
-            headers: { "X-Api-Key": "${TRACKER_KEY}" },
-          },
-        },
-      }),
-      slug,
-      title,
-      values: { TRACKER_KEY: "e2e-mcp-key" },
-    }
-  ))!
-  return server.id
-}
-
-/** A call from the computer to Studio, as the studio command makes it, and its outcome. */
-function caller(api: Api, id: string) {
-  const start = async (method: string, params: object) =>
-    (await api.json<Call>("POST", `/api/e2e/sandboxes/${id}/calls`, {
-      method,
-      params,
-    }))!.id
-  const outcome = async <T>(n: number) => {
-    let c: Call | undefined
-    await expect
-      .poll(
-        async () => {
-          c = await api.json<Call>("GET", `/api/e2e/sandboxes/${id}/calls/${n}`)
-          return c!.done
-        },
-        { timeout: 40_000 }
-      )
-      .toBe(true)
-    expect(c!.error).toBeUndefined()
-    return c!.result as T
-  }
-  const call = async <T>(method: string, params: object) =>
-    outcome<T>(await start(method, params))
-  return { start, outcome, call }
-}
 
 test("Scripting is asked for on Home, and the server's page has the switch and the limits", async ({
   page,
@@ -84,7 +34,7 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
   const mcpId = await addTracker(api, env, slug, "Atlas tracker")
   const id = await api.createSandbox(name)
   await api.guestReady(id)
-  const { start, outcome, call } = caller(api, id)
+  const { start, outcome, call } = api.caller(id)
 
   // Scripting starts off, and the limits' placeholders are its defaults.
   await page.goto(`/e/${env}/settings/mcp/${mcpId}?tab=access`)
@@ -216,7 +166,7 @@ test("a watch is listed on the server's and the computer's pages, asks once at R
   })
   const id = await api.createSandbox(name)
   await api.guestReady(id)
-  const { call } = caller(api, id)
+  const { call } = api.caller(id)
   const watches = async () =>
     (await api.json<Watch[]>(
       "GET",
@@ -353,7 +303,7 @@ test("a watch that fires without a chat shows on Home", async ({
   })
   const id = await api.createSandbox(name)
   await api.guestReady(id)
-  const { call } = caller(api, id)
+  const { call } = api.caller(id)
 
   // The answer already holds the word: the first call fires it.
   const started = await call<{ status: string }>("mcp_watch", {
@@ -430,7 +380,7 @@ test("a watch's news goes into the chat that started it, as Studio's message", a
     "POST",
     `/api/environments/${env}/sandboxes/${id}/chats`
   ))!
-  const started = await api.json<Call>(
+  const started = await api.json<GuestCall>(
     "POST",
     `/api/e2e/sandboxes/${id}/calls`,
     {
@@ -491,7 +441,7 @@ test("a queued call denied with a note tells the agent in its chat", async ({
 
   // create_issue is at review. Nobody answers while the call is held, so it is queued and
   // the agent goes on: nothing waits for the answer any more.
-  const queued = await api.json<Call>(
+  const queued = await api.json<GuestCall>(
     "POST",
     `/api/e2e/sandboxes/${id}/calls`,
     {
@@ -559,15 +509,15 @@ test("a tool the server doesn't mark read-only can be watched once the user trea
   })
   const id = await api.createSandbox(name)
   await api.guestReady(id)
-  const { start, call } = caller(api, id)
+  const { start, call } = api.caller(id)
   const watch = { server: slug, tool: "create_issue", arguments: {} }
 
   // Not marked read-only, it can't be watched, and the answer says who can change that.
   const n = await start("mcp_watch", watch)
-  let refused: Call | undefined
+  let refused: GuestCall | undefined
   await expect
     .poll(async () => {
-      refused = await api.json<Call>(
+      refused = await api.json<GuestCall>(
         "GET",
         `/api/e2e/sandboxes/${id}/calls/${n}`
       )

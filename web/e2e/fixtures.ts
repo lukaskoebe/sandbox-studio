@@ -49,6 +49,14 @@ export type UpstreamBranch = { name: string; sha: string; subject: string }
 /** What the fake guest's push did (POST /api/e2e/sandboxes/{id}/push). */
 export type Pushed = { commit?: string; output: string; error?: string }
 
+/** One of the agent's calls from the fake guest (POST /api/e2e/sandboxes/{id}/calls). */
+export type GuestCall = {
+  id: number
+  done: boolean
+  result?: unknown
+  error?: string
+}
+
 /** Studio's API and the fake runtime's control API, logged in. */
 export class Api {
   constructor(
@@ -192,6 +200,39 @@ export class Api {
     ))!
     expect(res.error, method).toBeUndefined()
     return res.result!
+  }
+
+  /**
+   * The agent's calls from the fake guest of sandbox sb, one at a time: start makes one and
+   * returns its number without waiting, outcome waits for it to end and returns its result (an
+   * error fails the test), and call does both.
+   */
+  caller(sb: string) {
+    const start = async (method: string, params: object) =>
+      (await this.json<GuestCall>("POST", `/api/e2e/sandboxes/${sb}/calls`, {
+        method,
+        params,
+      }))!.id
+    const outcome = async <T>(n: number) => {
+      let c: GuestCall | undefined
+      await expect
+        .poll(
+          async () => {
+            c = await this.json<GuestCall>(
+              "GET",
+              `/api/e2e/sandboxes/${sb}/calls/${n}`
+            )
+            return c!.done
+          },
+          { timeout: 40_000 }
+        )
+        .toBe(true)
+      expect(c!.error).toBeUndefined()
+      return c!.result as T
+    }
+    const call = async <T>(method: string, params: object) =>
+      outcome<T>(await start(method, params))
+    return { start, outcome, call }
   }
 
   /** The environment's pending approvals. */
@@ -356,6 +397,67 @@ export async function addTeammate(
   return teammate!.id
 }
 
+/**
+ * Adds the fake upstream (internal/e2e/mcp.go) as an MCP server for every computer, and returns
+ * its ID: the tracker at /mcp, or the chat server at /chat.
+ */
+export async function addTracker(
+  api: Api,
+  env: string,
+  slug: string,
+  title: string,
+  path: "mcp" | "chat" = "mcp"
+) {
+  const server = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/mcp`,
+    {
+      json: JSON.stringify({
+        mcpServers: {
+          tracker: {
+            type: "http",
+            url: `https://mcp.example.test/${path}`,
+            headers: { "X-Api-Key": "${TRACKER_KEY}" },
+          },
+        },
+      }),
+      slug,
+      title,
+      values: { TRACKER_KEY: "e2e-mcp-key" },
+    }
+  ))!
+  return server.id
+}
+
+/**
+ * A teammate with a computer whose fake guest is up and answers in a line (quiet), and a chat
+ * on it with one turn done, open in the page.
+ */
+export async function teammateWithChat(
+  page: Page,
+  api: Api,
+  env: string,
+  name = `Atlas ${sandboxName("")}`
+) {
+  const teammate = await addTeammate(api, env, name)
+  const computer = sandboxName("web")
+  const sb = await api.createSandbox(computer, teammate)
+  await api.guestReady(sb)
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/quiet`, { on: true })
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${sb}/chats`
+  ))!
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const main = page.getByRole("main")
+  await main
+    .getByRole("textbox", { name: "Message" })
+    .fill("Why is the build slow?")
+  await main.getByRole("button", { name: "Send" }).click()
+  await expect(main).toContainText("Nothing new since the last run.")
+  return { name, teammate, sb, computer, chat: chat.id, main }
+}
+
 /** A teammate's menu in the crumb row, which switches teammate and opens its threads and settings. */
 export async function teammateMenu(page: Page, name: string, item: string) {
   await page
@@ -380,9 +482,96 @@ export async function computerScreen(
   return screen
 }
 
+/**
+ * A teammate with a computer whose fake guest is up, and a running browser, on its Browser
+ * tab, in env, which may be another than the api's. add adds the teammate; by default it runs
+ * on the environment's first provider. call
+ * makes one of the agent's calls from the computer, and waits for its end unless wait is false.
+ */
+export async function browsing(
+  page: Page,
+  api: Api,
+  env: string,
+  {
+    name = `Ada ${Math.random().toString(36).slice(2, 8)}`,
+    add = (teammate: string) => addTeammate(api, env, teammate),
+  }: { name?: string; add?: (name: string) => Promise<string> } = {}
+) {
+  const tm = await add(name)
+  const computer = sandboxName("web")
+  const sb = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes`,
+    { name: computer, teammateId: tm }
+  ))!.id
+  await api.guestReady(sb)
+  const base = `/api/environments/${env}/teammates/${tm}/browser`
+  await api.startBrowser(base)
+  const call = (method: string, params: object, wait = true) =>
+    api.json<GuestCall>("POST", `/api/e2e/sandboxes/${sb}/calls`, {
+      method,
+      params,
+      wait,
+    })
+  await page.goto(`/e/${env}/teammates/${tm}?tab=browser`)
+  return { name, tm, sb, computer, base, call }
+}
+
+/**
+ * Drives the browser (base is its …/teammates/{id}/browser) to a page of the fake one, its
+ * sign-in page by default, and waits until the navigation answered and the new page's frame
+ * shows: until then the live view takes no input, and a click on it is dropped.
+ */
+export async function signInPage(
+  page: Page,
+  api: Api,
+  base: string,
+  url = "https://example.com/login"
+) {
+  const address = page.getByLabel("Browser address")
+  await address.fill(url)
+  await address.press("Enter")
+  await expect(page.getByTitle(/^You're driving/)).toBeVisible()
+  await expect
+    .poll(async () => (await api.json<{ url?: string }>("GET", base))!.url)
+    .toBe(url)
+  await expect(page.getByRole("button", { name: "Reload" })).toBeEnabled()
+  await page.waitForTimeout(300) // the frame of the new page
+}
+
+/**
+ * Clicks the live view at (x, y), in the fake page's 640x400 CSS pixels. Through the canvas's
+ * frame, which also takes a right-click (and covers the canvas while a note holds the view), so
+ * a card floating over the spot, such as another test's approval in the stack, waits and names
+ * itself instead of taking the click.
+ */
+export async function clickPage(
+  page: Page,
+  x: number,
+  y: number,
+  button: "left" | "right" = "left"
+) {
+  const canvas = page.getByLabel("Live view of the browser")
+  const frame = canvas.locator("xpath=..")
+  const box = (await canvas.boundingBox())!
+  const around = (await frame.boundingBox())!
+  await frame.click({
+    button,
+    position: {
+      x: box.x - around.x + (x / 640) * box.width,
+      y: box.y - around.y + (y / 400) * box.height,
+    },
+  })
+}
+
 /** A unique sandbox name for a test. */
 export function sandboxName(prefix: string) {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+/** A host no rule covers yet, unique to this run, so tests don't see each other's rules. */
+export function freshHost(label: string) {
+  return `${label}-${Math.random().toString(36).slice(2, 8)}.example.org`
 }
 
 /**

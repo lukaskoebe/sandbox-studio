@@ -1,26 +1,10 @@
-import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
+import { addTeammate, expect, sandboxName, test } from "./fixtures"
 
 // Routines (docs/teammates.md#routines): one list of what starts a teammate's turns without
 // the user, from four places: its check-ins, a scheduled task, a reminder its agent set and an
 // MCP watch its agent started. A scheduled run that can't start for a reason the user can fix
 // shows on Home as one line with the fix and Run now. The e2e Studio looks for due runs every
 // second, and POST /api/e2e/environments/{env}/due/{kind}/{id} makes one due now.
-
-async function call<T>(
-  api: Api,
-  sb: string,
-  method: string,
-  params: Record<string, unknown>,
-  chat = ""
-) {
-  const res = (await api.json<{ result?: T; error?: string }>(
-    "POST",
-    `/api/e2e/sandboxes/${sb}/calls`,
-    { method, params, wait: true, chat }
-  ))!
-  expect(res.error).toBeUndefined()
-  return res.result!
-}
 
 type Routine = {
   kind: string
@@ -70,7 +54,7 @@ test("a teammate's routines list its check-ins, schedule, reminder and watch wit
   ))!
   // A reminder its agent set.
   const note = `check the deploy ${suffix}`
-  await call(api, sb, "remind", { note, in: "3h" }, chat)
+  await api.agentCall(sb, "remind", { note, in: "3h" }, chat)
   // A watch its agent started on a tracker.
   const slug = sandboxName("tracker")
   const mcpId = (await api.json<{ id: string }>(
@@ -94,8 +78,7 @@ test("a teammate's routines list its check-ins, schedule, reminder and watch wit
   await api.json("PATCH", `/api/environments/${env}/mcp/${mcpId}`, {
     scripting: true,
   })
-  const watched = await call<{ status: string }>(
-    api,
+  const watched = await api.agentCall<{ status: string }>(
     sb,
     "mcp_watch",
     {

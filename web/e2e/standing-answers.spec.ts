@@ -1,11 +1,13 @@
 import {
   addTeammate,
+  addTracker,
   approvals,
   expect,
   openRow,
   sandboxName,
   test,
   type Api,
+  type GuestCall,
 } from "./fixtures"
 
 // Settings → Standing answers: what stays answered across kinds, in one list, with Revoke
@@ -26,33 +28,8 @@ type Grant = {
   teammate?: string
 }
 
-type Call = { id: number; done: boolean; result?: unknown; error?: string }
-
 const grants = async (api: Api, env: string) =>
   (await api.json<Grant[]>("GET", `/api/environments/${env}/grants`)) ?? []
-
-/** Adds the fake tracker (internal/e2e/mcp.go) as an MCP server, and returns its ID. */
-async function addTracker(api: Api, env: string, slug: string, title: string) {
-  const server = (await api.json<{ id: string }>(
-    "POST",
-    `/api/environments/${env}/mcp`,
-    {
-      json: JSON.stringify({
-        mcpServers: {
-          tracker: {
-            type: "http",
-            url: "https://mcp.example.test/mcp",
-            headers: { "X-Api-Key": "${TRACKER_KEY}" },
-          },
-        },
-      }),
-      slug,
-      title,
-      values: { TRACKER_KEY: "e2e-mcp-key" },
-    }
-  ))!
-  return server.id
-}
 
 test("a rule and a tool allowed for an hour are standing answers, and Revoke makes the tool ask again", async ({
   page,
@@ -73,7 +50,7 @@ test("a rule and a tool allowed for an hour are standing answers, and Revoke mak
     sandboxId: id,
   })
   const callTool = (text: string) =>
-    api.json<Call>("POST", `/api/e2e/sandboxes/${id}/mcp`, {
+    api.json<GuestCall>("POST", `/api/e2e/sandboxes/${id}/mcp`, {
       slug,
       tool: "create_issue",
       arguments: { title: text, priority: "normal" },
@@ -182,7 +159,7 @@ test("a browser action allowed for an hour is a pattern that expires, listed wit
   const base = `/api/environments/${env}/teammates/${tm}/browser`
   await api.startBrowser(base)
   const call = (method: string, params: object, wait = true) =>
-    api.json<Call>("POST", `/api/e2e/sandboxes/${sb}/calls`, {
+    api.json<GuestCall>("POST", `/api/e2e/sandboxes/${sb}/calls`, {
       method,
       params,
       wait,
@@ -200,7 +177,7 @@ test("a browser action allowed for an hour is a pattern that expires, listed wit
   await expect
     .poll(
       async () =>
-        (await api.json<Call>(
+        (await api.json<GuestCall>(
           "GET",
           `/api/e2e/sandboxes/${sb}/calls/${click.id}`
         ))!.done

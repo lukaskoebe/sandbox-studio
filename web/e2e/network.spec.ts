@@ -3,6 +3,7 @@ import {
   approvals,
   approvalsButton,
   expect,
+  freshHost,
   openApprovals,
   openRow,
   sandboxName,
@@ -110,11 +111,6 @@ test("a page opened as a connection is held shows its approval at once", async (
   ).toBeVisible()
   await api.dismissApprovals()
 })
-
-/** A host no rule covers yet, unique to this run, so tests don't see each other's rules. */
-function freshHost(label: string) {
-  return `${label}-${Math.random().toString(36).slice(2, 8)}.example.org`
-}
 
 test("requests that arrive together from one sandbox are one card; Allow all makes a rule per host", async ({
   page,

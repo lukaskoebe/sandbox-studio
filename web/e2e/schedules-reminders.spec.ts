@@ -1,10 +1,10 @@
-import type { Page } from "@playwright/test"
 import {
   addTeammate,
   approvals,
   expect,
   openRow,
   sandboxName,
+  teammateWithChat,
   test,
   type Api,
 } from "./fixtures"
@@ -32,22 +32,6 @@ type Reminder = {
   reason?: string
 }
 
-async function call<T>(
-  api: Api,
-  sb: string,
-  method: string,
-  params: Record<string, unknown>,
-  chat = ""
-) {
-  const res = (await api.json<{ result?: T; error?: string }>(
-    "POST",
-    `/api/e2e/sandboxes/${sb}/calls`,
-    { method, params, wait: true, chat }
-  ))!
-  expect(res.error).toBeUndefined()
-  return res.result!
-}
-
 async function due(api: Api, env: string, kind: string, id: string) {
   await api.json("POST", `/api/e2e/environments/${env}/due/${kind}/${id}`)
 }
@@ -57,33 +41,6 @@ async function tasksOf(api: Api, env: string, teammate: string) {
     "GET",
     `/api/environments/${env}/teammates/${teammate}/tasks`
   ))!
-}
-
-/** A teammate with a computer whose fake guest is up, and a chat on it with one turn done. */
-async function teammateWithChat(
-  page: Page,
-  api: Api,
-  env: string,
-  prefix: string
-) {
-  const name = `${prefix} ${sandboxName("")}`
-  const teammate = await addTeammate(api, env, name)
-  const sb = await api.createSandbox(
-    sandboxName(prefix.toLowerCase()),
-    teammate
-  )
-  await api.guestReady(sb)
-  await api.json("PUT", `/api/e2e/sandboxes/${sb}/quiet`, { on: true })
-  const chat = (await api.json<{ id: string }>(
-    "POST",
-    `/api/environments/${env}/sandboxes/${sb}/chats`
-  ))!
-  await page.goto(`/e/${env}/chats/${chat.id}`)
-  const main = page.getByRole("main")
-  await main.getByRole("textbox", { name: "Message" }).fill("Ship the fix")
-  await main.getByRole("button", { name: "Send" }).click()
-  await expect(main).toContainText("Nothing new since the last run.")
-  return { name, teammate, sb, chat: chat.id, main }
 }
 
 test("a schedule ends after its runs, and a run that did nothing is marked quiet", async ({
@@ -170,8 +127,7 @@ test("a teammate's proposed schedule waits on a card: Decline keeps none, Allow 
   const title = `Triage the queue ${sandboxName("")}`
 
   await page.goto(`/e/${env}`)
-  const created = await call<{ status: string; task: { id: string } }>(
-    api,
+  const created = await api.agentCall<{ status: string; task: { id: string } }>(
     sb,
     "task_create",
     {
@@ -222,7 +178,7 @@ test("a teammate's proposed schedule waits on a card: Decline keeps none, Allow 
   expect(task.schedule).toBeUndefined()
 
   // Asked again, the user allows it.
-  const again = await call<{ status: string }>(api, sb, "task_schedule", {
+  const again = await api.agentCall<{ status: string }>(sb, "task_schedule", {
     task_id: taskId,
     repeat: "days",
     days: "weekdays",
@@ -271,8 +227,7 @@ test("a proposed schedule the task's schedule changed under can't be applied as 
       schedule: { repeat: "days", days: ["mon"], time: "09:00" },
     }
   ))!
-  const proposed = await call<{ status: string; approval: string }>(
-    api,
+  const proposed = await api.agentCall<{ status: string; approval: string }>(
     sb,
     "task_schedule",
     {
@@ -316,10 +271,10 @@ test("a proposed schedule the task's schedule changed under can't be applied as 
   ])
   await card.getByRole("button", { name: `Ask ${name} again` }).click()
   await expect(card).toHaveCount(0)
-  const status = await call<{
+  const status = await api.agentCall<{
     status: string
     result?: { status: string; note?: string }
-  }>(api, sb, "approval_status", { approval: proposed.approval })
+  }>(sb, "approval_status", { approval: proposed.approval })
   expect(status.status).toBe("denied")
   expect(status.result?.note).toContain("propose the change again")
   const after = (await tasksOf(api, env, teammate)).find(
@@ -338,7 +293,7 @@ test("past its turns of the day a teammate's reminder waits for a card, and Allo
     page,
     api,
     env,
-    "Budget"
+    `Budget ${sandboxName("")}`
   )
   // One turn a day without the user.
   await api.json(
@@ -350,8 +305,7 @@ test("past its turns of the day a teammate's reminder waits for a card, and Allo
   )
   const remind = async (note: string) =>
     (
-      await call<{ reminder: string }>(
-        api,
+      await api.agentCall<{ reminder: string }>(
         sb,
         "remind",
         { note, in: "20m" },
@@ -403,15 +357,18 @@ test("a reminder shows in its chat, on its computer and in Activity, and comes b
   api,
   env,
 }) => {
-  const { sb, chat, main } = await teammateWithChat(page, api, env, "Reminder")
-  const note = `check the deploy ${sandboxName("")}`
-  const set = await call<{ reminder: string; due: string; message: string }>(
+  const { sb, chat, main } = await teammateWithChat(
+    page,
     api,
-    sb,
-    "remind",
-    { note, in: "20m" },
-    chat
+    env,
+    `Reminder ${sandboxName("")}`
   )
+  const note = `check the deploy ${sandboxName("")}`
+  const set = await api.agentCall<{
+    reminder: string
+    due: string
+    message: string
+  }>(sb, "remind", { note, in: "20m" }, chat)
   // The answer echoes the time in Studio's local time.
   expect(set.due).toMatch(
     /^\d\d:\d\d \(.+\)$|^\w{3} \d+ \w{3} \d\d:\d\d \(.+\)$/
@@ -450,7 +407,7 @@ test("a reminder shows in its chat, on its computer and in Activity, and comes b
 
   // Another, cancelled from the chat.
   const other = `look at the logs ${sandboxName("")}`
-  await call(api, sb, "remind", { note: other, in: "1h" }, chat)
+  await api.agentCall(sb, "remind", { note: other, in: "1h" }, chat)
   await expect(banner).toContainText(other)
   await banner.getByRole("button", { name: /^Cancel the reminder of / }).click()
   await expect(banner).toHaveCount(0)

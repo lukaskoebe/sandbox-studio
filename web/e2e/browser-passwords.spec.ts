@@ -1,8 +1,14 @@
-import type { Page } from "@playwright/test"
-import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
+import {
+  addTeammate,
+  browsing,
+  clickPage,
+  expect,
+  sandboxName,
+  signInPage,
+  test,
+  type GuestCall,
+} from "./fixtures"
 
-type Status = { vm: string; url?: string }
-type Call = { id: number; done: boolean; result?: unknown; error?: string }
 type Onboarding = { notes: string[] }
 type FakeBrowser = {
   browser?: { sessions: { slot: number; leased?: boolean }[] }
@@ -19,55 +25,9 @@ test.afterEach(async ({ api, env }) => {
   })
 })
 
-// A click on the fake page's frame, which is 640x400 CSS pixels.
-async function clickPage(page: Page, x: number, y: number) {
-  const canvas = page.getByLabel("Live view of the browser")
-  const box = (await canvas.boundingBox())!
-  await page.mouse.click(
-    box.x + (x / 640) * box.width,
-    box.y + (y / 400) * box.height
-  )
-}
-
 // The fake sign-in form: Email spans (40,110)-(600,146), the password field (40,166)-(600,202).
 const emailField = [300, 128] as const
 const passwordField = [300, 184] as const
-
-async function signInPage(page: Page, api: Api, env: string) {
-  const name = `Ada ${Math.random().toString(36).slice(2, 8)}`
-  const host = `shop-${Math.random().toString(36).slice(2, 8)}.test`
-  const tm = await addTeammate(api, env, name)
-  const sb = await api.createSandbox(sandboxName("web"), tm)
-  const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.startBrowser(base)
-  const call = (method: string, params: object) =>
-    api.json<Call>("POST", `/api/e2e/sandboxes/${sb}/calls`, {
-      method,
-      params,
-      wait: true,
-    })
-  await page.goto(`/e/${env}/teammates/${tm}?tab=browser`)
-  const address = page.getByLabel("Browser address")
-  await address.fill(`https://${host}/login`)
-  await address.press("Enter")
-  await expect(page.getByTitle(/^You're driving/)).toBeVisible()
-  await expect
-    .poll(async () => (await api.json<Status>("GET", base))!.url)
-    .toBe(`https://${host}/login`)
-  await expect(page.getByRole("button", { name: "Reload" })).toBeEnabled()
-  // Studio has the page report focused password fields while you drive.
-  await expect
-    .poll(
-      async () =>
-        (await api.json<FakeBrowser>(
-          "GET",
-          `/api/e2e/teammates/${tm}/browser`
-        ))!.browser!.sessions.find((s) => s.slot === 0)?.leased
-    )
-    .toBe(true)
-  await page.waitForTimeout(300) // the frame of the new page
-  return { name, call }
-}
 
 // The first password field the user focuses while driving brings a note on what the teammate
 // sees of it, until it is read; the menu shows it again. Handed back, the teammate gets no
@@ -85,7 +45,23 @@ test("the first password field you focus explains what the teammate sees", async
   })
   const notes = async () =>
     (await api.json<Onboarding>("GET", `/api/onboarding?env=${env}`))!.notes
-  const { name, call } = await signInPage(page, api, env)
+  const { name, tm, base, call } = await browsing(page, api, env)
+  await signInPage(
+    page,
+    api,
+    base,
+    `https://shop-${Math.random().toString(36).slice(2, 8)}.test/login`
+  )
+  // Studio has the page report focused password fields while you drive.
+  await expect
+    .poll(
+      async () =>
+        (await api.json<FakeBrowser>(
+          "GET",
+          `/api/e2e/teammates/${tm}/browser`
+        ))!.browser!.sessions.find((s) => s.slot === 0)?.leased
+    )
+    .toBe(true)
   const canvas = page.getByLabel("Live view of the browser")
   const note = page.getByTestId("password-note")
 
@@ -191,7 +167,7 @@ test("a filled login keeps the agent from screenshots of its page", async ({
     agentMayUse: true,
   })
   const call = (method: string, params: object) =>
-    api.json<Call>("POST", `/api/e2e/sandboxes/${sb}/calls`, {
+    api.json<GuestCall>("POST", `/api/e2e/sandboxes/${sb}/calls`, {
       method,
       params,
       wait: true,

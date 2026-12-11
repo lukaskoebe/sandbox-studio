@@ -1,7 +1,13 @@
 import type { Page } from "@playwright/test"
-import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
+import {
+  browsing,
+  clickPage,
+  expect,
+  signInPage,
+  test,
+  type Api,
+} from "./fixtures"
 
-type Status = { vm: string; url?: string }
 type Secret = {
   id: string
   name: string
@@ -13,44 +19,16 @@ type Secret = {
 }
 
 /** A teammate with a running browser, driven by the user on a sign-in page of a host of its own. */
-async function signInPage(page: Page, api: Api, env: string) {
-  const name = `Ada ${Math.random().toString(36).slice(2, 8)}`
+async function loginPage(page: Page, api: Api, env: string) {
   const host = `shop-${Math.random().toString(36).slice(2, 8)}.test`
-  const tm = await addTeammate(api, env, name)
-  await api.createSandbox(sandboxName("web"), tm)
-  const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.startBrowser(base)
-  await page.goto(`/e/${env}/teammates/${tm}?tab=browser`)
-  const address = page.getByLabel("Browser address")
-  await address.fill(`https://${host}/login`)
-  await address.press("Enter")
-  await expect(page.getByTitle(/^You're driving/)).toBeVisible()
-  await expect
-    .poll(async () => (await api.json<Status>("GET", base))!.url)
-    .toBe(`https://${host}/login`)
-  await settled(page)
+  const { name, tm, base } = await browsing(page, api, env)
+  await signInPage(page, api, base, `https://${host}/login`)
   const logins = async () =>
     (await api.json<Secret[]>(
       "GET",
       `/api/environments/${env}/secrets`
     ))!.filter((s) => s.browserOnly && s.teammateIds?.includes(tm))
   return { name, host, tm, base, logins }
-}
-
-// A click on the fake page's frame, which is 640x400 CSS pixels.
-async function clickPage(page: Page, x: number, y: number) {
-  const canvas = page.getByLabel("Live view of the browser")
-  // Through the canvas's frame, so a card floating over the spot, such as another test's
-  // approval in the stack, waits and names itself instead of taking the click.
-  const frame = canvas.locator("xpath=..")
-  const box = (await canvas.boundingBox())!
-  const around = (await frame.boundingBox())!
-  await frame.click({
-    position: {
-      x: box.x - around.x + (x / 640) * box.width,
-      y: box.y - around.y + (y / 400) * box.height,
-    },
-  })
 }
 
 // The address bar's navigation has answered: until then the live view takes no input, and a
@@ -101,7 +79,7 @@ test("a password typed into the live view is saved as a browser login", async ({
   env,
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
-  const { name, host, tm, logins } = await signInPage(page, api, env)
+  const { name, host, tm, logins } = await loginPage(page, api, env)
   await page.waitForTimeout(300) // the frame of the new page
   await clickPassword(page)
   await page.keyboard.type("hunter3")
@@ -217,7 +195,7 @@ test("a password is not offered after an edit it can't follow, or once told neve
   api,
   env,
 }) => {
-  const { host, tm } = await signInPage(page, api, env)
+  const { host, tm } = await loginPage(page, api, env)
   const card = page.getByRole("form", { name: "Save password" })
   await page.waitForTimeout(300)
   await clickPassword(page)
@@ -251,7 +229,7 @@ test("a page asking for a username and password signs in with a browser login", 
   api,
   env,
 }) => {
-  const { name, host, tm, logins } = await signInPage(page, api, env)
+  const { name, host, tm, logins } = await loginPage(page, api, env)
   const ask = (body: object) =>
     api.json("POST", "/api/e2e/signin", {
       environmentId: env,

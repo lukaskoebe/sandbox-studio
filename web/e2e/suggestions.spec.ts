@@ -1,5 +1,11 @@
-import type { Page } from "@playwright/test"
-import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
+import {
+  addTeammate,
+  expect,
+  sandboxName,
+  teammateWithChat,
+  test,
+  type Api,
+} from "./fixtures"
 
 // Suggested changes (docs/design/agent-work-and-review.md#7-suggested-changes): an agent offers
 // a change to a setting with `studio suggest`, and it waits on the teammate's home, Home and the
@@ -31,51 +37,9 @@ type Approval = {
   suggestion?: { state?: string; note?: string; ruleId?: string }
 }
 
-async function call<T>(
-  api: Api,
-  sb: string,
-  method: string,
-  params: Record<string, unknown>,
-  chat = ""
-) {
-  const res = (await api.json<{ result?: T; error?: string }>(
-    "POST",
-    `/api/e2e/sandboxes/${sb}/calls`,
-    { method, params, wait: true, chat }
-  ))!
-  expect(res.error).toBeUndefined()
-  return res.result!
-}
-
 async function rulesFor(api: Api, env: string, host: string) {
   const all = (await api.json<Rule[]>("GET", `/api/environments/${env}/rules`))!
   return all.filter((r) => r.host === host)
-}
-
-/** A teammate with a computer whose fake guest is up, and a chat on it with one turn done. */
-async function teammateWithChat(
-  page: Page,
-  api: Api,
-  env: string,
-  name = `Atlas ${sandboxName("")}`
-) {
-  const teammate = await addTeammate(api, env, name)
-  const computer = sandboxName("web")
-  const sb = await api.createSandbox(computer, teammate)
-  await api.guestReady(sb)
-  await api.json("PUT", `/api/e2e/sandboxes/${sb}/quiet`, { on: true })
-  const chat = (await api.json<{ id: string }>(
-    "POST",
-    `/api/environments/${env}/sandboxes/${sb}/chats`
-  ))!
-  await page.goto(`/e/${env}/chats/${chat.id}`)
-  const main = page.getByRole("main")
-  await main
-    .getByRole("textbox", { name: "Message" })
-    .fill("Why is the build slow?")
-  await main.getByRole("button", { name: "Send" }).click()
-  await expect(main).toContainText("Nothing new since the last run.")
-  return { name, teammate, sb, computer, chat: chat.id }
 }
 
 test("a suggested rule waits on the home and the Network page without blocking the agent, and Apply adds it", async ({
@@ -90,8 +54,7 @@ test("a suggested rule waits on the home and the Network page without blocking t
   )
   const host = `cache-${sandboxName("")}.example.com`
   // The call returns at once: the agent doesn't wait on a suggestion.
-  const made = await call<Suggested>(
-    api,
+  const made = await api.agentCall<Suggested>(
     sb,
     "suggest_rule_add",
     {
@@ -194,8 +157,7 @@ test("a suggested rule whose rules changed since is refused", async ({
     `Maximiliane-Theodora Wolkenstein ${sandboxName("").slice(-4)}`
   )
   const host = `stale-${sandboxName("")}.example.com`
-  const made = await call<Suggested>(
-    api,
+  const made = await api.agentCall<Suggested>(
     sb,
     "suggest_rule_add",
     { host, reason: "The tests download fixtures from it." },
@@ -262,10 +224,10 @@ test("a suggested rule whose rules changed since is refused", async ({
     page.getByText(`Asked ${name} to propose it again`)
   ).toBeVisible()
   await expect(row).toHaveCount(0)
-  const status = await call<{
+  const status = await api.agentCall<{
     status: string
     result?: { status: string; note?: string }
-  }>(api, sb, "approval_status", { approval: made.approval })
+  }>(sb, "approval_status", { approval: made.approval })
   expect(status.status).toBe("denied")
   expect(status.result?.note).toContain(
     `The rules for ${host} changed since this was suggested.`
@@ -283,8 +245,7 @@ test("a suggestion a rule already covers says so, and the agent takes its own ba
   const { name, teammate, sb, chat } = await teammateWithChat(page, api, env)
   const zone = `covered-${sandboxName("")}.example.com`
   const host = `api.${zone}`
-  const made = await call<Suggested>(
-    api,
+  const made = await api.agentCall<Suggested>(
     sb,
     "suggest_rule_add",
     { host, ports: "443", reason: "The client calls it." },
@@ -323,8 +284,7 @@ test("a suggestion a rule already covers says so, and the agent takes its own ba
   expect(again.error).toContain(`nothing to suggest: the rule for *.${zone}`)
 
   // The agent withdraws what it no longer needs: the card goes, and Activity says who.
-  const taken = await call<{ status: string }>(
-    api,
+  const taken = await api.agentCall<{ status: string }>(
     sb,
     "suggest_withdraw",
     { approval: made.approval },
@@ -343,8 +303,7 @@ test("Edit first changes a suggested rule before it is applied", async ({
 }) => {
   const { name, teammate, sb, chat } = await teammateWithChat(page, api, env)
   const host = `edit-${sandboxName("")}.example.com`
-  const made = await call<Suggested>(
-    api,
+  const made = await api.agentCall<Suggested>(
     sb,
     "suggest_rule_add",
     { host, ports: "443", reason: "The job reads the release notes." },
@@ -388,9 +347,9 @@ test("Edit first changes a suggested rule before it is applied", async ({
   })
   expect(rules[0].sandboxId ?? "").toBe("")
   // The agent hears that the rule isn't the one it suggested.
-  const status = await call<{
+  const status = await api.agentCall<{
     result?: { status: string; edited?: boolean; message?: string }
-  }>(api, sb, "approval_status", { approval: made.approval })
+  }>(sb, "approval_status", { approval: made.approval })
   expect(status.result).toMatchObject({ status: "applied", edited: true })
   expect(status.result?.message).toContain("edited your suggestion")
 
@@ -408,8 +367,7 @@ test("Decline with a note reaches the agent in its chat", async ({
 }) => {
   const { teammate, sb, chat } = await teammateWithChat(page, api, env)
   const host = `decline-${sandboxName("")}.example.com`
-  const made = await call<Suggested>(
-    api,
+  const made = await api.agentCall<Suggested>(
     sb,
     "suggest_rule_add",
     { host, ports: "443", reason: "The build waits on it." },
@@ -429,10 +387,10 @@ test("Decline with a note reaches the agent in its chat", async ({
   await expect(row).toHaveCount(0)
 
   // The agent hears it as the user's message, and `studio wait` would say so too.
-  const status = await call<{
+  const status = await api.agentCall<{
     status: string
     result?: { status: string; note?: string }
-  }>(api, sb, "approval_status", { approval: made.approval })
+  }>(sb, "approval_status", { approval: made.approval })
   expect(status).toMatchObject({
     status: "denied",
     result: { status: "declined", note },
@@ -483,7 +441,7 @@ test("a suggested tool policy shows on its MCP server's page, and Apply sets it"
   const sb = await api.createSandbox(sandboxName("web"), teammate)
   await api.guestReady(sb)
 
-  const made = await call<Suggested>(api, sb, "suggest_tool_policy", {
+  const made = await api.agentCall<Suggested>(sb, "suggest_tool_policy", {
     server: slug,
     tool: "create_issue",
     policy: "allow",

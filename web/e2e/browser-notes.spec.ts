@@ -1,7 +1,6 @@
 import type { Page } from "@playwright/test"
-import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
+import { browsing, clickPage, expect, signInPage, test } from "./fixtures"
 
-type Status = { vm: string; url?: string }
 type Block = { type: string; text?: string; mimeType?: string }
 
 /** The point of a note in a message, after its start and before its text. */
@@ -16,49 +15,10 @@ type FakeBrowser = {
   browser?: { inputs: { type: string; eventType?: string; button?: string }[] }
 }
 
-/**
- * A teammate with a sandbox and a running browser on the login page, on its Browser tab. add
- * adds the teammate; by default it runs on the environment's first provider.
- */
-async function browsing(
-  page: Page,
-  api: Api,
-  env: string,
-  add = (name: string) => addTeammate(api, env, name)
-) {
-  // The chats sent before ask for permissions, whose cards would cover the screen's corner.
+// The chats sent before ask for permissions, whose cards would cover the screen's corner.
+test.beforeEach(async ({ api }) => {
   await api.dismissApprovals()
-  const name = `Noa ${Math.random().toString(36).slice(2, 8)}`
-  const tm = await add(name)
-  const sb = (await api.json<{ id: string }>(
-    "POST",
-    `/api/environments/${env}/sandboxes`,
-    { name: sandboxName("notes"), teammateId: tm }
-  ))!.id
-  await api.guestReady(sb)
-  const base = `/api/environments/${env}/teammates/${tm}/browser`
-  await api.startBrowser(base)
-  await page.goto(`/e/${env}/teammates/${tm}?tab=browser`)
-  return { name, tm, sb, base }
-}
-
-/** Right-clicks the live view at (x, y), in the fake page's 640x400 CSS pixels. */
-async function rightClick(page: Page, x: number, y: number) {
-  const canvas = page.getByLabel("Live view of the browser")
-  // The canvas's frame takes the right-click (and covers the canvas while a note holds the
-  // view). Through it, so a card floating over the spot, such as another test's approval in
-  // the stack, waits and names itself instead of taking the click.
-  const frame = canvas.locator("xpath=..")
-  const box = (await canvas.boundingBox())!
-  const around = (await frame.boundingBox())!
-  await frame.click({
-    button: "right",
-    position: {
-      x: box.x - around.x + (x / 640) * box.width,
-      y: box.y - around.y + (y / 400) * box.height,
-    },
-  })
-}
+})
 
 /**
  * The open note n. A note that just closed can still be on the page while it fades out, with
@@ -70,18 +30,6 @@ function noteDialog(page: Page, n: number) {
     .filter({ has: page.getByRole("textbox", { name: `Note ${n}` }) })
 }
 
-/** Drives the browser to the fake sign-in page. */
-async function signInPage(page: Page, api: Api, base: string) {
-  const address = page.getByLabel("Browser address")
-  await address.fill("https://example.com/login")
-  await address.press("Enter")
-  await expect(page.getByTitle(/^You're driving/)).toBeVisible()
-  await expect
-    .poll(async () => (await api.json<Status>("GET", base))!.url)
-    .toBe("https://example.com/login")
-  await page.waitForTimeout(300) // the frame of the new page
-}
-
 // A right-click pins a numbered note instead of reaching the page; an empty note goes when it
 // closes, a marker opens its note again, and Send posts the frame with the numbers on it and
 // the notes as the user's message, then clears them. Each note names the element under it,
@@ -91,7 +39,7 @@ test("right-clicks pin numbered notes, and Send posts them with a screenshot", a
   api,
   env,
 }) => {
-  const { name, tm, sb, base } = await browsing(page, api, env)
+  const { name, tm, sb, computer, base } = await browsing(page, api, env)
   await signInPage(page, api, base)
   // What the user types into a field never goes with a note on it.
   const canvas = page.getByLabel("Live view of the browser")
@@ -103,13 +51,13 @@ test("right-clicks pin numbered notes, and Send posts them with a screenshot", a
   await page.keyboard.type("ada-secret@example.com")
 
   // Escape closes an empty note, which goes.
-  await rightClick(page, 320, 40)
+  await clickPage(page, 320, 40, "right")
   await expect(page.getByRole("textbox", { name: "Note 1" })).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(page.getByRole("button", { name: /^Note 1/ })).toHaveCount(0)
 
   // The note names the button under it and outlines it on the frame.
-  await rightClick(page, 120, 306)
+  await clickPage(page, 120, 306, "right")
   await expect(page.getByText("On button “Sign in”")).toBeVisible()
   const outline = page.getByTestId("note-element")
   await expect(outline).toBeVisible()
@@ -132,7 +80,7 @@ test("right-clicks pin numbered notes, and Send posts them with a screenshot", a
     .hover()
   await expect(outline).toBeVisible()
 
-  await rightClick(page, 500, 128)
+  await clickPage(page, 500, 128, "right")
   await expect(page.getByText("On textbox “Email”")).toBeVisible()
   await page.getByRole("textbox", { name: "Note 2" }).fill("Which email")
   await page.keyboard.press("Enter")
@@ -162,7 +110,7 @@ test("right-clicks pin numbered notes, and Send posts them with a screenshot", a
 
   await expect(
     page.getByRole("combobox", { name: "Send the notes to" })
-  ).toContainText("A new chat in notes-")
+  ).toContainText(`A new chat in ${computer}`)
   await page.getByRole("button", { name: "Send to chat" }).click()
   await expect(page.getByText(/Notes sent to a new chat in/)).toBeVisible()
   await expect(page.getByRole("button", { name: /^Note \d/ })).toHaveCount(0)
@@ -214,7 +162,7 @@ test("notes go as text alone to an agent that can't take images", async ({
   await api.json("PUT", `/api/e2e/sandboxes/${sb}/images`, { on: false })
   await signInPage(page, api, base)
 
-  await rightClick(page, 120, 306)
+  await clickPage(page, 120, 306, "right")
   await expect(page.getByText("On button “Sign in”")).toBeVisible()
   await page.getByRole("textbox", { name: "Note 1" }).fill("Press this")
   await page.keyboard.press("Enter")
@@ -223,7 +171,7 @@ test("notes go as text alone to an agent that can't take images", async ({
   // A note whose lookup fails keeps its point alone. High on the page, clear of the approval
   // stack, where other tests' approvals float.
   await page.route("**/browser/element?*", (route) => route.abort())
-  await rightClick(page, 500, 60)
+  await clickPage(page, 500, 60, "right")
   await page.getByRole("textbox", { name: "Note 2" }).fill("Empty here")
   await page.keyboard.press("Enter")
   await page.unroute("**/browser/element?*")
@@ -281,19 +229,16 @@ test("notes go as text alone to a model that reads text only", async ({
     }
   ))!
   expect(local.images ?? false).toBe(false)
-  const { name, sb, base } = await browsing(
-    page,
-    api,
-    env,
-    async (teammate) =>
+  const { name, sb, base } = await browsing(page, api, env, {
+    add: async (teammate) =>
       (await api.json<{ id: string }>(
         "POST",
         `/api/environments/${env}/teammates`,
         { name: teammate, harness: "opencode", providerId: local.id }
-      ))!.id
-  )
+      ))!.id,
+  })
   await signInPage(page, api, base)
-  await rightClick(page, 120, 306)
+  await clickPage(page, 120, 306, "right")
   await expect(page.getByText("On button “Sign in”")).toBeVisible()
   await page.getByRole("textbox", { name: "Note 1" }).fill("Press this")
   await page.keyboard.press("Enter")
@@ -333,7 +278,7 @@ test("Remove takes one note away, and Clear the rest", async ({
     [300, 200],
     [500, 300],
   ].entries()) {
-    await rightClick(page, x, y)
+    await clickPage(page, x, y, "right")
     await page
       .getByRole("textbox", { name: `Note ${i + 1}` })
       .fill(`Spot ${i + 1}`)
@@ -367,7 +312,7 @@ test("notes outlast Studio's other tabs and pages, and hold the page", async ({
   const { base } = await browsing(page, api, env)
   await signInPage(page, api, base)
   const canvas = page.getByLabel("Live view of the browser")
-  await rightClick(page, 100, 100)
+  await clickPage(page, 100, 100, "right")
   await page.getByRole("textbox", { name: "Note 1" }).fill("Too small")
   await page.keyboard.press("Enter")
   await expect(page.getByText("1 note", { exact: true })).toBeVisible()
@@ -446,7 +391,7 @@ test("notes go to the chat that drove the browser, from a short list", async ({
     .toBe(drove)
   await page.reload()
   await page.waitForTimeout(300)
-  await rightClick(page, 320, 40)
+  await clickPage(page, 320, 40, "right")
   await page.getByRole("textbox", { name: "Note 1" }).fill("This heading")
   await noteDialog(page, 1).getByRole("button", { name: "Done" }).click()
   const to = page.getByRole("combobox", { name: "Send the notes to" })
