@@ -255,7 +255,9 @@ export function InstallLog({
                 title={
                   who === "studio"
                     ? "Studio's own process, which lists the tools"
-                    : `The process for ${names.get(who) ?? "a computer"}`
+                    : who === "you"
+                      ? "The process for your own calls (Try)"
+                      : `The process for ${names.get(who) ?? "a computer"}`
                 }
                 text={text}
                 empty="Nothing on stderr."

@@ -460,11 +460,12 @@ export function Breadcrumbs({ env }: { env: string }) {
                 void navigate({
                   to: "/e/$env/teammates/$id",
                   params: { env, id: t.id },
-                  search: (prev: TeammateSearch) => ({
-                    ...prev,
+                  // The chip shows on the teammate's page: prev is its search.
+                  search: (prev) => ({
+                    ...(prev as TeammateSearch),
                     computer: s.id,
                     fold: undefined,
-                    tab: prev.tab ?? "terminal",
+                    tab: (prev as TeammateSearch).tab ?? "terminal",
                   }),
                 }),
             })),

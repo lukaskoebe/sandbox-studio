@@ -29,6 +29,7 @@ import { textareaClass } from "@/components/memory-dialogs"
 import { UnifiedDiff } from "@/components/review-feedback"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -114,7 +115,11 @@ function useDecideCall(approval: Approval) {
   }
   const send = (
     action: "allow" | "deny" | "dismiss",
-    more: { lifetime?: "always" | "1h"; note?: string } = {}
+    more: {
+      lifetime?: "always" | "1h"
+      note?: string
+      options?: { keepNote: true }
+    } = {}
   ) =>
     // mutateAsync rather than mutate's onSuccess: the card leaves the list, and unmounts, as
     // soon as the approvals event comes, which can be before the answer does.
@@ -276,6 +281,7 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
   const { send, sendEdited, busy, sendingEdited, editError, pending } =
     useDecideCall(approval)
   const [note, setNote] = useState("")
+  const [keepNote, setKeepNote] = useState(false)
   const [editing, setEditing] = useState(!!p?.draft)
   const [edited, setEdited] = useState<unknown>(() => p?.arguments ?? {})
   const [editNote, setEditNote] = useState("")
@@ -496,12 +502,39 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
               onChange={(e) => setNote(e.target.value)}
               className={textareaClass}
             />
+            {note.trim() && (
+              <label className="flex items-start gap-2 text-xs">
+                <Checkbox
+                  checked={keepNote && note.trim().length <= 300}
+                  disabled={note.trim().length > 300}
+                  onCheckedChange={setKeepNote}
+                  className="mt-0.5"
+                />
+                <span className="grid">
+                  Keep as a note for this tool
+                  <span className="text-caption text-muted-foreground">
+                    {note.trim().length > 300
+                      ? "A tool's note is at most 300 characters."
+                      : `Every agent reads it with ${p.tool}'s description from now on.`}
+                  </span>
+                </span>
+              </label>
+            )}
             <Button
               size="sm"
               variant="destructive"
               className="justify-self-end"
               disabled={pending}
-              onClick={() => send("deny", { note: note.trim() || undefined })}
+              onClick={() => {
+                const text = note.trim()
+                send("deny", {
+                  note: text || undefined,
+                  options:
+                    keepNote && text && text.length <= 300
+                      ? { keepNote: true }
+                      : undefined,
+                })
+              }}
             >
               {draft ? "Decline the draft" : "Deny the call"}
             </Button>

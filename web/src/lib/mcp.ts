@@ -96,12 +96,17 @@ export const decidedByLabels: Record<McpCall["decidedBy"], string> = {
   rule: "by a rule",
   limit: "by Studio's limit",
   watch: "by a watch",
+  you: "your own call",
 }
 
 type Definition = {
   description?: unknown
   title?: unknown
-  annotations?: { title?: unknown; readOnlyHint?: unknown }
+  annotations?: {
+    title?: unknown
+    readOnlyHint?: unknown
+    destructiveHint?: unknown
+  }
 }
 
 function definition(def: unknown): Definition {
@@ -117,6 +122,11 @@ export function toolDescription(def: unknown): string {
 /** Whether the server marks a tool read-only: a hint the server gives, not a promise. */
 export function toolReadOnly(def: unknown): boolean {
   return definition(def).annotations?.readOnlyHint === true
+}
+
+/** Whether the server marks a tool destructive: it may delete or overwrite data. */
+export function toolDestructive(def: unknown): boolean {
+  return definition(def).annotations?.destructiveHint === true
 }
 
 /** A definition as text: JSON with its keys in order, two spaces deep. */
@@ -213,7 +223,8 @@ export function oneLine(text: string, n = 160) {
 /** What became of a decided call, in a line: its result, why it failed, or the user's note. */
 export function callOutcome(p: CallPayload | undefined): string | undefined {
   if (!p) return undefined
-  if (p.note) return `Note: ${p.note}`
+  if (p.note)
+    return `Note: ${p.note}${p.keptNote ? " (kept as a note for the tool)" : ""}`
   if (p.error) return p.error
   const text = resultText(p.result)
   return text ? oneLine(text, 300) : undefined

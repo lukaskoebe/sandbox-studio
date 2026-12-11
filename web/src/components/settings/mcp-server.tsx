@@ -5,12 +5,12 @@ import { toast } from "sonner"
 import {
   ArrowLeftIcon,
   ClockCounterClockwiseIcon,
+  DotsThreeIcon,
   GearSixIcon,
   MonitorIcon,
   PackageIcon,
   PlugsConnectedIcon,
   PowerIcon,
-  ToolboxIcon,
   TrashIcon,
 } from "@phosphor-icons/react"
 import {
@@ -38,27 +38,23 @@ import {
   parseHosts,
 } from "@/components/mcp/package"
 import {
-  ReadOnlyBadge,
-  ToolDescription,
-  ToolPolicySwitch,
-  TreatAsReadSwitch,
-  refreshMcp,
-  useSetToolPolicy,
-} from "@/components/mcp/tools"
+  ServerProblems,
+  useTestServer,
+  type ServerTab,
+} from "@/components/mcp/problems"
+import { ServerTools, useServerTools } from "@/components/mcp/server-tools"
+import { refreshMcp } from "@/components/mcp/tools"
+import { CountPill } from "@/components/count-pill"
 import { Ident } from "@/components/ident"
 import { BrokerSignInSection } from "@/components/mcp/broker-sign-in"
 import { BrokerVmSection } from "@/components/mcp/broker-vm"
-import { ToolViewLine } from "@/components/mcp/call-view"
 import { CompanionsSection } from "@/components/mcp/companions"
 import { LimitsSection, ScriptingSection } from "@/components/mcp/scripting"
 import { ServerWatches } from "@/components/mcp/watches"
 import { SignInSection } from "@/components/mcp/sign-in"
 import { SectionHeader } from "@/components/section-header"
-import { SuggestionBanner } from "@/components/suggestion"
-import { usePendingSuggestions } from "@/hooks/use-pending-approvals"
-import { ServerStatus } from "@/components/settings/mcp"
 import { SettingsPage } from "@/components/settings/page"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, type Status } from "@/components/status-dot"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -68,10 +64,16 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
@@ -83,20 +85,18 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { $api, errorMessage, errorStatus } from "@/lib/api/client"
 import {
   callStatusLabels,
   decidedByLabels,
   thousands,
-  toolDescription,
-  toolReadOnly,
   transportLabels,
+  type McpCall,
   type McpServer,
-  type McpTool,
 } from "@/lib/mcp"
 import { plural } from "@/lib/approval-kinds"
-import { cn, formatAge } from "@/lib/utils"
-import { dated } from "@/lib/time"
+import { formatAge } from "@/lib/utils"
 
 function Back({ env }: { env: string }) {
   return (
@@ -111,15 +111,39 @@ function Back({ env }: { env: string }) {
   )
 }
 
+const serverTabs: ServerTab[] = ["tools", "access", "runtime", "calls"]
+
+/** A ?tab= value as one of the page's tabs; Tools when it names none. */
+export function serverTab(v: unknown): ServerTab | undefined {
+  return serverTabs.find((t) => t === v)
+}
+
 /**
- * An MCP server's page: how it stands, its setup, the computers that have it, its tools with
- * what agents may do with each, and its recent calls.
+ * An MCP server's page: a header that says how it stands, what is wrong with it on top, and
+ * four tabs: its tools with what agents may do with each and Try, Access (sign-ins, the
+ * computers that have it, scripting and limits), Runtime (how Studio reaches or runs it, and
+ * its setup) and Calls (the recent calls and the watches). The tab is ?tab=.
  */
-export function McpServerSettings({ env, id }: { env: string; id: string }) {
+export function McpServerSettings({
+  env,
+  id,
+  tab = "tools",
+  onTab,
+}: {
+  env: string
+  id: string
+  tab?: ServerTab
+  onTab: (tab: ServerTab) => void
+}) {
   const server = $api.useQuery("get", "/api/environments/{env}/mcp/{id}", {
     params: { path: { env, id } },
   })
+  const calls = $api.useQuery("get", "/api/environments/{env}/mcp/{id}/calls", {
+    params: { path: { env, id }, query: { limit: 100 } },
+  })
+  const { listed, tools } = useServerTools(env, id)
   const m = server.data
+  const callList = calls.data ?? undefined
   if (!m)
     return (
       <SettingsPage title="MCP server" back={<Back env={env} />}>
@@ -140,49 +164,110 @@ export function McpServerSettings({ env, id }: { env: string; id: string }) {
       back={<Back env={env} />}
       actions={<ServerActions env={env} server={m} />}
       intro={
-        <>
-          Agents call it <span className="font-mono">{m.slug}</span>; their
-          computers reach it at{" "}
-          <span className="font-mono break-all">{m.endpoint}</span>, and Studio
-          passes each call on.
-        </>
+        <Subline env={env} server={m} tools={tools.data ? listed : undefined} />
       }
     >
-      <section aria-label="Status" className="grid gap-2">
-        <SectionHeader title="Status" icon={PlugsConnectedIcon} />
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-(--radius) border bg-card px-4 py-3 text-xs">
-          <dt className="text-muted-foreground">State</dt>
-          <dd>
-            <ServerStatus server={m} />
-          </dd>
-          <dt className="text-muted-foreground">Server</dt>
-          <dd className="grid">
-            <Ident>
-              {m.install ? `${m.install.package} ${m.install.version}` : m.url}
-            </Ident>
-            <span className="text-muted-foreground">
-              {transportLabels[m.transport]}
-              {m.auth === "header" && ", signed in with a header Studio sends"}
-              {m.auth === "oauth" && ", with an OAuth sign-in Studio keeps"}
-            </span>
-          </dd>
-          <dt className="text-muted-foreground">Added</dt>
-          <dd>{formatAge(m.createdAt)}</dd>
-        </dl>
-      </section>
-      <SignInSection env={env} server={m} />
-      <BrokerSignInSection env={env} server={m} />
-      {m.install && <Install env={env} server={m} />}
-      {m.install && <BrokerVmSection env={env} server={m} />}
-      {m.install && <CompanionsSection env={env} server={m} />}
-      <Setup key={setupKey(m)} env={env} server={m} />
-      <Computers env={env} server={m} />
-      <ScriptingSection env={env} server={m} />
-      <LimitsSection env={env} server={m} />
-      <ServerWatches env={env} mcpId={m.id} />
-      <Tools env={env} server={m} />
-      <Calls env={env} server={m} />
+      <ServerProblems env={env} server={m} tab={tab} onTab={onTab} />
+      <Tabs
+        value={tab}
+        onValueChange={(v: ServerTab) => onTab(v)}
+        className="min-w-0 gap-4"
+      >
+        <TabsList className="w-full sm:w-fit">
+          <TabsTrigger value="tools">
+            Tools
+            {tools.data && <CountPill count={listed} />}
+          </TabsTrigger>
+          <TabsTrigger value="access">Access</TabsTrigger>
+          <TabsTrigger value="runtime">Runtime</TabsTrigger>
+          <TabsTrigger value="calls">Calls</TabsTrigger>
+        </TabsList>
+        <TabsContent value="tools" className="grid min-w-0 grid-cols-1">
+          <ServerTools env={env} server={m} calls={callList} />
+        </TabsContent>
+        <TabsContent value="access" className="grid min-w-0 grid-cols-1 gap-6">
+          <SignInSection env={env} server={m} />
+          <BrokerSignInSection env={env} server={m} />
+          <Computers env={env} server={m} />
+          <ScriptingSection env={env} server={m} />
+          <LimitsSection env={env} server={m} />
+        </TabsContent>
+        <TabsContent value="runtime" className="grid min-w-0 grid-cols-1 gap-6">
+          <About server={m} />
+          {m.install && <Install env={env} server={m} />}
+          {m.install && <BrokerVmSection env={env} server={m} />}
+          {m.install && <CompanionsSection env={env} server={m} />}
+          <Setup key={setupKey(m)} env={env} server={m} />
+        </TabsContent>
+        <TabsContent value="calls" className="grid min-w-0 grid-cols-1 gap-6">
+          <Calls env={env} calls={callList} pending={calls.isPending} />
+          <ServerWatches env={env} mcpId={m.id} />
+        </TabsContent>
+      </Tabs>
     </SettingsPage>
+  )
+}
+
+/** The header's line under the title: the server's address or package, its tools and computers. */
+function Subline({
+  env,
+  server: m,
+  tools,
+}: {
+  env: string
+  server: McpServer
+  tools?: number
+}) {
+  const { list: computers } = useComputers(env)
+  const ids = m.sandboxIds ?? []
+  const used = m.assignAll
+    ? "used by every computer"
+    : ids.length === 1
+      ? `used by ${computers.find((s) => s.id === ids[0])?.name ?? "1 computer"}`
+      : ids.length === 0
+        ? "used by no computer"
+        : `used by ${ids.length} computers`
+  return (
+    <span data-testid="server-subline" className="font-mono break-all">
+      {m.install ? `${m.install.package}@${m.install.version}` : m.url}
+      {tools !== undefined && ` · ${plural(tools, "tool")}`} · {used}
+    </span>
+  )
+}
+
+/** How Studio reaches the server, the name agents call it by, and when it was added. */
+function About({ server: m }: { server: McpServer }) {
+  return (
+    <section aria-label="Server" className="grid gap-2">
+      <SectionHeader title="Server" icon={PlugsConnectedIcon} />
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-(--radius) border bg-card px-4 py-3 text-xs">
+        <dt className="text-muted-foreground">
+          {m.install ? "Package" : "Address"}
+        </dt>
+        <dd className="grid">
+          <Ident>
+            {m.install ? `${m.install.package} ${m.install.version}` : m.url}
+          </Ident>
+          <span className="text-muted-foreground">
+            {transportLabels[m.transport]}
+            {m.auth === "header" && ", signed in with a header Studio sends"}
+            {m.auth === "oauth" && ", with an OAuth sign-in Studio keeps"}
+          </span>
+        </dd>
+        <dt className="text-muted-foreground">Agents</dt>
+        <dd className="grid">
+          <span>
+            call it <span className="font-mono">{m.slug}</span>, at
+          </span>
+          <Ident copy>{m.endpoint}</Ident>
+          <span className="text-muted-foreground">
+            Studio passes each call on, with no credentials of theirs.
+          </span>
+        </dd>
+        <dt className="text-muted-foreground">Added</dt>
+        <dd>{formatAge(m.createdAt)}</dd>
+      </dl>
+    </section>
   )
 }
 
@@ -237,38 +322,41 @@ function Install({ env, server: m }: { env: string; server: McpServer }) {
   )
 }
 
-/** Test, Turn off or on, and Delete. */
+/** How the server stands, in a word with its dot, for the header. */
+function StatusPill({ server: m }: { server: McpServer }) {
+  const [status, label, pulse]: [Status, string, boolean?] =
+    m.status === "off"
+      ? ["stopped", "Off"]
+      : m.installing || m.status === "installing"
+        ? ["waiting", "Installing…", true]
+        : m.brokerLogin?.waiting
+          ? ["waiting", "Signing in…", true]
+          : m.status === "needs-login"
+            ? ["waiting", "Needs sign-in"]
+            : m.status === "failed" || m.failing?.state === "failing"
+              ? ["failed", "Failing"]
+              : m.failing
+                ? ["waiting", "Restarted"]
+                : ["running", "Ready"]
+  return (
+    <Badge
+      variant="outline"
+      data-testid="server-status"
+      className="h-6 shrink-0"
+      title={m.statusNote || undefined}
+    >
+      <StatusDot status={status} label={label} pulse={pulse} />
+    </Badge>
+  )
+}
+
+/** The header's actions: the status, Test, and in ⋯ Turn off or on and Delete. */
 function ServerActions({ env, server }: { env: string; server: McpServer }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const [deleting, setDeleting] = useState(false)
   const path = { params: { path: { env, id: server.id } } }
-  const test = $api.useMutation(
-    "post",
-    "/api/environments/{env}/mcp/{id}/test",
-    {
-      onSettled: () => refreshMcp(queryClient),
-      onSuccess: (r) => {
-        if (!r.ok) {
-          toast.error(`Could not reach ${server.title}`, {
-            description: r.error,
-          })
-          return
-        }
-        toast.success(
-          `${server.title} answered in ${r.ms} ms and lists ${plural(r.tools?.length ?? 0, "tool")}`,
-          {
-            description: r.changed
-              ? "The list changed: a card on Home shows how."
-              : undefined,
-          }
-        )
-      },
-      onError: (err) =>
-        toast.error(`Could not test ${server.title}`, {
-          description: errorMessage(err),
-        }),
-    }
-  )
+  const test = useTestServer(server)
   const patch = $api.useMutation("patch", "/api/environments/{env}/mcp/{id}", {
     onSettled: () => refreshMcp(queryClient),
     onError: (err) =>
@@ -296,6 +384,7 @@ function ServerActions({ env, server }: { env: string; server: McpServer }) {
   const off = server.status === "off"
   return (
     <>
+      <StatusPill server={server} />
       <Button
         size="sm"
         variant="outline"
@@ -312,35 +401,46 @@ function ServerActions({ env, server }: { env: string; server: McpServer }) {
         {test.isPending && <Spinner />}
         Test
       </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={patch.isPending || server.installing}
-        title={
-          server.installing
-            ? "It installs now"
-            : off
-              ? "Its computers get it again"
-              : "Its computers lose it, and Studio calls it no more"
-        }
-        onClick={() => patch.mutate({ ...path, body: { off: !off } })}
-      >
-        {patch.isPending ? <Spinner /> : <PowerIcon />}
-        {off ? "Turn on" : "Turn off"}
-      </Button>
-      <AlertDialog>
-        <AlertDialogTrigger
+      <DropdownMenu>
+        <DropdownMenuTrigger
           render={
             <Button
               variant="ghost"
               size="icon-sm"
-              title="Delete server"
-              aria-label={`Delete ${server.title}`}
+              aria-label={`More for ${server.title}`}
             />
           }
         >
-          <TrashIcon />
-        </AlertDialogTrigger>
+          {patch.isPending ? <Spinner /> : <DotsThreeIcon weight="bold" />}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuItem
+            disabled={patch.isPending || server.installing}
+            onClick={() => patch.mutate({ ...path, body: { off: !off } })}
+          >
+            <PowerIcon />
+            <span className="grid">
+              {off ? "Turn on" : "Turn off"}
+              <span className="text-caption text-muted-foreground">
+                {server.installing
+                  ? "It installs now"
+                  : off
+                    ? "Its computers get it again"
+                    : "Its computers lose it, and Studio calls it no more"}
+              </span>
+            </span>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => setDeleting(true)}
+          >
+            <TrashIcon />
+            Delete server
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {server.title}?</AlertDialogTitle>
@@ -634,136 +734,6 @@ function Computers({ env, server: m }: { env: string; server: McpServer }) {
   )
 }
 
-const stateOrder: Record<McpTool["state"], number> = {
-  changed: 0,
-  seen: 1,
-  removed: 2,
-}
-
-/** The server's tools, each with its description in full and what agents may do with it. */
-function Tools({ env, server: m }: { env: string; server: McpServer }) {
-  const tools = $api.useQuery("get", "/api/environments/{env}/mcp/{id}/tools", {
-    params: { path: { env, id: m.id } },
-  })
-  const views = $api.useQuery("get", "/api/environments/{env}/mcp/{id}/views", {
-    params: { path: { env, id: m.id } },
-  })
-  const setPolicy = useSetToolPolicy()
-  const list = [...(tools.data ?? [])].sort(
-    (a, b) =>
-      stateOrder[a.state] - stateOrder[b.state] || a.name.localeCompare(b.name)
-  )
-  const listed = list.filter((t) => t.state !== "removed")
-  // Policies teammates suggested for this server's tools, in a banner over them.
-  const suggestions = usePendingSuggestions()
-  const suggested = (suggestions.data ?? []).filter(
-    (a) => a.environmentId === env && a.suggestion?.tool?.mcpId === m.id
-  )
-  return (
-    <section aria-label="Tools" className="grid gap-2">
-      <SectionHeader
-        title="Tools"
-        icon={ToolboxIcon}
-        count={tools.data ? listed.length : undefined}
-      />
-      <SuggestionBanner approvals={suggested} />
-      {tools.isPending ? (
-        <Spinner className="mx-auto block" />
-      ) : list.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          The server lists no tools.
-        </p>
-      ) : (
-        <ul className="divide-y rounded-(--radius) border bg-card">
-          {list.map((t) => {
-            const pending =
-              setPolicy.isPending &&
-              setPolicy.variables.params.path.name === t.name
-            const policy =
-              (pending ? setPolicy.variables.body.policy : undefined) ??
-              t.policy
-            const treated =
-              (pending ? setPolicy.variables.body.treatAsRead : undefined) ??
-              t.treatAsRead
-            return (
-              <li
-                key={t.name}
-                aria-label={t.name}
-                className={cn(
-                  "grid gap-1.5 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-6",
-                  t.state === "removed" && "opacity-60"
-                )}
-              >
-                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-xs font-medium break-all">
-                    {t.name}
-                  </span>
-                  {toolReadOnly(t.def) && <ReadOnlyBadge />}
-                  {t.state === "changed" && (
-                    <Badge
-                      variant="outline"
-                      className="border-(--st-waiting)"
-                      title="Its card on Home shows what changed"
-                    >
-                      {t.prevDef ? "Changed" : "New"}
-                    </Badge>
-                  )}
-                  {t.state === "removed" && (
-                    <Badge variant="outline">No longer listed</Badge>
-                  )}
-                  {policy === "allow" && t.policyUntil && (
-                    <Badge
-                      variant="outline"
-                      title="Allowed for a time from a call's card; after it, calls are reviewed again"
-                    >
-                      Until {dated(t.policyUntil)}
-                    </Badge>
-                  )}
-                </div>
-                {t.state !== "removed" && (
-                  <ToolPolicySwitch
-                    tool={t.name}
-                    value={policy}
-                    disabled={pending}
-                    onChange={(p) =>
-                      setPolicy.mutate({
-                        params: { path: { env, id: m.id, name: t.name } },
-                        body: { policy: p },
-                      })
-                    }
-                    className="sm:row-span-2 sm:self-start"
-                  />
-                )}
-                <ToolDescription text={toolDescription(t.def)} />
-                {t.state !== "removed" && !toolReadOnly(t.def) && (
-                  <TreatAsReadSwitch
-                    tool={t.name}
-                    checked={treated}
-                    disabled={pending}
-                    onChange={(next) =>
-                      setPolicy.mutate({
-                        params: { path: { env, id: m.id, name: t.name } },
-                        body: { treatAsRead: next },
-                      })
-                    }
-                  />
-                )}
-                <ToolViewLine
-                  env={env}
-                  mcpId={m.id}
-                  tv={views.data?.find(
-                    (v) => v.tool === t.name && v.hash === t.hash
-                  )}
-                />
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </section>
-  )
-}
-
 const callStatusDots = {
   ok: "running",
   error: "failed",
@@ -773,22 +743,27 @@ const callStatusDots = {
   limited: "stopped",
 } as const
 
-/** The server's latest calls: who decided each and how it went. */
-function Calls({ env, server: m }: { env: string; server: McpServer }) {
-  const calls = $api.useQuery("get", "/api/environments/{env}/mcp/{id}/calls", {
-    params: { path: { env, id: m.id }, query: { limit: 50 } },
-  })
+/** The server's latest calls: who made and decided each, and how it went. */
+function Calls({
+  env,
+  calls,
+  pending,
+}: {
+  env: string
+  calls: McpCall[] | undefined
+  pending: boolean
+}) {
   const { list: computers } = useComputers(env)
   const names = new Map(computers.map((s) => [s.id, s.name]))
-  const list = calls.data ?? []
+  const list = calls ?? []
   return (
     <section aria-label="Recent calls" className="grid gap-2">
       <SectionHeader
         title="Recent calls"
         icon={ClockCounterClockwiseIcon}
-        count={calls.data ? list.length : undefined}
+        count={calls ? list.length : undefined}
       />
-      {calls.isPending ? (
+      {pending ? (
         <Spinner className="mx-auto block" />
       ) : list.length === 0 ? (
         <p className="text-xs text-muted-foreground">
@@ -801,7 +776,7 @@ function Calls({ env, server: m }: { env: string; server: McpServer }) {
               <TableRow>
                 <TableHead>When</TableHead>
                 <TableHead>Tool</TableHead>
-                <TableHead>Computer</TableHead>
+                <TableHead>Caller</TableHead>
                 <TableHead>Outcome</TableHead>
               </TableRow>
             </TableHeader>
@@ -811,14 +786,18 @@ function Calls({ env, server: m }: { env: string; server: McpServer }) {
                   <TableCell className="text-muted-foreground">
                     {formatAge(c.at)}
                   </TableCell>
-                  <TableCell className="font-mono">{c.tool}</TableCell>
-                  <TableCell>
-                    {c.sandboxId
-                      ? (names.get(c.sandboxId) ?? "a computer")
-                      : "Studio"}
+                  <TableCell className="font-mono break-all whitespace-normal">
+                    {c.tool}
                   </TableCell>
-                  <TableCell>
-                    <span className="inline-flex items-center gap-1.5">
+                  <TableCell className="whitespace-normal">
+                    {c.decidedBy === "you"
+                      ? "You"
+                      : c.sandboxId
+                        ? (names.get(c.sandboxId) ?? "a computer")
+                        : "Studio"}
+                  </TableCell>
+                  <TableCell className="whitespace-normal">
+                    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                       <StatusDot
                         status={callStatusDots[c.status]}
                         label={callStatusLabels[c.status]}
@@ -832,8 +811,9 @@ function Calls({ env, server: m }: { env: string; server: McpServer }) {
                         </span>
                       )}
                       <span className="text-muted-foreground">
-                        {decidedByLabels[c.decidedBy]}
-                        {c.ms > 0 && `, ${c.ms} ms`}
+                        {c.decidedBy !== "you" && decidedByLabels[c.decidedBy]}
+                        {c.ms > 0 &&
+                          `${c.decidedBy === "you" ? "" : ", "}${c.ms} ms`}
                       </span>
                       {c.edited && (
                         <Badge
