@@ -328,8 +328,24 @@ function ConnectionRow({
           ↑ {formatBytes(c.sent)} ↓ {formatBytes(c.received)}
         </span>
       </div>
+      {/* Why it was refused, such as a name that resolves to a private address, which the
+          sandbox only saw as a name that doesn't exist. */}
+      {c.verdict === "denied" && c.error && (
+        <p
+          data-testid="connection-reason"
+          className="pl-4 text-caption/relaxed [overflow-wrap:anywhere] text-muted-foreground"
+        >
+          {sentence(c.error)}
+        </p>
+      )}
     </li>
   )
+}
+
+/** A reason as Studio words it, lower case, as a sentence of its own. */
+function sentence(text: string) {
+  const s = text.charAt(0).toUpperCase() + text.slice(1)
+  return /[.!?]$/.test(s) ? s : `${s}.`
 }
 
 /**
@@ -398,6 +414,15 @@ function SiteGroup({
             ↑ {formatBytes(sent)} ↓ {formatBytes(received)}
           </span>
         </span>
+        {/* Opened, each connection says its own. */}
+        {!open && latest.verdict === "denied" && latest.error && (
+          <span
+            data-testid="connection-reason"
+            className="pl-4 text-caption/relaxed [overflow-wrap:anywhere] text-muted-foreground"
+          >
+            {sentence(latest.error)}
+          </span>
+        )}
       </button>
       {open && (
         <ul
@@ -416,10 +441,13 @@ function SiteGroup({
 
 /**
  * Marks a connection Studio handled itself. A request Studio refused explains
- * itself in the tooltip, unless the verdict badge already shows it.
+ * itself in the tooltip, unless the verdict badge or the row's reason already shows it.
  */
 function InterceptedMarker({ conn }: { conn: Connection }) {
-  const reason = conn.verdict === "failed" ? undefined : conn.error
+  const reason =
+    conn.verdict === "failed" || conn.verdict === "denied"
+      ? undefined
+      : conn.error
   return (
     <Tooltip>
       <TooltipTrigger

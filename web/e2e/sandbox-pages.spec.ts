@@ -287,6 +287,57 @@ test("Connections group a domain's hosts, with what waits on top", async ({
   await api.dismissApprovals()
 })
 
+// A name that resolves to a private address fails to resolve in the computer, which looks like a
+// name that doesn't exist: its row says why, in the words of the gateway (internal/gateway/dns.go).
+test("Connections say why a private name was refused", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = sandboxName("dns-why")
+  const id = await api.createSandbox(name)
+  const host = "grafana.monitoring.internal.company-network.example"
+  const reason =
+    "the name resolves to 10.20.30.40, which isn't a public address, so the sandbox wasn't told it: it reaches the host once the name is on the local network list in Settings → Ports and LAN"
+  // The e2e Studio starts no DNS resolvers (docs/frontend.md), so the log gets the refusal here.
+  await page.route(/\/sandboxes\/[^/]+\/connections(\?.*)?$/, async (route) => {
+    const response = await route.fetch()
+    const list = ((await response.json()) as unknown[] | null) ?? []
+    await route.fulfill({
+      response,
+      json: [
+        {
+          id: 999_999,
+          started: new Date().toISOString(),
+          ended: new Date().toISOString(),
+          host,
+          site: "company-network.example",
+          port: 0,
+          address: host,
+          source: "dns",
+          verdict: "denied",
+          error: reason,
+          sent: 0,
+          received: 0,
+        },
+        ...list,
+      ],
+    })
+  })
+  const details = await detailsOf(await screenOf(page, env, id, name), name)
+  await details.getByRole("button", { name: "Show its connections…" }).click()
+  const sheet = page.getByRole("dialog", { name: "Connections" })
+  const why = sheet
+    .getByRole("listitem")
+    .filter({ hasText: host })
+    .getByTestId("connection-reason")
+  // In the row, not only on hover: the address and where to list the name.
+  await expect(why).toBeVisible()
+  await expect(why).toHaveText(
+    "The name resolves to 10.20.30.40, which isn't a public address, so the sandbox wasn't told it: it reaches the host once the name is on the local network list in Settings → Ports and LAN."
+  )
+})
+
 test("the computer's menu lists its actions", async ({ page, api, env }) => {
   const name = sandboxName("menu")
   const id = await api.createSandbox(name)
