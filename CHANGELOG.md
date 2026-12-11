@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.40.0 — 2026-12-11
 
 - **Tell me elsewhere.** Settings → Notifications has **Also tell me in**: Studio calls one tool
   of an MCP server you picked, such as a messenger, mail or a webhook, with what needs you in a
