@@ -83,6 +83,7 @@ func (m *mcpUpstream) server() *sdk.Server {
 		desc = "Creates an issue in the tracker."
 	}
 	s := sdk.NewServer(&sdk.Implementation{Name: "e2e-tracker", Version: "1.0.0"}, nil)
+	failUpstream(s) // PUT /api/e2e/mcp/fail (mcpfail.go)
 	type search struct {
 		Query string `json:"query"`
 	}

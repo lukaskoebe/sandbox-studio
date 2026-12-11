@@ -154,6 +154,7 @@ func (g *Guest) serveMCP(st net.Conn, br *bufio.Reader) error {
 	}
 
 	s := sdk.NewServer(&sdk.Implementation{Name: "e2e-stdio", Version: rec.Version}, nil)
+	failProcess(s, req.Server, p.stop) // PUT /api/e2e/mcp/fail (mcpfail.go)
 	type search struct {
 		Query string `json:"query"`
 	}
