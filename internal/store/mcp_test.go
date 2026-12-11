@@ -377,3 +377,49 @@ func TestMCPCompanions(t *testing.T) {
 	}
 	must(s.DeleteSecret(ctx, work.ID, sec.ID))
 }
+
+// TestMCPToolNote: a tool's note is set and cleared by itself, says how it came, and stays
+// with the tool through a new definition.
+func TestMCPToolNote(t *testing.T) {
+	ctx := context.Background()
+	s, work, _ := openTeammateStore(t)
+	m, err := s.CreateMCPServer(ctx, MCPServer{EnvironmentID: work.ID, Slug: "notes", Title: "Notes", Source: "custom",
+		ServerJSON: json.RawMessage(`{"name":"x"}`), Target: "remote:0", Auth: "none", Status: "ready"},
+		[]MCPTool{{Name: "echo", Def: json.RawMessage(`{"name":"echo"}`), Hash: "h1", Policy: MCPReview, State: MCPToolSeen}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := func() MCPTool {
+		t.Helper()
+		x, err := s.MCPTool(ctx, m.ID, "echo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	if x := tool(); x.Note != "" || x.NoteSource != "" || x.NoteAt != nil {
+		t.Fatalf("a new tool has a note: %+v", x)
+	}
+	if err := s.SetMCPToolNote(ctx, m.ID, "echo", "always in English", MCPNoteDenial); err != nil {
+		t.Fatal(err)
+	}
+	if x := tool(); x.Note != "always in English" || x.NoteSource != MCPNoteDenial || x.NoteAt == nil || x.Policy != MCPReview {
+		t.Fatalf("after setting: %+v", x)
+	}
+	if err := s.PutMCPTools(ctx, []MCPTool{{MCPID: m.ID, Name: "echo", Def: json.RawMessage(`{"name":"echo","description":"new"}`), Hash: "h2",
+		Policy: MCPReview, State: MCPToolChanged}}); err != nil {
+		t.Fatal(err)
+	}
+	if x := tool(); x.Note != "always in English" {
+		t.Fatalf("a new definition dropped the note: %+v", x)
+	}
+	if err := s.SetMCPToolNote(ctx, m.ID, "echo", "", MCPNoteManual); err != nil {
+		t.Fatal(err)
+	}
+	if x := tool(); x.Note != "" || x.NoteSource != "" || x.NoteAt != nil {
+		t.Fatalf("after clearing: %+v", x)
+	}
+	if err := s.SetMCPToolNote(ctx, m.ID, "gone", "x", MCPNoteManual); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a note on a tool the server hasn't got: %v", err)
+	}
+}

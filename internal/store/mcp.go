@@ -196,7 +196,20 @@ type MCPTool struct {
 	// PolicyUntil, for allow, is when the tool is at review again; nil is never. A tool whose
 	// time is up reads as at review.
 	PolicyUntil *time.Time `json:"policyUntil,omitempty" doc:"Read-only: for allow that an answer gave for a time, when the tool is at review again"`
+	// Note is the user's note on the tool, which Studio adds to its description wherever an
+	// agent lists the server's tools. Only a person writes it; a new definition keeps it.
+	Note string `json:"note,omitempty" doc:"The user's note on the tool, such as always create tickets in English: Studio adds it to the tool's description wherever an agent lists the server's tools. Plain text, at most 300 characters; set with setMCPToolNote"`
+	// NoteSource is how the note came: MCPNoteManual, MCPNoteDenial or MCPNoteSuggestion.
+	NoteSource string     `json:"noteSource,omitempty" enum:"manual,denial,suggestion" doc:"Read-only: how the note came: manual on the server's page, denial when the user kept a denied call's note, suggestion when they applied an agent's suggestion"`
+	NoteAt     *time.Time `json:"noteAt,omitempty" doc:"Read-only: when the note was last set"`
 }
+
+// How a tool's note came (MCPTool.NoteSource).
+const (
+	MCPNoteManual     = "manual"
+	MCPNoteDenial     = "denial"
+	MCPNoteSuggestion = "suggestion"
+)
 
 // MCP tool policy sources.
 const (
@@ -212,7 +225,7 @@ type MCPCall struct {
 	ChatID     string    `json:"chatId,omitempty"`
 	Tool       string    `json:"tool"`
 	ArgsHash   string    `json:"argsHash"`
-	DecidedBy  string    `json:"decidedBy" enum:"policy,user,rule,limit,watch"`
+	DecidedBy  string    `json:"decidedBy" enum:"policy,user,rule,limit,watch,you" doc:"Who let the call through: the tool's policy, the user on its card, a rule, Studio's limit (refused), a watch, or you: the user's own call from the server's page"`
 	Status     string    `json:"status" enum:"ok,error,denied,off,queued,limited"`
 	ApprovalID string    `json:"approvalId,omitempty"`
 	Ms         int64     `json:"ms"`
@@ -735,16 +748,21 @@ func (s *Store) MCPServersFor(ctx context.Context, sb Sandbox) ([]MCPServer, err
 		sb.EnvironmentID, sb.ID)
 }
 
-const mcpToolCols = "mcp_id, name, def, def_hash, prev_def, policy, state, seen_at, changed_at, treat_as_read, policy_source, policy_at, policy_until"
+const mcpToolCols = "mcp_id, name, def, def_hash, prev_def, policy, state, seen_at, changed_at, treat_as_read, policy_source, policy_at, policy_until, note, note_source, note_at"
 
 func scanMCPTool(row interface{ Scan(...any) error }) (MCPTool, error) {
 	var t MCPTool
 	var def, prev string
-	var seen, changed, policyAt int64
+	var seen, changed, policyAt, noteAt int64
 	var until sql.NullInt64
-	err := row.Scan(&t.MCPID, &t.Name, &def, &t.Hash, &prev, &t.Policy, &t.State, &seen, &changed, &t.TreatAsRead, &t.PolicySource, &policyAt, &until)
+	err := row.Scan(&t.MCPID, &t.Name, &def, &t.Hash, &prev, &t.Policy, &t.State, &seen, &changed, &t.TreatAsRead, &t.PolicySource, &policyAt, &until,
+		&t.Note, &t.NoteSource, &noteAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
+	}
+	if noteAt != 0 && t.Note != "" {
+		at := time.Unix(noteAt, 0).UTC()
+		t.NoteAt = &at
 	}
 	if policyAt != 0 {
 		t.PolicyAt = time.Unix(policyAt, 0)
@@ -836,6 +854,29 @@ func (s *Store) SetMCPToolTreatAsRead(ctx context.Context, mcpID, name string, r
 		return ErrNotFound
 	}
 	return nil
+}
+
+// SetMCPToolNoteTx sets a tool's note (MCPTool.Note) inside tx, as source says it came; an
+// empty note clears it. The caller checks the note (internal/mcp.CleanNote). ErrNotFound if the
+// server has no such tool.
+func SetMCPToolNoteTx(ctx context.Context, tx Tx, mcpID, name, note, source string) error {
+	if note == "" {
+		source = ""
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE mcp_tools SET note = ?, note_source = ?, note_at = ? WHERE mcp_id = ? AND name = ?`,
+		note, source, now(), mcpID, name)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetMCPToolNote is SetMCPToolNoteTx on its own.
+func (s *Store) SetMCPToolNote(ctx context.Context, mcpID, name, note, source string) error {
+	return SetMCPToolNoteTx(ctx, s.db, mcpID, name, note, source)
 }
 
 // SetMCPToolPolicy sets one tool's policy. Setting it takes note of a change: a changed tool
