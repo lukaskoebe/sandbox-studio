@@ -619,11 +619,14 @@ func (c *embedChild) close() {
 }
 
 // childEnv is the child's environment: none of Studio's but what finds libraries. NixOS's
-// nix-ld reads NIX_LD*, Windows finds DLLs on PATH, and Go adds SYSTEMROOT there.
+// nix-ld reads NIX_LD*, Windows finds DLLs on PATH, and Go adds SYSTEMROOT there. The
+// user's cache folder (HOME on macOS, XDG_CACHE_HOME, LOCALAPPDATA on Windows) is where
+// the ffi package unpacks the libffi it carries on macOS and Windows: without it, the
+// child can't load libffi and panics as it starts.
 func childEnv() []string {
 	env := []string{}
 	for _, k := range []string{"PATH", "LD_LIBRARY_PATH", "NIX_LD", "NIX_LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH",
-		"DYLD_FALLBACK_LIBRARY_PATH", "TMPDIR", "TMP", "TEMP"} {
+		"DYLD_FALLBACK_LIBRARY_PATH", "TMPDIR", "TMP", "TEMP", "HOME", "XDG_CACHE_HOME", "LOCALAPPDATA"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
 		}
