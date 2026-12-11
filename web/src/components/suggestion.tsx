@@ -29,6 +29,7 @@ import {
 } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
 import { approvalKind } from "@/lib/approval-kinds"
+import { parsePortText, portsText, type PortRange } from "@/lib/ports"
 import { cn, formatAge } from "@/lib/utils"
 
 /**
@@ -45,6 +46,7 @@ type SuggestedRule = components["schemas"]["SuggestedRule"]
 /** A suggested rule as edited before applying: the decision's own option (suggest.Options). */
 type EditedRule = {
   ports: number[]
+  portRanges?: PortRange[]
   scope: "computer" | "teammate"
   method?: string
   pathPrefix?: string
@@ -69,16 +71,16 @@ function scopeName(r: SuggestedRule, s: Suggestion) {
   return "Environment"
 }
 
-/** A rule's ports: "443", "80, 443", or "any". */
-function portsText(r: SuggestedRule) {
-  return r.ports?.length ? r.ports.join(", ") : "any"
+/** A rule's ports: "443", "80, 443", "8000-8100", or "any". */
+function rulePorts(r: SuggestedRule) {
+  return portsText(r) || "any"
 }
 
 function RuleFacts({ rule, s }: { rule: SuggestedRule; s: Suggestion }) {
   const deny = rule.action === "deny"
   const facts: [string, ReactNode, boolean?][] = [
     ["Host", rule.host, true],
-    ["Ports", portsText(rule), true],
+    ["Ports", rulePorts(rule), true],
     [
       "Action",
       <span className="inline-flex items-center gap-1">
@@ -391,18 +393,6 @@ function Apply({
   )
 }
 
-/** Comma-separated ports; empty means any port, null when one is not a number from 1 to 65535. */
-function parsePorts(text: string): number[] | null {
-  const ports = text
-    .split(",")
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map(Number)
-  return ports.every((p) => Number.isInteger(p) && p >= 1 && p <= 65535)
-    ? ports
-    : null
-}
-
 /** A suggested rule's fields the user may change before applying it, as the form holds them. */
 type RuleDraft = {
   ports: string
@@ -414,7 +404,7 @@ type RuleDraft = {
 
 function draftOf(r: SuggestedRule): RuleDraft {
   return {
-    ports: (r.ports ?? []).join(", "),
+    ports: portsText(r),
     scope: r.scope === "teammate" ? "teammate" : "computer",
     method: r.method ?? "",
     pathPrefix: r.pathPrefix ?? "",
@@ -424,10 +414,11 @@ function draftOf(r: SuggestedRule): RuleDraft {
 
 /** The draft as the decision sends it, or undefined while its ports don't read. */
 function editOf(d: RuleDraft): EditedRule | undefined {
-  const ports = parsePorts(d.ports)
+  const ports = parsePortText(d.ports)
   if (!ports) return undefined
   return {
-    ports,
+    ports: ports.ports,
+    ...(ports.portRanges.length ? { portRanges: ports.portRanges } : {}),
     scope: d.scope,
     method: d.method.trim().toUpperCase() || undefined,
     pathPrefix: d.pathPrefix.trim() || undefined,
@@ -449,7 +440,7 @@ function RuleEdit({
   onChange: (d: RuleDraft) => void
 }) {
   const set = (patch: Partial<RuleDraft>) => onChange({ ...draft, ...patch })
-  const badPorts = parsePorts(draft.ports) === null
+  const badPorts = parsePortText(draft.ports) === null
   const scopes: [RuleDraft["scope"], string][] = [["computer", s.sandboxName]]
   if (s.teammateId)
     scopes.push(["teammate", `${s.teammateName ?? "Its"}'s computers`])
@@ -470,7 +461,8 @@ function RuleEdit({
         />
         {badPorts && (
           <span role="alert" className="text-destructive">
-            Ports are numbers from 1 to 65535, with commas between them.
+            Ports are numbers from 1 to 65535 or ranges such as 8000-8100, with
+            commas between them.
           </span>
         )}
       </label>
@@ -627,6 +619,7 @@ export function SuggestionDecision({ approval: a }: { approval: Approval }) {
             rule: {
               ...s.rule,
               ports: preview.ports,
+              portRanges: preview.portRanges,
               scope: preview.scope,
               method: preview.method,
               pathPrefix: preview.pathPrefix,

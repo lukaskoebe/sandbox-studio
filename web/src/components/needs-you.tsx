@@ -23,6 +23,7 @@ import {
   type Lifetime,
 } from "@/components/approval-decision"
 import { NetworkGroupBody } from "@/components/approval-group"
+import { ScanActions, ScanBody } from "@/components/approval-scan"
 import {
   BrowserActionDecision,
   BrowserControlDecision,
@@ -96,6 +97,8 @@ import {
   approvalIds,
   cardApproval,
   groupSite,
+  scanLine,
+  scanTitle,
   type ApprovalCard,
 } from "@/lib/approval-groups"
 import {
@@ -284,7 +287,9 @@ function NeedsYouRow({
 }) {
   const a = cardApproval(card)
   const kind = approvalKind(a)
-  const group = card.kind === "group" ? card.approvals : undefined
+  // A scan's requests are a group too, with a title and answers of their own.
+  const scan = card.kind === "scan" ? card.scan : undefined
+  const group = card.kind !== "single" ? card.approvals : undefined
   const suggestion = !group && isSuggestion(a)
   const row = useRef<HTMLLIElement>(null)
   // A row that just arrived slides in with a ring that fades (lib/approval-arrivals.ts).
@@ -318,12 +323,14 @@ function NeedsYouRow({
     .filter(Boolean)
     .join(" · ")
   // Opened, a group's hosts are in its body, and its title says whose they are.
-  const title = !group
-    ? kind.summary(a)
-    : open
-      ? `${site ?? approvalSource(a) ?? "A computer"} wants ${group.length} hosts`
-      : group.map(approvalHost).join(", ")
-  const mono = group ? !open : !!kind.mono
+  const title = scan
+    ? scanTitle(scan, approvalSource(a))
+    : !group
+      ? kind.summary(a)
+      : open
+        ? `${site ?? approvalSource(a) ?? "A computer"} wants ${group.length} hosts`
+        : group.map(approvalHost).join(", ")
+  const mono = scan ? false : group ? !open : !!kind.mono
   const command = permission?.input?.split("\n")[0]
   const tip = !tips
     ? undefined
@@ -336,7 +343,9 @@ function NeedsYouRow({
   return (
     <li
       ref={row}
-      data-testid={group ? "approval-group" : "approval-card"}
+      data-testid={
+        scan ? "approval-scan" : group ? "approval-group" : "approval-card"
+      }
       data-open={open || undefined}
       inert={inert}
       onClick={(e: MouseEvent) => {
@@ -348,14 +357,15 @@ function NeedsYouRow({
         "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2.5 max-sm:grid-cols-1",
         open ? "bg-muted/40" : "cursor-pointer hover:bg-muted/30",
         arriving && "motion-safe:animate-card-arrival",
-        // A suggestion's three answers take a line of their own in a narrow list, the desk's.
-        suggestion && "@max-md:grid-cols-1"
+        // A suggestion's or a scan's three answers take a line of their own in a narrow list,
+        // the desk's.
+        (suggestion || scan) && "@max-md:grid-cols-1"
       )}
     >
       {tip && <ApprovalTip env={a.environmentId} feature={tip} anchor={row} />}
       <div className="col-span-full flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
         {!group && isProposal(a) && <ProposedChip />}
-        <KindLabel kind={kind} count={group?.length} />
+        <KindLabel kind={kind} count={scan ? undefined : group?.length} />
         {owner && (
           // A long name gives way before the hold status does.
           <span className="inline-flex min-w-0 items-center gap-1 text-foreground">
@@ -397,6 +407,11 @@ function NeedsYouRow({
         >
           {title}
         </span>
+        {scan && (
+          <span className="max-w-full font-mono font-normal text-muted-foreground">
+            {scanLine(scan)}
+          </span>
+        )}
         {command && command !== title && !open && (
           <span className="max-w-full truncate font-mono font-normal text-muted-foreground">
             {command}
@@ -407,7 +422,7 @@ function NeedsYouRow({
         <div
           className={cn(
             "flex shrink-0 items-center gap-1.5 max-sm:justify-self-end",
-            suggestion && "@max-md:justify-self-end"
+            (suggestion || scan) && "@max-md:justify-self-end"
           )}
         >
           <RowActions
@@ -422,7 +437,14 @@ function NeedsYouRow({
       )}
       {open && (
         <div className="col-span-full grid gap-2 pt-1">
-          {group ? (
+          {scan && group ? (
+            <ScanBody
+              approvals={group}
+              scan={scan}
+              envName={envName(a)}
+              onReview={() => onSplit(group.map((g) => g.id))}
+            />
+          ) : group ? (
             <NetworkGroupBody
               approvals={group}
               envName={envName(a)}
@@ -501,6 +523,15 @@ function RowActions({
   onSplit: (ids: string[]) => void
   onOpen: () => void
 }) {
+  if (card.kind === "scan")
+    return (
+      <ScanActions
+        approvals={card.approvals}
+        scan={card.scan}
+        onSplit={() => onSplit(card.approvals.map((a) => a.id))}
+        onOpen={onOpen}
+      />
+    )
   if (card.kind === "group")
     return (
       <GroupActions

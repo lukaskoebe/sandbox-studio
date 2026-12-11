@@ -5,6 +5,7 @@ import {
   CaretRightIcon,
   CompassIcon,
   EyeIcon,
+  GlobeSimpleIcon,
   InfoIcon,
   LightbulbIcon,
   RobotIcon,
@@ -185,7 +186,7 @@ function AgentText({
 
 function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
   if (!item.user) return null
-  const { lead, watch, job, reminder, suggestion } = item.user
+  const { lead, watch, job, reminder, suggestion, scan } = item.user
   const files = sentFiles(item, ctx)
   // The user's note declining a suggestion is theirs: their bubble, with what it answers.
   if (suggestion)
@@ -195,7 +196,7 @@ function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
         <FromSuggestion title={suggestion.title} call={suggestion.call} />
       </div>
     )
-  if (!lead && !watch && !job && !reminder)
+  if (!lead && !watch && !job && !reminder && !scan)
     return <UserBubble u={item.user} files={files} />
   return (
     <div className="grid justify-items-end gap-1">
@@ -204,6 +205,7 @@ function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
       {watch && <FromWatch watch={watch} />}
       {job && <FromJob env={ctx.env} job={job} />}
       {reminder && <FromReminder />}
+      {scan && <FromScan what={scan.what} />}
     </div>
   )
 }
@@ -287,6 +289,22 @@ function FromReminder() {
     <span className="flex items-center gap-1 text-meta text-muted-foreground">
       <AlarmIcon className="size-3" aria-hidden />
       <span>Studio, from the agent's reminder</span>
+    </span>
+  )
+}
+
+/**
+ * Who sent a scan's word: Studio, which refused connections of the computer as a network scan
+ * and shows the user the scan as one request (docs/network.md#scans). The agent is told the same.
+ */
+function FromScan({ what }: { what: string }) {
+  return (
+    <span className="flex items-center gap-1 text-meta text-muted-foreground">
+      <GlobeSimpleIcon className="size-3" aria-hidden />
+      <span>
+        Studio, about a network scan of{" "}
+        <span className="font-mono">{what}</span>
+      </span>
     </span>
   )
 }

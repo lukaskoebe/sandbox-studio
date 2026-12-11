@@ -61,6 +61,7 @@ import {
   type Rule,
   type Sandbox,
 } from "@/lib/api/client"
+import { parsePortText, portsText } from "@/lib/ports"
 
 type Action = "allow" | "proxy" | "caddy" | "deny"
 const actions: Action[] = ["allow", "proxy", "caddy", "deny"]
@@ -106,18 +107,6 @@ export function RuleDialog({
       </DialogContent>
     </Dialog>
   )
-}
-
-/** Comma-separated ports; empty means any port, null when one is not a number from 1 to 65535. */
-function parsePorts(text: string): number[] | null {
-  const ports = text
-    .split(",")
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map(Number)
-  return ports.every((p) => Number.isInteger(p) && p >= 1 && p <= 65535)
-    ? ports
-    : null
 }
 
 /** A header row in the form; the id keys the row while it is edited. */
@@ -174,7 +163,7 @@ function RuleForm({
 }) {
   const queryClient = useQueryClient()
   const [host, setHost] = useState(rule?.host ?? "")
-  const [ports, setPorts] = useState(rule?.ports?.join(", ") ?? "")
+  const [ports, setPorts] = useState(rule ? portsText(rule) : "")
   const [action, setAction] = useState<Action>(
     rule?.action === "deny" ||
       rule?.action === "proxy" ||
@@ -227,7 +216,7 @@ function RuleForm({
   const [note, setNote] = useState(rule?.note ?? "")
   const [formError, setFormError] = useState<string>()
   const clearFormError = () => setFormError(undefined)
-  const portList = parsePorts(ports)
+  const portList = parsePortText(ports)
   const problems = headerProblems(headers)
   // Headers are only sent for proxy rules, so only proxy rules are checked.
   const headerError = action === "proxy" ? problems.find(Boolean) : undefined
@@ -294,7 +283,8 @@ function RuleForm({
     }
     const body = {
       host: host.trim(),
-      ports: portList,
+      ports: portList.ports,
+      portRanges: portList.portRanges,
       action,
       sandboxId:
         scope === "environment" || scope.startsWith("teammate:")
@@ -347,7 +337,7 @@ function RuleForm({
           id="rule-host"
           autoFocus
           autoComplete="off"
-          placeholder="example.com or *.example.com"
+          placeholder="example.com, *.example.com or 198.18.0.0/24"
           value={host}
           onChange={(e) => {
             setHost(e.target.value)
@@ -370,11 +360,12 @@ function RuleForm({
         />
         {portList === null ? (
           <FieldError>
-            Use port numbers from 1 to 65535, separated by commas.
+            Use port numbers from 1 to 65535 or ranges such as 8000-8100,
+            separated by commas.
           </FieldError>
         ) : (
           <FieldDescription>
-            Comma-separated. Empty means any port.
+            Comma-separated, ranges as 8000-8100. Empty means any port.
           </FieldDescription>
         )}
       </Field>

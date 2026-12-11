@@ -594,7 +594,10 @@ function sentBefore(items: ChatItem[], turns: ChatTurn[]) {
     if (t.origin === "terminal") continue
     const own = items
       .filter((i) => i.turnId === t.id && i.kind === "user" && i.user)
-      .filter(({ user: u }) => !u?.lead && !u?.watch && !u?.job && !u?.reminder)
+      .filter(
+        ({ user: u }) =>
+          !u?.lead && !u?.watch && !u?.job && !u?.reminder && !u?.scan
+      )
       .map((i) => i.user?.text ?? "")
     for (const text of own.length > 0 ? own : [t.prompt ?? ""])
       if (text.trim()) out.push(text)

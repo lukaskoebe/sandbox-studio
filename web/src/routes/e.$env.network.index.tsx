@@ -79,6 +79,7 @@ import {
   type RuleOrigin,
 } from "@/lib/network-rules"
 import { cn, formatAge } from "@/lib/utils"
+import { portsText } from "@/lib/ports"
 import { useStepUpBlock } from "@/lib/remote"
 
 export const Route = createFileRoute("/e/$env/network/")({
@@ -353,8 +354,8 @@ function RulesTab() {
                                 )}
                               </TableCell>
                               <TableCell>
-                                {r.ports?.length ? (
-                                  <Ident>{r.ports.join(", ")}</Ident>
+                                {r.ports?.length || r.portRanges?.length ? (
+                                  <Ident>{portsText(r)}</Ident>
                                 ) : (
                                   <span className="text-muted-foreground">
                                     any

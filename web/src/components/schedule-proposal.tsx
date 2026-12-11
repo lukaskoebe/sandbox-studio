@@ -234,6 +234,7 @@ const turnKinds: [string, string][] = [
   ["reminder", "reminder"],
   ["watch", "watch message"],
   ["job", "job message"],
+  ["scan", "scan message"],
   ["own", "turn of its own"],
 ]
 
