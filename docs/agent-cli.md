@@ -95,7 +95,8 @@ command without extra work:
   where the whole is (`agentproto.ClipText`): `task list` holds at most 50 tasks (the ones not
   done, then the newest done) with 1 KiB of each one's details, and `task list <id>` one task
   whole; `pr read` 4 KiB of the description and of each review and comment, whose whole text
-  `~/forge` has.
+  `~/forge` has; `memory get` of a page: its newest 30 timeline entries and 12 KiB of its
+  compiled truth, whose whole the page's file in `~/memory` has.
 
 | Code | Meaning |
 |---|---|

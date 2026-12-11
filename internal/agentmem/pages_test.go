@@ -2,6 +2,7 @@ package agentmem
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -85,5 +86,34 @@ func TestMemoryPageTool(t *testing.T) {
 	}
 	if _, err := f.call(f.sbAda.ID, agentproto.MethodMemoryPage, map[string]any{"slug": "topic/n", "timeline": "one more"}); err == nil {
 		t.Fatal("the 21st page write went through")
+	}
+}
+
+// memory_get gives a long page's newest timeline entries and the start of its compiled truth,
+// and says where the whole page is.
+func TestMemoryGetCapsLongPage(t *testing.T) {
+	f := newFixture(t)
+	ada := memory.TeammateScope(f.ada.ID)
+	p, err := f.mem.CreatePage(f.ctx, f.env, memory.PageInput{Scope: ada, Slug: "project/long", Title: "Long", Kind: "project",
+		Compiled: strings.Repeat("The service keeps its state in one database. ", 400)}, memory.UserOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := memory.AgentTimelineEntries + 5
+	for i := range total {
+		if _, err := f.mem.AppendTimeline(f.ctx, f.env, p.ID, memory.TimelineInput{Text: fmt.Sprintf("entry %02d", i)}, memory.UserOrigin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got memory.AgentPage
+	if err := json.Unmarshal(f.mustCall(f.sbAda.ID, agentproto.MethodMemoryGet, map[string]any{"slug": "project/long"}), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Timeline) != memory.AgentTimelineEntries || got.OlderEntries != 5 || got.Timeline[len(got.Timeline)-1].Text != fmt.Sprintf("entry %02d", total-1) {
+		t.Fatalf("timeline: %d entries, %d older, last %+v", len(got.Timeline), got.OlderEntries, got.Timeline[len(got.Timeline)-1])
+	}
+	if !strings.Contains(got.Note, "~/memory/pages/project/long.md") || len(got.Compiled) > memory.AgentCompiledBytes+200 ||
+		!strings.Contains(got.Compiled, "truncated") {
+		t.Fatalf("note %q, compiled %d bytes", got.Note, len(got.Compiled))
 	}
 }

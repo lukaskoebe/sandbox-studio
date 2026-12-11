@@ -155,14 +155,15 @@ func (s *Service) toolGet(ctx context.Context, c caller, params json.RawMessage)
 // pageView is a page as memory_get returns it: one hop out, the pages it links to and the
 // pages and facts that link to it, each with a line of its text, so the teammate can follow a
 // link with one more memory_get. A shared page's links from another teammate's memory are
-// left out.
-func (c caller) pageView(p memory.Page) memory.Page {
+// left out. Its timeline and compiled truth are capped (memory.Page.ForAgent): the answer
+// stays in the agent's context, and the page's file in ~/memory has the whole.
+func (c caller) pageView(p memory.Page) memory.AgentPage {
 	p.LinkedFrom = slices.DeleteFunc(p.LinkedFrom, func(b memory.Backlink) bool { return !c.readable(b.Scope) })
 	p.Links = slices.DeleteFunc(p.Links, func(l memory.PageLink) bool { return l.Exists && !c.readable(l.Scope) })
 	if len(p.LinkedFrom) > 20 {
 		p.LinkedFrom = p.LinkedFrom[:20]
 	}
-	return p
+	return p.ForAgent()
 }
 
 // candidate is a fact to write, from a tool or from extraction.
