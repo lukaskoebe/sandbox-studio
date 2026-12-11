@@ -60,7 +60,7 @@ Network requests to hosts without a rule still go through [network approvals](..
 
 ## Answer questions
 
-Sometimes the agent asks you something, such as which option to pick. The question appears as a short form in the chat. Fill it in and choose **Send answer**, or choose **Skip this question**.
+Sometimes the agent asks you something, such as which option to pick. The question appears as a short form in the chat, with each option's name and what it means. Fill it in and choose **Send answer**, or choose **Skip this question**. Where a question offers a field for your own answer, type it there instead of picking an option. Claude's questions come the same way, and Claude goes on with your answers. If an agent asks a question Studio can't show, the chat says so and the agent is told the question was cancelled; you can answer it in your next message.
 
 ## Reports for Studio's developers
 

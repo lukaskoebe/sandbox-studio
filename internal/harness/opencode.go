@@ -36,7 +36,10 @@ const compatibleID = "studio"
 func (OpenCode) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, error) {
 	cfg := map[string]any{
 		"$schema": "https://opencode.ai/config.json",
-		// The VM is the sandbox: every tool runs without asking.
+		// The VM is the sandbox: every tool runs without asking. Its question tool asks Studio's
+		// user over ACP (elicitation/create, with oneOf and anyOf options): OpenCode 2 offers it
+		// to every client that renders forms, so OPENCODE_ENABLE_QUESTION_TOOL, which 1.x
+		// needed for clients other than its own, is not set (checked against 2.4.5's source).
 		"permission": "allow",
 		// The binary is installed by the image; the agent user can't update it.
 		"autoupdate": false,

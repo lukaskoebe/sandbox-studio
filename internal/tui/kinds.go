@@ -295,11 +295,18 @@ type questionField struct {
 // questionForm reads a question's form, as the web's question card does (chat/question-card.tsx).
 // ok is false for a form the TUI leaves to the browser: several fields, or one that picks several.
 func questionForm(schema json.RawMessage) (f questionField, ok bool) {
+	type option struct {
+		Const any    `json:"const"`
+		Title string `json:"title"`
+	}
 	var s struct {
 		Properties map[string]struct {
-			Type  json.RawMessage `json:"type"`
-			Enum  []any           `json:"enum"`
-			Items *struct {
+			Type      json.RawMessage `json:"type"`
+			Enum      []any           `json:"enum"`
+			EnumNames []string        `json:"enumNames"`
+			OneOf     []option        `json:"oneOf"`
+			AnyOf     []option        `json:"anyOf"`
+			Items     *struct {
 				Enum []any `json:"enum"`
 			} `json:"items"`
 		} `json:"properties"`
@@ -313,11 +320,30 @@ func questionForm(schema json.RawMessage) (f questionField, ok bool) {
 	for name, p := range s.Properties {
 		f.name = name
 		t := schemaType(p.Type)
+		labelled := p.OneOf
+		if labelled == nil {
+			labelled = p.AnyOf
+		}
 		switch {
+		case labelled != nil:
+			// Labelled options, as the elicitation schema writes them: the title shows, the
+			// const is the answer.
+			f.kind = "one"
+			for _, o := range labelled {
+				label := o.Title
+				if label == "" {
+					label = fmt.Sprint(o.Const)
+				}
+				f.picks = append(f.picks, pick{label: cleanText(label), action: "accept", value: o.Const})
+			}
 		case p.Enum != nil:
 			f.kind = "one"
-			for _, v := range p.Enum {
-				f.picks = append(f.picks, pick{label: cleanText(fmt.Sprint(v)), action: "accept", value: v})
+			for i, v := range p.Enum {
+				label := fmt.Sprint(v)
+				if i < len(p.EnumNames) && p.EnumNames[i] != "" {
+					label = p.EnumNames[i]
+				}
+				f.picks = append(f.picks, pick{label: cleanText(label), action: "accept", value: v})
 			}
 		case t == "array":
 			return questionField{}, false

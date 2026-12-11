@@ -367,6 +367,8 @@ func TestChatRejectsInvalidQuestionSchemasBeforeSaving(t *testing.T) {
 		json.RawMessage(large),
 		json.RawMessage(deep),
 		json.RawMessage(`{"type":"object","oneOf":[{"type":"string"}]}`),
+		json.RawMessage(`{"type":"object","properties":{"db":{"type":"string","oneOf":[{"const":"a","title":"A","pattern":"x"}]}}}`),
+		json.RawMessage(`{"type":"object","properties":{"db":{"type":"string","enum":["a","b"],"enumNames":["A"]}}}`),
 		json.RawMessage(`{"type":"object","properties":{"value":{"$ref":"#/definitions/value"}}}`),
 	}
 	steps := make([]acptest.Step, len(badSchemas))
@@ -378,10 +380,17 @@ func TestChatRejectsInvalidQuestionSchemasBeforeSaving(t *testing.T) {
 	f := newFixture(t, agent)
 	turn := f.send(t, "check schema bounds")
 	_, log := f.wait(t, turn.ID)
+	markers := 0
 	for _, item := range log.Items {
 		if item.Kind == KindQuestion {
 			t.Fatalf("rejected schema left a question item: %+v", item)
 		}
+		if item.Kind == KindMarker && item.Marker != nil && strings.Contains(item.Marker.Text, "question Studio can't show") {
+			markers++
+		}
+	}
+	if markers != len(badSchemas) {
+		t.Fatalf("%d markers for %d refused questions", markers, len(badSchemas))
 	}
 	_, _, answers := agent.Snapshot()
 	if len(answers) != len(badSchemas) {
@@ -446,6 +455,39 @@ func TestChatQuestion(t *testing.T) {
 	}
 	if it := log.Items[1]; it.Status != StatusAnswered || it.Question.Action != "accept" || string(it.Question.Answer) != `{"db":"sqlite"}` {
 		t.Fatalf("item %+v %+v", it.ChatItem, it.Question)
+	}
+}
+
+// Labelled options, as the elicitation schema writes them, and formats are accepted and
+// checked: oneOf for one, anyOf for several, enumNames beside an enum.
+func TestQuestionSchemaLabelledOptions(t *testing.T) {
+	schema := json.RawMessage(`{"type":"object","properties":{
+		"db":{"type":"string","title":"Database","oneOf":[{"const":"sqlite","title":"SQLite","description":"A file"},{"const":"pg","title":"PostgreSQL"}]},
+		"extras":{"type":"array","items":{"anyOf":[{"const":"cache","title":"A cache"},{"const":"queue","title":"A queue"}]}},
+		"size":{"type":"string","enum":["s","l"],"enumNames":["Small","Large"]},
+		"mail":{"type":"string","format":"email"},
+		"day":{"type":"string","format":"date"},
+		"at":{"type":"string","format":"date-time"},
+		"site":{"type":"string","format":"uri"}},"required":["db"]}`)
+	if err := validateQuestionSchema(schema); err != nil {
+		t.Fatal(err)
+	}
+	good := `{"db":"pg","extras":["cache","queue"],"size":"l","mail":"ada@example.com","day":"2026-12-11","at":"2026-12-11T10:00:00Z","site":"https://example.com/"}`
+	if err := validateAnswer(schema, json.RawMessage(good)); err != nil {
+		t.Fatalf("good answer: %v", err)
+	}
+	for _, bad := range []string{
+		`{"db":"PostgreSQL"}`,
+		`{"db":"pg","extras":["disk"]}`,
+		`{"db":"pg","size":"Large"}`,
+		`{"db":"pg","mail":"ada"}`,
+		`{"db":"pg","day":"11.12.2026"}`,
+		`{"db":"pg","at":"2026-12-11 10:00"}`,
+		`{"db":"pg","site":"example.com"}`,
+	} {
+		if err := validateAnswer(schema, json.RawMessage(bad)); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
 	}
 }
 

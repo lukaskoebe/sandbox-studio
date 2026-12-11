@@ -19,7 +19,10 @@ import (
 // `studio-agent claude-permission`: it sends the question over the session's socket to the
 // shim, which asks Studio with session/request_permission and answers with Claude Code's
 // allow or deny. Studio offers allow once and deny; "don't ask again" needs a rule Claude
-// Code would keep, which the shim doesn't write yet.
+// Code would keep, which the shim doesn't write yet. AskUserQuestion is no action to allow
+// but questions to answer: the shim asks them as a form (elicitation/create, questions.go)
+// and allows the tool with the answers in its input, as Claude Code's SDK documents for
+// canUseTool.
 
 // permissionRequest is one question Claude Code asks: a tool call and its input.
 type permissionRequest struct {
@@ -70,12 +73,9 @@ func (s *session) answerPermission(conn net.Conn) {
 	_ = json.NewEncoder(conn).Encode(s.decide(req)) // a caller that has gone needs no answer
 }
 
-// decide asks Studio about a permission request of the running turn. Questions are refused:
-// Studio's chats don't take answers yet. Requests outside a turn are refused too.
+// decide asks Studio about a permission request of the running turn, or its questions when
+// it is AskUserQuestion's. Requests outside a turn are refused.
 func (s *session) decide(req permissionRequest) permissionAnswer {
-	if req.ToolName == "AskUserQuestion" {
-		return denied("Studio's chats can't take answers to questions yet. Ask in plain text and wait for the reply.")
-	}
 	s.mu.Lock()
 	running := s.turn != nil
 	s.mu.Unlock()
@@ -85,6 +85,9 @@ func (s *session) decide(req permissionRequest) permissionAnswer {
 	input := req.Input
 	if len(input) == 0 {
 		input = json.RawMessage("{}")
+	}
+	if req.ToolName == askUserQuestion {
+		return s.askQuestions(input)
 	}
 	title, kind, locations := toolCall(req.ToolName, input)
 	s.mu.Lock()

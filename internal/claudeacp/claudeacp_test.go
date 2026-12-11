@@ -143,8 +143,14 @@ func fakeClaude() {
 			}
 		case strings.HasPrefix(text, "ask"):
 			emit("doc-tool-use.jsonl", `"name":"Bash"`, `"name":"AskUserQuestion"`)
-			askPermission(servers, PermissionTool, "AskUserQuestion", `{"questions":[]}`)
-			emit("doc-tool-denied.jsonl")
+			ans := askPermission(servers, PermissionTool, "AskUserQuestion", testQuestions)
+			b, _ := json.Marshal(ans)
+			exitOn(os.WriteFile(os.Getenv(argvEnv)+".ask", b, 0o600))
+			if ans.Behavior == "allow" {
+				emit("doc-tool-result.jsonl")
+			} else {
+				emit("doc-tool-denied.jsonl")
+			}
 		case strings.HasPrefix(text, "wait"):
 			emit("doc-wait.jsonl")
 			time.Sleep(time.Hour) // until the shim stops it
@@ -335,6 +341,9 @@ type testClient struct {
 	updates chan acp.SessionNotification
 	perms   chan acp.RequestPermissionRequest
 	answer  chan acp.RequestPermissionResponse
+	// elicits are the questions the agent asks, which the test answers through elicited.
+	elicits  chan acp.ElicitationRequest
+	elicited chan acp.ElicitationResponse
 }
 
 func (c *testClient) SessionUpdate(n acp.SessionNotification) { c.updates <- n }
@@ -349,9 +358,20 @@ func (c *testClient) RequestPermission(ctx context.Context, req acp.RequestPermi
 	}
 }
 
-func (c *testClient) CreateElicitation(context.Context, acp.ElicitationRequest) (acp.ElicitationResponse, error) {
-	return acp.ElicitationResponse{Action: acp.ElicitDecline}, nil
+func (c *testClient) CreateElicitation(ctx context.Context, req acp.ElicitationRequest) (acp.ElicitationResponse, error) {
+	c.elicits <- req
+	select {
+	case ans := <-c.elicited:
+		return ans, nil
+	case <-ctx.Done():
+		return acp.ElicitationResponse{Action: acp.ElicitCancel}, nil
+	}
 }
+
+// testQuestions is an AskUserQuestion input as Claude Code's SDK documents it.
+const testQuestions = `{"questions":[` +
+	`{"question":"How should I format the output?","header":"Format","options":[{"label":"Summary","description":"Brief overview"},{"label":"Detailed","description":"Full explanation"}],"multiSelect":false},` +
+	`{"question":"Which sections should I include?","header":"Sections","options":[{"label":"Introduction","description":"Opening context"},{"label":"Conclusion","description":"Final summary"}],"multiSelect":true}]}`
 
 // shim is one Serve on a pipe, with its client.
 type shim struct {
@@ -385,9 +405,11 @@ func startShim(t *testing.T) *shim {
 		})
 	}()
 	cl := &testClient{
-		updates: make(chan acp.SessionNotification, 256),
-		perms:   make(chan acp.RequestPermissionRequest, 16),
-		answer:  make(chan acp.RequestPermissionResponse, 16),
+		updates:  make(chan acp.SessionNotification, 256),
+		perms:    make(chan acp.RequestPermissionRequest, 16),
+		answer:   make(chan acp.RequestPermissionResponse, 16),
+		elicits:  make(chan acp.ElicitationRequest, 16),
+		elicited: make(chan acp.ElicitationResponse, 16),
 	}
 	conn := acp.NewConn(clientEnd, cl)
 	t.Cleanup(func() { conn.Close() })
@@ -685,17 +707,85 @@ func TestIgnoredPermissionIsDenied(t *testing.T) {
 	}
 }
 
-func TestQuestionsAreRefusedWithoutAsking(t *testing.T) {
+// AskUserQuestion's questions become a form in Studio, and the answers go back as the tool's
+// input, keyed by question text, a multi-select's labels joined with ", ". A skipped question
+// denies the tool. The form of the real Claude Code's answer is the SDK's documented one; a
+// recording of it is still to be made.
+func TestQuestionsAreAskedAsAForm(t *testing.T) {
 	setHome(t)
 	s := startShim(t)
 	id := s.open(t)
-	if resp := s.prompt(t, id, "ask me something"); resp.StopReason != acp.StopEndTurn {
+	done := s.promptAsync(t, id, "ask me something")
+	var req acp.ElicitationRequest
+	select {
+	case req = <-s.client.elicits:
+	case <-time.After(testTimeout):
+		t.Fatal("the question never reached Studio")
+	}
+	if req.SessionID != id || req.Mode != "form" || req.Message != "Format · Sections" {
+		t.Fatalf("elicitation %+v", req)
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Type  string `json:"type"`
+			Title string `json:"title"`
+			OneOf []struct {
+				Const       string `json:"const"`
+				Title       string `json:"title"`
+				Description string `json:"description"`
+			} `json:"oneOf"`
+			Items struct {
+				AnyOf []struct {
+					Const string `json:"const"`
+				} `json:"anyOf"`
+			} `json:"items"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(req.RequestedSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	q1, q2 := schema.Properties["q1"], schema.Properties["q2"]
+	if q1.Type != "string" || q1.Title != "How should I format the output?" || len(q1.OneOf) != 2 || q1.OneOf[1].Const != "Detailed" ||
+		q1.OneOf[1].Description != "Full explanation" || q2.Type != "array" || len(q2.Items.AnyOf) != 2 || schema.Properties["q1_other"].Type != "string" {
+		t.Fatalf("schema %s", req.RequestedSchema)
+	}
+	s.client.elicited <- acp.ElicitationResponse{Action: acp.ElicitAccept, Content: json.RawMessage(`{"q1":"Summary","q2":["Introduction"],"q2_other":"An appendix"}`)}
+	if resp := await(t, done); resp.StopReason != acp.StopEndTurn {
 		t.Fatalf("response: %+v", resp)
+	}
+	var ans struct {
+		Behavior     string `json:"behavior"`
+		UpdatedInput struct {
+			Questions []json.RawMessage `json:"questions"`
+			Answers   map[string]string `json:"answers"`
+		} `json:"updatedInput"`
+	}
+	b, err := os.ReadFile(s.argv + ".ask")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &ans); err != nil {
+		t.Fatal(err)
+	}
+	if ans.Behavior != "allow" || len(ans.UpdatedInput.Questions) != 2 ||
+		ans.UpdatedInput.Answers["How should I format the output?"] != "Summary" ||
+		ans.UpdatedInput.Answers["Which sections should I include?"] != "Introduction, An appendix" {
+		t.Fatalf("answer %s", b)
 	}
 	select {
 	case req := <-s.client.perms:
-		t.Fatalf("Studio was asked about a question: %+v", req)
+		t.Fatalf("Studio was asked a permission for a question: %+v", req)
 	default:
+	}
+
+	// Skipped: the tool is denied, and Claude hears why.
+	done = s.promptAsync(t, id, "ask me again")
+	<-s.client.elicits
+	s.client.elicited <- acp.ElicitationResponse{Action: acp.ElicitDecline}
+	await(t, done)
+	b, _ = os.ReadFile(s.argv + ".ask")
+	if err := json.Unmarshal(b, &ans); err != nil || ans.Behavior != "deny" || !strings.Contains(string(b), "skipped") {
+		t.Fatalf("skipped: %s", b)
 	}
 }
 

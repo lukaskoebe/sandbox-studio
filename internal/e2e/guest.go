@@ -83,6 +83,7 @@ type Guest struct {
 	acp      []*acpProcess
 	noImages bool // the chat agents it starts can't take images
 	quiet    bool // the chat agents it starts answer in a line, without a tool call
+	asks     bool // the chat agents it starts ask a question first (acpAskingTurns)
 	// jobs are the agents' jobs of this boot, and jobWatches wake their watch streams (jobs.go).
 	jobs       []*fakeJob
 	jobWatches []chan struct{}
@@ -741,6 +742,14 @@ func (g *Guest) SetQuiet(on bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.quiet = on
+}
+
+// SetAsks says whether the chat agents the guest starts from now on ask a question in each
+// turn (acpAskingTurns).
+func (g *Guest) SetAsks(on bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.asks = on
 }
 
 // SetPorts replaces the ports the guest reports as listening.

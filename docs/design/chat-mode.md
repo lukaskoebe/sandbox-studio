@@ -145,7 +145,12 @@ same Go interface. That would be a second protocol, so we don't build it unless 
   - The `cwd` must be the session's own directory.
   - Only one prompt runs per session at a time.
   - Questions are sent as `elicitation/create` forms when the client supports
-    `elicitation.form`. Otherwise they're cancelled and the model continues.
+    `elicitation.form`. Otherwise they're cancelled and the model continues. OpenCode 2
+    writes the options as `oneOf` (one) and `items.anyOf` (several) of `{const, title,
+    description}`, with an optional `<key> (other)` text field, and offers the tool to ACP
+    clients without `OPENCODE_ENABLE_QUESTION_TOOL`, which 1.x needed (checked against
+    2.4.5's source, 2026-12-11). Studio's validator accepts that form
+    (`chat.validateQuestionSchema`); one it refuses leaves an error marker in the chat.
 - **What doesn't.** `/undo` and `/redo` are unsupported over ACP, which doesn't matter:
   Studio has its own undo (section 5).
 

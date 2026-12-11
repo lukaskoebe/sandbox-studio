@@ -142,6 +142,57 @@ test("a chat's agent answers, asks for a permission and goes on once allowed", a
   ])
 })
 
+// An agent's question with labelled options, as OpenCode's ACP layer asks one, is a card that
+// shows the labels and sends back the options' values. A question Studio can't show is
+// cancelled, and the chat says so.
+test("an agent's question shows its labelled options and answers with their values", async ({
+  page,
+  api,
+  env,
+}) => {
+  const teammate = await addTeammate(
+    api,
+    env,
+    `Asker ${Math.random().toString(36).slice(2, 6)}`
+  )
+  const id = await api.createSandbox(sandboxName("ask"), teammate)
+  await api.guestReady(id)
+  await api.json("PUT", `/api/e2e/sandboxes/${id}/asks`, { on: true })
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const main = page.getByRole("main")
+  await main.getByRole("textbox", { name: "Message" }).fill("Set up the app")
+  await main.getByRole("button", { name: "Send" }).click()
+
+  await expect(main).toContainText("asked a question Studio can't show")
+  await expect(main).toContainText("Which database should the app use?")
+  await expect(main.getByText("A server of its own")).toBeVisible()
+  await main.getByRole("radio", { name: /PostgreSQL/ }).click()
+  await main.getByRole("button", { name: "Next" }).click()
+  await main.getByRole("checkbox", { name: /A job queue/ }).click()
+  await main.getByRole("button", { name: "Send answer" }).click()
+
+  await expect(main).toContainText("Thanks, I'll set it up that way.")
+  // The answered card folds into the turn's steps, and shows the labels there.
+  await main.getByRole("button", { name: /^Worked for/ }).click()
+  await main
+    .getByRole("button", {
+      name: "Answered · Which database should the app use?",
+    })
+    .click()
+  const answered = main.getByRole("definition")
+  await expect(answered.first()).toHaveText("PostgreSQL")
+  await expect(answered.nth(1)).toHaveText("A job queue")
+  const agents = (await api.guest(id)).acp
+  expect(agents[0].answers).toEqual([
+    { action: "cancel" },
+    { action: "accept", content: { db: "pg", extras: ["queue"] } },
+  ])
+})
+
 test("a message sent while the agent works goes into its turn, or with Alt waits for it", async ({
   page,
   api,
