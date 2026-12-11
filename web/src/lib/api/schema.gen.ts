@@ -1498,6 +1498,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/mcp/{id}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Restarts a server: a package server's processes in its broker VM end, and the next call starts them again; a remote server's sessions close, and the next call connects again. Either way its failing state (failing) clears and the count of failed calls starts over. 409 while an install runs, 422 for a server that is off. */
+        post: operations["restartMCPServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/mcp/{id}/stop": {
         parameters: {
             query?: never;
@@ -1564,6 +1581,23 @@ export interface paths {
         head?: never;
         /** @description Sets a tool's policy, whether it's treated as a read, or both. A changed tool's policy applies to its new definition: setting it is taking note of the change. */
         patch: operations["setMCPToolPolicy"];
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/tools/{name}/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sets the user's note on a tool, such as always create tickets in English, or clears it with an empty one. Studio adds the note to the tool's description wherever an agent lists the server's tools: tools/list through Studio and studio mcp. Answers the tool as listMCPTools has it; 422 for a note longer than 300 characters. */
+        put: operations["setMCPToolNote"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/environments/{env}/mcp/{id}/tools/{name}/view": {
@@ -5499,6 +5533,8 @@ export interface components {
             edited?: boolean;
             /** @description Why the allowed call failed */
             error?: string;
+            /** @description The user kept their note on denying the call as the tool's note */
+            keptNote?: boolean;
             /** @description The server's slug */
             mcp: string;
             mcpId: string;
@@ -6738,6 +6774,37 @@ export interface components {
             validFrom?: string;
             /** Format: date-time */
             validUntil?: string;
+        };
+        Failure: {
+            /**
+             * Format: int64
+             * @description The failed calls since since
+             */
+            calls: number;
+            /**
+             * Format: date-time
+             * @description When the last failed call failed
+             */
+            lastAt: string;
+            /** @description Why the last failed call failed, as the agent was told */
+            lastError: string;
+            /** @description Studio runs the server itself, so restartMCPServer starts its processes again; false for a remote server, which it only connects to again */
+            restartable: boolean;
+            /**
+             * Format: date-time
+             * @description When Studio restarted the server's processes on its own, after the failures
+             */
+            restartedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the first of these failed calls failed
+             */
+            since: string;
+            /**
+             * @description restarted: calls failed, and Studio restarted the server's processes once, which no call since has shown to help or not; failing: calls still fail after that restart, or, for a remote server, which Studio can't restart, they failed in a row. Home shows a failing server
+             * @enum {string}
+             */
+            state: "restarted" | "failing";
         };
         FeedbackInBody: {
             /** @description A chat of the approval's sandbox to send the feedback to */
@@ -8439,8 +8506,11 @@ export interface components {
             chatId?: string;
             /** Format: int64 */
             count: number;
-            /** @enum {string} */
-            decidedBy: "policy" | "user" | "rule" | "limit" | "watch";
+            /**
+             * @description Who let the call through: the tool's policy, the user on its card, a rule, Studio's limit (refused), a watch, or you: the user's own call from the server's page
+             * @enum {string}
+             */
+            decidedBy: "policy" | "user" | "rule" | "limit" | "watch" | "you";
             /** @description The user edited the call's arguments on its card before it ran; argsHash is of the arguments it ran with */
             edited?: boolean;
             id: string;
@@ -8690,6 +8760,8 @@ export interface components {
             environmentId: string;
             /** @description Settings the server.json doesn't declare, which the user added: environment variables of a package server's processes, or headers Studio sends a remote server. Each one's value is the field env:<NAME> or header:<Name>, in fieldValues or, when secret, in secrets */
             extras: components["schemas"]["MCPExtra"][] | null;
+            /** @description How the server's calls fail, once Studio acted on it: restarted after 3 failed calls within 5 minutes, or failing. Absent while its calls work; clears after a call that works or restartMCPServer */
+            failing?: components["schemas"]["Failure"];
             /** @description The values of its fields that aren't secret, by name */
             fieldValues: {
                 [key: string]: string;
@@ -8781,6 +8853,18 @@ export interface components {
             /** @description The SHA-256 of the definition, canonical JSON */
             hash: string;
             name: string;
+            /** @description The user's note on the tool, such as always create tickets in English: Studio adds it to the tool's description wherever an agent lists the server's tools. Plain text, at most 300 characters; set with setMCPToolNote */
+            note?: string;
+            /**
+             * Format: date-time
+             * @description Read-only: when the note was last set
+             */
+            noteAt?: string;
+            /**
+             * @description Read-only: how the note came: manual on the server's page, denial when the user kept a denied call's note, suggestion when they applied an agent's suggestion
+             * @enum {string}
+             */
+            noteSource?: "manual" | "denial" | "suggestion";
             /** @enum {string} */
             policy: "allow" | "review" | "off";
             /**
@@ -9025,6 +9109,10 @@ export interface components {
             /** @description One of the models the sandbox's teammate offers; omitted for its default */
             model?: string;
             text?: string;
+        };
+        NoteInBody: {
+            /** @description The note, plain text: Studio keeps it on one line, without characters a person can't see, at most 300 characters. Empty clears it */
+            note: string;
         };
         Onboarding: {
             /** @description The user put the card away with Not now */
@@ -11229,7 +11317,7 @@ export interface components {
             /** @description The chat the agent suggested it in, where a declining note goes */
             chatId?: string;
             chatTitle?: string;
-            /** @description The user edited the rule before applying it: rule is the rule as applied */
+            /** @description The user edited the rule or the note before applying it: rule or toolNote is what was applied */
             edited?: boolean;
             key: string;
             /** @description The user's note on declining it */
@@ -11254,6 +11342,20 @@ export interface components {
             /** @description The change in a line, such as Allow api.example.com:443 for web-app */
             title: string;
             tool?: components["schemas"]["SuggestedPolicy"];
+            /** @description For a tool's note: the note suggested, and the one the tool had */
+            toolNote?: components["schemas"]["SuggestedNote"];
+        };
+        SuggestedNote: {
+            /** @description The tool's note when suggested; absent when it had none */
+            before?: string;
+            mcpId: string;
+            /** @description The note suggested, as the agent wrote it and Studio cleaned it; once the user edited it, the note as applied */
+            note: string;
+            /** @description The server's slug */
+            server: string;
+            /** @description The server's title */
+            title: string;
+            tool: string;
         };
         SuggestedPolicy: {
             /**
@@ -11312,6 +11414,8 @@ export interface components {
              * @enum {string}
              */
             level?: "locked" | "guarded" | "assisted" | "open";
+            /** @description For a tool's note: the tool's note now; absent when it has none */
+            note?: string;
             /**
              * @description For a tool: its policy now
              * @enum {string}
@@ -15944,6 +16048,40 @@ export interface operations {
             };
         };
     };
+    restartMCPServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     stopMCPBroker: {
         parameters: {
             query?: never;
@@ -16061,6 +16199,46 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ToolInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTool"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setMCPToolNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description Tool name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteInBody"];
             };
         };
         responses: {

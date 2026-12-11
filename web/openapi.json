@@ -1600,6 +1600,10 @@
             "description": "Why the allowed call failed",
             "type": "string"
           },
+          "keptNote": {
+            "description": "The user kept their note on denying the call as the tool's note",
+            "type": "boolean"
+          },
           "mcp": {
             "description": "The server's slug",
             "type": "string"
@@ -4894,6 +4898,56 @@
         "required": [
           "kind",
           "text"
+        ],
+        "type": "object"
+      },
+      "Failure": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "description": "The failed calls since since",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastAt": {
+            "description": "When the last failed call failed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastError": {
+            "description": "Why the last failed call failed, as the agent was told",
+            "type": "string"
+          },
+          "restartable": {
+            "description": "Studio runs the server itself, so restartMCPServer starts its processes again; false for a remote server, which it only connects to again",
+            "type": "boolean"
+          },
+          "restartedAt": {
+            "description": "When Studio restarted the server's processes on its own, after the failures",
+            "format": "date-time",
+            "type": "string"
+          },
+          "since": {
+            "description": "When the first of these failed calls failed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "restarted: calls failed, and Studio restarted the server's processes once, which no call since has shown to help or not; failing: calls still fail after that restart, or, for a remote server, which Studio can't restart, they failed in a row. Home shows a failing server",
+            "enum": [
+              "restarted",
+              "failing"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "calls",
+          "since",
+          "lastError",
+          "lastAt",
+          "restartable"
         ],
         "type": "object"
       },
@@ -9785,12 +9839,14 @@
             "type": "integer"
           },
           "decidedBy": {
+            "description": "Who let the call through: the tool's policy, the user on its card, a rule, Studio's limit (refused), a watch, or you: the user's own call from the server's page",
             "enum": [
               "policy",
               "user",
               "rule",
               "limit",
-              "watch"
+              "watch",
+              "you"
             ],
             "type": "string"
           },
@@ -10517,6 +10573,10 @@
               "null"
             ]
           },
+          "failing": {
+            "$ref": "#/components/schemas/Failure",
+            "description": "How the server's calls fail, once Studio acted on it: restarted after 3 failed calls within 5 minutes, or failing. Absent while its calls work; clears after a call that works or restartMCPServer"
+          },
           "fieldValues": {
             "additionalProperties": {
               "type": "string"
@@ -10771,6 +10831,24 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "note": {
+            "description": "The user's note on the tool, such as always create tickets in English: Studio adds it to the tool's description wherever an agent lists the server's tools. Plain text, at most 300 characters; set with setMCPToolNote",
+            "type": "string"
+          },
+          "noteAt": {
+            "description": "Read-only: when the note was last set",
+            "format": "date-time",
+            "type": "string"
+          },
+          "noteSource": {
+            "description": "Read-only: how the note came: manual on the server's page, denial when the user kept a denied call's note, suggestion when they applied an agent's suggestion",
+            "enum": [
+              "manual",
+              "denial",
+              "suggestion"
+            ],
             "type": "string"
           },
           "policy": {
@@ -11432,6 +11510,20 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "NoteInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "description": "The note, plain text: Studio keeps it on one line, without characters a person can't see, at most 300 characters. Empty clears it",
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
         "type": "object"
       },
       "Onboarding": {
@@ -17532,7 +17624,7 @@
             "type": "string"
           },
           "edited": {
-            "description": "The user edited the rule before applying it: rule is the rule as applied",
+            "description": "The user edited the rule or the note before applying it: rule or toolNote is what was applied",
             "type": "boolean"
           },
           "key": {
@@ -17587,6 +17679,10 @@
           },
           "tool": {
             "$ref": "#/components/schemas/SuggestedPolicy"
+          },
+          "toolNote": {
+            "$ref": "#/components/schemas/SuggestedNote",
+            "description": "For a tool's note: the note suggested, and the one the tool had"
           }
         },
         "required": [
@@ -17596,6 +17692,41 @@
           "title",
           "reason",
           "base"
+        ],
+        "type": "object"
+      },
+      "SuggestedNote": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "description": "The tool's note when suggested; absent when it had none",
+            "type": "string"
+          },
+          "mcpId": {
+            "type": "string"
+          },
+          "note": {
+            "description": "The note suggested, as the agent wrote it and Studio cleaned it; once the user edited it, the note as applied",
+            "type": "string"
+          },
+          "server": {
+            "description": "The server's slug",
+            "type": "string"
+          },
+          "title": {
+            "description": "The server's title",
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mcpId",
+          "server",
+          "title",
+          "tool",
+          "note"
         ],
         "type": "object"
       },
@@ -17765,6 +17896,10 @@
               "assisted",
               "open"
             ],
+            "type": "string"
+          },
+          "note": {
+            "description": "For a tool's note: the tool's note now; absent when it has none",
             "type": "string"
           },
           "policy": {
@@ -26277,6 +26412,60 @@
         "x-studio-tier": "step-up"
       }
     },
+    "/api/environments/{env}/mcp/{id}/restart": {
+      "post": {
+        "description": "Restarts a server: a package server's processes in its broker VM end, and the next call starts them again; a remote server's sessions close, and the next call connects again. Either way its failing state (failing) clears and the count of failed calls starts over. 409 while an install runs, 422 for a server that is off.",
+        "operationId": "restartMCPServer",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
     "/api/environments/{env}/mcp/{id}/stop": {
       "post": {
         "description": "Stops a package server's broker VM now, with its processes: the next call starts it again. 409 while an install runs; 422 for a remote server, or while a companion in keep mode holds the VM up.",
@@ -26479,6 +26668,80 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ToolInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPTool"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/tools/{name}/note": {
+      "put": {
+        "description": "Sets the user's note on a tool, such as always create tickets in English, or clears it with an empty one. Studio adds the note to the tool's description wherever an agent lists the server's tools: tools/list through Studio and studio mcp. Answers the tool as listMCPTools has it; 422 for a note longer than 300 characters.",
+        "operationId": "setMCPToolNote",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tool name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "Tool name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteInBody"
               }
             }
           },
