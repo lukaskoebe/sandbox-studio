@@ -9,7 +9,7 @@ import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
 /** A teammate with a sandbox and a running browser on the login page. */
 async function running(api: Api, env: string) {
   // A long name makes the toolbar's words as wide as they get.
-  const name = `Bartholomew ${Math.random().toString(36).slice(2, 8)}`
+  const name = `Maximiliane-Theodora von Hohenzollern ${Math.random().toString(36).slice(2, 6)}`
   const tm = await addTeammate(api, env, name)
   await api.createSandbox(sandboxName("layout"), tm)
   const base = `/api/environments/${env}/teammates/${tm}/browser`
@@ -44,11 +44,20 @@ async function takeAndHandBack(
   }
   await expect(within.getByLabel("Live view of the browser")).toBeVisible()
   await settled("watching")
-
   const address = within.getByLabel("Browser address")
+  expect((await address.boundingBox())!.width).toBeGreaterThan(60)
+
   await address.fill("https://example.com/login")
   await address.press("Enter")
-  await expect(within.getByTitle(/^You're driving/)).toBeVisible()
+  // The long name truncates: Hand back stays inside its chip, and the address keeps its room,
+  // the most in a wide window.
+  const chip = within.getByTitle(/^You're driving/)
+  await expect(chip).toBeVisible()
+  await expect(chip.getByRole("button", { name: /^Hand back/ })).toBeVisible()
+  expect(await chip.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  expect((await address.boundingBox())!.width).toBeGreaterThan(
+    phone ? 30 : page.viewportSize()!.width >= 1280 ? 120 : 60
+  )
   if (!phone) {
     await expect(
       within.getByRole("button", { name: "Keyboard controls" })

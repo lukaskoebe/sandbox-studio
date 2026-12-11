@@ -4,6 +4,7 @@ import {
   expect,
   openRow,
   sandboxName,
+  signInPage,
   test,
   type GuestCall,
 } from "./fixtures"
@@ -380,43 +381,17 @@ test("an agent shows the user a page, to watch or to take the wheel", async ({
   expect((await api.json<Status>("GET", base))!.takeover).toBe(true)
 })
 
-// The live view maps a click through the frame to the page: pressing "Sign in" on the canvas
-// lands on the button, which goes to /welcome.
-test("a click on the live view lands on the right page coordinates", async ({
+// Studio's shortcuts leave the keys to the page you drive: ⌘K and Ctrl+B reach it, and
+// neither the palette nor the sidebar moves. (Where a click on the live view lands is
+// browser-clicks.spec.ts's.)
+test("the keys reach the page you drive, not Studio's shortcuts", async ({
   page,
   api,
   env,
 }) => {
   const { tm, base } = await browsing(page, api, env)
-  const address = page.getByLabel("Browser address")
-  await address.fill("https://example.com/login")
-  await address.press("Enter")
-  await expect(page.getByTitle(/^You're driving/)).toBeVisible()
-
+  await signInPage(page, api, base)
   const canvas = page.getByLabel("Live view of the browser")
-  await expect(canvas).toBeVisible()
-  // Frames are 640x400 CSS pixels; "Sign in" spans (40,286)-(200,326).
-  const box = (await canvas.boundingBox())!
-  await page.waitForTimeout(300) // the frame of the new page
-  await page.mouse.click(
-    box.x + (120 / 640) * box.width,
-    box.y + (306 / 400) * box.height
-  )
-  await expect
-    .poll(async () => (await api.json<Status>("GET", base))!.url)
-    .toBe("https://example.com/welcome")
-  const state = (await api.json<FakeBrowser>(
-    "GET",
-    `/api/e2e/teammates/${tm}/browser`
-  ))!
-  const press = state.browser!.inputs.find(
-    (i) => i.eventType === "mousePressed"
-  )!
-  expect(Math.abs(press.x! - 120)).toBeLessThanOrEqual(2)
-  expect(Math.abs(press.y! - 306)).toBeLessThanOrEqual(2)
-
-  // Studio's shortcuts leave the keys to the page you drive: ⌘K and Ctrl+B reach it, and
-  // neither the palette nor the sidebar moves.
   await canvas.focus()
   const sidebar = page.locator('[data-slot="sidebar"][data-state]').first()
   const before = await sidebar.getAttribute("data-state")
@@ -1063,35 +1038,6 @@ test("a throwaway session is a tab, and closing the tab ends it", async ({
   await expect
     .poll(async () => (await api.json<Status>("GET", base))!.sessions ?? [])
     .toEqual([])
-})
-
-// A long name beside the address truncates; the address keeps room to type in.
-test("a long teammate name leaves the address its room", async ({
-  page,
-  api,
-  env,
-}) => {
-  const name = `Maximiliane-Theodora von Hohenzollern ${Math.random().toString(36).slice(2, 6)}`
-  await browsing(page, api, env, { name })
-  const address = page.getByLabel("Browser address")
-  await expect(
-    page.getByTitle(`${name} isn't using the browser`, { exact: false })
-  ).toBeVisible()
-  expect((await address.boundingBox())!.width).toBeGreaterThan(60)
-  await address.fill("https://example.com/login")
-  await address.press("Enter")
-  const chip = page.getByTitle(/^You're driving/)
-  await expect(chip).toBeVisible()
-  // Wide or on a phone, Hand back stays inside its chip, and the address keeps its room.
-  for (const [size, room] of [
-    [{ width: 1280, height: 800 }, 120],
-    [{ width: 390, height: 844 }, 30],
-  ] as const) {
-    await page.setViewportSize(size)
-    await expect(chip.getByRole("button", { name: /^Hand back/ })).toBeVisible()
-    expect(await chip.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
-    expect((await address.boundingBox())!.width).toBeGreaterThan(room)
-  }
 })
 
 test("a tab with a long host keeps its label inside the tab", async ({
