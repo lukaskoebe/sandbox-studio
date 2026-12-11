@@ -22,6 +22,16 @@ Studio holds the original connection for up to 60 seconds, and the row counts do
 
 Requests one computer makes together share a row, such as **Network access · 3** with the hosts: **Allow all** gives each host the rule its own row's **Allow** would, the arrow beside it allows them for an hour, denies them all, or with **Ignore all** refuses them this time without making a rule, and **Each** splits them into a row per host. A browser page's requests share a row the same way. On the computer's screen, the count opens them too: **Always allow all** and **Always deny all** make lasting rules for that computer, and **Review individually** opens them one by one. In the computer's **Connections**, requests that gave up are kept under **Gave up waiting**, with **Ignore all** and **Always allow all**. A computer has at most 100 requests waiting: past that, a connection to a new host is refused at once and says why, until you answer some.
 
+### Scans
+
+A computer that tries many addresses, or many ports, in a few seconds is scanning: 8 or more addresses of one network on one port, or 8 or more ports of one address, within 10 seconds. Only connections to an address count; a name never makes a scan. Rather than a row per address, the scan is one row, such as **api tried 30 addresses on port 8080** with `198.18.0.1 to 198.18.0.30 · in 4 s · looks like a scan` under it:
+
+- **Ignore all**, the first choice, refuses the scan's requests this time without making a rule.
+- **Allow range…** (**Allow ports…** for a scan of ports) opens the row to make one rule for the whole scan, such as `198.18.0.0/24` on port 8080, for this computer, the teammate's computers or every computer, always or for 1 hour.
+- **Each** splits it into a row per request.
+
+While the row waits, the scan's further attempts are refused at once and counted on the row. A web request is told why: "Studio refused this as part of a scan of 198.18.0.0/24 port 8080. Say what you are looking for, or suggest a rule with `studio suggest rule-add`." If the computer's agent has a chat running, it gets the same words once per scan, from Studio.
+
 To hear of a held connection while Studio isn't in front, choose **Enable notifications** under **Settings → Notifications**. You can also answer in the [terminal UI](../tui/) or with `studio approve` and `studio deny` (see [CLI](../cli/)).
 
 ![A network request waiting for an Allow or Deny decision](../../assets/screenshots/approval.jpg)
@@ -68,7 +78,7 @@ At Assisted, a host that no rule and no curated entry covers goes to an AI revie
 
 ## Add a rule
 
-On the **Network** page, choose **Add rule**. Enter a host such as `api.example.com` or `*.example.com`, an IP address, or `*`; a wildcard covers the root host and its subdomains. Add comma-separated ports, or leave ports empty to match every port. Under **Scope**, choose whether the rule applies to the whole environment, one teammate, one computer, or the VM of one local [MCP server](../mcp-servers/#local-servers), and add a **Note** if you like.
+On the **Network** page, choose **Add rule**. Enter a host such as `api.example.com` or `*.example.com`, an IP address, a range of addresses such as `198.18.0.0/24`, or `*`; a wildcard covers the root host and its subdomains, and a range covers connections to its addresses but no name. Add comma-separated ports and ranges of ports, such as `22, 8000-8100`, or leave ports empty to match every port. Under **Scope**, choose whether the rule applies to the whole environment, one teammate, one computer, or the VM of one local [MCP server](../mcp-servers/#local-servers), and add a **Note** if you like.
 
 ![The Add rule dialog for a Proxy rule, with host, ports, action, headers, scope and note](../../assets/screenshots/rule-dialog.jpg)
 
@@ -85,7 +95,7 @@ Check **Only in the browser** to limit a rule to the pages Studio's browser load
 
 The rules list shows each rule's scope, its note (**Add note** adds one), and where it came from: added by you, approved on a card, curated, or by the reviewer, with a countdown for a rule that expires. Filter it by scope, action and origin; the scopes **MCP server** and **Browser** show the rules of an MCP server's VM and of a teammate's browser, which name the server or the teammate. **Unused** shows the rules that are 30 days old with no connection in 30 days, and **Delete unused** removes them. A teammate's settings list its own rules and the environment's under **Network → Rules**.
 
-An environment-wide deny always wins. Otherwise a computer's rules come first, then the teammate's, then the environment's. Within each, the most specific host wins, then a rule with ports, then a rule for a method and path, and a deny beats an allow.
+An environment-wide deny always wins. Otherwise a computer's rules come first, then the teammate's, then the environment's. Within each, the most specific host wins (an address beats a range of addresses), then a rule with ports, then a rule for a method and path, and a deny beats an allow.
 
 Proxy and Caddy rules handle HTTP and HTTPS requests inside Studio. Studio installs a per-environment certificate authority in each computer so it can intercept TLS for these rules. A host-bound secret also uses this path when Studio needs to replace its placeholder.
 

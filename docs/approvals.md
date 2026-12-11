@@ -54,7 +54,7 @@ doesn't have, or one too long, is a 422 that names it. An approval's view lists 
 
 | Kind | Lifetimes | Options |
 |---|---|---|
-| `network`, `network.request` | `once`, a time, `always` (the usual one); `session` for a browser's request | `host`, `ports`, `method`, `pathPrefix`, `browserOnly` (`api.NetworkOptions`) |
+| `network`, `network.request` | `once`, a time, `always` (the usual one); `session` for a browser's request | `host`, `ports`, `method`, `pathPrefix`, `browserOnly`, `range` (`api.NetworkOptions`) |
 | `browser.action` | `once`, a time, `always` | none |
 | `credential.issue` | `session` (the usual one), a time, `always` | none |
 | `mcp.call` | `once`, a time, `always` | `argsPatch` (`mcp.CallOptions`); an edited call or a draft runs once |
@@ -338,6 +338,10 @@ change it.
 - An API error shows its validation details: a body the server rejects names the field, and
   an unexpected property suggests restarting a Studio older than the page (`errorMessage` in
   `web/src/lib/api/client.ts`).
+- A network scan, many addresses or ports from one computer within seconds, is one row with
+  Each, Allow range… (or Allow ports…) and Ignore all as the first choice; its pending approvals
+  carry `scan` (`policy.ScanView`), and `options.range` on any of them makes one rule for the
+  whole scan ([network](network.md#scans), `web/src/components/approval-scan.tsx`).
 - Network requests from one sandbox that arrive within 3 seconds of each other are one card,
   "<sandbox> wants N hosts", with the hosts listed, Allow all, Deny all, and Review
   individually (which turns them into the per-host cards). A browser's requests group by the

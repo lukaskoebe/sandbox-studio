@@ -118,10 +118,18 @@ the host or private networks. The exceptions are the environment's opt-ins:
 
 ## Rules
 
-A rule (`store.Rule`) has a host pattern, ports (empty = any port), an action (`allow`,
+A rule (`store.Rule`) has a host pattern, ports and ranges of ports (`portRanges`, such as
+8000 to 8100; neither = any port), an action (`allow`,
 `proxy`, `caddy`, `deny`), a scope (sandbox, teammate or environment) and, for `proxy`,
 headers to set (values may use `{secret.NAME}`) and where its requests go (see
 [proxy rule overrides](#proxy-rule-overrides)); for `caddy`, a Caddyfile snippet.
+
+A host pattern is a name, a wildcard (`*.example.com`), an IP address, or a range of addresses
+such as `198.18.0.0/24` (`policy.ValidPattern`): IPv4 `/8` or narrower, IPv6 `/32` or narrower,
+written masked. A range covers connections to its addresses, never a name that resolves into it.
+Ranges of ports are stored in the `ports` column as text ("80,443,8000-8100"), so the database
+needs no migration; up to 16 per rule. Environment files, suggested rules (`rule-add --ports
+8000-8100`) and the rule dialog's Ports field ("22, 8000-8100") take them.
 
 A rule also records its origin: `manual` for rules written on Settings → Network or through the
 API, `approval` for rules created by approving or denying a request, and `reviewer` for a rule
@@ -164,7 +172,8 @@ Matching (`policy/match.go`):
 - Otherwise sandbox rules beat teammate rules, which beat environment rules. Teammate rules
   apply only to sandboxes the catalog says that teammate owns.
 - Within a scope: the most specific host pattern wins (`*.example.com` also matches
-  `example.com`), then rules that name ports, then rules that name a request, then `deny` over
+  `example.com`; an address beats a range, and a narrower range a wider one), then rules that
+  name ports, then rules that name a request, then `deny` over
   `allow`.
 
 Only when no rule matches does a [security level](#security-levels) decide, and then the user.
@@ -335,6 +344,37 @@ arrow (Ignore all dismisses each request: refused this time, no rule; see
 [approvals](approvals.md#realtime-and-ui)). A browser's requests group by the page they belong
 to instead: one sandbox's pending requests to one top-level site are one row, titled with the
 site. A navigation keeps its own row, since it needs the site decision.
+
+### Scans
+
+A computer that tries many addresses or many ports in a few seconds is scanning, and a card for
+each would bury the user (`policy/scan.go`). From one computer within 10 s (`ScanWindow`):
+
+- 8 or more addresses of one /24 (IPv4) or one /64 (IPv6) on one port, or
+- 8 or more ports of one address
+
+are a scan (`ScanMin`). Only connections to a literal address count: a name that resolves is
+never part of a scan, nor is a browser's request. The scan's held requests show as one row on
+Home and in the top bar's list, "api tried 30 addresses on port 8080", with the range under it:
+"198.18.0.1 to 198.18.0.30 · in 4 s · looks like a scan" (or "api tried 101 ports of
+10.0.4.12", "8000 to 8100"). Its answers:
+
+- **Ignore all**, the first choice, dismisses every request of the scan: refused this time, no rule.
+- **Allow range…** (**Allow ports…** for a scan of ports) opens the row: one rule for the scan's
+  network on its port (`198.18.0.0/24`, port 8080), or for its address on the range of ports it
+  tried, for the computer, its teammate or the environment, always or for 1 hour. The API's
+  decision takes the option `range` (`NetworkOptions.Range`) on any request of the scan; the new
+  rule settles the others.
+- **Each** splits it into a row per request, as before.
+
+Once the scan is noticed, its further attempts don't wait: the policy refuses them at once
+(`policy.ErrScan`) and counts them on the row. An HTTP request gets a 403 that says why: "Studio
+refused this as part of a scan of 198.18.0.0/24 port 8080. Say what you are looking for, or
+suggest a rule with `studio suggest rule-add`." The computer's running chat, if it has one, gets
+the same words once per scan, as a message from Studio (`chat.FromScan`); it steers the turn
+under way, and only when it starts a turn of its own does it count toward the teammate's turns
+(`budget.Scan`). A scan ends when its requests are answered and it has been quiet for a minute;
+Studio keeps scans in memory, so a restart forgets them.
 
 A sandbox has at most 100 network cards waiting (`store.MaxWaitingNetwork`, `network` and
 `network.request` together). A sandbox reaches new hosts as fast as it likes, and each would be a

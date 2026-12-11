@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A network scan is one request.** When a computer tries 8 or more addresses of one network
+  on one port, or 8 or more ports of one address, within 10 seconds, its requests show as one
+  row: "api tried 30 addresses on port 8080", with the range under it. **Ignore all** is the
+  first choice, **Allow range…** or **Allow ports…** makes one rule for the whole scan, and
+  **Each** splits it as before. The scan's further attempts are refused at once, telling the
+  agent to say what it is looking for, and its running chat hears it once.
+- **Rules take ranges.** A rule's host can be a range of addresses such as `198.18.0.0/24`, and
+  its ports can include ranges such as `8000-8100`, in the rule dialog, environment files and
+  suggested rules.
 - **Routines: one list of what starts a teammate's turns without you.** A teammate's tasks
   open on **Routines**: its check-ins, its scheduled tasks, the reminders it set itself and the
   watches it started, each as one row that says what it does, when, who set it, and when it
