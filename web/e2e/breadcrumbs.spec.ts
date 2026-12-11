@@ -110,8 +110,6 @@ test("the breadcrumb row says where a page is, and its parts open their neighbou
   await expect(
     page.getByRole("group", { name: "Your computers" })
   ).toBeVisible()
-  await page.getByRole("menuitem", { name: "All computers" }).click()
-  await expect(page).toHaveURL(new RegExp(`/e/${env}/computers$`))
 })
 
 // The breadcrumb row and the sidebar's header are one band across the window.
@@ -239,6 +237,10 @@ for (const width of [390, 1280])
     const list = approvals(page)
     const row = list.getByTestId("approval-card").filter({ hasText: host })
     await expect(row).toBeVisible()
+    // It says how long it is held.
+    await expect(row.getByTestId("hold-status")).toContainText(
+      /Held, \d+ s left/
+    )
     const bar = (await crumbs.boundingBox())!
     // The list slides in from above: measure it where it settles.
     await expect

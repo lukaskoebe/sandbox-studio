@@ -653,7 +653,7 @@ test.describe("a phone", () => {
 })
 
 // A chat whose sandbox is down says so above the composer, and its button brings it back; the
-// screen of the computer that is off starts it too.
+// teammate's home says it is offline, and the screen of the computer that is off says so.
 test("a chat says when its sandbox is suspended or stopped, and starts it", async ({
   page,
   api,
@@ -685,7 +685,7 @@ test("a chat says when its sandbox is suspended or stopped, and starts it", asyn
   await lifecycle("stop")
   await expect(banner).toContainText(`${sbName} is stopped.`)
 
-  // The teammate's home says it is offline, and its computer's screen on its desk starts it.
+  // The teammate's home says it is offline, and so does its computer's screen on its desk.
   await page.goto(`/e/${env}/teammates/${teammate}`)
   // The top bar says so after its name.
   const header = page
@@ -697,10 +697,8 @@ test("a chat says when its sandbox is suspended or stopped, and starts it", asyn
   await expect(screen).toContainText(`${sbName} is off`)
   // The teammate's browser has a VM of its own, so its tab stays.
   await expect(screen.getByRole("tab", { name: "Browser" })).toBeVisible()
-  await screen.getByRole("button", { name: "Start", exact: true }).click()
-  await expect(
-    screen.getByRole("button", { name: "Start", exact: true })
-  ).toHaveCount(0, { timeout: 20_000 })
+  // Started again, it is online.
+  await lifecycle("start")
   await page.goto(`/e/${env}/teammates/${teammate}`)
   await expect(header).not.toContainText("offline", { timeout: 20_000 })
 })

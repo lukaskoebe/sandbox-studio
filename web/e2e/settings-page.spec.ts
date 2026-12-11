@@ -49,6 +49,13 @@ test("the settings nav opens sections by URL and by click, grouped by what they 
   await expect(
     page.getByRole("heading", { name: "Rules", exact: true })
   ).toBeVisible()
+  // The sidebar marks Network, not Settings, as the page on show.
+  await expect(
+    sidebar.getByRole("link", { name: "Network", exact: true })
+  ).toHaveAttribute("data-active", "")
+  await expect(
+    sidebar.getByRole("link", { name: /^Settings/ })
+  ).not.toHaveAttribute("data-active")
 
   await sidebar.getByRole("link", { name: "Activity", exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/e/${env}/activity$`))

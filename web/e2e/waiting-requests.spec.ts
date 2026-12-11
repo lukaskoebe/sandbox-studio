@@ -112,27 +112,6 @@ test("the count's Allow all answers them, and the next request finds it closed",
   await api.dismissApprovals()
 })
 
-test("another page lists a sandbox's request in the top bar, with how long it is held", async ({
-  page,
-  api,
-  env,
-}) => {
-  await api.dismissApprovals()
-  const id = await api.createSandbox(sandboxName("wait"))
-  const host = freshHost("float")
-  await page.goto(`/e/${env}/secrets`)
-  await api.connect(id, host)
-
-  const card = (await openApprovals(page))
-    .getByTestId("approval-card")
-    .filter({ hasText: host })
-  await expect(card.getByTestId("hold-status")).toContainText(
-    /Held, \d+ s left/
-  )
-  await card.getByRole("button", { name: "Allow", exact: true }).click()
-  await expect(card).toBeHidden()
-})
-
 // On a phone a teammate's long name gives way: the row keeps to the card, its hold in view.
 test("a held row keeps its hold in view beside a long teammate name on a phone", async ({
   page,

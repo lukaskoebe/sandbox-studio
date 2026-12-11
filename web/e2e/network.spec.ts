@@ -528,21 +528,6 @@ test("an approval shows once: on the teammate's home, not also in the top bar's 
   await api.dismissApprovals()
 })
 
-test("the network rules are the sidebar's Network page, under Environment, not in Settings", async ({
-  page,
-  env,
-}) => {
-  await page.goto(`/e/${env}/network`)
-  const sidebar = page.locator('[data-sidebar="sidebar"]')
-  await expect(sidebar.getByRole("link", { name: /^Network/ })).toHaveAttribute(
-    "data-active",
-    ""
-  )
-  await expect(
-    sidebar.getByRole("link", { name: /^Settings/ })
-  ).not.toHaveAttribute("data-active")
-})
-
 test("a rule made from an approval keeps the note written on it, or one that says where it came from", async ({
   page,
   api,

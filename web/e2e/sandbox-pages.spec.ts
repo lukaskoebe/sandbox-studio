@@ -581,8 +581,9 @@ test("a computer on an older base says so and rebases onto the current one", asy
   await expect(notice).toBeHidden()
 })
 
-// Suspend and Resume are in the menu; the bezel's power button stops the computer.
-test("the screen suspends, resumes and stops a computer", async ({
+// Suspend and Resume are in the screen's menu. (The bezel's power button, which stops it, is
+// sandbox.spec.ts's.)
+test("the screen's menu suspends and resumes a computer", async ({
   page,
   api,
   env,
@@ -604,14 +605,6 @@ test("the screen suspends, resumes and stops a computer", async ({
   await expect(
     screen.getByRole("tablist", { name: `${name}'s screen` })
   ).toBeVisible()
-  await screen
-    .getByRole("button", { name: `Stop ${name}; its disk is kept` })
-    .click()
-  await expect(screen.getByText(`${name} is off`)).toBeVisible()
-  await expect(
-    screen.getByRole("button", { name: `Start ${name}` })
-  ).toBeVisible()
-  expect((await api.guest(id)).connected).toBe(false)
 })
 
 test("an old workspace link opens the screen on the terminal it named", async ({

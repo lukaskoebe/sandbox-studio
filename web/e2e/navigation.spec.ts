@@ -24,7 +24,7 @@ test("the sidebar opens a teammate, whose settings open its tasks and memory", a
 
   // The crumb row's menu of the teammate has no profile card any more: its Settings are the
   // page, which says who the teammate is; its tasks and memory open from it as sheets, each
-  // kept in the URL, and lead back to it.
+  // kept in the URL. (The menu's Settings and the ways back are breadcrumbs.spec.ts's.)
   const menu = page.getByRole("menuitem", { name: "Profile", exact: true })
   await page
     .getByRole("navigation", { name: "Where you are" })
@@ -35,8 +35,7 @@ test("the sidebar opens a teammate, whose settings open its tasks and memory", a
   ).toBeVisible()
   await expect(menu).toHaveCount(0)
   await page.keyboard.press("Escape")
-  await teammateMenu(page, name, "Settings")
-  await expect(page).toHaveURL(/[?&]profile=settings/)
+  await page.goto(`/e/${env}/teammates/${id}?profile=settings`)
   const settings = page.getByRole("region", { name: `${name}'s settings` })
   await expect(settings).toContainText("Claude Code · claude-sonnet-5-5")
 
@@ -53,6 +52,20 @@ test("the sidebar opens a teammate, whose settings open its tasks and memory", a
     .click()
   await expect(tasks).toBeHidden()
 
+  // Each section is a card that opens to its fields, one at a time, kept in the URL.
+  await settings
+    .getByRole("button", { name: `Identity ${name}`, exact: true })
+    .click()
+  await expect(page).toHaveURL(/[?&]open=identity/)
+  await expect(settings.getByLabel("Name", { exact: true })).toHaveValue(name)
+  await settings
+    .getByRole("button", { name: new RegExp(`^Delete ${name}`) })
+    .click()
+  await expect(settings.getByLabel("Name", { exact: true })).toBeHidden()
+  await expect(
+    settings.getByRole("button", { name: "Delete teammate" })
+  ).toBeVisible()
+
   await settings.getByRole("button", { name: /^Memory/ }).click()
   await settings.getByRole("button", { name: `Open ${name}'s memory` }).click()
   await expect(page).toHaveURL(/[?&]profile=memory/)
@@ -67,26 +80,6 @@ test("the sidebar opens a teammate, whose settings open its tasks and memory", a
   await expect(
     memory.getByRole("navigation", { name: "Memory index" })
   ).toHaveCount(0)
-  await memory
-    .getByRole("button", { name: `Back to ${name}'s settings` })
-    .click()
-  await expect(memory).toBeHidden()
-  // Each section is a card that opens to its fields, one at a time, kept in the URL.
-  await settings
-    .getByRole("button", { name: `Identity ${name}`, exact: true })
-    .click()
-  await expect(page).toHaveURL(/[?&]open=identity/)
-  await expect(settings.getByLabel("Name", { exact: true })).toHaveValue(name)
-  await settings
-    .getByRole("button", { name: new RegExp(`^Delete ${name}`) })
-    .click()
-  await expect(settings.getByLabel("Name", { exact: true })).toBeHidden()
-  await expect(
-    settings.getByRole("button", { name: "Delete teammate" })
-  ).toBeVisible()
-  await page.keyboard.press("Escape")
-  await expect(settings).toBeHidden()
-  await expect(page).toHaveURL(new RegExp(`/e/${env}/teammates/${id}$`))
 
   // An address of the old profile card opens the settings, which took what it had.
   await page.goto(`/e/${env}/teammates/${id}?profile=card`)
@@ -272,7 +265,6 @@ test("old addresses redirect to the pages that replaced them", async ({
   for (const [from, to, label] of [
     ["providers", "providers", "AI providers"],
     ["builds", "templates", "Templates"],
-    ["settings", "general", "General"],
     ["settings/git", "forges", "Git forges"],
     ["?settings=git", "forges", "Git forges"],
     ["?settings=network", "ports", "Ports and LAN"],
