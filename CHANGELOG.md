@@ -2,6 +2,64 @@
 
 ## Unreleased
 
+- **Pick the model for a routine.** A scheduled task and the check-ins can start on any model
+  the teammate offers, such as a smaller one for a routine sweep. Pick it in the task dialog or
+  the check-in settings; Routines shows it, and teammates can propose one with a schedule.
+- **Routines are spread out.** Repeating schedules and check-ins start a few minutes after their
+  hour, the same few each time (up to 5 for set days, 10 for every few hours and check-ins), so
+  teammates don't all start at once. The dialog says "around 09:00" and Routines shows the real
+  time.
+- **Claude's questions reach you.** Claude's multiple-choice questions show as a form in the
+  chat, with a field for your own answer, and Claude goes on with your answers. Before, Studio
+  refused them.
+- **Questions with labelled options.** Questions whose options carry names and descriptions, as
+  OpenCode asks them, now show in the chat and the terminal instead of being dropped. A question
+  Studio can't show leaves a note in the chat.
+- **Edit the message to the agent before it goes.** When a push review sends to a chat, **Edit
+  the message first** puts how the push went and your comments into that chat's message box and
+  opens the chat, so you can change it before sending.
+- **Ignore wherever a connection waits.** The count on a computer's screen and its Connections
+  answer like Home: Ignore, Deny, and Allow with a menu for an hour or once. Home's bundle shows
+  Deny all and Ignore all as buttons.
+- **Own localhost without asking.** Clicks and typing on a teammate's own dev server at
+  localhost no longer ask. Deny rules, saved logins, downloads and other sites still do. A
+  per-teammate switch under Browser, on by default.
+- **A chain of browser steps stops while one waits.** While a click or fill waits for your
+  approval, or after you denied it, the agent's next actions on that page are refused instead of
+  running without it.
+- **One clear line while the browser waits for you.** A browser action that waits for approval
+  ends with "waiting for approval: … (Needs you in Studio). Nothing was done.", also once when
+  `--wait` starts waiting.
+- **Browser refs say when they're gone.** After `open`, `back` or an action that moves the page,
+  the agent hears its old refs are no longer valid. A stale ref is refused with where the page
+  is now and a fresh snapshot.
+- **Agents know how to reach your computer.** Their instructions and `sandbox_info` name
+  `host.studio.internal` and its open ports, so an agent asks you to open a port instead of
+  trying `localhost` or your LAN address.
+- **Agents know when nothing will pick a task up.** With check-ins off, adding a task tells the
+  teammate that nothing works on it by itself, so it does the work, sets a reminder, proposes a
+  schedule or tells you instead of leaving it there.
+- **Long builds go to jobs.** Agents are told to start anything over five minutes, builds and
+  test runs included, with `studio job start`, so it isn't lost when the agent is stopped. Agent
+  stops are logged, and the agent's own log keeps earlier starts.
+- **Scheduled runs and check-ins free their agent slot.** Their agent stops a minute after its
+  turn instead of holding one of the computer's four slots for half an hour.
+- **↑ and ↓ in the message box leave your text alone.** They bring back earlier messages only
+  with the cursor at the very start or end; what you were typing is kept, and ↓ brings it back.
+  In a long message the arrows move the cursor.
+- **Long commands can be read on a phone.** A command's row in the chat opens to the whole
+  command, wrapped to fit, with a button that copies it, even when the command printed nothing.
+- **A server set up from a link is named after its domain.** `https://www.name.app/api/mcp` is
+  "name", no longer "www", and `api.foo.co.uk` is "foo".
+- **A repository that runs its server from its source says so.** Pasting its link no longer ends
+  at "found nothing": Studio says it can't install from source yet, and offers to search the
+  registry for the repository's name or to open the README's entry in Custom JSON.
+- **A busy machine no longer asks for an upgrade.** When microsandbox's runtime is too slow to
+  answer Studio's start check, the error says to try again in a moment instead of telling you to
+  update the runtime.
+- **No "company" in the wording.** Settings, the docs and error messages say "hosts behind a
+  VPN" and "its publisher's site", and examples use `git.example.local`.
+
 ## v0.40.0 — 2026-12-11
 
 - **Tell me elsewhere.** Settings → Notifications has **Also tell me in**: Studio calls one tool
