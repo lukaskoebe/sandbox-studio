@@ -113,7 +113,7 @@ Effort: large. It's worth it only if you work across two machines often.
   (Google's or Apple's), an outside party. The payload can be encrypted end to end, so it
   sees only the timing and size of a notification, not its words. The alternative is a push
   server you run yourself (ntfy and the like), which needs its own app on the phone.
-- **A messaging channel.** With companion programs, a WhatsApp, Signal or Telegram bridge can
+- **A messaging channel.** With companion programs, a messenger bridge can
   already run in a broker. A channel would let Lead message you there and take your answers,
   including approvals, as dots does with texting. That reverses the "messaging-channel
   integrations" non-goal, and an approval by message needs the same care as one from a phone

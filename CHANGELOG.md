@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## v0.40.0 — 2026-12-11
 
 - **Tell me elsewhere.** Settings → Notifications has **Also tell me in**: Studio calls one tool
@@ -140,9 +142,9 @@
 - **A suggested rule can be edited before you apply it.** **Edit first** changes its ports,
   whether it is for the computer or all of the teammate's computers, its method, path and note.
   The teammate is told the rule isn't the one it suggested.
-- **A company's `.local` hosts resolve again.** Since v0.31.0 a computer could not look up any
+- **`.local` hosts resolve again.** Since v0.31.0 a computer could not look up any
   name ending in `.local`: `docker pull`, `curl` and `getent hosts` said *no such host* for a
-  name such as `registry.company.local`, although a rule allowed it and it was on the local
+  name such as `registry.example.local`, although a rule allowed it and it was on the local
   network list. microsandbox 0.8 answers such names itself unless its rebind protection is
   off, so Studio now turns that off for new computers and keeps private addresses from them in
   its own resolver instead. **A computer made before this release needs one rebase**: if your
@@ -217,10 +219,10 @@
   alphabetical order, so a search for "vercel" listed dozens of sites hosted on vercel.app before
   Vercel's own server, which never showed among the first 30. Studio now reads more of the
   registry's matches and ranks them: the publisher's own servers first (`com.vercel/…`,
-  `io.github.vercel/…`), then those named after the word, then the rest. Pasting a link to a
-  company's site, such as its docs page for the server, lists what that company published there.
+  `io.github.vercel/…`), then those named after the word, then the rest. Pasting a link to its
+  publisher's site, such as its docs page for the server, lists what the publisher published there.
 - **An MCP call's card says what the call does in a sentence.** "Send a message to
-  **15550100@s.whatsapp.net**: *“See you at 6”*" shows above the arguments, with the tool's
+  **15550100@chat.example**: *“See you at 6”*" shows above the arguments, with the tool's
   real name under it, and everything the sentence leaves out under **Other details**, open.
   Studio ships sentences for GitHub's and Linear's tools; for other tools the utility model
   writes one at the tool's first review, from its name, description and schema only, once per
@@ -303,7 +305,7 @@
   ended says that too.
 - **A companion's QR code shows whole.** A companion program's terminal has **Maximize**: it
   fills the window, and on a small screen its text gets smaller till a QR code as large as
-  WhatsApp's fits. Before, its dialog cut the code off. The **Log** maximizes too, unwrapped,
+  a messenger's fits. Before, its dialog cut the code off. The **Log** maximizes too, unwrapped,
   so a code in it keeps its shape.
 - **Swipe a toast away on a phone.** A swipe up on a toast now sends it off, though the thumb
   starts a little sideways, as it mostly does; before, such a swipe often did nothing. A swipe
@@ -418,7 +420,7 @@
   with the server, or **Keep running** keeps it up, also after Studio restarts. The server's
   page shows its state and restarts, with **Restart**, its **Log**, and **Open terminal** for
   the program's own screen, to scan a QR code or type a pairing code. Settings → MCP servers
-  says when one isn't running. The MCP docs have a worked example with WhatsApp's bridge.
+  says when one isn't running. The MCP docs have a worked example with a messenger bridge.
 - **MCP servers work in Claude Code.** Claude Code 2.1.325 refused Studio's tool list, because
   a field it requires was empty, so every MCP server showed as failed there, with no tools.
 - **The terminal reaches another computer's Studio.** Turn on remote access there, then run
@@ -2770,7 +2772,7 @@ security levels.
   and are flagged when unused for 30 days. Approvals can allow once or for an hour, are
   grouped when they arrive together, and start at the teammate's scope and pattern level.
   Rules can name a request's method and path; proxy rules can send requests to another
-  upstream. Private hosts (such as a company VPN) are reachable only through an explicit
+  upstream. Private hosts (such as hosts behind a VPN) are reachable only through an explicit
   per-environment list, and deny rules answer lookups with NXDOMAIN.
 - **Browser:** browsing is scoped per site with request-level approvals, a tracker list is
   denied, downloads go to the agent and to you, and lost replies and large screenshots no

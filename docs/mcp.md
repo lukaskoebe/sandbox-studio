@@ -674,13 +674,13 @@ that a program asks for.
 - A save that changes a source asks to reinstall.
 - Settings → MCP servers notes a companion that isn't running.
 
-### Example: WhatsApp's bridge
+### Example: a messenger bridge
 
-The PyPI package `adelaidasofia-whatsapp-mcp`
-([source](https://github.com/adelaidasofia/whatsapp-mcp)) is a client: each of its tools calls a
-Go bridge at `http://127.0.0.1:8080`. The bridge:
+A typical shape: a package on PyPI (here `example-messenger-mcp`, from
+`github.com/example/messenger-mcp`) is a client: each of its tools calls a bridge program at
+`http://127.0.0.1:8080`. The bridge:
 
-- holds the WhatsApp login, from a QR code it prints or a pairing code;
+- holds the messenger's login, from a QR code it prints or a pairing code;
 - keeps its messages in SQLite under `$HOME`;
 - ships as a plain binary per platform, with a `.sha256` file beside it.
 
@@ -688,30 +688,29 @@ To set it up:
 
 1. **Add server → Custom JSON:**
    ```json
-   {"mcpServers": {"whatsapp": {"command": "uvx", "args": ["adelaidasofia-whatsapp-mcp==0.1.1"]}}}
+   {"mcpServers": {"messenger": {"command": "uvx", "args": ["example-messenger-mcp==1.2.3"]}}}
    ```
 2. **Under Advanced, add a companion program:**
    - Name `bridge`. Program: **A download**,
-     `https://github.com/adelaidasofia/whatsapp-mcp/releases/download/v0.6.0/whatsapp-bridge-{os}-{arch}`.
+     `https://github.com/example/messenger-mcp/releases/download/v1.2.3/bridge-{os}-{arch}`.
      Use the bridge release that goes with the package's version.
    - Checked by **A checksum file**,
-     `https://github.com/adelaidasofia/whatsapp-mcp/releases/download/v0.6.0/whatsapp-bridge-{os}-{arch}.sha256`.
+     `https://github.com/example/messenger-mcp/releases/download/v1.2.3/bridge-{os}-{arch}.sha256`.
    - Ready port `8080`. Runs: **Keep running**, so the login stays up and messages keep arriving
      while no agent calls.
-   - The database: with `WHATSAPP_ENCRYPT_DB=true`, the default, the bridge takes the
-     database's key from the OS keychain, and a broker has none. Under Secrets, add
-     `WHATSAPP_DB_KEY` with **A value I paste here**: 64 hex digits, such as the output of
-     `openssl rand -hex 32`. Studio keeps it, and no computer gets it. Or set
-     `WHATSAPP_ENCRYPT_DB=false` under Environment.
+   - The database: a bridge that encrypts its database with a key from the OS keychain finds
+     none in a broker. Under Secrets, add its key variable with **A value I paste here**, such
+     as 64 hex digits from `openssl rand -hex 32`. Studio keeps it, and no computer gets it. Or
+     turn the encryption off under Environment, if the bridge allows it.
 3. **Add server.** The install downloads the bridge from github.com and the storage host it
    redirects to. It checks the bridge against the `.sha256` file and starts it.
 4. **Link the phone.** Click **Open terminal** on the bridge, and **Maximize** to see the whole
-   QR code. Scan it with WhatsApp on the phone (Settings → Linked devices → Link a device), or
+   QR code. Scan it with the messenger's app on the phone (its linked-devices screen), or
    follow its prompt for a pairing code.
 5. **Test** the server.
 
-The release has no `linux-arm64` bridge. On an arm64 host the download fails with a 404, and the
-install log shows it.
+When a release has no bridge for the host's platform (often `linux-arm64`), the download fails
+with a 404, and the install log shows it.
 
 ## The server's page
 
