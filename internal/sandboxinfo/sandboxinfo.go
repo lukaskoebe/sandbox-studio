@@ -11,6 +11,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/dnsproxy"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -73,6 +74,16 @@ type Network struct {
 	// MoreRules counts the rules left out of Rules.
 	MoreRules int    `json:"moreRules,omitempty"`
 	Waiting   string `json:"waiting"`
+	Host      Host   `json:"host"`
+}
+
+// Host is the user's computer as the sandbox reaches it.
+type Host struct {
+	Name string `json:"name"`
+	// OpenPorts are the ports of the user's computer open to sandboxes; a rule or an approval
+	// still decides each connection.
+	OpenPorts []int  `json:"openPorts"`
+	Meaning   string `json:"meaning"`
 }
 
 // Rule is a rule that applies to the sandbox, without its configuration or note.
@@ -105,6 +116,9 @@ var actions = map[string]string{
 const (
 	previews = "Servers you start listen in this sandbox, not on the user's computer, so localhost doesn't reach them for the user. " +
 		"Give the user a port's link as it is: in Studio's chat it becomes a button that opens the port."
+	hostMeaning = "The user's computer is " + dnsproxy.HostName + ", never localhost (this sandbox) or its LAN address. " +
+		"Only the open ports answer, and a rule or the user's approval still decides each connection. " +
+		"For another port, ask the user to open it in Settings → Ports and LAN."
 	waiting = "A connection that hangs for up to a minute is waiting for the user's approval: don't retry it in a loop. " +
 		"A 403 with X-Sandbox-Studio: refused means the policy refused it."
 )
@@ -132,6 +146,11 @@ func (s *Service) info(ctx context.Context, sb store.Sandbox, _ json.RawMessage)
 		return nil, fmt.Errorf("level: %w", err)
 	}
 	out.Network = Network{Level: level, Meaning: meanings[level], Rules: []Rule{}, Waiting: waiting}
+	open, err := s.Store.HostPorts(ctx, sb.EnvironmentID)
+	if err != nil {
+		return nil, fmt.Errorf("host ports: %w", err)
+	}
+	out.Network.Host = Host{Name: dnsproxy.HostName, OpenPorts: append([]int{}, open...), Meaning: hostMeaning}
 	rules, err := s.Store.Rules(ctx, sb.EnvironmentID)
 	if err != nil {
 		return nil, err

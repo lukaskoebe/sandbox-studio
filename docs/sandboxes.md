@@ -46,7 +46,9 @@ configuration push next to the secrets' placeholders. An agent learns the rest f
 and its teammate, the listening ports with a `http://localhost:<port>/` link each (Studio's
 chat turns it into a preview button), the security level that decides its connections and
 what it means, and the rules that cover it (its own, its teammate's and the environment's,
-without browser-only or expired rules, their configuration or notes; the first 50).
+without browser-only or expired rules, their configuration or notes; the first 50), and the
+user's computer as it reaches it: `host.studio.internal` and the ports open on it
+([network](network.md#this-machine)).
 
 The home disk is seeded once, on the sandbox's first boot, from the skeleton the image keeps
 at `/usr/share/sandbox-studio/home-skel` (the base image's home, or the template's home as
