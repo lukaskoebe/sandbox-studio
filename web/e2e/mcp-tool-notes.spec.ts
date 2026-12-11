@@ -123,6 +123,8 @@ test("a suggested tool note is edited first and applied, and the tool's descript
     note: "Always create tickets in English.",
     description: expect.stringContaining("Always create tickets in English."),
   })
+  // The worker's Studio is shared: a server left behind reaches the next spec's computers.
+  await api.json("DELETE", `/api/environments/${env}/mcp/${server.id}`)
 })
 
 test("a local server whose calls fail is restarted once, then Home offers Restart", async ({
@@ -202,4 +204,5 @@ test("a local server whose calls fail is restarted once, then Home offers Restar
   await notice.getByRole("button", { name: "Restart" }).click()
   await expect(notice).toHaveCount(0)
   await api.json("PUT", "/api/e2e/mcp/fail", { slug, calls: 0 })
+  await api.json("DELETE", `${base}/${created.id}`)
 })
