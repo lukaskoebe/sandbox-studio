@@ -169,6 +169,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerTeammates(api)
 	s.registerProviderModels(api)
 	s.registerTasks(api)
+	s.registerRoutines(api)
 	s.registerTurns(api)
 	s.registerReminders(api)
 	s.registerTimeline(api)

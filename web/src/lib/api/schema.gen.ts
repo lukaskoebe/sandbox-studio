@@ -2346,6 +2346,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/routines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What starts the teammates' turns without the user, in one list: check-ins, scheduled tasks that aren't done, the pending reminders and the live MCP watches of their computers. Soonest next first, the ones with none last. Read-only: each kind is changed through its own endpoints. */
+        get: operations["listRoutines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/rules": {
         parameters: {
             query?: never;
@@ -5141,6 +5158,8 @@ export interface components {
             reverted?: boolean;
             ruleId?: string;
             sandboxId?: string;
+            /** @description For a pending network request that is part of a scan: many addresses of one network on one port, or many ports of one address, from one computer within seconds. The scan's requests show as one, and the attempts after them are refused at once and counted here */
+            scan?: components["schemas"]["ScanView"];
             /** @description A host keeps refusing a secret's value */
             secretRejected?: components["schemas"]["RejectedPayload"];
             /** @description A teammate proposes a new soul for itself, and what became of it */
@@ -6178,7 +6197,7 @@ export interface components {
              * @description When the rule stops matching; it must be in the future. Empty means it never expires
              */
             expiresAt?: string;
-            /** @description example.com, *.example.com (includes example.com), or an IP address */
+            /** @description example.com, *.example.com (includes example.com), an IP address, or a range of addresses such as 198.18.0.0/24 (IPv4 /8 or narrower, IPv6 /32 or narrower), which covers connections to its addresses but no name */
             host: string;
             /** @description How long the rule holds, in place of expiresAt: always, or a time such as 1h or 30m (a minute to 30 days), which Studio counts from now */
             lifetime?: string;
@@ -6187,7 +6206,9 @@ export interface components {
             note?: string;
             /** @description allow and deny rules only: the request paths the rule covers, a prefix ending in * such as /repos/*; empty covers any path */
             pathPrefix?: string;
-            /** @description Empty or omitted means any port */
+            /** @description Ranges of ports the rule covers besides ports, such as from 8000 to 8100 */
+            portRanges?: components["schemas"]["PortRange"][] | null;
+            /** @description Empty or omitted means any port, unless portRanges names some */
             ports?: number[] | null;
             /** @description Limits the rule to one sandbox of this environment */
             sandboxId?: string;
@@ -6291,7 +6312,7 @@ export interface components {
             method?: string;
             /** @description For git approvals, mcp.call and mcp.connect: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when */
             note?: string;
-            /** @description The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling */
+            /** @description The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly, range. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling */
             options?: {
                 [key: string]: unknown;
             };
@@ -6949,6 +6970,8 @@ export interface components {
             note?: string;
             /** @description allow and deny rules only: the request paths the rule covers, a prefix ending in * such as /repos/*; empty covers any path */
             pathPrefix?: string;
+            /** @description Ranges of ports the rule covers besides ports, such as from 8000 to 8100 */
+            portRanges?: components["schemas"]["PortRange"][] | null;
             ports?: number[] | null;
             sni?: string;
             teammate?: string;
@@ -7179,6 +7202,11 @@ export interface components {
              * @description When the agent set it
              */
             setAt: string;
+        };
+        FromScan: {
+            id: string;
+            /** @description The scan in words, such as 198.18.0.0/24 port 8080 */
+            what: string;
         };
         FromSuggestion: {
             /** @description The note is on an MCP call the user denied, not on a suggested change */
@@ -9622,6 +9650,15 @@ export interface components {
             teammateId: string;
             thread: string;
         };
+        PortRange: {
+            /** Format: int64 */
+            from: number;
+            /**
+             * Format: int64
+             * @description At least from
+             */
+            to: number;
+        };
         PreviewOpenBody: {
             url: string;
         };
@@ -10494,6 +10531,108 @@ export interface components {
             /** @description The provider whose utility model answers */
             provider?: string;
         };
+        Routine: {
+            /** @description That chat's title */
+            chat?: string;
+            /** @description reminder and watch: the chat it writes into */
+            chatId?: string;
+            /** @description That computer's name */
+            computer?: string;
+            /**
+             * Format: date-time
+             * @description watch: when it ends if it hasn't fired
+             */
+            endsAt?: string;
+            /**
+             * Format: int64
+             * @description watch: how often Studio calls the tool
+             */
+            everySeconds?: number;
+            /** @description checkin: its window */
+            heartbeat?: components["schemas"]["Heartbeat"];
+            /** @description The check-in's teammate, the task, the reminder or the watch: what the kind's own endpoints take */
+            id: string;
+            /** @enum {string} */
+            kind: "checkin" | "schedule" | "reminder" | "watch";
+            /** @description What it last did */
+            last?: components["schemas"]["RoutineRun"];
+            /** @description watch: its MCP server */
+            mcpId?: string;
+            /** @description Check-ins, the task's title, the reminder's note, or the watch's tool */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When it next starts a turn (a watch: its next call); in the past for a run Studio still tries
+             */
+            nextAt?: string;
+            /** @description schedule: its latest run, skipped or missed, until a run starts */
+            problem?: components["schemas"]["RoutineProblem"];
+            /** @description The computer it runs on: a schedule's pinned one, a reminder's or a watch's */
+            sandboxId?: string;
+            /** @description schedule: when the task runs */
+            schedule?: components["schemas"]["TaskSchedule"];
+            /**
+             * Format: int64
+             * @description schedule: the runs it started so far
+             */
+            scheduleRuns?: number;
+            /** @description watch: its MCP server's title */
+            server?: string;
+            /**
+             * @description Who set it: the user, or the teammate (a schedule the user allowed on its card, a reminder, a watch)
+             * @enum {string}
+             */
+            setBy: "user" | "teammate";
+            /**
+             * @description waiting: a watch whose card waits; skipped: a run that couldn't start, which Studio tries again while retryUntil lasts; missed: one that didn't run
+             * @enum {string}
+             */
+            state: "active" | "paused" | "ended" | "waiting" | "skipped" | "missed";
+            /** @description The teammate's name */
+            teammate: string;
+            teammateId: string;
+        };
+        RoutineProblem: {
+            /** @description budget: the card that asks for more turns, while it waits */
+            card?: string;
+            /**
+             * Format: date-time
+             * @description Its scheduled time
+             */
+            dueAt: string;
+            /**
+             * @description What clears what holds the teammate now; empty when nothing Studio knows of does
+             * @enum {string}
+             */
+            fix?: "provider" | "sign-in" | "api-key" | "computer" | "budget";
+            /** @enum {string} */
+            outcome: "skipped" | "missed";
+            /** @description sign-in and api-key: the provider */
+            providerId?: string;
+            /** @description Why, as it was logged */
+            reason: string;
+            /**
+             * Format: date-time
+             * @description While Studio tries it again, once its reason clears
+             */
+            retryUntil?: string;
+            /** @description The logged run */
+            runId: string;
+            /** @description computer: the computer, empty for none */
+            sandboxId?: string;
+        };
+        RoutineRun: {
+            /** Format: date-time */
+            at: string;
+            chatId?: string;
+            /**
+             * @description called: a watch's latest call
+             * @enum {string}
+             */
+            outcome: "started" | "done" | "skipped" | "missed" | "called";
+            quiet?: boolean;
+            reason?: string;
+        };
         Rule: {
             /** @enum {string} */
             action: "allow" | "proxy" | "caddy" | "deny";
@@ -10533,7 +10672,9 @@ export interface components {
             origin: "manual" | "approval" | "curated" | "reviewer";
             /** @description Allow and deny rules only: the request paths the rule covers, a prefix ending in * such as /repos/*; empty covers any path */
             pathPrefix?: string;
-            /** @description Empty means any port */
+            /** @description Ranges of ports the rule covers besides ports, such as 8000 to 8100. A rule with neither covers any port */
+            portRanges?: components["schemas"]["PortRange"][] | null;
+            /** @description Empty means any port, unless portRanges names some */
             ports: number[] | null;
             sandboxId?: string;
             /** @description Set for rules that apply to every sandbox of one teammate */
@@ -10586,14 +10727,16 @@ export interface components {
             /** @description Limits the rule to the requests of the environment's browser VMs: the sandboxes' own connections aren't covered */
             browserOnly?: boolean;
             config?: components["schemas"]["RuleConfigInput"];
-            /** @description example.com, *.example.com (includes example.com), or an IP address */
+            /** @description example.com, *.example.com (includes example.com), an IP address, or a range of addresses such as 198.18.0.0/24 (IPv4 /8 or narrower, IPv6 /32 or narrower), which covers connections to its addresses but no name */
             host: string;
             /** @description allow and deny rules only: the request method the rule covers, one of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; empty covers any method. Only requests on connections Studio terminates (a browser VM's HTTPS, and hosts of proxy rules) are matched against it */
             method?: string;
             note?: string;
             /** @description allow and deny rules only: the request paths the rule covers, a prefix ending in * such as /repos/*; empty covers any path */
             pathPrefix?: string;
-            /** @description Empty or omitted means any port */
+            /** @description Ranges of ports the rule covers besides ports, such as from 8000 to 8100 */
+            portRanges?: components["schemas"]["PortRange"][] | null;
+            /** @description Empty or omitted means any port, unless portRanges names some */
             ports?: number[] | null;
             /** @description Limits the rule to one sandbox of this environment */
             sandboxId?: string;
@@ -10701,6 +10844,41 @@ export interface components {
             mise: components["schemas"]["SandboxTool"][];
             /** @description Why mise didn't list its tools */
             miseError?: string;
+        };
+        ScanView: {
+            /**
+             * Format: int64
+             * @description How many addresses, or ports, it tried
+             */
+            count: number;
+            /** Format: date-time */
+            firstAt: string;
+            /** @description The lowest address tried, or the lowest port */
+            from: string;
+            /** @description What a rule for the whole scan names: the network (a /24, or a /64 for IPv6) of a scan of addresses, the address of a scan of ports */
+            host: string;
+            id: string;
+            /**
+             * @description addresses: many addresses of one network on one port; ports: many ports of one address
+             * @enum {string}
+             */
+            kind: "addresses" | "ports";
+            /** Format: date-time */
+            lastAt: string;
+            /**
+             * Format: int64
+             * @description The port a scan of addresses tried
+             */
+            port?: number;
+            /** @description The lowest and highest port a scan of ports tried, which a rule for the whole scan covers */
+            portRange?: components["schemas"]["PortRange"];
+            /**
+             * Format: int64
+             * @description Attempts refused at once as part of the scan, since its card came
+             */
+            refused: number;
+            /** @description The highest address tried, or the highest port */
+            to: string;
         };
         ScheduleProposal: {
             /** @description What it was proposed against: the task's schedule, who set it and its computer */
@@ -11403,7 +11581,9 @@ export interface components {
             method?: string;
             note?: string;
             pathPrefix?: string;
-            /** @description Empty: any port */
+            /** @description Ranges of ports besides ports */
+            portRanges?: components["schemas"]["PortRange"][] | null;
+            /** @description Empty: any port, unless portRanges names some */
             ports: number[] | null;
             /**
              * @description The asking computer, its teammate's computers, or the environment
@@ -11974,7 +12154,7 @@ export interface components {
              * @description The turns you allowed past the budget today
              */
             extra: number;
-            /** @description Of those, how many of each kind: schedule, reminder, watch, job, own */
+            /** @description Of those, how many of each kind: schedule, reminder, watch, job, scan, own */
             kinds: {
                 [key: string]: number;
             };
@@ -11993,7 +12173,7 @@ export interface components {
         TurnCard: {
             /** @description Studio's local date */
             day: string;
-            /** @description Of those, how many of each kind: schedule, reminder, watch, job, own */
+            /** @description Of those, how many of each kind: schedule, reminder, watch, job, scan, own */
             kinds: {
                 [key: string]: number;
             };
@@ -12169,6 +12349,7 @@ export interface components {
             lead?: components["schemas"]["FromLead"];
             mentions?: components["schemas"]["Mention"][] | null;
             reminder?: components["schemas"]["FromReminder"];
+            scan?: components["schemas"]["FromScan"];
             suggestion?: components["schemas"]["FromSuggestion"];
             text: string;
             watch?: components["schemas"]["FromWatch"];
@@ -18164,6 +18345,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listRoutines: {
+        parameters: {
+            query?: {
+                /** @description Only this teammate's */
+                teammateId?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Routine"][] | null;
                 };
             };
             /** @description Error */

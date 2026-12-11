@@ -461,6 +461,10 @@
           "sandboxId": {
             "type": "string"
           },
+          "scan": {
+            "$ref": "#/components/schemas/ScanView",
+            "description": "For a pending network request that is part of a scan: many addresses of one network on one port, or many ports of one address, from one computer within seconds. The scan's requests show as one, and the attempts after them are refused at once and counted here"
+          },
           "secretRejected": {
             "$ref": "#/components/schemas/RejectedPayload",
             "description": "A host keeps refusing a secret's value"
@@ -3313,7 +3317,7 @@
             "type": "string"
           },
           "host": {
-            "description": "example.com, *.example.com (includes example.com), or an IP address",
+            "description": "example.com, *.example.com (includes example.com), an IP address, or a range of addresses such as 198.18.0.0/24 (IPv4 /8 or narrower, IPv6 /32 or narrower), which covers connections to its addresses but no name",
             "minLength": 1,
             "type": "string"
           },
@@ -3335,8 +3339,19 @@
             "maxLength": 512,
             "type": "string"
           },
+          "portRanges": {
+            "description": "Ranges of ports the rule covers besides ports, such as from 8000 to 8100",
+            "items": {
+              "$ref": "#/components/schemas/PortRange"
+            },
+            "maxItems": 16,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "ports": {
-            "description": "Empty or omitted means any port",
+            "description": "Empty or omitted means any port, unless portRanges names some",
             "items": {
               "format": "int64",
               "maximum": 65535,
@@ -3658,7 +3673,7 @@
           },
           "options": {
             "additionalProperties": {},
-            "description": "The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling",
+            "description": "The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly, range. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling",
             "type": "object"
           },
           "pathPrefix": {
@@ -5319,6 +5334,17 @@
             "maxLength": 512,
             "type": "string"
           },
+          "portRanges": {
+            "description": "Ranges of ports the rule covers besides ports, such as from 8000 to 8100",
+            "items": {
+              "$ref": "#/components/schemas/PortRange"
+            },
+            "maxItems": 16,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "ports": {
             "items": {
               "format": "int64",
@@ -5990,6 +6016,23 @@
         "required": [
           "id",
           "setAt"
+        ],
+        "type": "object"
+      },
+      "FromScan": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "what": {
+            "description": "The scan in words, such as 198.18.0.0/24 port 8080",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "what"
         ],
         "type": "object"
       },
@@ -12986,6 +13029,29 @@
         ],
         "type": "object"
       },
+      "PortRange": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "to": {
+            "description": "At least from",
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
       "PreviewOpenBody": {
         "additionalProperties": false,
         "properties": {
@@ -15359,6 +15425,219 @@
         ],
         "type": "object"
       },
+      "Routine": {
+        "additionalProperties": false,
+        "properties": {
+          "chat": {
+            "description": "That chat's title",
+            "type": "string"
+          },
+          "chatId": {
+            "description": "reminder and watch: the chat it writes into",
+            "type": "string"
+          },
+          "computer": {
+            "description": "That computer's name",
+            "type": "string"
+          },
+          "endsAt": {
+            "description": "watch: when it ends if it hasn't fired",
+            "format": "date-time",
+            "type": "string"
+          },
+          "everySeconds": {
+            "description": "watch: how often Studio calls the tool",
+            "format": "int64",
+            "type": "integer"
+          },
+          "heartbeat": {
+            "$ref": "#/components/schemas/Heartbeat",
+            "description": "checkin: its window"
+          },
+          "id": {
+            "description": "The check-in's teammate, the task, the reminder or the watch: what the kind's own endpoints take",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "checkin",
+              "schedule",
+              "reminder",
+              "watch"
+            ],
+            "type": "string"
+          },
+          "last": {
+            "$ref": "#/components/schemas/RoutineRun",
+            "description": "What it last did"
+          },
+          "mcpId": {
+            "description": "watch: its MCP server",
+            "type": "string"
+          },
+          "name": {
+            "description": "Check-ins, the task's title, the reminder's note, or the watch's tool",
+            "type": "string"
+          },
+          "nextAt": {
+            "description": "When it next starts a turn (a watch: its next call); in the past for a run Studio still tries",
+            "format": "date-time",
+            "type": "string"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/RoutineProblem",
+            "description": "schedule: its latest run, skipped or missed, until a run starts"
+          },
+          "sandboxId": {
+            "description": "The computer it runs on: a schedule's pinned one, a reminder's or a watch's",
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/TaskSchedule",
+            "description": "schedule: when the task runs"
+          },
+          "scheduleRuns": {
+            "description": "schedule: the runs it started so far",
+            "format": "int64",
+            "type": "integer"
+          },
+          "server": {
+            "description": "watch: its MCP server's title",
+            "type": "string"
+          },
+          "setBy": {
+            "description": "Who set it: the user, or the teammate (a schedule the user allowed on its card, a reminder, a watch)",
+            "enum": [
+              "user",
+              "teammate"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "description": "waiting: a watch whose card waits; skipped: a run that couldn't start, which Studio tries again while retryUntil lasts; missed: one that didn't run",
+            "enum": [
+              "active",
+              "paused",
+              "ended",
+              "waiting",
+              "skipped",
+              "missed"
+            ],
+            "type": "string"
+          },
+          "teammate": {
+            "description": "The teammate's name",
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "teammateId",
+          "teammate",
+          "name",
+          "state",
+          "setBy"
+        ],
+        "type": "object"
+      },
+      "RoutineProblem": {
+        "additionalProperties": false,
+        "properties": {
+          "card": {
+            "description": "budget: the card that asks for more turns, while it waits",
+            "type": "string"
+          },
+          "dueAt": {
+            "description": "Its scheduled time",
+            "format": "date-time",
+            "type": "string"
+          },
+          "fix": {
+            "description": "What clears what holds the teammate now; empty when nothing Studio knows of does",
+            "enum": [
+              "provider",
+              "sign-in",
+              "api-key",
+              "computer",
+              "budget"
+            ],
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "skipped",
+              "missed"
+            ],
+            "type": "string"
+          },
+          "providerId": {
+            "description": "sign-in and api-key: the provider",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, as it was logged",
+            "type": "string"
+          },
+          "retryUntil": {
+            "description": "While Studio tries it again, once its reason clears",
+            "format": "date-time",
+            "type": "string"
+          },
+          "runId": {
+            "description": "The logged run",
+            "type": "string"
+          },
+          "sandboxId": {
+            "description": "computer: the computer, empty for none",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "outcome",
+          "dueAt",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RoutineRun": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "chatId": {
+            "type": "string"
+          },
+          "outcome": {
+            "description": "called: a watch's latest call",
+            "enum": [
+              "started",
+              "done",
+              "skipped",
+              "missed",
+              "called"
+            ],
+            "type": "string"
+          },
+          "quiet": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "outcome"
+        ],
+        "type": "object"
+      },
       "Rule": {
         "additionalProperties": false,
         "properties": {
@@ -15432,8 +15711,18 @@
             "description": "Allow and deny rules only: the request paths the rule covers, a prefix ending in * such as /repos/*; empty covers any path",
             "type": "string"
           },
+          "portRanges": {
+            "description": "Ranges of ports the rule covers besides ports, such as 8000 to 8100. A rule with neither covers any port",
+            "items": {
+              "$ref": "#/components/schemas/PortRange"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "ports": {
-            "description": "Empty means any port",
+            "description": "Empty means any port, unless portRanges names some",
             "items": {
               "format": "int64",
               "type": "integer"
@@ -15585,7 +15874,7 @@
             "$ref": "#/components/schemas/RuleConfigInput"
           },
           "host": {
-            "description": "example.com, *.example.com (includes example.com), or an IP address",
+            "description": "example.com, *.example.com (includes example.com), an IP address, or a range of addresses such as 198.18.0.0/24 (IPv4 /8 or narrower, IPv6 /32 or narrower), which covers connections to its addresses but no name",
             "minLength": 1,
             "type": "string"
           },
@@ -15602,8 +15891,19 @@
             "maxLength": 512,
             "type": "string"
           },
+          "portRanges": {
+            "description": "Ranges of ports the rule covers besides ports, such as from 8000 to 8100",
+            "items": {
+              "$ref": "#/components/schemas/PortRange"
+            },
+            "maxItems": 16,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "ports": {
-            "description": "Empty or omitted means any port",
+            "description": "Empty or omitted means any port, unless portRanges names some",
             "items": {
               "format": "int64",
               "maximum": 65535,
@@ -15962,6 +16262,73 @@
         "required": [
           "harnesses",
           "mise"
+        ],
+        "type": "object"
+      },
+      "ScanView": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "How many addresses, or ports, it tried",
+            "format": "int64",
+            "type": "integer"
+          },
+          "firstAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "description": "The lowest address tried, or the lowest port",
+            "type": "string"
+          },
+          "host": {
+            "description": "What a rule for the whole scan names: the network (a /24, or a /64 for IPv6) of a scan of addresses, the address of a scan of ports",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "addresses: many addresses of one network on one port; ports: many ports of one address",
+            "enum": [
+              "addresses",
+              "ports"
+            ],
+            "type": "string"
+          },
+          "lastAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "port": {
+            "description": "The port a scan of addresses tried",
+            "format": "int64",
+            "type": "integer"
+          },
+          "portRange": {
+            "$ref": "#/components/schemas/PortRange",
+            "description": "The lowest and highest port a scan of ports tried, which a rule for the whole scan covers"
+          },
+          "refused": {
+            "description": "Attempts refused at once as part of the scan, since its card came",
+            "format": "int64",
+            "type": "integer"
+          },
+          "to": {
+            "description": "The highest address tried, or the highest port",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "host",
+          "from",
+          "to",
+          "count",
+          "refused",
+          "firstAt",
+          "lastAt"
         ],
         "type": "object"
       },
@@ -17809,8 +18176,18 @@
           "pathPrefix": {
             "type": "string"
           },
+          "portRanges": {
+            "description": "Ranges of ports besides ports",
+            "items": {
+              "$ref": "#/components/schemas/PortRange"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "ports": {
-            "description": "Empty: any port",
+            "description": "Empty: any port, unless portRanges names some",
             "items": {
               "format": "int64",
               "type": "integer"
@@ -19423,7 +19800,7 @@
               "format": "int64",
               "type": "integer"
             },
-            "description": "Of those, how many of each kind: schedule, reminder, watch, job, own",
+            "description": "Of those, how many of each kind: schedule, reminder, watch, job, scan, own",
             "type": "object"
           },
           "perDay": {
@@ -19463,7 +19840,7 @@
               "format": "int64",
               "type": "integer"
             },
-            "description": "Of those, how many of each kind: schedule, reminder, watch, job, own",
+            "description": "Of those, how many of each kind: schedule, reminder, watch, job, scan, own",
             "type": "object"
           },
           "limit": {
@@ -19897,6 +20274,9 @@
           },
           "reminder": {
             "$ref": "#/components/schemas/FromReminder"
+          },
+          "scan": {
+            "$ref": "#/components/schemas/FromScan"
           },
           "suggestion": {
             "$ref": "#/components/schemas/FromSuggestion"
@@ -29870,6 +30250,66 @@
           "network"
         ],
         "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/routines": {
+      "get": {
+        "description": "What starts the teammates' turns without the user, in one list: check-ins, scheduled tasks that aren't done, the pending reminders and the live MCP watches of their computers. Soonest next first, the ones with none last. Read-only: each kind is changed through its own endpoints.",
+        "operationId": "listRoutines",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this teammate's",
+            "explode": false,
+            "in": "query",
+            "name": "teammateId",
+            "schema": {
+              "description": "Only this teammate's",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Routine"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/environments/{env}/rules": {
