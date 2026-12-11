@@ -32,10 +32,30 @@ const (
 )
 
 type mcpUpstream struct {
-	mu   sync.Mutex
-	desc string
-	h    http.Handler
-	chat http.Handler // the chat server at /chat
+	mu    sync.Mutex
+	desc  string
+	h     http.Handler
+	chat  http.Handler // the chat server at /chat
+	calls []ChatCall   // what the chat server's tools were called with
+}
+
+// ChatCall is a call the fake chat server answered: its tool and arguments.
+type ChatCall struct {
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+// ChatCalls are the calls the fake chat server answered, oldest first.
+func (u *Upstream) ChatCalls() []ChatCall {
+	u.mcp.mu.Lock()
+	defer u.mcp.mu.Unlock()
+	return append([]ChatCall{}, u.mcp.calls...)
+}
+
+func (m *mcpUpstream) record(tool string, args json.RawMessage) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.calls = append(m.calls, ChatCall{Tool: tool, Arguments: append(json.RawMessage{}, args...)})
 }
 
 // SetMCPDescription changes create_issue's description; "" brings the first one back.
@@ -63,7 +83,7 @@ func (u *Upstream) serveMCP(w http.ResponseWriter, r *http.Request) bool {
 		// It listens on loopback under another name, which go-sdk refuses as DNS rebinding.
 		m.h = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return m.server() },
 			&sdk.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})
-		m.chat = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return chatServer() },
+		m.chat = sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return m.chatServer() },
 			&sdk.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})
 	}
 	h := m.h
@@ -115,11 +135,13 @@ func (m *mcpUpstream) server() *sdk.Server {
 // sentences of calls' cards (internal/mcp/views.go), which the e2e Studio's view model
 // (mcpview.go) writes by tool: send_message gets a good view, rename_label one Studio refuses,
 // and post_note, whose description has markup, one with markup. delete_note is destructive.
-func chatServer() *sdk.Server {
+// Each call it answers is recorded (GET /api/e2e/mcp/chat/calls).
+func (m *mcpUpstream) chatServer() *sdk.Server {
 	s := sdk.NewServer(&sdk.Implementation{Name: "e2e-chat", Version: "1.0.0"}, nil)
 	add := func(name, desc string, schema json.RawMessage) {
 		s.AddTool(&sdk.Tool{Name: name, Description: desc, InputSchema: schema},
 			func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+				m.record(name, req.Params.Arguments)
 				return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: name + " done: " + string(req.Params.Arguments)}}}, nil
 			})
 	}

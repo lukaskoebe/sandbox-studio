@@ -11,6 +11,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/autostart"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
+	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/sshconfig"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -29,6 +30,13 @@ type System struct {
 	// Shutdown shuts Studio down, as Ctrl-C does, and Restart shuts it down to start again.
 	Shutdown func()
 	Restart  func()
+	// For the diagnostics report: msb's version, the last n lines of Studio's log, the data
+	// directory, and the user and machine names (reports.SystemNames when nil), which the
+	// report replaces.
+	MSBVersion string
+	Log        func(n int) []string
+	DataDir    string
+	HostNames  func() []reports.Name
 }
 
 // The API's names for the system types, so that the generated schemas say what they are.

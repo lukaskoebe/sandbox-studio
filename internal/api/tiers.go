@@ -48,7 +48,7 @@ var tierLists = map[remote.Tier][]string{
 		"getBrowser", "getBrowserCursor", "getBrowserElement", "listBrowserActions", "listBrowserDownloads", "listBrowserPatterns",
 		// settings and system, as shown
 		"getDoctor", "getAutostart", "getSSHAccess", "getSSHAgent", "getGitSigning", "getHostGitIdentity", "getTrackers", "getUpdates", "getCurated",
-		"getOnboarding", "getSetup", "getChatStepsSetting", "getTerminalSetting", "getPreviewSetting",
+		"getOnboarding", "getSetup", "getChatStepsSetting", "getTerminalSetting", "getPreviewSetting", "getNotifyElsewhere",
 		// remote access
 		"getRemoteAccess", "listRemoteDevices", "listRemoteLog",
 	},
@@ -112,6 +112,8 @@ var tierLists = map[remote.Tier][]string{
 		"tryMCPTool", "setMCPAssignments", "setMCPLoginClient", "startMCPLogin", "pasteMCPLogin", "replayMCPLogin", "signOutMCPServer",
 		"openMCPLoginWindow", "getMCPLoginWindow", "closeMCPLoginWindow", "restartMCPCompanion", "getMCPCompanionLog",
 		"setMCPToolNote", "restartMCPServer",
+		// notifications elsewhere: Studio's own calls of an MCP server's tool
+		"setNotifyElsewhere", "testNotifyElsewhere",
 		// forges
 		"createForge", "deleteForge", "parseForgeURL", "scanForgeHostKey", "pinForgeHostKey", "replaceForgeToken", "setForgeAuth", "setForgeAPI",
 		"removeForgeAPI",
@@ -130,8 +132,8 @@ var tierLists = map[remote.Tier][]string{
 		"getSecretValue", "listHostFolders", "getHostLogins", "getHostCodexAccount", "listHostOpencodeKeys", "importOpencodeKey",
 		// what opens the host and the LAN to computers, and commit signing
 		"setHostPorts", "setPrivateHosts", "setGitSigning", "setSSHAccess",
-		// the Studio process, and its own browser sessions
-		"setAutostart", "restart", "shutdown", "listWebSessions", "signOutEverywhere",
+		// the Studio process, its log, and its own browser sessions
+		"createDiagnosticsReport", "setAutostart", "restart", "shutdown", "listWebSessions", "signOutEverywhere",
 		// DevTools and keyed preview hosts
 		"openBrowserDevTools", "openPreview",
 		// remote access itself

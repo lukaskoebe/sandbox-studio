@@ -20,6 +20,10 @@ const UserComputer = "you"
 // DecidedByYou marks a call the user made themselves in a server's call log.
 const DecidedByYou = "you"
 
+// DecidedByNotify marks a call Studio made to tell the user something elsewhere
+// (internal/notify), in a server's call log.
+const DecidedByNotify = "notify"
+
 // TryResult is what became of the user's own call of a tool.
 type TryResult struct {
 	OK bool  `json:"ok" doc:"The server answered and its result isn't an error"`
@@ -39,6 +43,18 @@ var ErrToolUnknown = errors.New("the server lists no such tool")
 // (callUpstream), and it is logged with the caller DecidedByYou. A server that is off or
 // installing is refused with ErrServerBusy; arguments that aren't an object with ErrInvalid.
 func (s *Service) TryTool(ctx context.Context, m store.MCPServer, name string, args json.RawMessage) (TryResult, error) {
+	return s.ownCall(ctx, m, name, args, DecidedByYou)
+}
+
+// Notify runs one call of a tool for Studio's notifications elsewhere (internal/notify), as
+// TryTool runs the user's: no review and no computer's limits, as it is Studio's own call of
+// the tool the user picked for it. It is logged with the caller DecidedByNotify.
+func (s *Service) Notify(ctx context.Context, m store.MCPServer, name string, args json.RawMessage) (TryResult, error) {
+	return s.ownCall(ctx, m, name, args, DecidedByNotify)
+}
+
+// ownCall is a call of the user's or Studio's own, logged as decidedBy.
+func (s *Service) ownCall(ctx context.Context, m store.MCPServer, name string, args json.RawMessage, decidedBy string) (TryResult, error) {
 	switch m.Status {
 	case "off":
 		return TryResult{}, fmt.Errorf("%w: %s is off; turn it on to try its tools", ErrServerBusy, m.Title)
@@ -80,7 +96,7 @@ func (s *Service) TryTool(ctx context.Context, m store.MCPServer, name string, a
 				status = "error"
 			}
 		}
-		s.logYou(m, t.Name, args, status, took)
+		s.logOwn(m, t.Name, args, status, took, decidedBy)
 		return out, nil
 	}
 }
@@ -104,12 +120,12 @@ func tryError(m store.MCPServer, err error) string {
 // ErrServerBusy is a server that can't take the user's call now: off, or installing.
 var ErrServerBusy = errors.New("the server can't take calls now")
 
-// logYou logs the user's own call, for the server's page to show as theirs.
-func (s *Service) logYou(m store.MCPServer, tool string, args json.RawMessage, status string, took time.Duration) {
+// logOwn logs the user's or Studio's own call, for the server's page to show as theirs.
+func (s *Service) logOwn(m store.MCPServer, tool string, args json.RawMessage, status string, took time.Duration, decidedBy string) {
 	hash, _, _ := argsHash(args)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := s.Store.AddMCPCall(ctx, store.MCPCall{MCPID: m.ID, Tool: tool, ArgsHash: hash, DecidedBy: DecidedByYou, Status: status,
+	if err := s.Store.AddMCPCall(ctx, store.MCPCall{MCPID: m.ID, Tool: tool, ArgsHash: hash, DecidedBy: decidedBy, Status: status,
 		Ms: took.Milliseconds()}); err != nil {
 		s.log().Debug("logging an MCP call", "mcp", m.Slug, "err", err)
 	}

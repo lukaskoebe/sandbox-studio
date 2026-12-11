@@ -59,10 +59,12 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
 	"github.com/lukaskoebe/sandbox-studio/internal/login"
+	"github.com/lukaskoebe/sandbox-studio/internal/logring"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/msbdb"
 	"github.com/lukaskoebe/sandbox-studio/internal/netreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/notify"
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/preview"
@@ -263,7 +265,7 @@ func main() {
 // there the log goes to a file in the data directory and the console gets only warnings and
 // errors. It returns the file's path, if any.
 func serverLogger() (*slog.Logger, string) {
-	stderr := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	stderr := withRing(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if goruntime.GOOS != "windows" {
 		return stderr, ""
 	}
@@ -276,7 +278,16 @@ func serverLogger() (*slog.Logger, string) {
 		stderr.Warn("logging to the console: can't open the log file", "err", err)
 		return stderr, ""
 	}
-	return log, path
+	return withRing(log), path
+}
+
+// logLines are the last lines of the server's log, for a diagnostics report (Settings →
+// Diagnostics): the log goes to stderr, which a service manager keeps in its journal.
+var logLines = logring.New(2000)
+
+// withRing logs to log and to logLines.
+func withRing(log *slog.Logger) *slog.Logger {
+	return slog.New(slog.NewMultiHandler(log.Handler(), slog.NewTextHandler(logLines, nil)))
 }
 
 // serviceAddrs derives the loopback addresses of the network gateway (port+1) and the
@@ -697,8 +708,16 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Heartbeats mark the quiet runs of scheduled tasks as their turns end (TurnEnded uses only the
 	// store, bus and log); the rest of the service is set up below.
 	beats := &heartbeat.Service{Store: st, Bus: bus, Log: log, Budget: turns, Every: heartbeatEvery}
+	// Studio tells the user elsewhere what needs them, through an MCP server's tool they picked
+	// (docs/notifications.md#also-tell-me-in); it is told of finished turns as they end, and the
+	// rest is set up with the API below.
+	notifier := &notify.Service{Store: st, Bus: bus, Log: log.With("component", "notify")}
 	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, Waiters: waits, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled,
-		OnTaskDone: mgr.TaskDone, OnTurnEnd: beats.TurnEnded, OnOwnTurn: turns.OwnTurn, OnAgent: mcpServers.ChatAgent,
+		OnTaskDone: mgr.TaskDone, OnAgent: mcpServers.ChatAgent,
+		OnTurnEnd: func(c store.Chat, t store.ChatTurn, changed bool) {
+			beats.TurnEnded(c, t, changed)
+			notifier.TurnEnded(c, t, changed)
+		}, OnOwnTurn: turns.OwnTurn,
 		OnTerminal: mcpServers.SessionStarted, Images: filepath.Join(p.Data, "chat-images")}
 	if err := chats.Recover(ctx); err != nil {
 		return fmt.Errorf("chats: %w", err)
@@ -744,14 +763,15 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	checker := &updates.Checker{Settings: st, Current: version.Version, Log: log}
 	// Restart in the Studio menu: run ends, and main starts Studio again.
 	var restartAgain atomic.Bool
-	system := api.System{Shutdown: quit, Restart: func() { restartAgain.Store(true); stop() }, Updates: checker, Doctor: func(ctx context.Context) doctor.Report {
-		agentForges, err := st.AgentForges(ctx)
-		if err != nil {
-			log.Warn("doctor: count SSH agent forges", "err", err)
-		}
-		r := doctorCheck(ctx, p.Data, image, addr, true, agentForges, embedder, st.AllSandboxes)
-		return r.With(remoteAccess.Checks(ctx)...)
-	}}
+	system := api.System{Shutdown: quit, Restart: func() { restartAgain.Store(true); stop() }, Updates: checker,
+		MSBVersion: runtime.MSBVersion(), Log: logLines.Lines, DataDir: p.Data, Doctor: func(ctx context.Context) doctor.Report {
+			agentForges, err := st.AgentForges(ctx)
+			if err != nil {
+				log.Warn("doctor: count SSH agent forges", "err", err)
+			}
+			r := doctorCheck(ctx, p.Data, image, addr, true, agentForges, embedder, st.AllSandboxes)
+			return r.With(remoteAccess.Checks(ctx)...)
+		}}
 	if system.Autostart, err = autostart.Default(); err != nil {
 		log.Warn("autostart is unavailable", "err", err)
 	}
@@ -805,7 +825,15 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Waiters: waits, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, Log: log, Addr: addr,
 		Integrations: integs, Git: gitRemote, System: system, Browser: brw, Chats: chats, Login: logins, Reach: gw, HostGit: api.HostGitIdentity,
 		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess,
-		Budget: turns, Reminders: rem}
+		Budget: turns, Reminders: rem, Notify: notifier}
+	notifier.Call, notifier.Describe, notifier.Who = apiServer.NotifyCaller(), apiServer.NotifyApproval, apiServer.NotifyWho
+	notifier.Origin = func() string {
+		if u := remoteAccess.URL(); u != "" {
+			return u
+		}
+		return "http://" + addr
+	}
+	go notifier.Run(ctx)
 	// Heartbeats give teammates with open tasks their check-ins, and run scheduled tasks at their
 	// times, until ctx ends (docs/teammates.md).
 	beats.Sandboxes, beats.Chats, beats.Plan, beats.NoWait = mgr, chats, apiServer.ChatLaunch, integs.NoWaitKinds()

@@ -41,6 +41,9 @@ const (
 	// or its harness's own background tasks did. ID names the chat, if any; SandboxID the
 	// computer.
 	TopicJobs = "jobs"
+	// TopicNotify: a message to the channel of an environment's "Also tell me in" went, or
+	// failed (internal/notify).
+	TopicNotify = "notify"
 )
 
 // StudioQuit is the ID of the TopicStudio event sent as Studio quits.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/autostart"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
+	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/sshconfig"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/updates"
@@ -194,5 +195,46 @@ func TestChatStepsSettingIsFoldedUntilChanged(t *testing.T) {
 	do(h, "PUT", "http://localhost:7878/api/system/chat-steps", `{"every":false}`)
 	if get().Every {
 		t.Fatal("folding again wasn't kept")
+	}
+}
+
+func TestDiagnosticsReport(t *testing.T) {
+	h, s := newTestServer(t)
+	ctx := context.Background()
+	env, err := s.Store.CreateEnvironment(ctx, "Acme Rocket")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.CreateTeammate(ctx, store.Teammate{EnvironmentID: env.ID, Name: "Maximiliane", Harness: "claude", GitEmail: "max@acme.example"}); err != nil {
+		t.Fatal(err)
+	}
+	s.System = System{
+		Doctor: func(context.Context) doctor.Report {
+			return doctor.Report{Status: doctor.Warn, Checks: []doctor.Check{{ID: "kvm", Name: "Virtualization", Status: doctor.OK, Message: "ok"},
+				{ID: "disk", Name: "Disk space", Status: doctor.Warn, Message: "low under /srv/lab-data"}}}
+		},
+		MSBVersion: "0.8.3", DataDir: "/srv/lab-data",
+		Log: func(n int) []string {
+			return []string{`level=INFO msg="teammate started" teammate=Maximiliane env="Acme Rocket" from=lab.corp.internal`}
+		},
+		HostNames: func() []reports.Name { return []reports.Name{{Text: "labhost", Label: "machine"}} },
+	}
+	rec := do(h, "POST", "http://localhost:7878/api/system/diagnostics/report", "")
+	var r DiagnosticsReport
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &r) != nil {
+		t.Fatalf("report: %d %s", rec.Code, rec.Body)
+	}
+	for _, leak := range []string{"Maximiliane", "Acme Rocket", "lab.corp.internal", "/srv/lab-data"} {
+		if strings.Contains(r.Text, leak) {
+			t.Errorf("%q survives:\n%s", leak, r.Text)
+		}
+	}
+	for _, want := range []string{"msb     0.8.3", "Host checks: 1 check passed · 1 warning: Disk space", "teammates 1", "teammate=<teammate-1>"} {
+		if !strings.Contains(r.Text, want) {
+			t.Errorf("no %q in\n%s", want, r.Text)
+		}
+	}
+	if r.Replaced == 0 {
+		t.Error("nothing replaced")
 	}
 }

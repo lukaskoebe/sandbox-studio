@@ -3832,6 +3832,30 @@
         ],
         "type": "object"
       },
+      "DiagnosticsReport": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "replaced": {
+            "description": "How many names, hosts, paths, addresses, emails and secrets were replaced",
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "description": "The report: versions, the system, the host checks, counts, and the last lines of Studio's log, anonymized",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "replaced",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "DiffSummary": {
         "additionalProperties": false,
         "properties": {
@@ -9882,14 +9906,15 @@
             "type": "integer"
           },
           "decidedBy": {
-            "description": "Who let the call through: the tool's policy, the user on its card, a rule, Studio's limit (refused), a watch, or you: the user's own call from the server's page",
+            "description": "Who let the call through: the tool's policy, the user on its card, a rule, Studio's limit (refused), a watch, you: the user's own call from the server's page, or notify: Studio's own call that tells the user something elsewhere",
             "enum": [
               "policy",
               "user",
               "rule",
               "limit",
               "watch",
-              "you"
+              "you",
+              "notify"
             ],
             "type": "string"
           },
@@ -11566,6 +11591,106 @@
         },
         "required": [
           "note"
+        ],
+        "type": "object"
+      },
+      "NotifyElsewhere": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/NotifySettings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/NotifyStatus"
+          }
+        },
+        "required": [
+          "settings",
+          "status"
+        ],
+        "type": "object"
+      },
+      "NotifyResult": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "description": "The server's answer, as text, cut to 500 characters",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the call failed",
+            "type": "string"
+          },
+          "ok": {
+            "description": "The server answered and its answer isn't an error",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "NotifySettings": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "description": "The tool's arguments as a template: a JSON object whose strings may hold {text} (what waits, in a line) and {link} (where to answer it)"
+          },
+          "mcpId": {
+            "description": "The MCP server Studio calls; empty while it tells nobody elsewhere",
+            "type": "string"
+          },
+          "tool": {
+            "description": "The server's tool Studio calls",
+            "type": "string"
+          },
+          "what": {
+            "description": "needs: requests that wait for you; proposals: also the changes agents propose; finished: also a chat's turn that ended with its answer. Empty is needs",
+            "enum": [
+              "needs",
+              "proposals",
+              "finished"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "NotifyStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Why the last call failed",
+            "type": "string"
+          },
+          "held": {
+            "description": "Things that wait to be told, held by the limit of messages a minute",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastAt": {
+            "description": "When Studio last called the tool",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ok": {
+            "description": "The last call reached the server and its answer wasn't an error",
+            "type": "boolean"
+          },
+          "perMinute": {
+            "description": "The most messages Studio sends an environment's channel in a minute; more wait and go together",
+            "format": "int64",
+            "type": "integer"
+          },
+          "test": {
+            "description": "The last call was a test",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "perMinute"
         ],
         "type": "object"
       },
@@ -29356,6 +29481,158 @@
         "x-studio-tier": "steer"
       }
     },
+    "/api/environments/{env}/notifications/elsewhere": {
+      "get": {
+        "operationId": "getNotifyElsewhere",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyElsewhere"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read where Studio also tells you that something needs you, and how the last message went",
+        "tags": [
+          "notifications"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "description": "Studio calls the tool of the MCP server with the arguments, {text} and {link} filled in, whenever something waits for you (and, as what says, proposals and finished turns). It only tells: nothing that comes back is read, and no answer is taken from it. Without mcpId and tool it tells nobody elsewhere. 404 for a server or tool the environment doesn't have, 422 for arguments that aren't an object or don't say {text}.",
+        "operationId": "setNotifyElsewhere",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifySettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyElsewhere"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set where Studio also tells you that something needs you",
+        "tags": [
+          "notifications"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/notifications/elsewhere/test": {
+      "post": {
+        "description": "Calls the tool once with a test line and a link to the environment's Home. A call the server refused or failed is still 200, with ok false and error. It counts toward the messages a minute; past them it is 429.",
+        "operationId": "testNotifyElsewhere",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifySettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send a test message with these settings, kept or not",
+        "tags": [
+          "notifications"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
     "/api/environments/{env}/private-hosts": {
       "get": {
         "description": "The local network list: names whose connections may reach private addresses, such as company hosts behind a VPN, and private addresses sandboxes may reach, such as a NAS.",
@@ -30309,7 +30586,7 @@
         "tags": [
           "teammates"
         ],
-        "x-studio-tier": "local"
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/rules": {
@@ -39487,6 +39764,39 @@
           "system"
         ],
         "x-studio-tier": "steer"
+      }
+    },
+    "/api/system/diagnostics/report": {
+      "post": {
+        "description": "Runs the host checks and writes a text report of Studio's and msb's versions, the system, the checks, how many environments, computers, chats, teammates and MCP servers there are, and the last 500 lines of Studio's log. Names, hosts, paths, addresses, emails and secrets are replaced before it is returned, the same value by the same stand-in. Studio sends it nowhere.",
+        "operationId": "createDiagnosticsReport",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticsReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Create a diagnostics report",
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/system/doctor": {

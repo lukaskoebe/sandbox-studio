@@ -96,6 +96,8 @@ var MoveRemoteWifi func(ctx context.Context, away bool)
 //	                                    its guest's state, as for a sandbox
 //	PUT  /api/e2e/mcp                     {"description": "…"}: the fake upstream MCP server's
 //	                                    create_issue gets that description; "" the first one
+//	GET  /api/e2e/mcp/chat/calls          the calls the fake chat server answered: tool and
+//	                                    arguments, oldest first
 //	POST /api/e2e/oauth/authorize         {"url": "https://auth.example.test/authorize?…"}: the
 //	                                    fake authorization server's answer to a sign-in,
 //	                                    {"location": "…"}, where it sends the browser back
@@ -485,6 +487,13 @@ func (r *Runtime) Control() http.Handler {
 		}{id, g.State()})
 	})
 	mux.HandleFunc("PUT /api/e2e/mcp/fail", serveMCPFail)
+	mux.HandleFunc("GET /api/e2e/mcp/chat/calls", func(w http.ResponseWriter, req *http.Request) {
+		if r.Upstream == nil {
+			http.Error(w, "no upstream", http.StatusNotImplemented)
+			return
+		}
+		writeJSON(w, http.StatusOK, r.Upstream.ChatCalls())
+	})
 	mux.HandleFunc("PUT /api/e2e/mcp", func(w http.ResponseWriter, req *http.Request) {
 		if r.Upstream == nil {
 			http.Error(w, "no upstream", http.StatusNotImplemented)

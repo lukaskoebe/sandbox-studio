@@ -2152,6 +2152,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/notifications/elsewhere": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read where Studio also tells you that something needs you, and how the last message went */
+        get: operations["getNotifyElsewhere"];
+        /**
+         * Set where Studio also tells you that something needs you
+         * @description Studio calls the tool of the MCP server with the arguments, {text} and {link} filled in, whenever something waits for you (and, as what says, proposals and finished turns). It only tells: nothing that comes back is read, and no answer is taken from it. Without mcpId and tool it tells nobody elsewhere. 404 for a server or tool the environment doesn't have, 422 for arguments that aren't an object or don't say {text}.
+         */
+        put: operations["setNotifyElsewhere"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/notifications/elsewhere/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test message with these settings, kept or not
+         * @description Calls the tool once with a test line and a link to the environment's Home. A call the server refused or failed is still 200, with ok false and error. It counts toward the messages a minute; past them it is 429.
+         */
+        post: operations["testNotifyElsewhere"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/private-hosts": {
         parameters: {
             query?: never;
@@ -4610,6 +4651,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/diagnostics/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a diagnostics report
+         * @description Runs the host checks and writes a text report of Studio's and msb's versions, the system, the checks, how many environments, computers, chats, teammates and MCP servers there are, and the last 500 lines of Studio's log. Names, hosts, paths, addresses, emails and secrets are replaced before it is returned, the same value by the same stand-in. Studio sends it nowhere.
+         */
+        post: operations["createDiagnosticsReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/doctor": {
         parameters: {
             query?: never;
@@ -6375,6 +6436,17 @@ export interface components {
             code: string;
             host: string;
             url: string;
+        };
+        DiagnosticsReport: {
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: int64
+             * @description How many names, hosts, paths, addresses, emails and secrets were replaced
+             */
+            replaced: number;
+            /** @description The report: versions, the system, the host checks, counts, and the last lines of Studio's log, anonymized */
+            text: string;
         };
         DiffSummary: {
             /** Format: int64 */
@@ -8552,10 +8624,10 @@ export interface components {
             /** Format: int64 */
             count: number;
             /**
-             * @description Who let the call through: the tool's policy, the user on its card, a rule, Studio's limit (refused), a watch, or you: the user's own call from the server's page
+             * @description Who let the call through: the tool's policy, the user on its card, a rule, Studio's limit (refused), a watch, you: the user's own call from the server's page, or notify: Studio's own call that tells the user something elsewhere
              * @enum {string}
              */
-            decidedBy: "policy" | "user" | "rule" | "limit" | "watch" | "you";
+            decidedBy: "policy" | "user" | "rule" | "limit" | "watch" | "you" | "notify";
             /** @description The user edited the call's arguments on its card before it ran; argsHash is of the arguments it ran with */
             edited?: boolean;
             id: string;
@@ -9158,6 +9230,54 @@ export interface components {
         NoteInBody: {
             /** @description The note, plain text: Studio keeps it on one line, without characters a person can't see, at most 300 characters. Empty clears it */
             note: string;
+        };
+        NotifyElsewhere: {
+            settings: components["schemas"]["NotifySettings"];
+            status: components["schemas"]["NotifyStatus"];
+        };
+        NotifyResult: {
+            /** @description The server's answer, as text, cut to 500 characters */
+            answer?: string;
+            /** @description Why the call failed */
+            error?: string;
+            /** @description The server answered and its answer isn't an error */
+            ok: boolean;
+        };
+        NotifySettings: {
+            /** @description The tool's arguments as a template: a JSON object whose strings may hold {text} (what waits, in a line) and {link} (where to answer it) */
+            arguments?: unknown;
+            /** @description The MCP server Studio calls; empty while it tells nobody elsewhere */
+            mcpId?: string;
+            /** @description The server's tool Studio calls */
+            tool?: string;
+            /**
+             * @description needs: requests that wait for you; proposals: also the changes agents propose; finished: also a chat's turn that ended with its answer. Empty is needs
+             * @enum {string}
+             */
+            what?: "needs" | "proposals" | "finished";
+        };
+        NotifyStatus: {
+            /** @description Why the last call failed */
+            error?: string;
+            /**
+             * Format: int64
+             * @description Things that wait to be told, held by the limit of messages a minute
+             */
+            held?: number;
+            /**
+             * Format: date-time
+             * @description When Studio last called the tool
+             */
+            lastAt?: string;
+            /** @description The last call reached the server and its answer wasn't an error */
+            ok: boolean;
+            /**
+             * Format: int64
+             * @description The most messages Studio sends an environment's channel in a minute; more wait and go together
+             */
+            perMinute: number;
+            /** @description The last call was a test */
+            test?: boolean;
         };
         Onboarding: {
             /** @description The user put the card away with Not now */
@@ -17798,6 +17918,110 @@ export interface operations {
             };
         };
     };
+    getNotifyElsewhere: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyElsewhere"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setNotifyElsewhere: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotifySettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyElsewhere"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    testNotifyElsewhere: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotifySettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listPrivateHosts: {
         parameters: {
             query?: never;
@@ -24013,6 +24237,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatStepsSetting"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createDiagnosticsReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticsReport"];
                 };
             };
             /** @description Error */

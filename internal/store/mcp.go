@@ -225,7 +225,7 @@ type MCPCall struct {
 	ChatID     string    `json:"chatId,omitempty"`
 	Tool       string    `json:"tool"`
 	ArgsHash   string    `json:"argsHash"`
-	DecidedBy  string    `json:"decidedBy" enum:"policy,user,rule,limit,watch,you" doc:"Who let the call through: the tool's policy, the user on its card, a rule, Studio's limit (refused), a watch, or you: the user's own call from the server's page"`
+	DecidedBy  string    `json:"decidedBy" enum:"policy,user,rule,limit,watch,you,notify" doc:"Who let the call through: the tool's policy, the user on its card, a rule, Studio's limit (refused), a watch, you: the user's own call from the server's page, or notify: Studio's own call that tells the user something elsewhere"`
 	Status     string    `json:"status" enum:"ok,error,denied,off,queued,limited"`
 	ApprovalID string    `json:"approvalId,omitempty"`
 	Ms         int64     `json:"ms"`

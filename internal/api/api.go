@@ -33,6 +33,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/login"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+	"github.com/lukaskoebe/sandbox-studio/internal/notify"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/preview"
 	"github.com/lukaskoebe/sandbox-studio/internal/reminders"
@@ -120,6 +121,9 @@ type Server struct {
 	// Remote is remote access: its settings, pairings and devices; its
 	// endpoints answer 503 without it. See docs/design/remote-access.md.
 	Remote *remote.Server
+	// Notify tells the user elsewhere that something needs them (internal/notify); its
+	// endpoints answer 503 without it.
+	Notify *notify.Service
 	// deleting runs one environment delete at a time, so two can't both see a second
 	// environment and leave none.
 	deleting sync.Mutex
@@ -178,6 +182,8 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerForges(api)
 	s.registerForgeRepositories(api)
 	s.registerSystem(api)
+	s.registerDiagnostics(api)
+	s.registerNotify(api)
 	s.registerWebSessions(api)
 	s.registerHostLogins(api)
 	s.registerFolders(api)
