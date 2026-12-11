@@ -34,6 +34,7 @@ type fakeSSH struct {
 	root       string
 	hostSigner ssh.Signer
 	ln         net.Listener
+	sessions   sync.WaitGroup // git runs, waited for before root is removed
 
 	mu         sync.Mutex
 	authorized []ssh.PublicKey
@@ -61,7 +62,8 @@ func newFakeSSH(t *testing.T) *fakeSSH {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { f.ln.Close() })
+	// Cleanups run last first: the git processes end before root, made above, is removed.
+	t.Cleanup(func() { f.ln.Close(); f.sessions.Wait() })
 	cfg := &ssh.ServerConfig{
 		PublicKeyCallback: func(c ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 			f.mu.Lock()
@@ -153,7 +155,11 @@ func (f *fakeSSH) serve(nc net.Conn, cfg *ssh.ServerConfig) {
 		if err != nil {
 			continue
 		}
-		go f.session(ch, creqs)
+		f.sessions.Add(1)
+		go func() {
+			defer f.sessions.Done()
+			f.session(ch, creqs)
+		}()
 	}
 }
 
@@ -218,7 +224,9 @@ func (f *fakeSSH) exec(ch ssh.Channel, command string, env []string) {
 		return
 	}
 	cmd := exec.Command(f.gitBin, strings.TrimPrefix(service, "git-"), dir)
-	cmd.Env = append(append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "HOME="+f.root), env...)
+	// No auto gc after a push: it can still write objects when the client is done.
+	cmd.Env = append(append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "HOME="+f.root,
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=receive.autogc", "GIT_CONFIG_VALUE_0=false"), env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
 	if err := cmd.Run(); err == nil {
 		status = 0
