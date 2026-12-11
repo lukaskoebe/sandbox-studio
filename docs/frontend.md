@@ -429,7 +429,10 @@ per run in the log by its first item's ID. What stays outside: the agent's messa
 markers, an ask that waits, a run that is a single thought (which folds already), and a failed
 tool call that ended a finished turn with no message after it, shown open. **Show every step**
 in Settings → General (`/api/system/chat-steps`, Studio-wide, `lib/chat-steps-setting.ts`) turns
-the folding off. A tool call to an MCP server, in any harness's form or as a `studio mcp`
+the folding off. A command's card (kind `execute`, not an MCP call) opens to the whole command
+line first, wrapped and with Copy (`shellCommand` in `lib/mcp-call.ts`: the input's `command`,
+or the title), so a title cut short reads on a phone too, even when the call returned nothing.
+A tool call to an MCP server, in any harness's form or as a `studio mcp`
 command (`lib/mcp-call.ts`, [mcp.md](mcp.md#in-a-chat)), is titled `<server> · <tool>` with a plug
 icon, on its line, on a permission card and on that card's line once answered, and opens to its
 arguments as a list (`mcp/call-args.tsx`, which the `mcp.call` approval card uses too).
