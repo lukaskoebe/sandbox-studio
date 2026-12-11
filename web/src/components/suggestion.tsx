@@ -669,7 +669,8 @@ export function SuggestionBanner({
       aria-label="Proposed changes"
       data-testid="suggestion-banner"
       className={cn(
-        "rounded-(--radius) border border-dashed border-primary bg-primary/6",
+        // A grid item takes its line's width, not its nowrap summary's.
+        "min-w-0 rounded-(--radius) border border-dashed border-primary bg-primary/6",
         className
       )}
     >

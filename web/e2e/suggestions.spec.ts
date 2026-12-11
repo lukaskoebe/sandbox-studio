@@ -139,10 +139,23 @@ test("a suggested rule waits on the home and the Network page without blocking t
   await page.goto(`/e/${env}/network`)
   const banner = page.getByTestId("suggestion-banner")
   await expect(banner).toContainText(/\d+ proposed changes?/)
+  // On a phone the page doesn't pan sideways, closed or open: the banner's long line of who
+  // proposed is cut, not the page's width.
+  await page.setViewportSize({ width: 390, height: 844 })
+  const pans = () =>
+    page
+      .locator("main [data-slot=scroll-area-viewport]")
+      .first()
+      .evaluate((e) => e.scrollWidth - e.clientWidth)
+  expect(await pans()).toBe(0)
   await banner.getByRole("button", { name: /proposed change/ }).click()
   const card = banner
     .getByTestId("suggestion-card")
     .filter({ hasText: made.suggestion })
+  await expect(card).toBeVisible()
+  expect(await pans()).toBe(0)
+  await expect(page.getByRole("button", { name: "Add rule" })).toBeInViewport()
+  await page.setViewportSize({ width: 1280, height: 800 })
   await card.getByRole("button", { name: "Apply" }).click()
   await expect(page.getByText(`Applied: ${made.suggestion}`)).toBeVisible()
   await expect(card).toHaveCount(0)
