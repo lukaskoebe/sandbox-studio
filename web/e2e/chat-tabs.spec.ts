@@ -17,36 +17,7 @@ async function openChat(page: Page, env: string, chat: string) {
   ).toBeVisible()
 }
 
-test("a chat open in two tabs updates in both, beside more Studio tabs", async ({
-  page,
-  api,
-  env,
-}) => {
-  await api.dismissApprovals()
-  const teammate = await addTeammate(api, env, "Twice")
-  const id = await api.createSandbox(sandboxName("tabs"), teammate)
-  await api.guestReady(id)
-  const chat = (await api.json<{ id: string }>(
-    "POST",
-    `/api/environments/${env}/sandboxes/${id}/chats`
-  ))!
-
-  // Tabs of one browser share its connections to Studio.
-  const context = page.context()
-  for (let i = 0; i < 2; i++) await (await context.newPage()).goto(`/e/${env}`)
-  const other = await context.newPage()
-  await openChat(page, env, chat.id)
-  await openChat(other, env, chat.id)
-
-  const main = page.getByRole("main")
-  await main.getByRole("textbox", { name: "Message" }).fill("Run the tests")
-  await main.getByRole("button", { name: "Send" }).click()
-  await expect(main).toContainText(greeting)
-  await expect(other.getByRole("main")).toContainText("Run the tests")
-  await expect(other.getByRole("main")).toContainText(greeting)
-})
-
-test("more chats open in tabs than the browser has connections all update", async ({
+test("more chats open in tabs than the browser has connections all update, one in two tabs", async ({
   page,
   api,
   env,
@@ -67,12 +38,22 @@ test("more chats open in tabs than the browser has connections all update", asyn
     await openChat(p, env, chat.id)
   }
 
+  // A fifth tab shows the first chat too, whose message is sent from its first tab.
+  const twice = await page.context().newPage()
+  await openChat(twice, env, chats[0])
+
+  const main = page.getByRole("main")
+  await main.getByRole("textbox", { name: "Message" }).fill("Task 0")
+  await main.getByRole("button", { name: "Send" }).click()
   for (const [i, chat] of chats.entries())
-    await api.json("POST", `/api/environments/${env}/chats/${chat}/prompt`, {
-      text: `Task ${i}`,
-    })
+    if (i > 0)
+      await api.json("POST", `/api/environments/${env}/chats/${chat}/prompt`, {
+        text: `Task ${i}`,
+      })
   for (const [i, p] of pages.entries()) {
     await expect(p.getByRole("main")).toContainText(`Task ${i}`)
     await expect(p.getByRole("main")).toContainText(greeting)
   }
+  await expect(twice.getByRole("main")).toContainText("Task 0")
+  await expect(twice.getByRole("main")).toContainText(greeting)
 })

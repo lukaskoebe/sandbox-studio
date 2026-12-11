@@ -2,7 +2,12 @@ import { addTeammate, expect, sandboxName, test } from "./fixtures"
 
 type Api = Parameters<typeof addTeammate>[0]
 
-type Approval = { id: string; environmentId: string; kind: string }
+type Approval = {
+  id: string
+  environmentId: string
+  kind: string
+  leadPlan?: { planId: string }
+}
 
 /**
  * Answers the permissions the fake agent asks before its turns end, and leaves Lead's plans
@@ -83,15 +88,55 @@ test("a follow-up in a teammate's own thread waits for approval, then goes and i
   const name = `Dee ${tag}`
   const { teammate, chat } = await teammateWithThread(api, env, name)
 
-  await page.goto(`/e/${env}/lead/plans/new`)
+  // A plan starts from the day's box, in its Plan mode.
+  await page.goto(`/e/${env}/lead`)
+  const sidebar = page.locator("[data-sidebar=sidebar]")
+  const crumbs = page.getByRole("navigation", { name: "Where you are" })
+  await page
+    .getByRole("form", { name: "Ask Lead" })
+    .getByRole("group", { name: "Mode" })
+    .getByRole("button", { name: "Plan" })
+    .click()
   const ask = page.getByRole("textbox", { name: "Ask Lead for a plan" })
-  await ask.fill(`Ask ${name} whether the tests pass, and follow up`)
+  const words = `Ask ${name} whether the tests pass, and follow up`
+  await ask.fill(words)
   await ask.press("Enter")
+
+  // The proposal: one message in the teammate's thread, waiting for approval. Nothing is sent yet.
+  await expect(page).toHaveURL(
+    new RegExp(`/e/${env}/lead/plans/(?!new$)[^/]+$`)
+  )
+  const planId = new URL(page.url()).pathname.split("/").at(-1)!
   const heading = page.getByRole("heading", { level: 1 })
   await expect(heading).toHaveText("Check the tests · Waits for approval", {
     timeout: 30_000,
   })
+  await expect(crumbs.getByRole("listitem")).toHaveText([
+    "Lead",
+    "Check the tests",
+  ])
+  await expect(page.getByText(words, { exact: true })).toBeVisible()
+  const says = page.getByRole("article", { name: "Lead says" })
+  await expect(says).toContainText(`I'll ask in Tidy the ${name} tests.`)
+  const steps = page.getByRole("list", { name: "Steps" })
+  await expect(steps).toContainText(`To ${name} in “Tidy the ${name} tests”`)
+  await expect(steps).toContainText(`Please ${words}`)
+  await expect(steps).toContainText("Wait for the teammates to answer")
+  await expect(
+    sidebar.getByRole("link", { name: /Check the tests\s*Waits for approval/ })
+  ).toBeVisible()
+  const pending =
+    (await api.json<Approval[]>("GET", "/api/approvals?status=pending")) ?? []
+  expect(
+    pending.filter(
+      (a) => a.kind === "lead.plan" && a.leadPlan?.planId === planId
+    )
+  ).toHaveLength(1)
+
+  // Approve: the message goes out, and once the teammate's turn ended Lead reports on it.
   await page.getByRole("button", { name: "Approve and send" }).click()
+  await expect(page.getByText("You approved the plan.")).toBeVisible()
+  await expect(steps).toContainText(/sent \d?\d:\d\d/, { timeout: 60_000 })
 
   // The first report asks to follow up; the plan waits for approval again.
   const followUp = page.getByRole("group", { name: "Follow-up 1" })
@@ -133,6 +178,19 @@ test("a follow-up in a teammate's own thread waits for approval, then goes and i
     )
     .toBe(2)
   await expect(heading).toHaveText("Check the tests · Done")
+  await expect(page.getByText("This plan is done.")).toBeVisible()
+
+  // A report links to the thread, which shows the message as Lead's, approved by the user,
+  // with a link back to the plan.
+  await page
+    .getByRole("article", { name: "Lead's report" })
+    .first()
+    .getByRole("link", { name: new RegExp(name) })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/teammates/${teammate}`))
+  await expect(page.getByText(`Please ${words}`)).toBeVisible()
+  await page.getByRole("link", { name: "Check the tests" }).first().click()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/lead/plans/${planId}$`))
 
   // A done plan offers to become a standing order with the same words.
   await page
@@ -141,7 +199,7 @@ test("a follow-up in a teammate's own thread waits for approval, then goes and i
   await expect(page).toHaveURL(new RegExp(`/e/${env}/lead/orders\\?text=`))
   await expect(
     page.getByRole("textbox", { name: "What Lead should do" })
-  ).toHaveValue(`Ask ${name} whether the tests pass, and follow up`)
+  ).toHaveValue(words)
 
   // The thread has both messages, each approved by the user.
   await page.goto(`/e/${env}/teammates/${teammate}?thread=${chat}`)
