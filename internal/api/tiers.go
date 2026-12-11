@@ -123,7 +123,7 @@ var tierLists = map[remote.Tier][]string{
 		"deleteSandbox", "setSandboxTeammate", "deleteCheckpoint", "restoreCheckpoint", "exportSandbox", "importSandbox", "exportEnvironment",
 		"importEnvironment", "exportMemory", "importMemory", "moveSandboxDisks", "setRecording", "clearRecording", "signInPreview", "signOutPreview",
 		// the browser's sign-ins and patterns
-		"deleteBrowser", "setBrowserStealth", "createBrowserPattern", "deleteBrowserPattern",
+		"deleteBrowser", "setBrowserStealth", "setBrowserOwnLocalhost", "createBrowserPattern", "deleteBrowserPattern",
 		// updates and trackers
 		"installUpdate", "setUpdates", "setTrackers",
 	},

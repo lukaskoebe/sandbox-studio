@@ -143,6 +143,23 @@ func (s *Server) registerBrowser(api huma.API) {
 		return &struct{ Body store.Teammate }{t}, nil
 	})
 
+	huma.Register(api, huma.Operation{
+		OperationID: "setBrowserOwnLocalhost", Method: http.MethodPut, Path: "/api/environments/{env}/teammates/{teammate}/browser/own-localhost", Tags: []string{"browser"},
+		Description: "Sets whether the teammate's agents click, fill, type, press and select on their own computer's localhost without asking: " +
+			"a page on localhost at a port Studio forwarded from the computer that drives the browser (docs/browser.md#localhost). " +
+			"Deny rules still apply, and credentials, downloads and other sites still ask.",
+	}, func(ctx context.Context, in *setStealthIn) (*struct{ Body store.Teammate }, error) {
+		if err := s.checkEnvironment(ctx, in.Env); err != nil {
+			return nil, err
+		}
+		t, err := s.Store.SetTeammateBrowserOwnLocalhost(ctx, in.Env, in.Teammate, in.Body.On)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		s.publishTeammates(in.Env)
+		return &struct{ Body store.Teammate }{t}, nil
+	})
+
 	type navigateBrowserIn struct {
 		Env      string `path:"env" doc:"Environment ID"`
 		Teammate string `path:"teammate" doc:"Teammate ID"`

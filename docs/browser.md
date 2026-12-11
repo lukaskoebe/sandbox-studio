@@ -155,8 +155,23 @@ What this does and doesn't allow:
   does. Anything else typed without one opens as https.
 - The connection reaches the sandbox's loopback directly, so the gateway doesn't see it.
   The browser's [policy](#policy-checked-before-anything-runs) still applies: opening a
-  `http://localhost:…` page, clicking and filling on it, are checked against its origin's
-  rules like any other.
+  `http://localhost:…` page is checked against its origin's rules like any other, and so is
+  every action on it, deny rules first.
+- **Own localhost needs no approval.** Where the policy would ask, click, fill, type, press
+  and select go through without a card when all of these hold (`call.ownLocalhost`,
+  `TestOwnLocalhostNeedsNoApproval`):
+  - the page is on `localhost`, a name under `.localhost`, `127.0.0.0/8` or `[::1]`;
+  - its port (80 or 443 without one) is one Studio forwarded (`st.fwdPorts`), and from the
+    calling sandbox itself (`st.fwdFrom`, refreshed before each of its calls), so it is the
+    agent's own server;
+  - the teammate's `browser_own_localhost` is on, which it is by default
+    (**Own localhost without asking** under **Browser** in the teammate's settings,
+    `PUT …/browser/own-localhost`, a step-up operation for a paired device).
+
+  The action log marks such an action `own localhost`. Still asked: a deny rule's match,
+  filling a stored credential, a download into the workspace, and anything once the page has
+  left loopback, as a link to another site takes it. `host.studio.internal` is the user's
+  machine, not the agent's localhost, and is never covered.
 - The sandbox doesn't reach the browser VM: forwards go from the browser to the sandbox only.
 
 ## Browser TLS trust
@@ -198,7 +213,15 @@ carried the call. That gives the teammate, and the teammate gives the browser. A
 has no browser. A browser VM cannot call tools.
 
 **Text first.** `browser_open` answers with the address and title, and the agent reads the page
-with `browser_snapshot`. A screenshot's JPEG is at most 180 KiB, so its reply fits one stream
+with `browser_snapshot`.
+
+**Refs** (`e1`, `e2`, …) come from the page's last snapshot and go with any change of its
+address. `browser_open`, `back` and a page action after which the page is at another address
+say "Refs from earlier snapshots are no longer valid." An action on a ref the page doesn't
+know fails before anything runs: the refusal says whether the page changed since the snapshot
+that had the ref, and where it is now, and carries a fresh snapshot (cut to about 4 KB,
+cleaned like any page text), whose refs replace the old ones
+(`TestStaleRefCarriesAFreshSnapshot`). A screenshot's JPEG is at most 180 KiB, so its reply fits one stream
 window of the channel (see [guest agent](guest-agent.md#limits-of-the-channel-on-msbs-vsock)).
 The guest takes it at quality 60, then 40 and 25 while it is larger, as a phone's page at 3x
 can be; one still larger is dropped, and the tool says the screenshot failed or was too large.
@@ -228,7 +251,8 @@ The order is:
 4. read-only actions, which are allowed;
 5. allow patterns;
 6. `open`, which is allowed because the gateway still gates the network;
-7. ask for anything that changes the page.
+7. page actions on the calling sandbox's own localhost, while the teammate's switch is on;
+8. ask for anything that changes the page.
 
 Unknown actions are denied.
 
@@ -239,7 +263,7 @@ Unknown actions are denied.
 | snapshot, scroll, get_text, screenshot, wait, back | allowed |
 | upload, download | `browser.action` approval every time; a pattern can't allow them |
 | open | allowed unless a deny pattern matches |
-| click, fill, type, press, select | allowed or denied by a matching pattern, else a `browser.action` approval |
+| click, fill, type, press, select | allowed or denied by a matching pattern, else allowed on the agent's [own localhost](#localhost), else a `browser.action` approval |
 
 - **Patterns** match on action (or `*`), origin, element role and label.
   - Origins can be `*`, `https://example.com`, `https://*.example.com` or `example.com`
@@ -252,8 +276,10 @@ Unknown actions are denied.
 - **Approvals.** A `browser.action` approval shows the teammate, sandbox, action, origin,
   element and text. "Always for <action> on this origin" stores an allow pattern, and "Allow for 1 hour" under
   More decisions one that expires (`expires_at`; `source` says a card made it). The
-  calling tool waits up to 30 s for the decision. After that the agent gets a "waiting for
-  approval" answer, and an approval granted later holds for 5 minutes for the same action
+  calling tool waits up to 30 s for the decision. After that the agent gets `waiting for
+  approval: fill textbox "Username" on http://localhost:18083 (Needs you in Studio). Nothing
+  was done.`, which `studio` prints as its last line before it exits 75, and once as `--wait`
+  starts waiting. An approval granted later holds for 5 minutes for the same action
   on the same element with the same text or key. A retry with other arguments replaces the
   card, so the card shows what an Allow runs (`Store.RequestExactApproval`).
   - The same element means one that says the same about itself (`fieldPrint`: type, name,
@@ -266,6 +292,17 @@ Unknown actions are denied.
   - A credential's card works the same way, and just before the fill Studio compares the
     field's print with the request: a field that changed while the user decided isn't
     filled. It can't tell two elements that say the same.
+- **A chain stops while one action waits.** When a page action's hold ends undecided, the
+  page remembers it (`page.waiting`: the card, the action, the element and the origin). Every
+  later click, fill, type, press, select or credential fill in that session then fails at
+  once with `blocked: fill textbox "Username" still waits for approval; run that command
+  again first`, without a card of its own, so `fill; fill; click` on a form never runs its
+  later steps without the first. The block ends when the action's retry is allowed and runs,
+  when the card is closed without an answer, or when the page navigates. An Allow that the
+  agent hasn't run again yet still blocks ("has not run yet"), except a credential's, which
+  Studio fills itself. A denial fails the later actions with `the user did not allow …` until
+  the agent takes a new snapshot or the page navigates (`TestChainStopsWhileAnActionWaits`).
+  `studio browser --help` recommends `&&` and `--wait` for such sequences.
 
 ## Redaction
 

@@ -330,6 +330,9 @@ type Teammate struct {
 	// that starts with a copy of the profile's logins, also while the user drives the browser
 	// (docs/browser.md#tabs-of-their-own).
 	BrowserOwnTab bool `json:"browserOwnTab" doc:"Agents may open a tab of their own with a copy of the browser's logins, also while the user drives it"`
+	// BrowserOwnLocalhost lets the teammate's agents click and type on their own computer's
+	// localhost without asking (docs/browser.md#localhost).
+	BrowserOwnLocalhost bool `json:"browserOwnLocalhost" doc:"Agents click, fill, type, press and select on their own computer's localhost without asking: a page at a port Studio forwarded from the computer that drives the browser"`
 	// MemoryLearn extracts facts from the teammate's chats and sessions into its memory.
 	MemoryLearn bool `json:"memoryLearn" doc:"Facts are learned from the teammate's chats and sessions; off, its memory only grows by facts it saves itself or you add"`
 	// MemoryDream consolidates the teammate's memory every night and after many new facts.
@@ -341,14 +344,14 @@ type Teammate struct {
 }
 
 // teammateCols selects a teammate; provider_id reads as "" for a teammate without a provider.
-const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_at, browser_stealth, browser_share_pages, browser_own_tab, use_host_git_identity, memory_learn, memory_dream"
+const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_at, browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream"
 
 func scanTeammate(row interface{ Scan(...any) error }) (Teammate, error) {
 	var p Teammate
 	var created, updated, beat int64
 	var every, from, to int
 	var models string
-	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beat, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream)
+	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beat, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream)
 	p.Models = []string{}
 	if err == nil {
 		err = json.Unmarshal([]byte(models), &p.Models)
@@ -450,6 +453,19 @@ func (s *Store) SetTeammateBrowserSharePages(ctx context.Context, envID, id stri
 // a copy of the browser's logins.
 func (s *Store) SetTeammateBrowserOwnTab(ctx context.Context, envID, id string, on bool) (Teammate, error) {
 	res, err := s.db.ExecContext(ctx, "UPDATE teammates SET browser_own_tab = ?, updated_at = ? WHERE environment_id = ? AND id = ?", on, now(), envID, id)
+	if err != nil {
+		return Teammate{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Teammate{}, ErrNotFound
+	}
+	return s.Teammate(ctx, envID, id)
+}
+
+// SetTeammateBrowserOwnLocalhost sets whether the teammate's agents click and type on their
+// own computer's localhost without asking.
+func (s *Store) SetTeammateBrowserOwnLocalhost(ctx context.Context, envID, id string, on bool) (Teammate, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE teammates SET browser_own_localhost = ?, updated_at = ? WHERE environment_id = ? AND id = ?", on, now(), envID, id)
 	if err != nil {
 		return Teammate{}, err
 	}

@@ -3927,6 +3927,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{teammate}/browser/own-localhost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sets whether the teammate's agents click, fill, type, press and select on their own computer's localhost without asking: a page on localhost at a port Studio forwarded from the computer that drives the browser (docs/browser.md#localhost). Deny rules still apply, and credentials, downloads and other sites still ask. */
+        put: operations["setBrowserOwnLocalhost"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{teammate}/browser/own-tab": {
         parameters: {
             query?: never;
@@ -11870,6 +11887,8 @@ export interface components {
             approvalScope: "sandbox" | "teammate" | "environment";
             /** @description One emoji, sprite:<name> for a drawn sprite, shape:<name> for a generated shape, initials, or empty for a sprite picked from the name */
             avatar: string;
+            /** @description Agents click, fill, type, press and select on their own computer's localhost without asking: a page at a port Studio forwarded from the computer that drives the browser */
+            browserOwnLocalhost: boolean;
             /** @description Agents may open a tab of their own with a copy of the browser's logins, also while the user drives it */
             browserOwnTab: boolean;
             /** @description After the user hands the browser back, agents hear which pages it was on while the user drove */
@@ -22530,6 +22549,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrowserStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setBrowserOwnLocalhost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                teammate: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetStealthInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Teammate"];
                 };
             };
             /** @description Error */
