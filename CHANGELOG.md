@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.39.0 — 2026-12-11
 
 - **Scheduled tasks and check-ins run for teammates on a subscription.** A scheduled run or a
   check-in of a teammate whose provider is a Claude or ChatGPT subscription was skipped with
