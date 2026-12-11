@@ -113,12 +113,11 @@ test("a schedule ends after its runs, and a run that did nothing is marked quiet
   await dialog.getByRole("button", { name: "Add task", exact: true }).click()
   await expect(dialog).toBeHidden()
 
-  // The task's row, not its runs' rows below.
+  // The task's routine, not its runs' rows below.
   const row = page
-    .getByRole("listitem")
-    .filter({ hasText: title })
-    .filter({ hasText: "⟳" })
-  await expect(row).toContainText("0 of 1 runs · quiet · next ")
+    .getByRole("region", { name: "Routines" })
+    .getByRole("listitem", { name: `Scheduled task: ${title}` })
+  await expect(row).toContainText("0 of 1 runs · quiet · set by you · next ")
   const task = (await tasksOf(api, env, teammate)).find(
     (t) => t.title === title
   )!
@@ -135,7 +134,7 @@ test("a schedule ends after its runs, and a run that did nothing is marked quiet
     )
     .toBe(1)
   // Its one run made, the schedule ended.
-  await expect(row).toContainText("1 of 1 runs · quiet · ended")
+  await expect(row).toContainText("1 of 1 runs · quiet · set by you · ended")
   expect(
     (await tasksOf(api, env, teammate)).find((t) => t.id === task.id)?.nextRunAt
   ).toBeUndefined()
@@ -155,7 +154,7 @@ test("a schedule ends after its runs, and a run that did nothing is marked quiet
     .toBe(true)
   await page.reload()
   await expect(page.getByText(`Ran “${title}”, quiet`)).toBeVisible()
-  await expect(row).toContainText(/Last run .*, quiet/)
+  await expect(row).toContainText(/last: quiet /)
 })
 
 test("a teammate's proposed schedule waits on a card: Decline keeps none, Allow sets it, pinned to its computer", async ({
@@ -245,11 +244,10 @@ test("a teammate's proposed schedule waits on a card: Decline keeps none, Allow 
 
   await page.goto(`/e/${env}/teammates/${teammate}?profile=tasks`)
   const row = page
-    .getByRole("listitem")
-    .filter({ hasText: title })
-    .filter({ hasText: "⟳" })
+    .getByRole("region", { name: "Routines" })
+    .getByRole("listitem", { name: `Scheduled task: ${title}` })
   await expect(row).toContainText("0 of 5 runs")
-  await expect(row).toContainText(`Set by ${name}, on `)
+  await expect(row).toContainText(`set by ${name} on `)
 })
 
 // The user changes the task's schedule after the teammate proposed one: the card says why it

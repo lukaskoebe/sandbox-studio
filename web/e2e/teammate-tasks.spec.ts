@@ -68,7 +68,7 @@ test("check-ins start off, then save their schedule on the settings page", async
   ).toBeVisible()
 })
 
-test("a task gets a schedule in its dialog, shows it with its next run, and Run now says why it can't start", async ({
+test("a task gets a schedule in its dialog, its routine shows the next run, and Run now says why it can't start", async ({
   page,
   api,
   env,
@@ -107,15 +107,25 @@ test("a task gets a schedule in its dialog, shows it with its next run, and Run 
   await dialog.getByRole("button", { name: "Add task", exact: true }).click()
   await expect(dialog).toBeHidden()
 
-  const row = page.getByRole("listitem").filter({ hasText: title })
-  await expect(row).toContainText("⟳ Every weekday at 09:30 · next ")
+  // The schedule is the task's routine; its task row only says it has one.
+  const row = page
+    .getByRole("listitem")
+    .filter({ hasText: title })
+    .filter({ has: page.getByRole("checkbox") })
+  const routine = page
+    .getByRole("region", { name: "Routines" })
+    .getByRole("listitem", { name: `Scheduled task: ${title}` })
+  await expect(row).toContainText("⟳ Routine")
+  await expect(routine).toContainText(
+    "every weekday at 09:30 · set by you · next "
+  )
   const saved = await listed()
   expect(saved?.schedule?.days).toEqual(["mon", "tue", "wed", "thu", "fri"])
   expect(saved?.nextRunAt).toBeTruthy()
   expect(new Date(saved!.nextRunAt!).getMinutes()).toBe(30)
 
   // The teammate has no sandbox, so Run now is refused with why.
-  await row.getByRole("button", { name: "Run now" }).click()
+  await routine.getByRole("button", { name: "Run now" }).click()
   await expect(page.getByText("The run did not start")).toBeVisible()
   await expect(page.getByText(/has no sandbox to work in/)).toBeVisible()
 
@@ -128,7 +138,7 @@ test("a task gets a schedule in its dialog, shows it with its next run, and Run 
   ).toBeVisible()
   await dialog.getByRole("button", { name: "Save" }).click()
   await expect(dialog).toBeHidden()
-  await expect(row).toContainText("⟳ Every 4 hours, 08:00–20:00")
+  await expect(routine).toContainText("every 4 hours, 08:00–20:00")
   await expect.poll(async () => (await listed())?.schedule?.everyHours).toBe(4)
 
   await row.getByRole("button", { name: title }).click()
@@ -138,5 +148,5 @@ test("a task gets a schedule in its dialog, shows it with its next run, and Run 
   await expect(dialog).toBeHidden()
   await expect(row).not.toContainText("⟳")
   await expect.poll(async () => (await listed())?.schedule).toBeUndefined()
-  await expect(row.getByRole("button", { name: "Run now" })).toHaveCount(0)
+  await expect(routine).toHaveCount(0)
 })
