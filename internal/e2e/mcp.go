@@ -114,7 +114,7 @@ func (m *mcpUpstream) server() *sdk.Server {
 // chatServer is the fake's second MCP server, at https://mcp.example.test/chat, for the
 // sentences of calls' cards (internal/mcp/views.go), which the e2e Studio's view model
 // (mcpview.go) writes by tool: send_message gets a good view, rename_label one Studio refuses,
-// and post_note, whose description has markup, one with markup.
+// and post_note, whose description has markup, one with markup. delete_note is destructive.
 func chatServer() *sdk.Server {
 	s := sdk.NewServer(&sdk.Implementation{Name: "e2e-chat", Version: "1.0.0"}, nil)
 	add := func(name, desc string, schema json.RawMessage) {
@@ -130,6 +130,13 @@ func chatServer() *sdk.Server {
 		"mentions":{"type":"array","items":{"type":"string"},"description":"Chats to mention."}}}`))
 	add("rename_label", "Renames a label.", json.RawMessage(`{"type":"object","required":["label_id","name"],"properties":{
 		"label_id":{"type":"string"},"name":{"type":"string"}}}`))
+	// delete_note is marked destructive, for Try's second question on the server's page.
+	destructive := true
+	s.AddTool(&sdk.Tool{Name: "delete_note", Description: "Deletes a note.", Annotations: &sdk.ToolAnnotations{DestructiveHint: &destructive},
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string","description":"The note's ID."}}}`)},
+		func(_ context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "delete_note done: " + string(req.Params.Arguments)}}}, nil
+		})
 	add("post_note", `Posts a note. <b>Bold</b> [the docs](https://example.com/docs) <img src="x"> **stars**`, json.RawMessage(`{"type":"object","required":["text"],"properties":{
 		"text":{"type":"string"},"author":{"type":"string"}}}`))
 	return s

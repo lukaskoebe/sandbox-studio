@@ -307,6 +307,8 @@ func (s *Service) raiseBrokerCard(ctx context.Context, m store.MCPServer, a *bro
 	s.oauth.mu.Unlock()
 	if view.Computer == agentproto.MCPStudio {
 		view.ComputerName = "Studio itself"
+	} else if view.Computer == UserComputer {
+		view.ComputerName = "your own calls from its page"
 	} else if name, ok := agentproto.CallerCompanion(view.Computer); ok {
 		view.ComputerName = "its companion program " + name
 	} else if sb, err := s.Store.Sandbox(ctx, m.EnvironmentID, view.Computer); err == nil {

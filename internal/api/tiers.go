@@ -109,7 +109,7 @@ var tierLists = map[remote.Tier][]string{
 		"sendProviderLoginCode", "pasteProviderLoginToken",
 		// MCP servers and their sign-ins
 		"createMCPServer", "updateMCPServer", "deleteMCPServer", "parseMCPServer", "testMCPServer", "reinstallMCPServer", "setMCPToolPolicy", "resetMCPToolView",
-		"setMCPAssignments", "setMCPLoginClient", "startMCPLogin", "pasteMCPLogin", "replayMCPLogin", "signOutMCPServer",
+		"tryMCPTool", "setMCPAssignments", "setMCPLoginClient", "startMCPLogin", "pasteMCPLogin", "replayMCPLogin", "signOutMCPServer",
 		"openMCPLoginWindow", "getMCPLoginWindow", "closeMCPLoginWindow", "restartMCPCompanion", "getMCPCompanionLog",
 		"setMCPToolNote", "restartMCPServer",
 		// forges
