@@ -18,6 +18,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/childproc"
 )
 
 // A watch's --select and --until run in a process of their own: Studio's binary again, with
@@ -160,11 +162,12 @@ func runJQChild(ctx context.Context, exe string, in []byte) (jqReply, error) {
 	errOut := &cappedBuffer{max: 4 << 10}
 	cmd.Stderr = errOut
 	cmd.WaitDelay = 200 * time.Millisecond
+	childproc.Tie(cmd)
 	if err := cmd.Start(); err != nil {
 		return jqReply{}, &jqFault{msg: jqCantCheck, detail: fmt.Sprintf("starting %s: %v", exe, err)}
 	}
 	// Confined before it reads its input, so before it runs any of it.
-	release, err := confineJQChild(cmd)
+	release, err := childproc.Contain(cmd, jqChildSpace)
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
@@ -428,7 +431,7 @@ func jqMapped() uint64 {
 // UseOwnJQChild has watches run their conditions with the binary of this process, which must
 // call RunJQChild for JQChildCommand.
 func UseOwnJQChild() error {
-	path, err := jqSelf()
+	path, err := childproc.Self()
 	if err != nil {
 		return err
 	}

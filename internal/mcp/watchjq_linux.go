@@ -4,7 +4,6 @@ package mcp
 
 import (
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"syscall"
@@ -26,10 +25,3 @@ func limitJQChild(space uint64) {
 	limit := pages*uint64(os.Getpagesize()) + space
 	_ = syscall.Setrlimit(syscall.RLIMIT_AS, &syscall.Rlimit{Cur: limit, Max: limit})
 }
-
-// confineJQChild does nothing here: the child limits itself (limitJQChild).
-func confineJQChild(*exec.Cmd) (func(), error) { return func() {}, nil }
-
-// jqSelf is the path that runs Studio's own binary: /proc/self/exe, which still does after an
-// update replaced the file.
-func jqSelf() (string, error) { return "/proc/self/exe", nil }
