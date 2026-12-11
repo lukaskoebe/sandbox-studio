@@ -72,6 +72,8 @@ test("a chat's jobs show above the composer, with logs and Stop, and their end i
   await expect(
     page.getByRole("link", { name: /Run the tests\s*in the background/ })
   ).toBeVisible({ timeout: 15_000 })
+  // The strip says it in the thread: the top bar has no chip saying it again.
+  await expect(page.getByTestId("thread-status")).toHaveCount(0)
   await strip.getByRole("button", { name: /Show/ }).click()
   const dev = strip.locator('[data-job="dev"]')
   await expect(dev).toContainText("npm run dev")

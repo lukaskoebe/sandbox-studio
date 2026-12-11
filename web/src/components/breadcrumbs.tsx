@@ -723,7 +723,9 @@ export function Breadcrumbs({ env }: { env: string }) {
             </Fragment>
           )
         })}
-        {threadStatus && (
+        {/* Work in the background has its strip above the composer, with what runs and its
+            controls: the sidebar marks the thread, the top bar doesn't say it a third time. */}
+        {threadStatus && threadStatus !== "background" && (
           <li className="ml-1.5 flex shrink-0">
             <ThreadStatusChip status={threadStatus} compact />
           </li>
