@@ -421,9 +421,6 @@ test("the computer's Details open fork and rebase, and link the export", async (
   await expect(exported).toHaveAttribute("download", `${name}.studio-sandbox`)
 })
 
-// A sandbox made by an older Studio runs that release's base image: its menu says so and
-// rebases it onto the current one from its Details, and Home lists it until the notice is
-// dismissed.
 // microsandbox 0.8 answers every name under .local itself in a VM made by Studio 0.38 or older,
 // so a company's .local hosts on the local network list never resolve there. Such a computer says
 // so once its environment lists such a name, and a rebase gives it a VM that looks them up.
@@ -489,6 +486,9 @@ test("a computer that can't look up .local names says so once the environment li
   }
 })
 
+// A sandbox made by an older Studio runs that release's base image: its menu says so and
+// rebases it onto the current one from its Details, and Home lists it until the notice is
+// dismissed.
 test("a computer on an older base says so and rebases onto the current one", async ({
   page,
   api,
