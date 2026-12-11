@@ -1422,7 +1422,7 @@ func TestHandbackTellsTheAgentWhatTheUserDid(t *testing.T) {
 			t.Errorf("first call after handback lacks %q: %q", want, note)
 		}
 	}
-	if !strings.Contains(res, "page: ") {
+	if !strings.Contains(res, "Content from the web page ") {
 		t.Errorf("the note replaced the result: %q", res)
 	}
 	if again, _ := f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`).(string); strings.Contains(again, "took over") {

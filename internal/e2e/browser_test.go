@@ -214,7 +214,7 @@ func TestBrowserToolsThroughTheChannel(t *testing.T) {
 	if tab := f.tab(1); tab.URL != "https://example.org/" || f.tab(0).URL != "https://example.com/login" {
 		t.Errorf("tabs %+v %+v", tab, f.tab(0))
 	}
-	if snap := f.result(f.call("browser_snapshot", `{"session":"`+eph.Session+`"}`)); !strings.Contains(snap, "page: https://example.org/") {
+	if snap := f.result(f.call("browser_snapshot", `{"session":"`+eph.Session+`"}`)); !strings.Contains(snap, "Content from the web page https://example.org/") {
 		t.Errorf("ephemeral snapshot: %s", snap)
 	}
 	if got := f.result(f.call("browser_close", `{"session":"`+eph.Session+`"}`)); !strings.Contains(got, "closed ephemeral session") {

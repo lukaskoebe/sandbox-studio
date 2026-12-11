@@ -17,6 +17,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/untrusted"
 )
 
 // call is one agent tool call: the teammate's browser state, the session it drives and the
@@ -143,7 +144,46 @@ func (s *Service) HandleCall(ctx context.Context, sandboxID, method string, para
 	}
 	s.mu.Unlock()
 	res, err := s.callTool(ctx, t, st, pg, sb, method, params, addr.tab)
-	return withHandback(res, err, handback)
+	return withHandback(cleaned(res), err, handback)
+}
+
+// cleaned is a tool's result cleaned of what a person looking at the page can't see
+// (untrusted): invisible characters and HTML comments, with a last line that says what went
+// when something did.
+func cleaned(res any) any {
+	switch r := res.(type) {
+	case string:
+		return cleanText(r)
+	case Image:
+		r.Text = cleanText(r.Text)
+		return r
+	case map[string]string:
+		out := make(map[string]string, len(r)+1)
+		var all untrusted.Removed
+		for k, v := range r {
+			c, rm := untrusted.Text(v)
+			out[k] = c
+			all.Add(rm)
+		}
+		if note := all.Note(); note != "" {
+			out["removed"] = note
+		}
+		return out
+	}
+	return res
+}
+
+func cleanText(s string) string {
+	c, r := untrusted.Text(s)
+	if note := r.Note(); note != "" {
+		c += "\n" + note
+	}
+	return c
+}
+
+// pageSource is the first line of what an agent reads of a page: where it came from.
+func pageSource(url string) string {
+	return untrusted.Source("the web page " + url)
 }
 
 // callTool runs tool t for the agent once it holds the browser. tab is browser_open's ask for
@@ -577,7 +617,7 @@ func (c *call) snapshot(ctx context.Context, params json.RawMessage) (any, error
 	if hidden {
 		text = passwordNote + "\n" + text
 	}
-	return c.scrub("page: " + snap.Origin + "\n" + c.s.loginsFor(ctx, c.st.env, c.st.teammate, snap.Origin) + "\n" + clip(text, maxAgentText)), nil
+	return c.scrub(pageSource(snap.Origin) + "\n" + c.s.loginsFor(ctx, c.st.env, c.st.teammate, snap.Origin) + "\n" + clip(text, maxAgentText)), nil
 }
 
 // redactSnapshot reads the attributes of the snapshot's valued fields and blanks the
@@ -759,7 +799,7 @@ func (c *call) getText(ctx context.Context, params json.RawMessage) (any, error)
 	c.s.mu.Lock()
 	secrets := c.pg.secrets
 	c.s.mu.Unlock()
-	return clip(Scrub(v.Text, secrets), maxAgentText), nil
+	return Scrub(pageSource(url), secrets) + "\n" + clip(Scrub(v.Text, secrets), maxAgentText), nil
 }
 
 // Image is a tool result the MCP server returns as image content.
@@ -802,7 +842,7 @@ func (c *call) screenshot(ctx context.Context, params json.RawMessage) (any, err
 	var img Image
 	img.Image.MIMEType = "image/jpeg"
 	img.Image.Data = base64.StdEncoding.EncodeToString(shot)
-	img.Text = c.scrub("page: " + url)
+	img.Text = c.scrub(pageSource(url))
 	return img, nil
 }
 
