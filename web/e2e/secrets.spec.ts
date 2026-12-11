@@ -381,6 +381,10 @@ test("an AWS access key gives a sandbox a profile, and its credentials are asked
     await expect(
       card.getByRole("button", { name: "Always allow", exact: true })
     ).toBeVisible()
+    // Opened, it still says how long: its body has no hold status of its own.
+    await expect(card.getByTestId("hold-status")).toContainText(
+      /Held, \d+ (s|min) left/
+    )
     // For a time is a choice too, beside until it stops and always.
     await card.getByRole("button", { name: "More decisions" }).click()
     await expect(

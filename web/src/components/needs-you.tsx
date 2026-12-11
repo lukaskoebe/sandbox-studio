@@ -357,18 +357,20 @@ function NeedsYouRow({
         {!group && isProposal(a) && <ProposedChip />}
         <KindLabel kind={kind} count={group?.length} />
         {owner && (
-          <span className="inline-flex shrink-0 items-center gap-1 text-foreground">
+          // A long name gives way before the hold status does.
+          <span className="inline-flex min-w-0 items-center gap-1 text-foreground">
             <TeammateAvatar
               name={owner.name}
               avatar={owner.avatar}
-              className="size-4"
+              className="size-4 shrink-0"
             />
-            {owner.name}
+            <span className="min-w-0 truncate">{owner.name}</span>
           </span>
         )}
         <span className="min-w-0 truncate">{from}</span>
-        {/* Opened, a connection's own hold status says more, and the row needs its width. */}
-        {!open && (connection || left !== undefined) && (
+        {/* Opened, a connection's own hold status says more, and the row needs its width. Any
+            other request's body doesn't count down, so its row keeps the time left. */}
+        {(!open || !connection) && (connection || left !== undefined) && (
           <span
             data-testid="hold-status"
             className="ml-auto shrink-0 tabular-nums"

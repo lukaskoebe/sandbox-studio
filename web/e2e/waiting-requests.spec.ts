@@ -1,5 +1,12 @@
 import type { Page } from "@playwright/test"
-import { approvals, expect, openApprovals, sandboxName, test } from "./fixtures"
+import {
+  addTeammate,
+  approvals,
+  expect,
+  openApprovals,
+  sandboxName,
+  test,
+} from "./fixtures"
 
 function freshHost(label: string) {
   return `${label}-${Math.random().toString(36).slice(2, 8)}.example.org`
@@ -125,6 +132,43 @@ test("another page lists a sandbox's request in the top bar, with how long it is
   await expect(card.getByTestId("hold-status")).toContainText(
     /Held, \d+ s left/
   )
+  await card.getByRole("button", { name: "Allow", exact: true }).click()
+  await expect(card).toBeHidden()
+})
+
+// On a phone a teammate's long name gives way: the row keeps to the card, its hold in view.
+test("a held row keeps its hold in view beside a long teammate name on a phone", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const name = `Adalbert-Friedrich Vandersloot ${sandboxName("").slice(-4)}`
+  const teammate = await addTeammate(api, env, name)
+  const id = await api.createSandbox(sandboxName("long"), teammate)
+  const host = freshHost("phone")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/e/${env}`)
+  await api.connect(id, host)
+
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: host })
+  const hold = card.getByTestId("hold-status")
+  await expect(hold).toContainText(/Held, \d+ s left/)
+  const cardBox = (await card.boundingBox())!
+  const holdBox = (await hold.boundingBox())!
+  expect(holdBox.x + holdBox.width).toBeLessThanOrEqual(
+    cardBox.x + cardBox.width
+  )
+  expect(await card.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
+  expect(
+    await page.evaluate(
+      () =>
+        document.scrollingElement!.scrollWidth -
+        document.scrollingElement!.clientWidth
+    )
+  ).toBe(0)
   await card.getByRole("button", { name: "Allow", exact: true }).click()
   await expect(card).toBeHidden()
 })
