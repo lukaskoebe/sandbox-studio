@@ -318,4 +318,3 @@ func (d *Doc) readFrontMatter(fm string) *Page {
 	}
 	return pg
 }
-
