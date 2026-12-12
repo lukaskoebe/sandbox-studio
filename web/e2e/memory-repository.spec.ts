@@ -69,7 +69,9 @@ test("a teammate's memory moves into its repository once the check holds, and ba
 
   await where.getByRole("button", { name: "Check the move" }).click()
   const check = where.getByLabel("The check")
-  await expect(check).toContainText("Recall holds")
+  // The check exports, indexes a scratch copy and runs the eval on both: under the full suite's
+  // load that takes longer than the default wait.
+  await expect(check).toContainText("Recall holds", { timeout: 30000 })
   await expect(check.getByRole("row", { name: /the database/ })).toContainText(
     "%"
   )
@@ -100,7 +102,9 @@ test("a teammate's memory moves into its repository once the check holds, and ba
     .click()
   await page.getByRole("button", { name: "Move it back" }).click()
   await expect(where).toContainText("In Studio's database")
-  await expect(where.getByLabel("The check")).toContainText("Recall holds")
+  await expect(where.getByLabel("The check")).toContainText("Recall holds", {
+    timeout: 30000,
+  })
 })
 
 test("the memory reader reads a repository teammate's files, and its page's file is edited as a commit by you", async ({
