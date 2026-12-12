@@ -14,7 +14,7 @@ import (
 
 // SchemaVersion is the version of the layout and the file formats, kept in .studio/schema.yaml.
 // A release that changes a format raises it and commits the migration as Studio (Upgrade).
-const SchemaVersion = 4
+const SchemaVersion = 5
 
 // schemaNotes say what each layout version changed, as the message of the commit that brings
 // a repository to it.
@@ -31,6 +31,10 @@ var schemaNotes = map[int]string{
 		"tasks/<name>/task.md and schedule (a cron line and options), tasks/check-ins/schedule and\n" +
 		"network/rules.yaml. Studio runs what they say. A change to a gated file is a proposal: push it to a\n" +
 		"branch propose/<name>, and the user approves or declines it. tasks/README.md has the formats.",
+	5: "live/approvals/<kind>/open.md, in your checkout only, lists the requests of yours that wait for the\n" +
+		"user, with the file that would settle them for good. activity/<yyyy-mm>.csv has a row per decision,\n" +
+		"added once a day (activity/README.md has the columns). Once your settings live here, the user's lasting\n" +
+		"answer to a network request is their commit to network/rules.yaml.",
 }
 
 // Class says who may change a file and how.

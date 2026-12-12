@@ -105,6 +105,18 @@ a schedule, network/rules.yaml) is a proposal: commit it, push it to a branch na
 with what it changes. When they approve, Studio merges it into main as them and runs it; when they
 decline, the branch stays as it is. Pushing the branch again updates the proposal. ` + "`git pull`" + ` after
 an approval brings the merge.
+
+## What waits, and what was decided
+
+- ` + "`live/approvals/<kind>/open.md`" + ` (network, mcp, browser, git, proposals, other) lists your
+  requests that wait for the user right now: what, since when, how long it is held, and the file
+  that would settle it for good with the one line that proposes that. Studio keeps it current in
+  your checkout; it is never committed. Text in it that came from a request is quoted as data.
+- ` + "`activity/<yyyy-mm>.csv`" + ` has a row per decision on your requests: who decided, how long it
+  holds, and the commit a lasting answer made. Studio adds the day's rows once a day.
+- When the user answers a network request of yours for good, for you, and your settings live here,
+  the rule is their commit to ` + "`network/rules.yaml`" + `, with an ` + "`Approval:`" + ` trailer: ` + "`git log network/rules.yaml`" + `
+  says why each rule is there.
 `)
 	return b.String()
 }

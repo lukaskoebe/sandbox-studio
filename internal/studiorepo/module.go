@@ -133,10 +133,13 @@ var Modules = []Module{
 	{Name: "secrets", Types: []FileType{
 		{Match: "secrets.md", Class: Generated, About: "the names, variables and scopes of the secrets you have, never their values"},
 	}},
-	{Name: "logs", Types: []FileType{
-		{Match: "chats/**", Class: Generated, About: "summaries of your sessions"},
-		{Match: "activity/**", Class: Generated, About: "one row per decision on your requests"},
-	}},
+	{Name: "logs",
+		Readme: map[string]Readme{"activity": {Intro: "One row per decision on a request of your computers, a file per month: " +
+			"`activity/<yyyy-mm>.csv`. Studio writes it; you read it, such as `grep mcp.call activity/*.csv`.", More: activityReadme}},
+		Types: []FileType{
+			{Match: "chats/**", Class: Generated, About: "summaries of your sessions"},
+			{Match: "activity/**", Class: Generated, About: "one row per decision on your requests, a file per month (activity/<yyyy-mm>.csv), added once a day"},
+		}},
 	{Name: "network", Active: settingsActive, Lands: true, Types: []FileType{
 		{Match: RulesFile, Class: Gated, About: "the network rules for your computers: hosts allowed or denied",
 			Propose: "`studio suggest rule-add` asks the user", What: "Network rules",
@@ -163,7 +166,7 @@ var Modules = []Module{
 			{Match: "one-time/<date>/**", Class: Free, About: "one-off reports and results, in a folder per day"},
 		}},
 	{Name: "live", Types: []FileType{
-		{Match: "live/**", Class: Ignored, About: "what changes from outside: open approvals, ~/forge, the catalogue; never committed"},
+		{Match: "live/**", Class: Ignored, About: "what changes from outside, in your checkout only: live/approvals/<kind>/open.md lists the requests that wait for the user"},
 	}},
 }
 
