@@ -562,7 +562,11 @@ estimated before it is made), 200 calls for unpriced ones. Skipped runs are coun
 price is Studio's own (`utilityModelOf`), or the environment's model price when it has one
 (`model_prices`, Settings → AI providers → Model prices, or `pricing.yaml` of its repository):
 `agentmem.Priced` overlays it for an API's or an OpenAI-compatible endpoint's model, which then
-counts by cost; a subscription's stays capped by calls. Lead's limit counts the same way.
+counts by cost; a subscription's stays capped by calls. Lead's limit counts the same way. A
+price is at least $0.01 per million tokens, a call with tokens costs at least one micro-dollar
+(the cost is rounded up), and a priced model keeps a call cap as well, 20 times the unpriced one
+(4,000 calls a day here, 1,200 for Lead): a price far too low, a typo, can't make calls free and
+unlimited.
 
 ## Consolidation
 

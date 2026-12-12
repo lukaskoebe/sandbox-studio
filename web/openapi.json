@@ -1542,7 +1542,7 @@
         "additionalProperties": false,
         "properties": {
           "maxCalls": {
-            "description": "Calls per day for models without a known price",
+            "description": "Calls per day for models without a known price; priced models get 20 times as many",
             "format": "int64",
             "type": "integer"
           },
@@ -12133,9 +12133,9 @@
         "properties": {
           "input": {
             "description": "US dollars per million input tokens",
-            "exclusiveMinimum": 0,
             "format": "double",
             "maximum": 1000,
+            "minimum": 0.01,
             "type": "number"
           },
           "model": {
@@ -12145,9 +12145,9 @@
           },
           "output": {
             "description": "US dollars per million output tokens",
-            "exclusiveMinimum": 0,
             "format": "double",
             "maximum": 1000,
+            "minimum": 0.01,
             "type": "number"
           }
         },
@@ -12168,6 +12168,16 @@
             ],
             "type": "string"
           },
+          "models": {
+            "description": "The models of the environment's providers a price of its own applies to; a price for another model changes nothing",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "prices": {
             "description": "By model, in US dollars per million tokens",
             "items": {
@@ -12181,7 +12191,8 @@
         },
         "required": [
           "currency",
-          "prices"
+          "prices",
+          "models"
         ],
         "type": "object"
       },
@@ -31144,7 +31155,7 @@
         "x-studio-tier": "read"
       },
       "put": {
-        "description": "Replaces the environment's model prices, in US dollars per million tokens, more than 0 and at most 1000. A subscription's calls stay capped by number.",
+        "description": "Replaces the environment's model prices, in US dollars per million tokens, from 0.01 to 1000. A subscription's calls stay capped by number.",
         "operationId": "setModelPrices",
         "parameters": [
           {
@@ -41392,7 +41403,7 @@
         "x-studio-tier": "step-up"
       },
       "put": {
-        "description": "Makes or changes a template source. Nothing is built: the source needs a build, which buildTemplateSource starts. A source whose setup script is a file of its own (setup.sh) keeps it, and its spec then has no setup of its own.",
+        "description": "Makes or changes a template source. Nothing is built: the source needs a build, which buildTemplateSource starts. A source whose setup script is a file of its own (setup.sh) keeps it, and its spec then has no setup of its own. A spec with credential-shaped text is refused, as the environment's repository would refuse it.",
         "operationId": "setTemplateSource",
         "parameters": [
           {
@@ -41415,6 +41426,16 @@
               "maxLength": 40,
               "minLength": 1,
               "type": "string"
+            }
+          },
+          {
+            "description": "Make a new template only: 409 when there is one of the name",
+            "explode": false,
+            "in": "query",
+            "name": "new",
+            "schema": {
+              "description": "Make a new template only: 409 when there is one of the name",
+              "type": "boolean"
             }
           }
         ],

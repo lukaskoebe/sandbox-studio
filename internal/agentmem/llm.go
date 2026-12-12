@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -47,9 +48,10 @@ type UtilityModel struct {
 	Note         string  `json:"note,omitempty"`
 }
 
-// cost is the price of a call in USD × 10^6.
+// cost is the price of a call in USD × 10^6, rounded up: a call with tokens at a known price
+// costs at least one, so no price makes calls free.
 func (m UtilityModel) cost(in, out int) int64 {
-	return int64(float64(in)*m.PriceInPerM + float64(out)*m.PriceOutPerM)
+	return int64(math.Ceil(float64(in)*m.PriceInPerM + float64(out)*m.PriceOutPerM))
 }
 
 // Cost is the price of a call in USD × 10^6; 0 for a model without a known price.
@@ -60,12 +62,7 @@ func (m UtilityModel) Cost(in, out int) int64 { return m.cost(in, out) }
 // OpenAI-compatible endpoint's. A subscription's calls stay capped by number. The price takes the
 // place of Studio's own, and prices a model Studio knows none for.
 func Priced(ctx context.Context, st *store.Store, env string, m UtilityModel) UtilityModel {
-	if st == nil || m.Model == "" {
-		return m
-	}
-	switch m.Kind {
-	case teammates.KindAnthropicAPI, teammates.KindOpenAIAPI, teammates.KindOpenAICompatible:
-	default:
+	if st == nil || m.Model == "" || !billedByToken(m.Kind) {
 		return m
 	}
 	prices, err := st.ModelPrices(ctx, env)
@@ -86,6 +83,30 @@ var ErrNoUtility = errors.New("no utility model for this provider")
 // ErrLowMemory means a call would start a utility VM the host has no memory for; it is tried
 // again later.
 var ErrLowMemory = errors.New("too little free memory to start the utility VM")
+
+func billedByToken(kind string) bool {
+	switch kind {
+	case teammates.KindAnthropicAPI, teammates.KindOpenAIAPI, teammates.KindOpenAICompatible:
+		return true
+	}
+	return false
+}
+
+// PricedModels are the models of the environment's providers that a price of its own applies
+// to (Priced): those billed by the token, whether or not their key was added yet.
+func PricedModels(ctx context.Context, st *store.Store, env string) (map[string]bool, error) {
+	ps, err := st.Providers(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, p := range ps {
+		if m, ok := utilityModelOf(p); ok && billedByToken(m.Kind) {
+			out[m.Model] = true
+		}
+	}
+	return out, nil
+}
 
 // UtilityFor is the utility model of a provider; ok is false for a kind without one, for an
 // endpoint without a model, and for a provider whose key or login was never added, since its

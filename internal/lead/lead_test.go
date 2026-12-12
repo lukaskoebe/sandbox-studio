@@ -433,6 +433,12 @@ func TestFoldsAndAnswersLeaveTheDayItsShare(t *testing.T) {
 	if overLimit(u, set, unpriced, 0, 0, callAsk) == "" || overLimit(u, set, unpriced, 0, 0, callDay) != "" {
 		t.Error("the unpriced answer share is wrong")
 	}
+	// A priced model's calls are capped too, so a price far too low doesn't make them unlimited.
+	tiny := agentmem.UtilityModel{Priced: true, PriceInPerM: 0.01, PriceOutPerM: 0.01}
+	u = store.LeadUsage{Calls: maxPricedCalls}
+	if overLimit(u, set, tiny, 10, 10, callDay) == "" {
+		t.Error("a priced model's calls are not capped")
+	}
 }
 
 // gatedLLM answers once its gate opens, and says when a call arrived.

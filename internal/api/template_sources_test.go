@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -28,6 +29,9 @@ func TestTemplateSourcesAndPrices(t *testing.T) {
 	s.EnvRepo = &envrepo.Service{Store: s.Store, Repos: s.Git, Files: EnvFiles{S: s}, Log: s.Log}
 	s.Git.EnvLanded, s.Git.EnvProposal = s.EnvRepo.Landed, s.EnvRepo.Proposal
 	env := newEnvironment(t, s, "work")
+	if _, err := s.Store.CreateProvider(ctx, store.Provider{ID: store.NewID(), EnvironmentID: env.ID, Name: "api", Kind: "anthropic_api"}, nil); err != nil {
+		t.Fatal(err)
+	}
 	base := testOrigin + "/api/environments/" + env.ID
 	repo := base + "/settings/repository"
 	jsonBody := func(v any) string {
@@ -213,4 +217,140 @@ func TestTemplateSourcesAndPrices(t *testing.T) {
 	if v := sources()["api"]; v.Spec != "resources:\n  cpus: 2\n" {
 		t.Fatalf("api after moving back: %+v", v)
 	}
+}
+
+// TestTemplateSourcesGuards: credential-shaped text is refused on save in either storage, and a
+// source the database has from before names its file when it stops the move; the template
+// limit counts specs alone, and holds; a new template doesn't replace one of its name; a price
+// for a model no provider calls is marked, and kept; a template whose file didn't apply on main
+// isn't built.
+func TestTemplateSourcesGuards(t *testing.T) {
+	h, s := newTestServer(t)
+	ctx := context.Background()
+	s.Git = &gitreview.Service{Store: s.Store, Secrets: s.Vault, Bus: s.Bus, Dir: t.TempDir(), RepoDir: t.TempDir(), Log: s.Log}
+	s.EnvRepo = &envrepo.Service{Store: s.Store, Repos: s.Git, Files: EnvFiles{S: s}, Log: s.Log}
+	s.Git.EnvLanded, s.Git.EnvProposal = s.EnvRepo.Landed, s.EnvRepo.Proposal
+	env := newEnvironment(t, s, "work")
+	base := testOrigin + "/api/environments/" + env.ID
+	repo := base + "/settings/repository"
+	spec := func(text string) string {
+		b, _ := json.Marshal(map[string]string{"spec": text})
+		return string(b)
+	}
+	key := "sk-ant-api03-" + strings.Repeat("A", 40)
+	secret := "resources:\n  cpus: 1\nsetup: |\n  export TOKEN=" + key + "\n"
+
+	// A credential in a spec: refused with its line, in the database as in the repository.
+	rec := do(h, "PUT", base+"/template-sources/web", spec(secret))
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "templates/web/template.yaml:4") {
+		t.Fatalf("a credential in the database: %d %s", rec.Code, rec.Body)
+	}
+	// One from before, written past the check: the move names its file.
+	if err := s.Store.SetTemplateSpec(ctx, env.ID, "old", secret); err != nil {
+		t.Fatal(err)
+	}
+	rec = do(h, "PUT", base+"/settings/storage", `{"storage":"repository"}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "templates/old/template.yaml") {
+		t.Fatalf("the move with a credential: %d %s", rec.Code, rec.Body)
+	}
+	if err := s.Store.DeleteTemplateSource(ctx, env.ID, "old"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The limit counts templates with a spec; a setup script alone isn't one.
+	if err := s.Store.SetTemplateSetup(ctx, env.ID, "setup-only", "make\n"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range store.MaxTemplateSources - 1 {
+		if err := s.Store.SetTemplateSpec(ctx, env.ID, fmt.Sprintf("t%d", i), "resources:\n  cpus: 1\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	results := make(chan int, 2)
+	for _, name := range []string{"a", "b"} {
+		go func() { results <- do(h, "PUT", base+"/template-sources/"+name, spec("resources:\n  cpus: 1\n")).Code }()
+	}
+	if a, b := <-results, <-results; a+b != http.StatusOK+http.StatusUnprocessableEntity {
+		t.Fatalf("two saves at the limit: %d and %d", a, b)
+	}
+	n := 0
+	for _, v := range decode[[]TemplateSourceView](t, do(h, "GET", base+"/template-sources", "")) {
+		if v.Spec != "" {
+			n++
+		}
+	}
+	if n != store.MaxTemplateSources {
+		t.Fatalf("%d templates", n)
+	}
+	// Changing one at the limit is fine.
+	if rec := do(h, "PUT", base+"/template-sources/t0", spec("resources:\n  cpus: 2\n")); rec.Code != http.StatusOK {
+		t.Fatalf("a change at the limit: %d %s", rec.Code, rec.Body)
+	}
+
+	// A new template of a name that has one: 409, and the one there stays.
+	if rec := do(h, "PUT", base+"/template-sources/t1?new=true", spec("resources:\n  cpus: 8\n")); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "t1") {
+		t.Fatalf("a new template over one: %d %s", rec.Code, rec.Body)
+	}
+	if src, _ := s.Store.TemplateSource(ctx, env.ID, "t1"); src.Spec != "resources:\n  cpus: 1\n" {
+		t.Fatalf("t1 was replaced: %+v", src)
+	}
+
+	// Prices: one for a model a provider calls, one for none.
+	if _, err := s.Store.CreateProvider(ctx, store.Provider{ID: store.NewID(), EnvironmentID: env.ID, Name: "api", Kind: "anthropic_api"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(h, "PUT", base+"/model-prices", `{"prices":[{"model":"claude-haiku-4-5","input":1,"output":5},{"model":"no-such-model","input":1,"output":1}]}`); rec.Code != http.StatusOK {
+		t.Fatalf("prices: %d %s", rec.Code, rec.Body)
+	}
+	if v := decode[ModelPricesView](t, do(h, "GET", base+"/model-prices", "")); len(v.Prices) != 2 || !slices.Equal(v.Models, []string{"claude-haiku-4-5"}) {
+		t.Fatalf("prices view: %+v", v)
+	}
+
+	// Into the repository: the pricing plan marks the price no provider's model takes.
+	for i := range store.MaxTemplateSources {
+		_ = s.Store.DeleteTemplateSource(ctx, env.ID, fmt.Sprintf("t%d", i))
+	}
+	_ = s.Store.DeleteTemplateSource(ctx, env.ID, "setup-only")
+	if rec := do(h, "PUT", base+"/settings/storage", `{"storage":"repository"}`); rec.Code != http.StatusOK {
+		t.Fatalf("move: %d %s", rec.Code, rec.Body)
+	}
+	text := "currency: USD\nmodels:\n  claude-haiku-4-5:\n    input-per-million: 0.5\n    output-per-million: 5\n  no-such-model:\n    input-per-million: 0.5\n    output-per-million: 1\n"
+	plan := decode[EnvPlan](t, do(h, "POST", repo+"/plan", `{"path":"pricing.yaml","text":`+strconvQuote(text)+`}`))
+	var marked, plain int
+	for _, it := range plan.Items {
+		switch {
+		case strings.HasPrefix(it.Text, "no-such-model:") && strings.Contains(it.Text, "matches no model of a provider") && !it.Relaxes:
+			marked++
+		case strings.HasPrefix(it.Text, "claude-haiku-4-5:") && it.Relaxes && !strings.Contains(it.Text, "matches no"):
+			plain++
+		}
+	}
+	if marked != 1 || plain != 1 {
+		t.Fatalf("pricing plan: %+v", plan.Items)
+	}
+
+	// A template whose file on main didn't apply isn't built.
+	if rec := do(h, "PUT", base+"/template-sources/a", spec("resources:\n  cpus: 1\n")); rec.Code != http.StatusOK {
+		t.Fatalf("a: %d %s", rec.Code, rec.Body)
+	}
+	applied, err := s.Store.SettingsAppliedOf(ctx, env.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied.Pending, applied.Problem = []string{"templates/a/template.yaml"}, "the database was busy"
+	if err := s.Store.SetSettingsApplied(ctx, env.ID, "", applied); err != nil {
+		t.Fatal(err)
+	}
+	rec = do(h, "POST", base+"/template-sources/a/build", "")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "templates/a/template.yaml") {
+		t.Fatalf("a build of a template that didn't apply: %d %s", rec.Code, rec.Body)
+	}
+	if jobs, _ := s.Store.BuildJobs(ctx, env.ID, 10); len(jobs) != 0 {
+		t.Fatalf("a build started: %+v", jobs)
+	}
+}
+
+func strconvQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }

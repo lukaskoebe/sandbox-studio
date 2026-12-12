@@ -33,6 +33,9 @@ const (
 	maxUnpricedCalls     = 60
 	maxUnpricedFoldCalls = 40
 	maxUnpricedAskCalls  = 50
+	// maxPricedCalls caps a day's calls to a priced model as well, so a price far too low
+	// can't make them unlimited.
+	maxPricedCalls = 20 * maxUnpricedCalls
 	// foldSharePercent is the notes' share of a priced model's daily limit.
 	foldSharePercent = 60
 	// askSharePercent is the part of the limit that the notes and questions together may use.
@@ -553,6 +556,9 @@ func overLimit(u store.LeadUsage, set store.LeadSettings, m agentmem.UtilityMode
 				return fmt.Sprintf("Questions and plans used their share of %s's daily limit of $%.2f; the rest is kept for writing the day", set.Name, float64(set.DailyLimit)/1e6)
 			}
 			return fmt.Sprintf("Lead's daily limit of $%.2f is used up, so the day has its facts without sentences", float64(set.DailyLimit)/1e6)
+		}
+		if u.Calls >= maxPricedCalls {
+			return fmt.Sprintf("Lead made its %d calls for the day, so the day has its facts without sentences", maxPricedCalls)
 		}
 		return ""
 	}

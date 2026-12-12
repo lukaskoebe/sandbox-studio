@@ -19,7 +19,7 @@ CREATE TABLE template_sources (
 CREATE TABLE model_prices (
     environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
     model          TEXT NOT NULL CHECK (length(model) BETWEEN 1 AND 128),
-    input          REAL NOT NULL CHECK (input > 0 AND input <= 1000),
-    output         REAL NOT NULL CHECK (output > 0 AND output <= 1000),
+    input          REAL NOT NULL CHECK (input >= 0.01 AND input <= 1000),
+    output         REAL NOT NULL CHECK (output >= 0.01 AND output <= 1000),
     PRIMARY KEY (environment_id, model)
 );

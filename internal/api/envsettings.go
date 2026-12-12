@@ -17,6 +17,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	git "github.com/go-git/go-git/v5"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
 	"github.com/lukaskoebe/sandbox-studio/internal/envrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
@@ -350,6 +351,13 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 			}
 			items, ds := studiorepo.PlanFile(file, old, []byte(in.Body.Text))
 			out.Problems = append(out.Problems, ds...)
+			if file == studiorepo.EnvPricingFile {
+				used, err := agentmem.PricedModels(ctx, s.Store, in.Env)
+				if err != nil {
+					return err
+				}
+				items = studiorepo.MarkUnusedPrices(items, func(m string) bool { return used[m] })
+			}
 			if items != nil {
 				out.Items = items
 			}

@@ -64,9 +64,10 @@ func TestEnvTemplatesAndPricingRefused(t *testing.T) {
 		{"an empty script", map[string][]byte{"templates/web/template.yaml": []byte(webSpec), "templates/web/setup.sh": []byte{}}, "empty"},
 		{"a binary script", map[string][]byte{"templates/web/template.yaml": []byte(webSpec), "templates/web/setup.sh": []byte("a\x00b")}, "UTF-8"},
 		{"a currency", map[string][]byte{EnvPricingFile: []byte("currency: EUR\nmodels: {}\n")}, "USD"},
-		{"a free model", map[string][]byte{EnvPricingFile: []byte("currency: USD\nmodels:\n  m:\n    input-per-million: 0\n    output-per-million: 1\n")}, "more than 0"},
+		{"a free model", map[string][]byte{EnvPricingFile: []byte("currency: USD\nmodels:\n  m:\n    input-per-million: 0\n    output-per-million: 1\n")}, "at least 0.01"},
 		{"a dear model", map[string][]byte{EnvPricingFile: []byte("currency: USD\nmodels:\n  m:\n    input-per-million: 1\n    output-per-million: 1001\n")}, "at most 1000"},
-		{"not a number", map[string][]byte{EnvPricingFile: []byte("currency: USD\nmodels:\n  m:\n    input-per-million: .nan\n    output-per-million: 1\n")}, "more than 0"},
+		{"a price far too low", map[string][]byte{EnvPricingFile: []byte("currency: USD\nmodels:\n  m:\n    input-per-million: 0.0001\n    output-per-million: 1\n")}, "at least 0.01"},
+		{"not a number", map[string][]byte{EnvPricingFile: []byte("currency: USD\nmodels:\n  m:\n    input-per-million: .nan\n    output-per-million: 1\n")}, "at least 0.01"},
 		{"a model with a space", map[string][]byte{EnvPricingFile: []byte("currency: USD\nmodels:\n  \"a b\":\n    input-per-million: 1\n    output-per-million: 1\n")}, "without spaces"},
 		{"an unknown key", map[string][]byte{EnvPricingFile: []byte("currency: USD\nunit: tokens\nmodels: {}\n")}, "unit"},
 	}

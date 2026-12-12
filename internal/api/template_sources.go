@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/templatespec"
@@ -107,6 +108,19 @@ func composeTemplateSource(src store.TemplateSource) ([]byte, []byte, templatesp
 type ModelPricesView struct {
 	Currency string             `json:"currency" enum:"USD" doc:"The currency of the prices: Studio counts costs in US dollars"`
 	Prices   []store.ModelPrice `json:"prices" doc:"By model, in US dollars per million tokens"`
+	Models   []string           `json:"models" doc:"The models of the environment's providers a price of its own applies to; a price for another model changes nothing"`
+}
+
+func (s *Server) modelPricesView(ctx context.Context, env string) (ModelPricesView, error) {
+	prices, err := s.Store.ModelPrices(ctx, env)
+	if err != nil {
+		return ModelPricesView{}, err
+	}
+	models, err := agentmem.PricedModels(ctx, s.Store, env)
+	if err != nil {
+		return ModelPricesView{}, err
+	}
+	return ModelPricesView{Currency: studiorepo.PricingCurrency, Prices: prices, Models: slices.Sorted(maps.Keys(models))}, nil
 }
 
 func (s *Server) registerTemplateSources(api huma.API) {
@@ -130,6 +144,7 @@ func (s *Server) registerTemplateSources(api huma.API) {
 	type setIn struct {
 		Env  string `path:"env" doc:"Environment ID"`
 		Name string `path:"name" minLength:"1" maxLength:"40" doc:"The template's name: lower-case letters, digits and dashes"`
+		New  bool   `query:"new" doc:"Make a new template only: 409 when there is one of the name"`
 		Body struct {
 			Spec string `json:"spec" minLength:"1" maxLength:"65536" doc:"The template's spec in YAML, as a build takes it (template.yaml)"`
 		}
@@ -137,7 +152,7 @@ func (s *Server) registerTemplateSources(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "setTemplateSource", Method: http.MethodPut, Path: "/api/environments/{env}/template-sources/{name}", Tags: tags,
 		Summary:     "Keep a template's spec under a name",
-		Description: "Makes or changes a template source. Nothing is built: the source needs a build, which buildTemplateSource starts. A source whose setup script is a file of its own (setup.sh) keeps it, and its spec then has no setup of its own.",
+		Description: "Makes or changes a template source. Nothing is built: the source needs a build, which buildTemplateSource starts. A source whose setup script is a file of its own (setup.sh) keeps it, and its spec then has no setup of its own. A spec with credential-shaped text is refused, as the environment's repository would refuse it.",
 	}, func(ctx context.Context, in *setIn) (*struct{ Body TemplateSourceView }, error) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
@@ -149,19 +164,19 @@ func (s *Server) registerTemplateSources(api huma.API) {
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return nil, apiError(err)
 		}
-		if errors.Is(err, store.ErrNotFound) {
-			srcs, err := s.Store.TemplateSources(ctx, in.Env)
-			if err != nil {
-				return nil, apiError(err)
-			}
-			if len(srcs) >= maxEnvTemplateSources {
-				return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("an environment keeps at most %d template sources", maxEnvTemplateSources))
-			}
-		}
 		if _, err := templatespec.Source([]byte(in.Body.Spec), []byte(cur.Setup)); err != nil {
 			return nil, huma.Error422UnprocessableEntity("the template spec is invalid: " + problemText(err))
 		}
-		if err := s.Store.SetTemplateSpec(ctx, in.Env, in.Name, in.Body.Spec); err != nil {
+		// Kept in the database too, so that the spec can always move into the repository.
+		if ds := studiorepo.CheckSecretText(studiorepo.TemplatePath(in.Name, studiorepo.EnvTemplateSpec), []byte(in.Body.Spec)); len(ds) > 0 {
+			return nil, huma.Error422UnprocessableEntity(ds[0].String())
+		}
+		switch err := s.Store.PutTemplateSpec(ctx, in.Env, in.Name, in.Body.Spec, in.New); {
+		case errors.Is(err, store.ErrTemplateLimit):
+			return nil, huma.Error422UnprocessableEntity(err.Error())
+		case errors.Is(err, store.ErrConflict):
+			return nil, huma.Error409Conflict(fmt.Sprintf("there is a template named %s already: open it to change it, or keep this one under another name", in.Name))
+		case err != nil:
 			return nil, apiError(err)
 		}
 		v, err := s.templateSourceView(ctx, in.Env, in.Name)
@@ -192,6 +207,9 @@ func (s *Server) registerTemplateSources(api huma.API) {
 		if err != nil {
 			return nil, apiError(err)
 		}
+		if err := s.templateApplied(ctx, in.Env, in.Name); err != nil {
+			return nil, err
+		}
 		source, _, _, err := composeTemplateSource(src)
 		if err != nil {
 			return nil, huma.Error422UnprocessableEntity("the template source makes no build: " + problemText(err))
@@ -218,8 +236,8 @@ func (s *Server) registerTemplateSources(api huma.API) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
 		}
-		prices, err := s.Store.ModelPrices(ctx, in.Env)
-		return &struct{ Body ModelPricesView }{ModelPricesView{Currency: studiorepo.PricingCurrency, Prices: prices}}, apiError(err)
+		v, err := s.modelPricesView(ctx, in.Env)
+		return &struct{ Body ModelPricesView }{v}, apiError(err)
 	})
 
 	type pricesIn struct {
@@ -231,7 +249,7 @@ func (s *Server) registerTemplateSources(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "setModelPrices", Method: http.MethodPut, Path: "/api/environments/{env}/model-prices", Tags: []string{"providers"},
 		Summary:     "Set the environment's model prices",
-		Description: "Replaces the environment's model prices, in US dollars per million tokens, more than 0 and at most 1000. A subscription's calls stay capped by number.",
+		Description: "Replaces the environment's model prices, in US dollars per million tokens, from 0.01 to 1000. A subscription's calls stay capped by number.",
 	}, func(ctx context.Context, in *pricesIn) (*struct{ Body ModelPricesView }, error) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
@@ -243,7 +261,7 @@ func (s *Server) registerTemplateSources(api huma.API) {
 			case !studiorepo.ModelName(p.Model):
 				return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("model %q: a model's ID, at most 128 characters without spaces", p.Model))
 			case !studiorepo.ValidPrice(p.Input) || !studiorepo.ValidPrice(p.Output):
-				return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("model %s: prices are US dollars per million tokens, more than 0 and at most %g", p.Model, studiorepo.MaxPrice))
+				return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("model %s: prices are US dollars per million tokens, at least %g and at most %g", p.Model, studiorepo.MinPrice, studiorepo.MaxPrice))
 			}
 			if _, dup := want[p.Model]; dup {
 				return nil, huma.Error422UnprocessableEntity("model " + p.Model + " has two prices")
@@ -264,13 +282,38 @@ func (s *Server) registerTemplateSources(api huma.API) {
 		if err := s.Store.SetModelPrices(ctx, in.Env, set, remove); err != nil {
 			return nil, apiError(err)
 		}
-		prices, err := s.Store.ModelPrices(ctx, in.Env)
-		return &struct{ Body ModelPricesView }{ModelPricesView{Currency: studiorepo.PricingCurrency, Prices: prices}}, apiError(err)
+		v, err := s.modelPricesView(ctx, in.Env)
+		return &struct{ Body ModelPricesView }{v}, apiError(err)
 	})
 }
 
-// maxEnvTemplateSources is how many template sources an environment keeps, as its repository.
-const maxEnvTemplateSources = 64
+// templateApplied refuses a build of a template whose files on the repository's main didn't
+// apply: the source in the database is not what main says, and building it would build neither
+// what the user pushed nor what they see in the files.
+func (s *Server) templateApplied(ctx context.Context, env, name string) error {
+	e, err := s.Store.Environment(ctx, env)
+	if err != nil {
+		return apiError(err)
+	}
+	if e.SettingsStorage != store.SettingsInRepository {
+		return nil
+	}
+	applied, err := s.Store.SettingsAppliedOf(ctx, env, "")
+	if err != nil {
+		return apiError(err)
+	}
+	dir := studiorepo.TemplatePath(name, "")
+	for _, p := range applied.Pending {
+		if strings.HasPrefix(p, dir) {
+			msg := p + " changed on the repository's main but didn't apply"
+			if applied.Problem != "" {
+				msg += " (" + applied.Problem + ")"
+			}
+			return huma.Error409Conflict(msg + "; fix it there first, and build once it applies")
+		}
+	}
+	return nil
+}
 
 func (s *Server) templateSourceView(ctx context.Context, env, name string) (TemplateSourceView, error) {
 	views, err := s.templateSourceViews(ctx, env)

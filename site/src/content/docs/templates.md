@@ -42,9 +42,9 @@ After you submit a build, Studio runs the apt installs, language tool installs, 
 
 ## Saved templates
 
-Type a name under **Keep it as** in the build dialog, and Studio keeps the spec under it: **Saved templates** on **Settings → Templates** lists each one with **Needs a build** until a build of it is ready on the current base image, and **Build** starts one. Changing a saved template (the pencil) marks it as needing a build again; nothing builds until you choose to. Forgetting one leaves the templates built from it.
+Type a name under **Keep it as** in the build dialog, and Studio keeps the spec under it: **Saved templates** on **Settings → Templates** lists each one with **Needs a build** until a build of it is ready on the current base image, and **Build** starts one. Changing a saved template (the pencil) marks it as needing a build again; nothing builds until you choose to. Forgetting one leaves the templates built from it. A new build can't take a saved template's name; open that one to change it. A spec with a key or token in it is refused: keep those as secrets.
 
-With the environment's [settings in a repository](../environments/#settings-in-a-repository), a saved template is the folder `templates/<name>/`: its spec in `template.yaml`, and, if you prefer the setup script as a file of its own, `setup.sh` beside it instead of `setup:`. A push or an edit in **Files** shows what the next build changes (more CPUs, a new package, a setup step), and marks the template as needing a build.
+With the environment's [settings in a repository](../environments/#settings-in-a-repository), a saved template is the folder `templates/<name>/`: its spec in `template.yaml`, and, if you prefer the setup script as a file of its own, `setup.sh` beside it instead of `setup:`. A push or an edit in **Files** shows what the next build changes (more CPUs, a new package, a setup step), and marks the template as needing a build. While a change of the folder on main hasn't applied, Studio doesn't build the template, so a build is always of what main says.
 
 ## Create a computer from a template
 

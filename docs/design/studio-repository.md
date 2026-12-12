@@ -944,8 +944,10 @@ A template's folder is named by the template: lower-case letters, digits and das
 there isn't read, and is refused), and the module's push check (`checkEnvTemplates`) reads the
 pair as the push leaves it: a `setup.sh` needs a `template.yaml` beside it, the setup is in one
 of them, the build source (`templatespec.Source`) is at most 64 KiB, and an environment keeps at
-most 64 templates. `template.yaml` is checked by the build's own parser. Prices are more than 0
-and at most 1000 US dollars per million tokens, a model's ID has no spaces, and `currency` is
+most 64 templates. `template.yaml` is checked by the build's own parser. Prices are at least 0.01
+and at most 1000 US dollars per million tokens (less is a typo, and would make calls all but
+free; a call with tokens costs at least one micro-dollar, and priced models keep a call cap of
+20 times the unpriced one besides), a model's ID has no spaces, and `currency` is
 `USD` alone: Studio counts every cost in USD × 10^6.
 
 #### Plan and apply
@@ -962,7 +964,10 @@ build; a change of comments or spacing alone, which builds the same template, ha
 server's fields show by name with their values (a file
 holds no secret field's value), its secret fields by the secret they take, and a placeholder's
 hosts by name, a host more marked as letting more through. The user's push is answered with the plan, the Files view
-shows it before the commit (`planEnvironmentRepositoryFile`).
+shows it before the commit (`planEnvironmentRepositoryFile`). There a price for a model none of
+the environment's providers calls (`agentmem.PricedModels`) is marked as matching no model of a
+provider, and as letting nothing more through (`studiorepo.MarkUnusedPrices`); the file keeps
+it, and the prices page marks it too. A push's answer doesn't mark it yet.
 
 Applying (`internal/envrepo`, the files' meaning in `api.EnvFiles`) is per file, from the version
 Studio last applied to main's (`settings_repo_applied` with teammate `''`): what the change adds,
@@ -979,7 +984,11 @@ and a removed one takes it away; the source goes with its last part (`SetTemplat
 source may hold a script without a spec for a moment. Applying never builds: the source is marked
 as needing a build (its status is worked out from the templates and builds of its canonical
 spec, [template builds](../template-builds.md#saved-templates)), and the user starts it, as after
-an edit on the page. `pricing.yaml` sets the prices it adds or changes and takes away those it
+an edit on the page. A saved template whose files on main are under **Not applied** isn't built
+(`buildTemplateSource` answers 409 naming the file), so a build is never of a source main no
+longer says. The settings page checks a spec for credential-shaped text in either storage
+(`studiorepo.CheckSecretText`), so what the database keeps can always move; a row written past
+that check stops the move with an error naming its file. `pricing.yaml` sets the prices it adds or changes and takes away those it
 removes; a price it never had stays. A price takes the place of Studio's own for an API's or an
 OpenAI-compatible endpoint's model (`agentmem.Priced`), in memory's budget and Lead's limit.
 

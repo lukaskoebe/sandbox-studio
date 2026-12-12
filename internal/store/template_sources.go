@@ -2,8 +2,17 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 )
+
+// MaxTemplateSources is how many templates an environment keeps: sources with a spec, as its
+// repository counts template.yaml files (studiorepo's push check takes this number too).
+const MaxTemplateSources = 64
+
+// ErrTemplateLimit is a new template source past MaxTemplateSources.
+var ErrTemplateLimit = fmt.Errorf("an environment keeps at most %d templates", MaxTemplateSources)
 
 // TemplateSource is a named build source of an environment's templates: what
 // templates/<name>/ of its repository holds (docs/design/studio-repository.md#phase-5). Spec is
@@ -55,6 +64,33 @@ func (s *Store) SetTemplateSpec(ctx context.Context, envID, name, spec string) e
 	return s.setTemplatePart(ctx, envID, name, "spec", spec)
 }
 
+// PutTemplateSpec sets a template source's spec as a settings page does: a new template past
+// MaxTemplateSources is ErrTemplateLimit, and with createOnly one that has a spec already is
+// ErrConflict. The count and the write are one transaction, so two saves at once can't both
+// pass it. spec is not empty; the caller checks it.
+func (s *Store) PutTemplateSpec(ctx context.Context, envID, name, spec string, createOnly bool) error {
+	if spec == "" {
+		return errors.New("a template's spec is not empty")
+	}
+	return s.Commit(ctx, func(ctx context.Context, tx Tx) error {
+		var exists, count int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FILTER (WHERE name = ?), COUNT(*) FROM template_sources
+			WHERE environment_id = ? AND spec != ''`, name, envID).Scan(&exists, &count); err != nil {
+			return err
+		}
+		switch {
+		case exists > 0 && createOnly:
+			return fmt.Errorf("%w: there is a template named %s already", ErrConflict, name)
+		case exists == 0 && count >= MaxTemplateSources:
+			return ErrTemplateLimit
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO template_sources (environment_id, name, spec, updated_at) VALUES (?, ?, ?, ?)
+			ON CONFLICT (environment_id, name) DO UPDATE SET spec = excluded.spec, updated_at = excluded.updated_at`,
+			envID, name, spec, time.Now().Unix())
+		return err
+	})
+}
+
 // SetTemplateSetup sets the setup script a template source keeps in setup.sh, as
 // SetTemplateSpec does its spec.
 func (s *Store) SetTemplateSetup(ctx context.Context, envID, name, setup string) error {
@@ -91,8 +127,8 @@ func (s *Store) DeleteTemplateSource(ctx context.Context, envID, name string) er
 // ModelPrice is a model's price for Studio's own model calls, in US dollars per million tokens.
 type ModelPrice struct {
 	Model  string  `json:"model" minLength:"1" maxLength:"128"`
-	Input  float64 `json:"input" exclusiveMinimum:"0" maximum:"1000" doc:"US dollars per million input tokens"`
-	Output float64 `json:"output" exclusiveMinimum:"0" maximum:"1000" doc:"US dollars per million output tokens"`
+	Input  float64 `json:"input" minimum:"0.01" maximum:"1000" doc:"US dollars per million input tokens"`
+	Output float64 `json:"output" minimum:"0.01" maximum:"1000" doc:"US dollars per million output tokens"`
 }
 
 // ModelPrices lists the environment's model prices by model.

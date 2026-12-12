@@ -589,6 +589,9 @@ func (s *Service) overBudget(ctx context.Context, env string, m UtilityModel, es
 		if u.CostMicros+m.cost(estIn, maxOutputTokens) > s.Budget.MaxCostMicros {
 			return fmt.Sprintf("daily budget of $%.2f reached", float64(s.Budget.MaxCostMicros)/1e6), nil
 		}
+		if n := s.Budget.MaxCalls * pricedCallsFactor; u.Calls >= n {
+			return fmt.Sprintf("daily cap of %d calls reached", n), nil
+		}
 		return "", nil
 	}
 	if u.Calls >= s.Budget.MaxCalls {

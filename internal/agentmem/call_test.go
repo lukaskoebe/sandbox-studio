@@ -104,3 +104,25 @@ func TestCallEnvironmentPrice(t *testing.T) {
 		t.Errorf("another environment's price: %+v", m)
 	}
 }
+
+// A price far too low (a typo) neither makes calls free nor lifts the day's cap: a call with
+// tokens costs at least one micro-dollar, and a priced model is still capped by number.
+func TestTinyPriceStillCapped(t *testing.T) {
+	m := UtilityModel{Kind: "anthropic_api", Model: "m", PriceInPerM: 0.01, PriceOutPerM: 0.01, Priced: true}
+	if c := m.Cost(1, 0); c != 1 {
+		t.Errorf("one token at $0.01/M costs %d micro-dollars, want 1", c)
+	}
+	if c := m.Cost(0, 0); c != 0 {
+		t.Errorf("no tokens cost %d", c)
+	}
+	f := newFixture(t)
+	f.svc.Budget = Budget{MaxCostMicros: 1_000_000, MaxCalls: 2}
+	for range 2 * pricedCallsFactor {
+		if err := f.svc.spend(f.ctx, f.env, 1, 1, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if why, _ := f.svc.overBudget(f.ctx, f.env, m, 10); why == "" {
+		t.Fatal("a priced model's calls are not capped")
+	}
+}

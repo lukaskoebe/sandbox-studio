@@ -2166,7 +2166,7 @@ export interface paths {
         get: operations["listModelPrices"];
         /**
          * Set the environment's model prices
-         * @description Replaces the environment's model prices, in US dollars per million tokens, more than 0 and at most 1000. A subscription's calls stay capped by number.
+         * @description Replaces the environment's model prices, in US dollars per million tokens, from 0.01 to 1000. A subscription's calls stay capped by number.
          */
         put: operations["setModelPrices"];
         post?: never;
@@ -4555,7 +4555,7 @@ export interface paths {
         get?: never;
         /**
          * Keep a template's spec under a name
-         * @description Makes or changes a template source. Nothing is built: the source needs a build, which buildTemplateSource starts. A source whose setup script is a file of its own (setup.sh) keeps it, and its spec then has no setup of its own.
+         * @description Makes or changes a template source. Nothing is built: the source needs a build, which buildTemplateSource starts. A source whose setup script is a file of its own (setup.sh) keeps it, and its spec then has no setup of its own. A spec with credential-shaped text is refused, as the environment's repository would refuse it.
          */
         put: operations["setTemplateSource"];
         post?: never;
@@ -6123,7 +6123,7 @@ export interface components {
         Budget: {
             /**
              * Format: int64
-             * @description Calls per day for models without a known price
+             * @description Calls per day for models without a known price; priced models get 20 times as many
              */
             maxCalls: number;
             /**
@@ -9959,6 +9959,8 @@ export interface components {
              * @enum {string}
              */
             currency: "USD";
+            /** @description The models of the environment's providers a price of its own applies to; a price for another model changes nothing */
+            models: string[] | null;
             /** @description By model, in US dollars per million tokens */
             prices: components["schemas"]["ModelPrice"][] | null;
         };
@@ -25039,7 +25041,10 @@ export interface operations {
     };
     setTemplateSource: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Make a new template only: 409 when there is one of the name */
+                new?: boolean;
+            };
             header?: never;
             path: {
                 /** @description Environment ID */

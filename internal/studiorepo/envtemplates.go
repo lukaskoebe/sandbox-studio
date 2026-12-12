@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/templatespec"
 )
 
@@ -33,11 +34,13 @@ const (
 // Limits of the template sources and prices.
 const (
 	maxTemplateName   = 40
-	maxEnvTemplates   = 64
+	maxEnvTemplates   = store.MaxTemplateSources
 	maxTemplateSource = 64 << 10
 	maxPricedModels   = 200
 	maxModelName      = 128
-	// MaxPrice is the highest price a model takes, in US dollars per million tokens.
+	// MinPrice and MaxPrice are the lowest and highest price a model takes, in US dollars per
+	// million tokens. A price below a cent is a typo rather than a model's.
+	MinPrice = 0.01
 	MaxPrice = 1000.0
 )
 
@@ -212,16 +215,16 @@ func ParseEnvPricing(b []byte) (EnvPricing, []Diagnostic) {
 			v   float64
 		}{{"input-per-million", p.Input}, {"output-per-million", p.Output}} {
 			if !ValidPrice(x.v) {
-				bad(m, fmt.Sprintf("model %s: %s is US dollars per million tokens, more than 0 and at most %g", m, x.key, MaxPrice))
+				bad(m, fmt.Sprintf("model %s: %s is US dollars per million tokens, at least %g and at most %g", m, x.key, MinPrice, MaxPrice))
 			}
 		}
 	}
 	return pr, out
 }
 
-// ValidPrice reports whether v is a price a model takes: more than 0 and at most MaxPrice US
-// dollars per million tokens.
-func ValidPrice(v float64) bool { return v > 0 && v <= MaxPrice && !math.IsInf(v, 0) }
+// ValidPrice reports whether v is a price a model takes: MinPrice to MaxPrice US dollars per
+// million tokens.
+func ValidPrice(v float64) bool { return v >= MinPrice && v <= MaxPrice && !math.IsInf(v, 0) }
 
 // ModelName reports whether m is a model's ID a price is for: 1 to 128 printable characters
 // without spaces.
@@ -351,10 +354,11 @@ func planPricing(old, new []byte) []PlanItem {
 		n, _ = ParseEnvPricing(new)
 	}
 	var items []PlanItem
+	var m string
 	add := func(relaxes bool, format string, args ...any) {
-		items = append(items, PlanItem{Path: EnvPricingFile, Text: fmt.Sprintf(format, args...), Relaxes: relaxes})
+		items = append(items, PlanItem{Path: EnvPricingFile, Text: fmt.Sprintf(format, args...), Relaxes: relaxes, model: m})
 	}
-	for _, m := range slices.Sorted(maps.Keys(union(o.Models, n.Models))) {
+	for _, m = range slices.Sorted(maps.Keys(union(o.Models, n.Models))) {
 		was, had := o.Models[m]
 		now, has := n.Models[m]
 		switch {
@@ -365,6 +369,19 @@ func planPricing(old, new []byte) []PlanItem {
 		case was != now:
 			add(now.Input < was.Input || now.Output < was.Output, "%s: $%s/$%s → $%s/$%s per million tokens", m,
 				priceText(was.Input), priceText(was.Output), priceText(now.Input), priceText(now.Output))
+		}
+	}
+	return items
+}
+
+// MarkUnusedPrices marks the items of pricing.yaml's plan about a model that none of the
+// environment's providers calls (used says which do): its price changes nothing while no
+// provider has the model, so it lets nothing more through either. The file keeps it.
+func MarkUnusedPrices(items []PlanItem, used func(model string) bool) []PlanItem {
+	for i, it := range items {
+		if it.Path == EnvPricingFile && it.model != "" && !used(it.model) {
+			items[i].Text += " (matches no model of a provider, so it changes nothing)"
+			items[i].Relaxes = false
 		}
 	}
 	return items

@@ -724,6 +724,8 @@ type PlanItem struct {
 	Text string `json:"text"`
 	// Relaxes says it lets more through than before: a passkey check on a paired device.
 	Relaxes bool `json:"relaxes,omitempty"`
+	// model is the model a pricing.yaml item is about (MarkUnusedPrices).
+	model string
 }
 
 // PlanFile is what changing the environment file p from old to new does (nil for absent), with
