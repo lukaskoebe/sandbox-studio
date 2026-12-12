@@ -222,7 +222,7 @@ func editing(ctx context.Context, env string) bool {
 // is applied, then the files are written before and after write, and only the files write
 // changed, and that differ from main, are committed. A commit the checks refuse, or one that
 // fails, puts the rows write changed back as main's files say, and returns the error (ErrRefused
-// with the findings). A write while Studio applies a landed change, inside another Edit of the
+// with the findings); so does a write that fails. A write while Studio applies a landed change, inside another Edit of the
 // environment, or for an environment whose settings live in the database only runs write.
 //
 // answer, when not nil, is the user's answer to a card: the commit says what it did and names it.
@@ -249,14 +249,39 @@ func (s *Service) Edit(ctx context.Context, envID string, answer *studiorepo.Ans
 		if err != nil {
 			return err
 		}
-		if err := write(ctx); err != nil {
-			return err
-		}
-		after, err := s.Files.Export(ctx, env.ID)
+		tree, err := mainTree(repo)
 		if err != nil {
 			return err
 		}
-		tree, err := mainTree(repo)
+		// putBack makes the rows of the files write changed what main says again.
+		putBack := func(after map[string][]byte, paths []string) {
+			lctx := studiorepo.WithLanding(ctx, studiorepo.Landing{By: studiorepo.ByStudio})
+			for _, p := range paths {
+				if rerr := s.Files.ApplyFile(lctx, env.ID, p, after[p], read(tree, p)); rerr != nil {
+					s.log().Warn("environment settings: putting the rows back after a change that didn't happen", "environment", env.ID, "file", p, "err", rerr)
+				}
+			}
+		}
+		if werr := write(ctx); werr != nil {
+			// A write that fails half way, or a route that wrote and then answered an error,
+			// leaves no row main doesn't have.
+			if after, err := s.Files.Export(ctx, env.ID); err == nil {
+				var changed []string
+				for _, p := range sortedKeys(after) {
+					if !same(after[p], before[p]) {
+						changed = append(changed, p)
+					}
+				}
+				for _, p := range sortedKeys(before) {
+					if _, ok := after[p]; !ok {
+						changed = append(changed, p)
+					}
+				}
+				putBack(after, changed)
+			}
+			return werr
+		}
+		after, err := s.Files.Export(ctx, env.ID)
 		if err != nil {
 			return err
 		}
@@ -291,12 +316,7 @@ func (s *Service) Edit(ctx context.Context, envID string, answer *studiorepo.Ans
 		hash, err := commit(req)
 		if err != nil {
 			// The files are the truth: the rows this edit changed go back to what main says.
-			lctx := studiorepo.WithLanding(ctx, studiorepo.Landing{By: studiorepo.ByStudio})
-			for _, p := range changed {
-				if rerr := s.Files.ApplyFile(lctx, env.ID, p, after[p], read(tree, p)); rerr != nil {
-					s.log().Warn("environment settings: putting the rows back after a commit that didn't happen", "environment", env.ID, "file", p, "err", rerr)
-				}
-			}
+			putBack(after, changed)
 			var refused *studiorepo.Refused
 			if errors.As(err, &refused) {
 				return fmt.Errorf("%w: %s", ErrRefused, refusedText(refused))

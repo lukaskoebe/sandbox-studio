@@ -287,6 +287,29 @@ func TestEditRefused(t *testing.T) {
 	}
 }
 
+// A write that changes rows and then fails, such as a route that answers an error after it
+// wrote, leaves the rows as main says, and commits nothing.
+func TestEditWriteFails(t *testing.T) {
+	f := newFixture(t)
+	f.move()
+	_, tip := f.main(studiorepo.EnvRulesFile)
+	failed := errors.New("the route answered 502")
+	err := f.svc.Edit(f.ctx, f.env.ID, nil, func(context.Context) error {
+		f.files.set(studiorepo.EnvRulesFile, rules("half.example.com"))
+		return failed
+	})
+	if !errors.Is(err, failed) {
+		t.Fatalf("err %v", err)
+	}
+	rows, _ := f.files.Export(f.ctx, f.env.ID)
+	if strings.Contains(string(rows[studiorepo.EnvRulesFile]), "half.example.com") {
+		t.Error("the failed write's rows stayed")
+	}
+	if _, after := f.main(studiorepo.EnvRulesFile); after.Hash != tip.Hash {
+		t.Error("a failed write committed")
+	}
+}
+
 // A push applies the files it changed, from what Studio last applied: a file that doesn't apply
 // waits, and is tried again from the same version with the next change.
 func TestLandedPending(t *testing.T) {
