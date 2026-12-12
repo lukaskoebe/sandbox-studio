@@ -354,17 +354,19 @@ main's commits and says when it stopped (`truncated`). The title is a page's `<t
 version's files under `/a/<token>/`, and every answer there carries
 
 ```
-Content-Security-Policy: sandbox allow-scripts allow-popups; default-src 'none';
+Content-Security-Policy: sandbox allow-scripts; default-src 'none';
   script-src <origin>/a/<token>/ <origin>/_studio/ 'unsafe-inline'; style-src (same);
   img-src (same) data: blob:; font-src (same) data:; media-src (same) data: blob:;
-  connect-src <origin>/a/<token>/; form-action 'none'; base-uri 'none'; frame-ancestors <origin>
+  connect-src <origin>/a/<token>/; form-action 'none'; base-uri 'none'; frame-ancestors <origin>;
+  webrtc 'block'
 X-Content-Type-Options: nosniff; Referrer-Policy: no-referrer; Access-Control-Allow-Origin: *
+Allow-CSP-From: <origin>; Cache-Control: private, no-cache; ETag: <commit, path, token, look>
 ```
 
 The `sandbox` directive gives the document an opaque origin whether it is framed or opened as a
 tab of its own, so it has no cookies and no storage (both throw), and the browser sends no cookie
-with what it requests from Studio as a cross-origin page; the frame has
-`sandbox="allow-scripts allow-popups"` as well. The sources name Studio's origin and the token
+with what it requests from Studio as a cross-origin page; the frame has `sandbox="allow-scripts"`
+as well. No popups: Studio opens a link the user agreed to itself, from its own page. The sources name Studio's origin and the token
 path rather than `'self'`, which for an opaque origin would match nothing in some browsers and the
 whole host in others: a page loads and `fetch()`es only its own version's files and Studio's
 `/_studio/` files. `Access-Control-Allow-Origin: *` is what lets an opaque origin read those (no
@@ -372,7 +374,21 @@ credentials, nothing else served there). The API stays out of reach three ways: 
 doesn't name `/api`; the session cookie is `SameSite=Strict` and an opaque origin's requests are
 cross-site, so `/api` answers 401; and the API's Origin guard refuses unsafe methods whose
 `Origin` is foreign or `null`. The internet is out by `default-src 'none'` and the missing
-`connect-src` hosts. `frame-ancestors` keeps the page out of other sites' frames.
+`connect-src` hosts (and `webrtc 'block'`, where a browser knows it, for peer connections).
+`frame-ancestors` keeps the page out of other sites' frames. The browser asks again each time
+it uses an address (`no-cache`, answered 304 by the ETag), so a page isn't served from its cache
+once its grant ended.
+
+What the policy can't stop is a page moving its own frame to another address
+(`location = "https://elsewhere/?d=…"`), which would carry what the page knows out and could show
+a page of someone else's inside Studio. Studio's frame works against it two ways. The iframe has
+a `csp` attribute (CSP Embedded Enforcement, Chromium) with the address's policy, which Studio's
+answers accept by `Allow-CSP-From`; an address elsewhere doesn't, so Chromium doesn't load it.
+And Studio's frame script says hello as each page loads: a load without one is a page that left,
+and the frame shows "This page tried to leave for another address" with **Show it again** instead.
+In browsers without the attribute the first request of such a navigation still goes out, with
+what the page put in its address; the notice comes after. A page opened by **Open in new tab** is
+a page of its own in the browser, with the same policy but nobody watching its navigation.
 
 The token is a grant for (teammate, commit): 20 random bytes, the same token for the same session
 or paired device, environment, teammate and commit, so the browser's cache works across views.
@@ -391,8 +407,9 @@ radius; light and dark from the system, or what the viewer asks for; Pixel or Qu
 `critical`, `grid`, `chart`, `muted`, `num`), `charts.v1.js` (Chart.js and Mermaid defaults from
 the theme: series colours in their fixed order, grid, fonts), the libraries, their licences and
 the two fonts. Versioned names never change; a new look is `theme.v2.css`. Nothing is forced:
-Studio adds only `frame.v1.js` to an HTML page it serves (right after `<head>`), which sets
-`data-studio-theme`/`data-studio-style` on `<html>` from the viewer's `?theme=&style=` and, in
+Studio adds only `frame.v1.js` to an HTML page it serves (right after `<head>`), which says hello
+to Studio's frame, sets `data-studio-theme`/`data-studio-style` on `<html>` from the viewer's
+`?theme=&style=` and, in
 Studio's frame, hands link clicks to Studio. The series colours were checked with the dataviz
 validator against both surfaces (light `#008ba0 #f47230 #257de0 #f2a600 #ee7fac #008a17 #6a4ce2
 #ec4647` on white; dark `#2aa5b6 #e76624 #338ced #d28e05 #e24d8b #0aac23 #9887ef #eb6263` on
@@ -421,8 +438,12 @@ the viewer shows a version's remaining ones as "N links don't resolve".
 stylesheets and scripts (Studio's and its own) written in, CSS `url()`s and pictures as `data:`
 addresses, and the version's files its scripts name by a quoted relative path (CSV, JSON, text,
 pictures…) up to 1 MB each and 16 MB in all, served to its `fetch()` and `XMLHttpRequest` from
-blob URLs by a small shim; larger ones are named in a comment at the top. Other artifacts
-download as they are. No zip.
+blob URLs by a small shim; larger ones are named in a comment at the top. Each file is written
+in once (a second `<script>` or stylesheet of the same file is dropped), and everything taken in,
+Studio's files too, counts against the 16 MB, so a download stays under 24 MB. The file carries a
+`<meta http-equiv="Content-Security-Policy">` first in its `<head>` (`default-src 'none'`, inline
+scripts and styles, `data:` and `blob:` for what is written in): opened from the disk it reaches no
+network either. Other artifacts download as they are. No zip.
 
 **UI** (`web/src/components/artifacts/`): the computer screen has an Artifacts tab for a teammate
 with a Studio repository, while the computer is off too (`?tab=artifacts&artifact=<path>
@@ -443,11 +464,15 @@ SVG, tables and JSON through the same viewer, with Source.
 **Decisions taken here**: no environment-wide artifacts page and no postMessage from a page to the
 composer (the user's call, 2026-12-12); no stored thumbnails, the preview is live; grants in
 memory rather than signed tokens, so a restart or logout ends them without a key to manage;
-SVG gets no frame script (it has no `<head>`), so its links aren't routed through Studio. Known
-limit: a page's own script can still open a popup or move its frame to another address after a
-click (`allow-popups` is what lets an asked-for link open); the confirmation is for links, the
-containment is the opaque origin, the missing cookies and the closed `connect-src`, which hold
-either way.
+SVG gets no frame script (it has no `<head>`), so its links aren't routed through Studio and its
+frame isn't watched for leaving (the `csp` attribute still applies). A page's messages count only
+right after the user used its frame (it has the focus and the browser counts a recent click or
+key), once a second at most; while a link is asked about, its address is fixed and other asks are
+dropped, and the focus doesn't go back to the frame after, so asking again takes another click.
+Only `http:`, `https:` and `mailto:` links are asked about. The line under a page says "sandboxed ·
+can't reach Studio", which is what holds: no cookies, storage, Studio or subresources from the
+internet; its tooltip names the navigation limit above. The link check suggests a name only for
+links and names of at most 255 bytes, and stops at 200 problems a file.
 
 ### Not built yet
 

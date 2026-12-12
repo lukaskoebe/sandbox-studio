@@ -178,6 +178,8 @@ function Pane({
   ) : (
     <ArtifactFrame
       src={file.data.src}
+      base={file.data.base}
+      html={file.data.kind === "html"}
       title={`${file.data.title}, ${versionName(v)}`}
       className="min-h-[24rem] flex-1 rounded-md border"
     />

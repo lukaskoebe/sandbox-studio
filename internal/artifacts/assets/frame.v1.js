@@ -2,8 +2,9 @@
  * Studio adds this to every HTML artifact it serves (docs/design/studio-repository.md#artifacts).
  * It sets the look Studio's viewer asks for on <html>, and in Studio's frame hands link clicks to
  * Studio: a link to another file of the same version opens it in the viewer, any other link asks
- * the user first. The page's own click handlers run before it, and one that prevents the
- * default keeps the click. Opened as a tab of its own, links work as they always do.
+ * the user first. The page's own click handlers run before it, and one that prevents the default
+ * keeps the click. It says hello as it loads, so Studio notices a page that leaves the frame.
+ * Opened as a tab of its own, links work as they always do.
  */
 ;(function () {
   var me = document.currentScript
@@ -24,6 +25,9 @@
       // A page without a parent to tell: nothing to do.
     }
   }
+  // Studio counts a hello for each page its frame loads: a load without one is a page that
+  // moved the frame to another address.
+  tell({ type: "studio:hello" })
   document.addEventListener("click", function (e) {
     if (e.defaultPrevented || e.button !== 0) return
     var t = e.target

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import {
   CaretRightIcon,
   ShieldCheckIcon,
@@ -29,17 +29,17 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
+import { SandboxFrame } from "@/components/artifacts/frame"
 import { $api, errorMessage } from "@/lib/api/client"
 import {
   fileKind,
-  frameSrc,
   framed,
   joinPath,
+  linkOut,
   parseCSV,
   type ArtifactFile,
   type ArtifactKind,
 } from "@/lib/artifacts"
-import { useResolvedTheme, useStyleName } from "@/lib/theme"
 import { cn, formatBytes } from "@/lib/utils"
 
 /** Opens a file of the same version: a relative link clicked in an artifact. */
@@ -244,10 +244,10 @@ export function VersionFooter({
       {sandboxed && (
         <span
           className="flex shrink-0 items-center gap-1"
-          title="Runs on an origin of its own: no cookies, no storage, no Studio, no internet. Links out ask first."
+          title="Runs on an origin of its own: no cookies or storage, and it can't reach Studio or load anything from the internet. Links out ask you first. A page that moves its frame to another address is stopped or replaced with a notice."
         >
           <ShieldCheckIcon className="size-3 text-(--st-running)" />
-          sandboxed<span className="max-sm:hidden"> · no network</span>
+          sandboxed<span className="max-sm:hidden"> · can't reach Studio</span>
         </span>
       )}
       <span className="shrink-0" title={file.commit}>
@@ -306,6 +306,8 @@ function Rendered({
       return (
         <ArtifactFrame
           src={file.src}
+          base={file.base}
+          html={kind === "html"}
           title={file.title}
           onOpenFile={onOpenFile}
           className="min-h-0 flex-1"
@@ -415,53 +417,60 @@ function MarkdownArtifact({
   )
 }
 
-/** A page or an SVG in a sandboxed frame; its links come here to be asked about. */
+/**
+ * A page or an SVG in a sandboxed frame (SandboxFrame). What it asks for after a click in it
+ * comes here: a link to one of its files opens it, a web or mail link out is asked about, its
+ * address fixed while asked, and anything else is ignored.
+ */
 export function ArtifactFrame({
   src,
+  base,
   title,
+  html,
   onOpenFile,
   className,
 }: {
   src: string
+  base: string
   title: string
+  /** A page rather than an SVG: it has Studio's frame script. */
+  html: boolean
   onOpenFile?: OpenFile
   className?: string
 }) {
-  const theme = useResolvedTheme()
-  const style = useStyleName()
-  const ref = useRef<HTMLIFrameElement>(null)
   const [ask, setAsk] = useState<string>()
-  const opener = useRef(onOpenFile)
-  useEffect(() => {
-    opener.current = onOpenFile
-  })
-  useEffect(() => {
-    const listen = (e: MessageEvent) => {
-      if (!ref.current || e.source !== ref.current.contentWindow) return
-      const m = e.data as {
-        type?: string
-        url?: string
-        path?: string
-      } | null
-      if (m?.type === "studio:open-link" && typeof m.url === "string")
-        setAsk(m.url)
-      else if (m?.type === "studio:open-file" && typeof m.path === "string")
-        opener.current?.(m.path)
-    }
-    window.addEventListener("message", listen)
-    return () => window.removeEventListener("message", listen)
-  }, [])
+  const asking = useRef(false)
+  // A page can't ask again right after the user answered; its frame needs a click first anyway,
+  // as the focus doesn't go back to it.
+  const closed = useRef(0)
   return (
     <>
-      <iframe
-        ref={ref}
+      <SandboxFrame
+        src={src}
+        base={base}
         title={title}
-        src={frameSrc(src, theme, style)}
-        sandbox="allow-scripts allow-popups"
-        referrerPolicy="no-referrer"
-        className={cn("w-full border-0 bg-white", className)}
+        watch={html}
+        className={className}
+        blocked={() => asking.current}
+        onAsk={(a) => {
+          if (a.type === "file") {
+            onOpenFile?.(a.path)
+            return
+          }
+          const url = linkOut(a.url)
+          if (!url || Date.now() - closed.current < 500) return
+          asking.current = true
+          setAsk(url)
+        }}
       />
-      <LinkConfirm url={ask} onClose={() => setAsk(undefined)} />
+      <LinkConfirm
+        url={ask}
+        onClose={() => {
+          asking.current = false
+          closed.current = Date.now()
+          setAsk(undefined)
+        }}
+      />
     </>
   )
 }
@@ -482,7 +491,8 @@ export function LinkConfirm({
   }
   return (
     <AlertDialog open={!!url} onOpenChange={(o) => !o && onClose()}>
-      <AlertDialogContent>
+      {/* The focus doesn't go back to the frame: the page needs another click to ask again. */}
+      <AlertDialogContent finalFocus={false}>
         <AlertDialogHeader>
           <AlertDialogTitle>Open this link?</AlertDialogTitle>
           <AlertDialogDescription>

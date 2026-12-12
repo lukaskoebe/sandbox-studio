@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react"
 import { CaretRightIcon } from "@phosphor-icons/react"
 import { KindTile, WipMark } from "@/components/artifacts/panel"
+import { SandboxFrame } from "@/components/artifacts/frame"
 import { useArtifactFile } from "@/components/artifacts/viewer"
 import { Button } from "@/components/ui/button"
 import {
-  frameSrc,
   framed,
   kindMeta,
   versionChange,
@@ -12,7 +12,6 @@ import {
   type Artifact,
   type ArtifactVersion,
 } from "@/lib/artifacts"
-import { useResolvedTheme, useStyleName } from "@/lib/theme"
 import { cn } from "@/lib/utils"
 
 /**
@@ -170,8 +169,6 @@ function LivePreview({
     }
   }, [])
   const file = useArtifactFile(env, teammate, path, commit, seen)
-  const theme = useResolvedTheme()
-  const style = useStyleName()
   const scale = width ? width / pageWidth : 0.5
   return (
     <div
@@ -188,16 +185,14 @@ function LivePreview({
             className="h-full w-full object-contain object-top"
           />
         ) : (
-          <iframe
+          <SandboxFrame
+            preview
             title={`Preview of ${title}`}
-            src={frameSrc(file.data.src, theme, style)}
-            sandbox="allow-scripts"
-            referrerPolicy="no-referrer"
-            tabIndex={-1}
-            loading="lazy"
+            src={file.data.src}
+            base={file.data.base}
+            watch={kind === "html"}
             // Shown, not used: the page is the card's picture, and Open opens it.
-            inert
-            className="pointer-events-none absolute top-0 left-0 origin-top-left border-0 bg-white"
+            className="pointer-events-none absolute top-0 left-0 origin-top-left"
             style={{
               width: pageWidth,
               height: 176 / scale,

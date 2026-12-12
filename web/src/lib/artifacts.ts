@@ -234,3 +234,31 @@ export function diffTables(a: string[][], b: string[][]): RowDiff[] {
   }
   return out
 }
+
+/**
+ * What Studio's frame asks of the page it shows, as the iframe's csp attribute (CSP Embedded
+ * Enforcement, in Chromium): the address's own policy (artifacts.FramePolicy) without what the
+ * attribute can't carry. A page that moves the frame to an address that doesn't agree to it
+ * isn't loaded.
+ */
+export function framePolicy(origin: string, base: string) {
+  const own = origin + base
+  const files = `${own} ${origin}/_studio/`
+  return (
+    `default-src 'none'; script-src ${files} 'unsafe-inline'; style-src ${files} 'unsafe-inline'; ` +
+    `img-src ${files} data: blob:; font-src ${files} data:; media-src ${files} data: blob:; ` +
+    `connect-src ${own}; form-action 'none'; base-uri 'none'`
+  )
+}
+
+/** The addresses a link out of an artifact may open, after asking: web and mail. */
+export function linkOut(url: string): string | undefined {
+  try {
+    const u = new URL(url)
+    return ["http:", "https:", "mailto:"].includes(u.protocol)
+      ? u.href
+      : undefined
+  } catch {
+    return undefined
+  }
+}

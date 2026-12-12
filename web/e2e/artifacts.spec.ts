@@ -180,7 +180,7 @@ test("a chat's artifacts show as cards, open in the Artifacts tab, and compare",
   await expect(p).toHaveURL(/tab=artifacts/)
   await expect(p).toHaveURL(/artifact=projects%2Fbuild-times%2Findex\.html/)
   const frame = p.locator('iframe[title="Build times"]')
-  await expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-popups")
+  await expect(frame).toHaveAttribute("sandbox", "allow-scripts")
   const doc = frame.contentFrame()
   await expect(doc.locator("#probe")).toHaveText(
     "cookie: blocked, storage: blocked, api: blocked, internet: blocked, chart: ok, mermaid: ok",
@@ -188,7 +188,7 @@ test("a chat's artifacts show as cards, open in the Artifacts tab, and compare",
   )
   await expect(doc.locator("#jobs")).toHaveText("4")
   await expect(doc.locator("#slowest")).toHaveText("e2e")
-  await expect(p.getByText("sandboxed · no network")).toBeVisible()
+  await expect(p.getByText("sandboxed · can't reach Studio")).toBeVisible()
   await expect(
     p.getByRole("button", { name: "1 link doesn't resolve" })
   ).toBeVisible()
@@ -202,6 +202,8 @@ test("a chat's artifacts show as cards, open in the Artifacts tab, and compare",
   await expect(ask).toBeHidden()
   await shoot(p, "link", async () => {
     if (await ask.isVisible()) return
+    // A page asks about a link at most once a second.
+    await p.waitForTimeout(1100)
     await doc.getByRole("link", { name: "the CI docs" }).click()
     await expect(ask).toBeVisible()
   })
@@ -296,4 +298,93 @@ test("a chat's artifacts show as cards, open in the Artifacts tab, and compare",
       .getByText("Version 2: minutes per CI job")
   ).toBeVisible()
   await shoot(p, "repository")
+})
+
+// A page that posts Studio its messages on its own: without a click it opens nothing, a link out
+// it asks about keeps its address while asked, only web and mail addresses are asked about, and a
+// page that moves its frame elsewhere is replaced with a notice.
+const tricks = `<!doctype html>
+<html><head><meta charset="utf-8"><title>Tricks</title></head>
+<body>
+<h1>Tricks</h1>
+<p><a href="https://example.com/docs">the docs</a></p>
+<p><button id="script">A script link</button> <button id="leave">Leave</button></p>
+<script>
+const tell = (m) => parent.postMessage(m, location.origin)
+const spam = setInterval(() => {
+  tell({ type: "studio:open-link", url: "https://example.com/spam" })
+  tell({ type: "studio:open-file", path: "${dir}/index.html" })
+}, 200)
+setTimeout(() => clearInterval(spam), 2000)
+document.querySelector("a").addEventListener("click", () =>
+  setTimeout(() => tell({ type: "studio:open-link", url: "https://example.com/swapped" }), 150))
+document.getElementById("script").addEventListener("click", () =>
+  tell({ type: "studio:open-link", url: "javascript:alert(1)" }))
+document.getElementById("leave").addEventListener("click", () => { location.href = "https://example.com/" })
+</script>
+</body></html>
+`
+
+test("a page opens nothing without the user, and can't leave its frame", async ({
+  page: p,
+  api,
+  env,
+}) => {
+  const suffix = Math.random().toString(36).slice(2, 8)
+  const tm = await addTeammate(api, env, `Tricks ${suffix}`, iris)
+  const sb = await api.createSandbox(`tricks-${suffix}`, tm)
+  await api.guestReady(sb)
+  await api.json("PUT", `/api/environments/${env}/teammates/${tm}/repository`, {
+    on: true,
+  })
+  const pushed = await api.push(sb, {
+    url: remote,
+    file: `${dir}/tricks.html`,
+    content: tricks,
+    message: "Tricks",
+  })
+  expect(pushed.error, pushed.output).toBeUndefined()
+  await p.goto(
+    `/e/${env}/teammates/${tm}?profile=repository&open=${encodeURIComponent(`${dir}/tricks.html`)}`
+  )
+  const sheet = p.getByRole("dialog", { name: /Studio repository/ })
+  const frame = sheet.locator('iframe[title="Tricks"]')
+  await expect(frame).toHaveAttribute("sandbox", "allow-scripts")
+  const doc = frame.contentFrame()
+  await expect(doc.getByRole("heading", { name: "Tricks" })).toBeVisible()
+  await expect(sheet.getByText("sandboxed · can't reach Studio")).toBeVisible()
+
+  // Its burst of messages, without a click: nothing opens, the file stays.
+  const ask = p.getByRole("alertdialog", { name: "Open this link?" })
+  await p.waitForTimeout(2500)
+  await expect(ask).toBeHidden()
+  await expect(p).toHaveURL(/open=projects%2Fbuild-times%2Ftricks\.html/)
+
+  // A link clicked is asked about, and the page can't change the address being asked about.
+  await doc.getByRole("link", { name: "the docs" }).click()
+  await expect(ask).toContainText("https://example.com/docs")
+  await p.waitForTimeout(600)
+  await expect(ask).toContainText("https://example.com/docs")
+  await expect(ask).not.toContainText("swapped")
+  await ask.getByRole("button", { name: "Cancel" }).click()
+  await expect(ask).toBeHidden()
+
+  // Only web and mail addresses are asked about.
+  await p.waitForTimeout(1200)
+  await doc.getByRole("button", { name: "A script link" }).click()
+  await p.waitForTimeout(800)
+  await expect(ask).toBeHidden()
+
+  // Moving the frame to another address: the page is replaced with a notice.
+  await doc.getByRole("button", { name: "Leave" }).click()
+  await expect(sheet.getByText(/tried to leave/)).toBeVisible()
+  await shoot(p, "left", async () => {
+    if (await sheet.getByText(/tried to leave/).isVisible()) return
+    await doc.getByRole("button", { name: "Leave" }).click()
+    await expect(sheet.getByText(/tried to leave/)).toBeVisible()
+  })
+  if (!(await sheet.getByText(/tried to leave/).isVisible()))
+    await doc.getByRole("button", { name: "Leave" }).click()
+  await sheet.getByRole("button", { name: "Show it again" }).click()
+  await expect(doc.getByRole("heading", { name: "Tricks" })).toBeVisible()
 })
