@@ -1,7 +1,7 @@
 # The Studio repository (design)
 
-Status: decided 2026-12-12; phases 0 to 3 built behind per-teammate switches, off by
-default (section "As built"). Phases 4 and 5 are a plan. Builds on the [git remote](../git-review.md) and finishes stage 5 of
+Status: decided 2026-12-12; phases 0 to 4 built behind per-teammate switches, off by
+default (section "As built"). Phase 5 is a plan. Builds on the [git remote](../git-review.md) and finishes stage 5 of
 [gates and grants](gates-and-grants.md).
 
 A teammate's durable state becomes a git repository it works in with the tools it already knows:
@@ -806,12 +806,92 @@ a failed call (`TestHubCalls`), the API and step-up (`TestSettingsStorage`,
 (`settings-repository.spec.ts`: the move, a soul merged, a schedule declined and then merged,
 Routines and the task dialog reading the file).
 
-Postponed by the user: the repository as the default for every teammate, phases 4 and 5.
+Postponed by the user: the repository as the default for every teammate, phase 5.
+
+### Phase 4
+
+Layout version 5. Three things, for a teammate whose repository is on.
+
+#### live/approvals
+
+`live/approvals/<kind>/open.md`, one file per kind: `network`, `mcp`, `browser`, `git`,
+`proposals` and `other` (`studiorepo.LiveKindOf`). Each lists the teammate's requests that wait
+for the user, oldest first, at most 50: what (in a code span, its backticks escaped), the
+approval's id for `studio wait`, the computer, since when and how often it was asked, whether
+something is held for the answer and until when (`approvals.Waiters.HeldUntil`), and for good:
+for a network request a relative link to `network/rules.yaml` (when the teammate's settings are
+in the repository) and the `studio suggest rule-add` line that proposes the lasting answer; for
+a tool the `studio suggest tool-policy` line; for a proposal its gated files and a word that a
+newer push of the branch replaces the card. A kind with nothing waiting says so, so a file never
+stays stale. Notices that wait for nothing (chat reminders, ended jobs, signing, watches) are
+left out. The header says the entries quote what the teammate's tools asked: text from a
+request is cleaned (`untrusted.Text`), and command words outside `[A-Za-z0-9._:/@*-]` are left
+out of the lines it may run.
+
+Studio writes them through the guest channel as home files (`gitreview/studio_live.go`), never
+into the repository: `live/` is in `.gitignore`, and a push that has it is refused
+(`error[layout]`), as a Studio commit without the generated flag is. The first write follows the
+clone; then a change of the approvals or teammates writes the computers of that environment two
+seconds later, and every 30 seconds all of them are compared again (for holds that ran out). A
+computer is written only when what it would get differs from the last write (a digest per
+computer), and one that is off is skipped and written again when its clone is checked on
+connect.
+
+#### The activity log
+
+`activity/<yyyy-mm>.csv`: `time,kind,subject,computer,decision,lifetime,scope,by,note,approval,commit`,
+one row per decision on one of the teammate's requests, in the host's local month. RFC 4180 via
+`encoding/csv`, LF line endings. A cell is cleaned (`untrusted.Text`), on one line, at most 500
+characters, a secret-shaped word becomes `[redacted]`, and a cell that starts with `= + - @`, a
+tab or a carriage return gets an apostrophe in front, so a spreadsheet takes it for text.
+`decision` is `approved`, `denied` or `dismissed` (with ` once` for a one-off answer); `lifetime`
+is `once`, `session`, `always` or a duration; `scope` is said for a lasting or timed network
+answer; `by` is `user`, `device` (a paired device), or `studio` (the security level, the
+reviewer, an expiry); `commit` is the user's commit of a lasting answer. A month past 4 MiB goes
+on in `<yyyy-mm>-2.csv`.
+
+Rows come from SQLite triggers on `approvals` (migration 108, `activity_pending`): every way a
+request is decided writes one at once, with the computer's name, so a row survives the computer
+being removed. The answer's handler adds who, lifetime, scope, note and commit
+(`Store.NoteActivityDecision`). Studio commits the rows as Studio with the generated flag
+(`Activity of <day>`), once a day: an hourly check commits a teammate's rows when the oldest is
+from before today; and all of them when Studio stops and before the repository is switched off.
+A teammate whose repository is off has no log: its rows are dropped. A teammate's push to
+`activity/` is refused (`error[generated]`), so it can't forge a row; the rows a teammate sees
+come only from the database.
+
+Environment → Activity has **Download CSV**: per repository teammate this month or the last, from
+`GET /api/environments/{env}/teammates/{id}/activity?month=yyyy-mm` (Read tier): main's files of
+the month plus the rows not committed yet, as an attachment with `Content-Security-Policy:
+default-src 'none'` and `nosniff`.
+
+#### Lasting answers as commits
+
+A network answer on a card that lasts (allow or deny, no expiry) and is for the teammate
+(`scope: teammate`) is written to `network/rules.yaml` when the teammate's settings are in the
+repository: the rule is made under the repository lock through `configrepo.Edit`, and the commit
+is the user's, `Allow <host:port>` or `Deny …` with the changed files in the body and an
+`Approval: <id>` trailer (`studiorepo.WithAnswer`; a merged proposal hands its merge commit back
+the same way). The rule's origin `approval` is the file's now (`studiorepo.Kept` no longer keeps
+it in the database); the reviewer's rules, timed answers and answers for one computer or the
+environment stay grants in the database. If the commit fails, the answer still holds as a
+database rule and the card says so. A tool, browser or credential answer stays in the database
+until the environment repository (phase 5) has a file for it; a paired device's answers keep
+their step-up rules.
+
+Verified: the file formats (`TestActivityFile`, `TestLiveFiles`, `TestLiveKindOf`), refused
+pushes (`TestActivityAndLiveRefused`, and with real git `TestPushRefusesActivityAndLive`), the
+rows (`TestActivityRows`), the writer (`TestLiveApprovals`: first write after the clone, only
+the teammate's own, held until, no rewrite without a change, off computers skipped, the event
+debounce), the daily commit (`TestActivityCommits`), the answer's commit (`TestAnswerCommit`,
+`TestExportAndMove`), the API (`TestLastingAnswerCommits`: commit, trailer, rows and download)
+and e2e (`studio-live.spec.ts`: open.md appearing and clearing on the fake guest, the lasting
+answer as a commit by the user, the Activity download).
 
 ### Not built yet
 
-- Everything of phases 4 and 5: `live/approvals`, the activity CSV, lasting answers to gates as
-  commits, the environment repository, and with it `tools/mcp/<server>.yaml` as the truth.
+- Phase 5: the environment repository, and with it `tools/mcp/<server>.yaml` as the truth and
+  lasting answers to tools, browser sites and credentials as files.
 - `thread:` in task.md's front matter (L3).
 - Retiring the memory tools after their wrapper release, and the database rows of moved
   teammates after the release that keeps them.

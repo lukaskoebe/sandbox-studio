@@ -68,11 +68,17 @@ With the repository on, its memory can move there too: see [Memory in the reposi
 | `tasks/check-ins/schedule` | its check-ins |
 | `network/rules.yaml` | its lasting allow and deny rules |
 
-The settings pages still work: a change you make there is a commit by you, and Studio refuses one the checks would refuse, as it does a push. A file on main that Studio can't apply, such as a schedule past the limit of 20 scheduled tasks, is named under **Its settings** with why; Studio keeps what it ran before and tries again with every change. Name, picture, provider, approval setting and turns of the day stay in the settings only, and so do rules for one computer, rules that expire and the ones answering a request leaves. A schedule only a cron line can say, such as *at 07:30 on weekdays*, shows in Routines and the task dialog in words, with the file to change it in.
+The settings pages still work: a change you make there is a commit by you, and Studio refuses one the checks would refuse, as it does a push. A file on main that Studio can't apply, such as a schedule past the limit of 20 scheduled tasks, is named under **Its settings** with why; Studio keeps what it ran before and tries again with every change. Name, picture, provider, approval setting and turns of the day stay in the settings only, and so do rules for one computer, rules that expire and the AI reviewer's. When you answer a teammate's network request with a lasting allow or deny **for the teammate**, the rule goes into `network/rules.yaml` as your commit, with the request's id in an `Approval:` line. A schedule only a cron line can say, such as *at 07:30 on weekdays*, shows in Routines and the task dialog in words, with the file to change it in.
 
 The teammate may edit a task's `task.md` and push it. Everything else above is yours to approve: the teammate pushes its change to a branch `propose/<name>`, and a **Proposal** card on Home shows each file as what it means: a schedule as a sentence with its next runs, rules as a list, instructions word by word, `teammate.yaml` as the settings it changes, anything else as a diff. **Merge** checks the change again and merges it as you, and Studio applies it. **Decline…** takes a note; the branch stays. A proposal that a newer change to main has overtaken says so and can't be merged. On a paired phone, merging asks for your passkey first. `studio soul propose`, `studio task schedule` and `studio suggest` for its own lasting rules make these branches for it.
 
 **Move back to the database…** makes the settings pages decide again, with the settings as the files last said; the files stay as notes.
+
+#### What waits, and what was decided
+
+In the checkout, `~/studio/live/approvals/<kind>/open.md` (`network`, `mcp`, `browser`, `git`, `proposals`, `other`) lists the teammate's requests that wait for you: what, since when, whether something is held for your answer and until when, and the file and command that would settle it for good. Studio keeps the files current while the computer runs; they are never committed, and a push that has them is refused.
+
+`activity/<yyyy-mm>.csv` keeps one row per decision on the teammate's requests: when, what, which computer, the decision, how long and for whom it holds, who decided, your note, and the commit of a lasting answer. Studio commits the day's rows once a day, and the teammate can't change the file. **Download CSV** on the **Activity** page saves a month of it, including the rows not committed yet. Cells that a spreadsheet would take for a formula start with an apostrophe.
 
 #### Artifacts
 
