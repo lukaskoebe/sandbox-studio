@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Waiting requests and activity in the repository (experiment).** With the Studio repository
+  on, `~/studio/live/approvals/<kind>/open.md` lists what waits for you: since when, until when
+  it is held, and the file and command that would settle it for good; Studio keeps these files
+  current and never commits them. Each decision on the teammate's requests becomes a row in
+  `activity/<yyyy-mm>.csv`, committed by Studio once a day; **Download CSV** on the Activity page
+  saves a month of it. For a teammate whose settings live in its repository, a lasting allow or
+  deny goes into `network/rules.yaml` as your commit, earlier lasting answers are moved into the
+  file, an answer the file can't take keeps the request waiting, and revoking one is a commit of
+  yours.
 - **Scheduled runs continue one thread.** A task's runs now go into one chat titled after the
   task, and the teammate keeps the conversation from run to run. Each run starts with a divider
   and a quiet run folds to it; quiet runs no longer notify or hide news you haven't seen. Studio
