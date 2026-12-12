@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base32"
+	"encoding/hex"
 	"html"
 	"mime"
 	"net/http"
@@ -321,6 +323,28 @@ func (s *Server) serveArtifact(w http.ResponseWriter, r *http.Request) {
 		writeStudioAsset(w, r, name)
 		return
 	}
+	// The frame's csp attribute asks the page to keep a policy; it keeps a stricter one.
+	h.Set("Allow-CSP-From", requestOrigin(r))
+	theme, style := "", ""
+	if artifacts.IsHTML(p) {
+		q := r.URL.Query()
+		if theme = q.Get("theme"); theme != "light" && theme != "dark" {
+			theme = ""
+		}
+		if style = q.Get("style"); style != "pixel" && style != "quiet" {
+			style = ""
+		}
+	}
+	// A commit's file never changes, but the browser asks each time, so an address that ended
+	// (a logout, an unpaired device) is never served from its cache: the grant is looked up above.
+	sum := sha256.Sum256([]byte(g.commit + "\x00" + p + "\x00" + base + "\x00" + theme + "\x00" + style))
+	tag := `"` + hex.EncodeToString(sum[:12]) + `"`
+	h.Set("ETag", tag)
+	h.Set("Cache-Control", "private, no-cache")
+	if r.Header.Get("If-None-Match") == tag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	var content []byte
 	err := s.readRepo(r.Context(), g.env, g.teammate, func(_ store.Teammate, repo *git.Repository) error {
 		c, err := studiorepo.Resolve(repo, g.commit)
@@ -339,20 +363,10 @@ func (s *Server) serveArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if artifacts.IsHTML(p) {
-		q := r.URL.Query()
-		theme, style := q.Get("theme"), q.Get("style")
-		if theme != "light" && theme != "dark" {
-			theme = ""
-		}
-		if style != "pixel" && style != "quiet" {
-			style = ""
-		}
 		content = artifacts.Inject(content, base, theme, style)
 	}
 	h.Set("Content-Type", artifacts.ContentType(p))
 	h.Set("Content-Length", strconv.Itoa(len(content)))
-	// A commit's file never changes; the address lasts as long as its grant.
-	h.Set("Cache-Control", "private, max-age=86400")
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(content)
 	}

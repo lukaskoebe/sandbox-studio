@@ -224,15 +224,28 @@ func TestArtifactAddress(t *testing.T) {
 	}
 	h := rec.Header()
 	csp := h.Get("Content-Security-Policy")
-	for _, want := range []string{"sandbox allow-scripts allow-popups;", "default-src 'none'",
+	for _, want := range []string{"sandbox allow-scripts;", "default-src 'none'", "webrtc 'block'",
 		"connect-src " + artifactsOrigin + a.Base + ";", "frame-ancestors " + artifactsOrigin, "form-action 'none'"} {
 		if !strings.Contains(csp, want) {
 			t.Errorf("want %q in the policy %q", want, csp)
 		}
 	}
 	if h.Get("Content-Type") != "text/html; charset=utf-8" || h.Get("X-Content-Type-Options") != "nosniff" ||
-		h.Get("Access-Control-Allow-Origin") != "*" || h.Get("Referrer-Policy") != "no-referrer" || h.Get("Set-Cookie") != "" {
+		h.Get("Access-Control-Allow-Origin") != "*" || h.Get("Referrer-Policy") != "no-referrer" || h.Get("Set-Cookie") != "" ||
+		h.Get("Allow-CSP-From") != artifactsOrigin {
 		t.Errorf("headers: %v", h)
+	}
+	// Checked again on every use, so an address that ended isn't served from the browser's cache;
+	// the version doesn't change, so the check is a 304.
+	tag := h.Get("ETag")
+	if h.Get("Cache-Control") != "private, no-cache" || tag == "" {
+		t.Errorf("caching: %q %q", h.Get("Cache-Control"), tag)
+	}
+	if rec := f.anon("GET", a.Src+"?theme=dark&style=quiet&x=1", "If-None-Match", tag); rec.Code != http.StatusNotModified || rec.Body.Len() != 0 {
+		t.Errorf("a page the browser has: %d", rec.Code)
+	}
+	if rec := f.anon("GET", a.Src+"?theme=light", "If-None-Match", tag); rec.Code != http.StatusOK {
+		t.Errorf("the page in another look: %d", rec.Code)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, `<head><script src="/_studio/frame.v1.js" data-base="`+a.Base+`" data-theme="dark" data-style="quiet"></script><title>`) {
@@ -296,6 +309,9 @@ func TestArtifactAddress(t *testing.T) {
 	}
 	if rec := f.anon("GET", a.Src); rec.Code != http.StatusNotFound {
 		t.Errorf("after logout: %d", rec.Code)
+	}
+	if rec := f.anon("GET", a.Src+"?theme=dark&style=quiet&x=1", "If-None-Match", tag); rec.Code != http.StatusNotFound {
+		t.Errorf("a cached page after logout: %d", rec.Code)
 	}
 }
 

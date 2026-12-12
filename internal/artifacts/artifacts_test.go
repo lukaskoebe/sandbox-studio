@@ -57,8 +57,9 @@ func TestLibrariesArePinned(t *testing.T) {
 func TestPolicy(t *testing.T) {
 	p := Policy("http://127.0.0.1:7878", "/a/tok/")
 	for _, want := range []string{
-		"sandbox allow-scripts allow-popups;",
+		"sandbox allow-scripts;",
 		"default-src 'none';",
+		"webrtc 'block'",
 		"script-src http://127.0.0.1:7878/a/tok/ http://127.0.0.1:7878/_studio/ 'unsafe-inline';",
 		"connect-src http://127.0.0.1:7878/a/tok/;",
 		"img-src http://127.0.0.1:7878/a/tok/ http://127.0.0.1:7878/_studio/ data: blob:;",
@@ -70,7 +71,7 @@ func TestPolicy(t *testing.T) {
 		}
 	}
 	if strings.Contains(p, "allow-same-origin") || strings.Contains(p, "'self'") || strings.Contains(p, "allow-forms") ||
-		strings.Contains(p, "allow-top-navigation") {
+		strings.Contains(p, "allow-top-navigation") || strings.Contains(p, "allow-popups") {
 		t.Errorf("the policy gives too much: %s", p)
 	}
 }
