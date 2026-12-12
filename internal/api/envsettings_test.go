@@ -140,7 +140,7 @@ func TestEnvironmentSettingsRepository(t *testing.T) {
 		t.Fatalf("the git route without a password: %d", rec.Code)
 	}
 	remoteOut := decode[EnvRepoRemote](t, do(h, "GET", repo+"/remote", ""))
-	if strings.Contains(remoteOut.URL, "@") || !strings.Contains(remoteOut.Command, "git-credential") || !strings.Contains(remoteOut.Command, "credential.useHttpPath=true") {
+	if strings.Contains(remoteOut.Command, `'\''`) || strings.Contains(remoteOut.URL, "@") || !strings.Contains(remoteOut.Command, "git-credential") || !strings.Contains(remoteOut.Command, "credential.useHttpPath=true") {
 		t.Fatalf("the clone's remote: %+v", remoteOut)
 	}
 	pw, err := s.Git.EnvClonePassword(env.ID)

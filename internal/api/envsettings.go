@@ -476,10 +476,19 @@ func (s *Server) envRepoRemote(ctx context.Context, env string, rotate bool) (En
 	if err != nil {
 		exe = "studio"
 	}
-	helper := "!" + shellQuote(filepath.ToSlash(exe)) + " git-credential " + shellQuote(filepath.ToSlash(s.Git.RepoDir))
+	helper := "!" + innerQuote(filepath.ToSlash(exe)) + " git-credential " + innerQuote(filepath.ToSlash(s.Git.RepoDir))
 	u := "http://" + clientAddr(s.Addr) + "/git/environments/" + env + "/environment.git"
 	cmd := "git clone -c credential.helper= -c " + shellQuote("credential.helper="+helper) + " -c credential.useHttpPath=true " + u + " studio-environment"
 	return EnvRepoRemote{URL: u, Command: cmd, Helper: helper}, nil
+}
+
+// innerQuote quotes a path inside the helper's command, which itself goes in single quotes:
+// in double quotes where nothing in it means anything there, so the command reads plainly.
+func innerQuote(p string) string {
+	if !strings.ContainsAny(p, "\"$`\\'") {
+		return `"` + p + `"`
+	}
+	return shellQuote(p)
 }
 
 // shellQuote quotes s for a POSIX shell.
