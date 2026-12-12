@@ -265,14 +265,23 @@ An experiment behind a per-teammate switch, off by default (**the teammate's set
 Knowledge → Studio repository**, `PUT …/teammates/{id}/repository`, migration 104): a bare
 repository per teammate in `<data>/studio-repos/<environment>/<teammate>.git`, served as
 `https://git.studio.internal/studio/teammate.git` to that teammate's computers only, and cloned
-at `~/studio` when one starts. A push to it isn't staged: it is received into the repository
-and checked before the branch moves, every branch fast-forward only and never deleted, and the
-checker's problems are the push's `remote:` lines. `studio lint` and the clone's pre-push hook
-send the changes over the call socket (`studio_lint`) for the same answer. The forge name `studio`
-is reserved for it: a new forge can't take it (`CheckForge`), and one named so before the
-reservation is shadowed for teammates whose switch is on. Code:
-`internal/gitreview/studio.go`, the checks in `internal/studiorepo`, the command in
-`internal/agentcall/lint.go`; design and phases in
+at `~/studio` when one starts. A push to it isn't staged: its objects wait in a quarantine
+beside the repository while the checker reads them, and move in only when a branch moves; a
+refused push leaves nothing. The receive advertisement hides the branches (their tips are
+`.have` lines), so git sends a push behind its branch too: Studio merges it when the two sides
+changed different files (a merge commit by Studio) and refuses it with `git pull --rebase`
+when they overlap. Nothing is force-pushed or deleted. The checker's problems are the push's
+`remote:` lines; `-o mark-stale` and `-o skip=link|size` change what it does
+([design](design/studio-repository.md#phase-1)). `studio lint` and the clone's pre-push hook send
+the changes over the call socket (`studio_lint`) for the same answer. A chat's commits carry a
+`Chat:` trailer from the clone's prepare-commit-msg hook, and the agent's stop hook pushes what a
+turn left unpushed to `wip/<chat>`. The teammate's profile shows the files, the `wip/` branches
+and the history (**Settings → Knowledge → Studio repository → Open the files**). The forge
+name `studio` is reserved for it: a new forge can't take it (`CheckForge`), and one named so
+before the reservation is shadowed for teammates whose switch is on. Code:
+`internal/gitreview/studio.go` and `studio_push.go`, the checks in `internal/studiorepo`, the
+commands and hooks in `internal/agentcall/lint.go` and `studiohook.go`, the views in
+`internal/api/studio_repo.go`; design and phases in
 [the Studio repository](design/studio-repository.md).
 
 ## Cloning into a sandbox

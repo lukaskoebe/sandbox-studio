@@ -73,6 +73,9 @@ underscores. A path that isn't in the table has no place here: put work of your 
   Studio merges it (a merge commit by Studio); ` + "`git pull`" + ` brings that back. When both change
   the same file, the push is refused: ` + "`git pull --rebase`" + `, then push again.
 - No branch is ever force-pushed or deleted.
+- Git says ` + "`* [new branch]`" + ` for every push: Studio doesn't show a push its branches, so that
+  one behind main still reaches it. For that reason a commit pushed by its hash names the branch
+  in full: ` + "`git push origin <commit>:refs/heads/main`" + `.
 - At the end of each turn, what you changed and didn't push is saved to the branch
   ` + "`wip/<chat>`" + `, never to main. Commit and push to main what you mean to keep.
 - Removing a file other files link to: push with ` + "`git push -o mark-stale`" + `, and Studio marks

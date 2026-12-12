@@ -101,16 +101,23 @@ export function TeammateRepositoryFiles({
             onChange={(b) => setRef(b === "main" ? "" : b)}
           />
         )}
-        {branch?.chat && ref && (
+        {branch && ref.startsWith("wip/") && (
           <p className="text-caption text-muted-foreground">
-            Saved at the end of a turn from{" "}
-            <button
-              type="button"
-              className="underline underline-offset-3 hover:text-foreground"
-              onClick={() => onChat(branch.chat ?? "")}
-            >
-              its chat
-            </button>
+            Saved at the end of a turn{" "}
+            {branch.chat ? (
+              <>
+                from{" "}
+                <button
+                  type="button"
+                  className="underline underline-offset-3 hover:text-foreground"
+                  onClick={() => onChat(branch.chat ?? "")}
+                >
+                  its chat
+                </button>
+              </>
+            ) : (
+              "of a session started by hand"
+            )}
             , {branch.ahead} {branch.ahead === 1 ? "commit" : "commits"} past
             main. It never goes to main by itself.
           </p>

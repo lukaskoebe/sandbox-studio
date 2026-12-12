@@ -136,6 +136,9 @@ func TestStudioRescue(t *testing.T) {
 	if got := s.git(s.bare, "show", "wip/session-abc:memory/x.md"); got != "x" {
 		t.Errorf("wip/session-abc: %q", got)
 	}
+	if msg := s.git(s.bare, "log", "-1", "--format=%B", "wip/session-abc"); strings.Contains(msg, "Chat:") {
+		t.Errorf("a session started by hand names a chat: %s", msg)
+	}
 	// A name that can't be a branch is no rescue.
 	if err := studioRescue(ctx, HookOptions{Home: s.home, Chat: "../x"}, ""); err != nil {
 		t.Errorf("a bad name: %v", err)

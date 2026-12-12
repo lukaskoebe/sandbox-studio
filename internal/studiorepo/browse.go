@@ -263,7 +263,8 @@ func Trailer(message, key string) string {
 type BranchEntry struct {
 	Name string      `json:"name"`
 	Tip  CommitEntry `json:"tip"`
-	// Chat is the chat a wip/<chat> branch keeps the unpushed work of.
+	// Chat is the chat a wip/<chat> branch keeps the unpushed work of; none for
+	// wip/session-<id>, a session started by hand.
 	Chat string `json:"chat,omitempty"`
 	// Ahead counts its commits main doesn't have, at most 100.
 	Ahead int `json:"ahead"`
@@ -271,6 +272,9 @@ type BranchEntry struct {
 
 // WipPrefix starts the branches the guest saves a turn's unpushed work to.
 const WipPrefix = "wip/"
+
+// WipSessionPrefix starts the wip/ branch of a session started by hand, wip/session-<id>.
+const WipSessionPrefix = "session-"
 
 // Branches lists the repository's branches, main first, then by their last commit, newest first.
 func Branches(repo *git.Repository) ([]BranchEntry, error) {
@@ -294,7 +298,8 @@ func Branches(repo *git.Repository) ([]BranchEntry, error) {
 			return nil
 		}
 		b := BranchEntry{Name: r.Name().Short(), Tip: logEntry(c, notes)}
-		if chat, ok := strings.CutPrefix(b.Name, WipPrefix); ok {
+		// wip/session-<id> is a session started by hand, which no chat holds.
+		if chat, ok := strings.CutPrefix(b.Name, WipPrefix); ok && !strings.HasPrefix(chat, WipSessionPrefix) {
 			b.Chat = chat
 		}
 		if b.Name != Branch && !main.IsZero() {

@@ -31,7 +31,7 @@ Open one of its computers and it shows beside the desk, with its terminal, its b
 Choose the caret beside the teammate's name in the bar at the top, then **Settings**, or search for *Iris's settings* with ⌘K. The settings are a list of rows, each saying what it is set to and opening to edit it:
 
 - **Profile**: Identity, Model (the provider, agent and models), Commits as, and Instructions.
-- **Knowledge**: [Memory](../memory/), with **Learn from its chats** and **Tidy every night**, and Tasks.
+- **Knowledge**: [Memory](../memory/), with **Learn from its chats** and **Tidy every night**, Tasks, and the [Studio repository](#the-studio-repository).
 - **Network**: New hosts (its [network level](../network/#security-levels)), **New rules cover** (whether a rule made on one of its requests starts with only the computer that asked, all its computers, or every computer in the environment), and Rules.
 - **Routine and access**: Check-ins, [Turns of the day](#turns-of-the-day), [Browser](../browser/), Secrets, and Copy to another environment.
 
@@ -46,6 +46,12 @@ A teammate can propose new **Instructions** for itself when it learns something 
 Task notes and facts about a project don't go into the instructions: Iris keeps those in [memory](../memory/).
 
 To use the same teammate in another environment, choose **Copy to another environment**. The copy keeps its name, role, avatar, instructions, agent, model, git identity and approval setting; its computers, chats, memory, secrets and keys stay behind.
+
+### The Studio repository
+
+An experiment, off until you tick **Keep a Studio repository** under **Knowledge → Studio repository**: a git repository the teammate's computers clone at `~/studio`, for its notes, projects and one-off reports. Studio checks every push and answers with what to fix, such as a file in the wrong folder, a broken link or a commit not made as the teammate. Two computers that push different files are merged by Studio. What a turn leaves unpushed is saved to a branch of its own, `wip/<chat>`, never to main.
+
+**Open the files** shows the repository: its folders, a report rendered with its links and pictures working, a file's **Source** and **History**, and who made each commit (the teammate, Studio or you) with the chat it came from. The branch menu at the top opens a `wip/` branch. Memory and tasks stay where they are for now.
 
 ## Choose a provider
 

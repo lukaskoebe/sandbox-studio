@@ -152,8 +152,10 @@ func studioRescue(ctx context.Context, o HookOptions, session string) error {
 			args = append(args, "-p", prev)
 		}
 		args = append(args, "-m", "Work in progress at the end of a turn",
-			"-m", "Saved by Studio: what the turn left uncommitted or unpushed in ~/studio. It never goes to main by itself.",
-			"-m", "Chat: "+name)
+			"-m", "Saved by Studio: what the turn left uncommitted or unpushed in ~/studio. It never goes to main by itself.")
+		if o.Chat != "" {
+			args = append(args, "-m", "Chat: "+o.Chat)
+		}
 		commit, err := studioGit(ctx, dir, nil, args...)
 		if err != nil {
 			return "", err

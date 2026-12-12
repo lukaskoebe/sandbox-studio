@@ -1,7 +1,7 @@
 # The Studio repository (design)
 
-Status: decided 2026-12-12; phase 0 (the spike) built behind a per-teammate switch, off by
-default (section "Phase 0 as built"). The rest is a plan. Builds on the [git remote](../git-review.md) and finishes stage 5 of
+Status: decided 2026-12-12; phases 0 and 1 built behind a per-teammate switch, off by
+default (section "As built"). The rest is a plan. Builds on the [git remote](../git-review.md) and finishes stage 5 of
 [gates and grants](gates-and-grants.md).
 
 A teammate's durable state becomes a git repository it works in with the tools it already knows:
@@ -89,7 +89,7 @@ on `main`.
 
 | Committer | Writes | Trailers |
 |---|---|---|
-| the teammate, with its own git identity | everything free, proposals | `Chat: <id>` from the clone's commit template |
+| the teammate, with its own git identity | everything free, proposals | `Chat: <id>` from the clone's `prepare-commit-msg` hook |
 | `Studio Memory` | automatic memory: one commit per extraction run and per dream, never per fact | `Session:`, `Source: inferred` or `consolidation` |
 | the user (the host's git identity) | edits in the UI, merges of proposals, lasting answers to gates | `Approval: <id>` |
 | `Studio` | generated files, copies from the environment, stale-link marks, the daily commits, migrations | `From: <environment commit>` |
@@ -100,8 +100,9 @@ leaked secret, from Settings.
 
 ## The checker
 
-Runs in the receive handler before the ref moves (no staging: the push is received into the bare
-repository itself, and an object of a refused push is garbage for `git gc`). Class rules, sizes
+Runs in the receive handler before the ref moves. The push's objects are received into a
+quarantine beside the bare repository and move into it only when a ref is accepted, so a refused
+push leaves nothing behind. Class rules, sizes
 and secrets look at every new commit against its first parent (a merge commit only at what
 differs from all its parents); links look at the pushed tip. The answer is on the side band:
 
@@ -128,7 +129,7 @@ Each problem has a code:
 | `cron`, `front-matter`, `yaml`, `page` | per type: cron syntax, task and page front matter, YAML against its schema, page sizes | 1–3 |
 | `author` | a commit not authored by the pushing teammate's identity | 1 |
 
-`git push -o skip=<code>` will be allowed for `link` and `size` (logged, shown in the file's
+`git push -o skip=<code>` is allowed for `link` and `size` (logged, shown in the file's
 history), never for `generated`, `gated`, `secret` or `author`. A deliberately removed page is
 pushed with `-o mark-stale`: Studio marks each referrer in place instead of refusing,
 `[deploys](deploys.md "stale since 3f2a9c1: page removed")`. Budget: 300 ms for a usual push.
@@ -156,13 +157,15 @@ refused naming the migration.
 
 When a computer of a teammate with the switch on starts, or the switch is turned on while it
 runs, Studio runs `git clone -c pull.rebase=true -c rebase.autoStash=true -- <remote> studio` in
-the home through the guest's run stream (as the clone into the workspace does) and writes the
-hook, `studio/.git/hooks/pre-push`: `exec studio lint --pre-push "$@"`. A computer that has
-`~/studio` already keeps it. The hook goes only to a guest of Studio's own version, which has
-`studio lint`.
+the home through the guest's run stream (as the clone into the workspace does) and writes two
+hooks: `studio/.git/hooks/pre-push`, `exec studio lint --pre-push "$@"`, and
+`prepare-commit-msg`, which adds `Chat: $STUDIO_CHAT` as a trailer when a chat's agent commits.
+A computer that has `~/studio` already keeps it. The hooks go only to a guest of Studio's own
+version, which has `studio lint` and sets `STUDIO_CHAT`.
 
-Later phases add the commit template (`Chat:`), a pull at session start when the tree is clean,
-and the guest pushing a turn's uncommitted work to `wip/<chat>` (never `main`).
+The agent's hooks keep the clone: at session start a clean clone on `main` is fast-forwarded to
+`origin/main`, and one with changes is left alone while the agent is told what waits; at the end
+of each turn what the turn left uncommitted or unpushed goes to `wip/<chat>` (never `main`).
 
 ## Phases
 
@@ -193,18 +196,20 @@ release as the way back.
 Gates stay the decision API: a held connection or MCP call can't wait for a pull request. What
 changes is that an answer that leaves a lasting grant is written as a commit by the user.
 
-## Phase 0 as built
+## As built
+
+Phases 0 and 1, behind the switch. Nothing reads the files yet: memory, tasks and schedules still
+live in the database.
+
+### Phase 0
 
 - `teammates.studio_repo` (migration 104), `PUT …/teammates/{id}/repository` (step-up, like the
   teammate's other settings), a switch under the teammate's Knowledge settings.
 - `internal/studiorepo`: the layout and classes, the checks, the generated files and `Init`
   (the first commit, as `Studio`).
 - `internal/gitreview/studio.go`: the forge kind's fetch (the host's `git upload-pack`, as for
-  local forges), its receive (fast-forward only, deletes refused, `CheckAndSetReference`), the
-  clone into a computer, and the `studio_lint` call.
-- `internal/agentcall/lint.go`: `studio lint` and `--pre-push`.
-
-Nothing reads the files yet: memory, tasks and schedules still live in the database.
+  local forges), its receive, the clone into a computer, and the `studio_lint` call.
+- `internal/agentcall/lint.go`: `studio lint` and `--pre-push`, listed in `studio --help`.
 
 Measured (2026-12-12, `TestPushLatency`, `BenchmarkPushCheck`, and the handler's log in
 `TestStudioRepositoryPush`): reading and checking a usual push (4 commits, 7 pages) on a
@@ -212,7 +217,89 @@ repository with 2000 earlier commits and 300 linked pages takes 5 to 7 ms; on di
 handler, 3 to 5 ms per push, against 40 ms for the whole `git push`. The commit walk reads only
 the commits near the tips, so it doesn't grow with the history.
 
-Not built in phase 0: the per-type checks (`cron`, front matter, YAML schemas), `author`,
-`-o skip=` and `-o mark-stale`, the server-side merge (a push behind main is refused with
-"git pull --rebase"), the `wip/` rescue, objects of refused pushes kept out of the repository
-(they wait for a `git gc` that nothing runs yet), and removing a deleted teammate's repository.
+### Phase 1
+
+**Layout 2** (`.studio/schema.yaml`): `tasks/<name>/notes/<date>.md`, `projects/<name>/…` and
+`one-time/<date>/…`, where `<date>` is a real day (yyyy-mm-dd) and `<name>` a name of letters,
+digits, dots, dashes and underscores. A path that misses says where it would go
+(`a one-off result goes in a folder per day: one-time/<yyyy-mm-dd>/report.md`). The root README
+lists the layout, the pushing rules and the checks; `memory/`, `tasks/`, `projects/` and
+`one-time/` have a README each with an example. Every request that opens a repository runs
+`studiorepo.Upgrade`: when the files Studio writes differ from main's, Studio commits the new
+ones, with the layout's changelog as the message (`Studio repository layout 2`), so older
+repositories move to layout 2 the first time they are used.
+
+**Receive** (`internal/gitreview/studio_push.go`):
+
+- *Quarantine*: objects land in `<repo>.git/quarantine-<random>/`; checks and merges read it
+  layered over the repository. When a ref is accepted the loose objects and packs move in (each
+  `.idx` before its `.pack`); a refused push removes the directory. Leftovers older than an hour
+  go when the repository is next opened. Chosen over a `git gc` schedule: nothing accumulates,
+  and there is no gc to run or to race with a push.
+- *Hidden branches*: the receive advertisement lists no branch, only their tips as `.have`
+  lines (git's `receive.hideRefs`). git then sends every push, also one behind its branch, and
+  Studio merges or refuses it with its own answer instead of git's "fetch first". The costs:
+  git prints `* [new branch]` for every push, a push by hash names the branch in full
+  (`git push origin <commit>:refs/heads/main`), and a client-side delete fails with "remote ref
+  does not exist" before Studio sees it (deletes were refused anyway). The root README says so.
+- *Server-side merge*, on every branch: a push whose branch moved since it was based merges when
+  the files each side changed since their merge base don't overlap. Identical changes on both
+  sides are not an overlap; a file one side changes into a folder the other writes in is. The
+  merge commit is Studio's, parents the branch's tip then the push, message `Merge <teammate>'s
+  push into main` with the commits it brought. The answer says so: "main had 1 newer commit by
+  Studio; Studio merged your push with them. git pull to get them." An overlap is refused naming
+  the files and who changed them, with `git pull --rebase`. No merge base, or several, is
+  refused the same way. A push main already contains is accepted without moving anything ("main
+  has these commits already").
+- *Push options*: `-o mark-stale` turns "links to a file this push removes" into a warning, and
+  Studio commits the marks on top of the push as `Studio`:
+  `[deploys](deploys.md "stale since 3f2a9c1: page removed")` (`file removed` outside
+  `memory/`), the commit the one that removed it, an existing title replaced. A push that adds a
+  file takes the marks off links whose file is back, also without the option. `-o skip=link`
+  and `-o skip=size` turn those errors into warnings ending "(pushed past it with
+  -o skip=link)"; the push is logged and a git note in `refs/notes/studio` on its tip names what
+  was skipped, which the history shows. Any other skip, or an unknown option, refuses the whole
+  push, naming the options there are. At most 16 options.
+- *Author*: every new commit's author email must be the teammate's git email, compared without
+  case, or the host's when the teammate commits as the host. A teammate without a git email
+  isn't checked. The message gives both commands that mend it (`--amend --reset-author` for the
+  last commit, `rebase -r --exec` for all). `studio lint` can't check it: it sends files, not
+  commits.
+- A push that updates several refs lands its objects if any ref is accepted; each ref has its own
+  answer.
+
+**Clone and hooks** (`internal/agentcall/studiohook.go`, `internal/gitreview/studio.go`):
+
+- `STUDIO_CHAT` is in a chat agent's environment beside the git header; the clone's
+  `prepare-commit-msg` hook adds `Chat: <id>` with `git interpret-trailers --if-exists
+  addIfDifferent`, so `-m` commits get it too (a commit template would miss those) and an amend
+  doesn't repeat it.
+- Session start: in parallel with Studio's answer, a clean clone on `main` fetches and
+  fast-forwards; changes, unpushed commits or a diverged main become a line of the agent's
+  context. A clone on another branch is left alone.
+- End of turn: when `~/studio` has changes or commits no `origin/*` has, the stop hook writes
+  the working tree (untracked files too, ignored ones not) through an index of its own, commits
+  it as the teammate with parents `HEAD` and the branch's last rescue, and pushes it to
+  `wip/<chat>` with `--no-verify` (`wip/session-<id>` for a session started by hand). The
+  clone's index, working tree and HEAD are untouched, a second rescue of the same state pushes
+  nothing, and a branch moved elsewhere is fetched and pushed on once more. The checks run on
+  wip branches as on any other (gated files aside); a rescue they refuse stays in the clone.
+- Removing a teammate removes its repository; removing an environment removes all of them.
+
+**Files view** (`internal/api/studio_repo.go`, `web/src/components/teammate/repository.tsx`):
+`GET …/teammates/{id}/repository` (tree and branches, `?ref=` a branch or a full commit),
+`…/repository/file`, `…/repository/log` (a path's or the branch's history, 50 at a time, each
+commit marked as the teammate's, Studio's, the user's or another's, with its `Chat:` trailer and
+note), and `…/repository/raw` (pictures inline, everything else as an attachment, under
+`default-src 'none'`). All are Read-tier. The teammate's profile has a Studio repository sheet
+(`?profile=repository&open=<path>`), opened from the settings row: the tree, a branch picker
+for `wip/` branches with the chat they came from, a file rendered (markdown) or highlighted, its
+source and history. A report's relative links open the files they name, a stale-marked one
+shows its title, and one whose file is gone is struck through; relative pictures show from the
+raw endpoint. HTML files show as source: rendering one is postponed (see below).
+
+### Not built yet
+
+- Rendering an HTML report (`one-time/<date>/report.html`): it needs a sandboxed frame on its own
+  origin, a security posture for the user to decide. Until then it shows as source and downloads.
+- The per-type checks (`cron`, front matter, YAML schemas) and everything of phases 2–5.

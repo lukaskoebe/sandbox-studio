@@ -282,7 +282,7 @@ func TestBrowse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, h := range map[string]plumbing.Hash{"main": c, "wip/c-123": b} {
+	for name, h := range map[string]plumbing.Hash{"main": c, "wip/c-123": b, "wip/session-9": a} {
 		if err := tr.r.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName(name), h)); err != nil {
 			t.Fatal(err)
 		}
@@ -333,7 +333,8 @@ func TestBrowse(t *testing.T) {
 		t.Errorf("log of everything: %+v %v", all, more)
 	}
 	branches, err := Branches(tr.r)
-	if err != nil || len(branches) != 2 || branches[0].Name != "main" || branches[1].Chat != "c-123" || branches[1].Ahead != 0 {
+	if err != nil || len(branches) != 3 || branches[0].Name != "main" || branches[1].Chat != "c-123" || branches[1].Ahead != 0 ||
+		branches[2].Name != "wip/session-9" || branches[2].Chat != "" {
 		t.Errorf("branches: %+v %v", branches, err)
 	}
 	if Trailer("x\n\nChat: a\nChat: b\n", "chat") != "b" || Trailer("Chat: a", "Chat") != "" {
