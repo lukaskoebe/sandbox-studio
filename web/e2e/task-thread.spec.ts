@@ -131,9 +131,11 @@ test("a task's runs continue one thread: each starts with a divider, and a quiet
     "POST",
     `/api/environments/${env}/teammates/${teammate}/tasks/${task.id}/run`
   )
+  // Its turn is over (marks waits for the thread to be idle), and it ended the thread's quiet.
   await expect
     .poll(async () => (await runs.marks(thread))?.length, { timeout: 30_000 })
     .toBe(3)
+  expect((await runs.log(thread)).chat.quiet).toBeFalsy()
   // A quiet run after it doesn't hide that news, which nobody saw yet.
   await runs.due(thread, 4)
   await expect.poll(async () => (await runs.log(thread)).chat.quiet).toBe(true)

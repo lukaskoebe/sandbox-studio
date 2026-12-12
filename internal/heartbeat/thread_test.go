@@ -401,6 +401,77 @@ func TestAQuietRunKeepsTheNewsBefore(t *testing.T) {
 	}
 }
 
+// endsBeforeLogged starts a run into thread with start and ends its turn while the run is not
+// logged yet: the agent answered before Studio wrote the run down. It returns the thread then,
+// and the turn's verdict is in f.lastNews.
+func (f *fixture) endsBeforeLogged(thread string, start func(context.Context) error) store.Chat {
+	f.t.Helper()
+	f.chats.mu.Lock()
+	f.chats.gate, f.chats.entered = make(chan struct{}), make(chan struct{}, 1)
+	f.chats.mu.Unlock()
+	done := make(chan error, 1)
+	go func() { done <- start(context.Background()) }()
+	<-f.chats.entered // the run's turn runs; the run isn't logged until Send returns
+	c := f.endTurnWith(thread, false, "end_turn", usage(1000))
+	close(f.chats.gate)
+	if err := <-done; err != nil {
+		f.t.Fatal(err)
+	}
+	f.chats.mu.Lock()
+	f.chats.gate = nil
+	f.chats.mu.Unlock()
+	return c
+}
+
+// A run whose turn ends before Studio logged it is judged as any: Run now is the user's ask,
+// news that ends the thread's quiet and that a quiet run after it doesn't hide, and a quiet run
+// is quiet, marked so in its log too, and keeps the news before it.
+func TestARunThatEndsBeforeItIsLogged(t *testing.T) {
+	quiet := daily
+	quiet.Quiet = true
+	t.Run("Run now", func(t *testing.T) {
+		f := newFixture(t)
+		f.sandbox(runtime.StatusRunning, true)
+		task := f.due(f.scheduled("Inbox", quiet, f.now))
+		thread := task.RunChatID
+		if c := f.endTurnWith(thread, false, "end_turn", usage(1000)); !c.Quiet {
+			t.Fatalf("the first run: %+v", c)
+		}
+		news := f.endsBeforeLogged(thread, func(ctx context.Context) error {
+			_, err := f.svc.RunNow(ctx, f.env.ID, f.teammate.ID, task.ID)
+			return err
+		})
+		if news.Quiet || !f.lastNews {
+			t.Fatalf("Run now left the thread quiet: %+v, news %v", news, f.lastNews)
+		}
+		f.next(task)
+		c := f.endTurnWith(thread, false, "end_turn", usage(1000))
+		if !c.Quiet || c.NewsRev == 0 || c.NewsRev > news.Rev {
+			t.Fatalf("after a quiet run: news rev %d, Run now's news at rev %d: %+v", c.NewsRev, news.Rev, c)
+		}
+	})
+	t.Run("a quiet run", func(t *testing.T) {
+		f := newFixture(t)
+		f.sandbox(runtime.StatusRunning, true)
+		task := f.due(f.scheduled("Inbox", quiet, f.now))
+		thread := task.RunChatID
+		news := f.endTurnWith(thread, true, "end_turn", usage(1000))
+		if news.Quiet {
+			t.Fatalf("the run with news: %+v", news)
+		}
+		f.now = *task.NextRunAt
+		c := f.endsBeforeLogged(thread, func(ctx context.Context) error {
+			return f.svc.Due(ctx, task, f.now)
+		})
+		if !c.Quiet || f.lastNews || c.NewsRev == 0 || c.NewsRev > news.Rev {
+			t.Fatalf("the quiet run: news %v, news rev %d, the news at rev %d: %+v", f.lastNews, c.NewsRev, news.Rev, c)
+		}
+		if runs := f.runs(task); len(runs) != 2 || !runs[0].Quiet || runs[0].TurnSeq != 2 {
+			t.Fatalf("runs: %+v", runs)
+		}
+	})
+}
+
 // Studio's /compact comes right after the run or not at all: not behind a message of the user's
 // that waits, and a compaction turn someone wrote in is theirs, news that ends the quiet.
 func TestCompactionLeavesTheUsersConversation(t *testing.T) {

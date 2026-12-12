@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -407,7 +406,8 @@ func (s *Store) StartTask(ctx context.Context, envID, id string) error {
 	return err
 }
 
-// AddTaskRun logs a run of a task.
+// AddTaskRun logs a run of a task. A run is logged once its message went into its chat, and
+// its turn may have ended by then: the run is as quiet as its message says (SetTaskRunsQuiet).
 func (s *Store) AddTaskRun(ctx context.Context, r TaskRun) (TaskRun, error) {
 	if r.ID == "" {
 		r.ID = NewID()
@@ -416,11 +416,16 @@ func (s *Store) AddTaskRun(ctx context.Context, r TaskRun) (TaskRun, error) {
 	if r.DueAt != nil {
 		due = r.DueAt.Unix()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO task_runs (id, environment_id, teammate_id, task_id, due_at, at, outcome, reason, chat_id, turn_seq)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, r.ID, r.EnvironmentID, r.TeammateID, r.TaskID, due, r.At.Unix(), r.Outcome, r.Reason, nullable(r.ChatID),
-		turnSeq(r.TurnSeq))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO task_runs (id, environment_id, teammate_id, task_id, due_at, at, outcome, reason, chat_id, turn_seq, quiet)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IFNULL(`+runMessageQuiet+`, 0))`, r.ID, r.EnvironmentID, r.TeammateID, r.TaskID, due, r.At.Unix(), r.Outcome, r.Reason, nullable(r.ChatID),
+		turnSeq(r.TurnSeq), r.ChatID, r.ID)
 	return r, err
 }
+
+// runMessageQuiet is the quiet mark of a run's message in its chat, from the parameters chat ID
+// and run ID; NULL while there is none.
+const runMessageQuiet = `(SELECT json_extract(CAST(i.body AS TEXT), '$.run.quiet') FROM chat_items i WHERE i.chat_id = ? AND i.kind = 'user'
+	AND json_valid(CAST(i.body AS TEXT)) AND json_extract(CAST(i.body AS TEXT), '$.run.runId') = ? ORDER BY i.seq LIMIT 1)`
 
 // turnSeq is a run's turn as the column keeps it: NULL for none.
 func turnSeq(seq int) any {
@@ -433,8 +438,8 @@ func turnSeq(seq int) any {
 // UpdateTaskRun rewrites a logged run's outcome, reason, time and chat: a run skipped for a
 // reason the user can fix, which started once it was fixed or was missed when its hour passed.
 func (s *Store) UpdateTaskRun(ctx context.Context, r TaskRun) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE task_runs SET outcome = ?, reason = ?, at = ?, chat_id = ?, turn_seq = ? WHERE environment_id = ? AND id = ?",
-		r.Outcome, r.Reason, r.At.Unix(), nullable(r.ChatID), turnSeq(r.TurnSeq), r.EnvironmentID, r.ID)
+	res, err := s.db.ExecContext(ctx, "UPDATE task_runs SET outcome = ?, reason = ?, at = ?, chat_id = ?, turn_seq = ?, quiet = IFNULL("+runMessageQuiet+", quiet) WHERE environment_id = ? AND id = ?",
+		r.Outcome, r.Reason, r.At.Unix(), nullable(r.ChatID), turnSeq(r.TurnSeq), r.ChatID, r.ID, r.EnvironmentID, r.ID)
 	if err != nil {
 		return err
 	}
@@ -474,14 +479,6 @@ func (s *Store) PruneTaskRuns(ctx context.Context, before time.Time, keep int) e
 		(SELECT rowid, ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY at DESC, rowid DESC) AS n FROM task_runs) WHERE n <= ?)`,
 		before.Unix(), max(keep, 1))
 	return err
-}
-
-// TaskRunsOfTurn returns the logged runs that went into turn seq of a chat, oldest first: its
-// own run, and the ones sent into it while it ran.
-func (s *Store) TaskRunsOfTurn(ctx context.Context, envID, chatID string, seq int) ([]TaskRun, error) {
-	runs, err := s.taskRuns(ctx, "r.environment_id = ? AND r.chat_id = ? AND r.turn_seq = ?", 100, envID, chatID, seq)
-	slices.Reverse(runs)
-	return runs, err
 }
 
 // LastTaskRunOfChat returns the latest logged run that went into a chat.
@@ -549,10 +546,13 @@ func (s *Store) SetTaskRunsQuiet(ctx context.Context, envID, chatID string, runI
 			}
 		}
 		// A chat that turns quiet keeps the rev of the news before its quiet runs: the latest
-		// change of the turns before the first of them.
+		// change of the turns before the first of them, the turn of its message (the run may
+		// not be logged yet).
 		_, err := tx.ExecContext(ctx, `UPDATE chats SET news_rev = CASE WHEN NOT ? THEN 0 WHEN quiet THEN news_rev ELSE IFNULL((
 				SELECT MAX(t.rev, IFNULL((SELECT MAX(i.rev) FROM chat_items i WHERE i.turn_id = t.id), 0)) FROM chat_turns t
-				WHERE t.chat_id = chats.id AND t.seq < (SELECT MIN(r.turn_seq) FROM task_runs r WHERE r.chat_id = chats.id AND r.id IN (SELECT value FROM json_each(?)))
+				WHERE t.chat_id = chats.id AND t.seq < (SELECT MIN(rt.seq) FROM chat_items ri JOIN chat_turns rt ON rt.id = ri.turn_id
+					WHERE ri.chat_id = chats.id AND ri.kind = 'user' AND json_valid(CAST(ri.body AS TEXT))
+					AND json_extract(CAST(ri.body AS TEXT), '$.run.runId') IN (SELECT value FROM json_each(?)))
 				ORDER BY 1 DESC LIMIT 1), 0) END,
 			quiet = ? WHERE environment_id = ? AND id = ?`, quiet, ids(runIDs), quiet, envID, chatID)
 		return err

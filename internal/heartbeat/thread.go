@@ -245,7 +245,7 @@ func halfFull(u *chat.TurnUsage) bool {
 // compact sends Studio's /compact into the task's thread c after the turn t of run, when t
 // left the context at least half full and the harness compacts on request. It goes once the
 // turn is over, before anything else waits for the chat.
-func (s *Service) compact(ctx context.Context, c store.Chat, t store.ChatTurn, run store.TaskRun) {
+func (s *Service) compact(ctx context.Context, c store.Chat, t store.ChatTurn, run chat.FromRun) {
 	if !halfFull(chat.TurnView(t).Usage) || s.Plan == nil {
 		return
 	}
@@ -269,7 +269,7 @@ func (s *Service) compact(ctx context.Context, c store.Chat, t store.ChatTurn, r
 	if last, err := s.Store.LastChatTurn(ctx, c.ID); err != nil || last.Seq != t.Seq {
 		return
 	}
-	from := &chat.FromRun{TaskID: task.ID, RunID: run.ID, DueAt: run.DueAt, At: s.now(), Compact: true}
+	from := &chat.FromRun{TaskID: task.ID, RunID: run.RunID, DueAt: run.DueAt, At: s.now(), Compact: true}
 	if _, _, err := s.Chats.Enqueue(ctx, c.EnvironmentID, c.ID, launch, chat.Prompt{Text: CompactPrompt, Run: from, First: true}, nil); err != nil {
 		s.log().Warn("task runs: compact the thread", "chat", c.ID, "err", err)
 	}
