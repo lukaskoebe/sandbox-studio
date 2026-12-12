@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Scheduled runs continue one thread.** A task's runs now go into one chat titled after the
+  task, and the teammate keeps the conversation from run to run. Each run starts with a divider
+  and a quiet run folds to it; quiet runs no longer notify or hide news you haven't seen. Studio
+  compacts the conversation once it is half full, never in the middle of yours, or starts a new
+  session in the same thread carrying the last run's report as fenced data. A run due while the
+  last one works goes into it as a message, or shows as queued and is logged skipped with the
+  reason if it never goes. Turn off **Continue in one thread** in the task's dialog (or write
+  `thread=new` in its schedule file) to give every run a chat of its own.
 - **Memory move check: fair, and it gives up honestly.** Before comparing, the check embeds the
   teammate's memory that isn't embedded yet; if it can't in time, both sides are compared by
   keywords and the result says why. Each query is embedded once for both sides, a check you leave
