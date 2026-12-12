@@ -76,6 +76,12 @@ function onModel(model: string | undefined) {
  * What it does and when: "every 4 h, 09:00–18:00", "every weekday at 09:00, 2 of 5 runs", with
  * the model it starts on when that isn't the default.
  */
+/** Whether a schedule's runs share a thread; nothing for one that runs once. */
+function threadWords(s: NonNullable<Routine["schedule"]>) {
+  if (s.repeat === "once" || s.runs === 1) return ""
+  return s.thread === "new" ? " · a thread per run" : " · one thread"
+}
+
 function what(r: Routine) {
   switch (r.kind) {
     case "checkin": {
@@ -86,6 +92,7 @@ function what(r: Routine) {
       return (
         lower(scheduleSentence(r.schedule!)) +
         scheduleEnd(r.schedule!, r.scheduleRuns ?? 0) +
+        threadWords(r.schedule!) +
         (r.schedule!.quiet ? " · quiet" : "") +
         onModel(r.schedule!.model)
       )

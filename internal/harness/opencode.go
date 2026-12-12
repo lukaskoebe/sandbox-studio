@@ -187,3 +187,6 @@ func (OpenCode) ACPMCPServers() []acp.MCPServer { return nil }
 // IDs), credentials and logs are under the XDG data dir, the TUI's state under the XDG state
 // dir.
 func (OpenCode) StateDirs() []string { return hookFormat(teammates.HarnessOpenCode).StateDirs }
+
+// CompactsOnRequest: OpenCode's agent takes /compact (docs/harnesses.md#context-and-compacting).
+func (OpenCode) CompactsOnRequest() bool { return true }

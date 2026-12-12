@@ -143,6 +143,8 @@ export function runLabel(r: TaskRun, title: string) {
       return r.quiet ? `Ran “${title}”, quiet` : `Ran “${title}”`
     case "done":
       return `Ran “${title}”, done`
+    case "queued":
+      return `Queued the run of “${title}” behind the turn in its thread`
     case "skipped":
       return `Skipped the run of “${title}”: ${r.reason}`
     case "missed":

@@ -28,7 +28,7 @@ type TaskInput struct {
 	Details  string              `json:"details,omitempty" maxLength:"8192" doc:"Markdown, at most 8 KiB"`
 	Due      string              `json:"due,omitempty" maxLength:"10" doc:"A day, YYYY-MM-DD"`
 	Status   string              `json:"status,omitempty" enum:"open,in_progress,done"`
-	Schedule *store.TaskSchedule `json:"schedule,omitempty" doc:"When the task runs in a chat of its own; absent for none. A PUT without it keeps the schedule"`
+	Schedule *store.TaskSchedule `json:"schedule,omitempty" doc:"When the task runs, in its thread; absent for none. A PUT without it keeps the schedule"`
 	// SandboxID is where the runs go; empty for the teammate's latest sandbox.
 	SandboxID string `json:"sandboxId,omitempty" doc:"The sandbox the runs go to; empty for the teammate's latest"`
 	// RemoveSchedule, on a PUT, takes the schedule away, which leaving it out no longer does.
@@ -81,6 +81,9 @@ func Merge(old store.Task, in TaskInput, sent map[string]json.RawMessage) TaskIn
 		}
 		if !has(fields, "model") {
 			in.Schedule.Model = old.Schedule.Model
+		}
+		if !has(fields, "thread") {
+			in.Schedule.Thread = old.Schedule.Thread
 		}
 	}
 	return in
@@ -314,7 +317,7 @@ func (s *Service) schedule(ctx context.Context, t *store.Task, in TaskInput, old
 }
 
 // sameTimes reports whether two schedules run at the same times: they differ at most in
-// whether the runs are quiet and the model they run on.
+// whether the runs are quiet, the model they run on and the thread they go into.
 func sameTimes(a, b *store.TaskSchedule) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -322,11 +325,12 @@ func sameTimes(a, b *store.TaskSchedule) bool {
 	x, y := *a, *b
 	x.Quiet, y.Quiet = false, false
 	x.Model, y.Model = "", ""
+	x.Thread, y.Thread = "", ""
 	return reflect.DeepEqual(x, y)
 }
 
 // sameRules reports whether two schedules run at the same times when they run: they differ at
-// most in whether they are paused and their runs quiet.
+// most in whether they are paused, their runs quiet, their model and their thread.
 func sameRules(a, b *store.TaskSchedule) bool {
 	x, y := *a, *b
 	x.Paused, y.Paused = false, false

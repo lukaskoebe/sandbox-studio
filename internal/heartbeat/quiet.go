@@ -5,57 +5,121 @@ import (
 	"errors"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/acp"
+	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
 // TurnEnded is told that a turn of a chat ended, before the chat is idle again
 // (chat.Service.OnTurnEnd); changed says whether it changed the sandbox's files, or may have.
-// The first turn of a scheduled run of a quiet schedule marks the run and its chat quiet when
+// It reports whether the turn is news the user is told of: a quiet run and Studio's own
+// /compact aren't.
+//
+// Quiet is judged per run: the turn a scheduled run of a quiet schedule started is quiet when
 // Studio's own records show it did nothing the user must see: it ended normally, raised no card,
 // called no MCP tool that doesn't only read, pushed nothing and changed no files. The agent's
-// word doesn't count. A later turn of the chat, the user's or the agent's own, ends the quiet.
-func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) {
+// word doesn't count. Its run, its message in the thread and the thread are marked quiet; a
+// thread is as quiet as its latest run. A later turn of the user's or the agent's own in the
+// thread ends the quiet. A run that left the context at least half full is followed by
+// Studio's /compact (thread.go).
+func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) bool {
 	if c.TaskID == "" {
-		return
+		return true
 	}
 	ctx := context.Background()
-	if t.Seq > 1 {
-		if c.Quiet {
-			if err := s.Store.SetChatQuiet(ctx, c.ID, false); err != nil {
-				s.log().Warn("task runs: unmark a quiet run", "chat", c.ID, "err", err)
-			}
-			s.publish(c.EnvironmentID)
-		}
-		return
-	}
-	quiet, err := s.quiet(ctx, c, t, changed)
+	runIDs, first, compact, user, err := s.turnRuns(ctx, c, t)
 	if err != nil {
-		s.log().Warn("task runs: was the run quiet", "chat", c.ID, "err", err)
-		return
+		s.log().Warn("task runs: the runs of a turn", "chat", c.ID, "err", err)
+		return true
 	}
-	if !quiet {
-		return
+	if compact && !user {
+		return false // Studio's own, after the run
 	}
-	if err := s.Store.SetChatQuiet(ctx, c.ID, true); err != nil {
-		s.log().Warn("task runs: mark a quiet run", "chat", c.ID, "err", err)
+	if len(runIDs) == 0 {
+		// The user's turn, or the agent's own, in the thread: its latest run isn't quiet now.
+		if c.Quiet {
+			if last, err := s.Store.LastTaskRunOfChat(ctx, c.EnvironmentID, c.ID); err == nil {
+				s.markRuns(ctx, c, []string{last.ID}, false)
+			}
+		}
+		return true
+	}
+	for _, id := range runIDs {
+		if err := s.Store.SetTaskRunTurn(ctx, c.EnvironmentID, id, t.Seq); err != nil {
+			s.log().Warn("task runs: record a run's turn", "chat", c.ID, "err", err)
+		}
+	}
+	runs, err := s.Store.TaskRunsOfTurn(ctx, c.EnvironmentID, c.ID, t.Seq)
+	if err != nil || len(runs) == 0 {
+		return true
+	}
+	quiet := false
+	if first && !user { // a turn someone wrote in is theirs too
+		if quiet, err = s.quiet(ctx, c, t, changed, runs); err != nil {
+			s.log().Warn("task runs: was the run quiet", "chat", c.ID, "err", err)
+		}
+	}
+	if quiet || c.Quiet {
+		ids := make([]string, len(runs))
+		for i, r := range runs {
+			ids[i] = r.ID
+		}
+		s.markRuns(ctx, c, ids, quiet)
+	}
+	s.compact(ctx, c, t, runs[len(runs)-1])
+	return !quiet
+}
+
+// turnRuns reads the runs whose messages went into turn t of chat c, from the messages: first
+// says the turn's own message is a run's, compact that it is Studio's /compact, and user that
+// a message in it is no run's: someone wrote in the turn.
+func (s *Service) turnRuns(ctx context.Context, c store.Chat, t store.ChatTurn) (ids []string, first, compact, user bool, err error) {
+	items, err := s.Store.ChatItems(ctx, c.ID, t.ID)
+	if err != nil {
+		return nil, false, false, false, err
+	}
+	seen := false
+	for _, it := range items {
+		if it.Kind != chat.KindUser {
+			continue
+		}
+		u := chat.ItemView(it).User
+		own := !seen
+		seen = true
+		if u == nil || u.Run == nil {
+			user = true
+			continue
+		}
+		if u.Run.Compact {
+			compact = compact || own
+			continue
+		}
+		first = first || own
+		ids = append(ids, u.Run.RunID)
+	}
+	return ids, first, compact, user, nil
+}
+
+func (s *Service) markRuns(ctx context.Context, c store.Chat, ids []string, quiet bool) {
+	if err := s.Chats.MarkRuns(ctx, c.EnvironmentID, c.ID, ids, quiet); err != nil {
+		s.log().Warn("task runs: mark runs quiet", "chat", c.ID, "quiet", quiet, "err", err)
 		return
 	}
 	s.publish(c.EnvironmentID)
 }
 
-// quiet decides whether the first turn t of chat c, a task's run, was quiet.
-func (s *Service) quiet(ctx context.Context, c store.Chat, t store.ChatTurn, changed bool) (bool, error) {
+// quiet decides whether turn t of chat c, which runs started, was quiet: each is a scheduled
+// run of a quiet schedule (Run now is the user's ask, so it is news), and the turn did nothing
+// the user must see.
+func (s *Service) quiet(ctx context.Context, c store.Chat, t store.ChatTurn, changed bool, runs []store.TaskRun) (bool, error) {
 	if changed || t.StopReason != acp.StopEndTurn {
 		return false, nil
 	}
-	run, err := s.Store.TaskRunOfChat(ctx, c.EnvironmentID, c.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
+	for _, r := range runs {
+		if r.DueAt == nil {
+			return false, nil
+		}
 	}
-	if err != nil || run.DueAt == nil {
-		return false, err // Run now: the user asked for it, so it is news
-	}
-	task, err := s.Store.Task(ctx, c.EnvironmentID, run.TaskID)
+	task, err := s.Store.Task(ctx, c.EnvironmentID, runs[0].TaskID)
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
 	}

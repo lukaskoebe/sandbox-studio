@@ -2,9 +2,12 @@ package heartbeat
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -57,23 +60,44 @@ func TestAScheduleEndsOnItsLastDay(t *testing.T) {
 	}
 }
 
-// endTurn runs and ends a turn of a run's chat as the chat service would, and tells the
-// service.
-func (f *fixture) endTurn(chatID string, changed bool, reason string) store.Chat {
+// endTurn ends the running turn of a run's chat as the chat service would, tells the service
+// and leaves the chat idle; with user, the user writes in the chat first, a turn of its own.
+func (f *fixture) endTurn(chatID string, changed bool, reason string, user ...string) store.Chat {
+	f.t.Helper()
+	return f.endTurnWith(chatID, changed, reason, nil, user...)
+}
+
+// endTurnWith is endTurn with the turn's usage.
+func (f *fixture) endTurnWith(chatID string, changed bool, reason string, usage *chat.TurnUsage, user ...string) store.Chat {
 	f.t.Helper()
 	ctx := context.Background()
-	turn, err := f.st.StartChatTurnOn(ctx, chatID, store.OriginChat, "", "")
+	turn, err := f.st.LastChatTurn(ctx, chatID)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if turn, err = f.st.EndChatTurn(ctx, chatID, turn.ID, reason, nil); err != nil {
+	if len(user) > 0 {
+		if turn, err = f.chats.turn(ctx, chatID, chat.Prompt{Text: user[0]}); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	var raw []byte
+	if usage != nil {
+		if raw, err = json.Marshal(usage); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	if turn, err = f.st.EndChatTurn(ctx, chatID, turn.ID, reason, raw); err != nil {
 		f.t.Fatal(err)
 	}
 	c, err := f.st.Chat(ctx, f.env.ID, chatID)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	f.svc.TurnEnded(c, turn, changed)
+	f.lastNews = f.svc.TurnEnded(c, turn, changed)
+	// The chat is idle again once the turn is over.
+	if _, err := f.st.SetChatState(ctx, f.env.ID, chatID, store.ChatIdle, store.ChatRunning); err != nil && !errors.Is(err, store.ErrConflict) {
+		f.t.Fatal(err)
+	}
 	if c, err = f.st.Chat(ctx, f.env.ID, chatID); err != nil {
 		f.t.Fatal(err)
 	}
@@ -134,8 +158,11 @@ func TestQuietRuns(t *testing.T) {
 			if !tc.quiet {
 				return
 			}
+			if f.lastNews {
+				t.Fatal("a quiet run was news")
+			}
 			// The user writes in it: it is a quiet run no more.
-			if c := f.endTurn(run.ChatID, false, "end_turn"); c.Quiet {
+			if c := f.endTurn(run.ChatID, false, "end_turn", "Thanks"); c.Quiet {
 				t.Fatal("a later turn left the run quiet")
 			}
 		})

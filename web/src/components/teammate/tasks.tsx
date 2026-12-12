@@ -162,7 +162,7 @@ export function TeammateTasks({
         <p className="text-xs text-muted-foreground">
           What {name} works on. Its open tasks are what a check-in gives it to
           do, and it can add its own. A task with a schedule runs at its own
-          times instead, each time in a new chat: it is among the routines.
+          times instead, in the task&apos;s thread: it is among the routines.
         </p>
         {tasks.isPending ? (
           <Spinner className="mx-auto block" />

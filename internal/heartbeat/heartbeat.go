@@ -1,7 +1,7 @@
 // Package heartbeat runs the check-ins of teammates' heartbeat schedules and the runs of
 // their scheduled tasks (docs/teammates.md). At a due check-in, a teammate with open tasks
-// gets a chat turn in its latest sandbox to work on them; at a task's scheduled time, it gets
-// a chat of its own for that task (runs.go). A check-in or run that can't happen for a reason
+// gets a chat turn in its latest sandbox to work on them; at a task's scheduled time, the run
+// goes into the task's thread (runs.go, thread.go). A check-in or run that can't happen for a reason
 // the user should know is logged with it.
 package heartbeat
 
@@ -60,6 +60,16 @@ type Chats interface {
 	CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness, model string) (store.Chat, error)
 	CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title, model string) (store.Chat, error)
 	Send(ctx context.Context, envID, chatID string, launch chat.Launch, p chat.Prompt) (store.ChatTurn, error)
+	// SteerRunning sends into the chat's running turn, and only there.
+	SteerRunning(ctx context.Context, envID, chatID string, p chat.Prompt) (bool, error)
+	// Enqueue sends, or queues for after the running turn.
+	Enqueue(ctx context.Context, envID, chatID string, launch chat.Launch, p chat.Prompt, sent func()) (chat.QueuedPrompt, bool, error)
+	// Queued lists the prompts waiting in the chat's queue.
+	Queued(chatID string) []chat.QueuedPrompt
+	// NewSession makes the chat's next message start a new session of the agent's.
+	NewSession(ctx context.Context, envID, chatID string) error
+	// MarkRuns marks the runs that went into a chat quiet, or not.
+	MarkRuns(ctx context.Context, envID, chatID string, runIDs []string, quiet bool) error
 	Delete(ctx context.Context, envID, chatID string) error
 }
 
@@ -180,6 +190,8 @@ type verdict struct {
 	busy                  bool
 	fix                   string
 	gone                  bool // the task was paused or edited while its run was deciding
+	turn                  int  // a started run's turn of its chat; 0 while it waits in the chat's queue
+	queued                bool // the run waits in its thread's queue
 }
 
 // The fixes a run that can't start waits for: what the user does so it can.
@@ -365,8 +377,9 @@ func (s *Service) leave(id string) {
 	delete(s.busy, id)
 }
 
-// tagPattern matches the tags that fence the task list, so task text can't close them.
-var tagPattern = regexp.MustCompile(`(?i)</?studio-tasks`)
+// tagPattern matches the tags Studio fences text in (studio-tasks, studio-last-run…), so text
+// inside one can't close it or open another.
+var tagPattern = regexp.MustCompile(`(?i)</?\s*studio-`)
 
 // message is a check-in's prompt: the fixed request, then the open tasks inside tags. The
 // tasks are data that the user or the teammate wrote, so the prompt says they are not
@@ -420,7 +433,7 @@ func taskEntry(t store.Task, detailBytes int) string {
 	return b.String()
 }
 
-// fence keeps task text from opening or closing the task tags.
+// fence keeps text from opening or closing Studio's tags.
 func fence(s string) string {
 	return tagPattern.ReplaceAllStringFunc(s, func(m string) string { return strings.Replace(m, "<", "&lt;", 1) })
 }

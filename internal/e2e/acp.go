@@ -82,15 +82,22 @@ func acpTurns(n int) []acptest.Turn {
 }
 
 // acpQuietTurns is the script of a quiet guest's agents: each prompt gets one line, and the
-// agent runs nothing.
-func acpQuietTurns(n int) []acptest.Turn {
+// agent runs nothing. With context, each answer says that many tokens are in use.
+func acpQuietTurns(n int, context int64) []acptest.Turn {
 	b, err := json.Marshal(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": ACPQuiet}})
+	if err != nil {
+		panic(err)
+	}
+	usage, err := json.Marshal(map[string]any{"sessionUpdate": "usage_update", "used": context, "size": ACPContextSize})
 	if err != nil {
 		panic(err)
 	}
 	turns := make([]acptest.Turn, n)
 	for i := range turns {
 		turns[i] = acptest.Turn{Steps: []acptest.Step{{Pause: 300 * time.Millisecond}, {Update: b}}}
+		if context > 0 {
+			turns[i].Steps = append(turns[i].Steps, acptest.Step{Update: usage})
+		}
 	}
 	return turns
 }
@@ -157,7 +164,7 @@ func (g *Guest) serveACP(st net.Conn, br *bufio.Reader) error {
 		a.Init = acpInitWithoutImages
 	}
 	if g.quiet {
-		a.Turns = acpQuietTurns(20)
+		a.Turns = acpQuietTurns(20, g.quietContext)
 	}
 	if g.asks {
 		a.Turns = acpAskingTurns(20)

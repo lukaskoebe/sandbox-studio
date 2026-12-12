@@ -87,7 +87,7 @@ func TestADueRunStartsAChatOfItsOwn(t *testing.T) {
 		t.Fatalf("task after its run: %+v", task)
 	}
 	c, err := f.st.Chat(context.Background(), f.env.ID, runs[0].ChatID)
-	if err != nil || c.TaskID != task.ID || c.Heartbeat || c.Title != "Check the release · Tue 13 Oct 10:00" {
+	if err != nil || c.TaskID != task.ID || c.Heartbeat || c.Title != "Check the release" || task.RunChatID != c.ID {
 		t.Fatalf("run chat: %+v (%v)", c, err)
 	}
 	f.chats.mu.Lock()

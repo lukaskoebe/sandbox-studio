@@ -345,6 +345,9 @@ func (s *Service) scheduleTask(ctx context.Context, sb store.Sandbox, taskID str
 	if err != nil {
 		return nil, err
 	}
+	if t.Schedule != nil {
+		sched.Thread = t.Schedule.Thread // the user's choice: a proposal doesn't say
+	}
 	if t.Schedule != nil && sameTimes(t.Schedule, &sched) && t.SandboxID == sb.ID {
 		return nil, userErrorf("that is the task's schedule as it is: propose only a change")
 	}
@@ -670,6 +673,9 @@ func Sentence(s store.TaskSchedule) string {
 	}
 	if s.Runs > 0 {
 		fmt.Fprintf(&b, ", %d %s", s.Runs, map[bool]string{true: "run", false: "runs"}[s.Runs == 1])
+	}
+	if s.NewThreads() {
+		b.WriteString(", a thread per run")
 	}
 	if s.Quiet {
 		b.WriteString(", quiet")

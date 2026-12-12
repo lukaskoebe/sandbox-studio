@@ -14,7 +14,7 @@ import (
 // `studio task create` and `studio task schedule` take them as flags.
 func scheduleProps() map[string]any {
 	return map[string]any{
-		"repeat": str("When the task runs in a chat of its own: once (with date and time), days (with days and time) or hours "+
+		"repeat": str("When the task runs, in its thread: once (with date and time), days (with days and time) or hours "+
 			"(with every_hours). The schedule waits for the user's approval", "enum", []string{"once", "days", "hours"}),
 		"date":        str("once: the day, YYYY-MM-DD", "maxLength", 10),
 		"time":        str("once and days: HH:MM in Studio's local time, which `studio info` and the answer show", "maxLength", 5),
@@ -44,7 +44,7 @@ func taskCreateProps() map[string]any {
 
 // TaskScheduleTool proposes a schedule for one of the agent's tasks, or taking one away.
 var TaskScheduleTool = Tool{agentproto.MethodTaskSchedule,
-	"Propose a schedule for one of your tasks: Studio runs it at those times, each run in a chat of its own on this computer. " +
+	"Propose a schedule for one of your tasks: Studio runs it at those times on this computer, each run in the task's one thread, which keeps the conversation of the runs before. " +
 		"Nothing changes yet: the user sees the whole task, the schedule in Studio's time, its end and this computer on a card, and allows " +
 		"or declines it; a proposal replaces the task's one still waiting. It ends, and is pinned to this computer. A schedule the user " +
 		"set changes only this way, as a proposal that shows it before and after. With remove, takes the schedule away: at once if " +

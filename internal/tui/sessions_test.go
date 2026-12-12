@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -308,5 +309,27 @@ func TestSessionsLoadFromTheServer(t *testing.T) {
 	}
 	if tick == nil {
 		t.Fatal("no next read is scheduled")
+	}
+}
+
+// A task's thread that works again, its next scheduled run, keeps the news of the run before:
+// the run may be quiet, and the user hasn't looked yet.
+func TestATasksNextRunKeepsItsNews(t *testing.T) {
+	m := withSessions(sampleApp())
+	m.sess.done["chat/c3"] = true
+	chats := map[string][]store.Chat{}
+	for sb, list := range m.sess.chats {
+		chats[sb] = slices.Clone(list)
+	}
+	chats["sb3"][0].State = store.ChatRunning
+	m.sessionsRead(sessionsLoaded{at: m.now, terms: m.sess.terms, chats: chats})
+	if !m.sess.done["chat/c3"] {
+		t.Fatal("the task's next run took the news of the last away")
+	}
+	chats["sb1"][0].State = store.ChatRunning
+	m.sess.done["chat/c1"] = true
+	m.sessionsRead(sessionsLoaded{at: m.now, terms: m.sess.terms, chats: chats})
+	if m.sess.done["chat/c1"] {
+		t.Fatal("a chat working again is still done")
 	}
 }

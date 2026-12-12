@@ -73,6 +73,9 @@ func CheckSchedule(s store.TaskSchedule) error {
 	default:
 		return fmt.Errorf("%w: a schedule repeats once, on days or every few hours", teammates.ErrInvalid)
 	}
+	if s.Thread != "" && s.Thread != store.ThreadSame && s.Thread != store.ThreadNew {
+		return fmt.Errorf("%w: runs go into the task's one thread (same) or each into a new one (new)", teammates.ErrInvalid)
+	}
 	if s.JitterMinutes != nil && (*s.JitterMinutes < 0 || *s.JitterMinutes > 60) {
 		return fmt.Errorf("%w: a run moves at most 60 minutes from its set time", teammates.ErrInvalid)
 	}
@@ -97,7 +100,10 @@ func Ends(s store.TaskSchedule) bool {
 // week's order.
 func normalizeSchedule(s store.TaskSchedule) store.TaskSchedule {
 	out := store.TaskSchedule{Repeat: s.Repeat, Paused: s.Paused, Until: strings.TrimSpace(s.Until), Runs: s.Runs, Quiet: s.Quiet, Model: strings.TrimSpace(s.Model),
-		JitterMinutes: s.JitterMinutes}
+		JitterMinutes: s.JitterMinutes, Thread: strings.TrimSpace(s.Thread)}
+	if out.Thread == store.ThreadSame {
+		out.Thread = "" // the default
+	}
 	switch s.Repeat {
 	case store.RepeatOnce:
 		out.Date, out.Time = s.Date, s.Time
