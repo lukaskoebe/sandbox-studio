@@ -22,6 +22,15 @@ export function chatTitle(c: Chat) {
   return c.title || "New chat"
 }
 
+/**
+ * Whether the chat is a routine's thread, a task's or a teammate's check-ins': a conversation
+ * the user takes part in too, unlike a run's or a check-in's chat of its own
+ * (store.Chat.RoutineThread).
+ */
+export function routineThread(c: Chat) {
+  return (c.heartbeat || !!c.taskId) && !!c.titleSet
+}
+
 type State = {
   /** The chat this state follows. */
   of?: string

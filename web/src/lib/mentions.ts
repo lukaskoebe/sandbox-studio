@@ -2,7 +2,7 @@
 // other chats, @"title". The text carries them as the agent reads them; the prompt adds a link
 // to each file (internal/chat/prompt.go) and each chat's conversation (internal/chat/mentions.go).
 import type { components } from "@/lib/api/schema.gen"
-import { chatTitle, type Chat } from "@/lib/chats"
+import { chatTitle, routineThread, type Chat } from "@/lib/chats"
 
 export type Mention = components["schemas"]["Mention"]
 
@@ -245,8 +245,9 @@ export type ChatCandidate = {
 
 /**
  * The chats whose titles have the query, those that start with it first, then the latest: at
- * most limit. Without a query, the latest. Not the chat itself, nor a heartbeat's; none for a
- * query that is a path or has lines, which only files match.
+ * most limit. Without a query, the latest. Not the chat itself, nor a check-in's chat of its own
+ * (the check-in thread is a chat the user takes part in); none for a query that is a path or has
+ * lines, which only files match.
  */
 export function rankChats(
   chats: Chat[],
@@ -258,7 +259,7 @@ export function rankChats(
   const q = query.toLowerCase()
   const out: (ChatCandidate & { at: number })[] = []
   for (const c of chats) {
-    if (c.id === self || c.heartbeat) continue
+    if (c.id === self || (c.heartbeat && !routineThread(c))) continue
     const title = chatTitle(c)
     const at = q ? title.toLowerCase().indexOf(q) : 0
     if (at < 0) continue

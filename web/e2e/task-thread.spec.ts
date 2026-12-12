@@ -1,5 +1,14 @@
 import type { Page } from "@playwright/test"
-import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
+import {
+  addTeammate,
+  browsing,
+  clickPage,
+  expect,
+  sandboxName,
+  signInPage,
+  test,
+  type Api,
+} from "./fixtures"
 
 // A task's scheduled runs continue one thread (docs/teammates.md#scheduled-tasks): each run
 // starts with a divider, a quiet run folds to it, and the agent keeps the conversation until its
@@ -354,4 +363,106 @@ test("a teammate's check-ins continue one thread, with a divider each, and the s
   expect(other).not.toBe(thread)
   await page.goto(`/e/${env}/teammates/${teammate}?profile=tasks`)
   await expect(routine).toContainText("· a thread per check-in · quiet")
+})
+
+// A routine's thread, a task's or the check-ins', is a chat the user takes part in: browser
+// notes can go to it and @ mentions name it. A run's chat of its own stays out of the notes.
+test("a task's and the check-in thread take browser notes and mentions", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const { name, tm, sb, base } = await browsing(page, api, env)
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/quiet`, {
+    on: true,
+    context: 30_000,
+  })
+  const tasks = `/api/environments/${env}/teammates/${tm}/tasks`
+  const every = {
+    repeat: "days",
+    days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+    time: "09:00",
+  }
+  const mark = Math.random().toString(36).slice(2, 8)
+  const sweep = `Inbox sweep ${mark}`
+  const own = `Label sweep ${Math.random().toString(36).slice(2, 6)}`
+  const thread = (await api.json<Task>("POST", tasks, {
+    title: sweep,
+    schedule: every,
+  }))!
+  const single = (await api.json<Task>("POST", tasks, {
+    title: own,
+    schedule: { ...every, thread: "new" },
+  }))!
+  await api.json("POST", tasks, { title: "Sort the inbox" })
+  const threadId = await taskRuns(api, env, tm, thread.id).due(undefined, 1)
+  // A run of its own: its chat is the task's, titled after the task and the time.
+  await api.json("POST", `/api/e2e/environments/${env}/due/task/${single.id}`)
+  const ownChat = async () =>
+    (
+      await api.json<
+        { id: string; title: string; taskId?: string; state: string }[]
+      >("GET", `/api/environments/${env}/sandboxes/${sb}/chats`)
+    )?.find((c) => c.taskId === single.id && c.state === "idle")
+  await expect.poll(async () => (await ownChat())?.title).toMatch(/ · /)
+  // A check-in: the thread it opens is "Check-ins".
+  await api.json("PUT", `/api/environments/${env}/teammates/${tm}/heartbeat`, {
+    everyHours: 1,
+    fromHour: 0,
+    toHour: 24,
+  })
+  await api.json("POST", `/api/e2e/environments/${env}/due/checkin/${tm}`)
+  await expect
+    .poll(
+      async () =>
+        (
+          await api.json<{ chatId?: string; outcome: string }[]>(
+            "GET",
+            `/api/environments/${env}/teammates/${tm}/heartbeats`
+          )
+        )?.[0]?.chatId,
+      { timeout: 30_000 }
+    )
+    .toBeTruthy()
+
+  // Browser notes go to either thread, not to the run's chat of its own.
+  await signInPage(page, api, base)
+  await clickPage(page, 320, 40, "right")
+  await page.getByRole("textbox", { name: "Note 1" }).fill("This heading")
+  await page
+    .getByRole("dialog")
+    .filter({ has: page.getByRole("textbox", { name: "Note 1" }) })
+    .getByRole("button", { name: "Done" })
+    .click()
+  await page.getByRole("combobox", { name: "Send the notes to" }).click()
+  const list = page.getByRole("listbox")
+  await expect(list.getByRole("option", { name: sweep })).toBeVisible()
+  await expect(list.getByRole("option", { name: "Check-ins" })).toBeVisible()
+  await expect(list.getByRole("option", { name: own })).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await page.getByRole("button", { name: "Clear" }).click()
+
+  // @ mentions name the check-in thread, as they name the task's.
+  const other = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${sb}/chats`
+  ))!.id
+  await page.goto(`/e/${env}/teammates/${tm}?thread=${other}&tab=changes`)
+  const box = page.getByRole("textbox", { name: "Message" })
+  await box.click()
+  await box.pressSequentially("See @Check")
+  const chats = page
+    .getByRole("listbox", { name: "Files and chats to mention" })
+    .getByRole("group", { name: "Other chats" })
+  // Other teammates' check-in threads may be listed too: this one is the teammate's.
+  await expect(chats.getByRole("option").filter({ hasText: name })).toHaveText([
+    /^Check-ins/,
+  ])
+  await box.fill("")
+  await box.pressSequentially(`See @${mark}`)
+  await expect(chats.getByRole("option")).toHaveText([new RegExp(`^${sweep}`)])
+  await chats.getByRole("option").click()
+  await expect(box).toHaveValue(`See @"${sweep}" `)
+  expect(threadId).toBeTruthy()
 })

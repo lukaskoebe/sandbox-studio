@@ -1,7 +1,7 @@
 import type { Sandbox } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
 import { pageToFrame, type FrameMetadata } from "@/lib/browser-coords"
-import type { Chat } from "@/lib/chats"
+import { routineThread, type Chat } from "@/lib/chats"
 
 /** The element under a note, as the page described it to Studio (docs/browser.md). */
 export type NoteElement = components["schemas"]["Element"]
@@ -211,8 +211,8 @@ export const noteChatsShown = 5
  * The places a teammate's notes can go, the likeliest first: the chat that opened the session
  * or drove the browser, the chat open beside it, then its other open chats, those in the
  * sandbox that drove the browser or the computer shown ahead, newest first; then a new chat in
- * each of its sandboxes, those two first. Heartbeats and task runs are left out, as the
- * composer does. Unless all is asked for, the list is short: the first chats, and new chats
+ * each of its sandboxes, those two first. A check-in's or a task run's chat of its own is left
+ * out; a routine's thread, a task's or the check-ins', is a chat. Unless all is asked for, the list is short: the first chats, and new chats
  * only in those two sandboxes when either is the teammate's; keep stays in it. more says
  * whether places were left out.
  */
@@ -240,8 +240,7 @@ export function noteTargets(
     .filter(
       (c) =>
         c.teammateId === teammate &&
-        !c.heartbeat &&
-        !c.taskId &&
+        ((!c.heartbeat && !c.taskId) || routineThread(c)) &&
         (c.state === "idle" || c.state === "running")
     )
     .sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt))
