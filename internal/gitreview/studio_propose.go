@@ -487,6 +487,9 @@ func (s *Service) mergeProposal(ctx context.Context, a store.Approval, p *Propos
 		return fmt.Errorf("%w: %v", ErrProposalStale, err)
 	}
 	p.State, p.Merge = "merged", merge.String()
+	if ans := studiorepo.AnswerOf(ctx); ans != nil && ans.Approval == a.ID {
+		ans.Commit = merge.String()
+	}
 	raw, _ := json.Marshal(p)
 	if err := s.Store.DecideApprovalPayload(ctx, a.EnvironmentID, a.ID, store.StatusApproved, raw); err != nil {
 		s.Log.Warn("studio repository: a merged proposal's card", "approval", a.ID, "err", err)

@@ -16,6 +16,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/souls"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 )
 
@@ -48,7 +49,9 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 		}
 	}
 	decided := false
-	err = s.settingsEdit(ctx, env, whose, func(ctx context.Context) error {
+	// What the answer commits in the teammate's repository names the card (phase 4).
+	ans := &studiorepo.Answer{Approval: a.ID}
+	err = s.settingsEdit(studiorepo.WithAnswer(ctx, ans), env, whose, func(ctx context.Context) error {
 		err := k.Decide(ctx, a, d)
 		decided = err == nil
 		return err
@@ -60,6 +63,7 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 		// Decided, and its rows put back: the files didn't take the change.
 		s.Log.Warn("settings: committing an allowed card", "approval", a.ID, "err", err)
 	}
+	s.noteActivity(ctx, a, d, ans.Commit, false)
 	// Whatever holds an action for this approval hears of the answer here, whichever kind
 	// it is.
 	s.Waiters.Changed(id)

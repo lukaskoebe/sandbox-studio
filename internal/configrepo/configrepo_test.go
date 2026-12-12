@@ -173,7 +173,12 @@ func TestExportAndMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	kept := f.rule(store.Rule{TeammateID: "iris", Host: "api.example.com", Ports: []int{443}, Action: store.ActionAllow, Note: "the API"})
+	// The user's lasting answer to a card is the file's too (phase 4); the reviewer's and an
+	// answer for a time stay grants.
 	f.rule(store.Rule{TeammateID: "iris", Host: "granted.example.com", Ports: []int{}, Action: store.ActionAllow, Origin: store.OriginApproval})
+	f.rule(store.Rule{TeammateID: "iris", Host: "reviewed.example.com", Ports: []int{}, Action: store.ActionAllow, Origin: store.OriginReviewer})
+	hour := time.Now().Add(time.Hour)
+	f.rule(store.Rule{TeammateID: "iris", Host: "hour.example.com", Ports: []int{}, Action: store.ActionAllow, Origin: store.OriginApproval, ExpiresAt: &hour})
 	f.rule(store.Rule{Host: "everyone.example.com", Ports: []int{}, Action: store.ActionAllow})
 	until := "2027-01-31"
 	for _, title := range []string{"Weekly report", "Weekly report!"} {
@@ -195,7 +200,8 @@ func TestExportAndMove(t *testing.T) {
 		t.Errorf("check-ins:\n%s", s)
 	}
 	rules, _ := f.main(studiorepo.RulesFile)
-	if !strings.Contains(rules, kept.Host) || strings.Contains(rules, "granted.example.com") || strings.Contains(rules, "everyone.example.com") {
+	if !strings.Contains(rules, kept.Host) || !strings.Contains(rules, "granted.example.com") || strings.Contains(rules, "reviewed.example.com") ||
+		strings.Contains(rules, "hour.example.com") || strings.Contains(rules, "everyone.example.com") {
 		t.Errorf("rules.yaml:\n%s", rules)
 	}
 	for _, name := range []string{"weekly-report", "weekly-report-2"} {
@@ -547,5 +553,37 @@ func TestSlug(t *testing.T) {
 		if got := slug(in); got != want {
 			t.Errorf("slug(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// The user's answer to a card commits what it settles as the user, with the card in an
+// Approval: trailer and the commit handed back; a teammate's write in the same context is no
+// answer.
+func TestAnswerCommit(t *testing.T) {
+	f := newFixture(t)
+	f.move()
+	ans := &studiorepo.Answer{Approval: "a1", Title: "Allow api.example.com:443"}
+	ctx := studiorepo.WithAnswer(memrepo.WithCommitter(f.ctx, memrepo.Committer{By: memrepo.ByUser}), ans)
+	if err := f.svc.Edit(ctx, f.env, "iris", func(ctx context.Context) error {
+		r := store.NewRule(store.Rule{EnvironmentID: f.env, TeammateID: "iris", Host: "api.example.com", Ports: []int{443}, Action: store.ActionAllow,
+			Origin: store.OriginApproval, Note: "Allowed for iris-1"})
+		return f.st.Commit(ctx, func(ctx context.Context, tx store.Tx) error { return store.InsertRuleTx(ctx, tx, r) })
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rules, tip := f.main(studiorepo.RulesFile)
+	if !strings.Contains(rules, "host: api.example.com") || tip.Author.Email != studiorepo.User.Email ||
+		tip.Message != "Allow api.example.com:443\n\nnetwork/rules.yaml\n\nApproval: a1\n" || ans.Commit != tip.Hash.String() {
+		t.Fatalf("commit %s by %s, answer %+v\n%s", tip.Message, tip.Author.Email, ans, rules)
+	}
+
+	// The teammate's write is never an answer's commit.
+	other := &studiorepo.Answer{Approval: "a2"}
+	tctx := studiorepo.WithAnswer(memrepo.WithCommitter(f.ctx, memrepo.Committer{By: memrepo.ByTeammate}), other)
+	if _, err := f.svc.Tasks.Create(tctx, f.env, "iris", store.TaskByTeammate, tasks.TaskInput{Title: "Tidy notes"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, tip := f.main("tasks/tidy-notes/task.md"); strings.Contains(tip.Message, "Approval:") || other.Commit != "" {
+		t.Fatalf("a teammate's commit as an answer: %q, %+v", tip.Message, other)
 	}
 }

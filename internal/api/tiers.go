@@ -36,7 +36,7 @@ var tierLists = map[remote.Tier][]string{
 		// chats, teammates, tasks and Lead
 		"listChats", "listSandboxChats", "getChat", "listTeammates", "getTeammate", "teammateTimeline",
 		"getTeammateRepository", "readTeammateRepositoryFile", "getTeammateRepositoryLog", "downloadTeammateRepositoryFile", "getTeammateMemoryStorage", "getTeammateSettingsApplied",
-		"listTeammateArtifacts", "getTeammateArtifact", "downloadTeammateArtifact", "listHeartbeats", "listTeammateTasks",
+		"listTeammateArtifacts", "getTeammateArtifact", "downloadTeammateArtifact", "downloadTeammateActivity", "listHeartbeats", "listTeammateTasks",
 		"listTeammateTaskRuns", "listTaskRuns", "listRoutines", "getTeammateTurns", "getLead", "getLeadDay", "getLeadPlan", "listLeadAsks", "listLeadOrders", "listLeadPlans",
 		// memory
 		"getMemoryIndex", "getMemoryPage", "listMemoryPages", "listMemoryFacts", "getMemoryFact", "listMemoryScopes", "searchMemory", "listMemorySessions",

@@ -10,6 +10,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -234,6 +235,76 @@ func (s *Server) registerStudioRepo(api huma.API, mux *http.ServeMux) {
 			}},
 		},
 	})
+}
+
+// registerActivityDownload is Settings → Activity's download of a teammate's month: what its
+// Studio repository has in activity/<yyyy-mm>.csv, with the rows not committed yet.
+func (s *Server) registerActivityDownload(api huma.API, mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/environments/{env}/teammates/{id}/activity", s.activityCSV)
+	api.OpenAPI().AddOperation(&huma.Operation{
+		OperationID: "downloadTeammateActivity", Method: http.MethodGet,
+		Path: "/api/environments/{env}/teammates/{id}/activity", Tags: []string{"teammates"},
+		Summary: "Download a teammate's activity log of a month",
+		Description: "For a teammate with a Studio repository: activity/<yyyy-mm>.csv as main has it, with the decisions not committed yet " +
+			"(Studio commits them once a day), as CSV: time,kind,subject,computer,decision,lifetime,scope,by,note,approval,commit. " +
+			"One row per decision on a request of the teammate's computers. 404 without a repository.",
+		Parameters: []*huma.Param{
+			{Name: "env", In: "path", Required: true, Description: "Environment ID", Schema: &huma.Schema{Type: "string"}},
+			{Name: "id", In: "path", Required: true, Description: "Teammate ID", Schema: &huma.Schema{Type: "string"}},
+			{Name: "month", In: "query", Description: "The month, yyyy-mm; this month when empty", Schema: &huma.Schema{Type: "string", Pattern: `^\d{4}-\d{2}$`}},
+		},
+		Responses: map[string]*huma.Response{
+			"200": {Description: "The month's rows as CSV", Content: map[string]*huma.MediaType{
+				"text/csv": {Schema: &huma.Schema{Type: "string"}},
+			}},
+			"default": {Description: "Error", Content: map[string]*huma.MediaType{
+				"application/problem+json": {Schema: &huma.Schema{Ref: "#/components/schemas/ErrorModel"}},
+			}},
+		},
+	})
+}
+
+// activityCSV serves a teammate's activity log of a month.
+func (s *Server) activityCSV(w http.ResponseWriter, r *http.Request) {
+	month := time.Now()
+	if m := r.URL.Query().Get("month"); m != "" {
+		t, err := time.ParseInLocation("2006-01", m, time.Local)
+		if err != nil {
+			s.writeProblem(w, "", huma.Error422UnprocessableEntity("month is yyyy-mm, such as 2026-01"))
+			return
+		}
+		month = t
+	}
+	env, id := r.PathValue("env"), r.PathValue("id")
+	if err := s.checkEnvironment(r.Context(), env); err != nil {
+		s.writeProblem(w, "", err)
+		return
+	}
+	tm, err := s.Store.Teammate(r.Context(), env, id)
+	if err != nil {
+		s.writeProblem(w, "", apiError(err))
+		return
+	}
+	if s.Git == nil {
+		s.writeProblem(w, "", huma.Error404NotFound(gitreview.ErrNoStudioRepo.Error()))
+		return
+	}
+	content, err := s.Git.ActivityMonth(r.Context(), tm, month)
+	if errors.Is(err, gitreview.ErrNoStudioRepo) {
+		err = huma.Error404NotFound(err.Error())
+	}
+	if err != nil {
+		s.writeProblem(w, "read a teammate's activity", err)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/csv; charset=utf-8")
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": "activity-" + month.Format("2006-01") + ".csv"}))
+	h.Set("Content-Length", strconv.Itoa(len(content)))
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'")
+	_, _ = w.Write(content)
 }
 
 // committedBy says who made a commit: Studio, the teammate (by its git identity), you, or

@@ -406,6 +406,12 @@ func (s *Server) registerTeammates(api huma.API) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
 		}
+		if was, err := s.Store.Teammate(ctx, in.Env, in.ID); err == nil && was.StudioRepo && !in.Body.On && s.Git != nil {
+			// The activity log keeps its rows: those waiting for the day's commit go in now.
+			if err := s.Git.FlushTeammateActivity(ctx, was); err != nil {
+				s.Log.Warn("studio repository: activity before turning it off", "teammate", was.ID, "err", err)
+			}
+		}
 		t, err := s.Store.SetTeammateStudioRepo(ctx, in.Env, in.ID, in.Body.On)
 		if err != nil {
 			return nil, apiError(err)

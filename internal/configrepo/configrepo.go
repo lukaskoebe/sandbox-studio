@@ -279,8 +279,20 @@ func (s *Service) commitEdit(ctx context.Context, envID string, h heldRepo, befo
 	}
 	sig := s.Sign(ctx, tm, by)
 	sig.When = s.now()
-	hash, err := h.commit(studiorepo.CommitRequest{Files: files, Author: sig, Message: touchMessage(by, changed),
-		Settings: true, Gated: by == memrepo.ByUser || by == memrepo.ByStudio})
+	req := studiorepo.CommitRequest{Files: files, Author: sig, Message: touchMessage(by, changed),
+		Settings: true, Gated: by == memrepo.ByUser || by == memrepo.ByStudio}
+	ans := studiorepo.AnswerOf(ctx)
+	if by != memrepo.ByUser {
+		ans = nil // only the user answers cards
+	}
+	if ans != nil {
+		// The user's answer to a card: the commit says what it did, and names the card.
+		if ans.Title != "" {
+			req.Message = ans.Title + "\n\n" + strings.Join(changed, ", ")
+		}
+		req.Trailers = [][2]string{{"Approval", ans.Approval}}
+	}
+	hash, err := h.commit(req)
 	var refused *studiorepo.Refused
 	if errors.As(err, &refused) {
 		// The files are the truth: the rows this edit changed go back to what they say.
@@ -292,8 +304,28 @@ func (s *Service) commitEdit(ctx context.Context, envID string, h heldRepo, befo
 	if err != nil {
 		return err
 	}
+	if ans != nil && !hash.IsZero() {
+		ans.Commit = ownCommit(h.repo, hash).String()
+	}
 	// The rows are what the new commit says: it is applied.
 	return s.markApplied(ctx, tm, h.repo, hash)
+}
+
+// ownCommit is the commit an edit made: hash, or its parent when hash is Studio's commit
+// marking links stale on top of it (CommitChecked).
+func ownCommit(repo *git.Repository, hash plumbing.Hash) plumbing.Hash {
+	c, err := repo.CommitObject(hash)
+	if err == nil && studioMarks(c) {
+		return c.ParentHashes[0]
+	}
+	return hash
+}
+
+// studioMarks reports whether c is Studio's commit marking links stale, or taking the marks
+// off, on top of a commit of CommitChecked.
+func studioMarks(c *object.Commit) bool {
+	return c.Author.Email == studiorepo.Studio.Email && c.NumParents() == 1 &&
+		(strings.HasPrefix(c.Message, "Mark the links") || strings.HasPrefix(c.Message, "Take the stale marks"))
 }
 
 // heldRepo is a teammate's repository an edit holds locked.
@@ -535,8 +567,7 @@ func (s *Service) markApplied(ctx context.Context, tm store.Teammate, repo *git.
 	if err != nil {
 		return err
 	}
-	if c.Author.Email == studiorepo.Studio.Email && c.NumParents() == 1 &&
-		(strings.HasPrefix(c.Message, "Mark the links") || strings.HasPrefix(c.Message, "Take the stale marks")) {
+	if studioMarks(c) {
 		// Studio's commit marking stale links on top of the edit's (CommitChecked).
 		if c, err = c.Parent(0); err != nil {
 			return err

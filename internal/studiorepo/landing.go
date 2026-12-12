@@ -84,3 +84,30 @@ type Proposer interface {
 func SettingsInRepository(tm store.Teammate) bool {
 	return tm.StudioRepo && tm.SettingsStorage == store.SettingsInRepository
 }
+
+// Answer is the user's answer to a card, which commits what it settles to the teammate's
+// repository (phase 4): a lasting network rule into network/rules.yaml, an older soul or
+// schedule card, a proposal's merge. The commit names the approval in an Approval: trailer, and
+// whoever commits sets Commit, for the activity log.
+type Answer struct {
+	// Approval is the card's ID.
+	Approval string
+	// Title is the commit's title: what the answer did, such as "Allow api.example.com:443".
+	// Empty: what the edit changed.
+	Title string
+	// Commit is set to the commit the answer made, if it made one.
+	Commit string
+}
+
+type answerKey struct{}
+
+// WithAnswer marks ctx as the user answering a card: an edit it makes commits as a.
+func WithAnswer(ctx context.Context, a *Answer) context.Context {
+	return context.WithValue(ctx, answerKey{}, a)
+}
+
+// AnswerOf is ctx's answer, if the user is answering a card.
+func AnswerOf(ctx context.Context) *Answer {
+	a, _ := ctx.Value(answerKey{}).(*Answer)
+	return a
+}

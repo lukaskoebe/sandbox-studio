@@ -185,6 +185,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerMemoryDream(api)
 	s.registerTeammates(api)
 	s.registerStudioRepo(api, mux)
+	s.registerActivityDownload(api, mux)
 	s.registerArtifacts(api, mux)
 	s.registerMemoryStorage(api)
 	s.registerSettingsStorage(api)

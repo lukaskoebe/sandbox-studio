@@ -3531,6 +3531,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a teammate's activity log of a month
+         * @description For a teammate with a Studio repository: activity/<yyyy-mm>.csv as main has it, with the decisions not committed yet (Studio commits them once a day), as CSV: time,kind,subject,computer,decision,lifetime,scope,by,note,approval,commit. One row per decision on a request of the teammate's computers. 404 without a repository.
+         */
+        get: operations["downloadTeammateActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{id}/artifact": {
         parameters: {
             query?: never;
@@ -22181,6 +22201,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    downloadTeammateActivity: {
+        parameters: {
+            query?: {
+                /** @description The month, yyyy-mm; this month when empty */
+                month?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The month's rows as CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
             };
             /** @description Error */
             default: {

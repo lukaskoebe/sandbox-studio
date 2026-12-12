@@ -1,0 +1,155 @@
+package api
+
+import (
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
+)
+
+// TestLastingAnswerCommits: for a teammate whose settings live in its repository, the user's
+// lasting answer to a network request for the teammate is their commit to network/rules.yaml,
+// naming the card; an answer for a time stays a grant. Every answer is a row of the activity
+// log, with who answered and the commit, which Settings → Activity downloads before Studio
+// commits the day's rows.
+func TestLastingAnswerCommits(t *testing.T) {
+	h, s := newTestServer(t)
+	ctx := context.Background()
+	s.Memory = memory.New(s.Store.DB(), nil, s.Log)
+	s.Git = &gitreview.Service{Store: s.Store, Secrets: s.Vault, Bus: s.Bus, Dir: t.TempDir(), RepoDir: t.TempDir(), Log: s.Log}
+	s.MemRepo = &memrepo.Service{Store: s.Store, Mem: s.Memory, Repos: s.Git, Log: s.Log}
+	s.Memory.SetRepoHook(s.MemRepo)
+	s.SettingsRepo = &configrepo.Service{Store: s.Store, Repos: s.Git, Tasks: s.tasks(), Sign: s.MemRepo.Signature, Settle: s.Policy.Settle, Log: s.Log}
+	s.Git.Signature = s.MemRepo.Signature
+	s.Integrations = append(s.Integrations, s.Git)
+	env := newEnvironment(t, s, "work")
+	tm, err := s.Store.CreateTeammate(ctx, store.Teammate{EnvironmentID: env.ID, Name: "Iris", Harness: "claude", GitName: "Iris", GitEmail: "iris@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := s.Store.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "iris-1", TeammateID: tm.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := testOrigin + "/api/environments/" + env.ID
+	teammate := base + "/teammates/" + tm.ID
+	if rec := do(h, "PUT", teammate+"/repository", `{"on":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("repository on: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(h, "PUT", teammate+"/settings/storage", `{"storage":"repository"}`); rec.Code != http.StatusOK {
+		t.Fatalf("move: %d %s", rec.Code, rec.Body)
+	}
+	ask := func(host string) store.Approval {
+		payload, _ := json.Marshal(map[string]any{"host": host, "port": 443, "sandboxName": sb.Name})
+		a, _, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: env.ID, SandboxID: sb.ID, Kind: "network", Subject: host + ":443", Payload: payload})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	file := func(p string) string {
+		return decode[RepoFile](t, do(h, "GET", teammate+"/repository/file?path="+p, "")).Text
+	}
+	tip := func() *object.Commit {
+		var c *object.Commit
+		if err := s.Git.ReadStudioRepo(tm, func(repo *git.Repository) error {
+			var err error
+			c, err = studiorepo.Resolve(repo, "")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	// For good, for the teammate: the user's commit.
+	a := ask("api.example.com")
+	if rec := do(h, "POST", base+"/approvals/"+a.ID+"/decide", `{"action":"allow","scope":"teammate","note":"the build needs it"}`); rec.Code != http.StatusOK {
+		t.Fatalf("allow: %d %s", rec.Code, rec.Body)
+	}
+	if got := file(studiorepo.RulesFile); !strings.Contains(got, "host: api.example.com") || !strings.Contains(got, "note: the build needs it") {
+		t.Fatalf("rules.yaml:\n%s", got)
+	}
+	c := tip()
+	if c.Author.Email == studiorepo.Studio.Email || !strings.HasPrefix(c.Message, "Allow api.example.com:443\n") ||
+		studiorepo.Trailer(c.Message, "Approval") != a.ID {
+		t.Fatalf("the answer's commit: %s <%s>\n%s", c.Author.Name, c.Author.Email, c.Message)
+	}
+	lasting := c.Hash.String()
+	// Its rule is the file's: a land of main keeps it, with its origin.
+	rules, _ := s.Store.Rules(ctx, env.ID)
+	if len(rules) != 1 || rules[0].Origin != store.OriginApproval || rules[0].TeammateID != tm.ID {
+		t.Fatalf("rules: %+v", rules)
+	}
+
+	// For a time it stays a grant: no commit.
+	b := ask("cdn.example.com")
+	if rec := do(h, "POST", base+"/approvals/"+b.ID+"/decide", `{"action":"allow","scope":"teammate","lifetime":"1h"}`); rec.Code != http.StatusOK {
+		t.Fatalf("allow for an hour: %d %s", rec.Code, rec.Body)
+	}
+	if tip().Hash.String() != lasting || strings.Contains(file(studiorepo.RulesFile), "cdn.example.com") {
+		t.Fatalf("an answer for a time was committed:\n%s", file(studiorepo.RulesFile))
+	}
+	d := ask("ads.example.com")
+	if rec := do(h, "POST", base+"/approvals/"+d.ID+"/decide", `{"action":"dismiss"}`); rec.Code != http.StatusOK {
+		t.Fatalf("dismiss: %d %s", rec.Code, rec.Body)
+	}
+
+	// The activity log: a row per answer, with who and how, downloadable before the day's commit.
+	rec := do(h, "GET", teammate+"/activity?month="+time.Now().Format("2006-01"), "")
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/csv") ||
+		!strings.Contains(rec.Header().Get("Content-Disposition"), "activity-"+time.Now().Format("2006-01")+".csv") {
+		t.Fatalf("download: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+	rows, err := csv.NewReader(strings.NewReader(rec.Body.String())).ReadAll()
+	if err != nil || len(rows) != 4 || strings.Join(rows[0], ",") != strings.Join(studiorepo.ActivityColumns, ",") {
+		t.Fatalf("csv: %v\n%s", err, rec.Body)
+	}
+	byID := map[string][]string{}
+	for _, r := range rows[1:] {
+		byID[r[9]] = r
+	}
+	if r := byID[a.ID]; r == nil || r[1] != "network" || r[2] != "api.example.com:443" || r[3] != "iris-1" || r[4] != "approved" ||
+		r[5] != "always" || r[6] != "teammate" || r[7] != "user" || r[8] != "the build needs it" || r[10] != lasting {
+		t.Fatalf("the lasting answer's row: %q", r)
+	}
+	if r := byID[b.ID]; r == nil || r[5] != "1h0m0s" || r[10] != "" {
+		t.Fatalf("the hour's row: %q", r)
+	}
+	if r := byID[d.ID]; r == nil || r[4] != "dismissed" || r[5] != "" || r[7] != "user" {
+		t.Fatalf("the dismissal's row: %q", r)
+	}
+
+	// The day's commit, by Studio: the download reads the same rows from the file.
+	s.Git.FlushActivity(ctx, time.Time{})
+	if left, _ := s.Store.PendingActivity(ctx, env.ID, tm.ID, 10); len(left) != 0 {
+		t.Fatalf("rows left: %+v", left)
+	}
+	c = tip()
+	if c.Author.Email != studiorepo.Studio.Email || !strings.HasPrefix(c.Message, "Activity of ") {
+		t.Fatalf("the day's commit: %s\n%s", c.Author.Email, c.Message)
+	}
+	path := studiorepo.ActivityPath(time.Now(), 1)
+	if got := file(path); !strings.Contains(got, lasting) {
+		t.Fatalf("%s:\n%s", path, got)
+	}
+	if again := do(h, "GET", teammate+"/activity", "").Body.String(); again != rec.Body.String() {
+		t.Fatalf("after the commit:\n%s\nbefore:\n%s", again, rec.Body)
+	}
+	if rec := do(h, "GET", teammate+"/activity?month=12-2026", ""); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a bad month: %d", rec.Code)
+	}
+}

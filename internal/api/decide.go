@@ -19,6 +19,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 )
 
 // DecideBody is an answer to an approval, in the one form every kind takes
@@ -256,10 +257,37 @@ func (s *Server) registerDecide(api huma.API) {
 		if in.Body.ExpiresAt != nil {
 			pd.ExpiresAt = *in.Body.ExpiresAt
 		}
-		decided, err := s.Policy.Resolve(ctx, in.Env, in.ID, pd)
-		if err != nil {
+		// A lasting rule for the teammate is the user's commit to its network/rules.yaml,
+		// where its settings live in its repository (phase 4): the rule and its commit are
+		// made under the repository's lock, the commit naming the card.
+		var whose []string
+		if d.Scope == "teammate" && (d.Action == "allow" || d.Action == "deny") && (d.Lifetime.IsZero() || d.Lifetime.Class() == approvals.Always) &&
+			in.Body.ExpiresAt == nil && a.SandboxID != "" {
+			if sb, err := s.Store.Sandbox(ctx, in.Env, a.SandboxID); err == nil && sb.TeammateID != "" {
+				whose = []string{sb.TeammateID}
+			}
+		}
+		verb := map[string]string{"allow": "Allow", "deny": "Deny"}[d.Action]
+		ans := &studiorepo.Answer{Approval: a.ID, Title: strings.TrimSpace(verb + " " + oneLine(a.Subject, 120))}
+		var decided store.Approval
+		resolved := false
+		err = s.settingsEdit(studiorepo.WithAnswer(ctx, ans), in.Env, whose, func(ctx context.Context) error {
+			var err error
+			decided, err = s.Policy.Resolve(ctx, in.Env, in.ID, pd)
+			resolved = err == nil
+			return err
+		})
+		if !resolved {
 			return nil, apiError(err)
 		}
+		if err != nil {
+			// Decided, and the rule put back as the file says: the commit didn't take it.
+			s.Log.Warn("settings: committing a lasting answer", "approval", a.ID, "err", err)
+			if decided, err = s.Store.Approval(ctx, in.Env, in.ID); err != nil {
+				return nil, apiError(err)
+			}
+		}
+		s.noteActivity(ctx, a, d, ans.Commit, true)
 		return &struct{ Body ApprovalView }{s.approvalView(ctx, decided)}, nil
 	})
 }
@@ -273,4 +301,43 @@ func (s *Server) lifetimesOf(a store.Approval) []string {
 		return policy.Lifetimes(a)
 	}
 	return nil
+}
+
+// noteActivity adds the user's answer to the row of the teammate's activity log its decision
+// took (store.ActivityRow): who answered, from where, how long the answer holds, for whom, the
+// note and the commit it made. Only a network answer has a scope that counts.
+func (s *Server) noteActivity(ctx context.Context, a store.Approval, d integrations.Decision, commit string, network bool) {
+	by := "user"
+	if _, ok := remote.DeviceFrom(ctx); ok {
+		by = "device"
+	}
+	row := store.ActivityDecision{By: by, Note: d.Note, Commit: commit}
+	if d.Action != integrations.Dismiss {
+		row.Lifetime = d.Lifetime.String()
+		if network {
+			switch {
+			case strings.HasSuffix(d.Action, "_once"):
+				row.Lifetime = approvals.Once
+			case d.Action == policy.ActionAllowSession || d.Action == policy.ActionAllowSite:
+				row.Lifetime = approvals.Session
+			case row.Lifetime == "":
+				row.Lifetime = approvals.Always
+			}
+			if row.Lifetime != approvals.Once && row.Lifetime != approvals.Session {
+				row.Scope = d.Scope
+			}
+		}
+	}
+	if err := s.Store.NoteActivityDecision(ctx, a.ID, row); err != nil {
+		s.Log.Warn("activity: noting a decision", "approval", a.ID, "err", err)
+	}
+}
+
+// oneLine is s on one line, at most n characters.
+func oneLine(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		s = string(r[:n-1]) + "…"
+	}
+	return s
 }

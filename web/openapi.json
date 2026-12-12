@@ -36724,6 +36724,68 @@
         "x-studio-tier": "step-up"
       }
     },
+    "/api/environments/{env}/teammates/{id}/activity": {
+      "get": {
+        "description": "For a teammate with a Studio repository: activity/\u003cyyyy-mm\u003e.csv as main has it, with the decisions not committed yet (Studio commits them once a day), as CSV: time,kind,subject,computer,decision,lifetime,scope,by,note,approval,commit. One row per decision on a request of the teammate's computers. 404 without a repository.",
+        "operationId": "downloadTeammateActivity",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The month, yyyy-mm; this month when empty",
+            "in": "query",
+            "name": "month",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The month's rows as CSV"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download a teammate's activity log of a month",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
     "/api/environments/{env}/teammates/{id}/artifact": {
       "get": {
         "description": "A file Studio shows rendered (a page, markdown, SVG, picture, table or JSON) at a branch or commit: its title, the links of it that don't resolve, and the address its version is served at for the viewer, /a/\u003ctoken\u003e/, good for as long as this session or paired device is.",
