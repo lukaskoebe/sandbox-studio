@@ -11,6 +11,9 @@
   **Continue in one thread** in the check-ins settings (or write `thread=new` in
   `tasks/check-ins/schedule`) for a chat per check-in; the new **Only tell me when something
   changed** (`quiet`) folds check-ins that did nothing and keeps them from notifying you.
+- **Your turns in a task's thread count like a chat's.** What you write in a scheduled task's
+  thread is learned by the teammate's memory, shows the thread to Lead and counts as yours in
+  activity, as in the Check-ins thread. Browser notes and @ mentions reach both threads.
 - **Saved templates.** Keep a template's spec under a name on Settings → Templates (**Keep it
   as** in the build dialog). A saved template shows **Needs a build** after a change until you
   build it; nothing builds by itself. Keys and tokens in a spec are refused, and a new build can't
