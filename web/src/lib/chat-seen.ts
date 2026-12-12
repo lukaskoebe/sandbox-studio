@@ -3,9 +3,10 @@ import type { Chat } from "@/lib/chats"
 
 /**
  * Which chats this browser has seen, and up to which change: a chat whose rev passed the one
- * seen, and isn't working any more, has news. Chats first met after `since` are news until
- * opened; the ones from before the first visit aren't. It is a per-viewer convenience kept
- * in localStorage, so another browser keeps its own.
+ * seen, and isn't working any more, has news. Chats that start after `since`, the browser's
+ * first visit (initChatsSeen, as the app starts), are news until opened; the ones from before
+ * it aren't. It is a per-viewer convenience kept in localStorage, so another browser keeps its
+ * own.
  */
 type Seen = { since: number; revs: Partial<Record<string, number>> }
 
@@ -59,6 +60,14 @@ function subscribe(listener: () => void) {
     listeners.delete(listener)
     window.removeEventListener("storage", onStorage)
   }
+}
+
+/**
+ * Notes the first visit as the app starts. Left to the first list of threads, it would come as
+ * late as a teammate's first thread, which then wasn't new.
+ */
+export function initChatsSeen() {
+  load()
 }
 
 /** Records that the chat was seen as of rev. */

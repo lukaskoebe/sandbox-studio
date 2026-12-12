@@ -562,6 +562,45 @@ test("the teammate's home marks only the threads with something new", async ({
   await expect(news).toHaveCount(0)
 })
 
+test("the first thread of a teammate without any is new, though the page lists it late", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = `Unmarked ${Math.random().toString(36).slice(2, 6)}`
+  const teammate = await addTeammate(api, env, name)
+  const id = await api.createSandbox(sandboxName("first"), teammate)
+  await api.guestReady(id)
+
+  // The visit: no thread yet, so the page lists none.
+  await page.goto(`/e/${env}/teammates/${teammate}`)
+  await expect(
+    page.getByText(`This is where you and ${name} talk.`)
+  ).toBeVisible()
+  // The list of threads comes late, a second after the first thread started.
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  const list = `/api/environments/${env}/chats`
+  await page.route(
+    (u) => u.pathname === list,
+    async (route) => {
+      await held
+      await route.continue()
+    }
+  )
+  const fresh = (await api.json<{ createdAt: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  const next = Date.parse(fresh.createdAt) + 1100 - Date.now()
+  if (next > 0) await page.waitForTimeout(next)
+  release()
+
+  const cards = page.getByRole("button", { name: /^New chat/ })
+  await expect(cards).toHaveCount(1, { timeout: 15_000 })
+  await expect(page.getByTitle("New since you last looked")).toHaveCount(1)
+})
+
 test("a message on the teammate's home starts a thread and opens it", async ({
   page,
   api,
