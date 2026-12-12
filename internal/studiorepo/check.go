@@ -27,7 +27,12 @@ const (
 	CodeSize      = "size"
 	CodeSecret    = "secret"
 	CodeLink      = "link"
+	CodeAuthor    = "author"
 )
+
+// Skippable are the checks `git push -o skip=<code>` lets a push past: their errors become
+// warnings, and the push says so. Never generated, gated, secret or author.
+var Skippable = []string{CodeLink, CodeSize}
 
 // MaxFileSize is the largest file the repository takes.
 const MaxFileSize = 5 << 20
@@ -50,7 +55,10 @@ func (d Diagnostic) String() string {
 	if d.Line > 0 {
 		fmt.Fprintf(&b, ":%d", d.Line)
 	}
-	fmt.Fprintf(&b, ": %s[%s]: %s", d.Severity, d.Code, d.Message)
+	if d.Path != "" {
+		b.WriteString(": ")
+	}
+	fmt.Fprintf(&b, "%s[%s]: %s", d.Severity, d.Code, d.Message)
 	if d.Commit != "" {
 		fmt.Fprintf(&b, " (commit %s)", d.Commit)
 	}
@@ -83,6 +91,8 @@ func text(b []byte) bool {
 type Commit struct {
 	ID      string // short hash, or "" for `studio lint`'s working tree
 	Changes []Change
+	// AuthorName and AuthorEmail are the commit's author; empty for `studio lint`.
+	AuthorName, AuthorEmail string
 }
 
 // Tree is the repository as a push leaves it, which links are resolved in.
@@ -103,6 +113,14 @@ type Input struct {
 	Branch string
 	// Author is the teammate's name, which its comments in a comments file carry.
 	Author string
+	// Authors are the emails the teammate commits with: every new commit is authored with one
+	// of them. Empty skips the author check.
+	Authors []string
+	// MarkStale is `git push -o mark-stale`: a link to a file the push removes is a warning,
+	// and Studio marks it stale (StaleMarks) instead of refusing the push.
+	MarkStale bool
+	// Skip are the checks (of Skippable) whose errors are only warnings: `-o skip=<code>`.
+	Skip []string
 	// Commits are the new commits, each against its first parent.
 	Commits []Commit
 	// Final is the net change from the branch's old tip to the new one, and Tip the tree it
@@ -124,6 +142,9 @@ func Check(in Input) []Diagnostic {
 	}
 	several := len(in.Commits) > 1
 	for _, c := range in.Commits {
+		if d, bad := checkAuthor(in, c); bad {
+			add(d)
+		}
 		for _, ch := range c.Changes {
 			for _, d := range checkChange(in, ch) {
 				if several {
@@ -134,8 +155,14 @@ func Check(in Input) []Diagnostic {
 		}
 	}
 	if in.Tip != nil {
-		for _, d := range checkLinks(in.Final, in.Tip) {
+		for _, d := range checkLinks(in.Final, in.Tip, in.MarkStale) {
 			add(d)
+		}
+	}
+	for i, d := range out {
+		if d.Severity == Error && slices.Contains(in.Skip, d.Code) && slices.Contains(Skippable, d.Code) {
+			out[i].Severity = Warning
+			out[i].Message += " (pushed past it with -o skip=" + d.Code + ")"
 		}
 	}
 	slices.SortStableFunc(out, func(a, b Diagnostic) int {
@@ -161,6 +188,24 @@ func Errors(ds []Diagnostic) int {
 	return n
 }
 
+// checkAuthor refuses a commit the teammate didn't author: its commits carry its own git
+// identity, so that who wrote a line is what git blame says.
+func checkAuthor(in Input, c Commit) (Diagnostic, bool) {
+	if len(in.Authors) == 0 || c.ID == "" {
+		return Diagnostic{}, false
+	}
+	for _, a := range in.Authors {
+		if strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(c.AuthorEmail)) {
+			return Diagnostic{}, false
+		}
+	}
+	return Diagnostic{Severity: Error, Code: CodeAuthor, Commit: c.ID, Message: fmt.Sprintf(
+		"authored by %s <%s>; commits here are %s's own, as <%s>. "+
+			"`git commit --amend --no-edit --reset-author` mends the last one, "+
+			"`git rebase -r origin/main --exec 'git commit --amend --no-edit --reset-author'` all of them",
+		c.AuthorName, c.AuthorEmail, nameOr(in.Author), in.Authors[0])}, true
+}
+
 // checkChange runs the per-file checks: the class rules, the size and secrets.
 func checkChange(in Input, ch Change) []Diagnostic {
 	e := func(code string, line int, format string, args ...any) Diagnostic {
@@ -169,7 +214,7 @@ func checkChange(in Input, ch Change) []Diagnostic {
 	t, ok := TypeOf(ch.Path)
 	switch {
 	case !ok:
-		return []Diagnostic{e(CodeLayout, 0, "nothing in the Studio repository goes here. Work of your own goes in projects/<name>/, a one-off result in one-time/<yyyy-mm-dd>/; README.md has the layout")}
+		return []Diagnostic{e(CodeLayout, 0, "%s", layoutHint(ch.Path))}
 	case t.Class == Ignored:
 		return []Diagnostic{e(CodeLayout, 0, "live/ is written by Studio into your checkout and never committed; it is in .gitignore")}
 	case t.Class == Generated:

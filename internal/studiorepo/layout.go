@@ -6,12 +6,23 @@ package studiorepo
 
 import (
 	"path"
+	"regexp"
 	"strings"
+	"sync"
+	"time"
 )
 
 // SchemaVersion is the version of the layout and the file formats, kept in .studio/schema.yaml.
-// A release that changes a format raises it and commits the migration as Studio.
-const SchemaVersion = 1
+// A release that changes a format raises it and commits the migration as Studio (Upgrade).
+const SchemaVersion = 2
+
+// schemaNotes say what each layout version changed, as the message of the commit that brings
+// a repository to it.
+var schemaNotes = map[int]string{
+	2: "one-time/ takes a folder per day (one-time/<yyyy-mm-dd>/), projects/ a folder per project,\n" +
+		"and a task's notes are tasks/<name>/notes/<yyyy-mm-dd>.md. The READMEs say what goes where,\n" +
+		"with an example, and how to push.",
+}
 
 // Class says who may change a file and how.
 type Class string
@@ -31,7 +42,9 @@ const (
 
 // FileType is a kind of file in the repository: where it goes, its class, and what it is.
 type FileType struct {
-	// Match is a slash-separated pattern: * is one path segment (path.Match), ** any number.
+	// Match is a slash-separated pattern: * is one path segment (path.Match), ** any number,
+	// <date> a day as yyyy-mm-dd and <name> a name (a letter or digit, then letters, digits,
+	// dots, dashes and underscores).
 	Match string
 	Class Class
 	// About says what goes here, for the READMEs and the checker's answers.
@@ -54,10 +67,10 @@ var Layout = []FileType{
 	{Match: "memory/shared/**", Class: Generated, About: "a copy of the memory shared by every teammate",
 		Propose: "`studio memory share` proposes a fact for it"},
 	{Match: "memory/*.md", Class: Free, About: "your memory: one page per topic (front matter, what holds now, dated entries), and inbox.md for facts no page holds yet"},
-	{Match: "tasks/*/schedule", Class: Gated, About: "when a task runs: one cron line, and an options line (until= runs= jitter=)",
+	{Match: "tasks/<name>/schedule", Class: Gated, About: "when a task runs: one cron line, and an options line (until= runs= jitter=)",
 		Propose: "`studio task schedule` asks the user"},
-	{Match: "tasks/*/task.md", Class: Free, About: "a task: front matter (status, model, thread) and its brief"},
-	{Match: "tasks/*/notes/*.md", Class: Free, About: "a run's notes, one file per day"},
+	{Match: "tasks/<name>/task.md", Class: Free, About: "a task: front matter (status, model, thread) and its brief"},
+	{Match: "tasks/<name>/notes/<date>.md", Class: Free, About: "a run's notes, one file per day"},
 	{Match: "tools/shell/**", Class: Generated, About: "the commands you have, such as studio, and how to use them"},
 	{Match: "tools/mcp/*.yaml", Class: Comments, About: "an MCP server's tools; add a comment such as `# note (<your name>, <yyyy-mm-dd>): …` beside a tool"},
 	{Match: "jobs/*.yaml", Class: Free, About: "permanent jobs: command, dir, port, restart, max-retries"},
@@ -69,8 +82,8 @@ var Layout = []FileType{
 	{Match: "network/rules.yaml", Class: Gated, About: "the network rules that apply to you",
 		Propose: "`studio suggest rule-add` asks the user"},
 	{Match: "browser/sites/*.md", Class: Free, About: "what you know about a site, one file per domain"},
-	{Match: "projects/**", Class: Free, About: "long-lived work of your own, code included, one folder per project"},
-	{Match: "one-time/**", Class: Free, About: "one-off reports and results, in a folder per day (one-time/<yyyy-mm-dd>/)"},
+	{Match: "projects/<name>/**", Class: Free, About: "long-lived work of your own, code included, one folder per project"},
+	{Match: "one-time/<date>/**", Class: Free, About: "one-off reports and results, in a folder per day"},
 	{Match: "live/**", Class: Ignored, About: "what changes from outside: open approvals, ~/forge, the catalogue; never committed"},
 }
 
@@ -85,8 +98,8 @@ func TypeOf(p string) (FileType, bool) {
 }
 
 // Match reports whether the slash-separated path p matches pattern: * matches within one
-// segment as path.Match does, and a ** segment matches any number of segments, at least one
-// when it is the pattern's last.
+// segment as path.Match does, a ** segment matches any number of segments, at least one when
+// it is the pattern's last, and <date> and <name> match a day and a name within a segment.
 func Match(pattern, p string) bool {
 	return matchSegments(strings.Split(pattern, "/"), strings.Split(p, "/"))
 }
@@ -107,10 +120,91 @@ func matchSegments(pat, segs []string) bool {
 		if len(segs) == 0 {
 			return false
 		}
-		if ok, err := path.Match(pat[0], segs[0]); err != nil || !ok {
+		if !matchSegment(pat[0], segs[0]) {
 			return false
 		}
 		pat, segs = pat[1:], segs[1:]
 	}
 	return len(segs) == 0
+}
+
+const (
+	datePart = "<date>"
+	namePart = "<name>"
+)
+
+var (
+	segmentRes   sync.Map // pattern segment → *regexp.Regexp
+	placeholders = regexp.MustCompile(`<date>|<name>|\*`)
+)
+
+// matchSegment matches one segment: by path.Match, or, with a placeholder in it, as a regular
+// expression whose days must be real ones.
+func matchSegment(pat, seg string) bool {
+	if !strings.Contains(pat, "<") {
+		ok, err := path.Match(pat, seg)
+		return err == nil && ok
+	}
+	re, ok := segmentRes.Load(pat)
+	if !ok {
+		var b strings.Builder
+		b.WriteString("^")
+		last := 0
+		for _, m := range placeholders.FindAllStringIndex(pat, -1) {
+			b.WriteString(regexp.QuoteMeta(pat[last:m[0]]))
+			switch pat[m[0]:m[1]] {
+			case datePart:
+				b.WriteString(`(\d{4}-\d{2}-\d{2})`)
+			case namePart:
+				b.WriteString(`[A-Za-z0-9][A-Za-z0-9._-]*`)
+			default:
+				b.WriteString(`[^/]*`)
+			}
+			last = m[1]
+		}
+		b.WriteString(regexp.QuoteMeta(pat[last:]) + "$")
+		re, _ = segmentRes.LoadOrStore(pat, regexp.MustCompile(b.String()))
+	}
+	m := re.(*regexp.Regexp).FindStringSubmatch(seg)
+	if m == nil {
+		return false
+	}
+	for _, d := range m[1:] {
+		if !isDate(d) {
+			return false
+		}
+	}
+	return true
+}
+
+// isDate reports whether s is a day, yyyy-mm-dd.
+func isDate(s string) bool {
+	_, err := time.Parse(time.DateOnly, s)
+	return err == nil
+}
+
+// layoutHint says where a path that has no place probably belongs.
+func layoutHint(p string) string {
+	segs := strings.Split(p, "/")
+	if len(segs) == 1 {
+		segs[0] = ""
+	}
+	switch segs[0] {
+	case "one-time":
+		if len(segs) == 2 {
+			return "a one-off result goes in a folder per day: one-time/<yyyy-mm-dd>/" + segs[1]
+		}
+		return segs[1] + " is not a day; one-off results go in one-time/<yyyy-mm-dd>/, such as one-time/" + time.Now().Format(time.DateOnly) + "/"
+	case "projects":
+		if len(segs) == 2 {
+			return "a project is a folder: projects/<name>/" + segs[1]
+		}
+		return segs[1] + " can't name a project; a name starts with a letter or digit and has letters, digits, dots, dashes and underscores"
+	case "tasks":
+		if len(segs) == 4 && segs[2] == "notes" {
+			return "a run's notes are one file per day: tasks/" + segs[1] + "/notes/<yyyy-mm-dd>.md"
+		}
+		return "a task has task.md, schedule and notes/<yyyy-mm-dd>.md in tasks/<name>/"
+	}
+	return "nothing in the Studio repository goes here. Work of your own goes in projects/<name>/, a one-off result in one-time/<yyyy-mm-dd>/; README.md has the layout"
 }

@@ -28,11 +28,10 @@ var (
 	scheme     = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 )
 
-// links reads the links of a markdown file: inline links and images, and reference
-// definitions, outside code blocks and code spans. It is no full CommonMark parser; a link
-// it misreads is one it skips.
-func links(md []byte) []mdLink {
-	var out []mdLink
+// mdLines calls fn with each line of a markdown file outside code blocks: its number, the
+// line without its end, and the same with code spans blanked out (as long, so an offset in one
+// is an offset in the other).
+func mdLines(md []byte, fn func(n int, line, blanked string)) {
 	inFence := ""
 	n := 0
 	for l := range strings.Lines(string(md)) {
@@ -50,15 +49,24 @@ func links(md []byte) []mdLink {
 		if inFence != "" {
 			continue
 		}
-		l = codeSpan.ReplaceAllStringFunc(l, func(s string) string { return strings.Repeat(" ", len(s)) })
+		fn(n, l, codeSpan.ReplaceAllStringFunc(l, func(s string) string { return strings.Repeat(" ", len(s)) }))
+	}
+}
+
+// links reads the links of a markdown file: inline links and images, and reference
+// definitions, outside code blocks and code spans. It is no full CommonMark parser; a link
+// it misreads is one it skips.
+func links(md []byte) []mdLink {
+	var out []mdLink
+	mdLines(md, func(n int, _, l string) {
 		if m := refDef.FindStringSubmatch(l); m != nil {
 			out = append(out, mdLink{n, unangle(m[1]), unquote(m[2])})
-			continue
+			return
 		}
 		for _, m := range inlineLink.FindAllStringSubmatch(l, -1) {
 			out = append(out, mdLink{n, unangle(m[1]), unquote(m[2])})
 		}
-	}
+	})
 	return out
 }
 
@@ -100,8 +108,8 @@ const (
 )
 
 // checkLinks checks the links of the markdown files a push changes, and the links to the files
-// it removes.
-func checkLinks(final []Change, tip Tree) []Diagnostic {
+// it removes; with markStale those are warnings, for Studio to mark.
+func checkLinks(final []Change, tip Tree, markStale bool) []Diagnostic {
 	var out []Diagnostic
 	removed := map[string]bool{}
 	changed := map[string]bool{}
@@ -115,7 +123,11 @@ func checkLinks(final []Change, tip Tree) []Diagnostic {
 			continue
 		}
 		for _, l := range links(ch.New) {
-			if d, bad := checkLink(ch.Path, l, tip); bad {
+			d, bad := checkLink(ch.Path, l, tip)
+			if p, ok, _ := relative(ch.Path, l.target); bad && ok && markStale && removed[p] && d.Severity == Error {
+				d.Severity, d.Message = Warning, staleWarning(p)
+			}
+			if bad {
 				out = append(out, d)
 			}
 		}
@@ -142,12 +154,20 @@ func checkLinks(final []Change, tip Tree) []Diagnostic {
 		bytesRead += len(b)
 		for _, l := range links(b) {
 			if p, ok, _ := relative(f, l.target); ok && removed[p] && !stale(l.title) {
-				out = append(out, Diagnostic{Path: f, Line: l.line, Severity: Error, Code: CodeLink,
-					Message: fmt.Sprintf("links to %s, which this push removes; change the link in the same push", p)})
+				d := Diagnostic{Path: f, Line: l.line, Severity: Error, Code: CodeLink,
+					Message: fmt.Sprintf("links to %s, which this push removes; change the link in the same push, or push with -o mark-stale", p)}
+				if markStale {
+					d.Severity, d.Message = Warning, staleWarning(p)
+				}
+				out = append(out, d)
 			}
 		}
 	}
 	return out
+}
+
+func staleWarning(p string) string {
+	return fmt.Sprintf("links to %s, which this push removes; Studio marks the link stale", p)
 }
 
 func isMarkdown(p string) bool { return strings.HasSuffix(strings.ToLower(p), ".md") }

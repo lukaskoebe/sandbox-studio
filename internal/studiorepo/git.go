@@ -48,12 +48,8 @@ func PushInput(repo *git.Repository, branch string, old, new plumbing.Hash, know
 		return in, err
 	}
 	b := &budget{left: MaxRead}
-	for _, c := range commits {
-		changes, err := commitChanges(c, b)
-		if err != nil {
-			return in, err
-		}
-		in.Commits = append(in.Commits, Commit{ID: c.Hash.String()[:10], Changes: changes})
+	if err := in.addCommits(commits, b); err != nil {
+		return in, err
 	}
 	tip, err := repo.CommitObject(new)
 	if err != nil {
@@ -85,6 +81,19 @@ func PushInput(repo *git.Repository, branch string, old, new plumbing.Hash, know
 	}
 	in.Final, err = treeChanges(base, tipTree, b, true)
 	return in, err
+}
+
+// addCommits reads each commit's changes against its first parent into in.
+func (in *Input) addCommits(commits []*object.Commit, b *budget) error {
+	for _, c := range commits {
+		changes, err := commitChanges(c, b)
+		if err != nil {
+			return err
+		}
+		in.Commits = append(in.Commits, Commit{ID: c.Hash.String()[:10], Changes: changes,
+			AuthorName: c.Author.Name, AuthorEmail: c.Author.Email})
+	}
+	return nil
 }
 
 // newCommits are the commits new reaches and none of boundary does, oldest first. Like git's

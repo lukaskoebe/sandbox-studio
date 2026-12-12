@@ -113,6 +113,15 @@ func TestMatch(t *testing.T) {
 		{"projects/**", "projects/app/src/main.go", true},
 		{"projects/**", "projects", false},
 		{"tasks/*/notes/*.md", "tasks/brief/notes/2026-12-11.md", true},
+		{"tasks/<name>/notes/<date>.md", "tasks/brief/notes/2026-12-11.md", true},
+		{"tasks/<name>/notes/<date>.md", "tasks/brief/notes/2026-02-30.md", false},
+		{"tasks/<name>/notes/<date>.md", "tasks/brief/notes/today.md", false},
+		{"tasks/<name>/notes/<date>.md", "tasks/.hidden/notes/2026-12-11.md", false},
+		{"one-time/<date>/**", "one-time/2026-12-12/charts/a.png", true},
+		{"one-time/<date>/**", "one-time/report.html", false},
+		{"one-time/<date>/**", "one-time/12-12-2026/report.html", false},
+		{"projects/<name>/**", "projects/price-watch/.gitignore", true},
+		{"projects/<name>/**", "projects/notes.md", false},
 		{"*/README.md", "memory/README.md", true},
 		{"*/README.md", "projects/app/README.md", false},
 	} {
@@ -377,7 +386,7 @@ func TestLintInput(t *testing.T) {
 		{Path: "memory/new.md", Content: "[d](deploys.md) [n](nope.md)\n"},
 		{Path: "soul.md", Content: "Be brief.\n"},
 		{Path: "memory/deploys.md", Deleted: true},
-		{Path: "projects/big.bin", Unread: true, Size: MaxFileSize + 1},
+		{Path: "projects/data/big.bin", Unread: true, Size: MaxFileSize + 1},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -385,7 +394,7 @@ func TestLintInput(t *testing.T) {
 	in.Author = "Iris"
 	expect(t, Check(in),
 		"soul.md: error[gated]",
-		"projects/big.bin: error[size]",
+		"projects/data/big.bin: error[size]",
 		"memory/new.md:1: error[link]: deploys.md does not exist",
 		"memory/new.md:1: error[link]: nope.md does not exist",
 		"memory/inbox.md:1: error[link]: links to memory/deploys.md, which this push removes")

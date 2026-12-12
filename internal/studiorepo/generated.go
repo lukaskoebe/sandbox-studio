@@ -3,6 +3,7 @@ package studiorepo
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,9 +48,9 @@ func rootReadme(teammate string) string {
 memory, tasks and schedules. Studio keeps it and checks every push before your branch moves.
 Commit and push to keep something; a push Studio refuses says why, line by line, as
 ` + "`remote:`" + ` lines. ` + "`studio lint`" + ` runs the same checks before you commit, and the clone's
-pre-push hook runs it for you.
+pre-push hook runs it for you. The user sees these files in Studio, reports rendered.
 
-Studio writes this file. Every branch takes only fast-forward pushes, and none is deleted.
+Studio writes this file. Every folder you write in has a README.md that says what goes there.
 
 ## Where things go
 
@@ -60,8 +61,23 @@ Studio writes this file. Every branch takes only fast-forward pushes, and none i
 		fmt.Fprintf(&b, "| `%s` | %s | %s |\n", t.Match, who(t.Class), t.About)
 	}
 	b.WriteString(`
-A path that isn't in the table has no place here: put work of your own in ` + "`projects/<name>/`" + `,
-a one-off result in ` + "`one-time/<yyyy-mm-dd>/`" + `.
+` + "`<date>`" + ` is a day, yyyy-mm-dd; ` + "`<name>`" + ` a name of letters, digits, dots, dashes and
+underscores. A path that isn't in the table has no place here: put work of your own in
+` + "`projects/<name>/`" + `, a one-off result in ` + "`one-time/<yyyy-mm-dd>/`" + `.
+
+## Pushing
+
+- ` + "`git add -A && git commit -m \"…\" && git push`" + ` saves your work. Commit as yourself: Studio
+  takes only commits authored with your own git identity.
+- Studio commits here too. When main moved since you pulled and your push changes other files,
+  Studio merges it (a merge commit by Studio); ` + "`git pull`" + ` brings that back. When both change
+  the same file, the push is refused: ` + "`git pull --rebase`" + `, then push again.
+- No branch is ever force-pushed or deleted.
+- At the end of each turn, what you changed and didn't push is saved to the branch
+  ` + "`wip/<chat>`" + `, never to main. Commit and push to main what you mean to keep.
+- Removing a file other files link to: push with ` + "`git push -o mark-stale`" + `, and Studio marks
+  those links ` + "`\"stale since <commit>: … removed\"`" + ` instead of refusing. When a link
+  check is wrong, ` + "`git push -o skip=link`" + ` (or ` + "`skip=size`" + `) lets the push past it.
 
 ## The checks
 
@@ -74,6 +90,7 @@ a one-off result in ` + "`one-time/<yyyy-mm-dd>/`" + `.
 - **size**: a file is at most 5 MiB.
 - **secret**: no keys or tokens; Studio keeps secrets, which the user adds.
 - **link**: every relative markdown link resolves, and a file still linked to isn't removed.
+- **author**: every commit is authored by you.
 `)
 	return b.String()
 }
@@ -92,20 +109,44 @@ func who(c Class) string {
 	return "Studio"
 }
 
+// dirIntro is what each folder's README says before its file types; dirMore what it says after.
+var (
+	dirIntro = map[string]string{
+		"memory":   "Your memory as files, one page per topic.",
+		"tasks":    "One folder per task: `tasks/<name>/`.",
+		"projects": "Long-lived work of your own: one folder per project, `projects/<name>/`, with whatever it needs: code, data, its own README.md.",
+		"one-time": "One-off reports and results, in a folder per day: `one-time/<yyyy-mm-dd>/`.",
+	}
+	dirMore = map[string]string{
+		"memory": "Studio doesn't read these files yet: your memory is still the memory tools and ~/memory.\n",
+		"tasks": "## Example\n\n`tasks/morning-brief/notes/2026-01-31.md`:\n\n" +
+			"```markdown\n# Morning brief, 2026-01-31\n\n" +
+			"- Three pull requests wait for review.\n" +
+			"- The deploy freeze holds; see [last week's notes](2026-01-24.md).\n```\n\n" +
+			"Link to other files of the repository with relative links; Studio checks that they resolve.\n" +
+			"Studio doesn't read task.md and schedule yet: tasks and schedules are still `studio task …`.\n",
+		"projects": "## Example\n\n`projects/price-watch/README.md`, `projects/price-watch/scrape.py`, `projects/price-watch/data/2026-01.csv`.\n\n" +
+			"A file is at most 5 MiB: keep large data in /workspace, and what builds there in its own repository.\n",
+		"one-time": "## Example\n\n`one-time/2026-01-31/release-check.md`, with a picture beside it:\n\n" +
+			"```markdown\n# Release check, 2026-01-31\n\n" +
+			"![Build times](build-times.png)\n\n" +
+			"The slow step is the image build; see [the project](../../projects/price-watch/README.md).\n```\n\n" +
+			"The user reads a markdown report in Studio rendered, its relative links and pictures working.\n",
+	}
+)
+
 func dirReadme(dir string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s/\n\nStudio writes this file.\n\n", dir)
+	fmt.Fprintf(&b, "# %s/\n\nStudio writes this file. %s\n\n", dir, dirIntro[dir])
 	for _, t := range Layout {
 		if strings.HasPrefix(t.Match, dir+"/") && t.Match != "*/README.md" {
 			fmt.Fprintf(&b, "- `%s` (%s): %s.\n", t.Match, who(t.Class), t.About)
 		}
 	}
-	switch dir {
-	case "memory":
-		b.WriteString("\nStudio doesn't read these files yet: your memory is still the memory tools and ~/memory.\n")
-	case "tasks":
-		b.WriteString("\nStudio doesn't read these files yet: tasks and schedules are still `studio task …`.\n")
+	if more := dirMore[dir]; more != "" {
+		b.WriteString("\n" + more)
 	}
+	b.WriteString("\nSave with `git add -A && git commit -m \"…\" && git push`; `studio lint` checks first. README.md at the top has the rules.\n")
 	return b.String()
 }
 
@@ -149,10 +190,10 @@ func Init(dir, teammate string, now time.Time) (*git.Repository, error) {
 }
 
 // CommitFiles writes a commit of files (path → contents) on top of parent's tree (none when
-// zero) as sig, and returns it. A nil content removes the file.
+// zero) as sig, and returns it. A nil content removes the file. A file it rewrites keeps its
+// mode.
 func CommitFiles(s storage.Storer, parent plumbing.Hash, files map[string][]byte, sig object.Signature, message string) (plumbing.Hash, error) {
-	all := map[string]plumbing.Hash{}
-	modes := map[string]filemode.FileMode{}
+	all := map[string]entry{}
 	var parents []plumbing.Hash
 	if !parent.IsZero() {
 		c, err := object.GetCommit(s, parent)
@@ -163,11 +204,7 @@ func CommitFiles(s storage.Storer, parent plumbing.Hash, files map[string][]byte
 		if err != nil {
 			return plumbing.ZeroHash, err
 		}
-		err = t.Files().ForEach(func(f *object.File) error {
-			all[f.Name], modes[f.Name] = f.Hash, f.Mode
-			return nil
-		})
-		if err != nil {
+		if all, err = flatten(t); err != nil {
 			return plumbing.ZeroHash, err
 		}
 		parents = []plumbing.Hash{parent}
@@ -177,29 +214,40 @@ func CommitFiles(s storage.Storer, parent plumbing.Hash, files map[string][]byte
 			delete(all, p)
 			continue
 		}
-		obj := s.NewEncodedObject()
-		obj.SetType(plumbing.BlobObject)
-		w, err := obj.Writer()
+		h, err := writeBlob(s, content)
 		if err != nil {
 			return plumbing.ZeroHash, err
 		}
-		if _, err := w.Write(content); err != nil {
-			return plumbing.ZeroHash, err
+		mode := filemode.Regular
+		if e, ok := all[p]; ok && e.mode == filemode.Executable {
+			mode = e.mode
 		}
-		if err := w.Close(); err != nil {
-			return plumbing.ZeroHash, err
-		}
-		h, err := s.SetEncodedObject(obj)
-		if err != nil {
-			return plumbing.ZeroHash, err
-		}
-		all[p], modes[p] = h, filemode.Regular
+		all[p] = entry{h, mode}
 	}
-	root, err := writeTree(s, "", all, modes)
+	root, err := writeTree(s, "", all)
 	if err != nil {
 		return plumbing.ZeroHash, err
 	}
-	c := &object.Commit{Author: sig, Committer: sig, Message: message + "\n", TreeHash: root, ParentHashes: parents}
+	return writeCommit(s, &object.Commit{Author: sig, Committer: sig, Message: message + "\n", TreeHash: root, ParentHashes: parents})
+}
+
+func writeBlob(s storage.Storer, content []byte) (plumbing.Hash, error) {
+	obj := s.NewEncodedObject()
+	obj.SetType(plumbing.BlobObject)
+	w, err := obj.Writer()
+	if err != nil {
+		return plumbing.ZeroHash, err
+	}
+	if _, err := w.Write(content); err != nil {
+		return plumbing.ZeroHash, err
+	}
+	if err := w.Close(); err != nil {
+		return plumbing.ZeroHash, err
+	}
+	return s.SetEncodedObject(obj)
+}
+
+func writeCommit(s storage.Storer, c *object.Commit) (plumbing.Hash, error) {
 	obj := s.NewEncodedObject()
 	if err := c.Encode(obj); err != nil {
 		return plumbing.ZeroHash, err
@@ -207,15 +255,43 @@ func CommitFiles(s storage.Storer, parent plumbing.Hash, files map[string][]byte
 	return s.SetEncodedObject(obj)
 }
 
+// entry is a file of a tree: its blob, or a submodule's commit, and its mode.
+type entry struct {
+	hash plumbing.Hash
+	mode filemode.FileMode
+}
+
+// flatten lists every file of t, folders left out, by path.
+func flatten(t *object.Tree) (map[string]entry, error) {
+	out := map[string]entry{}
+	if t == nil {
+		return out, nil
+	}
+	w := object.NewTreeWalker(t, true, nil)
+	defer w.Close()
+	for {
+		name, e, err := w.Next()
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if e.Mode != filemode.Dir {
+			out[name] = entry{e.Hash, e.Mode}
+		}
+	}
+}
+
 // writeTree writes the tree of folder dir ("" for the top) out of files under it.
-func writeTree(s storage.Storer, dir string, files map[string]plumbing.Hash, modes map[string]filemode.FileMode) (plumbing.Hash, error) {
+func writeTree(s storage.Storer, dir string, files map[string]entry) (plumbing.Hash, error) {
 	prefix := ""
 	if dir != "" {
 		prefix = dir + "/"
 	}
-	blobs := map[string]plumbing.Hash{}
+	blobs := map[string]entry{}
 	subdirs := map[string]bool{}
-	for p, h := range files {
+	for p, e := range files {
 		rest, ok := strings.CutPrefix(p, prefix)
 		if !ok {
 			continue
@@ -223,15 +299,15 @@ func writeTree(s storage.Storer, dir string, files map[string]plumbing.Hash, mod
 		if name, _, nested := strings.Cut(rest, "/"); nested {
 			subdirs[name] = true
 		} else {
-			blobs[rest] = h
+			blobs[rest] = e
 		}
 	}
 	var entries []object.TreeEntry
-	for name, h := range blobs {
-		entries = append(entries, object.TreeEntry{Name: name, Mode: modes[prefix+name], Hash: h})
+	for name, e := range blobs {
+		entries = append(entries, object.TreeEntry{Name: name, Mode: e.mode, Hash: e.hash})
 	}
 	for name := range subdirs {
-		h, err := writeTree(s, prefix+name, files, modes)
+		h, err := writeTree(s, prefix+name, files)
 		if err != nil {
 			return plumbing.ZeroHash, err
 		}
