@@ -225,8 +225,14 @@ each time. Now a schedule's `thread` is `same` (the default, for existing schedu
 - Each run's message carries `run` (`chat.FromRun`); the chat shows a divider, "Scheduled run ·
   Mon 09:00", with Studio's message folded under it, and folds a quiet run to that line.
   `task_runs.turn_seq` is the turn a run went into.
-- A run due while the last still works goes into its turn as a message (`steered`) rather than
-  waiting; while the user's turn runs in the thread, it goes as the next turn.
+- A run due while the thread works goes into the last run's turn as a message (`steered`)
+  rather than waiting; while the user's turn runs there, or the agent takes no messages
+  mid-turn, it waits in the thread's queue, logged `queued`, and is settled each tick: started
+  once its message went, skipped with why once it is off the queue (removed, or lost as Studio
+  stopped). Only the task's thread counts as working; another chat of the task's holds a run
+  up as before.
+- A quiet run doesn't hide earlier news: a chat turning quiet keeps `chats.news_rev`, the rev of
+  its news before, which the web compares with what the viewer saw.
 - The agent is released a minute after the run's turn (`runIdle`), also in a thread that had
   earlier runs: a run's message makes it unattended again.
 - Not yet: check-ins still open a chat each.

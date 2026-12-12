@@ -333,9 +333,12 @@ The user can give a task a schedule, in the Studio host's local time (`internal/
   turn raised no card, made no MCP write call, pushed nothing and changed no files is marked
   quiet (`quiet` on the run and its message), from Studio's records, not the agent's word.
   Quiet is judged per run (`task_runs.turn_seq` is the turn of its chat a run went into), and
-  a chat is as quiet as its latest run: a quiet chat isn't unread, chat lists say "Quiet run",
-  nothing is sent to the user's notification channel, and the thread folds the run to its
-  divider. A later turn of the user's in the thread ends its latest run's quiet. The tasks sheet
+  a chat is as quiet as its latest run: chat lists say "Quiet run", nothing is sent to the
+  user's notification channel, and the thread folds the run to its divider. A quiet run never
+  clears news the user hasn't seen: a chat that turns quiet keeps `newsRev`, the rev up to which
+  it had news before, and the web and the TUI mark it new while the user hasn't seen that rev.
+  A later turn of the user's in the thread, or a message of theirs in a run's turn, ends its
+  latest run's quiet. The tasks sheet
   folds quiet runs into one line and counts them. See
   [scheduled-tasks](design/scheduled-tasks.md#ends-and-quiet-runs).
 - **Jitter.** A repeating task runs a few whole minutes from its set times, the same for the
@@ -366,10 +369,16 @@ A due run:
   the reason clears it starts, and the skip becomes the run. Past the hour it is logged `missed`
   with that reason and the schedule moves on. Studio restarted meanwhile carries the wait on;
 - other reasons, such as an agent that can't be planned, skip the run at once with why;
-- goes into the task's previous run when that still works: as a message into its turn ("The
-  next scheduled run of this task is due while you still work on the last one…"), marked
-  `steered`, or, while the user's turn runs in the thread, as the next turn after it. It is
-  logged `started` with that chat. Run now waits for the previous run instead (a 409);
+- goes into the task's thread when a turn runs there on the run's computer and harness: as a
+  message into the turn of the task's last run ("The next scheduled run of this task is due
+  while you still work on the last one…"), marked `steered` and logged `started`; or, while
+  the user's turn runs there or the agent takes no messages mid-turn, into the thread's queue
+  with the whole run's message, logged `queued` until it goes (then `started`). A queued run
+  taken off the queue, or lost as Studio stopped, is logged `skipped` with why at the next
+  tick; it counted toward the schedule's runs all the same. Run now waits for the previous run
+  instead (a 409). Only the thread counts: another chat of the task's that works (a run's of a
+  schedule whose thread is `new`, one from before threads) holds the run up as the busy
+  sandbox below does;
 - waits while the teammate is busy: a turn running in the sandbox or approvals waiting there.
   Cards the agent waits on no answer to don't count:
   a watch's news, a report to send, a refused secret, memory to share or a memory conflict
@@ -402,16 +411,22 @@ the context small (`internal/heartbeat/thread.go`):
 - **Compacted at half.** When a run's turn ends with its context at least half full (the
   turn's `usage_update` `used` and `size`, [harnesses](harnesses.md#context-and-compacting)),
   Studio queues `/compact` into the thread, which every harness's agent takes
-  (`harness.Compactor`). It goes right after the run, marked `run.compact`: the thread shows it
-  as a line of the run's, and it isn't news. Claude Code and Codex compact on their own only
+  (`harness.Compactor`). It goes right after the run, first in the queue, marked
+  `run.compact`: the thread shows it as a line of the run's, and it isn't news. A message of
+  the user's waiting, or a turn since the run, is the user's conversation, which Studio doesn't
+  cut into: there is no compaction then. A compaction turn the user wrote a message into is
+  theirs, news that ends the run's quiet. Claude Code and Codex compact on their own only
   near the limit, so a scheduled task keeps half its window for its own work.
 - **A new session otherwise.** A run that still finds the context half full (the compaction
   didn't happen or didn't help), or a thread none of whose turns said how full the context is,
   starts a new session of the agent's in the same thread (`chat.Service.NewSession`): Studio
-  stops the thread's agent and forgets its session. That run's message carries the last run's
-  final message (up to 2 KB) in `<studio-last-run>` tags and, for a task in the Studio
-  repository, the path of its notes (`~/studio/tasks/<name>/notes/`); its divider says "new
-  session".
+  stops the thread's agent and forgets its session. An agent that waits on an answer or still
+  runs something in the background isn't stopped: the run goes on in its session. That run's
+  message carries the last run's final message, the agent's last message in that run's turn
+  (up to 2 KB, cleaned as `internal/untrusted` cleans text from others, fenced so it can't
+  close Studio's tags, and called data, not instructions) in `<studio-last-run>` tags and, for
+  a task in the Studio repository, the path of its notes (`~/studio/tasks/<name>/notes/`); its
+  divider says "new session".
 
 The thread's runs are its turns: the chat loads a long thread in pages, as any chat.
 
@@ -469,7 +484,8 @@ logged. Run now on a run that waits for its fix stands in for it: the skip becom
 the schedule moves on.
 `GET .../tasks/{task}/runs` lists a task's runs, newest first, at most 100, and `GET
 .../teammates/{id}/task-runs` the latest 20 of all its tasks, which the Activity list merges
-with the check-ins. Outcomes are `started`, `done`, `skipped` and `missed`. Runs are kept 90
+with the check-ins. Outcomes are `started`, `queued` (waiting in its thread's queue), `done`,
+`skipped` and `missed`. Runs are kept 90
 days, and past that a task's newest 100, what its list shows, so its last run stays.
 
 ## Check-ins (heartbeats)
