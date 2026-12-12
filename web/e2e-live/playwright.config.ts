@@ -25,6 +25,8 @@ export default defineConfig({
     : [["list"]],
   use: {
     ...devices["Desktop Chrome"],
+    // A button that's gone fails in a minute, not at the test's 20-minute end.
+    actionTimeout: 60_000,
     baseURL: login ? new URL(login).origin : undefined,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
