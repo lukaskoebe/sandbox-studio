@@ -1,6 +1,7 @@
 package studiorepo
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -200,5 +201,43 @@ func TestHTMLLinks(t *testing.T) {
 	broken := BrokenLinks(TreeOf(tree), "one-time/2026-12-12/report.html", []byte(`<a href="nope.html">x</a><img src="pic.png">`))
 	if len(broken) != 1 || !strings.Contains(broken[0].Message, "nope.html does not exist") {
 		t.Errorf("broken links: %+v", broken)
+	}
+}
+
+// Long links and many of them don't make the link check slow: suggestions look only at names
+// that could be close, and a file's link problems stop at maxLinkProblems.
+func TestBrokenLinksAreBounded(t *testing.T) {
+	tr := newRepo(t)
+	files := map[string]string{}
+	for i := range 50 {
+		files[fmt.Sprintf("one-time/2026-12-12/%s-%d.md", strings.Repeat("n", 200), i)] = "x"
+	}
+	base := tr.commit(tr.tip, files)
+	tip, _ := tr.r.CommitObject(base)
+	tree, _ := tip.Tree()
+	var page strings.Builder
+	page.WriteString("[long](" + strings.Repeat("a", 200<<10) + ".md)\n")
+	for i := range 2000 {
+		fmt.Fprintf(&page, "[l%d](%s%d.md)\n", i, strings.Repeat("n", 1000), i)
+	}
+	start := time.Now()
+	broken := BrokenLinks(TreeOf(tree), "one-time/2026-12-12/report.md", []byte(page.String()))
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("took %v", took)
+	}
+	if len(broken) != maxLinkProblems+1 {
+		t.Fatalf("%d problems", len(broken))
+	}
+	if last := broken[len(broken)-1]; !strings.Contains(last.Message, "more links") {
+		t.Errorf("the last one: %s", last)
+	}
+	// A short typo still gets its suggestion.
+	tr2 := newRepo(t)
+	b2 := tr2.commit(tr2.tip, map[string]string{"one-time/2026-12-12/deploys.md": "x"})
+	tip2, _ := tr2.r.CommitObject(b2)
+	tree2, _ := tip2.Tree()
+	got := BrokenLinks(TreeOf(tree2), "one-time/2026-12-12/r.md", []byte("[d](deploy.md)\n"))
+	if len(got) != 1 || !strings.Contains(got[0].Message, "did you mean deploys.md?") {
+		t.Errorf("the typo: %v", got)
 	}
 }

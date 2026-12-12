@@ -142,12 +142,27 @@ func BrokenLinks(t Tree, p string, b []byte) []Diagnostic {
 		return nil
 	}
 	var out []Diagnostic
+	left := 0
 	for _, l := range fileLinks(p, b) {
+		if len(out) >= maxLinkProblems {
+			left++
+			continue
+		}
 		if d, bad := checkLink(p, l, t); bad {
 			out = append(out, d)
 		}
 	}
-	return out
+	return withLeft(out, p, left)
+}
+
+// withLeft adds to a file's link problems, when it has more than maxLinkProblems, one that says
+// how many more links weren't checked.
+func withLeft(ds []Diagnostic, p string, left int) []Diagnostic {
+	if left == 0 {
+		return ds
+	}
+	return append(ds, Diagnostic{Path: p, Severity: Warning, Code: CodeLink,
+		Message: fmt.Sprintf("%d more links weren't checked: Studio stops at %d problems a file", left, maxLinkProblems)})
 }
 
 func unangle(s string) string { return strings.TrimSuffix(strings.TrimPrefix(s, "<"), ">") }
@@ -182,6 +197,10 @@ func relative(from, target string) (p string, ok, escapes bool) {
 	return p, true, false
 }
 
+// maxLinkProblems is how many link problems Studio reports for one file; past it, one more says
+// how many were left.
+const maxLinkProblems = 200
+
 const (
 	maxReferrerFiles = 2000
 	maxReferrerBytes = 16 << 20
@@ -202,7 +221,12 @@ func checkLinks(final []Change, tip Tree, markStale bool) []Diagnostic {
 		if !linkable(ch.Path) || ch.Unread || !text(ch.New) {
 			continue
 		}
+		found, left := 0, 0
 		for _, l := range fileLinks(ch.Path, ch.New) {
+			if found >= maxLinkProblems {
+				left++
+				continue
+			}
 			d, bad := checkLink(ch.Path, l, tip)
 			if p, ok, _ := relative(ch.Path, l.target); bad && ok && markStale && removed[p] && d.Severity == Error {
 				d.Message = staleMessage(ch.Path, p)
@@ -211,9 +235,11 @@ func checkLinks(final []Change, tip Tree, markStale bool) []Diagnostic {
 				}
 			}
 			if bad {
+				found++
 				out = append(out, d)
 			}
 		}
+		out = withLeft(out, ch.Path, left)
 	}
 	if len(removed) == 0 {
 		return out
@@ -321,23 +347,39 @@ func studioFiles() []string {
 	return out
 }
 
-// nearest is the name in names closest to name, if one is close: a typo, a missing s.
+// maxSuggestName is the longest name nearest suggests for, or suggests: a file's name is at most
+// 255 bytes on the file systems Studio runs on.
+const maxSuggestName = 255
+
+// nearest is the name in names closest to name, if one is close: a typo, a missing s. Only names
+// whose length is within reach are compared, each comparison stopping once it can't win.
 func nearest(name string, names []string) string {
-	best, bestD := "", 4
+	if len(name) > maxSuggestName {
+		return ""
+	}
+	best, bestD := "", min(4, max(1, len(name)/4)+1)
+	lower := strings.ToLower(name)
 	slices.Sort(names)
 	for _, n := range names {
-		if d := distance(strings.ToLower(name), strings.ToLower(n)); d < bestD {
+		if len(n) > maxSuggestName || abs(len(n)-len(name)) >= bestD {
+			continue
+		}
+		if d := distance(lower, strings.ToLower(n), bestD); d < bestD {
 			best, bestD = n, d
 		}
-	}
-	if bestD > max(1, len(name)/4) {
-		return ""
 	}
 	return best
 }
 
-// distance is the Levenshtein distance of a and b.
-func distance(a, b string) int {
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// distance is the Levenshtein distance of a and b, or limit when it is limit or more.
+func distance(a, b string, limit int) int {
 	prev := make([]int, len(b)+1)
 	cur := make([]int, len(b)+1)
 	for j := range prev {
@@ -345,14 +387,19 @@ func distance(a, b string) int {
 	}
 	for i := 1; i <= len(a); i++ {
 		cur[0] = i
+		low := cur[0]
 		for j := 1; j <= len(b); j++ {
 			cost := 1
 			if a[i-1] == b[j-1] {
 				cost = 0
 			}
 			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+			low = min(low, cur[j])
+		}
+		if low >= limit {
+			return limit
 		}
 		prev, cur = cur, prev
 	}
-	return prev[len(b)]
+	return min(prev[len(b)], limit)
 }
