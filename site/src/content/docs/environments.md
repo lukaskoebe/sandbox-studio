@@ -36,6 +36,22 @@ To set up the same environment on another Studio, or share it, choose **Export e
 
 **Import environment** creates a new environment from such a file. Studio checks every value first, and an invalid file creates nothing. Afterwards it lists what the file left out: add each provider's key and each secret's value, and build the templates from their specs.
 
+## Settings in a repository
+
+An experiment, off until you choose **Move into a repository** under **Settings → Name and file → Settings in a repository**, on the computer Studio runs on. Studio then writes the environment's settings as files of a git repository of its own, and from then on the files decide:
+
+- `network/settings.yaml`: the security level, what becomes of a request nothing answers, trackers and the curated entries turned off;
+- `network/rules.yaml`: the environment's lasting allow and deny rules (rules for a time, for one computer or one teammate, and proxy and Caddy rules stay on the Rules page);
+- `network/private-hosts.yaml`: the local network list and the ports of this machine open to computers;
+- `mcp/<server>.yaml`: each MCP server, the computers that have it, and its tools' policies and notes;
+- `forges.yaml`, `secrets.yaml` (names, hosts and whom each is for, never a value) and `notify.yaml`.
+
+A change on a settings page is then a commit by you. **Files** in the same row opens a file: **Show the plan** says what the change does in Studio, marking what lets more through, and **Commit and apply** commits it. **Clone on this computer…** gives a `git clone` command for a clone on this machine: a push is checked, answered with its plan, and applied. No computer can reach the repository, and a secret's value is refused wherever it appears. What a file can't set (a new secret's value, a forge's token, a server set up from another `server.json`) waits under **Not applied** until you do it in Studio.
+
+Teammates with a Studio repository get copies of `network/rules.yaml` and `network/settings.yaml` under `network/environment/`, and of the files of the MCP servers they have under `tools/mcp/`. A teammate proposes a change to a server's file on a `propose/<name>` branch; when you merge it, Studio commits it to the environment's file and the copy follows.
+
+**Move back…** keeps the settings as the files say them, in Studio's database again.
+
 ## Copy a teammate to another environment
 
 To use the same teammate in another environment, open its settings (the caret beside its name in the bar at the top, then **Settings**) and choose **Copy to another environment** under **Routine and access**. The copy keeps its name, role, avatar, instructions, agent, model, git identity and approval setting. Its computers, chats, memory, secrets and keys stay where they are.

@@ -1,7 +1,7 @@
 # The Studio repository (design)
 
-Status: decided 2026-12-12; phases 0 to 4 built behind per-teammate switches, off by
-default (section "As built"). Phase 5 is a plan. Builds on the [git remote](../git-review.md) and finishes stage 5 of
+Status: decided 2026-12-12; phases 0 to 4 built behind per-teammate switches, phase 5 behind a
+per-environment switch, all off by default (section "As built"). Builds on the [git remote](../git-review.md) and finishes stage 5 of
 [gates and grants](gates-and-grants.md).
 
 A teammate's durable state becomes a git repository it works in with the tools it already knows:
@@ -892,8 +892,8 @@ Answers given before phase 4, or kept as rows for any other reason, aren't lost:
 `network/rules.yaml` removes a kept rule only when the file has had it (listed it, and for an
 answer listed it after the row was made, across main's history); one it never had stays. At
 start and before every edit Studio commits those into the file, as Studio, `Lasting answers
-moved into the file`, so the file decides about them from then on. A tool, browser or credential answer stays in the database
-until the environment repository (phase 5) has a file for it; a paired device's answers keep
+moved into the file`, so the file decides about them from then on. A tool or credential answer for the environment is a commit
+of the environment repository while its switch is on (phase 5); a paired device's answers keep
 their step-up rules.
 
 Verified: the file formats (`TestActivityFile`, `TestLiveFiles`, `TestLiveKindOf`), refused
@@ -909,10 +909,117 @@ the answer's commit (`TestAnswerCommit`, `TestExportAndMove`), answers the file 
 and e2e (`studio-live.spec.ts`: open.md appearing and clearing on the fake guest, the lasting
 answer as a commit by the user, the Activity download).
 
+### Phase 5
+
+The environment repository: an environment's settings as files of a repository of its own,
+`<repos>/<environment>/environment.git`, beside its teammates'. One switch per environment,
+`environments.settings_storage` (`database | repository`, migration 109), off by default, turned
+on and off only on the host (`setEnvironmentSettingsStorage` is local only).
+
+#### Layout
+
+`studiorepo.EnvLayout`, schema 1 (`.studio/schema.yaml`), with the module interface of phase 3
+(`EnvModules`): every file the user writes is gated, and a file outside the layout is refused
+with the layout's hint. Strict YAML, each file with a header Studio writes:
+
+| File | Holds | Leaves in the database |
+|---|---|---|
+| `network/settings.yaml` | level, unknown (`ask`/`deny`), block-trackers, curated-off | |
+| `network/rules.yaml` | the environment's lasting allow and deny rules (`studiorepo.Kept(r, "")`) | timed rules, a computer's or a teammate's, proxy and Caddy rules, the reviewer's |
+| `network/private-hosts.yaml` | the local network list and the host ports | |
+| `mcp/<slug>.yaml` | title, source, target, `server` (the server.json), non-secret fields, the secret each secret field takes by name, placeholders, computers (`all` or names), off, scripting, limits, stop-idle, tools: policy, note, treat-as-read | companions and extras, sign-ins, a tool allowed for a time (exported as its lasting policy) |
+| `forges.yaml` | name, kind, URL, user, auth, API kind and URL | tokens, keys, host keys |
+| `secrets.yaml` | names, hosts, teammates, kind, note; lasting teammate grants of credentials | values; Studio's own secrets, a computer's, browser logins; timed or per-computer grants |
+| `notify.yaml` | server slug, tool, arguments, what | |
+
+A secret's value is refused wherever it would sit: a value-shaped key in `secrets.yaml`
+(`value`, `token`, `password`, …, code `secret`), and a value for a field the server.json marks
+secret. `templates/` and `pricing.yaml` are not files yet.
+
+#### Plan and apply
+
+`studiorepo.PlanFile` is what a file's change does, item by item, each marked when it lets more
+through: a more open level, unknown back to ask, trackers off, a curated entry on again, an added
+allow or removed deny rule, a private host or port added, a new or changed forge, a secret's hosts
+or teammates widened, a new secret or grant, a notify target changed, a new server, its setup,
+fields or secrets changed, turned on, scripting on, limits raised, computers widened, a tool's
+policy opened or treated as a read. The user's push is answered with the plan, the Files view
+shows it before the commit (`planEnvironmentRepositoryFile`).
+
+Applying (`internal/envrepo`, the files' meaning in `api.EnvFiles`) is per file, from the version
+Studio last applied to main's (`settings_repo_applied` with teammate `''`): what the change adds,
+changes or removes, nothing else, so a row the file never had stays. A file that doesn't apply
+(a new secret, which needs its value; a forge that needs a token; a server whose `server:` or
+target changed; a tool the server hasn't listed yet) is recorded with why and its base commit
+(`bases`), shown under **Not applied**, and tried again from that base with every change and at
+start (`CatchUp`). A new MCP server in a file is set up from its `server:` as one pasted in Studio
+is; a removed file deletes the server.
+
+#### Who writes
+
+- **Studio**: the move (`Move`, as Studio, then the switch, under the repository's lock) and the
+  copies. Nothing else: while Studio applies a landed change, the writes it makes are marked
+  (`studiorepo.WithLanding`) and never commit back.
+- **The user, in Studio**: a settings page's change is the user's commit of the files it changed
+  (`envrepo.Edit`, under the lock: main applied first, the files exported before and after the
+  write, only those that changed and differ from main committed). The routes that use
+  `settingsEdit` (rules, answers to cards, standing-answer revokes) get it there, the environment's
+  lock before the teammates'; the others (`envEditOps`: levels, unknown, trackers, curated,
+  private hosts and ports, MCP servers, assignments, tool policies and notes, forges, secrets,
+  notify, revokes) through a middleware that holds the route's answer back until the commit is
+  made. A commit the checks refuse, or one that fails, puts the rows back as main's files say and
+  answers 422 (or 500): nothing is reported done that the files don't hold. A lasting answer to a
+  card (network, MCP tool, credential) commits with `Approval: <id>`.
+- **The user, in the Files view**: `editEnvironmentRepositoryFile` (step-up on a paired device),
+  checked as a push, 409 on a stale base.
+- **The user's clone**: `GET /api/environments/{env}/settings/repository/remote` (local only)
+  gives `http://studio:<password>@<Studio's address>/git/environments/<env>/environment.git`, the
+  password an HMAC of the install key (`webauth.EnvironmentGitToken`). The route is on Studio's own
+  listener with no tier, so a paired device never reaches it; `gitreview.ServeEnvironmentGit`
+  serves upload-pack and takes pushes to main alone (no deletes, no push options): quarantined,
+  fast-forward or merged when the files don't overlap, checked with `Environment` and `Gated`,
+  Studio's and Memory's identities reserved, answered with the plan, landed, then applied
+  (`EnvLanded`) before the answer says what applied.
+- **Computers**: never. The virtual remote routes a computer only to its own teammate's
+  repository (`studio/teammate.git`), and a local forge whose folder is, is in, or holds Studio's
+  repositories is refused (`inStudioRepos`).
+
+#### Copies and proposals
+
+A teammate with a Studio repository gets, committed by Studio with `From: <environment commit>`:
+`network/environment/rules.yaml` and `network/environment/settings.yaml` (generated: they apply
+to its computers), and `tools/mcp/<slug>.yaml` for each server one of its computers has, or all
+have. The local network list, forges, secrets and notify are the user's and aren't copied; shared
+memory stays memory's (`memory/shared/`). A copy starts with a header naming its source, and
+keeps the comments the teammate signed in it (`# note (<name>, <date>): …`, `CarryComments`);
+other comments go with the next copy. Teammate layout 6.
+
+While the environment's switch is on, a `propose/` branch that changes `tools/mcp/<slug>.yaml` is
+a proposal (also for a teammate whose own settings are in the database), checked as the
+environment's file; one that mixes it with other files is kept but not made a proposal, and the
+push says to propose the environment's files on a branch of their own. Merging it doesn't merge the
+teammate's branch: the copy's settings, comments left out, are compared with the environment's
+file (stale: 409), committed there as the user with the card's `Approval:` trailer, applied, and
+copied back (`envrepo.Proposal`). The card's operation is `updateMCPServer`, step-up on a device.
+`studio mcp request` stays the `mcp.connect` card; its answer is the user's commit of the server's
+computers.
+
+Verified: formats, the secret refusals, the plan and comments (`TestEnvFormatsRoundTrip`,
+`TestEnvSecretValuesRefused`, `TestEnvPlan`, `TestCarryComments`, `TestEnvLayout`); the remote
+with real git (`TestEnvironmentRepositoryHostPush`: plan, apply, a secret's value, main alone,
+the switch off; `TestEnvironmentRepositoryNotForComputers`: five paths a computer might try,
+the local forge among them); `internal/envrepo` (`TestMove`, `TestEdit` with no commit back during
+a landing, `TestEditRefused`, `TestLandedPending`, `TestProposal`); the API
+(`TestEnvironmentSettingsRepository`: move, a page's commit, a plan, an edit applying only what
+it changed, a stale base, a secret's value, a generated file, the clone route's password, the
+way back); e2e (`environment-repository.spec.ts`: the move, an edit with its plan, a teammate's
+proposal applied and copied back, the way back).
+
 ### Not built yet
 
-- Phase 5: the environment repository, and with it `tools/mcp/<server>.yaml` as the truth and
-  lasting answers to tools, browser sites and credentials as files.
+- Phase 5's second slice: `templates/` and `pricing.yaml`; MCP companions and extras, forge tokens
+  and SSH host keys from a file; moving the environment's settings back retired after a release.
+- A browser site's lasting answer that isn't an environment rule stays in the database.
 - `thread:` in task.md's front matter (L3).
 - Retiring the memory tools after their wrapper release, and the database rows of moved
   teammates after the release that keeps them.
