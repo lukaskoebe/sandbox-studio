@@ -155,13 +155,18 @@ func keptSecret(sec store.Secret) bool {
 type envNames struct {
 	teammate, teammateID map[string]string // by ID; by name
 	sandbox, sandboxID   map[string]string
-	secret, secretID     map[string]string
+	secret               map[string]string
+	// mcpSecret and mcpSecretID are the secrets an MCP server's file may name for a field: the
+	// environment's own, for everyone. Studio's own (a forge's token), a computer's, a browser
+	// login and a secret only some teammates see stay Studio's: a file naming one would hand it
+	// to a server every computer may use.
+	mcpSecret, mcpSecretID map[string]string
 }
 
 func (f EnvFiles) names(ctx context.Context, env string) (envNames, error) {
 	s := f.S
 	n := envNames{teammate: map[string]string{}, teammateID: map[string]string{}, sandbox: map[string]string{}, sandboxID: map[string]string{},
-		secret: map[string]string{}, secretID: map[string]string{}}
+		secret: map[string]string{}, mcpSecret: map[string]string{}, mcpSecretID: map[string]string{}}
 	tms, err := s.Store.Teammates(ctx, env)
 	if err != nil {
 		return n, err
@@ -182,7 +187,10 @@ func (f EnvFiles) names(ctx context.Context, env string) (envNames, error) {
 	}
 	for _, sec := range list {
 		if sec.SandboxID == "" {
-			n.secret[sec.ID], n.secretID[sec.Name] = sec.Name, sec.ID
+			n.secret[sec.ID] = sec.Name
+		}
+		if keptSecret(sec) && len(sec.TeammateIDs) == 0 {
+			n.mcpSecret[sec.ID], n.mcpSecretID[sec.Name] = sec.Name, sec.ID
 		}
 	}
 	return n, nil
@@ -203,7 +211,7 @@ func (f EnvFiles) exportMCP(ctx context.Context, m store.MCPServer, names envNam
 		for field, id := range m.Secrets {
 			// A secret Studio keeps for the field itself has no name a file could give: the
 			// field is set up in Studio, and the file says only that it is.
-			name := names.secret[id]
+			name := names.mcpSecret[id]
 			if name == "" {
 				name = "(set in Studio)"
 			}
@@ -753,9 +761,9 @@ func (f EnvFiles) applyMCP(ctx context.Context, env, p string, oldB, newB []byte
 		if name == "(set in Studio)" {
 			continue
 		}
-		id := names.secretID[name]
+		id := names.mcpSecretID[name]
 		if id == "" {
-			return fmt.Errorf("the environment has no secret %s for field %s: add it in Studio first", name, field)
+			return fmt.Errorf("the environment has no secret %s every computer may use, for field %s: add it in Studio first", name, field)
 		}
 		secretIDs[field] = id
 	}

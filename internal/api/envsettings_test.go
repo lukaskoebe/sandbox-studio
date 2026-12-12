@@ -195,3 +195,38 @@ func TestEnvironmentFileTiers(t *testing.T) {
 		t.Fatalf("on this computer: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// An MCP server's file names a field's secret by name: only the environment's own secrets for
+// everyone resolve. Studio's own, a computer's, a browser login and one only some teammates see
+// would go to a server any computer may use, so a file can't name them, and a server that has
+// one shows it as set in Studio.
+func TestMCPFileSecretNames(t *testing.T) {
+	_, s := newTestServer(t)
+	ctx := context.Background()
+	env := newEnvironment(t, s, "work")
+	tm, err := s.Store.CreateTeammate(ctx, store.Teammate{EnvironmentID: env.ID, Name: "Iris", Harness: "claude", GitName: "Iris", GitEmail: "iris@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sec := range []store.Secret{
+		{Name: "SHARED"}, {Name: "STUDIO_KEY", StudioOnly: true}, {Name: "IRIS_ONLY", TeammateIDs: []string{tm.ID}},
+		{Name: "LOGIN", BrowserOnly: true, TeammateIDs: []string{tm.ID}},
+	} {
+		sec.ID, sec.EnvironmentID, sec.Sealed = store.NewID(), env.ID, []byte("sealed")
+		sec.Placeholder = "sb_" + strings.ToLower(sec.Name)
+		if _, err := s.Store.CreateSecret(ctx, sec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := EnvFiles{S: s}.names(ctx, env.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for name := range n.mcpSecretID {
+		got = append(got, name)
+	}
+	if strings.Join(got, ",") != "SHARED" {
+		t.Fatalf("an MCP file may name %v, want SHARED alone", got)
+	}
+}
