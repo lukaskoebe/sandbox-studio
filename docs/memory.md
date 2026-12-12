@@ -558,7 +558,11 @@ scope; a fact with the same text, the same attribute and similarity ≥ 0.75, si
 ≥ 0.92 or word overlap ≥ 0.8 reinforces the existing one instead.
 
 **Budget.** Per environment and UTC day: $1.00 for priced models (each call's cost is
-estimated before it is made), 200 calls for unpriced ones. Skipped runs are counted.
+estimated before it is made), 200 calls for unpriced ones. Skipped runs are counted. A model's
+price is Studio's own (`utilityModelOf`), or the environment's model price when it has one
+(`model_prices`, Settings → AI providers → Model prices, or `pricing.yaml` of its repository):
+`agentmem.Priced` overlays it for an API's or an OpenAI-compatible endpoint's model, which then
+counts by cost; a subscription's stays capped by calls. Lead's limit counts the same way.
 
 ## Consolidation
 

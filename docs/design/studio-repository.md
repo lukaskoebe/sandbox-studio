@@ -931,10 +931,22 @@ with the layout's hint. Strict YAML, each file with a header Studio writes:
 | `forges.yaml` | name, kind, URL, user, auth, API kind and URL | tokens, keys, host keys |
 | `secrets.yaml` | names, hosts, teammates, kind, note; lasting teammate grants of credentials | values; Studio's own secrets, a computer's, browser logins; timed or per-computer grants |
 | `notify.yaml` | server slug, tool, arguments, what | |
+| `templates/<name>/template.yaml` | a saved template's spec, as written (`template_sources.spec`, migration 110) | the templates built from it, its builds |
+| `templates/<name>/setup.sh` | its setup script, when it is a file of its own instead of `setup:` | |
+| `pricing.yaml` | `currency: USD`, and by model `input-per-million` and `output-per-million` (`model_prices`) | |
 
 A secret's value is refused wherever it would sit: a value-shaped key in `secrets.yaml`
 (`value`, `token`, `password`, …, code `secret`), and a value for a field the server.json marks
-secret. `templates/` and `pricing.yaml` are not files yet.
+secret.
+
+A template's folder is named by the template: lower-case letters, digits and dashes, at most 40
+(`TemplateName`); it holds `template.yaml` and `setup.sh` alone, each checked as text (a link
+there isn't read, and is refused), and the module's push check (`checkEnvTemplates`) reads the
+pair as the push leaves it: a `setup.sh` needs a `template.yaml` beside it, the setup is in one
+of them, the build source (`templatespec.Source`) is at most 64 KiB, and an environment keeps at
+most 64 templates. `template.yaml` is checked by the build's own parser. Prices are more than 0
+and at most 1000 US dollars per million tokens, a model's ID has no spaces, and `currency` is
+`USD` alone: Studio counts every cost in USD × 10^6.
 
 #### Plan and apply
 
@@ -943,7 +955,11 @@ through: a more open level, unknown back to ask, trackers off, a curated entry o
 allow or removed deny rule, a private host or port added, a new or changed forge, a secret's hosts
 or teammates widened, a new secret or grant, a notify target changed, a new server, its setup,
 fields or secrets changed, turned on, scripting on, limits raised, computers widened, a tool's
-policy opened or treated as a read. A server's fields show by name with their values (a file
+policy opened or treated as a read, a template's resource raised, a tool or apt package added,
+a setup script added or changed, a model's price lowered, added or taken away (Studio's own
+applies again, or a cap on calls). A template's every change ends with a line saying it needs a
+build; a change of comments or spacing alone, which builds the same template, has no plan. A
+server's fields show by name with their values (a file
 holds no secret field's value), its secret fields by the secret they take, and a placeholder's
 hosts by name, a host more marked as letting more through. The user's push is answered with the plan, the Files view
 shows it before the commit (`planEnvironmentRepositoryFile`).
@@ -957,6 +973,16 @@ target changed; a tool the server hasn't listed yet) is recorded with why and it
 start (`CatchUp`). A new MCP server in a file is set up from its `server:` as one pasted in Studio
 is; a removed file deletes the server.
 
+A template's file sets that part of its source (the spec or the script) as the file now has it,
+and a removed one takes it away; the source goes with its last part (`SetTemplateSpec`,
+`SetTemplateSetup`). Its two files apply each on its own, `setup.sh` before `template.yaml`, so a
+source may hold a script without a spec for a moment. Applying never builds: the source is marked
+as needing a build (its status is worked out from the templates and builds of its canonical
+spec, [template builds](../template-builds.md#saved-templates)), and the user starts it, as after
+an edit on the page. `pricing.yaml` sets the prices it adds or changes and takes away those it
+removes; a price it never had stays. A price takes the place of Studio's own for an API's or an
+OpenAI-compatible endpoint's model (`agentmem.Priced`), in memory's budget and Lead's limit.
+
 #### Who writes
 
 - **Studio**: the move (`Move`, as Studio, then the switch, under the repository's lock) and the
@@ -968,7 +994,7 @@ is; a removed file deletes the server.
   `settingsEdit` (rules, answers to cards, standing-answer revokes) get it there, the environment's
   lock before the teammates'; the others (`envEditOps`: levels, unknown, trackers, curated,
   private hosts and ports, MCP servers, assignments, tool policies and notes, forges, secrets,
-  notify, revokes) through a middleware that holds the route's answer back until the commit is
+  notify, revokes, saved templates, model prices) through a middleware that holds the route's answer back until the commit is
   made. A commit the checks refuse, or one that fails, puts the rows back as main's files say and
   answers 422 (or 500); so does a write that fails, or a route that wrote and then answered an
   error: nothing is reported done that the files don't hold. A route of `envEditOps` gets 90 s
@@ -979,7 +1005,10 @@ is; a removed file deletes the server.
 - **The user, in the Files view**: `editEnvironmentRepositoryFile`, checked as a push, 409 on a
   stale base. A file needs the tier of the routes that change what it holds (`envFileOps`):
   `network/private-hosts.yaml` is local only, as `setPrivateHosts` and `setHostPorts` are; the
-  others step-up on a paired device (`setCurated` is step-up too now).
+  others step-up on a paired device (`setCurated` is step-up too now; `templates/` as
+  `setTemplateSource` and `deleteTemplateSource`, `pricing.yaml` as `setModelPrices`).
+  Building a saved template (`buildTemplateSource`) is step-up, as `submitBuildJob` is, and
+  changes no file.
 - **The user's clone**: `GET /api/environments/{env}/settings/repository/remote` (local only)
   gives `http://<Studio's address>/git/environments/<env>/environment.git` and a `git clone` that
   sets up Studio's credential helper (`studio git-credential <repos folder>`, with
@@ -1008,8 +1037,9 @@ A teammate with a Studio repository gets, committed by Studio with `From: <envir
 `network/environment/rules.yaml` and `network/environment/settings.yaml` (generated: they apply
 to its computers), and `tools/mcp/<slug>.yaml` for each server one of its computers has, or all
 have: of a server's file its title and tools alone (`studiorepo.EnvMCPCopy`), never its setup,
-field values, secrets, placeholders or computers. The local network list, forges, secrets and
-notify are the user's and aren't copied; shared memory stays memory's (`memory/shared/`). A copy starts with a header naming its source, and
+field values, secrets, placeholders or computers. The local network list, forges, secrets,
+notify, the templates and the prices are the user's and aren't copied: a template is what the
+user builds and runs, and the prices are the user's budget; shared memory stays memory's (`memory/shared/`). A copy starts with a header naming its source, and
 keeps the comments the teammate signed in it (`# note (<name>, <date>): …`, `CarryComments`);
 other comments go with the next copy. Teammate layout 6.
 
@@ -1041,10 +1071,23 @@ new one, the way back; `TestEnvironmentFileTiers`, `TestMCPFileSecretNames`,
 `TestDecideUncommittedWaits`, `TestEnvEditBounded`); e2e (`environment-repository.spec.ts`: the move, an edit with its plan, a teammate's
 proposal applied and copied back, the clone command and a new password, the way back).
 
+The second slice, templates and prices: formats, refusals and plans
+(`TestEnvTemplatesAndPricingRoundTrip`, `TestEnvTemplatesAndPricingRefused`: names, other files,
+an unknown key, a setup in both places, a script alone, a link, a currency, prices out of range;
+`TestEnvPlanTemplatesAndPricing`; `TestSource`), the API (`TestTemplateSourcesAndPrices`: the
+database's checks, the move, a page's commit, a file's edit applying what it changed with rows
+the files never had kept, needing a build and building nothing, `setup.sh` beside the spec, a
+setup in both refused from a file and from the page, a delete committing the folder away, the way
+back; `TestEnvironmentFileTiers`), prices in what calls cost (`TestCallEnvironmentPrice`), and e2e
+(`environment-templates.spec.ts`: a saved template and a new one kept under a name, the prices,
+the move, a template's edit in Files with its plan, the prices saved as a commit, the way back).
+
 ### Not built yet
 
-- Phase 5's second slice: `templates/` and `pricing.yaml`; MCP companions and extras, forge tokens
-  and SSH host keys from a file; moving the environment's settings back retired after a release.
+- Phase 5: MCP companions and extras, forge tokens and SSH host keys from a file; moving the
+  environment's settings back retired after a release. The Files view edits the files there
+  are: a new one, such as a template's `setup.sh`, comes from a clone (or
+  `editEnvironmentRepositoryFile` with an empty base).
 - A browser site's lasting answer that isn't an environment rule stays in the database.
 - `thread:` in task.md's front matter (L3).
 - Retiring the memory tools after their wrapper release, and the database rows of moved

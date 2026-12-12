@@ -44,11 +44,13 @@ An experiment, off until you choose **Move into a repository** under **Settings 
 - `network/rules.yaml`: the environment's lasting allow and deny rules (rules for a time, for one computer or one teammate, and proxy and Caddy rules stay on the Rules page);
 - `network/private-hosts.yaml`: the local network list and the ports of this machine open to computers;
 - `mcp/<server>.yaml`: each MCP server, the computers that have it, and its tools' policies and notes;
-- `forges.yaml`, `secrets.yaml` (names, hosts and whom each is for, never a value) and `notify.yaml`.
+- `forges.yaml`, `secrets.yaml` (names, hosts and whom each is for, never a value) and `notify.yaml`;
+- `templates/<name>/template.yaml`: each [saved template](../templates/#saved-templates), with its setup script in `setup.sh` beside it if you like. A change marks the template as needing a build, which you start on **Settings → Templates**: nothing builds by itself;
+- `pricing.yaml`: the model prices, in US dollars per million tokens.
 
 A change on a settings page is then a commit by you. **Files** in the same row opens a file: **Show the plan** says what the change does in Studio, marking what lets more through, and **Commit and apply** commits it. **Clone on this computer…** gives a `git clone` command for a clone on this machine, which asks Studio for its password, so the clone never holds it (**New password** changes it); clone it outside the folders you share with computers. A push is checked, answered with its plan, and applied. No computer can reach the repository, and a secret's value is refused wherever it appears. What a file can't set (a new secret's value, a forge's token, a server set up from another `server.json`) waits under **Not applied** until you do it in Studio.
 
-Teammates with a Studio repository get copies of `network/rules.yaml` and `network/settings.yaml` under `network/environment/`, and of the files of the MCP servers they have under `tools/mcp/`. A teammate proposes a change to a server's file on a `propose/<name>` branch; when you merge it, Studio commits it to the environment's file and the copy follows.
+Teammates with a Studio repository get no copy of the templates or the prices; they get copies of `network/rules.yaml` and `network/settings.yaml` under `network/environment/`, and of the files of the MCP servers they have under `tools/mcp/`. A teammate proposes a change to a server's file on a `propose/<name>` branch; when you merge it, Studio commits it to the environment's file and the copy follows.
 
 **Move back…** keeps the settings as the files say them, in Studio's database again.
 
