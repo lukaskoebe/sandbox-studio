@@ -81,6 +81,17 @@ test("an environment's settings in a repository: the move, an edit with its plan
   ).toBeVisible()
   await shoot(page, "env-repo-moved", () => row.scrollIntoViewIfNeeded())
 
+  // The clone command asks Studio's credential helper: no password in it, and a new one on
+  // demand.
+  await row.getByRole("button", { name: "Clone on this computer…" }).click()
+  const clone = row.getByRole("textbox", { name: "Clone command" })
+  await expect(clone).toHaveValue(/git-credential/)
+  const first = await clone.inputValue()
+  expect(first).not.toMatch(/studio:[^@\s]+@/)
+  await row.getByRole("button", { name: "New password" }).click()
+  await expect(page.getByText("The clone has a new password")).toBeVisible()
+  await shoot(page, "env-repo-clone", () => clone.scrollIntoViewIfNeeded())
+
   // An edit of network/settings.yaml: its plan, then the commit, which Studio applies.
   await files.getByRole("button", { name: "network/settings.yaml" }).click()
   const editor = files.getByRole("textbox", { name: "network/settings.yaml" })
@@ -120,7 +131,9 @@ test("an environment's settings in a repository: the move, an edit with its plan
     "GET",
     `/api/environments/${env}/teammates/${tm}/repository/file?path=${copyPath}`
   ))!.text
-  expect(copied).toContain("Studio copies this file")
+  expect(copied).toContain("Studio copies the title and tools")
+  // Of the server's file, its title and tools alone: no setup, field or computer.
+  expect(copied).not.toMatch(/^(server|fields|computers):/m)
   const proposed = copied.replace(
     /(create_issue:\n\s+policy: )review/,
     "$1allow"
