@@ -8,9 +8,11 @@ import { bootstrapAuth } from "./lib/auth"
 import { createRouter } from "./router"
 import { initTheme, installTextSizeKeys } from "./lib/theme"
 import { inApp, installAppLinks } from "./lib/desktop"
+import { initChatsSeen } from "./lib/chat-seen"
 import "./styles.css"
 
 initTheme()
+initChatsSeen()
 installAppLinks()
 if (inApp) installTextSizeKeys()
 
