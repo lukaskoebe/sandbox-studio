@@ -34,7 +34,7 @@ test("a teammate's memory moves into its repository once the check holds, and ba
   const scope = `teammate:${tm}`
   for (const [kind, text] of [
     ["preference", "Answers stay short and plain"],
-    ["procedure", "Deploy the webshop with make ship"],
+    ["procedure", "Deploys run with make ship tonight"],
     ["fact", "The staging port is eighty eighty"],
     ["fact", "Backups finish before sunrise every night"],
     ["decision", "Invoices leave on the first Monday"],
