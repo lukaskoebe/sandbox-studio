@@ -244,6 +244,9 @@ func checkChange(in Input, ch Change, scan func(Change) []Diagnostic) []Diagnost
 	e := func(code string, line int, format string, args ...any) Diagnostic {
 		return Diagnostic{Path: ch.Path, Line: line, Severity: Error, Code: code, Message: fmt.Sprintf(format, args...)}
 	}
+	if why := unportable(ch.Path); why != "" && !ch.Deleted {
+		return []Diagnostic{e(CodeLayout, 0, "%s; a clone on Windows couldn't check it out. Rename it", why)}
+	}
 	t, ok := TypeOf(ch.Path)
 	switch {
 	case !ok:
@@ -284,6 +287,25 @@ func checkChange(in Input, ch Change, scan func(Change) []Diagnostic) []Diagnost
 		out = append(out, checkComments(ch, in.Author)...)
 	}
 	return out
+}
+
+// windowsReserved are the names Windows keeps for devices, with any extension: NUL.md is NUL.
+var windowsReserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\.|$)`)
+
+// unportable says why a path can't be a file on Windows, or "" when it can: a part named as a
+// device, one ending in a dot or a space, or a character Windows doesn't take.
+func unportable(p string) string {
+	for _, part := range strings.Split(p, "/") {
+		switch {
+		case windowsReserved.MatchString(part):
+			return fmt.Sprintf("%q is a name Windows keeps for a device", part)
+		case strings.HasSuffix(part, ".") || strings.HasSuffix(part, " "):
+			return fmt.Sprintf("%q ends in a dot or a space, which Windows drops", part)
+		case strings.ContainsFunc(part, func(r rune) bool { return r < 0x20 || strings.ContainsRune(`<>:"\|?*`, r) }):
+			return fmt.Sprintf("%q has a character Windows doesn't take in a file name (<>:\"\\|?* or a control character)", part)
+		}
+	}
+	return ""
 }
 
 func generatedHint(t FileType) string {
