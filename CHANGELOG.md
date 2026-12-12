@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Environment settings in a repository (experiment).** Settings → Name and file moves the
+  network settings and rules, the local network list and host ports, MCP servers, forges, secret
+  names (never values) and notifications into the environment's own git repository, which Studio
+  applies as main changes. Edit a file in Studio and see its plan first, or clone the repository
+  on this computer (a credential helper, a password you can renew) and push: the push is checked,
+  answered with its plan and applied. No computer can reach it. Teammates with a Studio repository
+  get copies of the environment's network rules and of their MCP servers' titles and tools; a
+  change they propose to a server's tools is applied to the environment once you merge it.
+- **Local forges refuse Studio's own folders**, also through a symlink.
 - **Waiting requests and activity in the repository (experiment).** With the Studio repository
   on, `~/studio/live/approvals/<kind>/open.md` lists what waits for you: since when, until when
   it is held, and the file and command that would settle it for good; Studio keeps these files
