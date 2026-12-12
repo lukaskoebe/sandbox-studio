@@ -93,6 +93,7 @@ type Schedule struct {
 	Until      string   `yaml:"until,omitempty"`
 	Runs       int      `yaml:"runs,omitempty"`
 	Quiet      bool     `yaml:"quiet,omitempty"`
+	Thread     string   `yaml:"thread,omitempty"`
 	Paused     bool     `yaml:"paused,omitempty"`
 	Model      string   `yaml:"model,omitempty"`
 	Computer   string   `yaml:"computer,omitempty"`
@@ -101,7 +102,8 @@ type Schedule struct {
 // ScheduleOf is the schedule s of the task named task, whose runs go to computer.
 func ScheduleOf(task string, s store.TaskSchedule, computer string) Schedule {
 	out := Schedule{Task: task, Repeat: s.Repeat, Date: s.Date, Time: s.Time, Days: s.Days, EveryHours: s.EveryHours,
-		Until: s.Until, Runs: s.Runs, Quiet: s.Quiet, Paused: s.Paused, Model: s.Model, Computer: computer}
+		Until: s.Until, Runs: s.Runs, Quiet: s.Quiet, Paused: s.Paused, Model: s.Model, Computer: computer,
+		Thread: s.Thread}
 	if s.Repeat == store.RepeatHours {
 		from, to := s.FromHour, s.ToHour
 		out.FromHour, out.ToHour = &from, &to

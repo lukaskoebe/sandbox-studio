@@ -3873,7 +3873,7 @@ export interface paths {
         /** @description The teammate's tasks: the ones not done first, then oldest first. */
         get: operations["listTeammateTasks"];
         put?: never;
-        /** @description Adds a task to the teammate's list, created by the user. A new task is open; its status is not read. A schedule runs it in a chat of its own at its times, in the sandbox sandboxId or the teammate's latest. */
+        /** @description Adds a task to the teammate's list, created by the user. A new task is open; its status is not read. A schedule runs it at its times in the task's thread (runChatId), or a chat each for thread new, in the sandbox sandboxId or the teammate's latest. */
         post: operations["createTeammateTask"];
         delete?: never;
         options?: never;
@@ -3907,7 +3907,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Starts a run of the task now, in a chat of its own, as its schedule would. It makes the same checks but doesn't wait: a run that can't start now, such as while a turn runs in the sandbox, is a 409 that says why. The schedule's next run stays. */
+        /** @description Starts a run of the task now, in its thread, as its schedule would. It makes the same checks but doesn't wait: a run that can't start now, such as while a turn runs in the sandbox, is a 409 that says why. The schedule's next run stays. */
         post: operations["runTeammateTask"];
         delete?: never;
         options?: never;
@@ -7665,6 +7665,28 @@ export interface components {
              * @description When the agent set it
              */
             setAt: string;
+        };
+        FromRun: {
+            /**
+             * Format: date-time
+             * @description When the run started
+             */
+            at: string;
+            /** @description Studio's /compact after the run, as the context was half full; no run of its own */
+            compact?: boolean;
+            /**
+             * Format: date-time
+             * @description The run's scheduled time; absent for Run now
+             */
+            dueAt?: string;
+            /** @description The run started a new session of the agent's: it has the last run's final message and the task's notes, not the conversation before */
+            fresh?: boolean;
+            /** @description The run changed nothing: the chat folds it to its divider */
+            quiet?: boolean;
+            runId: string;
+            /** @description The run was due while the last one still worked, and was sent into it */
+            steered?: boolean;
+            taskId: string;
         };
         FromScan: {
             id: string;
@@ -12385,6 +12407,8 @@ export interface components {
             nextRunAt?: string;
             /** @description The task's folder in the teammate's Studio repository, tasks/<name>/, while its settings live there */
             repoName?: string;
+            /** @description The chat the task's runs continue, for a schedule whose thread is same; absent until the first run opens it */
+            runChatId?: string;
             /** @description The sandbox the runs go to; empty for the teammate's latest */
             sandboxId?: string;
             schedule?: components["schemas"]["TaskSchedule"];
@@ -12414,7 +12438,7 @@ export interface components {
             removeSchedule?: boolean;
             /** @description The sandbox the runs go to; empty for the teammate's latest */
             sandboxId?: string;
-            /** @description When the task runs in a chat of its own; absent for none. A PUT without it keeps the schedule */
+            /** @description When the task runs, in its thread; absent for none. A PUT without it keeps the schedule */
             schedule?: components["schemas"]["TaskSchedule"];
             /** @enum {string} */
             status?: "open" | "in_progress" | "done";
@@ -12442,6 +12466,11 @@ export interface components {
             reason?: string;
             taskId: string;
             teammateId: string;
+            /**
+             * Format: int64
+             * @description The turn of its chat the run went into
+             */
+            turnSeq?: number;
         };
         TaskSchedule: {
             /** @description cron: the five fields (minute hour day month weekday), in Studio's time, as a schedule file in the teammate's Studio repository says */
@@ -12480,6 +12509,11 @@ export interface components {
             runs?: number;
             /** @description cron: the schedule in words, as Studio reads the line; read-only */
             readonly text?: string;
+            /**
+             * @description same (the default, also when absent): every run continues the task's one thread and the agent's conversation, compacted when it gets long; new: every run opens a chat of its own
+             * @enum {string}
+             */
+            thread?: "same" | "new";
             /** @description once and days: the local time, HH:MM */
             time?: string;
             /**
@@ -13111,6 +13145,7 @@ export interface components {
             lead?: components["schemas"]["FromLead"];
             mentions?: components["schemas"]["Mention"][] | null;
             reminder?: components["schemas"]["FromReminder"];
+            run?: components["schemas"]["FromRun"];
             scan?: components["schemas"]["FromScan"];
             suggestion?: components["schemas"]["FromSuggestion"];
             text: string;

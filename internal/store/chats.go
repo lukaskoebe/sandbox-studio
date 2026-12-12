@@ -337,17 +337,6 @@ func (s *Store) SetChatModel(ctx context.Context, chatID, model string) error {
 	})
 }
 
-// SetChatQuiet marks a chat quiet, or not, with its scheduled run.
-func (s *Store) SetChatQuiet(ctx context.Context, chatID string, quiet bool) error {
-	return s.inChatTx(ctx, chatID, func(tx *sql.Tx, _ int64) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE chats SET quiet = ? WHERE id = ?", quiet, chatID); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, "UPDATE task_runs SET quiet = ? WHERE chat_id = ?", quiet, chatID)
-		return err
-	})
-}
-
 // DeleteChat removes a chat with its turns and items.
 func (s *Store) DeleteChat(ctx context.Context, envID, id string) error {
 	res, err := s.db.ExecContext(ctx, "DELETE FROM chats WHERE environment_id = ? AND id = ?", envID, id)
@@ -504,6 +493,18 @@ func updateChatItemTx(ctx context.Context, tx *sql.Tx, rev int64, it ChatItem) (
 // ChatItem returns one item.
 func (s *Store) ChatItem(ctx context.Context, chatID, id string) (ChatItem, error) {
 	return scanChatItem(s.db.QueryRowContext(ctx, "SELECT "+chatItemCols+" FROM chat_items WHERE chat_id = ? AND id = ?", chatID, id))
+}
+
+// LastChatItem returns a chat's latest item of a kind, such as the agent's last message.
+func (s *Store) LastChatItem(ctx context.Context, chatID, kind string) (ChatItem, error) {
+	return scanChatItem(s.db.QueryRowContext(ctx, "SELECT "+chatItemCols+" FROM chat_items WHERE chat_id = ? AND kind = ? ORDER BY seq DESC LIMIT 1", chatID, kind))
+}
+
+// LastChatTurnWithUsage returns a chat's latest turn whose usage names how full the context
+// was (usage.contextSize); ErrNotFound when none does.
+func (s *Store) LastChatTurnWithUsage(ctx context.Context, chatID string) (ChatTurn, error) {
+	return scanChatTurn(s.db.QueryRowContext(ctx, "SELECT "+chatTurnCols+` FROM chat_turns WHERE chat_id = ? AND usage IS NOT NULL
+		AND json_valid(CAST(usage AS TEXT)) AND json_extract(CAST(usage AS TEXT), '$.contextSize') > 0 ORDER BY seq DESC LIMIT 1`, chatID))
 }
 
 // ChatItemByApproval returns the item an approval belongs to.

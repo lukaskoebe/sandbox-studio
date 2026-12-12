@@ -212,3 +212,6 @@ func (Codex) ACPMCPServers() []acp.MCPServer { return nil }
 
 // StateDirs: sessions, history and auth are in CODEX_HOME, which defaults to ~/.codex.
 func (Codex) StateDirs() []string { return hookFormat(teammates.HarnessCodex).StateDirs }
+
+// CompactsOnRequest: Codex's agent takes /compact (docs/harnesses.md#context-and-compacting).
+func (Codex) CompactsOnRequest() bool { return true }

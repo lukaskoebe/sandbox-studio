@@ -131,8 +131,9 @@ const tasksReadme = "## A task\n\n`tasks/morning-brief/task.md`:\n\n" +
 	"`tasks/morning-brief/schedule`, when it runs: one cron line (minute hour day month weekday, in Studio's time), and\n" +
 	"an options line:\n\n```\n0 7 * * 1-5\nuntil=2026-03-31 runs=40 jitter=10m quiet\n```\n\n" +
 	"- `until=` the last day, `runs=` how many runs it starts, `jitter=` how far Studio may move a run (by default up to 10\n" +
-	"  minutes earlier for set times, 20 later for runs every few hours; `jitter=0` for none), `quiet` tells the user only\n" +
-	"  when a run changed something, `paused` keeps it and stops the runs.\n" +
+	"  minutes earlier for set times, 20 later for runs every few hours; `jitter=0` for none), `thread=new` opens a new\n" +
+	"  thread for every run (by default every run continues the task's one thread and your conversation in it), `quiet`\n" +
+	"  tells the user only when a run changed something, `paused` keeps it and stops the runs.\n" +
 	"- `tasks/check-ins/schedule` is when your check-ins run: every few hours within a window, `0 9-17/2 * * *`, and\n" +
 	"  `model=` on the options line. No file, no check-ins.\n" +
 	"- A run's notes go in `tasks/<name>/notes/<yyyy-mm-dd>.md`. Link to other files with relative links; Studio checks\n" +

@@ -76,8 +76,10 @@ var MoveRemoteWifi func(ctx context.Context, away bool)
 //	                                    session, which it creates if needed
 //	PUT  /api/e2e/sandboxes/{id}/images   {"on": false}: the chat agents it starts from now on
 //	                                    take no images
-//	PUT  /api/e2e/sandboxes/{id}/quiet    {"on": true}: the chat agents it starts from now on
-//	                                    answer each prompt in a line, without a tool call
+//	PUT  /api/e2e/sandboxes/{id}/quiet    {"on": true, "context": 0}: the chat agents it starts from
+//	                                    now on answer each prompt in a line, without a tool call;
+//	                                    with context, each answer says that many tokens of
+//	                                    ACPContextSize are in use
 //	PUT  /api/e2e/sandboxes/{id}/asks     {"on": true}: the chat agents it starts from now on
 //	                                    ask a question in each turn (acpAskingTurns)
 //	POST /api/e2e/environments/{env}/due/{kind}/{id} a task's next run (task) or a pending
@@ -697,13 +699,14 @@ func (r *Runtime) Control() http.Handler {
 			return
 		}
 		var body struct {
-			On bool `json:"on"`
+			On      bool  `json:"on"`
+			Context int64 `json:"context"`
 		}
 		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil {
-			http.Error(w, "want {on}", http.StatusBadRequest)
+			http.Error(w, "want {on, context}", http.StatusBadRequest)
 			return
 		}
-		g.SetQuiet(body.On)
+		g.SetQuiet(body.On, body.Context)
 		writeJSON(w, http.StatusOK, g.State())
 	})
 	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/asks", func(w http.ResponseWriter, req *http.Request) {

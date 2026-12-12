@@ -137,3 +137,6 @@ func (Claude) ACPMCPServers() []acp.MCPServer {
 // StateDirs: sessions and history are in ~/.claude (projects/, history.jsonl); account
 // and onboarding state is in the file ~/.claude.json next to it.
 func (Claude) StateDirs() []string { return hookFormat(teammates.HarnessClaude).StateDirs }
+
+// CompactsOnRequest: Claude's agent takes /compact (docs/harnesses.md#context-and-compacting).
+func (Claude) CompactsOnRequest() bool { return true }

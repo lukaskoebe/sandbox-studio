@@ -1291,6 +1291,62 @@ func TestUnattendedAgentIsReleasedAfterItsTurn(t *testing.T) {
 	}
 }
 
+// In a task's thread, each run's message makes its agent unattended again, though the chat has
+// a session, and NewSession starts the next run's agent without it; a message of the user's lets
+// the agent rest as a chat's.
+func TestThreadRunsReleaseTheirAgent(t *testing.T) {
+	defer func(d time.Duration) { runIdle = d }(runIdle)
+	runIdle = 50 * time.Millisecond
+	done := `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}`
+	f := newFixture(t, &acptest.Agent{SessionID: "ses_1", Turns: []acptest.Turn{{Steps: steps(done)}, {Steps: steps(done)}, {Steps: steps(done)}}})
+	ctx := context.Background()
+	thread, err := f.s.CreateRun(ctx, f.sb, "opencode", "task1", "Inbox", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.chat = thread
+	gone := func(what string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		// The chat is held while its agent is retired.
+		for c, _ := f.s.Store.Chat(ctx, f.sb.EnvironmentID, thread.ID); f.s.get(thread.ID) != nil || c.State != store.ChatIdle; c, _ = f.s.Store.Chat(ctx, f.sb.EnvironmentID, thread.ID) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the agent still runs after %s", what)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	run := func(id string) {
+		t.Helper()
+		turn, err := f.s.Send(ctx, f.sb.EnvironmentID, thread.ID, f.launch(), Prompt{Text: "Scheduled run", Run: &FromRun{TaskID: "task1", RunID: id, At: time.Now()}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, log := f.wait(t, turn.ID)
+		if u := log.Items[len(log.Items)-2].User; u == nil || u.Run == nil || u.Run.RunID != id {
+			t.Fatalf("the run's message: %+v", log.Items)
+		}
+	}
+	run("r1")
+	gone("the first run")
+	if c, _ := f.s.Store.Chat(ctx, f.sb.EnvironmentID, thread.ID); c.ACPSessionID == "" {
+		t.Fatal("the thread has no session")
+	}
+	run("r2") // resumes the session
+	gone("a run in a thread with a session")
+	if err := f.s.NewSession(ctx, f.sb.EnvironmentID, thread.ID); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := f.s.Store.Chat(ctx, f.sb.EnvironmentID, thread.ID); c.ACPSessionID != "" {
+		t.Fatalf("the session stayed: %q", c.ACPSessionID)
+	}
+	f.wait(t, f.send(t, "What did you find?").ID)
+	time.Sleep(200 * time.Millisecond)
+	if f.s.get(thread.ID) == nil {
+		t.Fatal("the agent was released after the user's message")
+	}
+}
+
 // A harness's background tasks are listed while its agent runs. One that ends between turns
 // leaves a line, and End background work shuts an idle agent down, ending the rest; it is
 // refused while a turn runs.

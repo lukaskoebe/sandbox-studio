@@ -40,7 +40,7 @@ func TestSettingsChecks(t *testing.T) {
 
 	// On a propose/ branch, gated files are taken and their contents checked.
 	bad := tr.commit(base, map[string]string{
-		"tasks/brief/schedule":     "0 7 * * 1-5 *\nuntil=2027-13-01 often\n",
+		"tasks/brief/schedule":     "0 7 * * 1-5 *\nuntil=2027-13-01 often thread=some\n",
 		CheckInsFile:               "*/30 * * * *\nquiet\n",
 		SettingsFile:               "model: deep\nsecurity: lax\ncolour: blue\n",
 		RulesFile:                  "rules:\n  - host: 'bad host'\n  - host: api.example.com\n    action: proxy\n",
@@ -51,6 +51,7 @@ func TestSettingsChecks(t *testing.T) {
 		"tasks/brief/schedule:1: error[cron]: 6 fields; a schedule has 5",
 		"tasks/brief/schedule:2: error[cron]: until=2027-13-01: the last day is a date",
 		`tasks/brief/schedule:2: error[cron]: "often" is not an option`,
+		"tasks/brief/schedule:2: error[cron]: thread=some: same, every run continues the task's one thread",
 		"tasks/check-ins/schedule:1: error[cron]: check-ins run every few hours within a window",
 		`tasks/check-ins/schedule:2: error[cron]: "quiet": the check-ins' options line takes model= alone`,
 		"teammate.yaml:3: error[yaml]: field colour is not a setting",
@@ -122,6 +123,7 @@ func TestScheduleRoundTrip(t *testing.T) {
 		{Repeat: store.RepeatHours, EveryHours: 3, FromHour: 8, ToHour: 17, JitterMinutes: &ten},
 		{Repeat: store.RepeatHours, EveryHours: 1, FromHour: 0, ToHour: 24},
 		{Repeat: store.RepeatCron, Cron: "*/15 9-17 * * 1-5"},
+		{Repeat: store.RepeatCron, Cron: "0 * * * *", Thread: store.ThreadNew},
 	} {
 		s, err := ScheduleOfTask(ts)
 		if err != nil {
@@ -135,10 +137,15 @@ func TestScheduleRoundTrip(t *testing.T) {
 		got := back.TaskSchedule("")
 		if got.Repeat != ts.Repeat || got.Date != ts.Date || got.Time != ts.Time || strings.Join(got.Days, ",") != strings.Join(ts.Days, ",") ||
 			got.EveryHours != ts.EveryHours || got.FromHour != ts.FromHour || got.ToHour != ts.ToHour || got.Until != ts.Until ||
-			got.Runs != ts.Runs || got.Quiet != ts.Quiet || got.Paused != ts.Paused || got.Cron != ts.Cron ||
+			got.Runs != ts.Runs || got.Quiet != ts.Quiet || got.Paused != ts.Paused || got.Cron != ts.Cron || got.Thread != ts.Thread ||
 			(got.JitterMinutes == nil) != (ts.JitterMinutes == nil) {
 			t.Errorf("%+v\nwrote %q\nread  %+v", ts, file, got)
 		}
+	}
+	// thread=same is the default: it is read, and not written.
+	if s, ds := ParseSchedule("tasks/x/schedule", []byte("0 * * * *\nthread=same\n"), false); len(ds) > 0 || s.Thread != "" ||
+		strings.Contains(string(FormatSchedule(s, false)), "thread=same") {
+		t.Errorf("thread=same: %+v %s", s, lines(ds))
 	}
 	// Sunday goes last, as the week shows it.
 	s, _ := ScheduleOfTask(store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"sun", "mon"}, Time: "07:00"})

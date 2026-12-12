@@ -671,6 +671,9 @@ func Sentence(s store.TaskSchedule) string {
 	if s.Runs > 0 {
 		fmt.Fprintf(&b, ", %d %s", s.Runs, map[bool]string{true: "run", false: "runs"}[s.Runs == 1])
 	}
+	if s.NewThreads() {
+		b.WriteString(", a thread per run")
+	}
 	if s.Quiet {
 		b.WriteString(", quiet")
 	}
