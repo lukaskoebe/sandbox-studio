@@ -236,6 +236,10 @@ func (s *Service) Edit(ctx context.Context, envID string, answer *studiorepo.Ans
 	}
 	ctx = context.WithValue(ctx, editingKey{}, envID)
 	return s.withRepo(ctx, env, func(ctx context.Context, repo *git.Repository, commit studiorepo.CommitFunc) error {
+		// Moved back while the edit waited for the lock: the database is the truth again.
+		if now, err := s.Store.Environment(ctx, envID); err != nil || !InRepository(now) {
+			return write(ctx)
+		}
 		if _, err := s.land(ctx, env, repo, studiorepo.Landing{By: studiorepo.ByStudio}); err != nil {
 			s.log().Warn("environment settings: applying main before an edit", "environment", env.ID, "err", err)
 		}

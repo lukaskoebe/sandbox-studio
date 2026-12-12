@@ -361,16 +361,20 @@ function SettingsView({
     )
   return (
     <dl
-      className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5"
+      className="grid min-w-0 grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-[auto_minmax(0,1fr)]"
       data-testid="proposal-settings"
     >
       {settings.map((c) => (
         <div key={c.key} className="contents">
           <dt className="text-muted-foreground">{c.label}</dt>
           <dd className="min-w-0 break-words">
-            <del className="text-destructive">{c.before || "none"}</del>
-            {" → "}
-            <span className="font-medium">{c.after || "none"}</span>
+            {(c.before || c.after) && (
+              <>
+                <del className="text-destructive">{c.before || "none"}</del>
+                {" → "}
+                <span className="font-medium">{c.after || "none"}</span>
+              </>
+            )}
           </dd>
         </div>
       ))}

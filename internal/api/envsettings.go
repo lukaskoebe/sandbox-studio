@@ -396,7 +396,8 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 	// The user's clone pulls and pushes here: on Studio's own address, never the computers'
 	// git.studio.internal, with a password only the host can read (webauth.EnvironmentGitToken).
 	// It has no tier, so a paired device never reaches it (RouteTiers).
-	mux.HandleFunc("/git/environments/{env}/environment.git/{rest...}", s.serveEnvironmentGit)
+	mux.HandleFunc("GET /git/environments/{env}/environment.git/{rest...}", s.serveEnvironmentGit)
+	mux.HandleFunc("POST /git/environments/{env}/environment.git/{rest...}", s.serveEnvironmentGit)
 }
 
 // serveEnvironmentGit serves the environment's repository to the user's clone.

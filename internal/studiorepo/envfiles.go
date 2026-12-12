@@ -206,8 +206,9 @@ func (n EnvNotify) ArgumentsJSON() json.RawMessage {
 // --- headers and format -------------------------------------------------------------------
 
 var envHeaders = map[string]string{
-	EnvNetworkFile: "# The environment's network. level: locked, guarded, assisted or open; unknown: ask holds a request\n" +
-		"# nothing answers and asks you, deny fails it at once. curated-off lists curated entries turned off.\n",
+	EnvNetworkFile: "# The environment's network. level is locked, guarded, assisted or open. unknown is ask, which holds\n" +
+		"# a request nothing answers and asks you, or deny, which fails it at once. curated-off lists curated\n" +
+		"# entries turned off.\n",
 	EnvRulesFile: "# The environment's lasting network rules, for every computer. action is allow (left out) or deny;\n" +
 		"# ports and port-ranges (8000-8100) left out cover any port; method and path (a prefix ending in *)\n" +
 		"# narrow a rule to some requests.\n",
@@ -865,7 +866,7 @@ func planMCP(p, slug string, old, new []byte) []PlanItem {
 	for _, name := range slices.Sorted(maps.Keys(n.Tools)) {
 		t, was := n.Tools[name], o.Tools[name]
 		if t.Policy != was.Policy && t.Policy != "" {
-			add(policyRank(t.Policy) > policyRank(orText(was.Policy, store.MCPReview)), "%s: tool %s %s", slug, name, t.Policy)
+			add(policyRank(t.Policy) > policyRank(orText(was.Policy, store.MCPReview)), "%s: tool %s: %s → %s", slug, name, orText(was.Policy, "as pinned"), t.Policy)
 		}
 		if t.Note != was.Note {
 			add(false, "%s: tool %s's note", slug, name)
@@ -996,12 +997,20 @@ func renderEnvMCP(r RenderInput) *approvals.ProposedFile {
 		return nil
 	}
 	out := &approvals.ProposedFile{Renderer: approvals.RenderSettings}
-	for _, it := range items {
-		label := it.Text
+	for i, it := range items {
+		// "<what>: <before> → <after>" shows as the setting and its two values.
+		label, before, after := it.Text, "", ""
+		if a := strings.LastIndex(it.Text, " → "); a > 0 {
+			if c := strings.LastIndex(it.Text[:a], ": "); c > 0 {
+				label, before, after = it.Text[:c], it.Text[c+2:a], it.Text[a+len(" → "):]
+			}
+		}
+		// The card names the file, and so the server.
+		label = strings.TrimPrefix(label, MCPSlugOf(src)+": ")
 		if it.Relaxes {
 			label += " (lets more through)"
 		}
-		out.Settings = append(out.Settings, approvals.SettingChange{Key: src, Label: label})
+		out.Settings = append(out.Settings, approvals.SettingChange{Key: fmt.Sprintf("%s#%d", src, i), Label: label, Before: before, After: after})
 	}
 	return out
 }

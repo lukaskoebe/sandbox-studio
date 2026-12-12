@@ -183,6 +183,9 @@ var plainTiers = map[string]remote.Tier{
 	"GET /_studio/{name...}":   remote.Read,
 	"GET /api/live":            remote.Read, // the web UI's socket
 	"/":                        remote.Read, // the web UI's files
+	// The user's clone of an environment's repository: its password is this computer's alone.
+	"GET /git/environments/{env}/environment.git/{rest...}":  remote.Local,
+	"POST /git/environments/{env}/environment.git/{rest...}": remote.Local,
 }
 
 // TierOf returns the tier of an operation; one without a tier is local only.
