@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agenthook"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
@@ -213,5 +214,52 @@ func TestHooksKeepStudioRepository(t *testing.T) {
 	_ = RunHook(context.Background(), h, agenthook.Stop, strings.NewReader(in), &out, HookOptions{Caller: fc, Home: s.home, Chat: "c-9"})
 	if got := s.git(s.bare, "show", "wip/c-9:memory/x.md"); got != "x" {
 		t.Errorf("wip/c-9: %q", got)
+	}
+}
+
+// A rescue Studio refuses, or one cut short, isn't lost silently: the next session start tells
+// the agent, once, and the work stays in the clone.
+func TestStudioRescueFailureIsTold(t *testing.T) {
+	s := newStudioHome(t)
+	ctx := context.Background()
+	hook := filepath.Join(s.bare, "hooks", "pre-receive")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho 'Sandbox Studio: push to wip/c-1 refused, 1 problem' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.write("memory/x.md", "x\n")
+	if err := studioRescue(ctx, HookOptions{Home: s.home, Chat: "c-1"}, ""); err == nil {
+		t.Fatal("a refused rescue succeeded")
+	}
+	note := studioSessionStart(ctx, HookOptions{Home: s.home})
+	if !strings.Contains(note, "couldn't save ~/studio's unpushed work to wip/c-1") || !strings.Contains(note, "push to wip/c-1 refused, 1 problem") {
+		t.Errorf("note: %q", note)
+	}
+	if again := studioSessionStart(ctx, HookOptions{Home: s.home}); strings.Contains(again, "couldn't save") {
+		t.Errorf("told twice: %q", again)
+	}
+	// A rescue that lands takes the note away.
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	if err := studioRescue(ctx, HookOptions{Home: s.home, Chat: "c-1"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if note := studioSessionStart(ctx, HookOptions{Home: s.home}); strings.Contains(note, "couldn't save") {
+		t.Errorf("note after a rescue landed: %q", note)
+	}
+	// A session started by hand with an upper-case id gets a lower-case branch.
+	s.write("memory/y.md", "y\n")
+	if err := studioRescue(ctx, HookOptions{Home: s.home}, "AbC"); err != nil {
+		t.Fatal(err)
+	}
+	s.git(s.bare, "rev-parse", "--verify", "refs/heads/wip/session-abc")
+}
+
+// The stop hook has the time a push takes: the harnesses allow it 15 seconds.
+func TestStopHookDeadline(t *testing.T) {
+	o := HookOptions{}
+	o.defaults(agenthook.Stop)
+	if o.Deadline != stopDeadline || stopDeadline >= 15*time.Second || stopDeadline <= HookDeadline {
+		t.Errorf("stop deadline %s", o.Deadline)
 	}
 }

@@ -2,7 +2,9 @@ package studiorepo
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -75,8 +77,13 @@ type Change struct {
 	// Size is the new file's size, read or not.
 	Size int64
 	// Unread is a file whose new contents the checker didn't get: too large for `studio lint`
-	// to send, or for the checker to read. Only its path and size are checked.
+	// to send, or for the checker to read, or a link. Its path and size are checked, and when it
+	// can be opened (Open) it is scanned for secrets.
 	Unread bool
+	// Open reads an unread file of a push, for the secret scan; Blob names its contents, which
+	// are scanned once however many commits carry them.
+	Open func() (io.ReadCloser, error)
+	Blob string
 }
 
 func (c Change) added() bool { return c.Old == nil && !c.Deleted }
@@ -123,8 +130,10 @@ type Input struct {
 	Skip []string
 	// Commits are the new commits, each against its first parent.
 	Commits []Commit
-	// Final is the net change from the branch's old tip to the new one, and Tip the tree it
-	// leaves: links are checked there.
+	// Final is the net change from the branch's old tip (or, for a server-side merge, to the
+	// merged tree), and Tip the tree it leaves. The per-file rules check it as well as each
+	// commit, so that a merge commit can't carry in what no commit of its own shows; links are
+	// checked there only.
 	Final []Change
 	Tip   Tree
 }
@@ -140,18 +149,41 @@ func Check(in Input) []Diagnostic {
 			out = append(out, d)
 		}
 	}
+	scanned := map[string][]Diagnostic{}
+	scan := func(ch Change) []Diagnostic {
+		if ch.Blob == "" {
+			return scanSecrets(ch)
+		}
+		ds, ok := scanned[ch.Blob]
+		if !ok {
+			ds = scanSecrets(ch)
+			scanned[ch.Blob] = ds
+		}
+		out := slices.Clone(ds)
+		for i := range out {
+			out[i].Path = ch.Path
+		}
+		return out
+	}
 	several := len(in.Commits) > 1
 	for _, c := range in.Commits {
 		if d, bad := checkAuthor(in, c); bad {
 			add(d)
 		}
 		for _, ch := range c.Changes {
-			for _, d := range checkChange(in, ch) {
+			for _, d := range checkChange(in, ch, scan) {
 				if several {
 					d.Commit = c.ID
 				}
 				add(d)
 			}
+		}
+	}
+	// The net change answers to the same rules: what a commit's own changes show isn't all a
+	// merge can bring.
+	for _, ch := range in.Final {
+		for _, d := range checkChange(in, ch, scan) {
+			add(d)
 		}
 	}
 	if in.Tip != nil {
@@ -206,8 +238,9 @@ func checkAuthor(in Input, c Commit) (Diagnostic, bool) {
 		c.AuthorName, c.AuthorEmail, nameOr(in.Author), in.Authors[0])}, true
 }
 
-// checkChange runs the per-file checks: the class rules, the size and secrets.
-func checkChange(in Input, ch Change) []Diagnostic {
+// checkChange runs the per-file checks: the class rules, the size and secrets. scan scans an
+// unread file for secrets.
+func checkChange(in Input, ch Change, scan func(Change) []Diagnostic) []Diagnostic {
 	e := func(code string, line int, format string, args ...any) Diagnostic {
 		return Diagnostic{Path: ch.Path, Line: line, Severity: Error, Code: code, Message: fmt.Sprintf(format, args...)}
 	}
@@ -219,7 +252,7 @@ func checkChange(in Input, ch Change) []Diagnostic {
 		return []Diagnostic{e(CodeLayout, 0, "live/ is written by Studio into your checkout and never committed; it is in .gitignore")}
 	case t.Class == Generated:
 		return []Diagnostic{e(CodeGenerated, 0, "Studio writes this file (%s). %s", t.About, generatedHint(t))}
-	case t.Class == Gated && in.Branch == "main":
+	case t.Class == Gated && strings.EqualFold(in.Branch, Branch):
 		return []Diagnostic{e(CodeGated, 0, "this file changes on main only with the user's approval: %s. Other branches take it", t.Propose)}
 	}
 	var out []Diagnostic
@@ -232,13 +265,20 @@ func checkChange(in Input, ch Change) []Diagnostic {
 		}
 		return out
 	}
+	// Every byte is scanned for secrets, text or not; skip=size skips no scan.
+	if ch.Unread {
+		if ch.Open != nil {
+			out = append(out, scan(ch)...)
+		}
+	} else {
+		out = append(out, checkSecrets(ch)...)
+	}
 	if ch.Unread || !text(ch.New) {
 		if t.Class == Comments {
 			out = append(out, e(CodeComments, 0, "not a YAML text file"))
 		}
 		return out
 	}
-	out = append(out, checkSecrets(ch)...)
 	out = append(out, checkSections(ch)...)
 	if t.Class == Comments {
 		out = append(out, checkComments(ch, in.Author)...)
@@ -275,6 +315,45 @@ func checkSecrets(ch Change) []Diagnostic {
 		}
 	}
 	return out
+}
+
+// Chunks of an unread file the secret scan reads at a time, overlapping by scanOverlap so that a
+// key across two chunks is found.
+const (
+	scanChunk   = 1 << 20
+	scanOverlap = 4 << 10
+)
+
+// scanSecrets scans an unread file for credential-shaped text, a chunk at a time. A file it
+// can't read is refused: what isn't scanned doesn't land.
+func scanSecrets(ch Change) []Diagnostic {
+	refuse := func(msg string) []Diagnostic {
+		return []Diagnostic{{Path: ch.Path, Severity: Error, Code: CodeSecret, Message: msg}}
+	}
+	r, err := ch.Open()
+	if err != nil {
+		return refuse("Studio could not read this file to scan it for credentials; push it again")
+	}
+	defer r.Close()
+	buf := make([]byte, 0, scanChunk+scanOverlap)
+	chunk := make([]byte, scanChunk)
+	for {
+		n, err := io.ReadFull(r, chunk)
+		buf = append(buf, chunk[:n]...)
+		for _, re := range secretLike {
+			if m := re.Find(buf); m != nil {
+				return refuse(fmt.Sprintf("%s… looks like a credential. Keys and tokens never go in a repository: Studio keeps them as secrets, which the user adds", m[:min(len(m), 6)]))
+			}
+		}
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil
+		}
+		if err != nil {
+			return refuse("Studio could not read this file to scan it for credentials; push it again")
+		}
+		keep := min(len(buf), scanOverlap)
+		buf = append(buf[:0], buf[len(buf)-keep:]...)
+	}
 }
 
 type line struct {

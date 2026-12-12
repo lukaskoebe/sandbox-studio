@@ -125,7 +125,10 @@ func checkLinks(final []Change, tip Tree, markStale bool) []Diagnostic {
 		for _, l := range links(ch.New) {
 			d, bad := checkLink(ch.Path, l, tip)
 			if p, ok, _ := relative(ch.Path, l.target); bad && ok && markStale && removed[p] && d.Severity == Error {
-				d.Severity, d.Message = Warning, staleWarning(p)
+				d.Message = staleMessage(ch.Path, p)
+				if relinkable(ch.Path) {
+					d.Severity = Warning
+				}
 			}
 			if bad {
 				out = append(out, d)
@@ -157,7 +160,10 @@ func checkLinks(final []Change, tip Tree, markStale bool) []Diagnostic {
 				d := Diagnostic{Path: f, Line: l.line, Severity: Error, Code: CodeLink,
 					Message: fmt.Sprintf("links to %s, which this push removes; change the link in the same push, or push with -o mark-stale", p)}
 				if markStale {
-					d.Severity, d.Message = Warning, staleWarning(p)
+					d.Message = staleMessage(f, p)
+					if relinkable(f) {
+						d.Severity = Warning
+					}
 				}
 				out = append(out, d)
 			}
@@ -166,7 +172,12 @@ func checkLinks(final []Change, tip Tree, markStale bool) []Diagnostic {
 	return out
 }
 
-func staleWarning(p string) string {
+// staleMessage is what -o mark-stale says of a link in from to p, a file the push removes:
+// Studio marks it, unless from is a file Studio doesn't edit for the teammate.
+func staleMessage(from, p string) string {
+	if !relinkable(from) {
+		return fmt.Sprintf("links to %s, which this push removes; Studio marks links only in your own files, so change this one first", p)
+	}
 	return fmt.Sprintf("links to %s, which this push removes; Studio marks the link stale", p)
 }
 

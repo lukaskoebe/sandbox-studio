@@ -26,13 +26,25 @@ import (
 //     the working tree, the index or HEAD. Each such commit has the branch's last one as a second
 //     parent, so the push is a fast-forward.
 
-// studioGitTimeout bounds one git command of a hook; the hook's deadline bounds them all.
+// studioGitTimeout bounds one quick git command of a hook, one that reads the clone; the
+// hook's deadline bounds them all. git add, fetch and push (studioGitSlow) have what is left
+// of the deadline.
 const studioGitTimeout = 3 * time.Second
 
-// studioGit runs git in dir with env added, and returns its trimmed output.
+// studioGit runs a quick git command in dir with env added, and returns its trimmed output.
 func studioGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, studioGitTimeout)
 	defer cancel()
+	return runStudioGit(ctx, dir, env, args...)
+}
+
+// studioGitSlow runs a git command that reads every file or talks to Studio: it has what is
+// left of the hook's deadline.
+func studioGitSlow(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	return runStudioGit(ctx, dir, env, args...)
+}
+
+func runStudioGit(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"), env...)
 	var stderr bytes.Buffer
@@ -55,12 +67,20 @@ func studioClone(ctx context.Context, o HookOptions) (string, bool) {
 	return dir, err == nil && url == agentproto.StudioRemote
 }
 
-// studioSessionStart pulls a clean ~/studio and says what the agent should know of it.
+// studioSessionStart pulls a clean ~/studio and says what the agent should know of it: also
+// that the last turn's rescue failed.
 func studioSessionStart(ctx context.Context, o HookOptions) string {
 	dir, ok := studioClone(ctx, o)
 	if !ok {
 		return ""
 	}
+	failed := rescueFailed(ctx, dir)
+	note := studioPull(ctx, dir)
+	return strings.TrimSpace(failed + "\n\n" + note)
+}
+
+// studioPull is studioSessionStart's pull, and what the agent should know of the clone.
+func studioPull(ctx context.Context, dir string) string {
 	status, err := studioGit(ctx, dir, nil, "status", "--porcelain")
 	if err != nil {
 		return ""
@@ -75,7 +95,7 @@ func studioSessionStart(ctx context.Context, o HookOptions) string {
 	if branch != "main" {
 		return ""
 	}
-	if _, err := studioGit(ctx, dir, nil, "fetch", "-q", "origin"); err != nil {
+	if _, err := studioGitSlow(ctx, dir, nil, "fetch", "-q", "origin"); err != nil {
 		return ""
 	}
 	counts, err := studioGit(ctx, dir, nil, "rev-list", "--left-right", "--count", "HEAD...@{upstream}")
@@ -106,7 +126,7 @@ func studioSessionStart(ctx context.Context, o HookOptions) string {
 func countOf(n int, one, many string) string { return strconv.Itoa(n) + " " + plural(n, one, many) }
 
 // wipName is the chat or session a wip/ branch is named by: a plain name only.
-var wipName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+var wipName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 
 // studioRescue pushes what the turn left uncommitted or unpushed in ~/studio to wip/<chat>.
 func studioRescue(ctx context.Context, o HookOptions, session string) error {
@@ -116,7 +136,8 @@ func studioRescue(ctx context.Context, o HookOptions, session string) error {
 	}
 	name := o.Chat
 	if name == "" && session != "" {
-		name = "session-" + session
+		// Studio takes lower-case branch names only.
+		name = "session-" + strings.ToLower(session)
 	}
 	if !wipName.MatchString(name) || strings.Contains(name, "..") || strings.HasSuffix(name, ".lock") {
 		return nil
@@ -133,11 +154,25 @@ func studioRescue(ctx context.Context, o HookOptions, session string) error {
 	if status == "" && unpushed == "" {
 		return nil
 	}
+	// Until it is done, the rescue counts as failed: a hook cut short by its deadline leaves
+	// the note for the next session start, as a refused push does.
+	branch := "wip/" + name
+	noteRescue(ctx, dir, branch, "it didn't finish in time")
+	err = rescue(ctx, o, dir, branch, head)
+	if err != nil {
+		noteRescue(ctx, dir, branch, err.Error())
+	} else {
+		noteRescue(ctx, dir, branch, "")
+	}
+	return err
+}
+
+// rescue commits the working tree on head and pushes it to branch.
+func rescue(ctx context.Context, o HookOptions, dir, branch, head string) error {
 	tree, err := worktreeTree(ctx, dir)
 	if err != nil {
 		return err
 	}
-	branch := "wip/" + name
 	tracking := "refs/remotes/origin/" + branch
 	push := func() (string, error) {
 		prev, _ := studioGit(ctx, dir, nil, "rev-parse", "--verify", "-q", tracking+"^{commit}")
@@ -160,17 +195,56 @@ func studioRescue(ctx context.Context, o HookOptions, session string) error {
 		if err != nil {
 			return "", err
 		}
-		return studioGit(ctx, dir, nil, "push", "-q", "--no-verify", "origin", commit+":refs/heads/"+branch)
+		return studioGitSlow(ctx, dir, nil, "push", "-q", "--no-verify", "origin", commit+":refs/heads/"+branch)
 	}
-	if _, err := push(); err == nil {
+	_, perr := push()
+	if perr == nil {
 		return nil
 	}
 	// The branch moved where this clone didn't see it: fetch it, and push on top once more.
-	if _, err := studioGit(ctx, dir, nil, "fetch", "-q", "origin", "+refs/heads/"+branch+":"+tracking); err != nil {
-		return err
+	// When there is nothing to fetch, the push's own answer says what went wrong.
+	if _, err := studioGitSlow(ctx, dir, nil, "fetch", "-q", "origin", "+refs/heads/"+branch+":"+tracking); err != nil {
+		return perr
 	}
 	_, err = push()
 	return err
+}
+
+// rescueNote is the file in the clone's git folder that says the last rescue failed, and why.
+const rescueNote = "studio-rescue-failed"
+
+// noteRescue writes why the rescue to branch failed, or with why "" removes the note.
+func noteRescue(ctx context.Context, dir, branch, why string) {
+	gitDir, err := studioGit(ctx, dir, nil, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return
+	}
+	p := filepath.Join(gitDir, rescueNote)
+	if why == "" {
+		_ = os.Remove(p)
+		return
+	}
+	if len(why) > 1500 {
+		why = why[:1500] + "…"
+	}
+	_ = os.WriteFile(p, []byte(branch+"\n"+why+"\n"), 0o600)
+}
+
+// rescueFailed is the note of a failed rescue, for the agent, and removes it.
+func rescueFailed(ctx context.Context, dir string) string {
+	gitDir, err := studioGit(ctx, dir, nil, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return ""
+	}
+	p := filepath.Join(gitDir, rescueNote)
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return ""
+	}
+	_ = os.Remove(p)
+	branch, why, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
+	return fmt.Sprintf("At the end of the last turn Studio couldn't save ~/studio's unpushed work to %s: %s\n"+
+		"It is still in ~/studio: commit and push what you mean to keep.", branch, strings.TrimSpace(why))
 }
 
 // worktreeTree writes the working tree, untracked files too and ignored ones not, as a tree,
@@ -196,7 +270,7 @@ func worktreeTree(ctx context.Context, dir string) (string, error) {
 		_ = os.Remove(index)
 	}
 	env := []string{"GIT_INDEX_FILE=" + index}
-	if _, err := studioGit(ctx, dir, env, "add", "-A"); err != nil {
+	if _, err := studioGitSlow(ctx, dir, env, "add", "-A"); err != nil {
 		return "", err
 	}
 	return studioGit(ctx, dir, env, "write-tree")

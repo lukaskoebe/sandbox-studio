@@ -102,9 +102,11 @@ leaked secret, from Settings.
 
 Runs in the receive handler before the ref moves. The push's objects are received into a
 quarantine beside the bare repository and move into it only when a ref is accepted, so a refused
-push leaves nothing behind. Class rules, sizes
-and secrets look at every new commit against its first parent (a merge commit only at what
-differs from all its parents); links look at the pushed tip. The answer is on the side band:
+push leaves nothing behind. Class rules, sizes and secrets look at every new commit against
+its first parent (a merge commit only at what differs from all its parents) and at the push's
+net change, from the branch's old tip to the new one (or to the tree a server-side merge
+leaves): a merge's second parent can be any old commit, so what a merge commit's own changes
+hide still answers to the rules. Links look at the pushed tip. The answer is on the side band:
 
 ```
 remote: Sandbox Studio: push refused, 3 problems
@@ -265,8 +267,24 @@ repositories move to layout 2 the first time they are used.
   isn't checked. The message gives both commands that mend it (`--amend --reset-author` for the
   last commit, `rebase -r --exec` for all). `studio lint` can't check it: it sends files, not
   commits.
-- A push that updates several refs lands its objects if any ref is accepted; each ref has its own
-  answer.
+- *Secrets*: every byte a push brings is scanned, text or not: a file with a NUL byte or that
+  isn't UTF-8 as it is, one too large to read whole (over 5 MiB, pushed with `-o skip=size`)
+  a megabyte at a time with an overlap. A file that can't be read for the scan is refused.
+  `skip=size` skips no scan.
+- *Marks*: `-o mark-stale` and the unmarking rewrite only the teammate's free files. A link to a
+  removed file from a gated, generated or comments file, such as `soul.md`, stays an error
+  ("Studio marks links only in your own files"), which `-o skip=link` lets past unmarked.
+- *All or nothing*: when one branch of a push is refused, none moves ("main not updated: a push
+  is all or nothing, and another branch of it was refused") and none of its objects stays.
+- *Branch names* are lower case (`[a-z0-9][a-z0-9._-]*`, separated by `/`): on a disk that
+  ignores case `refs/heads/Main` would be `main`'s file. A new branch named like an existing one
+  in another case is refused too.
+- *Refs* are written as git writes them: under `<ref>.lock`, whole, then renamed into place, so
+  a fetch at the same time never sees one empty; a ref that exists where the push saw none is
+  refused rather than overwritten.
+- The commit walk paints what the old tips reach a little past the point where it could stop
+  (to an hour older than the oldest commit taken as new), so commits of one second, or behind a
+  skewed clock, aren't taken as new.
 
 **Clone and hooks** (`internal/agentcall/studiohook.go`, `internal/gitreview/studio.go`):
 
@@ -284,6 +302,9 @@ repositories move to layout 2 the first time they are used.
   clone's index, working tree and HEAD are untouched, a second rescue of the same state pushes
   nothing, and a branch moved elsewhere is fetched and pushed on once more. The checks run on
   wip branches as on any other (gated files aside); a rescue they refuse stays in the clone.
+  Quick git commands have 3 seconds each; `add`, `fetch` and `push` have what is left of the
+  stop hook's 12 seconds (the harnesses allow 15). A rescue that fails, or doesn't finish,
+  leaves a note in the clone's git folder that the next session start tells the agent, once.
 - Removing a teammate removes its repository; removing an environment removes all of them.
 
 **Files view** (`internal/api/studio_repo.go`, `web/src/components/teammate/repository.tsx`):
