@@ -332,6 +332,15 @@ func (ds *Devices) Revoke(ctx context.Context, by string, ids ...string) (int, e
 	return len(revoked), nil
 }
 
+// Paired reports whether the device id is paired and signed in now: what a grant given to one of
+// its requests lasts as long as, such as an artifact's address (internal/api/artifacts.go).
+func (ds *Devices) Paired(id string) bool {
+	ds.mu.Lock()
+	defer ds.mu.Unlock()
+	d, ok := ds.devices[id]
+	return ok && !d.signedOut && !d.expired(ds.clock())
+}
+
 // dropLocked forgets a device, its passkeys and step-up window with it, and ends what it has
 // under way.
 func (ds *Devices) dropLocked(id string) {

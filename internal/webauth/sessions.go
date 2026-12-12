@@ -62,6 +62,15 @@ func SessionFrom(ctx context.Context) (string, bool) {
 	return id, ok
 }
 
+// SessionLive reports whether the session id is still on: not logged out, ended or expired.
+// What a grant given to one of its requests lasts as long as, such as an artifact's address.
+func (a *Auth) SessionLive(id string) bool {
+	a.smu.Lock()
+	defer a.smu.Unlock()
+	s, ok := a.sessions[id]
+	return ok && a.now().Before(s.ExpiresAt)
+}
+
 // UseSessions keeps the sessions in st from now on, and loads the ones it has. Without a
 // store, as in tests, they live in memory only and end with the process.
 func (a *Auth) UseSessions(ctx context.Context, st SessionStore) error {

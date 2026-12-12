@@ -16,6 +16,8 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/storage"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/artifacts"
 )
 
 // Studio is the committer of what Studio writes: the generated files, and later the copies
@@ -139,6 +141,38 @@ var (
 	}
 )
 
+// artifactsReadme is what the READMEs of one-time/ and projects/ say about artifacts: how
+// Studio shows them, and how to write a page for it.
+func artifactsReadme() string {
+	var b strings.Builder
+	b.WriteString("## Artifacts\n\n" +
+		"Studio shows the pages, markdown, SVG, pictures, CSV tables and JSON in one-time/ and projects/ rendered, as\n" +
+		"artifacts the user opens beside the chat; every commit that changes one is a version they can compare.\n" +
+		"Give a page a `<title>` (markdown a first heading): Studio lists it by that.\n\n" +
+		"Write a page as one self-contained HTML file: no CDN and no other address on the internet, as the page\n" +
+		"has no network. Keep its data in the file, or in a file beside it that it `fetch()`es by a relative path.\n" +
+		"Its scripts run, but it can't reach the internet, Studio or your computer, nor keep anything; a link\n" +
+		"out asks the user first. Studio serves its look and a few libraries to link, all optional:\n\n" +
+		"```html\n" +
+		"<link rel=\"stylesheet\" href=\"/_studio/theme.v1.css\">\n" +
+		"<link rel=\"stylesheet\" href=\"/_studio/base.v1.css\">\n" +
+		"<script src=\"/_studio/" + artifacts.Libraries[0].File + "\"></script>\n" +
+		"<script src=\"/_studio/charts.v1.js\"></script>\n" +
+		"```\n\n" +
+		"- `theme.v1.css`: Studio's colours and fonts as variables, light and dark as the user's Studio is:\n" +
+		"  `--bg`, `--fg`, `--muted-fg`, `--card`, `--muted`, `--border`, `--primary`, `--good`, `--warning`,\n" +
+		"  `--critical`, `--chart-1` to `--chart-8` (series colours, in that order), `--font-sans`, `--font-mono`, `--radius`.\n" +
+		"- `base.v1.css`: plain styles for headings, text, tables, code, details and form controls, and the classes\n" +
+		"  `stats` with `stat` (number tiles: `<span>` label, `<b>` value, `<small>` note), `callout` (with `good`,\n" +
+		"  `warning` or `critical`), `grid` and `chart` (a box with a height for a canvas).\n" +
+		"- `charts.v1.js`, after a library: Chart.js's and Mermaid's colours, fonts and grid from the theme.\n")
+	for _, l := range artifacts.Libraries {
+		fmt.Fprintf(&b, "- `/_studio/%s`: %s %s (%s), `window.%s`: %s.\n", l.File, l.Name, l.Version, l.License, l.Global, l.About)
+	}
+	b.WriteString("\nThe push's link check reads a page's relative `href` and `src` too, and these `/_studio/` names.\n")
+	return b.String()
+}
+
 func dirReadme(dir string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s/\n\nStudio writes this file. %s\n\n", dir, dirIntro[dir])
@@ -149,6 +183,9 @@ func dirReadme(dir string) string {
 	}
 	if more := dirMore[dir]; more != "" {
 		b.WriteString("\n" + more)
+	}
+	if dir == "one-time" || dir == "projects" {
+		b.WriteString("\n" + artifactsReadme())
 	}
 	b.WriteString("\nSave with `git add -A && git commit -m \"…\" && git push`; `studio lint` checks first. README.md at the top has the rules.\n")
 	return b.String()

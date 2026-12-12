@@ -545,6 +545,225 @@
         ],
         "type": "object"
       },
+      "Artifact": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "html",
+              "markdown",
+              "svg",
+              "image",
+              "table",
+              "json"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "title": {
+            "description": "The page's \u003ctitle\u003e or first heading, else the file's name",
+            "type": "string"
+          },
+          "versions": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactVersion"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "when": {
+            "description": "Its newest version's time",
+            "format": "date-time",
+            "type": "string"
+          },
+          "wip": {
+            "description": "Only on a wip/ branch: saved at the end of a turn, not pushed to main",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "title",
+          "wip",
+          "when",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "ArtifactFile": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "description": "Where this version's files are served for the viewer: /a/\u003ctoken\u003e/",
+            "type": "string"
+          },
+          "commit": {
+            "description": "The commit it is read at",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "html",
+              "markdown",
+              "svg",
+              "image",
+              "table",
+              "json"
+            ],
+            "type": "string"
+          },
+          "links": {
+            "description": "Its links that don't resolve in this version, as the push's link check says",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactLink"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "src": {
+            "description": "This file under base",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "title",
+          "commit",
+          "size",
+          "base",
+          "src",
+          "links"
+        ],
+        "type": "object"
+      },
+      "ArtifactLink": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "severity",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ArtifactVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "authorEmail": {
+            "type": "string"
+          },
+          "authorName": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "by": {
+            "description": "Who committed it",
+            "enum": [
+              "teammate",
+              "studio",
+              "you",
+              "other"
+            ],
+            "type": "string"
+          },
+          "chat": {
+            "type": "string"
+          },
+          "counted": {
+            "type": "boolean"
+          },
+          "deleted": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "n": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "new": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          },
+          "parents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "turn": {
+            "description": "With chat: the turn of that chat it came from",
+            "type": "string"
+          },
+          "when": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "added",
+          "deleted",
+          "counted",
+          "new",
+          "n",
+          "hash",
+          "subject",
+          "authorName",
+          "authorEmail",
+          "when",
+          "parents"
+        ],
+        "type": "object"
+      },
       "AskInBody": {
         "additionalProperties": false,
         "properties": {
@@ -9595,6 +9814,30 @@
         },
         "required": [
           "baseUrl"
+        ],
+        "type": "object"
+      },
+      "ListOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "artifacts": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/Artifact"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "truncated": {
+            "description": "main's history is longer than Studio reads for this; the oldest versions may be missing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "artifacts",
+          "truncated"
         ],
         "type": "object"
       },
@@ -35862,6 +36105,225 @@
           "teammates"
         ],
         "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/artifact": {
+      "get": {
+        "description": "A file Studio shows rendered (a page, markdown, SVG, picture, table or JSON) at a branch or commit: its title, the links of it that don't resolve, and the address its version is served at for the viewer, /a/\u003ctoken\u003e/, good for as long as this session or paired device is.",
+        "operationId": "getTeammateArtifact",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file's path in the repository",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "The file's path in the repository",
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A branch, or a full commit hash; main when empty",
+            "explode": false,
+            "in": "query",
+            "name": "ref",
+            "schema": {
+              "description": "A branch, or a full commit hash; main when empty",
+              "maxLength": 250,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Open an artifact of a teammate's Studio repository",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/artifact/download": {
+      "get": {
+        "description": "An HTML artifact as one plain HTML file: the stylesheets and scripts it links, Studio's and its own, written in, its pictures as data: addresses, and the files of its version its scripts name, up to 1 MB each, as data its fetch() calls get; larger ones are named in a comment at the top. Any other file as it is.",
+        "operationId": "downloadTeammateArtifact",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file's path in the repository",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "maxLength": 4096,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A branch, or a full commit hash; main when empty",
+            "in": "query",
+            "name": "ref",
+            "schema": {
+              "maxLength": 250,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download an artifact as one file",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/artifacts": {
+      "get": {
+        "description": "Pages, markdown, SVG, pictures, tables and JSON in one-time/, projects/ and tasks/\u003cname\u003e/notes/, newest first, each with its versions: the commits that changed it, main's and those of wip/ branches main doesn't have. With chat, only those a version of came from that chat.",
+        "operationId": "listTeammateArtifacts",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the artifacts a version of came from this chat, each of its versions with the turn it came from",
+            "explode": false,
+            "in": "query",
+            "name": "chat",
+            "schema": {
+              "description": "Only the artifacts a version of came from this chat, each of its versions with the turn it came from",
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The artifacts of a teammate's Studio repository",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates/{id}/copy": {
