@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Studio repository (experiment).** A switch in a teammate's settings gives it a git
+  repository that its computers clone at `~/studio`. Studio checks every push (where files go,
+  files only Studio or you change, credentials, broken links) and says what to fix; `studio lint`
+  runs the same checks before a commit. Off by default.
 - **Routines are spread out more, and set times come early.** A time on set days now starts up
   to ten minutes *before* the time you chose, so its result is there by then; every few hours
   and check-ins start up to twenty minutes after the hour (twice v0.41.0's spread).
