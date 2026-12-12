@@ -19,6 +19,10 @@ import (
 // (harness.hookTimeouts), so a slow Studio costs a few seconds, never the session.
 const HookDeadline = 5 * time.Second
 
+// stopDeadline is longer: the end of a turn also saves ~/studio's unpushed work to its wip/
+// branch, which pushes; the harnesses allow a Stop hook 15 seconds.
+const stopDeadline = 12 * time.Second
+
 // sessionEndDeadline is shorter: Codex allows SessionEnd hooks at most 3 seconds.
 const sessionEndDeadline = 2500 * time.Millisecond
 
@@ -60,6 +64,8 @@ func (o *HookOptions) defaults(event string) {
 	if o.Deadline == 0 {
 		o.Deadline = HookDeadline
 		switch {
+		case event == agenthook.Stop:
+			o.Deadline = stopDeadline
 		case event == agenthook.SessionEnd:
 			o.Deadline = sessionEndDeadline
 		case agenthook.IsTool(event):
