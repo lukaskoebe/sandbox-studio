@@ -163,6 +163,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerSandboxes(api)
 	s.registerLineage(api)
 	s.registerTemplates(api)
+	s.registerTemplateSources(api)
 	s.registerCheckpoints(api)
 	s.registerReviewFeedback(api)
 	s.registerReviewHead(api)

@@ -485,6 +485,7 @@ func (s *Service) call(ctx context.Context, env string, set store.LeadSettings, 
 	if err != nil {
 		return agentmem.Response{}, m, fmt.Errorf("Lead's model can't be called: %w", err)
 	}
+	m = agentmem.Priced(ctx, s.Store, env, m)
 	// The call is checked against the day's usage and the calls still in flight, and holds its
 	// own estimate until it is counted, so two calls can't pass the limit on the same usage.
 	// The lock isn't held during the call: a slow one doesn't hold up the other environments.

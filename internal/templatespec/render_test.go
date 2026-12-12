@@ -48,3 +48,30 @@ func TestYAMLRejectsInvalidAndOversizeSpecs(t *testing.T) {
 		t.Fatalf("oversize: err = %v", err)
 	}
 }
+
+// A spec kept as a file with its setup script beside it makes one build source: the spec as it
+// is without a script, else the spec with the script as its setup; never a setup in both.
+func TestSource(t *testing.T) {
+	spec := []byte("# comment\ntools:\n  node: \"22\"\n")
+	got, err := Source(spec, nil)
+	if err != nil || !bytes.Equal(got, spec) {
+		t.Fatalf("without a script: %q, %v", got, err)
+	}
+	got, err = Source(spec, []byte("corepack enable\nnpm ci\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseYAML(got)
+	if err != nil || parsed.Setup != "corepack enable\nnpm ci\n" || Stack(parsed) != "node-22" {
+		t.Fatalf("with a script: %q → %+v, %v", got, parsed, err)
+	}
+	if _, err := Source(append(spec, "setup: make\n"...), []byte("make\n")); err == nil || !strings.Contains(err.Error(), "both") {
+		t.Errorf("a setup in both: %v", err)
+	}
+	if _, err := Source(spec, []byte("a\x00b")); err == nil {
+		t.Error("a NUL in the script")
+	}
+	if _, err := Source([]byte("nested: true\n"), []byte("make\n")); err == nil {
+		t.Error("a spec that doesn't parse")
+	}
+}

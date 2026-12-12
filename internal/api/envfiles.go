@@ -141,6 +141,9 @@ func (f EnvFiles) Export(ctx context.Context, env string) (map[string][]byte, er
 		}
 		out[studiorepo.EnvNotifyFile] = studiorepo.FormatEnv(studiorepo.EnvNotifyFile, n)
 	}
+	if err := f.exportTemplatesAndPrices(ctx, env, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -282,6 +285,11 @@ func (f EnvFiles) ApplyFile(ctx context.Context, env, p string, old, new []byte)
 		return f.applyNotify(ctx, env, new)
 	case studiorepo.MCPSlugOf(p) != "":
 		return f.applyMCP(ctx, env, p, old, new)
+	case p == studiorepo.EnvPricingFile:
+		return f.applyPricing(ctx, env, old, new)
+	}
+	if name, _ := studiorepo.TemplateFile(p); name != "" {
+		return f.applyTemplate(ctx, env, p, new)
 	}
 	return nil
 }

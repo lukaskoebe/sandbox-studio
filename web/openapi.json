@@ -12128,6 +12128,63 @@
         ],
         "type": "object"
       },
+      "ModelPrice": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "description": "US dollars per million input tokens",
+            "exclusiveMinimum": 0,
+            "format": "double",
+            "maximum": 1000,
+            "type": "number"
+          },
+          "model": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "output": {
+            "description": "US dollars per million output tokens",
+            "exclusiveMinimum": 0,
+            "format": "double",
+            "maximum": 1000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "model",
+          "input",
+          "output"
+        ],
+        "type": "object"
+      },
+      "ModelPricesView": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "description": "The currency of the prices: Studio counts costs in US dollars",
+            "enum": [
+              "USD"
+            ],
+            "type": "string"
+          },
+          "prices": {
+            "description": "By model, in US dollars per million tokens",
+            "items": {
+              "$ref": "#/components/schemas/ModelPrice"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "currency",
+          "prices"
+        ],
+        "type": "object"
+      },
       "MoveDisksInBody": {
         "additionalProperties": false,
         "properties": {
@@ -14047,6 +14104,26 @@
         "required": [
           "enabled",
           "notice"
+        ],
+        "type": "object"
+      },
+      "PricesInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "prices": {
+            "description": "Every model's price: a model left out has none of its own",
+            "items": {
+              "$ref": "#/components/schemas/ModelPrice"
+            },
+            "maxItems": 200,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "prices"
         ],
         "type": "object"
       },
@@ -18685,6 +18762,21 @@
         ],
         "type": "object"
       },
+      "SetInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "description": "The template's spec in YAML, as a build takes it (template.yaml)",
+            "maxLength": 65536,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
       "SetLevelInBody": {
         "additionalProperties": false,
         "properties": {
@@ -20613,6 +20705,52 @@
           "answer",
           "tools",
           "toolCount"
+        ],
+        "type": "object"
+      },
+      "TemplateSourceView": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "setup": {
+            "description": "The setup script, when it is a file of its own (setup.sh)",
+            "type": "string"
+          },
+          "source": {
+            "description": "The build source: the spec, with setup.sh as its setup; empty when they don't make one",
+            "type": "string"
+          },
+          "spec": {
+            "description": "template.yaml as written",
+            "type": "string"
+          },
+          "stack": {
+            "description": "Its tool pins, such as node-22+python-3.13",
+            "type": "string"
+          },
+          "status": {
+            "description": "built: a ready template on the current base image is made of it; building: a build of it runs; needs-build: neither, as after a change; invalid: it makes no build source (Problem says why)",
+            "enum": [
+              "built",
+              "building",
+              "needs-build",
+              "invalid"
+            ],
+            "type": "string"
+          },
+          "templateId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "spec",
+          "status"
         ],
         "type": "object"
       },
@@ -30961,6 +31099,104 @@
         "x-studio-tier": "steer"
       }
     },
+    "/api/environments/{env}/model-prices": {
+      "get": {
+        "description": "Prices of models for Studio's own model calls (memory, the network reviewer, Lead), in US dollars per million tokens. A model listed takes its price instead of Studio's own.",
+        "operationId": "listModelPrices",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPricesView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The environment's model prices",
+        "tags": [
+          "providers"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "description": "Replaces the environment's model prices, in US dollars per million tokens, more than 0 and at most 1000. A subscription's calls stay capped by number.",
+        "operationId": "setModelPrices",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PricesInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPricesView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set the environment's model prices",
+        "tags": [
+          "providers"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
     "/api/environments/{env}/notifications/elsewhere": {
       "get": {
         "operationId": "getNotifyElsewhere",
@@ -37165,7 +37401,7 @@
     },
     "/api/environments/{env}/settings/storage": {
       "put": {
-        "description": "repository commits the environment's settings as files of its own repository, by Studio: network/ (the level, what becomes of unknown requests, its lasting rules, the local network list and this computer's ports), mcp/\u003cserver\u003e.yaml, forges.yaml, secrets.yaml (names, never values) and notify.yaml. From then on the files on main are the truth: Studio applies them as they change, an edit in Studio is a commit by you, and you may push to it from a clone on this computer. No computer reaches it. database is the way back: the rows are what the files said, and the files stay. Only on this computer.",
+        "description": "repository commits the environment's settings as files of its own repository, by Studio: network/ (the level, what becomes of unknown requests, its lasting rules, the local network list and this computer's ports), mcp/\u003cserver\u003e.yaml, forges.yaml, secrets.yaml (names, never values), notify.yaml, templates/\u003cname\u003e/ (what a template's next build is made of) and pricing.yaml. From then on the files on main are the truth: Studio applies them as they change, an edit in Studio is a commit by you, and you may push to it from a clone on this computer. No computer reaches it. database is the way back: the rows are what the files said, and the files stay. Only on this computer.",
         "operationId": "setEnvironmentSettingsStorage",
         "parameters": [
           {
@@ -41053,6 +41289,230 @@
           "browser"
         ],
         "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/template-sources": {
+      "get": {
+        "description": "Named build sources of templates, and whether each needs a build: a change of one, here or in templates/\u003cname\u003e/ of the environment's repository, marks it so until a build of it is ready on the current base image.",
+        "operationId": "listTemplateSources",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateSourceView"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The environment's template sources",
+        "tags": [
+          "templates"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/template-sources/{name}": {
+      "delete": {
+        "description": "Takes the template source away, spec and setup script. The templates built from it, and computers made from them, stay.",
+        "operationId": "deleteTemplateSource",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The template's name: lower-case letters, digits and dashes",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The template's name: lower-case letters, digits and dashes",
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Forget a template source",
+        "tags": [
+          "templates"
+        ],
+        "x-studio-tier": "step-up"
+      },
+      "put": {
+        "description": "Makes or changes a template source. Nothing is built: the source needs a build, which buildTemplateSource starts. A source whose setup script is a file of its own (setup.sh) keeps it, and its spec then has no setup of its own.",
+        "operationId": "setTemplateSource",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The template's name: lower-case letters, digits and dashes",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The template's name: lower-case letters, digits and dashes",
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateSourceView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Keep a template's spec under a name",
+        "tags": [
+          "templates"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/template-sources/{name}/build": {
+      "post": {
+        "description": "Submits a build of the source, its setup.sh as its setup, as submitBuildJob does.",
+        "operationId": "buildTemplateSource",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The template's name: lower-case letters, digits and dashes",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The template's name: lower-case letters, digits and dashes",
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildJobView"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Build a template source",
+        "tags": [
+          "templates",
+          "builds"
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/templates": {

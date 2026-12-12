@@ -55,6 +55,31 @@ func (m UtilityModel) cost(in, out int) int64 {
 // Cost is the price of a call in USD × 10^6; 0 for a model without a known price.
 func (m UtilityModel) Cost(in, out int) int64 { return m.cost(in, out) }
 
+// Priced is m with the environment's own price for its model (pricing.yaml of its repository,
+// or Settings → Providers), when it has one and m is billed by the token: an API's model or an
+// OpenAI-compatible endpoint's. A subscription's calls stay capped by number. The price takes the
+// place of Studio's own, and prices a model Studio knows none for.
+func Priced(ctx context.Context, st *store.Store, env string, m UtilityModel) UtilityModel {
+	if st == nil || m.Model == "" {
+		return m
+	}
+	switch m.Kind {
+	case teammates.KindAnthropicAPI, teammates.KindOpenAIAPI, teammates.KindOpenAICompatible:
+	default:
+		return m
+	}
+	prices, err := st.ModelPrices(ctx, env)
+	if err != nil {
+		return m
+	}
+	for _, p := range prices {
+		if p.Model == m.Model {
+			m.PriceInPerM, m.PriceOutPerM, m.Priced, m.Note = p.Input, p.Output, true, "the environment's price"
+		}
+	}
+	return m
+}
+
 // ErrNoUtility means the provider has no utility model Studio can call.
 var ErrNoUtility = errors.New("no utility model for this provider")
 

@@ -29,7 +29,7 @@ var tierLists = map[remote.Tier][]string{
 		"indexFiles", "fileSpace", "gitStatus", "gitDiff", "gitBlob", "getTurnChanges", "getPushCommit", "getPushBlob", "getPushPullRequest", "getReviewHead", "listCheckpoints",
 		"getCheckpointSchedule", "listSessions", "sessionLines", "listTerminals", "listEnvironmentTerminals", "getHarnessRelease", "listMerges", "getMerge",
 		// templates and builds
-		"listTemplates", "getTemplate", "getTemplateSpecVocabulary", "listBuildJobs", "getBuildJob", "getBuildJobLog",
+		"listTemplates", "getTemplate", "getTemplateSpecVocabulary", "listBuildJobs", "getBuildJob", "getBuildJobLog", "listTemplateSources",
 		// approvals, network and recordings
 		"listApprovals", "listEnvironmentApprovals", "getApproval", "getReviewer", "listRules", "listGrants", "listConnections", "getRecording", "listRecordedRequests",
 		"listPrivateHosts", "listHostPorts",
@@ -44,7 +44,7 @@ var tierLists = map[remote.Tier][]string{
 		"getMemorySessionLog", "listMemorySuggestions", "listMemoryConflicts", "getMemoryConflict", "listMemoryDreams", "getMemoryQuality",
 		"getMemoryUsage", "lintMemory",
 		// providers, secrets (names only), MCP servers and forges
-		"listProviders", "listProviderKinds", "listSecrets", "listSecretKinds", "listMCPServers", "getMCPServer", "getMCPServerLog", "listMCPTools",
+		"listProviders", "listProviderKinds", "listModelPrices", "listSecrets", "listSecretKinds", "listMCPServers", "getMCPServer", "getMCPServerLog", "listMCPTools",
 		"listMCPCalls", "listMCPToolViews", "listMCPWatches", "listReminders", "getChatBackground", "listJobs", "getJobLog", "listMCPTemplates", "searchMCPRegistry", "lookupMCPLink", "searchMCPPackages",
 		"listForges", "listForgeRepositories",
 		// the browser
@@ -101,6 +101,7 @@ var tierLists = map[remote.Tier][]string{
 	remote.StepUp: {
 		// environments, builds and templates
 		"createEnvironment", "renameEnvironment", "deleteEnvironment", "submitBuildJob", "rebuildTemplate",
+		"setTemplateSource", "deleteTemplateSource", "buildTemplateSource",
 		// pushes and pull requests
 		"openPullRequest", "pushAgain", "revertApproval",
 		// rules and security levels
@@ -111,6 +112,8 @@ var tierLists = map[remote.Tier][]string{
 		// providers and their sign-ins
 		"createProvider", "updateProvider", "deleteProvider", "listProviderModels", "getProviderLogin", "startProviderLogin", "cancelProviderLogin",
 		"sendProviderLoginCode", "pasteProviderLoginToken",
+		// what Studio's own model calls cost, which its daily limits count
+		"setModelPrices",
 		// MCP servers and their sign-ins
 		"createMCPServer", "updateMCPServer", "deleteMCPServer", "parseMCPServer", "testMCPServer", "reinstallMCPServer", "setMCPToolPolicy", "resetMCPToolView",
 		"tryMCPTool", "setMCPAssignments", "setMCPLoginClient", "startMCPLogin", "pasteMCPLogin", "replayMCPLogin", "signOutMCPServer",

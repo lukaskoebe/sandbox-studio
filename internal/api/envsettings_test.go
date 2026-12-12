@@ -187,7 +187,8 @@ func TestEnvironmentFileTiers(t *testing.T) {
 	for p, want := range map[string]remote.Tier{
 		studiorepo.EnvPrivateHostsFile: remote.Local, studiorepo.EnvNetworkFile: remote.StepUp, studiorepo.EnvRulesFile: remote.StepUp,
 		"mcp/tickets.yaml": remote.StepUp, studiorepo.EnvSecretsFile: remote.StepUp, studiorepo.EnvForgesFile: remote.StepUp,
-		studiorepo.EnvNotifyFile: remote.StepUp, "templates/base.yaml": remote.Local,
+		studiorepo.EnvNotifyFile: remote.StepUp, "templates/web/template.yaml": remote.StepUp, "templates/web/setup.sh": remote.StepUp,
+		studiorepo.EnvPricingFile: remote.StepUp, "other.yaml": remote.Local,
 	} {
 		if got := envFileTier(p); got != want {
 			t.Errorf("%s: %s, want %s", p, got, want)

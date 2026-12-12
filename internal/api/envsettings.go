@@ -25,7 +25,8 @@ import (
 )
 
 // An environment's settings in its own repository (docs/design/studio-repository.md#phase-5):
-// network/, mcp/<slug>.yaml, forges.yaml, secrets.yaml and notify.yaml. While the switch is on,
+// network/, mcp/<slug>.yaml, forges.yaml, secrets.yaml, notify.yaml, templates/<name>/ and
+// pricing.yaml. While the switch is on,
 // a settings page's change writes the rows and commits the files it changed as the user, under
 // the repository's lock (envEditOps, and settingsEdit for the routes that use it); the user's
 // clone pushes to /git/environments/<env>/environment.git with a password only the host has.
@@ -40,6 +41,7 @@ var envEditOps = map[string]bool{
 	"createForge": true, "deleteForge": true, "setForgeAuth": true, "setForgeAPI": true, "removeForgeAPI": true,
 	"createSecret": true, "updateSecret": true, "deleteSecret": true,
 	"setNotifyElsewhere": true, "revokeGrant": true,
+	"setTemplateSource": true, "deleteTemplateSource": true, "setModelPrices": true,
 }
 
 // envEditBound is how long a route of envEditOps may hold the environment's lock.
@@ -180,7 +182,7 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 		Summary: "Move the environment's settings into its repository, or back (an experiment)",
 		Description: "repository commits the environment's settings as files of its own repository, by Studio: network/ (the level, what becomes " +
 			"of unknown requests, its lasting rules, the local network list and this computer's ports), mcp/<server>.yaml, forges.yaml, " +
-			"secrets.yaml (names, never values) and notify.yaml. From then on the files on main are the truth: Studio applies them as they " +
+			"secrets.yaml (names, never values), notify.yaml, templates/<name>/ (what a template's next build is made of) and pricing.yaml. From then on the files on main are the truth: Studio applies them as they " +
 			"change, an edit in Studio is a commit by you, and you may push to it from a clone on this computer. No computer reaches it. " +
 			"database is the way back: the rows are what the files said, and the files stay. Only on this computer.",
 	}, func(ctx context.Context, in *storageIn) (*struct{ Body store.Environment }, error) {
@@ -434,6 +436,8 @@ var envFileOps = []struct {
 	{studiorepo.EnvSecretsFile, []string{"createSecret", "updateSecret", "deleteSecret", "revokeGrant"}},
 	{studiorepo.EnvNotifyFile, []string{"setNotifyElsewhere"}},
 	{studiorepo.EnvMCPDir, []string{"createMCPServer", "updateMCPServer", "deleteMCPServer", "setMCPAssignments", "setMCPToolPolicy", "setMCPToolNote"}},
+	{studiorepo.EnvTemplatesDir, []string{"setTemplateSource", "deleteTemplateSource"}},
+	{studiorepo.EnvPricingFile, []string{"setModelPrices"}},
 }
 
 var tierRank = map[remote.Tier]int{remote.Read: 0, remote.Steer: 1, remote.StepUp: 2, remote.Local: 3}

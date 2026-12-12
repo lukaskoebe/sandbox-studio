@@ -127,6 +127,7 @@ func (s *Service) UsageReport(ctx context.Context, env string) (UsageView, error
 	}
 	for _, p := range ps {
 		m, _ := UtilityFor(p)
+		m = Priced(ctx, s.Store, env, m)
 		m.Provider = p.Name
 		v.Models = append(v.Models, m)
 	}

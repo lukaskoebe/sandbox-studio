@@ -18,7 +18,8 @@ import (
 // commit) or by pushing from the host; no computer can reach it. Its files hold what the
 // environment's settings pages hold: the network's level and rules, the local network list,
 // MCP servers and their tools, forges, secret names and their scopes, and the notifications
-// elsewhere. Values of secrets never: Studio keeps them sealed.
+// elsewhere, the templates' build sources and the models' prices. Values of secrets never:
+// Studio keeps them sealed.
 
 // EnvSchemaVersion is the version of the environment repository's layout and formats.
 const EnvSchemaVersion = 1
@@ -69,6 +70,18 @@ var EnvModules = []Module{
 	{Name: "notify", Lands: true, Types: []FileType{
 		{Match: EnvNotifyFile, Class: Gated, About: "where Studio also tells you that something needs you: an MCP server's tool and its arguments",
 			What: "Notifications", Check: checkEnvFile, Operation: "setNotifyElsewhere"},
+	}},
+	{Name: "templates", Lands: true, CheckPush: checkEnvTemplates,
+		Readme: map[string]Readme{"templates": {Intro: "One folder per template, `templates/<name>/`: what its next build is made from.", More: envTemplatesReadme}},
+		Types: []FileType{
+			{Match: EnvTemplatesDir + "*/" + EnvTemplateSpec, Class: Gated, About: "a template's spec, as a build takes it: resources, tools, apt and setup",
+				What: "Template", Check: checkEnvFile, Operation: "setTemplateSource"},
+			{Match: EnvTemplatesDir + "*/" + EnvTemplateSetup, Class: Gated, About: "the template's setup script, when it is a file of its own instead of setup: in template.yaml",
+				What: "Template", Check: checkEnvFile, Operation: "setTemplateSource"},
+		}},
+	{Name: "pricing", Lands: true, Types: []FileType{
+		{Match: EnvPricingFile, Class: Gated, About: "the prices of the models Studio calls itself, in US dollars per million tokens",
+			What: "Model prices", Check: checkEnvFile, Operation: "setModelPrices"},
 	}},
 }
 
@@ -125,8 +138,8 @@ func MCPSlugOf(p string) string {
 
 // envLayoutHint says what the environment repository takes instead of p.
 func envLayoutHint(p string) string {
-	if strings.HasPrefix(p, "templates/") || p == "pricing.yaml" {
-		return "templates and pricing don't live in the environment's repository yet; set them up in Studio"
+	if strings.HasPrefix(p, EnvTemplatesDir) {
+		return "a template's folder, templates/<name>/, holds template.yaml and, when its setup script is a file of its own, setup.sh"
 	}
 	return "nothing in the environment's repository goes here; README.md has the layout"
 }
@@ -215,7 +228,8 @@ Studio writes this file and every README.md.
 	b.WriteString(`
 Secret values, provider keys, forge tokens and passkeys never go here: Studio keeps them sealed,
 and a push with one is refused. Remote access, passkeys and web sessions aren't the
-environment's settings, and templates and pricing aren't files yet: Studio keeps them.
+environment's settings: Studio keeps them. A template here is what its next build is made of:
+a change marks it as needing a build, which you start in Studio.
 
 ## Pushing
 

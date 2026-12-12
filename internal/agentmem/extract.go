@@ -157,6 +157,7 @@ func (s *Service) extract(ctx context.Context, j extractJob) error {
 	if !ok {
 		return skip(model.Note)
 	}
+	model = Priced(ctx, s.Store, c.env, model)
 	why.Model = model.Model
 
 	previous, err := s.sessionSummary(ctx, se.id)
@@ -185,6 +186,7 @@ func (s *Service) extract(ctx context.Context, j extractJob) error {
 	if err != nil {
 		return skip(err.Error())
 	}
+	model = Priced(ctx, s.Store, c.env, model)
 	resp, err := llm.Complete(ctx, Request{System: system, User: user, Schema: factsSchema, MaxTokens: maxOutputTokens})
 	if errors.Is(err, ErrLowMemory) {
 		return err // no call was made
