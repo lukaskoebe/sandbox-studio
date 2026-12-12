@@ -332,8 +332,9 @@ The user can give a task a schedule, in the Studio host's local time (`internal/
 - **Quiet runs.** With `quiet: true` ("Only tell me when something changed") a run whose own
   turn raised no card, made no MCP write call, pushed nothing and changed no files is marked
   quiet (`quiet` on the run and its message), from Studio's records, not the agent's word.
-  Quiet is judged per run (`task_runs.turn_seq` is the turn of its chat a run went into), and
-  a chat is as quiet as its latest run: chat lists say "Quiet run", nothing is sent to the
+  Quiet is judged per run, from the run messages in the turn (`task_runs.turn_seq` records the
+  turn a run went into): a run is logged once its message went, and its turn may end before
+  that, so the log takes the run's quiet from its message. A chat is as quiet as its latest run: chat lists say "Quiet run", nothing is sent to the
   user's notification channel, and the thread folds the run to its divider. A quiet run never
   clears news the user hasn't seen: a chat that turns quiet keeps `newsRev`, the rev up to which
   it had news before, and the web and the TUI mark it new while the user hasn't seen that rev.

@@ -19,6 +19,8 @@
   last one works goes into it as a message, or shows as queued and is logged skipped with the
   reason if it never goes. Turn off **Continue in one thread** in the task's dialog (or write
   `thread=new` in its schedule file) to give every run a chat of its own.
+  A run whose agent answers before Studio has logged it is judged like any other: Run now's
+  answer stays news, and a quiet run that did nothing is folded and sends no notification.
 - **Memory move check: fair, and it gives up honestly.** Before comparing, the check embeds the
   teammate's memory that isn't embedded yet; if it can't in time, both sides are compared by
   keywords and the result says why. Each query is embedded once for both sides, a check you leave
