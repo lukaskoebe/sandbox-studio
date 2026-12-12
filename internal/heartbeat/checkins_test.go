@@ -347,3 +347,45 @@ func TestOnlyTheCheckInThreadTakesACheckIn(t *testing.T) {
 		t.Fatalf("logged %+v, steered %q, queued %d, prompts %q", beats, f.chats.steered, len(f.chats.queued), f.prompts())
 	}
 }
+
+// A check-in thread left on a computer goes on once that computer is the teammate's latest
+// again: the check-ins don't open a third thread.
+func TestALeftCheckInThreadIsLinkedAgain(t *testing.T) {
+	f := newFixture(t)
+	dev := f.sandbox(runtime.StatusRunning, true)
+	ctx := context.Background()
+	first := f.checkIn()[0].ChatID
+	f.endTurnWith(first, false, "end_turn", usage(1000))
+	// A newer computer: made in the same second, it comes first by name.
+	build, err := f.st.CreateSandbox(ctx, store.Sandbox{EnvironmentID: f.env.ID, Name: "build", TeammateID: f.teammate.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.vms.views[build.ID] = f.vms.views[dev.ID]
+	second := f.checkIn()[0].ChatID
+	if second == first || f.teammate.HeartbeatChatID != second {
+		t.Fatalf("on the newer computer: %q after %q, linked %q", second, first, f.teammate.HeartbeatChatID)
+	}
+	f.endTurnWith(second, false, "end_turn", usage(1000))
+	if err := f.st.DeleteSandbox(ctx, f.env.ID, build.ID); err != nil {
+		t.Fatal(err)
+	}
+	beats := f.checkIn()
+	if beats[0].ChatID != first || f.teammate.HeartbeatChatID != first || len(f.chats.started()) != 2 {
+		t.Fatalf("back on dev: %+v, linked %q, chats made %d", beats[0], f.teammate.HeartbeatChatID, len(f.chats.started()))
+	}
+	if p := f.prompts()[2]; !strings.Contains(p, "your earlier check-ins are above") {
+		t.Fatalf("prompt: %q", p)
+	}
+	// A thread the user renamed is theirs: no thread the check-ins go on in once unlinked.
+	f.endTurnWith(first, false, "end_turn", usage(1000))
+	if _, err := f.st.RenameChat(ctx, f.env.ID, first, "Mine now"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetHeartbeatChat(ctx, f.env.ID, f.teammate.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if beats = f.checkIn(); beats[0].ChatID == first || len(f.chats.started()) != 3 {
+		t.Fatalf("a renamed thread was taken: %+v", beats[0])
+	}
+}

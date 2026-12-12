@@ -335,21 +335,42 @@ func (s *Service) settleQueuedRuns(ctx context.Context) {
 
 // thread returns the routine's thread when a run can go on in it: it exists, is on the run's
 // computer and harness, and is a chat, not the terminal's or one whose session is gone. A
-// thread that can't is replaced.
+// thread that can't is replaced. Check-ins go to the teammate's latest computer, so a check-in
+// thread left on a computer that is the latest again, once the newer one is gone, goes on: it
+// is linked again rather than a third made.
 func (s *Service) thread(ctx context.Context, r routine, sb store.Sandbox, harnessName string) (store.Chat, bool, error) {
-	id := r.threadID()
-	if id == "" {
+	usable := func(c store.Chat) bool {
+		return r.owns(c) && c.SandboxID == sb.ID && c.Harness == harnessName && c.State == store.ChatIdle
+	}
+	if id := r.threadID(); id != "" {
+		c, err := s.Store.Chat(ctx, sb.EnvironmentID, id)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return c, false, err
+		}
+		if err == nil && usable(c) {
+			return c, true, nil
+		}
+	}
+	if r.task != nil {
 		return store.Chat{}, false, nil
 	}
-	c, err := s.Store.Chat(ctx, sb.EnvironmentID, id)
-	if errors.Is(err, store.ErrNotFound) {
-		return c, false, nil
-	}
+	chats, err := s.Store.Chats(ctx, sb.EnvironmentID, sb.ID)
 	if err != nil {
-		return c, false, err
+		return store.Chat{}, false, err
 	}
-	ok := r.owns(c) && c.SandboxID == sb.ID && c.Harness == harnessName && c.State == store.ChatIdle
-	return c, ok, nil
+	var left store.Chat
+	for _, c := range chats {
+		if usable(c) && c.CheckInThread() && c.Title == checkInThreadTitle && (left.ID == "" || c.UpdatedAt.After(left.UpdatedAt)) {
+			left = c
+		}
+	}
+	if left.ID == "" {
+		return left, false, nil
+	}
+	if err := s.setThread(ctx, r, left.ID); err != nil {
+		return store.Chat{}, false, err
+	}
+	return left, true, nil
 }
 
 // workingThread returns the routine's thread when a turn runs in it on sb, for a routine whose
