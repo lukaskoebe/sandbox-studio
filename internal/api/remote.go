@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/suggest"
 )
 
@@ -365,6 +368,21 @@ func deviceMayDecide(ctx context.Context, a ApprovalView, action string, lifetim
 	if stepUpKinds[a.Kind] {
 		return stepUp()
 	}
+	// A proposal on a teammate's Studio repository changes the settings its files stand for:
+	// the strictest of their operations' tiers decides, and a step-up at least, since a
+	// proposal may relax what it changes.
+	if a.Kind == gitreview.KindProposal {
+		var files []string
+		if a.RepoProposal != nil {
+			files = a.RepoProposal.Files
+		}
+		for _, op := range proposalOperations(files) {
+			if !stepUpKinds[op] && TierOf(op) != remote.StepUp && TierOf(op) != remote.Steer {
+				return huma.Error403Forbidden("Allowing this needs the host. " + remote.HostOnly)
+			}
+		}
+		return stepUp()
+	}
 	// A suggested change is applied with its settings operation, so that operation's tier
 	// decides (docs/design/agent-work-and-review.md#7-suggested-changes).
 	if suggest.Is(a.Kind) {
@@ -398,4 +416,20 @@ func (s *Server) approvalForDevice(ctx context.Context, env, id string) (Approva
 		return ApprovalView{}, apiError(err)
 	}
 	return s.approvalView(ctx, a), nil
+}
+
+// proposalOperations are the settings operations a proposal's files stand for (the module
+// interface's FileType.Operation); a file without one counts as updateTeammate.
+func proposalOperations(files []string) []string {
+	var out []string
+	for _, f := range files {
+		op := "updateTeammate"
+		if _, t, ok := studiorepo.ModuleOf(f); ok && t.Operation != "" {
+			op = t.Operation
+		}
+		if !slices.Contains(out, op) {
+			out = append(out, op)
+		}
+	}
+	return out
 }

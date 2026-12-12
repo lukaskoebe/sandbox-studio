@@ -105,7 +105,7 @@ var tierLists = map[remote.Tier][]string{
 		// rules and security levels
 		"createRule", "updateRule", "deleteRule", "revokeGrant", "setSecurityLevel", "setUnknown", "setTeammateSecurityLevel",
 		// teammates
-		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setTeammateRepository", "checkTeammateMemoryStorage", "setTeammateMemoryStorage", "setLeadSettings",
+		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setTeammateRepository", "checkTeammateMemoryStorage", "setTeammateMemoryStorage", "setTeammateSettingsStorage", "setLeadSettings",
 		"setTeammateTurns",
 		// providers and their sign-ins
 		"createProvider", "updateProvider", "deleteProvider", "listProviderModels", "getProviderLogin", "startProviderLogin", "cancelProviderLogin",

@@ -23,6 +23,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/caddyrule"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
+	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
@@ -70,10 +71,13 @@ type Server struct {
 	Memory        *memory.Service
 	AgentMem      *agentmem.Service // memory in agent sessions; its endpoints answer 503 without it
 	MemRepo       *memrepo.Service  // memory kept in the teammates' Studio repositories; nil: none is
-	Lead          *lead.Service     // writes the environments' days; its endpoints answer 503 without it
-	Log           *slog.Logger
-	Addr          string       // the address Studio listens on, used to build preview URLs
-	Guest         SessionGuest // agent sessions' guest channel; Sandboxes.Hub when nil
+	// SettingsRepo keeps teammates' settings in their Studio repositories (internal/configrepo);
+	// nil: they live in the database.
+	SettingsRepo *configrepo.Service
+	Lead         *lead.Service // writes the environments' days; its endpoints answer 503 without it
+	Log          *slog.Logger
+	Addr         string       // the address Studio listens on, used to build preview URLs
+	Guest        SessionGuest // agent sessions' guest channel; Sandboxes.Hub when nil
 	// Integrations settle the approvals they raise; Git is the git review remote among them.
 	Integrations integrations.Set
 	Git          *gitreview.Service
@@ -183,6 +187,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerStudioRepo(api, mux)
 	s.registerArtifacts(api, mux)
 	s.registerMemoryStorage(api)
+	s.registerSettingsStorage(api)
 	s.registerProviderModels(api)
 	s.registerTasks(api)
 	s.registerRoutines(api)

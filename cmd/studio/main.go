@@ -35,6 +35,8 @@ import (
 	"syscall"
 	"time"
 
+	git "github.com/go-git/go-git/v5"
+
 	"github.com/lukaskoebe/sandbox-studio/internal/agentbin"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
@@ -47,6 +49,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/caddyrule"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/cli"
+	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/credentials"
 	"github.com/lukaskoebe/sandbox-studio/internal/dnsproxy"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
@@ -560,7 +563,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		return append(reports.SystemNames(), reports.Name{Text: id.Name, Label: "user"}, reports.Name{Text: id.Email, Label: "email"})
 	}})
 	// Settles teammate.soul approvals: an agent's proposed soul, saved only once the user agrees.
-	integs = append(integs, &souls.Service{Store: st, Bus: bus, Log: log})
+	integs = append(integs, &souls.Service{Store: st, Bus: bus, Log: log, Proposer: gitRemote})
 	// Serves the MCP servers Studio owns at mcp.studio.internal; settles mcp.call, mcp.tools and mcp.connect approvals.
 	mcpServers := &mcp.Service{Store: st, Vault: vault, Bus: bus, Log: log, HTTPClient: mcpClient(), Hold: mcpHold,
 		ConnectHold: mcpConnectHold, Waiters: waits, Registry: mcpRegistry(), Index: mcpIndex(), ExtraTemplates: mcpTemplates()}
@@ -682,8 +685,24 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	rem := &reminders.Service{Store: st, Bus: bus, Log: log, Budget: turns, Every: reminderEvery}
 	integs = append(integs, rem) // serves remind
 	// Changes to settings agents suggest with `studio suggest`, which the user applies or declines.
-	sug := &suggest.Service{Store: st, Bus: bus, Log: log}
+	sug := &suggest.Service{Store: st, Bus: bus, Log: log, Proposer: gitRemote}
 	integs = append(integs, sug) // serves the suggest calls and settles suggest.* cards
+	// A teammate's settings can live in its Studio repository too: the files on main are the
+	// truth, the rows what Studio applies when they land, and an edit in Studio a commit
+	// (internal/configrepo). A propose/ branch is a proposal the user merges (gitreview).
+	settingsRepo := &configrepo.Service{Store: st, Repos: gitRemote, Tasks: tsk, Sign: memRepo.Signature, Settle: engine.Settle, Log: log,
+		Changed: func(envID string) {
+			for _, topic := range []string{events.TopicTeammates, events.TopicTasks, events.TopicRules} {
+				bus.Publish(events.Event{Topic: topic, EnvironmentID: envID})
+			}
+		}}
+	gitRemote.Signature = memRepo.Signature
+	gitRemote.Landed = func(ctx context.Context, tm store.Teammate, repo *git.Repository) {
+		memRepo.Landed(ctx, tm, repo)
+		settingsRepo.Landed(ctx, tm, repo)
+	}
+	tsk.Repo, tsk.Proposer = settingsRepo, gitRemote
+	memRepo.SettingsLanded = settingsRepo.Landed
 	// The host's sleeps, told to an agent whose tool call ran across one (a timeout after
 	// the wake is the sleep's, not the command's).
 	hostSleeps := &hostsleep.Watcher{Log: log}
@@ -832,7 +851,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 
 	mux := http.NewServeMux()
 	previewLogins := preview.NewLogins()
-	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Waiters: waits, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, MemRepo: memRepo, Log: log, Addr: addr,
+	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Waiters: waits, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, MemRepo: memRepo, SettingsRepo: settingsRepo, Log: log, Addr: addr,
 		Integrations: integs, Git: gitRemote, System: system, Browser: brw, Chats: chats, Login: logins, Reach: gw, HostGit: api.HostGitIdentity,
 		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess,
 		Budget: turns, Reminders: rem, Notify: notifier}

@@ -53,11 +53,25 @@ func (s *Server) changeRule(ctx context.Context, env string, ch ruleChange, comm
 	if commit == nil {
 		commit = func(_ store.Rule, w store.Write) error { return s.Store.Commit(ctx, w) }
 	}
+	// The teammates whose rules it changes: their rules file follows, where it is theirs.
+	whose := []string{r.TeammateID}
+	if ch.ID != "" {
+		if old, err := s.Store.Rule(ctx, env, ch.ID); err == nil {
+			whose = append(whose, old.TeammateID)
+		}
+	}
 	if err := commit(r, write); err != nil {
 		return r, err
 	}
 	if err := s.Policy.Settle(ctx, env); err != nil {
 		return r, err
+	}
+	for i, id := range whose {
+		if id != "" && (i == 0 || id != whose[0]) {
+			if err := s.settingsTouched(ctx, env, id); err != nil {
+				return r, err
+			}
+		}
 	}
 	if ch.ID != "" && !ch.Delete {
 		return s.Store.Rule(ctx, env, r.ID)

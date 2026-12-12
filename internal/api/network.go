@@ -114,7 +114,8 @@ type ApprovalView struct {
 	// Job is set for job.ended cards.
 	Job *jobs.JobEnded `json:"job,omitempty" doc:"Jobs that ended with no chat to tell: one a terminal started, or whose chat is gone (job.ended)"`
 	// TaskSchedule is set for task.schedule approvals.
-	TaskSchedule *tasks.ScheduleProposal `json:"taskSchedule,omitempty" doc:"A teammate proposes a schedule for one of its tasks, or taking one away, and what became of it"`
+	TaskSchedule *tasks.ScheduleProposal    `json:"taskSchedule,omitempty" doc:"A teammate proposes a schedule for one of its tasks, or taking one away, and what became of it"`
+	RepoProposal *gitreview.ProposalPayload `json:"repoProposal,omitempty" doc:"A teammate proposes a change to its settings as a branch propose/<name> of its Studio repository; proposed has its files as each type shows them"`
 	// TurnBudget is set for teammate.budget approvals.
 	TurnBudget *budget.TurnCard `json:"turnBudget,omitempty" doc:"A teammate used its turns of the day and asks for more, and what became of it"`
 	// ChatReminder is set for chat.reminder records.
@@ -248,6 +249,8 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.Job, _ = jobs.ReadEnded(a)
 	case tasks.KindSchedule:
 		v.TaskSchedule, _ = tasks.ReadProposal(a)
+	case gitreview.KindProposal:
+		v.RepoProposal, _ = gitreview.ReadProposal(a)
 	case budget.Kind:
 		v.TurnBudget, _ = budget.ReadCard(a)
 	case reminders.Kind:
@@ -856,6 +859,9 @@ func (s *Server) registerNetwork(api huma.API) {
 		t, err := s.Store.SetTeammateSecurityLevel(ctx, in.Env, in.ID, in.Body.Level)
 		if err != nil {
 			return nil, apiError(err)
+		}
+		if err := s.settingsTouched(ctx, in.Env, in.ID); err != nil {
+			return nil, err
 		}
 		s.publishTeammates(in.Env)
 		return &struct{ Body store.Teammate }{t}, nil

@@ -108,6 +108,9 @@ func (s *Server) registerBrowser(api huma.API) {
 		if err != nil {
 			return nil, apiError(err)
 		}
+		if err := s.settingsTouched(ctx, in.Env, in.Teammate); err != nil {
+			return nil, err
+		}
 		s.publishTeammates(in.Env)
 		return &struct{ Body store.Teammate }{t}, nil
 	})
@@ -122,6 +125,9 @@ func (s *Server) registerBrowser(api huma.API) {
 		t, err := s.Store.SetTeammateBrowserSharePages(ctx, in.Env, in.Teammate, in.Body.On)
 		if err != nil {
 			return nil, apiError(err)
+		}
+		if err := s.settingsTouched(ctx, in.Env, in.Teammate); err != nil {
+			return nil, err
 		}
 		s.publishTeammates(in.Env)
 		return &struct{ Body store.Teammate }{t}, nil
@@ -139,6 +145,9 @@ func (s *Server) registerBrowser(api huma.API) {
 		if err != nil {
 			return nil, apiError(err)
 		}
+		if err := s.settingsTouched(ctx, in.Env, in.Teammate); err != nil {
+			return nil, err
+		}
 		s.publishTeammates(in.Env)
 		return &struct{ Body store.Teammate }{t}, nil
 	})
@@ -155,6 +164,9 @@ func (s *Server) registerBrowser(api huma.API) {
 		t, err := s.Store.SetTeammateBrowserOwnLocalhost(ctx, in.Env, in.Teammate, in.Body.On)
 		if err != nil {
 			return nil, apiError(err)
+		}
+		if err := s.settingsTouched(ctx, in.Env, in.Teammate); err != nil {
+			return nil, err
 		}
 		s.publishTeammates(in.Env)
 		return &struct{ Body store.Teammate }{t}, nil

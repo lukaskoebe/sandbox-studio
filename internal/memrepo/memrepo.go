@@ -54,6 +54,9 @@ type Service struct {
 	// studiorepo.User.
 	HostIdentity func(ctx context.Context) (name, email string)
 	Log          *slog.Logger
+	// SettingsLanded applies main's settings files after the user edited one, where the
+	// teammate's settings live in the repository (configrepo.Service.Landed); nil: none do.
+	SettingsLanded func(ctx context.Context, tm store.Teammate, repo *git.Repository)
 
 	now    func() time.Time
 	shared sharedCache
@@ -565,9 +568,15 @@ func (s *Service) EditFile(ctx context.Context, tm store.Teammate, path string, 
 		if cur != base {
 			return ErrStale
 		}
+		// Where the settings live in the repository, the user's edit changes a gated file on
+		// main (the API asked for the step-up), and Studio applies it.
+		settings := studiorepo.SettingsInRepository(tm)
 		if h, err = commit(studiorepo.CommitRequest{Files: map[string][]byte{path: content}, Author: sig, Message: "Edit " + path,
-			Memory: InRepository(tm)}); err != nil {
+			Memory: InRepository(tm), Settings: settings, Gated: settings, Facts: studiorepo.Facts{Models: append(slices.Clone(tm.Models), tm.Model)}}); err != nil {
 			return err
+		}
+		if settings && s.SettingsLanded != nil && !h.IsZero() {
+			s.SettingsLanded(studiorepo.WithLanding(ctx, studiorepo.Landing{By: studiorepo.ByUser, From: tip.Hash}), tm, repo)
 		}
 		if InRepository(tm) {
 			if err := s.catchUp(ctx, tm, repo); err != nil {

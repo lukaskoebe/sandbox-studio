@@ -14,7 +14,9 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/harness"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/souls"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 )
 
 // decideIntegration settles an approval an integration owns. ok is false for approvals
@@ -39,6 +41,15 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 	}
 	if err := k.Decide(ctx, a, d); err != nil {
 		return a, true, apiError(err)
+	}
+	if d.Action == integrations.Allow && (a.Kind == souls.Kind || a.Kind == tasks.KindSchedule) && a.SandboxID != "" {
+		// A card from before the teammate's settings moved into its repository: what it
+		// changed is committed there, by the user who allowed it.
+		if sb, err := s.Store.Sandbox(ctx, env, a.SandboxID); err == nil && sb.TeammateID != "" {
+			if err := s.settingsTouched(ctx, env, sb.TeammateID); err != nil {
+				s.Log.Warn("settings: committing an allowed card", "approval", a.ID, "err", err)
+			}
+		}
 	}
 	// Whatever holds an action for this approval hears of the answer here, whichever kind
 	// it is.

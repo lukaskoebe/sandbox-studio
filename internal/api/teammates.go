@@ -355,6 +355,9 @@ func (s *Server) registerTeammates(api huma.API) {
 		if p, err = s.Store.UpdateTeammate(ctx, p); err != nil {
 			return nil, apiError(err)
 		}
+		if err := s.settingsTouched(ctx, in.Env, in.ID); err != nil {
+			return nil, err
+		}
 		s.publishTeammates(in.Env)
 		return &struct{ Body store.Teammate }{p}, nil
 	})
@@ -377,6 +380,9 @@ func (s *Server) registerTeammates(api huma.API) {
 		t, err := s.Store.SetTeammateMemory(ctx, in.Env, in.ID, in.Body.Learn, in.Body.Dream)
 		if err != nil {
 			return nil, apiError(err)
+		}
+		if err := s.settingsTouched(ctx, in.Env, in.ID); err != nil {
+			return nil, err
 		}
 		s.publishTeammates(in.Env)
 		return &struct{ Body store.Teammate }{t}, nil

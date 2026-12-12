@@ -17,6 +17,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
@@ -198,6 +199,11 @@ func TestDeviceMayDecide(t *testing.T) {
 		a.Kind = k
 		return a
 	}
+	proposal := func(files ...string) ApprovalView {
+		a := ApprovalView{RepoProposal: &gitreview.ProposalPayload{Files: files}}
+		a.Kind = gitreview.KindProposal
+		return a
+	}
 	// steer: allowed with no passkey check; stepUp: allowed after one.
 	cases := []struct {
 		name          string
@@ -237,6 +243,10 @@ func TestDeviceMayDecide(t *testing.T) {
 		{"decline a suggestion", kind("suggest.deleteRule"), "deny", "", nil, "", false, true, true},
 		{"a signature with the host's key", kind("git.sign"), "allow", "", nil, "", false, false, false},
 		{"a kind nobody knows yet", kind("future.thing"), "allow", "", nil, "", false, false, false},
+		{"a proposed soul", proposal("soul.md"), "allow", "", nil, "", false, false, true},
+		{"a proposed schedule and rules", proposal("tasks/report/schedule", "network/rules.yaml"), "allow", "", nil, "", false, false, true},
+		{"a proposal of check-ins", proposal("tasks/check-ins/schedule"), "allow", "", nil, "", false, false, true},
+		{"decline a proposal", proposal("soul.md"), "deny", "", nil, "", false, true, true},
 		{"deny a push", kind("git.push"), "deny", "", nil, "", false, true, true},
 		{"dismiss a credential", kind("browser.credential"), "dismiss", "", nil, "", false, true, true},
 	}

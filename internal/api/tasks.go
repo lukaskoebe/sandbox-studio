@@ -14,7 +14,11 @@ import (
 
 // tasks is the task service the API uses. It holds no state of its own, so each request gets one.
 func (s *Server) tasks() *tasks.Service {
-	return &tasks.Service{Store: s.Store, Bus: s.Bus, Log: s.Log}
+	t := &tasks.Service{Store: s.Store, Bus: s.Bus, Log: s.Log}
+	if s.SettingsRepo != nil {
+		t.Repo = s.SettingsRepo
+	}
+	return t
 }
 
 // TaskRunner starts runs of scheduled tasks: the heartbeat service.
@@ -149,6 +153,9 @@ func (s *Server) registerTasks(api huma.API) {
 		if err != nil {
 			return nil, apiError(err)
 		}
+		if err := s.settingsTouched(ctx, in.Env, in.ID); err != nil {
+			return nil, err
+		}
 		s.publishTeammates(in.Env)
 		return &struct{ Body store.Teammate }{p}, nil
 	})
@@ -160,6 +167,9 @@ func (s *Server) registerTasks(api huma.API) {
 	}, func(ctx context.Context, in *teammatePath) (*struct{}, error) {
 		if _, err := s.Store.SetHeartbeat(ctx, in.Env, in.ID, nil); err != nil {
 			return nil, apiError(err)
+		}
+		if err := s.settingsTouched(ctx, in.Env, in.ID); err != nil {
+			return nil, err
 		}
 		s.publishTeammates(in.Env)
 		return nil, nil

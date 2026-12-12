@@ -447,6 +447,10 @@
             "$ref": "#/components/schemas/ProposedChange",
             "description": "For a kind with which an agent proposes a change to configuration (a suggested rule or tool policy, a teammate's instructions, a task's schedule, an MCP server, shared memory): what it changes, where in the environment file, the change as lines of that file, and why it can't be applied once what it was proposed against changed"
           },
+          "repoProposal": {
+            "$ref": "#/components/schemas/ProposalPayload",
+            "description": "A teammate proposes a change to its settings as a branch propose/\u003cname\u003e of its Studio repository; proposed has its files as each type shows them"
+          },
           "report": {
             "$ref": "#/components/schemas/Payload",
             "description": "An agent offers a report, for Studio's developers, of something in Studio or its computer that confused or misled it"
@@ -14047,6 +14051,95 @@
         ],
         "type": "object"
       },
+      "ProposalPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "description": "Main's commit when it was proposed",
+            "type": "string"
+          },
+          "branch": {
+            "description": "The branch, propose/\u003cname\u003e",
+            "type": "string"
+          },
+          "chatId": {
+            "description": "The chat the proposal's commit names in its Chat: trailer",
+            "type": "string"
+          },
+          "files": {
+            "description": "The gated files it changes",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "head": {
+            "description": "The branch's commit the card shows",
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "merge": {
+            "description": "The merge commit on main, once merged",
+            "type": "string"
+          },
+          "note": {
+            "description": "The user's note when they declined it",
+            "type": "string"
+          },
+          "others": {
+            "description": "Other files the branch changes, which the merge brings to main too",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "The rest of the message: why",
+            "type": "string"
+          },
+          "sandboxName": {
+            "type": "string"
+          },
+          "state": {
+            "description": "merged: approved and merged into main; declined: the user said no; replaced: a newer push of the branch took its place",
+            "enum": [
+              "merged",
+              "declined",
+              "replaced"
+            ],
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          },
+          "teammateName": {
+            "type": "string"
+          },
+          "title": {
+            "description": "The first line of the commit's message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "teammateId",
+          "teammateName",
+          "branch",
+          "head",
+          "base",
+          "title",
+          "files"
+        ],
+        "type": "object"
+      },
       "ProposedChange": {
         "additionalProperties": false,
         "properties": {
@@ -14066,6 +14159,16 @@
           "editable": {
             "description": "Whether the user can change what is proposed before applying it",
             "type": "boolean"
+          },
+          "files": {
+            "description": "For a proposal made as a branch propose/\u003cname\u003e of a teammate's Studio repository: the files it changes, each as Studio's renderer for its type shows it, with its diff",
+            "items": {
+              "$ref": "#/components/schemas/ProposedFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "on": {
             "description": "The sandbox it was proposed from",
@@ -14106,6 +14209,82 @@
         "required": [
           "what",
           "verb"
+        ],
+        "type": "object"
+      },
+      "ProposedFile": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "patch": {
+            "description": "The change as lines of the file",
+            "items": {
+              "$ref": "#/components/schemas/PatchLine"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "The file in the teammate's Studio repository",
+            "type": "string"
+          },
+          "renderer": {
+            "description": "How the card shows the change: schedule (sentences and the next runs), rules (the list, added and removed marked), text (a word diff of before and after), settings (the settings it changes), diff (the lines)",
+            "enum": [
+              "schedule",
+              "rules",
+              "text",
+              "settings",
+              "diff"
+            ],
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleChange"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/ScheduleChange"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChange"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "verb": {
+            "enum": [
+              "adds",
+              "changes",
+              "removes"
+            ],
+            "type": "string"
+          },
+          "what": {
+            "description": "What the file is, in a word or two: Schedule, Instructions, Settings, Network rules, Task, File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "what",
+          "verb",
+          "renderer"
         ],
         "type": "object"
       },
@@ -16636,6 +16815,52 @@
         ],
         "type": "object"
       },
+      "RuleChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "allow",
+              "deny"
+            ],
+            "type": "string"
+          },
+          "browserOnly": {
+            "type": "boolean"
+          },
+          "host": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "op": {
+            "enum": [
+              "add",
+              "del",
+              "same"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "ports": {
+            "description": "The ports, as 443, 8000-8100, or any port",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "action",
+          "host",
+          "ports"
+        ],
+        "type": "object"
+      },
       "RuleConfig": {
         "additionalProperties": false,
         "properties": {
@@ -17208,6 +17433,45 @@
           "firstAt",
           "lastAt"
         ],
+        "type": "object"
+      },
+      "ScheduleChange": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "description": "When it runs with the change, in a sentence; absent when the change takes it away",
+            "type": "string"
+          },
+          "afterCron": {
+            "type": "string"
+          },
+          "before": {
+            "description": "When it runs now, in a sentence; absent for none",
+            "type": "string"
+          },
+          "beforeCron": {
+            "type": "string"
+          },
+          "checkIns": {
+            "description": "The teammate's check-ins rather than a task",
+            "type": "boolean"
+          },
+          "next": {
+            "description": "Its next set times with the change, at most three, before Studio moves each by a few minutes",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "task": {
+            "description": "The title of the task it runs; absent for check-ins",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "ScheduleProposal": {
@@ -18314,6 +18578,31 @@
         ],
         "type": "object"
       },
+      "SettingChange": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "key": {
+            "description": "The key in teammate.yaml, such as browser.stealth",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "before",
+          "after"
+        ],
+        "type": "object"
+      },
       "Settings": {
         "additionalProperties": false,
         "properties": {
@@ -18869,6 +19158,23 @@
         ],
         "type": "object"
       },
+      "StorageInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "storage": {
+            "description": "repository moves the settings into the repository's files; database is the way back",
+            "enum": [
+              "database",
+              "repository"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "storage"
+        ],
+        "type": "object"
+      },
       "SubmitInBody": {
         "additionalProperties": false,
         "properties": {
@@ -19268,6 +19574,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "repoName": {
+            "description": "The task's folder in the teammate's Studio repository, tasks/\u003cname\u003e/, while its settings live there",
+            "type": "string"
+          },
           "sandboxId": {
             "description": "The sandbox the runs go to; empty for the teammate's latest",
             "type": "string"
@@ -19418,6 +19728,11 @@
       "TaskSchedule": {
         "additionalProperties": false,
         "properties": {
+          "cron": {
+            "description": "cron: the five fields (minute hour day month weekday), in Studio's time, as a schedule file in the teammate's Studio repository says",
+            "maxLength": 200,
+            "type": "string"
+          },
           "date": {
             "description": "once: the day, YYYY-MM-DD",
             "type": "string"
@@ -19455,6 +19770,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "jitterMinutes": {
+            "description": "The most a run moves from its set time, in minutes; absent for Studio's usual: up to 20 later for runs every few hours, up to 10 earlier for set times",
+            "format": "int64",
+            "maximum": 60,
+            "minimum": 0,
+            "type": "integer"
+          },
           "model": {
             "description": "The model the runs start on, one the teammate offers; empty for its default",
             "maxLength": 200,
@@ -19472,7 +19794,8 @@
             "enum": [
               "once",
               "days",
-              "hours"
+              "hours",
+              "cron"
             ],
             "type": "string"
           },
@@ -19614,6 +19937,14 @@
             ],
             "type": "string"
           },
+          "settingsStorage": {
+            "description": "Where the teammate's settings live: the database, or the files of its Studio repository (soul.md, teammate.yaml, tasks/, network/rules.yaml), which Studio applies as they change on main",
+            "enum": [
+              "database",
+              "repository"
+            ],
+            "type": "string"
+          },
           "soul": {
             "description": "Personality and working rules, as markdown",
             "type": "string"
@@ -19656,7 +19987,8 @@
           "memoryLearn",
           "memoryDream",
           "studioRepo",
-          "memoryStorage"
+          "memoryStorage",
+          "settingsStorage"
         ],
         "type": "object"
       },
@@ -37562,6 +37894,71 @@
         },
         "tags": [
           "network"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/settings/storage": {
+      "put": {
+        "description": "repository commits the teammate's settings as files of its Studio repository, by Studio: soul.md, teammate.yaml, tasks/\u003cname\u003e/task.md and schedule, tasks/check-ins/schedule and network/rules.yaml. From then on the files on main are the truth: Studio applies them as they change, an edit here is a commit by you, and the teammate changes a gated file only by a proposal, a branch propose/\u003cname\u003e you approve by merging. database is the way back: the rows are what the files said, and the files stay. Asking for where they are already changes nothing. 409 without the repository.",
+        "operationId": "setTeammateSettingsStorage",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Teammate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move a teammate's settings into its repository, or back",
+        "tags": [
+          "teammates"
         ],
         "x-studio-tier": "step-up"
       }

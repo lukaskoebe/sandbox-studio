@@ -3806,6 +3806,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{id}/settings/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a teammate's settings into its repository, or back
+         * @description repository commits the teammate's settings as files of its Studio repository, by Studio: soul.md, teammate.yaml, tasks/<name>/task.md and schedule, tasks/check-ins/schedule and network/rules.yaml. From then on the files on main are the truth: Studio applies them as they change, an edit here is a commit by you, and the teammate changes a gated file only by a proposal, a branch propose/<name> you approve by merging. database is the way back: the rows are what the files said, and the files stay. Asking for where they are already changes nothing. 409 without the repository.
+         */
+        put: operations["setTeammateSettingsStorage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{id}/task-runs": {
         parameters: {
             query?: never;
@@ -5419,6 +5439,8 @@ export interface components {
             once?: boolean;
             /** @description For a kind with which an agent proposes a change to configuration (a suggested rule or tool policy, a teammate's instructions, a task's schedule, an MCP server, shared memory): what it changes, where in the environment file, the change as lines of that file, and why it can't be applied once what it was proposed against changed */
             proposed?: components["schemas"]["ProposedChange"];
+            /** @description A teammate proposes a change to its settings as a branch propose/<name> of its Studio repository; proposed has its files as each type shows them */
+            repoProposal?: components["schemas"]["ProposalPayload"];
             /** @description An agent offers a report, for Studio's developers, of something in Studio or its computer that confused or misled it */
             report?: components["schemas"]["Payload"];
             /** @description Set when the user undid an AI reviewer's decision and its rule was deleted */
@@ -10275,6 +10297,37 @@ export interface components {
             teammateId: string;
             teammateName: string;
         };
+        ProposalPayload: {
+            /** @description Main's commit when it was proposed */
+            base: string;
+            /** @description The branch, propose/<name> */
+            branch: string;
+            /** @description The chat the proposal's commit names in its Chat: trailer */
+            chatId?: string;
+            /** @description The gated files it changes */
+            files: string[] | null;
+            /** @description The branch's commit the card shows */
+            head: string;
+            key: string;
+            /** @description The merge commit on main, once merged */
+            merge?: string;
+            /** @description The user's note when they declined it */
+            note?: string;
+            /** @description Other files the branch changes, which the merge brings to main too */
+            others?: string[] | null;
+            /** @description The rest of the message: why */
+            reason?: string;
+            sandboxName?: string;
+            /**
+             * @description merged: approved and merged into main; declined: the user said no; replaced: a newer push of the branch took its place
+             * @enum {string}
+             */
+            state?: "merged" | "declined" | "replaced";
+            teammateId: string;
+            teammateName: string;
+            /** @description The first line of the commit's message */
+            title: string;
+        };
         ProposedChange: {
             /** @description Whether the agent can be asked to propose it again, against what is there now */
             again?: boolean;
@@ -10287,6 +10340,8 @@ export interface components {
             changedAt?: string;
             /** @description Whether the user can change what is proposed before applying it */
             editable?: boolean;
+            /** @description For a proposal made as a branch propose/<name> of a teammate's Studio repository: the files it changes, each as Studio's renderer for its type shows it, with its diff */
+            files?: components["schemas"]["ProposedFile"][] | null;
             /** @description The sandbox it was proposed from */
             on?: string;
             /** @description The change as lines of the environment file in YAML, under the keys of its path. Absent without a path */
@@ -10301,6 +10356,26 @@ export interface components {
              */
             verb: "adds" | "changes" | "removes";
             /** @description What is changed, in a word or two: Network rule, Instructions, Schedule, MCP server, Tool policy, Shared memory */
+            what: string;
+        };
+        ProposedFile: {
+            after?: string;
+            before?: string;
+            /** @description The change as lines of the file */
+            patch?: components["schemas"]["PatchLine"][] | null;
+            /** @description The file in the teammate's Studio repository */
+            path: string;
+            /**
+             * @description How the card shows the change: schedule (sentences and the next runs), rules (the list, added and removed marked), text (a word diff of before and after), settings (the settings it changes), diff (the lines)
+             * @enum {string}
+             */
+            renderer: "schedule" | "rules" | "text" | "settings" | "diff";
+            rules?: components["schemas"]["RuleChange"][] | null;
+            schedule?: components["schemas"]["ScheduleChange"];
+            settings?: components["schemas"]["SettingChange"][] | null;
+            /** @enum {string} */
+            verb: "adds" | "changes" | "removes";
+            /** @description What the file is, in a word or two: Schedule, Instructions, Settings, Network rules, Task, File */
             what: string;
         };
         ProviderKind: {
@@ -11260,6 +11335,19 @@ export interface components {
             /** @description Read-only: why no sandbox can make the connections the rule allows, such as an address of this computer; empty when it can or Studio can't tell */
             unreachable?: string;
         };
+        RuleChange: {
+            /** @enum {string} */
+            action: "allow" | "deny";
+            browserOnly?: boolean;
+            host: string;
+            method?: string;
+            note?: string;
+            /** @enum {string} */
+            op: "add" | "del" | "same";
+            path?: string;
+            /** @description The ports, as 443, 8000-8100, or any port */
+            ports: string;
+        };
         RuleConfig: {
             ca?: string;
             caddyfile?: string;
@@ -11457,6 +11545,20 @@ export interface components {
             refused: number;
             /** @description The highest address tried, or the highest port */
             to: string;
+        };
+        ScheduleChange: {
+            /** @description When it runs with the change, in a sentence; absent when the change takes it away */
+            after?: string;
+            afterCron?: string;
+            /** @description When it runs now, in a sentence; absent for none */
+            before?: string;
+            beforeCron?: string;
+            /** @description The teammate's check-ins rather than a task */
+            checkIns?: boolean;
+            /** @description Its next set times with the change, at most three, before Studio moves each by a few minutes */
+            next?: string[] | null;
+            /** @description The title of the task it runs; absent for check-ins */
+            task?: string;
         };
         ScheduleProposal: {
             /** @description What it was proposed against: the task's schedule, who set it and its computer */
@@ -11895,6 +11997,13 @@ export interface components {
              */
             unknown: "ask" | "deny";
         };
+        SettingChange: {
+            after: string;
+            before: string;
+            /** @description The key in teammate.yaml, such as browser.stealth */
+            key: string;
+            label: string;
+        };
         Settings: {
             /** @description The name devices use; empty is the router's name for this computer when it has one, else <hostname>.local */
             name?: string;
@@ -12095,6 +12204,13 @@ export interface components {
             /** @description The names of the programs that listened on the port */
             programs: string[] | null;
         };
+        StorageInBody: {
+            /**
+             * @description repository moves the settings into the repository's files; database is the way back
+             * @enum {string}
+             */
+            storage: "database" | "repository";
+        };
         SubmitInBody: {
             /** @description Template specification in YAML */
             source: string;
@@ -12242,6 +12358,8 @@ export interface components {
              * @description When the schedule runs the task next; absent while it is paused or has no time left
              */
             nextRunAt?: string;
+            /** @description The task's folder in the teammate's Studio repository, tasks/<name>/, while its settings live there */
+            repoName?: string;
             /** @description The sandbox the runs go to; empty for the teammate's latest */
             sandboxId?: string;
             schedule?: components["schemas"]["TaskSchedule"];
@@ -12301,6 +12419,8 @@ export interface components {
             teammateId: string;
         };
         TaskSchedule: {
+            /** @description cron: the five fields (minute hour day month weekday), in Studio's time, as a schedule file in the teammate's Studio repository says */
+            cron?: string;
             /** @description once: the day, YYYY-MM-DD */
             date?: string;
             /** @description days: the weekdays it runs on */
@@ -12315,6 +12435,11 @@ export interface components {
              * @description hours: the local hour of the first run
              */
             fromHour?: number;
+            /**
+             * Format: int64
+             * @description The most a run moves from its set time, in minutes; absent for Studio's usual: up to 20 later for runs every few hours, up to 10 earlier for set times
+             */
+            jitterMinutes?: number;
             /** @description The model the runs start on, one the teammate offers; empty for its default */
             model?: string;
             /** @description Keeps the schedule and stops the runs */
@@ -12322,7 +12447,7 @@ export interface components {
             /** @description Only tell the user when something changed: a run that raised no card, made no write call, pushed nothing and changed no files is marked quiet and isn't news */
             quiet?: boolean;
             /** @enum {string} */
-            repeat: "once" | "days" | "hours";
+            repeat: "once" | "days" | "hours" | "cron";
             /**
              * Format: int64
              * @description How many runs it starts before it ends; 0 for no limit
@@ -12385,6 +12510,11 @@ export interface components {
              * @enum {string}
              */
             securityLevel: "" | "locked" | "guarded" | "assisted" | "open";
+            /**
+             * @description Where the teammate's settings live: the database, or the files of its Studio repository (soul.md, teammate.yaml, tasks/, network/rules.yaml), which Studio applies as they change on main
+             * @enum {string}
+             */
+            settingsStorage: "database" | "repository";
             /** @description Personality and working rules, as markdown */
             soul: string;
             /** @description The teammate has a Studio repository, cloned at ~/studio when its computers start (experimental) */
@@ -22686,6 +22816,44 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SetTeammateLevelInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Teammate"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTeammateSettingsStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageInBody"];
             };
         };
         responses: {
