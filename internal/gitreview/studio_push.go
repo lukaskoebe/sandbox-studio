@@ -126,6 +126,8 @@ func (s *Service) receiveStudio(w http.ResponseWriter, r *http.Request, t target
 	if tm, err := s.Store.Teammate(r.Context(), t.studio.EnvironmentID, t.studio.ID); err == nil {
 		t.studio = &tm
 	}
+	t.envCopies = s.envRepoOn(r.Context(), t.studio.EnvironmentID)
+	proposals := settingsInRepository(*t.studio) || t.envCopies
 	q, err := newQuarantine(dir)
 	if err != nil {
 		s.Log.Error("studio repository: quarantine", "teammate", t.studio.ID, "err", err)
@@ -166,7 +168,7 @@ func (s *Service) receiveStudio(w http.ResponseWriter, r *http.Request, t target
 	for i, cmd := range req.Commands {
 		start := time.Now()
 		var res studioResult
-		if branch := cmd.Name.Short(); settingsInRepository(*t.studio) && strings.HasPrefix(branch, ProposeBranch) && !cmd.New.IsZero() {
+		if branch := cmd.Name.Short(); proposals && strings.HasPrefix(branch, ProposeBranch) && !cmd.New.IsZero() {
 			if waiting == nil {
 				waiting = map[string]bool{}
 				for _, a := range s.pendingProposals(r.Context(), *t.studio, "") {
@@ -221,7 +223,7 @@ func (s *Service) receiveStudio(w http.ResponseWriter, r *http.Request, t target
 			messages = append(messages, "Sandbox Studio: the push passed its checks, but Studio could not store it; push again.")
 		}
 	}
-	if !refused && settingsInRepository(*t.studio) {
+	if !refused && proposals {
 		// A propose/ branch is a proposal: its card is raised once its objects are stored, from
 		// the repository opened afresh, which sees the packs the push added.
 		var fresh *git.Repository
@@ -528,6 +530,7 @@ func (s *Service) studioCommand(t target, work *git.Repository, refs map[plumbin
 	// Where the settings live in the repository, their files are checked as settings on every
 	// branch, so that a proposal is refused on push and not when the user approves it.
 	in.Settings = settingsInRepository(*t.studio)
+	in.EnvCopies = t.envCopies
 	in.Facts = studiorepo.Facts{Models: offeredModels(*t.studio), Now: time.Now()}
 	in.MarkStale, in.Skip = o.markStale, o.skip
 	res.ds = studiorepo.Check(in)

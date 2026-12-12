@@ -152,7 +152,7 @@ func (s *Service) raiseProposal(ctx context.Context, tm store.Teammate, sb store
 	if err != nil {
 		return []string{"Sandbox Studio: " + branch + " is kept, but Studio could not read main to make it a proposal."}, ""
 	}
-	in := studiorepo.Input{Settings: true}
+	in := studiorepo.Input{Settings: settingsInRepository(tm), EnvCopies: s.envRepoOn(ctx, tm.EnvironmentID)}
 	gated, others, base, err := branchFiles(repo, mainRef.Hash(), head, in)
 	if errors.Is(err, studiorepo.ErrNoMergeBase) {
 		return []string{"Sandbox Studio: " + branch + " shares no commit with main, so it can't be proposed; start it from main."}, ""
@@ -163,7 +163,11 @@ func (s *Service) raiseProposal(ctx context.Context, tm store.Teammate, sb store
 	}
 	if len(gated) == 0 {
 		return []string{"Sandbox Studio: " + branch + " changes nothing that needs the user's approval (soul.md, teammate.yaml, " +
-			"a schedule, network/rules.yaml); push other files to main."}, ""
+			"a schedule, network/rules.yaml, tools/mcp/); push other files to main."}, ""
+	}
+	if envFiles := envCopiesOf(gated); len(envFiles) > 0 && (len(envFiles) < len(gated) || len(others) > 0) {
+		return []string{"Sandbox Studio: " + branch + " is kept, but it changes the environment's files (" + strings.Join(envFiles, ", ") +
+			") with others: propose the environment's files on a branch of their own, from main."}, ""
 	}
 	hc, err := repo.CommitObject(head)
 	if err != nil {
@@ -404,6 +408,9 @@ func (s *Service) mergeProposal(ctx context.Context, a store.Approval, p *Propos
 	tm, err := s.Store.Teammate(ctx, a.EnvironmentID, p.TeammateID)
 	if err != nil {
 		return err
+	}
+	if envFiles := envCopiesOf(p.Files); len(envFiles) > 0 {
+		return s.mergeEnvProposal(ctx, a, p, tm)
 	}
 	if !settingsInRepository(tm) {
 		return fmt.Errorf("%w: %s's settings moved back to the database; decline it", ErrProposalStale, tm.Name)
@@ -686,4 +693,83 @@ func ProposalOperations(a store.Approval) []string {
 		}
 	}
 	return out
+}
+
+// envCopiesOf are the files of paths that are copies of the environment's.
+func envCopiesOf(paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if studiorepo.EnvSource(p) != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// mergeEnvProposal applies an approved proposal of the environment's files: not to the
+// teammate's main, but to the environment's repository, as the user's commit, from where the
+// copy comes back to the teammate. The teammate's repository is read under its lock and let go
+// before the environment's is taken: the environment's lock comes first, as when it copies.
+func (s *Service) mergeEnvProposal(ctx context.Context, a store.Approval, p *ProposalPayload, tm store.Teammate) error {
+	if s.EnvProposal == nil || !s.envRepoOn(ctx, tm.EnvironmentID) {
+		return fmt.Errorf("%w: the environment's settings don't live in a repository now; decline it", ErrProposalStale)
+	}
+	files, bases := map[string][]byte{}, map[string][]byte{}
+	err := s.ReadStudioRepo(tm, func(repo *git.Repository) error {
+		ref, err := repo.Reference(plumbing.NewBranchReferenceName(p.Branch), true)
+		if err != nil || ref.Hash().String() != p.Head {
+			return fmt.Errorf("%w: %s moved since; the newest push shows on a card of its own", ErrProposalStale, p.Branch)
+		}
+		head, err := repo.CommitObject(ref.Hash())
+		if err != nil {
+			return err
+		}
+		base, err := repo.CommitObject(plumbing.NewHash(p.Base))
+		if err != nil {
+			return err
+		}
+		ht, err := head.Tree()
+		if err != nil {
+			return err
+		}
+		bt, err := base.Tree()
+		if err != nil {
+			return err
+		}
+		for _, f := range p.Files {
+			src := studiorepo.EnvSource(f)
+			files[src], bases[src] = treeFile(ht, f), treeFile(bt, f)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	commit, err := s.EnvProposal(ctx, tm, a.ID, files, bases)
+	if err != nil {
+		return err
+	}
+	p.State, p.Merge = "merged", commit
+	if ans := studiorepo.AnswerOf(ctx); ans != nil && ans.Approval == a.ID {
+		ans.Commit = commit
+	}
+	raw, _ := json.Marshal(p)
+	if err := s.Store.DecideApprovalPayload(ctx, a.EnvironmentID, a.ID, store.StatusApproved, raw); err != nil {
+		s.Log.Warn("studio repository: a merged proposal's card", "approval", a.ID, "err", err)
+	}
+	s.publish(a.EnvironmentID, a.ID)
+	return nil
+}
+
+// treeFile is p's contents in t, nil where it has none.
+func treeFile(t *object.Tree, p string) []byte {
+	f, err := t.File(p)
+	if err != nil {
+		return nil
+	}
+	c, err := f.Contents()
+	if err != nil {
+		return nil
+	}
+	return []byte(c)
 }

@@ -378,6 +378,7 @@ func (s *Service) studioLint(ctx context.Context, sb store.Sandbox, params json.
 	in.Author = tm.Name
 	// As a push checks it: settings files as settings, where they live in the repository.
 	in.Settings = settingsInRepository(tm)
+	in.EnvCopies = s.envRepoOn(ctx, tm.EnvironmentID)
 	in.Facts = studiorepo.Facts{Models: offeredModels(tm), Now: time.Now()}
 	ds := studiorepo.Check(in)
 	out := agentproto.LintReply{Lines: []string{}, Files: len(in.Final)}

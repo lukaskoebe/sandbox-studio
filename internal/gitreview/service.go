@@ -91,6 +91,13 @@ type Service struct {
 	// Landed is told, under the repository's lock, that a push moved a teammate's main: the
 	// memory index reads the files it changed (internal/memrepo). Nil: nobody is told.
 	Landed func(ctx context.Context, tm store.Teammate, repo *git.Repository)
+	// EnvLanded is told, under the environment repository's lock, that its main moved: Studio
+	// applies the files (internal/envrepo), and says what didn't apply. Nil: nothing is applied.
+	EnvLanded func(ctx context.Context, env store.Environment, repo *git.Repository) (store.SettingsApplied, error)
+	// EnvProposal applies a teammate's approved proposal of the environment's files: files are
+	// the proposed contents by the environment's path (nil removes one), bases the copies they
+	// were proposed against. It returns the environment's commit (internal/envrepo).
+	EnvProposal func(ctx context.Context, tm store.Teammate, approval string, files, bases map[string][]byte) (string, error)
 	// Signature is who commits in a teammate's repository as by (studiorepo.ByUser,
 	// ByTeammate): a proposal's commit and its merge (memrepo.Service.Signature). Nil: the
 	// teammate's git identity, and Studio's user.
@@ -196,6 +203,9 @@ type target struct {
 	chat        string // the chat the request says it comes from, unchecked; see pushChat
 	// studio is the teammate whose Studio repository the request is to, instead of a forge's.
 	studio *store.Teammate
+	// envCopies: the environment's settings live in its repository, so the copies of its files
+	// in studio's are proposals on a propose/ branch.
+	envCopies bool
 }
 
 // path is the repository's path on the forge, without .git.
@@ -294,10 +304,46 @@ func (s *Service) parse(r *http.Request, sb store.Sandbox) (target, int, string)
 		return t, http.StatusInternalServerError, "Sandbox Studio could not look up the forge."
 	}
 	t.forge = f
+	if f.Kind == KindLocal && s.inStudioRepos(filepath.Join(f.BaseURL, filepath.FromSlash(t.path()))) {
+		// Studio's own repositories, the environment's above all, are never a forge's: a
+		// computer reaches its teammate's at studio/teammate.git, and the environment's never.
+		return t, http.StatusNotFound, "Studio's own repositories aren't served through a forge."
+	}
 	if badOwner(f.Kind, owner) {
 		return t, http.StatusNotFound, fmt.Sprintf("Repositories on %s are <owner>/<repo>: use https://%s/%s/<owner>/<repo>.git", f.Name, Host, f.Name)
 	}
 	return t, 0, ""
+}
+
+// inStudioRepos reports whether dir is in, or holds, the folder of Studio's own repositories.
+func (s *Service) inStudioRepos(dir string) bool {
+	if s.RepoDir == "" {
+		return false
+	}
+	repos, err := filepath.Abs(s.RepoDir)
+	if err != nil {
+		return true
+	}
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return true
+	}
+	if r, err := filepath.EvalSymlinks(repos); err == nil {
+		repos = r
+	}
+	if d, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = d
+	}
+	for _, p := range []string{dir + ".git", dir} {
+		rel, err := filepath.Rel(repos, p)
+		if err == nil && (rel == "." || !strings.HasPrefix(rel, "..")) {
+			return true
+		}
+		if rel, err := filepath.Rel(p, repos); err == nil && !strings.HasPrefix(rel, "..") {
+			return true
+		}
+	}
+	return false
 }
 
 // refuse answers a git client with a message it shows its user as "remote: ..." lines.
