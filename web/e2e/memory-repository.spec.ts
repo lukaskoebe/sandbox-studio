@@ -36,6 +36,15 @@ test("a teammate's memory moves into its repository once the check holds, and ba
     ["preference", "Answers stay short and plain"],
     ["procedure", "Deploy the webshop with make ship"],
     ["fact", "The staging port is eighty eighty"],
+    ["fact", "Backups finish before sunrise every night"],
+    ["decision", "Invoices leave on the first Monday"],
+    ["fact", "Visitors sign in at the reception desk"],
+    ["procedure", "Plants get water every Thursday morning"],
+    ["fact", "Parking spots belong to the night shift"],
+    ["preference", "Reports open with a short summary"],
+    ["fact", "The printer stands on the second floor"],
+    ["decision", "Releases go out after the Friday review"],
+    ["fact", "Lunch happens at noon in the kitchen"],
   ])
     await api.json("POST", `/api/environments/${env}/memory/facts`, {
       scope,
@@ -62,12 +71,11 @@ test("a teammate's memory moves into its repository once the check holds, and ba
   const check = where.getByLabel("The check")
   await expect(check).toContainText("Recall holds")
   await expect(check.getByRole("row", { name: /the database/ })).toContainText(
-    "100%"
+    "%"
   )
-  await expect(check.getByRole("row", { name: /the files/ })).toContainText(
-    "100%"
-  )
-  await expect(check).toContainText("The move writes 1 page and 3 facts")
+  await expect(check.getByRole("row", { name: /the files/ })).toContainText("%")
+  await expect(check).toContainText("13 queries made from its own")
+  await expect(check).toContainText("The move writes 1 page and 12 facts")
   await shoot(page, "memory-move-check", () => where.scrollIntoViewIfNeeded())
 
   await where

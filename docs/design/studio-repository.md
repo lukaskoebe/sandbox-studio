@@ -498,13 +498,20 @@ goldmark (v1.8.7, MIT), so code blocks and HTML are not taken for facts. Relativ
 canonical; `[[slug]]` is still read, and memory keeps both as `[[slug|label]]` in the page's
 compiled truth, which is the page's body without front matter, timeline and marks (its fact
 lines included). `inbox`, `readme`, `shared` and `shared/*` are reserved slugs; memory refuses
-them for a repository teammate, and credential-like text too, before anything is written.
+them for a repository teammate, and credential-like text too (`memory.SecretLike`, the checker's
+patterns: API keys, tokens, private keys), before anything is written, on every path: facts,
+pages, timeline entries, merges, conflict resolutions and reasons.
 
 **Checks** (`internal/studiorepo/memory.go`): on main of a repository teammate the push checker
 parses every changed memory file: `front-matter`, `page` (slug, reserved names) and `mark`
 (unknown keys, bad days, a kind memory doesn't have) are errors no `-o skip` passes. A
-teammate's push may not add or change a fact marked `source=user`: that is the user's word,
-given only by an edit in Studio. Core pages share 4000 characters, as in the database. Before the
+teammate's push may not add a fact marked `source=user` or change one's words (compared as
+written: case and link targets count; only `observed` may change): that is the user's word,
+given only by an edit in Studio. A page whose front matter says `source: user` keeps it, and a
+push may neither change its prose nor remove it. Core pages share 4000 characters, as in the
+database. No commit of a push may be made as Studio, Studio Memory or the user
+(`user@studio.internal`, and the host's email unless the teammate commits as the host), as
+author or committer. Before the
 move these files are free notes and nothing parses them.
 
 **One commit function** (`studiorepo.CommitChecked`): every write Studio makes to a repository
@@ -532,11 +539,20 @@ memrepo, under the repository's lock: (1) catches up, indexing the commits since
 `memory_repo_index` one at a time, oldest first, only the memory files each changed (from the
 diff), each with its author's tier: Studio and Studio Memory are `inferred`, the user (or the
 host identity when the teammate doesn't commit as the host) `user`, the teammate `inferred` with
-the teammate as author; `Session:` becomes the fact's session; (2) renders the rows into files
+the teammate as author; `Session:` becomes the fact's session. Only single-parent commits of
+Studio, Studio Memory or the user are trusted: in any other commit (the teammate's, a merge) a
+line marked `source=user` stays the user's only if a user fact said exactly that before, and a
+page stays the user's only if it was and its title and prose didn't change; (2) renders the rows into files
 (`memfile.Reconcile`: facts and entries that read as memory has them keep their lines, the
 others are rewritten, removed or added, and the prose changes only when the compiled truth did); (3) commits through `CommitChecked`; (4) catches up again. When the checks refuse the
-commit, the rows are rebuilt from the files and the write returns `memory.ErrInvalid` with the
-findings. More than 200 commits behind, or a history that doesn't reach the indexed commit,
+commit, the files they found nothing in are committed alone, the rows of the others go back to
+what main's files say (the facts Studio placed into them leave), and the write returns
+`memory.ErrInvalid` with the findings; what other writers wrote elsewhere stays.
+
+What Studio writes into a repository teammate's rows is pending until its commit
+(`memory_repo_pending`, filled by triggers, cleared by the flush up to what it rendered): a
+push indexed meanwhile leaves those rows as Studio wrote them and doesn't bring back the line a
+pending edit replaced, so the edit is committed over the push, not lost to it. More than 200 commits behind, or a history that doesn't reach the indexed commit,
 rebuilds the teammate's index from main whole. A push that updates main calls
 `gitreview.Service.Landed`, which catches up the same way. Statistics (support, recall, use) and
 the judge's cache stay in rows, keyed by the fact, and survive a reindex of an unchanged line
@@ -560,19 +576,25 @@ memory stays a proposal (`studio memory share`), as before.
 
 1. *Check*: renders the export into a tree without committing, indexes it into a scratch
    database (`store.Open(":memory:")`), and runs the retrieval eval against both: a query per
-   fact (its first four words of four letters or more that aren't stopwords) and per page title,
+   fact (a few of its words of four letters or more that aren't stopwords: every other one from
+   the second when it has four or more, at most three, so the query isn't the fact) and per page title,
    at most 400, scoring the teammate's own hits in the top 10; with the embedder ready, vectors
    on both sides, else keywords on both. It holds when the files' recall@5 is at least the
    database's minus 0.01 and their MRR at least the database's minus 0.02, and nothing else is
    in the way: an open conflict on the teammate's facts, a page on a reserved slug, a file that
-   wouldn't parse. Memory files no page of the teammate's is in are listed as removes (git keeps
+   wouldn't parse. Under 10 queries the check says there is too little memory to compare and
+   lets the move go when nothing else is in the way, showing no scores. Facts that look like
+   credentials are named in a note: the files don't keep them, so they stay archived.
+   Memory files no page of the teammate's is in are listed as removes (git keeps
    them). The result is stored and shown with both numbers and up to ten misses.
-2. *Move*: runs the check again and stores it; when it doesn't hold, 409 with the numbers.
+2. *Move*: one at a time per teammate, and moving where it already is changes nothing. Runs
+   the check again and stores it; when it doesn't hold, 409 with the numbers.
    Then, under the repository's lock, renders the export once more and commits it as Studio (dream-compiled blocks left out: the files are the truth now), then in one go sets
    `memory_storage`, renames the old scope to `archived:teammate:<id>` (untouched, and left out of
    every environment-wide query), indexes the files with carry, and records the commit. A failure
    rolls all of it back. Then the connected computers pull and link `~/memory`.
-3. *Back*: restores the archived scope, forgets the index commit and flips the switch. Memory is
+3. *Back*: under the repository's lock (a flush can't write into the files meanwhile), flips
+   the switch, restores the archived scope and forgets the index commit. Memory is
    what it was at the move; what the teammate learned since stays in the files and their
    history, which become notes again.
 
@@ -588,7 +610,12 @@ Verified: round trip database → files → database (`TestMoveRoundTrip`), per-
 push (`TestPushReindexesChangedFiles`), committers and trailers (`TestCommitters`,
 `TestToolsAndExtractionCommit`), refused commits reverting (`TestRefusedCommitReverts`), the
 checker (`TestMemoryChecks`, `TestCommitChecked`), the gate holding and not
-(`TestMoveGate`), the way back (`TestMoveBack`), the shared copy (`TestSharedCopy`), the API
+(`TestMoveGate`, `TestCheckTooLittle`), the way back (`TestMoveBack`), the shared copy
+(`TestSharedCopy`), the user's words (`TestUserWordsStayTheUsers`,
+`TestTeammateCantKeepUserWords`, `TestCommitTrust`, `TestStudioPushReservedAuthor`), races
+(`TestConcurrentMoves`, `TestMoveBackWaitsForFlush`, `TestStudioPushReadsStorageUnderLock`,
+`TestPushKeepsStudioWrites`), refusals (`TestRefusalRevertsOnlyItsFiles`,
+`TestWritesCheckedFirst`), the API
 (`TestMemoryStorageMove`) and e2e (`memory-repository.spec.ts`). On memory's eval fixture
 (31 items, 22 queries, keywords) the files index scores as the database: recall@3 0.909,
 recall@5 0.909, MRR 0.909 (`TestRetrievalEvalFiles`).

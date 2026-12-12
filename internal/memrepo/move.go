@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -56,8 +57,14 @@ type CheckResult struct {
 	InFiles   Score     `json:"inFiles"`
 	Misses    []Miss    `json:"misses" doc:"Up to ten queries the files answer worse"`
 	Problems  []string  `json:"problems" doc:"What keeps the move from happening besides recall"`
-	Holds     bool      `json:"holds" doc:"Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, and nothing else is in the way"`
+	Notes     []string  `json:"notes" doc:"What the move leaves behind, such as facts that look like credentials, which stay set aside"`
+	TooLittle bool      `json:"tooLittle" doc:"Fewer queries than the eval needs to compare (MinEvalQueries): the move may go, as there is little to lose, and the scores say nothing"`
+	Holds     bool      `json:"holds" doc:"Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, or there is too little memory to compare, and nothing else is in the way"`
 }
+
+// MinEvalQueries is the fewest queries whose scores say something: under it, the check says
+// there is too little memory to compare.
+const MinEvalQueries = 10
 
 // ErrDoesNotHold is a move whose check failed.
 var ErrDoesNotHold = errors.New("recall doesn't hold with the files")
@@ -96,7 +103,7 @@ func (s *Service) LastCheck(ctx context.Context, tm store.Teammate) (*CheckResul
 
 // check exports tm's memory and measures it; it returns the export too.
 func (s *Service) check(ctx context.Context, tm store.Teammate) (CheckResult, rendered, error) {
-	res := CheckResult{CheckedAt: s.clock().UTC().Truncate(time.Second), Files: []string{}, Removes: []string{}, Misses: []Miss{}, Problems: []string{}}
+	res := CheckResult{CheckedAt: s.clock().UTC().Truncate(time.Second), Files: []string{}, Removes: []string{}, Misses: []Miss{}, Problems: []string{}, Notes: []string{}}
 	var exp rendered
 	if !tm.StudioRepo {
 		return res, exp, fmt.Errorf("%w: turn the teammate's Studio repository on first", memory.ErrInvalid)
@@ -138,10 +145,25 @@ func (s *Service) check(ctx context.Context, tm store.Teammate) (CheckResult, re
 		}
 	}
 	sort.Strings(res.Files)
+	facts, err := s.Mem.LiveFacts(ctx, tm.EnvironmentID, scope)
+	if err != nil {
+		return res, exp, err
+	}
+	secret := 0
+	for _, f := range facts {
+		if memory.LooksSecret(f.Text) {
+			secret++
+		}
+	}
+	if secret > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf("%s like credentials: the files never keep them, so they stay set aside and leave the "+
+			"teammate's memory. Forget them first if they matter.", studiorepo.Plural(secret, "fact looks", "facts look")))
+	}
 	if err := s.evaluate(ctx, tm, exp.Docs, &res); err != nil {
 		return res, exp, err
 	}
-	res.Holds = len(res.Problems) == 0 && Holds(res.Database, res.InFiles)
+	res.TooLittle = res.Queries < MinEvalQueries
+	res.Holds = len(res.Problems) == 0 && (res.TooLittle || Holds(res.Database, res.InFiles))
 	return res, exp, nil
 }
 
@@ -321,8 +343,10 @@ func (s *Service) MoveBack(ctx context.Context, tm store.Teammate) error {
 			_, _ = s.Store.SetTeammateMemoryStorage(ctx, env, tm.ID, store.MemoryInRepository)
 			return err
 		}
-		_, err := s.Store.DB().ExecContext(ctx, "DELETE FROM memory_repo_index WHERE environment_id = ? AND teammate_id = ?", env, tm.ID)
-		return err
+		if _, err := s.Store.DB().ExecContext(ctx, "DELETE FROM memory_repo_index WHERE environment_id = ? AND teammate_id = ?", env, tm.ID); err != nil {
+			return err
+		}
+		return s.Mem.Committed(ctx, memory.TeammateScope(tm.ID), math.MaxInt64) // nothing waits for the files now
 	}
 	cur, err := s.current(ctx, tm)
 	if err != nil {
@@ -353,20 +377,25 @@ type evalQuery struct {
 // maxEvalQueries caps the queries; over it, every nth item is asked for.
 const maxEvalQueries = 400
 
-// queries are made from the teammate's own memory: the words of each fact (the first four
-// of four letters or more, as one asking for it would), and each page's title.
+// queries are made from the teammate's own memory, as one who half remembers would ask: from
+// each fact a few of its words (of four letters or more, every other one when it has four or
+// more, at most three), so the query isn't the fact itself; and each page's title.
 func queries(facts []memory.Fact, pages []memory.Page) []evalQuery {
 	var out []evalQuery
 	seen := map[string]bool{}
 	for _, f := range facts {
-		var words []string
+		var all []string
 		for _, w := range strings.Fields(memfile.Normalize(f.Text)) {
 			w = strings.Trim(w, ".,;:!?()[]\"'`*")
 			if len([]rune(w)) >= 4 && !stopWords[w] {
-				words = append(words, w)
+				all = append(all, w)
 			}
-			if len(words) == 4 {
-				break
+		}
+		words := all
+		if len(all) >= 4 {
+			words = nil
+			for i := 1; i < len(all) && len(words) < 3; i += 2 {
+				words = append(words, all[i])
 			}
 		}
 		key := "f:" + memfile.Normalize(f.Text)
@@ -438,7 +467,7 @@ func rank(ctx context.Context, m searcher, env, teammate string, q evalQuery) (i
 // score sums ranks into a Score.
 func score(ranks []int) Score {
 	if len(ranks) == 0 {
-		return Score{RecallAt5: 1, MRR: 1}
+		return Score{} // nothing measured: TooLittle says so
 	}
 	var sc Score
 	for _, r := range ranks {

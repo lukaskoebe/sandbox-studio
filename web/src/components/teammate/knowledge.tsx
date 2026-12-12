@@ -458,11 +458,15 @@ function MemoryStorage({
 
 type CheckResult = components["schemas"]["CheckResult"]
 
+/** memrepo.MinEvalQueries: the fewest queries whose scores say something. */
+const minQueries = 10
+
 const percent = (v: number) => `${Math.round(v * 1000) / 10}%`
 
 /** A check of the move: recall in the database and in the files, and what is in the way. */
 function CheckView({ result: r }: { result: CheckResult }) {
   const problems = r.problems ?? []
+  const notes = r.notes ?? []
   const removes = r.removes ?? []
   const misses = r.misses ?? []
   return (
@@ -473,44 +477,71 @@ function CheckView({ result: r }: { result: CheckResult }) {
         ) : (
           <WarningIcon className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
         )}
-        {r.holds ? "Recall holds" : "Recall doesn't hold"}
+        {r.tooLittle
+          ? r.holds
+            ? "Too little memory to compare"
+            : "Something is in the way"
+          : r.holds
+            ? "Recall holds"
+            : "Recall doesn't hold"}
         <span className="ml-auto text-caption font-normal text-muted-foreground">
           checked {formatAge(r.checkedAt)}
         </span>
       </p>
-      <table className="w-full max-w-sm text-left tabular-nums">
-        <thead className="text-caption text-muted-foreground">
-          <tr>
-            <th className="py-0.5 font-normal">Search in</th>
-            <th className="py-0.5 font-normal">Recall@5</th>
-            <th className="py-0.5 font-normal">MRR</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td className="py-0.5">the database</td>
-            <td>{percent(r.database.recallAt5)}</td>
-            <td>{r.database.mrr.toFixed(3)}</td>
-          </tr>
-          <tr>
-            <td className="py-0.5">the files</td>
-            <td>{percent(r.inFiles.recallAt5)}</td>
-            <td>{r.inFiles.mrr.toFixed(3)}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p className="text-caption text-muted-foreground">
-        {r.queries} {r.queries === 1 ? "query" : "queries"} made from its own
-        facts and pages, by {r.vectors ? "keywords and meaning" : "keywords"}.
-        The files may be at most 1 point lower in recall@5 and 0.02 in MRR. The
-        move writes {r.pages} {r.pages === 1 ? "page" : "pages"} and {r.facts}{" "}
-        {r.facts === 1 ? "fact" : "facts"} into {(r.files ?? []).length}{" "}
-        {(r.files ?? []).length === 1 ? "file" : "files"}.
-      </p>
+      {r.tooLittle ? (
+        <p className="text-caption text-muted-foreground">
+          {r.queries} {r.queries === 1 ? "query" : "queries"} from its facts and
+          pages; recall needs {minQueries} or more to say something. With this
+          little there is little to lose, so it can move. The move writes{" "}
+          {r.pages} {r.pages === 1 ? "page" : "pages"} and {r.facts}{" "}
+          {r.facts === 1 ? "fact" : "facts"} into {(r.files ?? []).length}{" "}
+          {(r.files ?? []).length === 1 ? "file" : "files"}.
+        </p>
+      ) : (
+        <>
+          <table className="w-full max-w-sm text-left tabular-nums">
+            <thead className="text-caption text-muted-foreground">
+              <tr>
+                <th className="py-0.5 font-normal">Search in</th>
+                <th className="py-0.5 font-normal">Recall@5</th>
+                <th className="py-0.5 font-normal">MRR</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="py-0.5">the database</td>
+                <td>{percent(r.database.recallAt5)}</td>
+                <td>{r.database.mrr.toFixed(3)}</td>
+              </tr>
+              <tr>
+                <td className="py-0.5">the files</td>
+                <td>{percent(r.inFiles.recallAt5)}</td>
+                <td>{r.inFiles.mrr.toFixed(3)}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="text-caption text-muted-foreground">
+            {r.queries} {r.queries === 1 ? "query" : "queries"} made from its
+            own facts and pages, by{" "}
+            {r.vectors ? "keywords and meaning" : "keywords"}. The files may be
+            at most 1 point lower in recall@5 and 0.02 in MRR. The move writes{" "}
+            {r.pages} {r.pages === 1 ? "page" : "pages"} and {r.facts}{" "}
+            {r.facts === 1 ? "fact" : "facts"} into {(r.files ?? []).length}{" "}
+            {(r.files ?? []).length === 1 ? "file" : "files"}.
+          </p>
+        </>
+      )}
       {problems.length > 0 && (
         <ul className="grid gap-0.5 text-caption text-amber-700 dark:text-amber-400">
           {problems.map((p) => (
             <li key={p}>{p}</li>
+          ))}
+        </ul>
+      )}
+      {notes.length > 0 && (
+        <ul className="grid gap-0.5 text-caption text-muted-foreground">
+          {notes.map((n) => (
+            <li key={n}>{n}</li>
           ))}
         </ul>
       )}

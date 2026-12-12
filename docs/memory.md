@@ -281,13 +281,17 @@ commit Studio makes, and every write Studio makes goes through the push checker 
 - Writers (API, tools, extraction, the dream) write rows as before; `internal/memrepo` renders
   them into the files and commits them: the teammate for its tools, `Studio Memory` for an
   extraction or dream run (trailers `Session:` and `Source: inferred|consolidation`), the user for
-  edits in the UI. A commit the checker refuses reverts the rows and fails the write.
+  edits in the UI. A commit the checker refuses reverts the rows of the files it refused and
+  fails the write; the other files are committed. A push that lands before Studio commits a
+  write leaves the written rows be.
 - A push's facts are `inferred` with the teammate as author; the user's commits are `user`; only
-  the user may write `source=user`.
+  the user may write `source=user`, and a push may not change a user fact's words or a user
+  page's prose. A push may not commit as Studio or the user.
 - `~/memory` links to `~/studio/memory`; the folder copy above is for database teammates.
 - The move checks first: the retrieval eval runs against the database and a scratch index of the
   exported files, and the move happens only when the files' recall@5 is within 0.01 and MRR
-  within 0.02 of the database's. The old rows stay archived for one release; moving back
+  within 0.02 of the database's. With fewer than 10 queries there is too little memory to
+  compare, and the move may go. The old rows stay archived for one release; moving back
   restores them.
 
 ## Suggestions

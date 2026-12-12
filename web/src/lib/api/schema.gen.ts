@@ -3674,7 +3674,7 @@ export interface paths {
         get: operations["getTeammateMemoryStorage"];
         /**
          * Move a teammate's memory into its repository, or back
-         * @description repository runs the check again and, when recall holds, commits the memory as files (by Studio), sets the database rows aside as they are and reads the files into the index; 409 when it doesn't hold. database is the way back: the rows set aside are the memory again, as they were at the move, and the files stay in the repository.
+         * @description repository runs the check again and, when recall holds, commits the memory as files (by Studio), sets the database rows aside as they are and reads the files into the index; 409 when it doesn't hold. database is the way back: the rows set aside are the memory again, as they were at the move, and the files stay in the repository. Asking for where it is already changes nothing.
          */
         put: operations["setTeammateMemoryStorage"];
         post?: never;
@@ -6046,11 +6046,13 @@ export interface components {
             facts: number;
             /** @description The memory files the move writes */
             files: string[] | null;
-            /** @description Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, and nothing else is in the way */
+            /** @description Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, or there is too little memory to compare, and nothing else is in the way */
             holds: boolean;
             inFiles: components["schemas"]["Score"];
             /** @description Up to ten queries the files answer worse */
             misses: components["schemas"]["Miss"][] | null;
+            /** @description What the move leaves behind, such as facts that look like credentials, which stay set aside */
+            notes: string[] | null;
             /**
              * Format: int64
              * @description Pages the move writes into files
@@ -6065,6 +6067,8 @@ export interface components {
             queries: number;
             /** @description Files in memory/ the move removes: no page of the teammate's memory is there; git keeps them */
             removes: string[] | null;
+            /** @description Fewer queries than the eval needs to compare (MinEvalQueries): the move may go, as there is little to lose, and the scores say nothing */
+            tooLittle: boolean;
             /** @description Both sides were searched with the embedding model too; otherwise by keywords */
             vectors: boolean;
         };

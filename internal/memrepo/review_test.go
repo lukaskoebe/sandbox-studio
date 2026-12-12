@@ -1,11 +1,13 @@
 package memrepo
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
@@ -239,5 +241,169 @@ func TestMoveBackWaitsForFlush(t *testing.T) {
 	}
 	if f.teammate().MemoryStorage != store.MemoryInDatabase {
 		t.Fatal("not back")
+	}
+}
+
+// TestRefusalRevertsOnlyItsFiles: a commit the checks refuse in one file commits the others,
+// and only that file's rows go back to main's (finding 4); before, every unflushed row of the
+// teammate went, those of a running batch too.
+func TestRefusalRevertsOnlyItsFiles(t *testing.T) {
+	f := newFixture(t)
+	f.page("topic/shop", "Shop", "The shop sells tea.")
+	f.move()
+	p, err := f.mem.PageBySlug(f.ctx, f.env, memory.TeammateScope("iris"), "topic/shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, done := f.svc.Batch(f.ctx, Committer{By: ByUser})
+	scope := memory.TeammateScope("iris")
+	if _, err := f.mem.UpdatePage(ctx, f.env, p.ID, memory.PageInput{Scope: scope, Slug: "topic/shop", Title: "Shop", Kind: "topic",
+		Compiled: "The shop sells tea and coffee."}, memory.UserOrigin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.mem.CreateFact(ctx, f.env, memory.FactInput{Scope: scope, Kind: "fact", Text: "Refused in the inbox"}, memory.UserOrigin); err != nil {
+		t.Fatal(err)
+	}
+	f.repos.refuse = true // the inbox: see fakeRepos
+	if err := done(f.ctx); err == nil || !strings.Contains(err.Error(), "refuse") {
+		t.Fatalf("the batch: %v", err)
+	}
+	if _, ok := f.live()["Refused in the inbox"]; ok {
+		t.Error("the refused file's new fact stayed")
+	}
+	got, err := f.mem.Page(f.ctx, f.env, p.ID)
+	if err != nil || !strings.Contains(got.Compiled, "tea and coffee") {
+		t.Errorf("the page's edit in another file went: %+v %v", got, err)
+	}
+	if file := f.file("memory/topic/shop.md"); !strings.Contains(file, "tea and coffee") {
+		t.Errorf("the page's file:\n%s", file)
+	}
+}
+
+// TestPushKeepsStudioWrites: a push that lands between Studio's write of a row and its commit
+// leaves the row as Studio wrote it, and doesn't bring back the line it replaced (finding 5).
+func TestPushKeepsStudioWrites(t *testing.T) {
+	f := newFixture(t)
+	f.fact(f.ctx, "fact", "Answers stay short")
+	f.move()
+	old := f.live()["Answers stay short"]
+	scope := memory.TeammateScope("iris")
+	ctx, done := f.svc.Batch(f.ctx, Committer{By: ByUser})
+	if _, err := f.mem.UpdateFact(ctx, f.env, old.ID, memory.FactInput{Scope: scope, Kind: "fact", Text: "Answers stay short and kind"}, memory.UserOrigin); err != nil {
+		t.Fatal(err)
+	}
+	// The push still has the old line, and adds one.
+	f.push(iris, "Notes", map[string]string{memfile.Inbox: f.file(memfile.Inbox) + "- Coffee is free\n"})
+	live := f.live()
+	if got := live["Answers stay short and kind"]; got.ID != old.ID {
+		t.Fatalf("Studio's edit after the push: %+v", live)
+	}
+	if _, ok := live["Answers stay short"]; ok {
+		t.Fatalf("the replaced line came back: %+v", live)
+	}
+	if _, ok := live["Coffee is free"]; !ok {
+		t.Fatalf("the push's fact: %+v", live)
+	}
+	if err := done(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	inbox := f.file(memfile.Inbox)
+	if !strings.Contains(inbox, "Answers stay short and kind") || !strings.Contains(inbox, "Coffee is free") || strings.Contains(inbox, "Answers stay short <!--") {
+		t.Fatalf("inbox:\n%s", inbox)
+	}
+	// Committed: the next push changes it as any other line.
+	f.push(iris, "Notes", map[string]string{memfile.Inbox: strings.Replace(f.file(memfile.Inbox), "and kind", "and warm", 1)})
+	if _, ok := f.live()["Answers stay short and warm"]; !ok {
+		t.Fatalf("a push after the commit: %+v", f.live())
+	}
+}
+
+// TestWritesCheckedFirst: what the files' checks would refuse is refused before memory writes
+// it, on every path (finding 4): a private key in a fact, a key in a timeline entry, in a
+// conflict's resolution and in a supersession's reason.
+func TestWritesCheckedFirst(t *testing.T) {
+	f := newFixture(t)
+	f.page("topic/shop", "Shop", "The shop sells tea.")
+	f.move()
+	scope := memory.TeammateScope("iris")
+	head := f.head().Hash
+	_, err := f.mem.CreateFact(f.ctx, f.env, memory.FactInput{Scope: scope, Kind: "fact", Text: "The deploy key is -----BEGIN OPENSSH PRIVATE KEY----- abc"}, memory.UserOrigin)
+	if !errors.Is(err, memory.ErrInvalid) || !strings.Contains(err.Error(), "credential") {
+		t.Errorf("a private key: %v", err)
+	}
+	p, err := f.mem.PageBySlug(f.ctx, f.env, scope, "topic/shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.mem.AppendTimeline(f.ctx, f.env, p.ID, memory.TimelineInput{Text: "Rotated to sk-abcdefghijklmnopqrstuvwx"}, memory.UserOrigin)
+	if !errors.Is(err, memory.ErrInvalid) || !strings.Contains(err.Error(), "credential") {
+		t.Errorf("a timeline entry: %v", err)
+	}
+	if _, err := f.mem.ResolveConflict(f.ctx, f.env, "none", memory.ConflictResolution{Resolution: "edit", Text: "Use ghp_abcdefghijklmnopqrstuvwxyz"}); !errors.Is(err, memory.ErrInvalid) {
+		t.Errorf("a conflict's text: %v", err)
+	}
+	if _, err := f.mem.Supersede(f.ctx, f.env, "a", "b", "the key AKIAABCDEFGHIJKLMNOP leaked"); !errors.Is(err, memory.ErrInvalid) {
+		t.Errorf("a reason: %v", err)
+	}
+	if f.head().Hash != head {
+		t.Error("a refused write reached the repository")
+	}
+	if len(f.live()) != 0 {
+		t.Errorf("rows: %+v", f.live())
+	}
+}
+
+// TestCheckTooLittle: with fewer queries than the eval needs, the check says there is too
+// little memory to compare instead of a perfect score (finding 7), and the move may go; and
+// a query is a few of a fact's words, not the fact.
+func TestCheckTooLittle(t *testing.T) {
+	f := newFixture(t)
+	res, err := f.svc.Check(f.ctx, f.tm)
+	if err != nil || !res.TooLittle || !res.Holds || res.Queries != 0 || res.Database != (Score{}) || res.InFiles != (Score{}) {
+		t.Fatalf("an empty memory: %v %+v", err, res)
+	}
+	f.fact(f.ctx, "fact", "Deploy the webshop with make ship on Tuesdays")
+	res, err = f.svc.Check(f.ctx, f.tm)
+	if err != nil || !res.TooLittle || !res.Holds || res.Queries != 1 {
+		t.Fatalf("one fact: %v %+v", err, res)
+	}
+	qs := queries([]memory.Fact{{Text: "Deploy the webshop with make ship on Tuesdays"}}, nil)
+	if len(qs) != 1 || qs[0].query != "webshop ship" {
+		t.Errorf("queries: %+v", qs)
+	}
+}
+
+// TestEditFileLandedWithoutIndex: an edit whose commit landed succeeds even when indexing it
+// fails; the next write reads it (finding 8).
+func TestEditFileLandedWithoutIndex(t *testing.T) {
+	f := newFixture(t)
+	f.fact(f.ctx, "fact", "Answers stay short")
+	f.move()
+	var base string
+	f.repo(func(r *git.Repository) {
+		c, err := mainTip(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := c.File(memfile.Inbox)
+		if err != nil {
+			t.Fatal(err)
+		}
+		base = file.Hash.String()
+	})
+	db := f.st.DB()
+	if _, err := db.Exec(`CREATE TRIGGER no_index BEFORE UPDATE ON memory_repo_index BEGIN SELECT RAISE(ABORT, 'no index'); END`); err != nil {
+		t.Fatal(err)
+	}
+	h, err := f.svc.EditFile(f.ctx, f.tm, memfile.Inbox, []byte(f.file(memfile.Inbox)+"- Coffee is free\n"), base)
+	if err != nil || h.IsZero() {
+		t.Fatalf("the edit: %v %v", h, err)
+	}
+	if _, err := db.Exec(`DROP TRIGGER no_index`); err != nil {
+		t.Fatal(err)
+	}
+	f.fact(f.ctx, "fact", "Tea is free too")
+	if _, ok := f.live()["Coffee is free"]; !ok {
+		t.Fatalf("the edit after the next write: %+v", f.live())
 	}
 }

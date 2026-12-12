@@ -409,15 +409,20 @@ func TestMoveGate(t *testing.T) {
 
 	f := newFixture(t)
 	for _, text := range []string{"Deploy the shop with make ship", "Answers stay short and plain", "The staging port is eighty eighty",
-		"Lunch happens at noon daily", "Printer stands on floor two"} {
+		"Lunch happens at noon daily", "Printer stands on floor two", "Backups finish before sunrise every night",
+		"Invoices leave on the first Monday", "Visitors sign in at reception desk", "Plants get water every Thursday",
+		"Parking spots belong to the night shift"} {
 		f.fact(f.ctx, "fact", text)
 	}
 	// A fact the files can't hold: credential-like text, which the database took. The files
 	// lose it, so recall doesn't hold.
 	f.fact(f.ctx, "fact", "Token sk-abcdefghijklmnopqrstuvwx opens the vault")
 	res, err := f.svc.Move(f.ctx, f.tm)
-	if !errors.Is(err, ErrDoesNotHold) || res.Holds || res.InFiles.RecallAt5 >= res.Database.RecallAt5 {
+	if !errors.Is(err, ErrDoesNotHold) || res.Holds || res.TooLittle || res.InFiles.RecallAt5 >= res.Database.RecallAt5 {
 		t.Fatalf("move: %v %+v", err, res)
+	}
+	if len(res.Notes) != 1 || !strings.Contains(res.Notes[0], "1 fact looks like credentials") {
+		t.Errorf("notes: %q", res.Notes)
 	}
 	if f.teammate().MemoryStorage != store.MemoryInDatabase || strings.HasPrefix(f.head().Message, "Move") {
 		t.Fatal("a failed check moved")

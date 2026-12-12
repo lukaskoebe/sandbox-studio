@@ -2195,7 +2195,7 @@
             ]
           },
           "holds": {
-            "description": "Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, and nothing else is in the way",
+            "description": "Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, or there is too little memory to compare, and nothing else is in the way",
             "type": "boolean"
           },
           "inFiles": {
@@ -2205,6 +2205,16 @@
             "description": "Up to ten queries the files answer worse",
             "items": {
               "$ref": "#/components/schemas/Miss"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "notes": {
+            "description": "What the move leaves behind, such as facts that look like credentials, which stay set aside",
+            "items": {
+              "type": "string"
             },
             "type": [
               "array",
@@ -2241,6 +2251,10 @@
               "null"
             ]
           },
+          "tooLittle": {
+            "description": "Fewer queries than the eval needs to compare (MinEvalQueries): the move may go, as there is little to lose, and the scores say nothing",
+            "type": "boolean"
+          },
           "vectors": {
             "description": "Both sides were searched with the embedding model too; otherwise by keywords",
             "type": "boolean"
@@ -2258,6 +2272,8 @@
           "inFiles",
           "misses",
           "problems",
+          "notes",
+          "tooLittle",
           "holds"
         ],
         "type": "object"
@@ -36913,7 +36929,7 @@
         "x-studio-tier": "read"
       },
       "put": {
-        "description": "repository runs the check again and, when recall holds, commits the memory as files (by Studio), sets the database rows aside as they are and reads the files into the index; 409 when it doesn't hold. database is the way back: the rows set aside are the memory again, as they were at the move, and the files stay in the repository.",
+        "description": "repository runs the check again and, when recall holds, commits the memory as files (by Studio), sets the database rows aside as they are and reads the files into the index; 409 when it doesn't hold. database is the way back: the rows set aside are the memory again, as they were at the move, and the files stay in the repository. Asking for where it is already changes nothing.",
         "operationId": "setTeammateMemoryStorage",
         "parameters": [
           {
