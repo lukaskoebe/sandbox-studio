@@ -213,7 +213,9 @@ export function ThreadInbox({
               title={chatTitle(chat)}
               kind={
                 chat.heartbeat
-                  ? "Check-in"
+                  ? chat.quiet
+                    ? "Quiet check-in"
+                    : "Check-in"
                   : chat.taskId
                     ? chat.quiet
                       ? "Quiet run"

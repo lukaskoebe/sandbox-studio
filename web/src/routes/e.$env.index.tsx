@@ -556,7 +556,9 @@ function Earlier({ env }: { env: string }) {
         >
           <span className="text-muted-foreground">
             {c.heartbeat
-              ? "Check-in"
+              ? c.quiet
+                ? "Quiet check-in"
+                : "Check-in"
               : c.taskId
                 ? c.quiet
                   ? "Quiet run"

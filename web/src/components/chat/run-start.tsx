@@ -24,14 +24,19 @@ function runTime(at: string, now = Date.now()) {
   return days >= 0 && days < 6 ? `${weekday.format(d)} ${clock(d)}` : dated(d)
 }
 
-/** What a run's divider says: "Scheduled run · Mon 09:00 · quiet". */
+/** What a run's divider says: "Scheduled run · Mon 09:00 · quiet", "Check-in · Sat 09:00". */
 export function runLine(run: FromRun) {
-  const head = run.dueAt
-    ? `Scheduled run · ${runTime(run.dueAt)}`
-    : `Run now · ${runTime(run.at)}`
+  const head = run.checkIn
+    ? `Check-in · ${runTime(run.dueAt ?? run.at)}`
+    : run.dueAt
+      ? `Scheduled run · ${runTime(run.dueAt)}`
+      : `Run now · ${runTime(run.at)}`
   return [
     head,
-    run.steered && "sent while the last run worked",
+    run.steered &&
+      (run.checkIn
+        ? "sent while the last check-in worked"
+        : "sent while the last run worked"),
     run.fresh && "new session",
     run.quiet && "quiet",
   ]
@@ -40,9 +45,10 @@ export function runLine(run: FromRun) {
 }
 
 /**
- * Where a scheduled run of a task begins in the task's thread (docs/teammates.md#scheduled-
- * tasks): a divider with the run's time, and Studio's message to the agent, folded. A quiet run
- * folds to its divider, which opens it. Studio's /compact after a run is a quiet line of its own.
+ * Where a scheduled run of a task begins in the task's thread, or a check-in in the teammate's
+ * check-in thread (docs/teammates.md#scheduled-tasks): a divider with the run's time, and
+ * Studio's message to the agent, folded. A quiet run folds to its divider, which opens it.
+ * Studio's /compact after a run is a quiet line of its own.
  */
 export function RunStart({
   item,
@@ -65,7 +71,8 @@ export function RunStart({
         </MarkerIcon>
         <MarkerContent>
           Studio asked to compact the conversation: the context was half full,
-          and the next run goes on from the summary.
+          and the next {run.checkIn ? "check-in" : "run"} goes on from the
+          summary.
         </MarkerContent>
       </Marker>
     )

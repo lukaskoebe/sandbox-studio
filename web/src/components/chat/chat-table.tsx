@@ -73,7 +73,7 @@ export function ChatTable({
                 </Link>
                 {c.heartbeat && (
                   <Badge variant="secondary" className="shrink-0">
-                    Check-in
+                    {c.quiet ? "Quiet check-in" : "Check-in"}
                   </Badge>
                 )}
                 {c.taskId && (

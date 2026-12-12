@@ -86,7 +86,12 @@ function what(r: Routine) {
   switch (r.kind) {
     case "checkin": {
       const h = r.heartbeat!
-      return `every ${h.everyHours} h, ${hourLabel(h.fromHour)}–${hourLabel(h.toHour)}${onModel(h.model)}`
+      return (
+        `every ${h.everyHours} h, ${hourLabel(h.fromHour)}–${hourLabel(h.toHour)}` +
+        (h.thread === "new" ? " · a thread per check-in" : " · one thread") +
+        (h.quiet ? " · quiet" : "") +
+        onModel(h.model)
+      )
     }
     case "schedule":
       return (

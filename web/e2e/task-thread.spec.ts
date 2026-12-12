@@ -246,3 +246,112 @@ test("a thread whose context is half full is compacted after its run, and the ne
     await main.getByTestId("run-compact").first().scrollIntoViewIfNeeded()
   })
 })
+
+test("a teammate's check-ins continue one thread, with a divider each, and the settings give each its own", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { teammate } = await quietTeammate(api, env, 30_000)
+  const base = `/api/environments/${env}/teammates/${teammate}`
+  await api.json("POST", `${base}/tasks`, { title: "Sort the inbox" })
+  // Quiet check-ins every hour, all day; they continue one thread by default.
+  await api.json("PUT", `${base}/heartbeat`, {
+    everyHours: 1,
+    fromHour: 0,
+    toHour: 24,
+    quiet: true,
+  })
+  type Beat = { chatId?: string; outcome: string; quiet?: boolean }
+  const beats = async () =>
+    (await api.json<Beat[]>("GET", `${base}/heartbeats`)) ?? []
+  const log = async (chat: string) =>
+    (await api.json<Log>("GET", `/api/environments/${env}/chats/${chat}`))!
+  /** Makes the next check-in due now, and waits until its turn in the thread is over. */
+  const due = async (count: number) => {
+    await api.json(
+      "POST",
+      `/api/e2e/environments/${env}/due/checkin/${teammate}`
+    )
+    await expect
+      .poll(
+        async () => {
+          const chat = (await beats())[0]?.chatId
+          const l = chat ? await log(chat) : undefined
+          if (l?.chat.state !== "idle") return undefined
+          return l.items.filter((i) => i.user?.run && !i.user.run.compact)
+            .length
+        },
+        { timeout: 30_000 }
+      )
+      .toBe(count)
+    return (await beats())[0].chatId!
+  }
+
+  const thread = await due(1)
+  expect(await due(2)).toBe(thread)
+  await expect.poll(async () => (await log(thread)).chat.quiet).toBe(true)
+  const l = await log(thread)
+  expect(l.chat.title).toBe("Check-ins")
+  const users = l.items.filter((i) => i.kind === "user")
+  expect(users[0].user?.text).toContain("This chat is your check-in thread")
+  expect(users[1].user?.text).toContain("your earlier check-ins are above")
+  expect((await beats()).map((b) => [b.chatId, b.quiet])).toEqual([
+    [thread, true],
+    [thread, true],
+  ])
+
+  await page.goto(`/e/${env}/chats/${thread}`)
+  const main = page.getByRole("main")
+  const starts = main.getByTestId("run-start")
+  await expect(starts).toHaveCount(2)
+  const folded = starts.getByRole("button", { name: /^Check-in · .* · quiet$/ })
+  await expect(folded).toHaveCount(2)
+  await expect(main.getByText("Nothing new since the last run.")).toHaveCount(0)
+  await shoot(page, "checkin-thread", async () => {
+    await starts.first().scrollIntoViewIfNeeded()
+  })
+  await folded.first().click()
+  await expect(main.getByText("Nothing new since the last run.")).toHaveCount(1)
+
+  // The Routines row says the check-ins share a thread and are quiet.
+  await page.goto(`/e/${env}/teammates/${teammate}?profile=tasks`)
+  const routine = page
+    .getByRole("region", { name: "Routines" })
+    .getByRole("listitem", { name: "Check-ins: Check-ins" })
+  await expect(routine).toContainText(
+    "every 1 h, 00:00–24:00 · one thread · quiet"
+  )
+  await expect(page.getByText("2 quiet check-ins")).toBeVisible()
+  await shoot(page, "routines-checkins", async () => {
+    await routine.scrollIntoViewIfNeeded()
+  })
+
+  // The settings give each check-in a thread of its own.
+  await page.goto(
+    `/e/${env}/teammates/${teammate}?profile=settings&open=checkins`
+  )
+  const same = page.getByRole("switch", { name: /Continue in one thread/ })
+  await expect(same).toBeChecked()
+  await expect(
+    page.getByRole("switch", { name: /Only tell me when something changed/ })
+  ).toBeChecked()
+  await shoot(page, "checkin-settings", async () => {
+    await same.scrollIntoViewIfNeeded()
+  })
+  await same.click()
+  await expect(
+    page.getByText("Every check-in opens a thread of its own")
+  ).toBeVisible()
+  await expect
+    .poll(
+      async () =>
+        (await api.json<{ heartbeat?: { thread?: string } }>("GET", base))
+          ?.heartbeat?.thread
+    )
+    .toBe("new")
+  const other = await due(1)
+  expect(other).not.toBe(thread)
+  await page.goto(`/e/${env}/teammates/${teammate}?profile=tasks`)
+  await expect(routine).toContainText("· a thread per check-in · quiet")
+})

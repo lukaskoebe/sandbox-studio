@@ -30,6 +30,9 @@ import {
   type Heartbeat,
 } from "@/lib/tasks"
 
+/** Whether the check-ins continue one thread: same, the default, also when absent. */
+const oneThread = (h: Heartbeat) => h.thread !== "new"
+
 const fromHours = Object.fromEntries(
   Array.from({ length: 24 }, (_, h) => [String(h), hourLabel(h)])
 )
@@ -39,7 +42,8 @@ const toHours = Object.fromEntries(
 
 /**
  * A teammate's check-ins: off by default. On, Studio gives the teammate a chat turn with its
- * open tasks every few hours, within a window of local hours.
+ * open tasks every few hours, within a window of local hours, in its check-in thread (or a
+ * thread each) and, if asked, quiet when nothing changed.
  */
 export function TeammateHeartbeat({
   env,
@@ -87,7 +91,9 @@ export function TeammateHeartbeat({
     saved.everyHours === draft.everyHours &&
     saved.fromHour === draft.fromHour &&
     saved.toHour === draft.toHour &&
-    (saved.model ?? "") === (draft.model ?? "")
+    (saved.model ?? "") === (draft.model ?? "") &&
+    oneThread(saved) === oneThread(draft) &&
+    !!saved.quiet === !!draft.quiet
   // In an AutoSave the times save as they are changed, with the teammate's other changes.
   const inBar = useSavePart("checkins", {
     dirty: saved !== undefined && !unchanged,
@@ -179,6 +185,41 @@ export function TeammateHeartbeat({
             </Select>
             {windowError && <FieldError>{windowError}</FieldError>}
           </Field>
+          <div className="grid gap-3 sm:col-span-3">
+            <label className="flex items-start gap-2 text-xs">
+              <Switch
+                className="mt-0.5"
+                checked={oneThread(draft)}
+                onCheckedChange={(on) =>
+                  setDraft({ ...draft, thread: on ? "same" : "new" })
+                }
+              />
+              <span className="grid gap-0.5">
+                <span>Continue in one thread</span>
+                <span className="text-muted-foreground">
+                  {oneThread(draft)
+                    ? `Every check-in goes into ${teammate.name}'s check-in thread, and the agent keeps the conversation from one to the next. Studio compacts it when the context is half full.`
+                    : "Every check-in opens a thread of its own and starts the conversation afresh."}
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-xs">
+              <Switch
+                className="mt-0.5"
+                checked={!!draft.quiet}
+                onCheckedChange={(quiet) => setDraft({ ...draft, quiet })}
+              />
+              <span className="grid gap-0.5">
+                <span>Only tell me when something changed</span>
+                <span className="text-muted-foreground">
+                  A check-in that raised no card, made no write call, pushed
+                  nothing and changed no files is marked quiet and isn&apos;t
+                  news. Studio decides from what it saw, not from what the agent
+                  says.
+                </span>
+              </span>
+            </label>
+          </div>
           <div className="sm:col-span-3 sm:max-w-sm">
             <RunModelField
               id="heartbeat-model"

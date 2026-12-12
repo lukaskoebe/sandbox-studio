@@ -38,9 +38,14 @@ export function heartbeatSentence(h: Heartbeat, around = false) {
 
 /** A logged check-in as the activity list words it. */
 export function beatLabel(b: Beat) {
-  return b.outcome === "started"
-    ? "Started a heartbeat chat"
-    : `Skipped: ${b.reason}`
+  switch (b.outcome) {
+    case "started":
+      return b.quiet ? "Checked in, quiet" : "Checked in"
+    case "queued":
+      return "Queued the check-in behind the turn in its thread"
+    case "skipped":
+      return `Skipped a check-in: ${b.reason}`
+  }
 }
 
 export type TaskSchedule = components["schemas"]["TaskSchedule"]

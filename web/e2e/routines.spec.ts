@@ -131,7 +131,7 @@ test("a teammate's routines list its check-ins, schedule, reminder and watch wit
   const list = page.getByRole("region", { name: "Routines" })
   const checkins = list.getByRole("listitem", { name: "Check-ins: Check-ins" })
   await expect(checkins).toContainText(
-    "every 4 h, 09:00–18:00 · set by you · next "
+    "every 4 h, 09:00–18:00 · one thread · set by you · next "
   )
   const run = list.getByRole("listitem", { name: `Scheduled task: ${title}` })
   await expect(run).toContainText(

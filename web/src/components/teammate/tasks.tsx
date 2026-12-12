@@ -24,13 +24,16 @@ type ActivityRow = {
   at: string
   text: string
   chatId?: string
-  /** A quiet run's task. */
+  /** A quiet run's task, or checkIns for a quiet check-in. */
   quiet?: string
 }
 
+/** ActivityRow.quiet of a quiet check-in. */
+const checkIns = "check-ins"
+
 /**
- * Folds quiet runs of one task in a row, newest first, into one line that counts them: "3
- * quiet runs of “Inbox”", opening the newest.
+ * Folds quiet runs of one task, or quiet check-ins, in a row, newest first, into one line that
+ * counts them: "3 quiet runs of “Inbox”", "2 quiet check-ins", opening the newest.
  */
 function foldQuiet(rows: ActivityRow[], titles: Map<string, string>) {
   const out: (ActivityRow & { count?: number })[] = []
@@ -38,7 +41,10 @@ function foldQuiet(rows: ActivityRow[], titles: Map<string, string>) {
     const prev = out.at(-1)
     if (r.quiet && prev?.quiet === r.quiet) {
       prev.count = (prev.count ?? 1) + 1
-      prev.text = `${prev.count} quiet runs of “${titles.get(r.quiet) ?? "a task"}”`
+      prev.text =
+        r.quiet === checkIns
+          ? `${prev.count} quiet check-ins`
+          : `${prev.count} quiet runs of “${titles.get(r.quiet) ?? "a task"}”`
       continue
     }
     out.push({ ...r })
@@ -114,7 +120,9 @@ export function TeammateTasks({
     })
 
   const titles = new Map(list.map((t) => [t.id, t.title]))
-  const quietRuns = (runs.data ?? []).filter((r) => r.quiet).length
+  const quietRuns =
+    (runs.data ?? []).filter((r) => r.quiet).length +
+    (beats.data ?? []).filter((b) => b.quiet).length
   const activity = foldQuiet(
     [
       ...(beats.data ?? []).map((b) => ({
@@ -122,6 +130,7 @@ export function TeammateTasks({
         at: b.at,
         text: beatLabel(b),
         chatId: b.chatId,
+        quiet: b.quiet ? checkIns : undefined,
       })),
       ...(runs.data ?? []).map((r) => ({
         key: r.id,
@@ -229,15 +238,13 @@ export function TeammateTasks({
           count={beats.data || runs.data ? activity.length : undefined}
         />
         <p className="text-xs text-muted-foreground">
-          Only check-ins that started a chat or were skipped are listed, with
-          the runs of scheduled tasks.
+          Only check-ins that ran or were skipped are listed, with the runs of
+          scheduled tasks.
           {quietRuns > 0 && (
             <>
               {" "}
-              {quietRuns === 1
-                ? "One run was quiet"
-                : `${quietRuns} runs were quiet`}
-              : they changed nothing, so they weren&apos;t news.
+              {quietRuns === 1 ? "One was quiet" : `${quietRuns} were quiet`}:
+              they changed nothing, so they weren&apos;t news.
             </>
           )}
         </p>
