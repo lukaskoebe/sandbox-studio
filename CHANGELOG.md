@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Routines are spread out more, and set times come early.** A time on set days now starts up
+  to ten minutes *before* the time you chose, so its result is there by then; every few hours
+  and check-ins start up to twenty minutes after the hour (twice v0.41.0's spread).
+
 ## v0.41.0 — 2026-12-12
 
 - **Pick the model for a routine.** A scheduled task and the check-ins can start on any model
