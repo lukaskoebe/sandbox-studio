@@ -835,7 +835,11 @@ clone; then a change of the approvals or teammates writes the computers of that 
 seconds later, and every 30 seconds all of them are compared again (for holds that ran out). A
 computer is written only when what it would get differs from the last write (a digest per
 computer), and one that is off is skipped and written again when its clone is checked on
-connect.
+connect. Every request that waits counts, oldest first. Each environment is written on its own,
+eight computers at a time with 20 seconds each, so one that hangs holds up no other; one whose
+write fails is tried again after 30 seconds, then twice as long each time up to 10 minutes, and
+logged when the error changes. When the repository is turned off, the computers get files that
+say so, once.
 
 #### The activity log
 
@@ -853,10 +857,14 @@ on in `<yyyy-mm>-2.csv`.
 Rows come from SQLite triggers on `approvals` (migration 108, `activity_pending`): every way a
 request is decided writes one at once, with the computer's name, so a row survives the computer
 being removed. The answer's handler adds who, lifetime, scope, note and commit
-(`Store.NoteActivityDecision`). Studio commits the rows as Studio with the generated flag
-(`Activity of <day>`), once a day: an hourly check commits a teammate's rows when the oldest is
-from before today; and all of them when Studio stops and before the repository is switched off.
-A teammate whose repository is off has no log: its rows are dropped. A teammate's push to
+(`Store.NoteActivityDecision`, which marks the row noted). Studio commits the rows as Studio with
+the generated flag (`Activity of <day>`), once a day: an hourly check commits a teammate's rows
+when the oldest is from before today; and all of them when Studio stops. A row not noted yet
+waits up to two minutes for its answer's note, so a commit doesn't come between. Turning the
+repository off commits what waits, notes or not, and flips the switch under the repository's
+lock. A row whose time and approval a file of its month has already (a commit whose rows weren't
+cleared before a crash) isn't added again. A teammate whose repository is off has no log: its
+rows are dropped. The download reads main and the rows waiting under the lock. A teammate's push to
 `activity/` is refused (`error[generated]`), so it can't forge a row; the rows a teammate sees
 come only from the database.
 
@@ -874,8 +882,17 @@ is the user's, `Allow <host:port>` or `Deny …` with the changed files in the b
 `Approval: <id>` trailer (`studiorepo.WithAnswer`; a merged proposal hands its merge commit back
 the same way). The rule's origin `approval` is the file's now (`studiorepo.Kept` no longer keeps
 it in the database); the reviewer's rules, timed answers and answers for one computer or the
-environment stay grants in the database. If the commit fails, the answer still holds as a
-database rule and the card says so. A tool, browser or credential answer stays in the database
+environment stay grants in the database. The rule is made without settling anything
+(`policy.DeferSettle`); only once the commit took it are the card and what the rule covers
+settled. If the checks refuse the commit (422) or it fails (500), the rule goes and the card still
+waits. Revoking such a rule under Standing answers, or changing it on the Rules page, is the
+user's commit of its own (`Revoke allow <host>`).
+
+Answers given before phase 4, or kept as rows for any other reason, aren't lost: a landing of
+`network/rules.yaml` removes a kept rule only when the file has had it (listed it, and for an
+answer listed it after the row was made, across main's history); one it never had stays. At
+start and before every edit Studio commits those into the file, as Studio, `Lasting answers
+moved into the file`, so the file decides about them from then on. A tool, browser or credential answer stays in the database
 until the environment repository (phase 5) has a file for it; a paired device's answers keep
 their step-up rules.
 
@@ -883,8 +900,12 @@ Verified: the file formats (`TestActivityFile`, `TestLiveFiles`, `TestLiveKindOf
 pushes (`TestActivityAndLiveRefused`, and with real git `TestPushRefusesActivityAndLive`), the
 rows (`TestActivityRows`), the writer (`TestLiveApprovals`: first write after the clone, only
 the teammate's own, held until, no rewrite without a change, off computers skipped, the event
-debounce), the daily commit (`TestActivityCommits`), the answer's commit (`TestAnswerCommit`,
-`TestExportAndMove`), the API (`TestLastingAnswerCommits`: commit, trailer, rows and download)
+debounce, the off note; `TestLiveWrites`: a hanging computer, the back-off, more than 500
+requests), the daily commit (`TestActivityCommits`: the note's wait, no row twice, turning off),
+the answer's commit (`TestAnswerCommit`, `TestExportAndMove`), answers the file never had
+(`TestKeptAnswersNotInTheFile`, `TestEditAdoptsKeptAnswers`), the API
+(`TestLastingAnswerCommits`: commit, trailer, rows, download and a revoke;
+`TestLastingAnswerNotTaken`: refused and failed commits)
 and e2e (`studio-live.spec.ts`: open.md appearing and clearing on the fake guest, the lasting
 answer as a commit by the user, the Activity download).
 
