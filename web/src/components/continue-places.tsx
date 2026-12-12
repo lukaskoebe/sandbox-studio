@@ -28,6 +28,7 @@ const tabNames: Record<ScreenTab, string> = {
   preview: "Preview",
   files: "Files",
   changes: "Changes",
+  artifacts: "Artifacts",
   details: "Details",
 }
 

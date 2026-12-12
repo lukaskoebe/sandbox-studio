@@ -421,6 +421,16 @@ export function TeammatePage({
                   push: true,
                 })
               }
+              onOpenArtifact={(artifact, version) =>
+                screen({
+                  tab: "artifacts",
+                  artifact,
+                  version,
+                  compare: undefined,
+                  computer: thread?.sandboxId,
+                  push: true,
+                })
+              }
             />
           ) : (
             <TeammateHome

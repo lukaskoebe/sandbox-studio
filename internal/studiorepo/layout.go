@@ -25,7 +25,8 @@ var schemaNotes = map[int]string{
 	3: "memory/ holds your memory as files once the user moves it here: a page per topic,\n" +
 		"memory/<slug>.md, in folders such as memory/project/, with front matter, facts marked\n" +
 		"<!-- kind=… -->, and a ## Timeline; memory/inbox.md for facts no page holds yet.\n" +
-		"memory/README.md has the format.",
+		"memory/README.md has the format. The READMEs of one-time/ and projects/ say how Studio\n" +
+		"shows artifacts (pages, SVG, CSV, JSON) and how to write a page for it.",
 }
 
 // Class says who may change a file and how.

@@ -34,6 +34,8 @@ import { foldSteps, type Entry } from "@/components/chat/step-runs"
 import { ToolCallCard, toolPicture } from "@/components/chat/tool-call-card"
 import { QueuedPrompts } from "@/components/chat/queued-prompts"
 import { TurnFooter } from "@/components/chat/turn-footer"
+import { ArtifactCards } from "@/components/artifacts/card"
+import { useArtifacts } from "@/components/artifacts/panel"
 import { ChatReminder } from "@/components/reminders"
 import {
   SandboxStateBanner,
@@ -74,6 +76,7 @@ import {
   lostFirstMessage,
   takeFirstMessage,
 } from "@/lib/first-message"
+import type { Artifact } from "@/lib/artifacts"
 import { cn } from "@/lib/utils"
 
 /**
@@ -104,6 +107,7 @@ export function ChatThread({
   log,
   onShowChanges,
   onOpenFile,
+  onOpenArtifact,
 }: {
   env: string
   chat: Chat
@@ -112,12 +116,31 @@ export function ChatThread({
   onShowChanges: (turnId: string, file?: string) => void
   /** Opens a file a message mentions beside the chat; without, mentions link to the sandbox. */
   onOpenFile?: (path: string) => void
+  /** Opens an artifact of the chat at a version beside it. */
+  onOpenArtifact?: (path: string, version: string) => void
 }) {
   const teammates = $api.useQuery("get", "/api/environments/{env}/teammates", {
     params: { path: { env } },
   })
-  const teammateName =
-    teammates.data?.find((t) => t.id === chat.teammateId)?.name ?? "Teammate"
+  const teammate = teammates.data?.find((t) => t.id === chat.teammateId)
+  const teammateName = teammate?.name ?? "Teammate"
+  // The artifacts the chat's turns pushed, read again as each turn ends: its push or the
+  // rescue of its work to wip/ is in the Studio repository by then, or a moment after.
+  const artifacts = useArtifacts(
+    env,
+    chat.teammateId,
+    chat.id,
+    !!teammate?.studioRepo
+  )
+  const ended = log.turns.filter((t) => t.endedAt).length
+  const { refetch } = artifacts
+  const enabled = !!teammate?.studioRepo
+  useEffect(() => {
+    if (!enabled) return
+    void refetch()
+    const t = setTimeout(() => void refetch(), 3000)
+    return () => clearTimeout(t)
+  }, [ended, enabled, refetch])
   return (
     <ChatLog
       env={env}
@@ -129,6 +152,8 @@ export function ChatThread({
       label={(t) => requestLabel(log.items, t)}
       onShowChanges={onShowChanges}
       onOpenFile={onOpenFile}
+      artifacts={artifacts.data?.artifacts}
+      onOpenArtifact={onOpenArtifact}
       earlier={log.earlier}
       loadingEarlier={log.loadingEarlier}
       onLoadEarlier={log.loadEarlier}
@@ -146,6 +171,8 @@ function ChatLog({
   label,
   onShowChanges,
   onOpenFile,
+  artifacts,
+  onOpenArtifact,
   earlier,
   loadingEarlier,
   onLoadEarlier,
@@ -159,6 +186,9 @@ function ChatLog({
   label: (t: ChatTurn) => string
   onShowChanges: (turnId: string, file?: string) => void
   onOpenFile?: (path: string) => void
+  /** The chat's artifacts: each turn that made a version of one shows its card. */
+  artifacts?: Artifact[]
+  onOpenArtifact?: (path: string, version: string) => void
   /** The turns whose items aren't loaded yet. */
   earlier: ChatTurn[]
   loadingEarlier: boolean
@@ -270,6 +300,14 @@ function ChatLog({
                     const turn = turnById.get(first.turnId)
                     const lastOfTurn =
                       turnOf(entries.at(i + 1)) !== first.turnId
+                    const made =
+                      lastOfTurn &&
+                      turn?.endedAt &&
+                      artifacts?.some((a) =>
+                        a.versions.some((v) => v.turn === turn.id)
+                      )
+                        ? turn
+                        : undefined
                     const footer =
                       lastOfTurn &&
                       turn?.endedAt &&
@@ -351,6 +389,19 @@ function ChatLog({
                               turns={turns}
                               label={label}
                               onShowChanges={onShowChanges}
+                            />
+                          </MessageScrollerItem>
+                        )}
+                        {made && artifacts && (
+                          <MessageScrollerItem
+                            className={cn(made.undoneAt && "opacity-50")}
+                          >
+                            <ArtifactCards
+                              env={env}
+                              teammate={chat.teammateId}
+                              turnId={made.id}
+                              artifacts={artifacts}
+                              onOpen={onOpenArtifact}
                             />
                           </MessageScrollerItem>
                         )}

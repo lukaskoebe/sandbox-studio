@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Artifacts.** Pages, markdown, SVG, pictures, tables and JSON a teammate pushes to its Studio
+  repository show as cards in the chat with a live preview, and in a new Artifacts tab beside
+  Changes and Files: versions, Compare, a full view with the version list, and Download as one
+  HTML file. Pages run sandboxed on their own opaque origin: they can't reach Studio, open
+  popups or leave their frame, and a link out asks first. Studio serves a suggested look
+  (`theme.v1.css`, `base.v1.css`) and Chart.js, D3, Mermaid and Papa Parse locally, never from a
+  CDN. The push check finds broken links in HTML too.
 ## v0.42.0 — 2026-12-12
 
 - **Studio repository (experiment).** A switch in a teammate's settings gives it a git

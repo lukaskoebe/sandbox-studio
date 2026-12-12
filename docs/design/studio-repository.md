@@ -127,7 +127,7 @@ Each problem has a code:
 | `section` | a read-only section changed, or added | 0 |
 | `size` | a file over 5 MiB (the push stays at most 100 MiB) | 0 |
 | `secret` | credential-shaped text (`memory.CredentialLike`, private key blocks) | 0 |
-| `link` | a relative markdown link in a changed file that doesn't resolve; a removed file still linked to | 0 |
+| `link` | a relative link in a changed markdown, HTML or SVG file that doesn't resolve (in a page its `href`, `src`, `poster` and `data` too, and `/_studio/` names); a removed file still linked to | 0 |
 | `cron`, `front-matter`, `yaml`, `page` | per type: cron syntax, task and page front matter, YAML against its schema, page sizes | 1–3 |
 | `author` | a commit not authored by the pushing teammate's identity | 1 |
 
@@ -325,7 +325,162 @@ note), and `…/repository/raw` (pictures inline, everything else as an attachme
 for `wip/` branches with the chat they came from, a file rendered (markdown) or highlighted, its
 source and history. A report's relative links open the files they name, a stale-marked one
 shows its title, and one whose file is gone is struck through; relative pictures show from the
-raw endpoint. HTML files show as source: rendering one is postponed (see below).
+raw endpoint. Pages, SVG, tables and JSON show through the artifact viewer (below).
+
+### Artifacts
+
+Like Claude's artifacts: the pages, markdown, SVG, pictures, CSV/TSV tables and JSON a teammate
+writes in its Studio repository, rendered beside the chat, each with its versions. Nothing new is
+stored: the repository is the record.
+
+**What counts** (`internal/studiorepo/artifacts.go`): a file Studio renders (by extension:
+`.html`/`.htm`, `.md`, `.svg`, `.png`/`.jpg`/`.gif`/`.webp`, `.csv`/`.tsv`, `.json`) under
+`one-time/`, `projects/` or `tasks/<name>/notes/`, Studio's READMEs aside, that is on main's tip
+or a `wip/` branch's tip. A version is a commit that changed it: on main, one whose file differs
+from every parent's (history simplified as `git log -- <path>` does, so a merge that only brings
+a branch's version in isn't one; Studio's stale-mark commits are). Commits only on `wip/<chat>`
+(found against main, `newCommits`) are versions too, marked unpushed. Each version has its `Chat:`
+trailer, its author class (teammate, Studio, you, other) and `+added −deleted` lines (texts up to
+512 KiB, 32 MiB a listing); its number counts from the oldest. A listing walks at most 3000 of
+main's commits and says when it stopped (`truncated`). The title is a page's `<title>` or first
+`<h1>`, markdown's front-matter `title` or first heading, else the file's name.
+
+**API** (`internal/api/artifacts.go`, all Read-tier):
+
+- `GET …/teammates/{id}/artifacts[?chat=]`: newest first; with a chat, only the artifacts with a
+  version from it, and each such version names the chat's turn it came from: the last turn started
+  at or before the commit's time, else the first (git keeps whole seconds, so a turn's start counts
+  by its second). The chat must be the teammate's.
+- `GET …/teammates/{id}/artifact?path=&ref=`: one file at a branch or full commit: title, commit,
+  size, its links that don't resolve (the push's own link check on that tree), and `base`/`src`,
+  the address its version is served at. 422 for a file Studio doesn't render.
+- `GET …/teammates/{id}/artifact/download?path=&ref=`: one file (below).
+- `GET /a/{token}/{path...}`: the version's files, and `GET /_studio/{name...}`: Studio's files
+  for pages. Both are plain routes in the Read tier (`plainTiers`), outside `/api`.
+
+**Isolation: an opaque origin on Studio's own host.** No second host or port: Studio serves a
+version's files under `/a/<token>/`, and every answer there carries
+
+```
+Content-Security-Policy: sandbox allow-scripts; default-src 'none';
+  script-src <origin>/a/<token>/ <origin>/_studio/ 'unsafe-inline'; style-src (same);
+  img-src (same) data: blob:; font-src (same) data:; media-src (same) data: blob:;
+  connect-src <origin>/a/<token>/; form-action 'none'; base-uri 'none'; frame-ancestors <origin>;
+  webrtc 'block'
+X-Content-Type-Options: nosniff; Referrer-Policy: no-referrer; Access-Control-Allow-Origin: *
+Allow-CSP-From: <origin>; Cache-Control: private, no-cache; ETag: <commit, path, token, look>
+```
+
+The `sandbox` directive gives the document an opaque origin whether it is framed or opened as a
+tab of its own, so it has no cookies and no storage (both throw), and the browser sends no cookie
+with what it requests from Studio as a cross-origin page; the frame has `sandbox="allow-scripts"`
+as well. No popups: Studio opens a link the user agreed to itself, from its own page. The sources name Studio's origin and the token
+path rather than `'self'`, which for an opaque origin would match nothing in some browsers and the
+whole host in others: a page loads and `fetch()`es only its own version's files and Studio's
+`/_studio/` files. `Access-Control-Allow-Origin: *` is what lets an opaque origin read those (no
+credentials, nothing else served there). The API stays out of reach three ways: `connect-src`
+doesn't name `/api`; the session cookie is `SameSite=Strict` and an opaque origin's requests are
+cross-site, so `/api` answers 401; and the API's Origin guard refuses unsafe methods whose
+`Origin` is foreign or `null`. The internet is out by `default-src 'none'` and the missing
+`connect-src` hosts (and `webrtc 'block'`, where a browser knows it, for peer connections).
+`frame-ancestors` keeps the page out of other sites' frames. The browser asks again each time
+it uses an address (`no-cache`, answered 304 by the ETag), so a page isn't served from its cache
+once its grant ended.
+
+What the policy can't stop is a page moving its own frame to another address
+(`location = "https://elsewhere/?d=…"`), which would carry what the page knows out and could show
+a page of someone else's inside Studio. Studio's frame works against it two ways. The iframe has
+a `csp` attribute (CSP Embedded Enforcement, Chromium) with the address's policy, which Studio's
+answers accept by `Allow-CSP-From`; an address elsewhere doesn't, so Chromium doesn't load it.
+And Studio's frame script says hello as each page loads: a load without one is a page that left,
+and the frame shows "This page tried to leave for another address" with **Show it again** instead.
+In browsers without the attribute the first request of such a navigation still goes out, with
+what the page put in its address; the notice comes after. A page opened by **Open in new tab** is
+a page of its own in the browser, with the same policy but nobody watching its navigation.
+
+The token is a grant for (teammate, commit): 20 random bytes, the same token for the same session
+or paired device, environment, teammate and commit, so the browser's cache works across views.
+Grants live in memory (at most 4096, the oldest quarter dropped past that), each tied to the web
+session or paired device that asked: it ends with it (logout, expiry, unpairing), and a restart
+ends all; the viewer asks for a fresh one. A dead token answers 404 "This address has expired".
+A token pins a commit, so the page a link shows can't change under it, and a path is looked up
+in that commit's tree alone, so `..` leads nowhere else (the mux cleans such paths first). The
+token is no credential: it opens nothing but those files.
+
+**Studio's files for pages** (`internal/artifacts`, embedded, under `/_studio/`, immutable, gzip):
+`theme.v1.css` (Studio's colours and fonts as variables: `--bg`, `--fg`, `--muted-fg`, `--card`,
+`--border`, `--primary`, `--good`/`--warning`/`--critical`, `--chart-1`…`--chart-8`, fonts and
+radius; light and dark from the system, or what the viewer asks for; Pixel or Quiet), `base.v1.css`
+(element styles, and the classes `stats`/`stat` number tiles, `callout` with `good`/`warning`/
+`critical`, `grid`, `chart`, `muted`, `num`), `charts.v1.js` (Chart.js and Mermaid defaults from
+the theme: series colours in their fixed order, grid, fonts), the libraries, their licences and
+the two fonts. Versioned names never change; a new look is `theme.v2.css`. Nothing is forced:
+Studio adds only `frame.v1.js` to an HTML page it serves (right after `<head>`), which says hello
+to Studio's frame, sets `data-studio-theme`/`data-studio-style` on `<html>` from the viewer's
+`?theme=&style=` and, in
+Studio's frame, hands link clicks to Studio. The series colours were checked with the dataviz
+validator against both surfaces (light `#008ba0 #f47230 #257de0 #f2a600 #ee7fac #008a17 #6a4ce2
+#ec4647` on white; dark `#2aa5b6 #e76624 #338ced #d28e05 #e24d8b #0aac23 #9887ef #eb6263` on
+`#151b1e`). The READMEs of `one-time/` and `projects/` tell the agent all this: one self-contained
+file, no CDN, the link lines, the variables and classes, the libraries.
+
+| Library | Version | Licence | Why |
+|---|---|---|---|
+| Chart.js (`lib/chart-4.6.3.min.js`) | 4.6.3 | MIT | the charts an agent reaches for first; canvas, small, no dependencies |
+| D3 (`lib/d3-7.9.2.min.js`) | 7.9.2 | ISC | anything Chart.js doesn't draw: maps, trees, custom SVG |
+| Mermaid, tiny build (`lib/mermaid-12.4.1.tiny.js`) | 12.4.1 | MIT | diagrams from text, which agents write well; the tiny build (3.0 MB, 840 KB gzipped, against 5.7 MB) leaves out mindmap, architecture and KaTeX |
+| Papa Parse (`lib/papaparse-5.7.1.min.js`) | 5.7.1 | MIT | CSV a page fetches beside it, quoted fields and all |
+
+Their hashes are pinned in a test (`TestLibrariesArePinned`); they came from the npm tarballs.
+
+**Links** (`frame.v1.js`, `web/src/components/artifacts/viewer.tsx`): a click on a link to a file
+of the same version opens that file in the viewer (a link to a file not in the version says so);
+any other link asks each time, showing the address, and opens in a new tab without opener or
+referrer. The page's own handlers run first, and one that prevents the default keeps its click.
+Markdown's relative links work the same way. The push's `link` check reads pages' and SVGs'
+`href`, `src`, `xlink:href`, `poster` and `data`: a relative one that doesn't resolve is an error,
+an unknown `/_studio/` name too, any other absolute path a warning (it resolves nowhere useful);
+the viewer shows a version's remaining ones as "N links don't resolve".
+
+**Download**: an HTML artifact downloads as one plain HTML file (`artifacts.Download`): its
+stylesheets and scripts (Studio's and its own) written in, CSS `url()`s and pictures as `data:`
+addresses, and the version's files its scripts name by a quoted relative path (CSV, JSON, text,
+pictures…) up to 1 MB each and 16 MB in all, served to its `fetch()` and `XMLHttpRequest` from
+blob URLs by a small shim; larger ones are named in a comment at the top. Each file is written
+in once (a second `<script>` or stylesheet of the same file is dropped), and everything taken in,
+Studio's files too, counts against the 16 MB, so a download stays under 24 MB. The file carries a
+`<meta http-equiv="Content-Security-Policy">` first in its `<head>` (`default-src 'none'`, inline
+scripts and styles, `data:` and `blob:` for what is written in): opened from the disk it reaches no
+network either. Other artifacts download as they are. No zip.
+
+**UI** (`web/src/components/artifacts/`): the computer screen has an Artifacts tab for a teammate
+with a Studio repository, while the computer is off too (`?tab=artifacts&artifact=<path>
+&version=<commit>&compare=<commit>&artifacts=all`). It lists this chat's artifacts or all the
+teammate's, by day; an artifact opens with a version picker (unpushed ones marked), Rendered or
+Source, Compare, Full view and a menu (Download, Open in new tab, Copy path, Show in the
+repository, Open its chat). Compare puts two pages, SVGs or pictures side by side (flipped one at
+a time when the panel is narrower than 44 rem, as on a phone), markdown as a word diff, tables by
+row and cell (rows matched by a unique first column, else by position), JSON and every source as
+a line diff. The full view adds the versions' rail; shift-click compares. In the chat, a turn
+whose push or end-of-turn rescue made a version shows a card per artifact under it: kind, title,
+file, `new` or `vN · +a −d`, Open; a page, SVG or picture shows a live preview, the artifact
+itself laid out at 1024 px and scaled, in the same sandbox (`allow-scripts` only), loaded when
+the card nears the view, inert. The thread reads the chat's artifacts again as each turn ends.
+On a phone the screen is the full-screen sheet it already is. The repository sheet shows pages,
+SVG, tables and JSON through the same viewer, with Source.
+
+**Decisions taken here**: no environment-wide artifacts page and no postMessage from a page to the
+composer (the user's call, 2026-12-12); no stored thumbnails, the preview is live; grants in
+memory rather than signed tokens, so a restart or logout ends them without a key to manage;
+SVG gets no frame script (it has no `<head>`), so its links aren't routed through Studio and its
+frame isn't watched for leaving (the `csp` attribute still applies). A page's messages count only
+right after the user used its frame (it has the focus and the browser counts a recent click or
+key), once a second at most; while a link is asked about, its address is fixed and other asks are
+dropped, and the focus doesn't go back to the frame after, so asking again takes another click.
+Only `http:`, `https:` and `mailto:` links are asked about. The line under a page says "sandboxed ·
+can't reach Studio", which is what holds: no cookies, storage, Studio or subresources from the
+internet; its tooltip names the navigation limit above. The link check suggests a name only for
+links and names of at most 255 bytes, and stops at 200 problems a file.
 
 ### Phase 2
 
@@ -443,10 +598,6 @@ against the files.
 
 ### Not built yet
 
-- Rendering an HTML report (`one-time/<date>/report.html`): it needs a sandboxed frame on its own
-  origin, a security posture for the user to decide. Until then it shows as source and downloads.
 - The per-type checks (`cron`, YAML schemas) and everything of phases 3–5.
 - Retiring the memory tools after their wrapper release, and the database rows of moved
   teammates after the release that keeps them.
-- A page's fact lines are part of its compiled truth, so the memory panel shows them in the
-  text and again under Facts.

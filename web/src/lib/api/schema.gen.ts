@@ -3531,6 +3531,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{id}/artifact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open an artifact of a teammate's Studio repository
+         * @description A file Studio shows rendered (a page, markdown, SVG, picture, table or JSON) at a branch or commit: its title, the links of it that don't resolve, and the address its version is served at for the viewer, /a/<token>/, good for as long as this session or paired device is.
+         */
+        get: operations["getTeammateArtifact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/teammates/{id}/artifact/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download an artifact as one file
+         * @description An HTML artifact as one plain HTML file: the stylesheets and scripts it links, Studio's and its own, written in, its pictures as data: addresses, and the files of its version its scripts name, up to 1 MB each, as data its fetch() calls get; larger ones are named in a comment at the top. Any other file as it is.
+         */
+        get: operations["downloadTeammateArtifact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/teammates/{id}/artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The artifacts of a teammate's Studio repository
+         * @description Pages, markdown, SVG, pictures, tables and JSON in one-time/, projects/ and tasks/<name>/notes/, newest first, each with its versions: the commits that changed it, main's and those of wip/ branches main doesn't have. With chat, only those a version of came from that chat.
+         */
+        get: operations["listTeammateArtifacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{id}/copy": {
         parameters: {
             query?: never;
@@ -3679,7 +3739,7 @@ export interface paths {
         get: operations["readTeammateRepositoryFile"];
         /**
          * Edit a file of a teammate's Studio repository
-         * @description Commits your edit of a file on main, by you, through the checks a push gets; a memory page or memory/inbox.md of a teammate whose memory lives in the repository is checked as memory and read into the index at once. 409 when the file changed since base; 422 with the checks' findings when they refuse it.
+         * @description Commits your edit of a file on main, by you, through the checks a push gets; a memory page or memory/inbox.md of a teammate whose memory lives in the repository is checked as memory and read into the index at once. A file Studio writes is never edited here; a gated file, or one only comments may change in, needs a passkey check from a paired device, as the settings it stands for do. 409 when the file changed since base; 422 with the checks' findings when they refuse it.
          */
         put: operations["editTeammateRepositoryFile"];
         post?: never;
@@ -5393,6 +5453,74 @@ export interface components {
             op: "replace" | "add" | "remove";
             /** @description A JSON Pointer into the arguments, as /title or /labels/1 */
             path: string;
+        };
+        Artifact: {
+            /** @enum {string} */
+            kind: "html" | "markdown" | "svg" | "image" | "table" | "json";
+            path: string;
+            /** @description The page's <title> or first heading, else the file's name */
+            title: string;
+            /** @description Newest first */
+            versions: components["schemas"]["ArtifactVersion"][];
+            /**
+             * Format: date-time
+             * @description Its newest version's time
+             */
+            when: string;
+            /** @description Only on a wip/ branch: saved at the end of a turn, not pushed to main */
+            wip: boolean;
+        };
+        ArtifactFile: {
+            /** @description Where this version's files are served for the viewer: /a/<token>/ */
+            base: string;
+            /** @description The commit it is read at */
+            commit: string;
+            /** @enum {string} */
+            kind: "html" | "markdown" | "svg" | "image" | "table" | "json";
+            /** @description Its links that don't resolve in this version, as the push's link check says */
+            links: components["schemas"]["ArtifactLink"][];
+            path: string;
+            /** Format: int64 */
+            size: number;
+            /** @description This file under base */
+            src: string;
+            title: string;
+        };
+        ArtifactLink: {
+            /** Format: int64 */
+            line: number;
+            message: string;
+            /** @enum {string} */
+            severity: "error" | "warning";
+        };
+        ArtifactVersion: {
+            /** Format: int64 */
+            added: number;
+            authorEmail: string;
+            authorName: string;
+            body?: string;
+            branch?: string;
+            /**
+             * @description Who committed it
+             * @enum {string}
+             */
+            by: "teammate" | "studio" | "you" | "other";
+            chat?: string;
+            counted: boolean;
+            /** Format: int64 */
+            deleted: number;
+            hash: string;
+            /** Format: int64 */
+            n: number;
+            new: boolean;
+            note?: string;
+            /** Format: int64 */
+            parents: number;
+            subject: string;
+            /** @description With chat: the turn of that chat it came from */
+            turn?: string;
+            /** Format: date-time */
+            when: string;
         };
         AskInBody: {
             question: string;
@@ -8705,6 +8833,12 @@ export interface components {
             baseUrl: string;
             /** @description A saved OpenAI-compatible provider whose stored key lists, when no key is given. Its base URL must be the one given. */
             providerId?: string;
+        };
+        ListOutBody: {
+            /** @description Newest first */
+            artifacts: components["schemas"]["Artifact"][];
+            /** @description main's history is longer than Studio reads for this; the oldest versions may be missing */
+            truncated: boolean;
         };
         Log: {
             chat: components["schemas"]["Chat"];
@@ -21884,6 +22018,121 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getTeammateArtifact: {
+        parameters: {
+            query: {
+                /** @description The file's path in the repository */
+                path: string;
+                /** @description A branch, or a full commit hash; main when empty */
+                ref?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactFile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    downloadTeammateArtifact: {
+        parameters: {
+            query: {
+                /** @description The file's path in the repository */
+                path: string;
+                /** @description A branch, or a full commit hash; main when empty */
+                ref?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listTeammateArtifacts: {
+        parameters: {
+            query?: {
+                /** @description Only the artifacts a version of came from this chat, each of its versions with the turn it came from */
+                chat?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOutBody"];
+                };
             };
             /** @description Error */
             default: {

@@ -1,0 +1,136 @@
+/*
+ * Sandbox Studio's look as CSS variables, for artifacts: /_studio/theme.v1.css.
+ * Link it and use the variables; nothing here styles an element (base.v1.css does that).
+ * Light by default, dark when the system is, and what Studio's viewer asks for:
+ * <html data-studio-theme="light|dark" data-studio-style="pixel|quiet">.
+ * This file never changes once shipped; a new look ships as theme.v2.css.
+ */
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("fonts/instrument-sans-latin-wght-normal.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #f8fafa;
+  --fg: #172024;
+  --muted-fg: #56636b;
+  --card: #ffffff;
+  --muted: #eef1f2;
+  --border: #bfc8cc;
+  --primary: #0f7686;
+  --primary-fg: #ffffff;
+  --accent: #e8edef;
+  --grid: #e3e8ea;
+  --axis: #aab4b9;
+  /* Status: never a series colour; pair each with an icon or a word. */
+  --good: #0a7d1c;
+  --warning: #9a6700;
+  --critical: #c42b2c;
+  --good-bg: #e6f4e8;
+  --warning-bg: #fbf1dc;
+  --critical-bg: #fbe7e7;
+  /* Series, in this order, never cycled: past eight fold into "Other". */
+  --chart-1: #008ba0;
+  --chart-2: #f47230;
+  --chart-3: #257de0;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --chart-6: #008a17;
+  --chart-7: #6a4ce2;
+  --chart-8: #ec4647;
+  --font-sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono:
+    "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  /* Pixel, Studio's default style: square, mono headings, hard shadows. */
+  --font-heading: var(--font-mono);
+  --radius: 0;
+  --shadow: 2px 2px 0 rgb(23 32 36 / 16%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-studio-theme="light"])) {
+    color-scheme: dark;
+    --bg: #0f1416;
+    --fg: #e1e7ea;
+    --muted-fg: #93a1a9;
+    --card: #151b1e;
+    --muted: #172024;
+    --border: #34414a;
+    --primary: #5cc3d1;
+    --primary-fg: #06181b;
+    --accent: #1d272b;
+    --grid: #232d32;
+    --axis: #4a5961;
+    --good: #53c556;
+    --warning: #fbb315;
+    --critical: #f07071;
+    --good-bg: #13261a;
+    --warning-bg: #2a2210;
+    --critical-bg: #2e1616;
+    --chart-1: #2aa5b6;
+    --chart-2: #e76624;
+    --chart-3: #338ced;
+    --chart-4: #d28e05;
+    --chart-5: #e24d8b;
+    --chart-6: #0aac23;
+    --chart-7: #9887ef;
+    --chart-8: #eb6263;
+    --shadow: 2px 2px 0 rgb(0 0 0 / 55%);
+  }
+}
+:root[data-studio-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1416;
+  --fg: #e1e7ea;
+  --muted-fg: #93a1a9;
+  --card: #151b1e;
+  --muted: #172024;
+  --border: #34414a;
+  --primary: #5cc3d1;
+  --primary-fg: #06181b;
+  --accent: #1d272b;
+  --grid: #232d32;
+  --axis: #4a5961;
+  --good: #53c556;
+  --warning: #fbb315;
+  --critical: #f07071;
+  --good-bg: #13261a;
+  --warning-bg: #2a2210;
+  --critical-bg: #2e1616;
+  --chart-1: #2aa5b6;
+  --chart-2: #e76624;
+  --chart-3: #338ced;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+  --chart-7: #9887ef;
+  --chart-8: #eb6263;
+  --shadow: 2px 2px 0 rgb(0 0 0 / 55%);
+}
+
+/* Quiet, Studio's other style: rounded, sans headings, soft shadows, lighter borders. */
+:root[data-studio-style="quiet"] {
+  --font-heading: var(--font-sans);
+  --radius: 0.375rem;
+  --border: #dbe1e4;
+  --shadow: 0 1px 3px rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-studio-style="quiet"]:where(:not([data-studio-theme="light"])) {
+    --border: #263035;
+  }
+}
+:root[data-studio-style="quiet"][data-studio-theme="dark"] {
+  --border: #263035;
+}

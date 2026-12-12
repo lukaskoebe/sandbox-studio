@@ -15,6 +15,7 @@ import { ComputerMenu } from "@/components/computer/computer-menu"
 import { ComputerDetails } from "@/components/computer/details"
 import { Terminals } from "@/components/computer/terminals"
 import { PreviewPanel, PreviewsOff } from "@/components/chat/preview-panel"
+import { ArtifactsPanel } from "@/components/artifacts/panel"
 import { isGitApproval } from "@/components/git-review"
 import { MergeBanner } from "@/components/merge-fork"
 import {
@@ -116,20 +117,29 @@ export function ComputerScreen({
         (a) => a.environmentId === env && isBrowserAsk(a, owner.id)
       ).length
     : 0
+  // A teammate's artifacts: the pages and reports it writes in its Studio repository.
+  const artifacts = !!owner?.studioRepo
   const tabs: ScreenTab[] = [
     "terminal",
     ...(owner ? (["browser"] as const) : []),
     ...(previewTab ? (["preview"] as const) : []),
     "files",
     "changes",
+    ...(artifacts ? (["artifacts"] as const) : []),
     "details",
   ]
   const on = p === "ready"
-  // Details works while the computer is off, and the teammate's browser runs in a VM of its own.
+  // Details works while the computer is off, the teammate's browser runs in a VM of its own, and
+  // its artifacts are in its Studio repository on the host.
   const shown: ScreenTab[] = on
     ? tabs
     : owner && sb.status !== "creating" && sb.status !== "failed"
-      ? ["terminal", "browser", "details"]
+      ? [
+          "terminal",
+          "browser",
+          ...(artifacts ? (["artifacts"] as const) : []),
+          "details",
+        ]
       : sb.status !== "creating"
         ? ["terminal", "details"]
         : []
@@ -311,7 +321,9 @@ export function ComputerScreen({
         <MergeBanner env={env} sandbox={sb} />
         <RebaseFailedAlert env={env} sandbox={sb} />
         <Display
-          off={!on && tab !== "browser" && tab !== "details"}
+          off={
+            !on && tab !== "browser" && tab !== "details" && tab !== "artifacts"
+          }
           terminal={on && tab === "terminal"}
         >
           {tab === "details" ? (
@@ -321,6 +333,23 @@ export function ComputerScreen({
                 sandbox={sb}
                 owner={owner}
                 onPreview={(port) => onChange({ tab: "preview", port })}
+              />
+            </ErrorBoundary>
+          ) : tab === "artifacts" && owner ? (
+            <ErrorBoundary label="the artifacts" resetKey={search.artifact}>
+              <ArtifactsPanel
+                env={env}
+                teammate={owner}
+                chatId={thread?.chat.id}
+                search={search}
+                full={!!search.full}
+                onChange={({ full, push, ...rest }) =>
+                  onChange(
+                    full !== undefined
+                      ? { full, ...rest }
+                      : { ...rest, tab: "artifacts", push }
+                  )
+                }
               />
             </ErrorBoundary>
           ) : sb.status === "creating" || sb.status === "failed" ? (

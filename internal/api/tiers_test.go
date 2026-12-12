@@ -175,6 +175,8 @@ func TestRouteTiers(t *testing.T) {
 		{"POST", "/api/openapi.json", remote.Local},
 		{"GET", "/", remote.Read},
 		{"GET", "/e/main/home", remote.Read},
+		{"GET", "/a/token/one-time/2026-12-12/disk.html", remote.Read},
+		{"GET", "/_studio/theme.v1.css", remote.Read},
 	} {
 		if got := tier(httptest.NewRequest(c.method, c.path, nil)); got != c.want {
 			t.Errorf("%s %s: %s, want %s", c.method, c.path, got, c.want)
