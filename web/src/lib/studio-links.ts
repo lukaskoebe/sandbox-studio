@@ -97,7 +97,12 @@ const tabNames: Record<ScreenTab, string> = {
   changes: "Changes",
   details: "Details",
 }
-const viewNames = { tasks: "Tasks", memory: "Memory", settings: "Settings" }
+const viewNames = {
+  tasks: "Tasks",
+  memory: "Memory",
+  repository: "Studio repository",
+  settings: "Settings",
+}
 
 /**
  * The chip's label, from the place alone: the agent's link text never shows, so a link can't

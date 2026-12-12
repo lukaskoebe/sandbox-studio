@@ -76,7 +76,12 @@ export function screenSearch(s: Record<string, unknown>): ScreenSearch {
 }
 
 /** The teammate's settings page, or one of the sheets over it. */
-export const profileViews = ["tasks", "memory", "settings"] as const
+export const profileViews = [
+  "tasks",
+  "memory",
+  "repository",
+  "settings",
+] as const
 export type ProfileView = (typeof profileViews)[number]
 
 /**

@@ -42,6 +42,15 @@ export const WikiLinks = createContext<
 >(null)
 
 /**
+ * Opens the relative links of a file of a repository, such as a report's [notes](../notes.md),
+ * where the file is shown: href as written, title its "title" if it has one. It returns null
+ * for a link it leaves as other links are. Without it, they are.
+ */
+export const RelativeLinks = createContext<
+  ((href: string, label: ReactNode, title?: string) => ReactNode | null) | null
+>(null)
+
+/**
  * Shows the pictures a message writes as ![what it shows](src), src as written. It returns null
  * for one it doesn't show, which then stays a link when src is a web address and as written
  * otherwise, as every picture does without it.
@@ -359,7 +368,7 @@ export function CodeBlock({
 // that far ahead: unbounded, each scanned to the paragraph's end, quadratic in its length.
 // A longer span shows its markers as written.
 const inlinePattern =
-  /(`+)([\s\S]{0,1000}?[^`])\1(?!`)|\*\*([\s\S]{1,500}?)\*\*|__([\s\S]{1,500}?)__|(?<![\w*])\*(?!\s)([\s\S]{1,500}?)(?<!\s)\*(?!\w)|(?<!\w)_(?!\s)([\s\S]{1,500}?)(?<!\s)_(?!\w)|\[([^\]]{1,500})\]\(([^)\s]+)\)|(?<![\w./@:-])((?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d{1,5}(?:\/(?:[^\s<>()]*[^\s<>().,;:!?'"])?)?)(?![\w:])|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\[\[([^[\]|\n]{1,128})(?:\|([^[\]\n]{1,200}))?\]\]|!\[([^\]\n]{0,500})\]\((?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\)|(?<![\w./~@:%+-])((?:~\/|\.{1,2}\/|\/)?(?:[\w@%+-][\w.@%+-]*\/)*[\w@%+-][\w.@%+-]*\.(?:[mM][dD]x?|markdown))(?!\.?[\w/-])/
+  /(`+)([\s\S]{0,1000}?[^`])\1(?!`)|\*\*([\s\S]{1,500}?)\*\*|__([\s\S]{1,500}?)__|(?<![\w*])\*(?!\s)([\s\S]{1,500}?)(?<!\s)\*(?!\w)|(?<!\w)_(?!\s)([\s\S]{1,500}?)(?<!\s)_(?!\w)|\[([^\]]{1,500})\]\(([^)\s]+)(?:\s+"[^"\n]{0,300}")?\)|(?<![\w./@:-])((?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d{1,5}(?:\/(?:[^\s<>()]*[^\s<>().,;:!?'"])?)?)(?![\w:])|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\[\[([^[\]|\n]{1,128})(?:\|([^[\]\n]{1,200}))?\]\]|!\[([^\]\n]{0,500})\]\((?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\)|(?<![\w./~@:%+-])((?:~\/|\.{1,2}\/|\/)?(?:[\w@%+-][\w.@%+-]*\/)*[\w@%+-][\w.@%+-]*\.(?:[mM][dD]x?|markdown))(?!\.?[\w/-])/
 
 // Longer text stays plain: even linear, the pattern takes a while over it, and a paragraph that
 // long is a pasted log or file rather than prose.
@@ -415,20 +424,20 @@ function inline(text: string): ReactNode[] {
     } else if (m[7] !== undefined) {
       const local = parseSandboxLocalLink(m[8] ?? "")
       const file = local ? undefined : markdownFile(m[8] ?? "")
+      const label = inline(m[7])
+      const title = /\s+"([^"\n]*)"\)$/.exec(m[0] ?? "")?.[1]
       out.push(
-        local ? (
-          <PreviewLink key={k} {...local} href={m[8]}>
-            {inline(m[7])}
-          </PreviewLink>
-        ) : file ? (
-          <FileLink key={k} path={file}>
-            {inline(m[7])}
-          </FileLink>
-        ) : (
-          <SafeLink key={k} href={m[8] ?? ""}>
-            {inline(m[7])}
-          </SafeLink>
-        )
+        <RelativeLink key={k} href={m[8] ?? ""} label={label} title={title}>
+          {local ? (
+            <PreviewLink {...local} href={m[8]}>
+              {label}
+            </PreviewLink>
+          ) : file ? (
+            <FileLink path={file}>{label}</FileLink>
+          ) : (
+            <SafeLink href={m[8] ?? ""}>{label}</SafeLink>
+          )}
+        </RelativeLink>
       )
     } else if (m[9] !== undefined) {
       const local = parseSandboxLocalLink(m[9])
@@ -480,6 +489,22 @@ function inline(text: string): ReactNode[] {
     rest = rest.slice(m.index + (m[0] ?? "").length)
   }
   return out
+}
+
+/** A link as RelativeLinks opens it, or else as children render it. */
+function RelativeLink({
+  href,
+  label,
+  title,
+  children,
+}: {
+  href: string
+  label: ReactNode
+  title?: string
+  children: ReactNode
+}) {
+  const open = useContext(RelativeLinks)
+  return <>{open?.(href, label, title) ?? children}</>
 }
 
 function WikiLink({

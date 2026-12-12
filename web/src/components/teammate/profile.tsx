@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react"
 import { ArrowLeftIcon } from "@phosphor-icons/react"
 import { TeammateMemory } from "@/components/teammate/memory"
+import { TeammateRepositoryFiles } from "@/components/teammate/repository"
 import { TeammateSettings } from "@/components/teammate/settings"
 import { TeammateTasks } from "@/components/teammate/tasks"
 import { TeammateAvatar } from "@/components/teammate-avatar"
@@ -35,6 +36,11 @@ const sheets: Record<
     description:
       "Only this teammate sees its own memory, and your edits outrank anything inferred.",
   },
+  repository: {
+    title: (name) => `${name}'s Studio repository`,
+    description:
+      "What its computers keep at ~/studio: notes, reports and projects, as main has them, and what a turn left unpushed.",
+  },
   settings: {
     title: (name) => `${name}'s settings`,
     description: "Who it is, the agent it runs, and what it may do.",
@@ -62,8 +68,8 @@ export function ProfileSettingsPage({
   onOpen: Open
   /** Leaves the settings for where they were opened from, as Esc does. */
   onBack: () => void
-  /** Opens the teammate's memory or tasks, from the row of that name. */
-  onView: (view: "memory" | "tasks") => void
+  /** Opens the teammate's memory, tasks or repository, from the row of that name. */
+  onView: (view: "memory" | "tasks" | "repository") => void
 }) {
   const meta = sheets.settings
   return (
@@ -120,20 +126,23 @@ export function ProfileSheet({
   section,
   back,
   onOpen,
+  onChat,
 }: {
   env: string
   teammate: Teammate
   view?: ProfileView
-  /** The memory's page or group that is open. */
+  /** The memory's page or group that is open, or the repository's file. */
   section?: string
   /** The settings row the sheet was opened from, which its back button returns to. */
   back?: string
   onOpen: Open
+  /** Opens one of the teammate's chats. */
+  onChat: (chat: string) => void
 }) {
   // The sheet keeps its content while it slides out.
   const [shown, setShown] = useState<ProfileView>()
   // The settings are a page of their own (ProfileSettingsPage).
-  const open = view === "tasks" || view === "memory"
+  const open = view === "tasks" || view === "memory" || view === "repository"
   if (open && view !== shown) setShown(view)
   const meta = shown ? sheets[shown] : undefined
 
@@ -141,8 +150,8 @@ export function ProfileSheet({
     <Sheet open={open} onOpenChange={(on) => !on && onOpen(undefined)}>
       <SheetContent
         side="right"
-        // Tasks and Memory take the same width, the one Memory's two columns need, so the
-        // sheet's edge stays put between them.
+        // Tasks, Memory and the repository take the same width, the one Memory's two columns
+        // need, so the sheet's edge stays put between them.
         className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-4xl"
       >
         {meta && (
@@ -175,6 +184,15 @@ export function ProfileSheet({
                   env={env}
                   id={teammate.id}
                   onCheckins={() => onOpen("settings", "checkins")}
+                />
+              )}
+              {shown === "repository" && (
+                <TeammateRepositoryFiles
+                  env={env}
+                  id={teammate.id}
+                  path={section ?? ""}
+                  onPath={(p) => onOpen("repository", p || undefined)}
+                  onChat={onChat}
                 />
               )}
               {shown === "memory" && (

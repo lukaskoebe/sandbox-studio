@@ -18,7 +18,7 @@ changes nothing; one Studio doesn't know stays plain text.
   studio:computer/<name>             a computer
   studio:computer/<name>/<tab>       its terminal, browser, preview, files, changes or details
   studio:teammate/<name>             a teammate
-  studio:teammate/<name>/<view>      its tasks, memory or settings
+  studio:teammate/<name>/<view>      its tasks, memory, repository or settings
   studio:review/<id>                 a code review
   studio:settings/<section>          general, updates, templates, runtime, ports, remote,
                                      environment, providers, forges, mcp, appearance or

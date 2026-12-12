@@ -239,7 +239,10 @@ export function TeammatePage({
     )
   // Memory or tasks opened from a settings row lead back to that row.
   const [settingsBack, setSettingsBack] = useState<string>()
-  const backable = search.profile === "memory" || search.profile === "tasks"
+  const backable =
+    search.profile === "memory" ||
+    search.profile === "tasks" ||
+    search.profile === "repository"
   if (settingsBack !== undefined && !backable && search.profile !== "settings")
     setSettingsBack(undefined)
   // Opening the settings is a step in the browser's history, so Back, Alt+← and a phone's back
@@ -248,7 +251,10 @@ export function TeammatePage({
     onSearch(
       {
         profile: view,
-        open: view === "settings" || view === "memory" ? section : undefined,
+        open:
+          view === "settings" || view === "memory" || view === "repository"
+            ? section
+            : undefined,
         from: view === "settings" ? search.from : undefined,
       },
       view === "settings" && !search.profile && "quiet"
@@ -331,6 +337,9 @@ export function TeammatePage({
       section={search.open}
       back={settingsBack}
       onOpen={profile}
+      onChat={(chat) =>
+        onSearch({ profile: undefined, open: undefined, thread: chat }, true)
+      }
     />
   )
   // The settings are a page of their own, in place of the conversation and the screen.

@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import {
   ArrowRightIcon,
   CaretRightIcon,
+  GitBranchIcon,
   MoonStarsIcon,
   PlusIcon,
 } from "@phosphor-icons/react"
@@ -491,9 +492,12 @@ export function TeammateRules({ env, id }: { env: string; id: string }) {
 export function TeammateRepository({
   env,
   teammate,
+  onFiles,
 }: {
   env: string
   teammate: Teammate
+  /** Opens the repository's files. */
+  onFiles?: () => void
 }) {
   const queryClient = useQueryClient()
   const set = $api.useMutation(
@@ -509,27 +513,36 @@ export function TeammateRepository({
     }
   )
   return (
-    <label className="flex items-start gap-2 text-xs">
-      <Checkbox
-        className="mt-0.5"
-        checked={teammate.studioRepo}
-        disabled={set.isPending}
-        onCheckedChange={(on) =>
-          set.mutate({
-            params: { path: { env, id: teammate.id } },
-            body: { on: on === true },
-          })
-        }
-      />
-      <span>
-        Keep a Studio repository
-        <span className="block text-caption text-muted-foreground">
-          An experiment: a git repository its computers clone at ~/studio for
-          notes, reports and projects. Studio checks every push and says what to
-          fix. Memory and tasks stay where they are.
+    <>
+      <label className="flex items-start gap-2 text-xs">
+        <Checkbox
+          className="mt-0.5"
+          checked={teammate.studioRepo}
+          disabled={set.isPending}
+          onCheckedChange={(on) =>
+            set.mutate({
+              params: { path: { env, id: teammate.id } },
+              body: { on: on === true },
+            })
+          }
+        />
+        <span>
+          Keep a Studio repository
+          <span className="block text-caption text-muted-foreground">
+            An experiment: a git repository its computers clone at ~/studio for
+            notes, reports and projects. Studio checks every push and says what
+            to fix. Memory and tasks stay where they are.
+          </span>
         </span>
-      </span>
-    </label>
+      </label>
+      {teammate.studioRepo && onFiles && (
+        <div>
+          <Button size="sm" variant="outline" onClick={onFiles}>
+            <GitBranchIcon /> Open the files
+          </Button>
+        </div>
+      )}
+    </>
   )
 }
 
