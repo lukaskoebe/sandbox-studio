@@ -27,7 +27,8 @@ push's answer.
 Bare repositories live in Studio's data directory, `<data>/studio-repos/<environment>/<teammate>.git`,
 and are served at the existing remote as `https://git.studio.internal/studio/teammate.git`: the
 sandbox names no teammate, Studio knows it from the channel (an `Authorization` header is never
-read). A forge the user named `studio` is shadowed only for teammates whose switch is on.
+read). The forge name `studio` is reserved: a new forge can't take it, and one named so
+before is shadowed only for teammates whose switch is on.
 
 ## Layout
 

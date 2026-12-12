@@ -1345,7 +1345,7 @@ func TestCheckForge(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"", "Upper", "-x", "a_b", strings.Repeat("a", 33)} {
+	for _, name := range []string{"", "Upper", "-x", "a_b", strings.Repeat("a", 33), agentproto.StudioForge} {
 		if _, err := CheckForge(name, KindForgejo, "https://codeberg.org", ""); !errors.Is(err, ErrInvalid) {
 			t.Errorf("name %q: %v", name, err)
 		}

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/dnsproxy"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
@@ -202,6 +203,9 @@ type ForgeURL struct {
 func CheckForge(name, kind, baseURL, username string) (ForgeURL, error) {
 	if !forgeName.MatchString(name) {
 		return ForgeURL{}, fmt.Errorf("%w: the name must be 1 to 32 lower-case letters, digits and dashes, starting with a letter or digit", ErrInvalid)
+	}
+	if name == agentproto.StudioForge {
+		return ForgeURL{}, fmt.Errorf("%w: the name %q is Studio's own: it serves each teammate's Studio repository; choose another", ErrInvalid, name)
 	}
 	switch kind {
 	case KindForgejo, KindGitHub, KindGitLab, KindHTTPS:
