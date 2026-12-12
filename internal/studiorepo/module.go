@@ -123,7 +123,8 @@ var Modules = []Module{
 		}},
 	{Name: "tools", Types: []FileType{
 		{Match: "tools/shell/**", Class: Generated, About: "the commands you have, such as studio, and how to use them"},
-		{Match: "tools/mcp/*.yaml", Class: Comments, About: "an MCP server's tools; add a comment such as `# note (<your name>, <yyyy-mm-dd>): …` beside a tool"},
+		{Match: "tools/mcp/*.yaml", Class: Comments, About: "an MCP server you have, a copy of the environment's file once its settings live in a repository; add a comment such as `# note (<your name>, <yyyy-mm-dd>): …` beside a tool, or propose a change on a branch propose/<name>",
+			What: "MCP server", Render: renderEnvMCP, Operation: "updateMCPServer"},
 	}},
 	{Name: "jobs", Types: []FileType{
 		{Match: "jobs/*.yaml", Class: Free, About: "permanent jobs: command, dir, port, restart, max-retries"},
@@ -141,6 +142,7 @@ var Modules = []Module{
 			{Match: "activity/**", Class: Generated, About: "one row per decision on your requests, a file per month (activity/<yyyy-mm>.csv), added once a day"},
 		}},
 	{Name: "network", Active: settingsActive, Lands: true, Types: []FileType{
+		{Match: "network/environment/*.yaml", Class: Generated, About: "a copy of the environment's network rules and settings, which apply to your computers too"},
 		{Match: RulesFile, Class: Gated, About: "the network rules for your computers: hosts allowed or denied",
 			Propose: "`studio suggest rule-add` asks the user", What: "Network rules",
 			Check: checkRulesFile, Render: renderRules, Operation: "createRule"},
@@ -240,11 +242,15 @@ func readmeOf(dir string) Readme {
 // module's CheckPush, for the modules Active for it.
 func checkModules(in Input) []Diagnostic {
 	var out []Diagnostic
+	modules := Modules
+	if in.Environment {
+		modules = EnvModules
+	}
 	for _, ch := range in.Final {
 		if ch.Deleted {
 			continue
 		}
-		m, t, ok := ModuleOf(ch.Path)
+		m, t, ok := in.moduleOf(ch.Path)
 		if !ok || t.Check == nil || !m.active(in) || (t.Class == Generated && !in.Generated) {
 			continue
 		}
@@ -254,12 +260,20 @@ func checkModules(in Input) []Diagnostic {
 		}
 		out = append(out, t.Check(in, ch)...)
 	}
-	for _, m := range Modules {
+	for _, m := range modules {
 		if m.CheckPush != nil && m.active(in) {
 			out = append(out, m.CheckPush(in)...)
 		}
 	}
 	return out
+}
+
+// moduleOf is ModuleOf in the repository in is about.
+func (in Input) moduleOf(p string) (*Module, FileType, bool) {
+	if in.Environment {
+		return EnvModuleOf(p)
+	}
+	return ModuleOf(p)
 }
 
 // Lands reports whether a change to path p, landed on main, is applied by Studio while in says
@@ -274,5 +288,5 @@ func Lands(p string, in Input) bool {
 // for in.
 func Proposable(p string, in Input) bool {
 	m, t, ok := ModuleOf(p)
-	return ok && t.Class == Gated && m.active(in)
+	return ok && (t.Class == Gated && m.active(in) || in.EnvCopies && EnvSource(p) != "")
 }

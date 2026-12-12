@@ -41,6 +41,8 @@ type CommitRequest struct {
 	Settings, Gated bool
 	// Facts are what the checks compare with.
 	Facts Facts
+	// Environment commits to the environment's repository: its layout and checks.
+	Environment bool
 }
 
 // Refused is a commit the checks refused, with what they found.
@@ -118,7 +120,7 @@ func CommitChecked(repo *git.Repository, req CommitRequest, setRef func(new, old
 		return plumbing.ZeroHash, nil
 	}
 	in := Input{Branch: Branch, Commits: []Commit{{Changes: changes}}, Final: changes, Tip: Overlay(TreeOf(tree), changes),
-		MarkStale: true, Memory: req.Memory, Studio: true, Generated: req.Generated, Settings: req.Settings, Gated: req.Gated, Facts: req.Facts}
+		MarkStale: true, Memory: req.Memory, Studio: true, Generated: req.Generated, Settings: req.Settings, Gated: req.Gated, Facts: req.Facts, Environment: req.Environment}
 	if ds := Check(in); Errors(ds) > 0 {
 		return plumbing.ZeroHash, &Refused{Diagnostics: ds}
 	}

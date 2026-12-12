@@ -14,7 +14,7 @@ import (
 
 // SchemaVersion is the version of the layout and the file formats, kept in .studio/schema.yaml.
 // A release that changes a format raises it and commits the migration as Studio (Upgrade).
-const SchemaVersion = 5
+const SchemaVersion = 6
 
 // schemaNotes say what each layout version changed, as the message of the commit that brings
 // a repository to it.
@@ -35,6 +35,10 @@ var schemaNotes = map[int]string{
 		"user, with the file that would settle them for good. activity/<yyyy-mm>.csv has a row per decision,\n" +
 		"added once a day (activity/README.md has the columns). Once your settings live here, the user's lasting\n" +
 		"answer to a network request is their commit to network/rules.yaml.",
+	6: "Once the environment's settings live in a repository of their own, Studio copies the files of it that\n" +
+		"concern you here, naming the environment's commit they came from: tools/mcp/<slug>.yaml for each MCP\n" +
+		"server you have, and network/environment/ for the rules and settings every computer gets. Add signed\n" +
+		"comments beside a tool; a change to a server is a proposal on a branch propose/<name>.",
 }
 
 // Class says who may change a file and how.

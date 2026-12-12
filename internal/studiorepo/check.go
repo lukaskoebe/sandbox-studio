@@ -163,6 +163,21 @@ type Input struct {
 	Gated bool
 	// Facts are what Studio knows of the teammate that the checks compare with.
 	Facts Facts
+	// Environment checks the environment's repository (environment.go): its own layout, every
+	// file the user's.
+	Environment bool
+	// EnvCopies says the environment's settings live in its repository: the copies of its files
+	// in a teammate's repository (tools/mcp/*.yaml) are proposals of a change to it on a branch
+	// propose/<name>.
+	EnvCopies bool
+}
+
+// typeOf is a path's file type in the repository in is about.
+func (in Input) typeOf(p string) (FileType, bool) {
+	if in.Environment {
+		return EnvTypeOf(p)
+	}
+	return TypeOf(p)
 }
 
 // Facts are what the checks know of the teammate beyond its files.
@@ -297,8 +312,10 @@ func checkChange(in Input, ch Change, scan func(Change) []Diagnostic) []Diagnost
 	if why := unportable(ch.Path); why != "" && !ch.Deleted {
 		return []Diagnostic{e(CodeLayout, 0, "%s; a clone on Windows couldn't check it out. Rename it", why)}
 	}
-	t, ok := TypeOf(ch.Path)
+	t, ok := in.typeOf(ch.Path)
 	switch {
+	case !ok && in.Environment:
+		return []Diagnostic{e(CodeLayout, 0, "%s", envLayoutHint(ch.Path))}
 	case !ok:
 		return []Diagnostic{e(CodeLayout, 0, "%s", layoutHint(ch.Path))}
 	case t.Class == Ignored:
@@ -317,8 +334,10 @@ func checkChange(in Input, ch Change, scan func(Change) []Diagnostic) []Diagnost
 	if ch.Size > MaxFileSize {
 		out = append(out, e(CodeSize, 0, "%d MiB; a file in the Studio repository is at most %d MiB. Keep large files in /workspace", ch.Size>>20, MaxFileSize>>20))
 	}
+	// A copy of the environment's file on a proposal branch proposes a change to it.
+	proposesEnv := t.Class == Comments && in.EnvCopies && strings.HasPrefix(in.Branch, "propose/")
 	if ch.Deleted {
-		if t.Class == Comments {
+		if t.Class == Comments && !in.Generated && !proposesEnv {
 			out = append(out, e(CodeComments, 0, "Studio writes the tool definitions; you may only add comments"))
 		}
 		return out
@@ -332,13 +351,16 @@ func checkChange(in Input, ch Change, scan func(Change) []Diagnostic) []Diagnost
 		out = append(out, checkSecrets(ch)...)
 	}
 	if ch.Unread || !text(ch.New) {
-		if t.Class == Comments {
+		if t.Class == Comments && !in.Generated {
 			out = append(out, e(CodeComments, 0, "not a YAML text file"))
 		}
 		return out
 	}
 	out = append(out, checkSections(ch)...)
-	if t.Class == Comments {
+	switch {
+	case t.Class == Comments && proposesEnv:
+		out = append(out, checkProposedMCP(ch)...)
+	case t.Class == Comments && !in.Generated:
 		out = append(out, checkComments(ch, in.Author)...)
 	}
 	return out

@@ -133,12 +133,15 @@ func FormatRules(rules []Rule) []byte {
 }
 
 // ParseRules reads network/rules.yaml.
-func ParseRules(b []byte) ([]Rule, []Diagnostic) {
+func ParseRules(b []byte) ([]Rule, []Diagnostic) { return parseRulesAt(RulesFile, b) }
+
+// parseRulesAt reads a rules file at p: the teammate's, or the environment's.
+func parseRulesAt(p string, b []byte) ([]Rule, []Diagnostic) {
 	var doc RulesDoc
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
 	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
-		ds := yamlProblems(RulesFile, err)
+		ds := yamlProblems(p, err)
 		for i := range ds {
 			ds[i].Message = strings.Replace(ds[i].Message, " is not a key of studiorepo.Rule", " is not a key of a rule: host, ports, port-ranges, action, method, path, browser-only, note", 1)
 		}
@@ -154,12 +157,12 @@ func ParseRules(b []byte) ([]Rule, []Diagnostic) {
 		}
 		sr, err := r.StoreRule("", "")
 		if err != nil {
-			out = append(out, Diagnostic{Path: RulesFile, Line: line, Severity: Error, Code: CodeYAML, Message: fmt.Sprintf("rule %d (%s): %s", i+1, r.Host, err)})
+			out = append(out, Diagnostic{Path: p, Line: line, Severity: Error, Code: CodeYAML, Message: fmt.Sprintf("rule %d (%s): %s", i+1, r.Host, err)})
 			continue
 		}
 		key := fmt.Sprint(sr.Host, sr.Ports, sr.PortRanges, sr.Action, sr.Method, sr.PathPrefix, sr.BrowserOnly)
 		if first, ok := seen[key]; ok {
-			out = append(out, Diagnostic{Path: RulesFile, Line: line, Severity: Error, Code: CodeYAML, Message: fmt.Sprintf("rule %d is rule %d again", i+1, first)})
+			out = append(out, Diagnostic{Path: p, Line: line, Severity: Error, Code: CodeYAML, Message: fmt.Sprintf("rule %d is rule %d again", i+1, first)})
 		}
 		seen[key] = i + 1
 	}
