@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -585,5 +587,83 @@ func TestAnswerCommit(t *testing.T) {
 	}
 	if _, tip := f.main("tasks/tidy-notes/task.md"); strings.Contains(tip.Message, "Approval:") || other.Commit != "" {
 		t.Fatalf("a teammate's commit as an answer: %q, %+v", tip.Message, other)
+	}
+}
+
+// Lasting answers kept as rows only, as before phase 4: a landing of network/rules.yaml that
+// doesn't list them (a proposal that adds one harmless rule) leaves them, Studio writes them
+// into the file before it lands anything, once, and from then on the file decides about them.
+func TestKeptAnswersNotInTheFile(t *testing.T) {
+	f := newFixture(t)
+	f.svc.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	f.move()
+	allow := f.rule(store.Rule{TeammateID: "iris", Host: "answered.example.com", Ports: []int{443}, Action: store.ActionAllow, Origin: store.OriginApproval})
+	deny := f.rule(store.Rule{TeammateID: "iris", Host: "tracker.example.com", Ports: []int{}, Action: store.ActionDeny, Origin: store.OriginApproval})
+	kept := func() []string {
+		rules, err := f.st.Rules(f.ctx, f.env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, r := range rules {
+			if studiorepo.Kept(r, "iris") {
+				out = append(out, r.Host)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	// A merged change that adds one rule: the answers stay.
+	f.edit(map[string]string{studiorepo.RulesFile: string(studiorepo.FormatRules([]studiorepo.Rule{{Host: "docs.example.com", Ports: []int{443}}}))})
+	if got := kept(); !slices.Equal(got, []string{"answered.example.com", "docs.example.com", "tracker.example.com"}) {
+		t.Fatalf("after a landing: %v", got)
+	}
+
+	// At start, Studio writes them into the file, as Studio; once.
+	f.svc.CatchUp(f.ctx)
+	rules, tip := f.main(studiorepo.RulesFile)
+	if !strings.Contains(rules, "host: answered.example.com") || !strings.Contains(rules, "host: tracker.example.com") || !strings.Contains(rules, "host: docs.example.com") ||
+		tip.Author.Email != studiorepo.Studio.Email || !strings.HasPrefix(tip.Message, "Lasting answers moved into the file") {
+		t.Fatalf("after catching up: %q by %s\n%s", tip.Message, tip.Author.Email, rules)
+	}
+	f.svc.CatchUp(f.ctx)
+	if _, again := f.main(studiorepo.RulesFile); again.Hash != tip.Hash {
+		t.Fatalf("moved again: %q", again.Message)
+	}
+	if a, _ := f.svc.Applied(f.ctx, f.teammate()); a.Commit != tip.Hash.String() {
+		t.Errorf("applied %s, main %s", a.Commit, tip.Hash)
+	}
+
+	// Now the file's: removing the deny there removes it.
+	f.edit(map[string]string{studiorepo.RulesFile: string(studiorepo.FormatRules([]studiorepo.Rule{studiorepo.RuleOf(allow), {Host: "docs.example.com", Ports: []int{443}}}))})
+	if got := kept(); !slices.Equal(got, []string{"answered.example.com", "docs.example.com"}) {
+		t.Fatalf("after removing %s in the file: %v", deny.Host, got)
+	}
+}
+
+// An edit in Studio first writes the answers the file never had, so its own commit and a
+// refused one's put-back don't touch them.
+func TestEditAdoptsKeptAnswers(t *testing.T) {
+	f := newFixture(t)
+	f.svc.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	f.move()
+	f.rule(store.Rule{TeammateID: "iris", Host: "answered.example.com", Ports: []int{443}, Action: store.ActionAllow, Origin: store.OriginApproval})
+	ctx := memrepo.WithCommitter(f.ctx, memrepo.Committer{By: memrepo.ByUser})
+	if err := f.svc.Edit(ctx, f.env, "iris", func(ctx context.Context) error {
+		tm := f.teammate()
+		tm.Role = "Writer"
+		_, err := f.st.SetTeammateRepoSettings(ctx, tm)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, tip := f.main(studiorepo.SettingsFile)
+	parent, err := tip.Parent(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tip.Message != "Edit teammate.yaml\n" || !strings.HasPrefix(parent.Message, "Lasting answers moved into the file") {
+		t.Fatalf("commits %q, %q", tip.Message, parent.Message)
 	}
 }

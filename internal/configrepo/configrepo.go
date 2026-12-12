@@ -218,6 +218,9 @@ func (s *Service) EditMany(ctx context.Context, envID string, teammateIDs []stri
 	return s.lockAll(tms, nil, func(held []heldRepo) error {
 		before := make([]map[string][]byte, len(held))
 		for i, h := range held {
+			if err := s.adoptKept(ctx, h.tm, h.repo, h.commit); err != nil {
+				s.log().Warn("settings: moving lasting answers into network/rules.yaml", "teammate", h.tm.ID, "err", err)
+			}
 			if err := s.catchUp(ctx, h.tm.ID, envID, h.repo); err != nil {
 				s.log().Warn("settings: applying main before an edit", "teammate", h.tm.ID, "err", err)
 			}
@@ -227,6 +230,14 @@ func (s *Service) EditMany(ctx context.Context, envID string, teammateIDs []stri
 			}
 			if before[i], err = s.Export(ctx, tm); err != nil {
 				return err
+			}
+			rules, err := s.Store.Rules(ctx, envID)
+			if err != nil {
+				return err
+			}
+			held[i].rules = map[string]bool{}
+			for _, r := range rules {
+				held[i].rules[r.ID] = true
 			}
 		}
 		if err := write(ctx); err != nil {
@@ -270,7 +281,7 @@ func (s *Service) commitEdit(ctx context.Context, envID string, h heldRepo, befo
 	if len(gated) > 0 {
 		// Not the teammate's to change on main: those rows go back to what main says.
 		s.log().Warn("settings: a teammate's write changed a gated file's rows; putting them back", "teammate", tm.ID, "files", gated)
-		if err := s.restore(ctx, tm, h.repo, gated); err != nil {
+		if err := s.restore(ctx, tm, h.repo, gated, h.rules); err != nil {
 			return err
 		}
 	}
@@ -290,13 +301,15 @@ func (s *Service) commitEdit(ctx context.Context, envID string, h heldRepo, befo
 		if ans.Title != "" {
 			req.Message = ans.Title + "\n\n" + strings.Join(changed, ", ")
 		}
-		req.Trailers = [][2]string{{"Approval", ans.Approval}}
+		if ans.Approval != "" {
+			req.Trailers = [][2]string{{"Approval", ans.Approval}}
+		}
 	}
 	hash, err := h.commit(req)
 	var refused *studiorepo.Refused
 	if errors.As(err, &refused) {
 		// The files are the truth: the rows this edit changed go back to what they say.
-		if lerr := s.restore(ctx, tm, h.repo, changed); lerr != nil {
+		if lerr := s.restore(ctx, tm, h.repo, changed, h.rules); lerr != nil {
 			s.log().Warn("settings: putting the rows back after a refused commit", "teammate", tm.ID, "err", lerr)
 		}
 		return fmt.Errorf("%w: %s", ErrRefused, refusedText(refused))
@@ -333,6 +346,8 @@ type heldRepo struct {
 	tm     store.Teammate
 	repo   *git.Repository
 	commit studiorepo.CommitFunc
+	// rules are the IDs of the rules before the edit.
+	rules map[string]bool
 }
 
 // lockAll locks the repositories of tms in order, then runs fn with them.
@@ -341,7 +356,7 @@ func (s *Service) lockAll(tms []store.Teammate, held []heldRepo, fn func([]heldR
 		return fn(held)
 	}
 	return s.Repos.WriteStudioRepo(tms[0], func(repo *git.Repository, commit studiorepo.CommitFunc) error {
-		return s.lockAll(tms[1:], append(held, heldRepo{tms[0], repo, commit}), fn)
+		return s.lockAll(tms[1:], append(held, heldRepo{tm: tms[0], repo: repo, commit: commit}), fn)
 	})
 }
 
@@ -540,7 +555,11 @@ func (s *Service) CatchUp(ctx context.Context) {
 			if !InRepository(tm) {
 				continue
 			}
-			err := s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, _ studiorepo.CommitFunc) error {
+			err := s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, commit studiorepo.CommitFunc) error {
+				// Answers kept as rows only go into the file before anything lands.
+				if err := s.adoptKept(ctx, tm, repo, commit); err != nil {
+					s.log().Warn("settings: moving lasting answers into network/rules.yaml", "teammate", tm.ID, "err", err)
+				}
 				return s.catchUp(ctx, tm.ID, tm.EnvironmentID, repo)
 			})
 			if err != nil {
@@ -617,7 +636,19 @@ func (s *Service) land(ctx context.Context, tm store.Teammate, repo *git.Reposit
 			changed = func(p string) bool { return paths[p] }
 		}
 	}
-	failed, err := s.apply(ctx, tm, tree, changed, l)
+	// A kept rule the file never had is a row the file doesn't know yet, not one it removed.
+	var hist *rulesHistory
+	owned := func(r store.Rule) bool {
+		if hist == nil {
+			var err error
+			if hist, err = readRulesHistory(repo, tip, tm.EnvironmentID, tm.ID); err != nil {
+				s.log().Warn("settings: reading network/rules.yaml's history; keeping the rules it doesn't list", "teammate", tm.ID, "err", err)
+				hist = &rulesHistory{}
+			}
+		}
+		return hist.owned(r)
+	}
+	failed, err := s.apply(ctx, tm, tree, changed, l, owned)
 	a := store.SettingsApplied{Commit: tip.String(), Pending: failed}
 	if err != nil {
 		a.Problem = err.Error()
@@ -629,19 +660,40 @@ func (s *Service) land(ctx context.Context, tm store.Teammate, repo *git.Reposit
 }
 
 // restore puts the rows of paths back as main's files say them, after an edit whose commit
-// didn't happen.
-func (s *Service) restore(ctx context.Context, tm store.Teammate, repo *git.Repository, paths []string) error {
+// didn't happen. A kept rule goes when the edit made it (not in had, the rule IDs before the
+// edit) or when the file has had it: never a row the file doesn't know yet.
+func (s *Service) restore(ctx context.Context, tm store.Teammate, repo *git.Repository, paths []string, had map[string]bool) error {
 	tree, err := mainTree(repo)
 	if err != nil {
 		return err
 	}
-	_, err = s.apply(ctx, tm, tree, func(p string) bool { return slices.Contains(paths, p) }, studiorepo.Landing{By: studiorepo.ByStudio})
+	var hist *rulesHistory
+	owned := func(r store.Rule) bool {
+		if had != nil && !had[r.ID] {
+			return true
+		}
+		if hist == nil {
+			ref, err := repo.Reference(plumbing.NewBranchReferenceName(studiorepo.Branch), true)
+			if err == nil {
+				hist, err = readRulesHistory(repo, ref.Hash(), tm.EnvironmentID, tm.ID)
+			}
+			if err != nil {
+				s.log().Warn("settings: reading network/rules.yaml's history; keeping the rules it doesn't list", "teammate", tm.ID, "err", err)
+				hist = &rulesHistory{}
+			}
+		}
+		return hist.owned(r)
+	}
+	_, err = s.apply(ctx, tm, tree, func(p string) bool { return slices.Contains(paths, p) }, studiorepo.Landing{By: studiorepo.ByStudio}, owned)
 	return err
 }
 
 // apply applies tree's files that changed says to tm's rows, and returns the files that
 // didn't apply, with why.
-func (s *Service) apply(ctx context.Context, tm store.Teammate, tree *object.Tree, changed func(string) bool, l studiorepo.Landing) ([]string, error) {
+//
+// owned says whether a kept rule the file doesn't list is one the file has had, so it goes; one
+// it never had stays (rulesHistory.owned).
+func (s *Service) apply(ctx context.Context, tm store.Teammate, tree *object.Tree, changed func(string) bool, l studiorepo.Landing, owned func(store.Rule) bool) ([]string, error) {
 	ctx = studiorepo.WithLanding(ctx, l)
 	read := func(p string) ([]byte, bool) {
 		f, err := tree.File(p)
@@ -661,7 +713,7 @@ func (s *Service) apply(ctx context.Context, tm store.Teammate, tree *object.Tre
 		}
 	}
 	if changed(studiorepo.RulesFile) {
-		if err := s.landRules(ctx, tm, read); err != nil {
+		if err := s.landRules(ctx, tm, read, owned); err != nil {
 			errs = append(errs, fmt.Errorf("rules: %w", err))
 			failed = append(failed, studiorepo.RulesFile)
 		}
@@ -746,8 +798,9 @@ func sameBeat(a, b *store.Heartbeat) bool {
 }
 
 // landRules makes the teammate's kept rules what network/rules.yaml lists: rules that stay
-// keep their ID and counts, a changed note is updated, the rest are added or removed.
-func (s *Service) landRules(ctx context.Context, tm store.Teammate, read func(string) ([]byte, bool)) error {
+// keep their ID and counts, a changed note is updated, the rest are added, and removed when
+// owned says the file has had them (a row the file never had stays, for adoptKept).
+func (s *Service) landRules(ctx context.Context, tm store.Teammate, read func(string) ([]byte, bool), owned func(store.Rule) bool) error {
 	b, ok := read(studiorepo.RulesFile)
 	if !ok {
 		b = studiorepo.FormatRules(nil)
@@ -796,6 +849,10 @@ func (s *Service) landRules(ctx context.Context, tm store.Teammate, read func(st
 	}
 	for i, r := range have {
 		if !used[i] {
+			if !owned(r) {
+				s.log().Warn("settings: a kept rule network/rules.yaml never had stays", "teammate", tm.ID, "rule", r.ID, "host", r.Host)
+				continue
+			}
 			id := r.ID
 			writes = append(writes, func(ctx context.Context, tx store.Tx) error { return store.DeleteRuleTx(ctx, tx, tm.EnvironmentID, id) })
 		}
