@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **New threads stay new.** A teammate's first thread is marked new even if Studio hadn't shown
+  you a thread before or listed it a moment late; Studio now notes your first visit when it
+  opens.
 - **Environment settings in a repository (experiment).** Settings → Name and file moves the
   network settings and rules, the local network list and host ports, MCP servers, forges, secret
   names (never values) and notifications into the environment's own git repository, which Studio
