@@ -84,6 +84,10 @@ func TestSettingsStorage(t *testing.T) {
 	if len(log.Commits) < 2 || log.Commits[0].By != "you" || log.Commits[1].By != "studio" {
 		t.Fatalf("log: %+v", log.Commits)
 	}
+	// Studio applied main as the edit committed it, and nothing waits.
+	if a := decode[store.SettingsApplied](t, do(h, "GET", teammate+"/settings/applied", "")); a.Commit != log.Commits[0].Hash || len(a.Pending) != 0 {
+		t.Fatalf("applied: %+v, main %s", a, log.Commits[0].Hash)
+	}
 	if rec := do(h, "POST", base+"/rules", `{"host":"api.example.com","ports":[443],"action":"allow","teammateId":"`+tm.ID+`"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("rule: %d %s", rec.Code, rec.Body)
 	}

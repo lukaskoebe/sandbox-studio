@@ -39,17 +39,26 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 	if d.Action != integrations.Dismiss && !k.Takes(d.Lifetime) {
 		return a, true, huma.Error422UnprocessableEntity(lifetimeProblem(a.Kind, k.Lifetimes, d.Lifetime))
 	}
-	if err := k.Decide(ctx, a, d); err != nil {
-		return a, true, apiError(err)
-	}
+	var whose []string
 	if d.Action == integrations.Allow && (a.Kind == souls.Kind || a.Kind == tasks.KindSchedule) && a.SandboxID != "" {
 		// A card from before the teammate's settings moved into its repository: what it
-		// changed is committed there, by the user who allowed it.
+		// changes is committed there, by the user who allowed it, under the repository's lock.
 		if sb, err := s.Store.Sandbox(ctx, env, a.SandboxID); err == nil && sb.TeammateID != "" {
-			if err := s.settingsTouched(ctx, env, sb.TeammateID); err != nil {
-				s.Log.Warn("settings: committing an allowed card", "approval", a.ID, "err", err)
-			}
+			whose = []string{sb.TeammateID}
 		}
+	}
+	decided := false
+	err = s.settingsEdit(ctx, env, whose, func(ctx context.Context) error {
+		err := k.Decide(ctx, a, d)
+		decided = err == nil
+		return err
+	})
+	if !decided {
+		return a, true, apiError(err)
+	}
+	if err != nil {
+		// Decided, and its rows put back: the files didn't take the change.
+		s.Log.Warn("settings: committing an allowed card", "approval", a.ID, "err", err)
 	}
 	// Whatever holds an action for this approval hears of the answer here, whichever kind
 	// it is.

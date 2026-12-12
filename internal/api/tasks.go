@@ -149,12 +149,13 @@ func (s *Server) registerTasks(api huma.API) {
 		if err := teammates.CheckRunModel(tm, in.Body.Model); err != nil {
 			return nil, apiError(err)
 		}
-		p, err := s.Store.SetHeartbeat(ctx, in.Env, in.ID, &in.Body)
-		if err != nil {
+		var p store.Teammate
+		if err := s.settingsEdit(ctx, in.Env, []string{in.ID}, func(ctx context.Context) error {
+			var err error
+			p, err = s.Store.SetHeartbeat(ctx, in.Env, in.ID, &in.Body)
+			return err
+		}); err != nil {
 			return nil, apiError(err)
-		}
-		if err := s.settingsTouched(ctx, in.Env, in.ID); err != nil {
-			return nil, err
 		}
 		s.publishTeammates(in.Env)
 		return &struct{ Body store.Teammate }{p}, nil
@@ -165,11 +166,11 @@ func (s *Server) registerTasks(api huma.API) {
 		DefaultStatus: http.StatusNoContent,
 		Description:   "Turns the teammate's check-ins off. The schedule's window is kept for the next time.",
 	}, func(ctx context.Context, in *teammatePath) (*struct{}, error) {
-		if _, err := s.Store.SetHeartbeat(ctx, in.Env, in.ID, nil); err != nil {
+		if err := s.settingsEdit(ctx, in.Env, []string{in.ID}, func(ctx context.Context) error {
+			_, err := s.Store.SetHeartbeat(ctx, in.Env, in.ID, nil)
+			return err
+		}); err != nil {
 			return nil, apiError(err)
-		}
-		if err := s.settingsTouched(ctx, in.Env, in.ID); err != nil {
-			return nil, err
 		}
 		s.publishTeammates(in.Env)
 		return nil, nil

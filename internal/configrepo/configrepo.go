@@ -2,14 +2,15 @@
 // (docs/design/studio-repository.md#settings-as-files): soul.md, teammate.yaml,
 // tasks/<name>/task.md and schedule, tasks/check-ins/schedule and network/rules.yaml. For a
 // teammate whose settings live there, the files on main are the truth and the database rows
-// what Studio applies when they land (Land): the scheduler, the network engine and the UI read
-// the rows as before. An edit in Studio writes the rows and then commits them into the files as
-// whoever made it (Touched), as memory's write-through does; a commit the checks refuse puts the
-// rows back as the files say. The module interface's on-land for the soul, settings, tasks and
+// what Studio applies when they land (Landed), recording what it applied and what didn't take:
+// the scheduler, the network engine and the UI read the rows as before. An edit in Studio writes
+// the rows and commits the files it changed as whoever made it, both under the repository's lock
+// (Edit); a commit the checks refuse puts the rows back as the files say. The module interface's on-land for the soul, settings, tasks and
 // network modules is here: it needs the database, which internal/studiorepo doesn't know.
 package configrepo
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -166,72 +167,169 @@ func freeName(base string, taken map[string]bool) string {
 
 // --- write-through ----------------------------------------------------------------------------
 
-// Touched commits a teammate's settings into its repository after Studio wrote their rows: an
-// edit in Studio (as the user), a task tool's call (as the teammate). Only the files that
-// changed are committed, through the push's checks; a refusal puts the rows back as main's
-// files say and returns the checker's findings. A teammate whose settings live in the database
-// is left alone, and so is a write Studio makes while applying a landed change.
-func (s *Service) Touched(ctx context.Context, envID, teammateID string) error {
+// Edit runs write, which changes settings rows of the teammate, and commits what it changed
+// into the teammate's files, as whoever made it (the user from the API, the teammate from its
+// task tools). For a teammate whose settings live in the database it only runs write.
+//
+// It holds the repository's lock throughout, so no push lands and no other edit commits
+// between the rows changing and their commit: first it applies what main has that the rows
+// don't yet (catchUp), then it renders the files before and after write, and commits only the
+// files write changed. Rows that differ from main for another reason (a task's run Studio
+// started, a file that didn't apply) are never committed over main by someone else's edit.
+//
+// The user's commit may change gated files. The teammate's holds only free files: should its
+// write have changed a gated file's rows, those rows go back to what main says. A commit the
+// checks refuse puts the rows write changed back as main's files say, and returns ErrRefused
+// with the findings. A write Studio makes while applying a landed change, or one inside
+// another Edit of the same teammate, only runs write.
+func (s *Service) Edit(ctx context.Context, envID, teammateID string, write func(context.Context) error) error {
+	return s.EditMany(ctx, envID, []string{teammateID}, write)
+}
+
+// EditMany is Edit for a write that changes the settings of several teammates, such as a
+// rule moved from one teammate to another.
+func (s *Service) EditMany(ctx context.Context, envID string, teammateIDs []string, write func(context.Context) error) error {
 	if _, landing := studiorepo.LandingOf(ctx); landing {
-		return nil
+		return write(ctx)
 	}
-	tm, err := s.Store.Teammate(ctx, envID, teammateID)
-	if err != nil || !InRepository(tm) {
-		return nil
+	ids := slices.Clone(teammateIDs)
+	slices.Sort(ids) // one order of locks for every edit
+	ids = slices.Compact(ids)
+	var tms []store.Teammate
+	for _, id := range ids {
+		if id == "" || editing(ctx, id) {
+			continue
+		}
+		tm, err := s.Store.Teammate(ctx, envID, id)
+		if err == nil && InRepository(tm) {
+			tms = append(tms, tm)
+		}
+	}
+	if len(tms) == 0 {
+		return write(ctx)
+	}
+	for _, tm := range tms {
+		ctx = withEditing(ctx, tm.ID)
 	}
 	by := memrepo.CommitterOf(ctx, memrepo.ByStudio)
 	if by == memrepo.ByMemory {
 		by = memrepo.ByStudio
 	}
-	return s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, commit studiorepo.CommitFunc) error {
-		files, err := s.Export(ctx, tm)
-		if err != nil {
+	return s.lockAll(tms, nil, func(held []heldRepo) error {
+		before := make([]map[string][]byte, len(held))
+		for i, h := range held {
+			if err := s.catchUp(ctx, h.tm.ID, envID, h.repo); err != nil {
+				s.log().Warn("settings: applying main before an edit", "teammate", h.tm.ID, "err", err)
+			}
+			tm, err := s.Store.Teammate(ctx, envID, h.tm.ID)
+			if err != nil {
+				return err
+			}
+			if before[i], err = s.Export(ctx, tm); err != nil {
+				return err
+			}
+		}
+		if err := write(ctx); err != nil {
 			return err
 		}
-		changed, err := changedPaths(repo, files)
-		if err != nil || len(changed) == 0 {
-			return err
+		var errs []error
+		for i, h := range held {
+			errs = append(errs, s.commitEdit(ctx, envID, h, before[i], by))
 		}
-		if by == memrepo.ByTeammate {
-			// The teammate's own commit holds only what it may change on main. A gated file
-			// whose rows differ from it is not its to change: those rows go back to what main
-			// says, which nothing it asked for depends on.
-			var free []string
-			gated := false
-			for _, p := range changed {
-				if t, ok := studiorepo.TypeOf(p); ok && t.Class == studiorepo.Gated {
-					delete(files, p)
-					gated = true
-					continue
-				}
-				free = append(free, p)
-			}
-			if gated {
-				s.log().Warn("settings: a teammate's write changed a gated file's rows; putting them back", "teammate", tm.ID)
-				if err := s.land(ctx, tm, repo, studiorepo.Landing{By: studiorepo.ByStudio}); err != nil {
-					return err
-				}
-			}
-			if len(free) == 0 {
-				return nil
-			}
-			changed = free
-		}
-		sig := s.Sign(ctx, tm, by)
-		sig.When = s.now()
-		_, err = commit(studiorepo.CommitRequest{Files: files, Author: sig, Message: touchMessage(by, changed),
-			Settings: true, Gated: by == memrepo.ByUser || by == memrepo.ByStudio})
-		var refused *studiorepo.Refused
-		if errors.As(err, &refused) {
-			// The files are the truth: the rows go back to what they say.
-			if lerr := s.land(ctx, tm, repo, studiorepo.Landing{By: studiorepo.ByStudio}); lerr != nil {
-				s.log().Warn("settings: putting the rows back after a refused commit", "teammate", tm.ID, "err", lerr)
-			}
-			return fmt.Errorf("%w: %s", ErrRefused, refusedText(refused))
-		}
-		return err
+		return errors.Join(errs...)
 	})
 }
+
+// commitEdit commits the files of h's teammate that an edit changed, from before.
+func (s *Service) commitEdit(ctx context.Context, envID string, h heldRepo, before map[string][]byte, by string) error {
+	tm, err := s.Store.Teammate(ctx, envID, h.tm.ID)
+	if err != nil {
+		return err
+	}
+	after, err := s.Export(ctx, tm)
+	if err != nil {
+		return err
+	}
+	differ, err := changedPaths(h.repo, after)
+	if err != nil {
+		return err
+	}
+	files := map[string][]byte{}
+	var changed, gated []string
+	for _, p := range differ {
+		if b, ok := before[p]; ok && bytes.Equal(b, after[p]) && (b == nil) == (after[p] == nil) {
+			continue // not this edit's change
+		}
+		if t, ok := studiorepo.TypeOf(p); by == memrepo.ByTeammate && ok && t.Class == studiorepo.Gated {
+			gated = append(gated, p)
+			continue
+		}
+		files[p] = after[p]
+		changed = append(changed, p)
+	}
+	if len(gated) > 0 {
+		// Not the teammate's to change on main: those rows go back to what main says.
+		s.log().Warn("settings: a teammate's write changed a gated file's rows; putting them back", "teammate", tm.ID, "files", gated)
+		if err := s.restore(ctx, tm, h.repo, gated); err != nil {
+			return err
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	sig := s.Sign(ctx, tm, by)
+	sig.When = s.now()
+	hash, err := h.commit(studiorepo.CommitRequest{Files: files, Author: sig, Message: touchMessage(by, changed),
+		Settings: true, Gated: by == memrepo.ByUser || by == memrepo.ByStudio})
+	var refused *studiorepo.Refused
+	if errors.As(err, &refused) {
+		// The files are the truth: the rows this edit changed go back to what they say.
+		if lerr := s.restore(ctx, tm, h.repo, changed); lerr != nil {
+			s.log().Warn("settings: putting the rows back after a refused commit", "teammate", tm.ID, "err", lerr)
+		}
+		return fmt.Errorf("%w: %s", ErrRefused, refusedText(refused))
+	}
+	if err != nil {
+		return err
+	}
+	// The rows are what the new commit says: it is applied.
+	return s.markApplied(ctx, tm, h.repo, hash)
+}
+
+// heldRepo is a teammate's repository an edit holds locked.
+type heldRepo struct {
+	tm     store.Teammate
+	repo   *git.Repository
+	commit studiorepo.CommitFunc
+}
+
+// lockAll locks the repositories of tms in order, then runs fn with them.
+func (s *Service) lockAll(tms []store.Teammate, held []heldRepo, fn func([]heldRepo) error) error {
+	if len(tms) == 0 {
+		return fn(held)
+	}
+	return s.Repos.WriteStudioRepo(tms[0], func(repo *git.Repository, commit studiorepo.CommitFunc) error {
+		return s.lockAll(tms[1:], append(held, heldRepo{tms[0], repo, commit}), fn)
+	})
+}
+
+type editingKey struct{}
+
+// withEditing marks ctx as inside an Edit of the teammate: an Edit nested in it only writes.
+func withEditing(ctx context.Context, teammateID string) context.Context {
+	m := map[string]bool{teammateID: true}
+	for id := range editingOf(ctx) {
+		m[id] = true
+	}
+	return context.WithValue(ctx, editingKey{}, m)
+}
+
+func editingOf(ctx context.Context) map[string]bool {
+	m, _ := ctx.Value(editingKey{}).(map[string]bool)
+	return m
+}
+
+func editing(ctx context.Context, teammateID string) bool { return editingOf(ctx)[teammateID] }
 
 // ErrRefused is an edit the repository's checks refused.
 var ErrRefused = errors.New("the teammate's Studio repository refuses the change")
@@ -315,7 +413,20 @@ func (s *Service) Move(ctx context.Context, tm store.Teammate) (store.Teammate, 
 		sig.When = s.now()
 		msg := "Move " + tm.Name + "'s settings into the repository\n\n" +
 			"Studio runs what these files say from now on: soul.md, teammate.yaml, tasks/ and network/rules.yaml."
-		if _, err := commit(studiorepo.CommitRequest{Files: files, Author: sig, Message: msg, Settings: true, Gated: true}); err != nil {
+		hash, err := commit(studiorepo.CommitRequest{Files: files, Author: sig, Message: msg, Settings: true, Gated: true})
+		if err != nil {
+			return err
+		}
+		if hash.IsZero() {
+			// Nothing to commit: the files say what the rows do already.
+			ref, err := repo.Reference(plumbing.NewBranchReferenceName(studiorepo.Branch), true)
+			if err != nil {
+				return err
+			}
+			hash = ref.Hash()
+		}
+		// The rows are what the files say: Studio applies what changes after this commit.
+		if err := s.Store.SetSettingsApplied(ctx, tm.EnvironmentID, tm.ID, store.SettingsApplied{Commit: hash.String()}); err != nil {
 			return err
 		}
 		out, err = s.Store.SetTeammateSettingsStorage(ctx, tm.EnvironmentID, tm.ID, store.SettingsInRepository)
@@ -369,13 +480,138 @@ func (s *Service) Landed(ctx context.Context, tm store.Teammate, repo *git.Repos
 	}
 }
 
-// land applies main's files to tm's rows.
+// catchUp applies what main has that Studio hasn't applied yet, under the repository's lock.
+func (s *Service) catchUp(ctx context.Context, teammateID, envID string, repo *git.Repository) error {
+	tm, err := s.Store.Teammate(ctx, envID, teammateID)
+	if err != nil {
+		return err
+	}
+	return s.land(ctx, tm, repo, studiorepo.Landing{By: studiorepo.ByStudio})
+}
+
+// CatchUp applies, for every teammate whose settings live in its repository, what main has
+// that Studio hasn't applied yet: after a crash between a push and its landing, or files that
+// couldn't apply before. Studio runs it at start.
+func (s *Service) CatchUp(ctx context.Context) {
+	envs, err := s.Store.Environments(ctx)
+	if err != nil {
+		s.log().Warn("settings: catching up", "err", err)
+		return
+	}
+	for _, env := range envs {
+		tms, err := s.Store.Teammates(ctx, env.ID)
+		if err != nil {
+			s.log().Warn("settings: catching up", "environment", env.ID, "err", err)
+			continue
+		}
+		for _, tm := range tms {
+			if !InRepository(tm) {
+				continue
+			}
+			err := s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, _ studiorepo.CommitFunc) error {
+				return s.catchUp(ctx, tm.ID, tm.EnvironmentID, repo)
+			})
+			if err != nil {
+				s.log().Warn("settings: catching up", "teammate", tm.ID, "err", err)
+			}
+		}
+	}
+}
+
+// Applied is what Studio last applied of tm's settings files, and what it couldn't.
+func (s *Service) Applied(ctx context.Context, tm store.Teammate) (store.SettingsApplied, error) {
+	return s.Store.SettingsAppliedOf(ctx, tm.EnvironmentID, tm.ID)
+}
+
+// markApplied records that the rows are what main's commit hash says, an edit's commit made
+// from them, keeping what didn't apply before. Only when Studio had applied the commit it was
+// made on: otherwise the next land applies what lies between.
+func (s *Service) markApplied(ctx context.Context, tm store.Teammate, repo *git.Repository, hash plumbing.Hash) error {
+	a, err := s.Store.SettingsAppliedOf(ctx, tm.EnvironmentID, tm.ID)
+	if err != nil {
+		return err
+	}
+	c, err := repo.CommitObject(hash)
+	if err != nil {
+		return err
+	}
+	if c.Author.Email == studiorepo.Studio.Email && c.NumParents() == 1 &&
+		(strings.HasPrefix(c.Message, "Mark the links") || strings.HasPrefix(c.Message, "Take the stale marks")) {
+		// Studio's commit marking stale links on top of the edit's (CommitChecked).
+		if c, err = c.Parent(0); err != nil {
+			return err
+		}
+	}
+	if c.NumParents() != 1 || c.ParentHashes[0].String() != a.Commit {
+		return nil
+	}
+	a.Commit = hash.String()
+	return s.Store.SetSettingsApplied(ctx, tm.EnvironmentID, tm.ID, a)
+}
+
+// land applies main's files to tm's rows: what changed since the commit Studio last applied
+// (or since l.From before the first), and what didn't apply before. Files that don't apply
+// are recorded with why, and tried again with the next land.
 func (s *Service) land(ctx context.Context, tm store.Teammate, repo *git.Repository, l studiorepo.Landing) error {
-	ctx = studiorepo.WithLanding(ctx, l)
+	ref, err := repo.Reference(plumbing.NewBranchReferenceName(studiorepo.Branch), true)
+	if err != nil {
+		return err
+	}
+	tip := ref.Hash()
 	tree, err := mainTree(repo)
 	if err != nil {
 		return err
 	}
+	prev, err := s.Store.SettingsAppliedOf(ctx, tm.EnvironmentID, tm.ID)
+	if err != nil {
+		return err
+	}
+	from := l.From
+	if prev.Commit != "" {
+		from = plumbing.NewHash(prev.Commit)
+	}
+	if from == tip && len(prev.Pending) == 0 {
+		return nil
+	}
+	// changed reports whether a file is to apply; every file is without a commit to start from.
+	changed := func(string) bool { return true }
+	if !from.IsZero() {
+		paths, err := changedSince(repo, from, tree)
+		if err != nil {
+			s.log().Warn("settings: the commit last applied is gone; applying all of main", "teammate", tm.ID, "err", err)
+		} else {
+			for _, p := range prev.Pending {
+				paths[p] = true
+			}
+			changed = func(p string) bool { return paths[p] }
+		}
+	}
+	failed, err := s.apply(ctx, tm, tree, changed, l)
+	a := store.SettingsApplied{Commit: tip.String(), Pending: failed}
+	if err != nil {
+		a.Problem = err.Error()
+	}
+	if serr := s.Store.SetSettingsApplied(ctx, tm.EnvironmentID, tm.ID, a); serr != nil {
+		return errors.Join(err, serr)
+	}
+	return err
+}
+
+// restore puts the rows of paths back as main's files say them, after an edit whose commit
+// didn't happen.
+func (s *Service) restore(ctx context.Context, tm store.Teammate, repo *git.Repository, paths []string) error {
+	tree, err := mainTree(repo)
+	if err != nil {
+		return err
+	}
+	_, err = s.apply(ctx, tm, tree, func(p string) bool { return slices.Contains(paths, p) }, studiorepo.Landing{By: studiorepo.ByStudio})
+	return err
+}
+
+// apply applies tree's files that changed says to tm's rows, and returns the files that
+// didn't apply, with why.
+func (s *Service) apply(ctx context.Context, tm store.Teammate, tree *object.Tree, changed func(string) bool, l studiorepo.Landing) ([]string, error) {
+	ctx = studiorepo.WithLanding(ctx, l)
 	read := func(p string) ([]byte, bool) {
 		f, err := tree.File(p)
 		if err != nil {
@@ -384,33 +620,31 @@ func (s *Service) land(ctx context.Context, tm store.Teammate, repo *git.Reposit
 		c, err := f.Contents()
 		return []byte(c), err == nil
 	}
-	// changed reports whether a file changed since l.From; every file did without it.
-	changed := func(string) bool { return true }
-	if !l.From.IsZero() {
-		paths, err := changedSince(repo, l.From, tree)
-		if err != nil {
-			return err
-		}
-		changed = func(p string) bool { return paths[p] }
-	}
 	var errs []error
-	if changed(studiorepo.SoulFile) || changed(studiorepo.SettingsFile) || changed(studiorepo.CheckInsFile) {
+	var failed []string
+	teammateFiles := []string{studiorepo.SoulFile, studiorepo.SettingsFile, studiorepo.CheckInsFile}
+	if slices.ContainsFunc(teammateFiles, changed) {
 		if err := s.landTeammate(ctx, tm, read); err != nil {
 			errs = append(errs, fmt.Errorf("teammate: %w", err))
+			failed = append(failed, teammateFiles...)
 		}
 	}
 	if changed(studiorepo.RulesFile) {
 		if err := s.landRules(ctx, tm, read); err != nil {
 			errs = append(errs, fmt.Errorf("rules: %w", err))
+			failed = append(failed, studiorepo.RulesFile)
 		}
 	}
-	if err := s.landTasks(ctx, tm, tree, read, changed, l); err != nil {
+	failedTasks, err := s.landTasks(ctx, tm, tree, read, changed, l)
+	if err != nil {
 		errs = append(errs, fmt.Errorf("tasks: %w", err))
+		failed = append(failed, failedTasks...)
 	}
 	if s.Changed != nil {
 		s.Changed(tm.EnvironmentID)
 	}
-	return errors.Join(errs...)
+	slices.Sort(failed)
+	return slices.Compact(failed), errors.Join(errs...)
 }
 
 // changedSince are the paths whose files differ between from's tree and tree.
@@ -556,10 +790,10 @@ func (s *Service) landRules(ctx context.Context, tm store.Teammate, read func(st
 
 // landTasks applies tasks/<name>/task.md and schedule: a new folder is a new task, a changed
 // file changes its task, as the task dialog would.
-func (s *Service) landTasks(ctx context.Context, tm store.Teammate, tree *object.Tree, read func(string) ([]byte, bool), changed func(string) bool, l studiorepo.Landing) error {
+func (s *Service) landTasks(ctx context.Context, tm store.Teammate, tree *object.Tree, read func(string) ([]byte, bool), changed func(string) bool, l studiorepo.Landing) ([]string, error) {
 	list, err := s.Store.TeammateTasks(ctx, tm.EnvironmentID, tm.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	byName := map[string]store.Task{}
 	for _, t := range list {
@@ -580,43 +814,50 @@ func (s *Service) landTasks(ctx context.Context, tm store.Teammate, tree *object
 		by = store.TaskByUser
 	}
 	var errs []error
+	var failed []string
+	fail := func(name string, err error) {
+		errs = append(errs, err)
+		failed = append(failed, path.Join("tasks", name, "task.md"), path.Join("tasks", name, "schedule"))
+	}
 	for _, name := range names {
-		if _, known := byName[name]; known && !changed(path.Join("tasks", name, "task.md")) && !changed(path.Join("tasks", name, "schedule")) {
+		mdPath, schedPath := path.Join("tasks", name, "task.md"), path.Join("tasks", name, "schedule")
+		if _, known := byName[name]; known && !changed(mdPath) && !changed(schedPath) {
 			continue
 		}
-		b, ok := read(path.Join("tasks", name, "task.md"))
+		b, ok := read(mdPath)
 		if !ok {
 			continue // notes of a task whose file never was
 		}
 		doc, ds := studiorepo.ParseTask("task.md", b)
 		if studiorepo.Errors(ds) > 0 {
-			errs = append(errs, fmt.Errorf("tasks/%s/task.md: %s", name, ds[0]))
+			fail(name, fmt.Errorf("%s: %s", mdPath, ds[0]))
 			continue
 		}
 		var sched *store.TaskSchedule
-		if sb, ok := read(path.Join("tasks", name, "schedule")); ok {
+		if sb, ok := read(schedPath); ok {
 			parsed, ds := studiorepo.ParseSchedule("schedule", sb, false)
 			if studiorepo.Errors(ds) > 0 {
-				errs = append(errs, fmt.Errorf("tasks/%s/schedule: %s", name, ds[0]))
+				fail(name, fmt.Errorf("%s: %s", schedPath, ds[0]))
 				continue
 			}
 			ts := parsed.TaskSchedule(doc.Model)
 			sched = &ts
 		}
-		if err := s.landTask(ctx, tm, name, byName[name], doc, sched, by, l); err != nil {
-			errs = append(errs, fmt.Errorf("tasks/%s: %w", name, err))
+		// A merged proposal pins the task to its computer only when it proposed the schedule.
+		pin := l.Approval != "" && slices.Contains(l.Proposed, schedPath)
+		if err := s.landTask(ctx, tm, name, byName[name], doc, sched, by, l, pin); err != nil {
+			fail(name, fmt.Errorf("tasks/%s: %w", name, err))
 		}
 	}
-	return errors.Join(errs...)
+	return failed, errors.Join(errs...)
 }
 
-func (s *Service) landTask(ctx context.Context, tm store.Teammate, name string, t store.Task, doc studiorepo.Task, sched *store.TaskSchedule, by string, l studiorepo.Landing) error {
+func (s *Service) landTask(ctx context.Context, tm store.Teammate, name string, t store.Task, doc studiorepo.Task, sched *store.TaskSchedule, by string, l studiorepo.Landing, proposal bool) error {
 	status := doc.Status
 	if status == "" {
 		status = store.TaskOpen
 	}
 	in := tasks.TaskInput{Title: doc.Title, Details: strings.TrimRight(doc.Brief, "\n"), Due: doc.Due, Status: status, Schedule: sched}
-	proposal := l.Approval != ""
 	if proposal {
 		in.SandboxID = l.SandboxID // a proposal's runs go to the computer it came from
 	}

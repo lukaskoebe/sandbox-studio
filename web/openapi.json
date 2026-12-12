@@ -18631,6 +18631,31 @@
         ],
         "type": "object"
       },
+      "SettingsApplied": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "type": "string"
+          },
+          "pending": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "problem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "pending"
+        ],
+        "type": "object"
+      },
       "SettingsInBody": {
         "additionalProperties": false,
         "properties": {
@@ -37901,6 +37926,61 @@
           "network"
         ],
         "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/settings/applied": {
+      "get": {
+        "description": "For a teammate whose settings live in its Studio repository: main's commit Studio last applied, and the files of it that didn't apply, with why (a schedule past the limit of scheduled tasks, a model no longer offered). Studio tries them again with every change of main and at start; a change on the settings page or a fix of the file on main makes them take.",
+        "operationId": "getTeammateSettingsApplied",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsApplied"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What Studio applied of a teammate's settings files",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates/{id}/settings/storage": {

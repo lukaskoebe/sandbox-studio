@@ -19,8 +19,13 @@ type Landing struct {
 	SandboxID string
 	// Approval is the approval of a merged proposal.
 	Approval string
-	// From is main before the change: only the files that changed since are applied, so that
-	// what Studio changed in the rows itself (a task a run started) stays. Zero: all of them.
+	// Proposed are the gated files the merged proposal changed: a task whose schedule file is
+	// one of them runs on the proposal's computer, as the teammate's.
+	Proposed []string
+	// From is main before the change, for a teammate Studio has applied nothing of yet: only
+	// the files that changed since are applied, so that what Studio changed in the rows itself
+	// (a task a run started) stays. Otherwise Studio applies what changed since the commit it
+	// last applied (store.SettingsApplied). Zero for neither: all of them.
 	From plumbing.Hash
 }
 

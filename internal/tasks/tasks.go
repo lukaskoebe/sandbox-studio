@@ -93,22 +93,23 @@ type Service struct {
 	Log   *slog.Logger
 	// Now is the clock that schedules count from; nil means time.Now.
 	Now func() time.Time
-	// Repo commits a teammate's tasks into its Studio repository after they changed, when its
-	// settings live there (configrepo.Service); nil: none do.
+	// Repo runs a write of a teammate's tasks and commits them into its Studio repository, under
+	// its lock, when its settings live there (configrepo.Service); nil: none do.
 	Repo interface {
-		Touched(ctx context.Context, envID, teammateID string) error
+		Edit(ctx context.Context, envID, teammateID string, write func(context.Context) error) error
 	}
 	// Proposer makes a teammate's schedule a proposal on its Studio repository when its
 	// settings live there (gitreview.Service); nil: none do.
 	Proposer studiorepo.Proposer
 }
 
-// touched commits the teammate's tasks into its repository, where they live there.
-func (s *Service) touched(ctx context.Context, envID, teammateID string) error {
+// edit runs write, which changes the teammate's tasks, and commits them into its repository,
+// where they live there.
+func (s *Service) edit(ctx context.Context, envID, teammateID string, write func(context.Context) error) error {
 	if s.Repo == nil {
-		return nil
+		return write(ctx)
 	}
-	return s.Repo.Touched(ctx, envID, teammateID)
+	return s.Repo.Edit(ctx, envID, teammateID, write)
 }
 
 func (s *Service) now() time.Time {
@@ -145,12 +146,18 @@ func (s *Service) Create(ctx context.Context, envID, teammateID, by string, in T
 	if err := s.schedule(ctx, &t, in, nil); err != nil {
 		return store.Task{}, err
 	}
-	t, err := s.Store.CreateTask(ctx, t)
-	if err != nil {
+	created := false
+	err := s.edit(ctx, envID, teammateID, func(ctx context.Context) error {
+		var err error
+		t, err = s.Store.CreateTask(ctx, t)
+		created = err == nil
+		return err
+	})
+	if !created {
 		return t, err
 	}
 	s.changed(envID)
-	if err := s.touched(ctx, envID, teammateID); err != nil {
+	if err != nil {
 		return t, err
 	}
 	return s.Store.Task(ctx, envID, t.ID)
@@ -183,16 +190,20 @@ func (s *Service) Update(ctx context.Context, envID, teammateID, id string, in T
 	if old.Schedule == nil || t.Schedule == nil || t.SandboxID != old.SandboxID || !sameRules(old.Schedule, t.Schedule) {
 		t.ScheduleBy = store.TaskByUser
 	}
-	if t, err = s.Store.UpdateTask(ctx, t); err != nil {
-		return t, err
-	}
-	if t.Status == store.TaskDone && old.Status != store.TaskDone {
-		if _, err := s.Store.FinishTaskRun(ctx, envID, id); err != nil {
-			return t, err
+	err = s.edit(ctx, envID, teammateID, func(ctx context.Context) error {
+		var err error
+		if t, err = s.Store.UpdateTask(ctx, t); err != nil {
+			return err
 		}
-	}
+		if t.Status == store.TaskDone && old.Status != store.TaskDone {
+			if _, err := s.Store.FinishTaskRun(ctx, envID, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	s.changed(envID)
-	if err := s.touched(ctx, envID, teammateID); err != nil {
+	if err != nil {
 		return t, err
 	}
 	return s.Store.Task(ctx, envID, id)
@@ -231,16 +242,20 @@ func (s *Service) SetStatus(ctx context.Context, envID, teammateID, id, status s
 	}
 	wasDone := t.Status == store.TaskDone
 	t.Status = status
-	if t, err = s.Store.UpdateTask(ctx, t); err != nil {
-		return StatusResult{}, err
-	}
-	if status == store.TaskDone && !wasDone {
-		if _, err := s.Store.FinishTaskRun(ctx, envID, id); err != nil {
-			return StatusResult{}, err
+	err = s.edit(ctx, envID, teammateID, func(ctx context.Context) error {
+		var err error
+		if t, err = s.Store.UpdateTask(ctx, t); err != nil {
+			return err
 		}
-	}
+		if status == store.TaskDone && !wasDone {
+			if _, err := s.Store.FinishTaskRun(ctx, envID, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	s.changed(envID)
-	if err := s.touched(ctx, envID, teammateID); err != nil {
+	if err != nil {
 		return StatusResult{}, err
 	}
 	t, err = s.Store.Task(ctx, envID, id)
@@ -328,17 +343,19 @@ func (s *Service) AddNote(ctx context.Context, envID, teammateID, id, note strin
 	if err := teammates.CheckTaskDetails(note); err != nil {
 		return store.Task{}, err
 	}
-	t, err := s.Store.AppendTaskNote(ctx, envID, teammateID, id, note, teammates.MaxTaskDetailsSize)
-	if errors.Is(err, store.ErrTooLarge) {
-		return store.Task{}, fmt.Errorf("%w: the details would be larger than %d KiB", teammates.ErrInvalid, teammates.MaxTaskDetailsSize>>10)
-	}
+	var t store.Task
+	err := s.edit(ctx, envID, teammateID, func(ctx context.Context) error {
+		var err error
+		t, err = s.Store.AppendTaskNote(ctx, envID, teammateID, id, note, teammates.MaxTaskDetailsSize)
+		if errors.Is(err, store.ErrTooLarge) {
+			return fmt.Errorf("%w: the details would be larger than %d KiB", teammates.ErrInvalid, teammates.MaxTaskDetailsSize>>10)
+		}
+		return err
+	})
 	if err != nil {
 		return t, err
 	}
 	s.changed(envID)
-	if err := s.touched(ctx, envID, teammateID); err != nil {
-		return t, err
-	}
 	return t, nil
 }
 

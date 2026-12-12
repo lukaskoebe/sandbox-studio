@@ -3806,6 +3806,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{id}/settings/applied": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What Studio applied of a teammate's settings files
+         * @description For a teammate whose settings live in its Studio repository: main's commit Studio last applied, and the files of it that didn't apply, with why (a schedule past the limit of scheduled tasks, a model no longer offered). Studio tries them again with every change of main and at start; a change on the settings page or a fix of the file on main makes them take.
+         */
+        get: operations["getTeammateSettingsApplied"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{id}/settings/storage": {
         parameters: {
             query?: never;
@@ -12014,6 +12034,11 @@ export interface components {
              * @description The port; 0 is -addr's port + 3
              */
             port?: number;
+        };
+        SettingsApplied: {
+            commit: string;
+            pending: string[] | null;
+            problem?: string;
         };
         SettingsInBody: {
             /**
@@ -22828,6 +22853,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Teammate"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getTeammateSettingsApplied: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsApplied"];
                 };
             };
             /** @description Error */

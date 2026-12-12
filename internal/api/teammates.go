@@ -352,11 +352,12 @@ func (s *Server) registerTeammates(api huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		if p, err = s.Store.UpdateTeammate(ctx, p); err != nil {
+		if err := s.settingsEdit(ctx, in.Env, []string{in.ID}, func(ctx context.Context) error {
+			var err error
+			p, err = s.Store.UpdateTeammate(ctx, p)
+			return err
+		}); err != nil {
 			return nil, apiError(err)
-		}
-		if err := s.settingsTouched(ctx, in.Env, in.ID); err != nil {
-			return nil, err
 		}
 		s.publishTeammates(in.Env)
 		return &struct{ Body store.Teammate }{p}, nil
@@ -377,12 +378,13 @@ func (s *Server) registerTeammates(api huma.API) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
 		}
-		t, err := s.Store.SetTeammateMemory(ctx, in.Env, in.ID, in.Body.Learn, in.Body.Dream)
-		if err != nil {
+		var t store.Teammate
+		if err := s.settingsEdit(ctx, in.Env, []string{in.ID}, func(ctx context.Context) error {
+			var err error
+			t, err = s.Store.SetTeammateMemory(ctx, in.Env, in.ID, in.Body.Learn, in.Body.Dream)
+			return err
+		}); err != nil {
 			return nil, apiError(err)
-		}
-		if err := s.settingsTouched(ctx, in.Env, in.ID); err != nil {
-			return nil, err
 		}
 		s.publishTeammates(in.Env)
 		return &struct{ Body store.Teammate }{t}, nil

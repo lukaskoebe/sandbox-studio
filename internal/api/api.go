@@ -634,9 +634,14 @@ func (s *Server) previewURL(id string, port int) string {
 // apiError maps domain errors to HTTP problems; unknown errors keep their message, since
 // the only client is the local user.
 func apiError(err error) error {
+	var se huma.StatusError
 	switch {
 	case err == nil:
 		return nil
+	case errors.As(err, &se):
+		return err // already an answer
+	case errors.Is(err, configrepo.ErrRefused):
+		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, store.ErrNotFound):
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, store.ErrExists):

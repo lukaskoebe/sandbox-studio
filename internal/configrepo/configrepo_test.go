@@ -3,7 +3,9 @@ package configrepo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -227,21 +229,24 @@ func stripComments(s string) string {
 
 // An edit in Studio is a commit by whoever made it; the teammate's tools can't change a gated
 // file, and the rows go back to what main says.
-func TestTouched(t *testing.T) {
+func TestEdit(t *testing.T) {
 	f := newFixture(t)
 	f.move()
-	tm := f.teammate()
-	tm.Role = "Writer"
-	if _, err := f.st.SetTeammateRepoSettings(f.ctx, tm); err != nil {
-		t.Fatal(err)
-	}
 	ctx := memrepo.WithCommitter(f.ctx, memrepo.Committer{By: memrepo.ByUser})
-	if err := f.svc.Touched(ctx, f.env, "iris"); err != nil {
+	if err := f.svc.Edit(ctx, f.env, "iris", func(ctx context.Context) error {
+		tm := f.teammate()
+		tm.Role = "Writer"
+		_, err := f.st.SetTeammateRepoSettings(ctx, tm)
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 	y, tip := f.main(studiorepo.SettingsFile)
 	if !strings.Contains(y, "role: Writer") || tip.Author.Email != studiorepo.User.Email || tip.Message != "Edit teammate.yaml\n" {
 		t.Errorf("after the edit: %q by %s\n%s", tip.Message, tip.Author.Email, y)
+	}
+	if a, _ := f.svc.Applied(f.ctx, f.teammate()); a.Commit != tip.Hash.String() {
+		t.Errorf("applied %s, main %s", a.Commit, tip.Hash)
 	}
 
 	// The teammate's task tool: a task.md is its own, a commit by it.
@@ -257,7 +262,8 @@ func TestTouched(t *testing.T) {
 		t.Errorf("task.md by %s:\n%s", tip.Author.Email, md)
 	}
 
-	// A schedule is gated: the teammate's commit leaves it out, and its row goes back to main.
+	// A schedule is gated: the teammate's commit leaves it out, and the row its write changed
+	// goes back to main.
 	if _, err := f.svc.Tasks.Update(tctx, f.env, "iris", task.ID, tasks.TaskInput{Title: "Tidy notes", Status: store.TaskOpen,
 		Schedule: &store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"fri"}, Time: "16:00"}}); err != nil {
 		t.Fatalf("a teammate's schedule: %v", err)
@@ -265,21 +271,21 @@ func TestTouched(t *testing.T) {
 	if s, _ := f.main("tasks/tidy-notes/schedule"); s != "" {
 		t.Errorf("the teammate's commit wrote a schedule:\n%s", s)
 	}
+	if got, _ := f.st.Task(f.ctx, f.env, task.ID); got.Schedule != nil {
+		t.Errorf("the teammate's schedule stayed: %+v", got.Schedule)
+	}
 
 	// A file the checks refuse is the user's error, and the rows go back too.
-	tm = f.teammate()
-	tm.Models = []string{"bad model name with spaces"}
-	if _, err := f.st.SetTeammateRepoSettings(f.ctx, tm); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.svc.Touched(ctx, f.env, "iris"); !errors.Is(err, ErrRefused) {
+	if err := f.svc.Edit(ctx, f.env, "iris", func(ctx context.Context) error {
+		tm := f.teammate()
+		tm.Models = []string{"bad model name with spaces"}
+		_, err := f.st.SetTeammateRepoSettings(ctx, tm)
+		return err
+	}); !errors.Is(err, ErrRefused) {
 		t.Fatalf("a refused edit: %v", err)
 	}
 	if got := f.teammate().Models; len(got) != 0 {
 		t.Errorf("the refused models stayed: %v", got)
-	}
-	if got, _ := f.st.Task(f.ctx, f.env, task.ID); got.Schedule != nil {
-		t.Errorf("the refused schedule stayed: %+v", got.Schedule)
 	}
 	if role := f.teammate().Role; role != "Writer" {
 		t.Errorf("putting the rows back changed the role: %q", role)
@@ -295,6 +301,125 @@ func TestTouched(t *testing.T) {
 	}
 	if _, after := f.main(studiorepo.SettingsFile); after.Hash != before.Hash {
 		t.Error("a database teammate's write was committed")
+	}
+}
+
+// A teammate's edit commits only what its write changed, and never puts back rows someone
+// else changed: a user's tightening that isn't committed yet stays.
+func TestTeammateEditLeavesOthersRows(t *testing.T) {
+	f := newFixture(t)
+	f.rule(store.Rule{TeammateID: "iris", Host: "api.example.com", Ports: []int{443}, Action: store.ActionAllow})
+	f.move()
+	// The user's write, before its commit: a lower security level, the allow rule deleted.
+	if _, err := f.st.SetTeammateSecurityLevel(f.ctx, f.env, "iris", store.LevelLocked); err != nil {
+		t.Fatal(err)
+	}
+	rules, _ := f.st.Rules(f.ctx, f.env)
+	if err := f.st.Commit(f.ctx, func(ctx context.Context, tx store.Tx) error { return store.DeleteRuleTx(ctx, tx, f.env, rules[0].ID) }); err != nil {
+		t.Fatal(err)
+	}
+	tctx := memrepo.WithCommitter(f.ctx, memrepo.Committer{By: memrepo.ByTeammate})
+	if _, err := f.svc.Tasks.Create(tctx, f.env, "iris", store.TaskByTeammate, tasks.TaskInput{Title: "Tidy notes"}); err != nil {
+		t.Fatal(err)
+	}
+	if lvl := f.teammate().SecurityLevel; lvl != store.LevelLocked {
+		t.Errorf("the teammate's edit put the security level back: %q", lvl)
+	}
+	if rules, _ := f.st.Rules(f.ctx, f.env); len(rules) != 0 {
+		t.Errorf("the teammate's edit brought the deleted rule back: %+v", rules)
+	}
+	if y, tip := f.main(studiorepo.SettingsFile); strings.Contains(y, "security: locked") || tip.Author.Email != "iris@example.com" {
+		t.Errorf("the teammate's commit (by %s) holds the user's change:\n%s", tip.Author.Email, y)
+	}
+
+	// Edits wait for each other: the teammate's edit comes after the user's has committed.
+	ctx := memrepo.WithCommitter(f.ctx, memrepo.Committer{By: memrepo.ByUser})
+	started, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- f.svc.Edit(ctx, f.env, "iris", func(ctx context.Context) error {
+			close(started)
+			<-release
+			_, err := f.st.SetTeammateSecurityLevel(ctx, f.env, "iris", store.LevelGuarded)
+			return err
+		})
+	}()
+	<-started
+	tdone := make(chan error, 1)
+	go func() {
+		_, err := f.svc.Tasks.Create(tctx, f.env, "iris", store.TaskByTeammate, tasks.TaskInput{Title: "Second"})
+		tdone <- err
+	}()
+	select {
+	case err := <-tdone:
+		t.Fatalf("the teammate's edit didn't wait: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-tdone; err != nil {
+		t.Fatal(err)
+	}
+	if y, _ := f.main(studiorepo.SettingsFile); !strings.Contains(y, "security: guarded") {
+		t.Errorf("the user's level isn't on main:\n%s", y)
+	}
+	if lvl := f.teammate().SecurityLevel; lvl != store.LevelGuarded {
+		t.Errorf("security level %q", lvl)
+	}
+}
+
+// A file that doesn't apply is recorded, never committed over by another edit, and applied
+// once it can be.
+func TestLandFailureRetries(t *testing.T) {
+	f := newFixture(t)
+	task, err := f.svc.Tasks.Create(f.ctx, f.env, "iris", store.TaskByUser, tasks.TaskInput{Title: "Weekly report"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.move()
+	// The teammate has as many scheduled tasks as it may.
+	var full []store.Task
+	for i := range tasks.MaxScheduled {
+		x, err := f.st.CreateTask(f.ctx, store.Task{ID: store.NewID(), EnvironmentID: f.env, TeammateID: "iris", Title: fmt.Sprintf("Filler %d", i),
+			Status: store.TaskOpen, CreatedBy: store.TaskByUser, Schedule: &store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"mon"}, Time: "09:00"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		full = append(full, x)
+	}
+	f.edit(map[string]string{"tasks/weekly-report/schedule": "0 9 * * 1\n"})
+	if got, _ := f.st.Task(f.ctx, f.env, task.ID); got.Schedule != nil {
+		t.Fatalf("a schedule past the limit applied: %+v", got.Schedule)
+	}
+	a, _ := f.svc.Applied(f.ctx, f.teammate())
+	if !slices.Contains(a.Pending, "tasks/weekly-report/schedule") || !strings.Contains(a.Problem, "at most 20 scheduled tasks") {
+		t.Fatalf("applied: %+v", a)
+	}
+
+	// The user edits something else: the task's stale row is not committed over the file.
+	ctx := memrepo.WithCommitter(f.ctx, memrepo.Committer{By: memrepo.ByUser})
+	if err := f.svc.Edit(ctx, f.env, "iris", func(ctx context.Context) error {
+		_, err := f.st.SetTeammateSecurityLevel(ctx, f.env, "iris", store.LevelGuarded)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := f.main("tasks/weekly-report/schedule"); s != "0 9 * * 1\n" {
+		t.Errorf("the edit committed the stale row over the schedule: %q", s)
+	}
+
+	// A slot frees, and Studio's start applies the file.
+	full[0].Schedule = nil
+	if _, err := f.st.UpdateTask(f.ctx, full[0]); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.CatchUp(f.ctx)
+	if got, _ := f.st.Task(f.ctx, f.env, task.ID); got.Schedule == nil || got.Schedule.Cron != "0 9 * * 1" && got.Schedule.Repeat != store.RepeatDays {
+		t.Errorf("after the catch-up: %+v", got.Schedule)
+	}
+	if a, _ := f.svc.Applied(f.ctx, f.teammate()); len(a.Pending) != 0 || a.Problem != "" {
+		t.Errorf("still pending: %+v", a)
 	}
 }
 
@@ -391,11 +516,13 @@ func TestLandProposal(t *testing.T) {
 		ref, _ := r.Reference(plumbing.NewBranchReferenceName(studiorepo.Branch), true)
 		sig := studiorepo.User
 		sig.When = time.Now()
-		if _, err := commit(studiorepo.CommitRequest{Files: map[string][]byte{"tasks/weekly-report/schedule": []byte("0 9 * * 1\nruns=4\n")},
+		if _, err := commit(studiorepo.CommitRequest{Files: map[string][]byte{"tasks/weekly-report/schedule": []byte("0 9 * * 1\nruns=4\n"),
+			"tasks/standup/task.md": []byte("---\ntitle: Standup\n---\nNotes.\n")},
 			Author: sig, Message: "Merge", Settings: true, Gated: true}); err != nil {
 			return err
 		}
-		f.svc.Landed(studiorepo.WithLanding(f.ctx, studiorepo.Landing{By: studiorepo.ByTeammate, SandboxID: sb.ID, Approval: "a1", From: ref.Hash()}), tm, r)
+		f.svc.Landed(studiorepo.WithLanding(f.ctx, studiorepo.Landing{By: studiorepo.ByTeammate, SandboxID: sb.ID, Approval: "a1", From: ref.Hash(),
+			Proposed: []string{"tasks/weekly-report/schedule"}}), tm, r)
 		return nil
 	})
 	if err != nil {
@@ -404,6 +531,13 @@ func TestLandProposal(t *testing.T) {
 	got, _ := f.st.Task(f.ctx, f.env, task.ID)
 	if got.Schedule == nil || got.Schedule.Runs != 4 || got.SandboxID != sb.ID || got.ScheduleBy != store.TaskByTeammate {
 		t.Errorf("task %+v schedule %+v", got, got.Schedule)
+	}
+	// A task the merge brought without a proposed schedule is not pinned to the computer.
+	list, _ := f.st.TeammateTasks(f.ctx, f.env, "iris")
+	for _, x := range list {
+		if x.RepoName == "standup" && x.SandboxID != "" {
+			t.Errorf("the merge pinned another task: %+v", x)
+		}
 	}
 }
 

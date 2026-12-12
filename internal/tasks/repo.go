@@ -29,7 +29,8 @@ func (s *Service) inRepository(ctx context.Context, sb store.Sandbox) bool {
 func (s *Service) proposeFile(ctx context.Context, sb store.Sandbox, t store.Task, sched *store.TaskSchedule, reason string, now time.Time) (map[string]any, error) {
 	if t.RepoName == "" {
 		// A task the files don't have yet: Studio writes them first.
-		if err := s.touched(ctx, sb.EnvironmentID, sb.TeammateID); err != nil {
+		// An edit that changes nothing: rendering the files gives the task its folder.
+		if err := s.edit(ctx, sb.EnvironmentID, sb.TeammateID, func(context.Context) error { return nil }); err != nil {
 			return nil, err
 		}
 		var err error
@@ -60,7 +61,11 @@ func (s *Service) proposeFile(ctx context.Context, sb store.Sandbox, t store.Tas
 			files := map[string][]byte{dir + "/schedule": file}
 			b, ok := read(dir + "/task.md")
 			if !ok {
-				return nil, fmt.Errorf("%s/task.md is not on main", dir)
+				// A task the files don't have yet: the proposal brings its task.md too.
+				doc := studiorepo.TaskOf(t)
+				doc.Model = model
+				files[dir+"/task.md"] = studiorepo.FormatTask(doc)
+				return files, nil
 			}
 			doc, ds := studiorepo.ParseTask(dir+"/task.md", b)
 			if studiorepo.Errors(ds) > 0 {

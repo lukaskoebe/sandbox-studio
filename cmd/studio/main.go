@@ -703,6 +703,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	}
 	tsk.Repo, tsk.Proposer = settingsRepo, gitRemote
 	memRepo.SettingsLanded = settingsRepo.Landed
+	// What landed but wasn't applied (a crash between, a file that didn't take) is applied now.
+	go settingsRepo.CatchUp(ctx)
 	// The host's sleeps, told to an agent whose tool call ran across one (a timeout after
 	// the wake is the sleep's, not the command's).
 	hostSleeps := &hostsleep.Watcher{Log: log}

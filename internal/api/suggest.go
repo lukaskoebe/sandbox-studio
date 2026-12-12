@@ -60,18 +60,15 @@ func (s *Server) changeRule(ctx context.Context, env string, ch ruleChange, comm
 			whose = append(whose, old.TeammateID)
 		}
 	}
-	if err := commit(r, write); err != nil {
-		return r, err
-	}
-	if err := s.Policy.Settle(ctx, env); err != nil {
-		return r, err
-	}
-	for i, id := range whose {
-		if id != "" && (i == 0 || id != whose[0]) {
-			if err := s.settingsTouched(ctx, env, id); err != nil {
-				return r, err
-			}
+	// The write, the network settling and the rules files' commits under the repositories'
+	// locks, so no push or other edit comes between.
+	if err := s.settingsEdit(ctx, env, whose, func(ctx context.Context) error {
+		if err := commit(r, write); err != nil {
+			return err
 		}
+		return s.Policy.Settle(ctx, env)
+	}); err != nil {
+		return r, err
 	}
 	if ch.ID != "" && !ch.Delete {
 		return s.Store.Rule(ctx, env, r.ID)

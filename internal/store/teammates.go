@@ -669,6 +669,9 @@ func (s *Store) DeleteTeammate(ctx context.Context, envID, id string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM settings_repo_applied WHERE environment_id = ? AND teammate_id = ?", envID, id); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
