@@ -1,0 +1,265 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"mime"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/danielgtaylor/huma/v2"
+	git "github.com/go-git/go-git/v5"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
+)
+
+// The Files view of a teammate's Studio repository (docs/design/studio-repository.md): its
+// tree and files at a branch or commit, their history and the branches, wip/ ones included.
+// Reading only: the teammate and Studio commit, the user reads.
+
+// maxShownFile is the largest file the Files view gets the text of.
+const maxShownFile = 1 << 20
+
+// RepoTree is the repository's files at a branch or commit, and its branches.
+type RepoTree struct {
+	Ref       string                     `json:"ref" doc:"The branch or commit asked for; main when none was"`
+	Commit    string                     `json:"commit" doc:"The commit shown"`
+	Files     []studiorepo.RepoFileEntry `json:"files" doc:"Every file, by path"`
+	Truncated bool                       `json:"truncated" doc:"There are more files than are listed"`
+	Branches  []studiorepo.BranchEntry   `json:"branches" doc:"main first, then by their last commit, newest first; wip/<chat> branches hold what a chat's turns left unpushed"`
+}
+
+// RepoFile is a file of the repository.
+type RepoFile struct {
+	Path     string `json:"path"`
+	Commit   string `json:"commit" doc:"The commit it is read at"`
+	Size     int64  `json:"size"`
+	Text     string `json:"text,omitempty" doc:"Its contents, when it is text of at most 1 MiB"`
+	Binary   bool   `json:"binary" doc:"Not text: download it"`
+	TooLarge bool   `json:"tooLarge" doc:"Larger than 1 MiB"`
+}
+
+// RepoCommit is a commit of a history, with who made it as the Files view says it.
+type RepoCommit struct {
+	studiorepo.CommitEntry
+	By string `json:"by" enum:"teammate,studio,you,other" doc:"Who committed it: the teammate, Studio, you (the host's git identity) or someone else"`
+}
+
+// RepoLog is a history.
+type RepoLog struct {
+	Commits []RepoCommit `json:"commits" doc:"Newest first"`
+	More    bool         `json:"more" doc:"There are older ones"`
+}
+
+type repoPath struct {
+	Env string `path:"env" doc:"Environment ID"`
+	ID  string `path:"id" doc:"Teammate ID"`
+	Ref string `query:"ref" maxLength:"250" doc:"A branch, or a full commit hash; main when empty"`
+}
+
+func (s *Server) registerStudioRepo(api huma.API, mux *http.ServeMux) {
+	huma.Register(api, huma.Operation{
+		OperationID: "getTeammateRepository", Method: http.MethodGet, Path: "/api/environments/{env}/teammates/{id}/repository", Tags: []string{"teammates"},
+		Summary:     "The files of a teammate's Studio repository",
+		Description: "Lists the files of the teammate's Studio repository at a branch or commit (main by default), and its branches. 404 for a teammate that never had one.",
+	}, func(ctx context.Context, in *repoPath) (*struct{ Body RepoTree }, error) {
+		var out RepoTree
+		err := s.readRepo(ctx, in.Env, in.ID, func(_ store.Teammate, repo *git.Repository) error {
+			c, err := studiorepo.Resolve(repo, in.Ref)
+			if err != nil {
+				return err
+			}
+			out = RepoTree{Ref: in.Ref, Commit: c.Hash.String()}
+			if out.Ref == "" {
+				out.Ref = studiorepo.Branch
+			}
+			if out.Files, out.Truncated, err = studiorepo.List(c); err != nil {
+				return err
+			}
+			out.Branches, err = studiorepo.Branches(repo)
+			return err
+		})
+		return &struct{ Body RepoTree }{out}, err
+	})
+
+	type fileIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		ID   string `path:"id" doc:"Teammate ID"`
+		Ref  string `query:"ref" maxLength:"250" doc:"A branch, or a full commit hash; main when empty"`
+		Path string `query:"path" required:"true" minLength:"1" maxLength:"4096" doc:"The file's path in the repository"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "readTeammateRepositoryFile", Method: http.MethodGet, Path: "/api/environments/{env}/teammates/{id}/repository/file", Tags: []string{"teammates"},
+		Summary:     "A file of a teammate's Studio repository",
+		Description: "Reads a file of the teammate's Studio repository at a branch or commit: its text when it is text of at most 1 MiB, else only its size.",
+	}, func(ctx context.Context, in *fileIn) (*struct{ Body RepoFile }, error) {
+		var out RepoFile
+		err := s.readRepo(ctx, in.Env, in.ID, func(_ store.Teammate, repo *git.Repository) error {
+			c, err := studiorepo.Resolve(repo, in.Ref)
+			if err != nil {
+				return err
+			}
+			content, size, err := studiorepo.ReadFile(c, in.Path, maxShownFile)
+			if err != nil {
+				return err
+			}
+			out = RepoFile{Path: in.Path, Commit: c.Hash.String(), Size: size, TooLarge: content == nil}
+			if content != nil {
+				if utf8.Valid(content) && bytes.IndexByte(content, 0) < 0 {
+					out.Text = string(content)
+				} else {
+					out.Binary = true
+				}
+			}
+			return nil
+		})
+		return &struct{ Body RepoFile }{out}, err
+	})
+
+	type logIn struct {
+		Env   string `path:"env" doc:"Environment ID"`
+		ID    string `path:"id" doc:"Teammate ID"`
+		Ref   string `query:"ref" maxLength:"250" doc:"A branch, or a full commit hash; main when empty"`
+		Path  string `query:"path" maxLength:"4096" doc:"A file or folder; the whole repository when empty"`
+		Skip  int    `query:"skip" minimum:"0" maximum:"10000" doc:"Commits to skip, for the next page"`
+		Limit int    `query:"limit" minimum:"0" maximum:"200" doc:"At most this many; 50 when 0"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "getTeammateRepositoryLog", Method: http.MethodGet, Path: "/api/environments/{env}/teammates/{id}/repository/log", Tags: []string{"teammates"},
+		Summary: "The history of a teammate's Studio repository",
+		Description: "The commits from a branch or commit, newest first, or those that change a file or folder, with who made each: the teammate, Studio, you or someone else. " +
+			"A commit's chat comes from its Chat: trailer, and its note says which checks a push was let past.",
+	}, func(ctx context.Context, in *logIn) (*struct{ Body RepoLog }, error) {
+		limit := in.Limit
+		if limit == 0 {
+			limit = 50
+		}
+		host := s.hostGitIdentity(ctx).Email
+		var out RepoLog
+		err := s.readRepo(ctx, in.Env, in.ID, func(tm store.Teammate, repo *git.Repository) error {
+			c, err := studiorepo.Resolve(repo, in.Ref)
+			if err != nil {
+				return err
+			}
+			entries, more, err := studiorepo.Log(repo, c, strings.Trim(in.Path, "/"), in.Skip, limit)
+			if err != nil {
+				return err
+			}
+			out = RepoLog{Commits: make([]RepoCommit, 0, len(entries)), More: more}
+			for _, e := range entries {
+				out.Commits = append(out.Commits, RepoCommit{CommitEntry: e, By: committedBy(e, tm, host)})
+			}
+			return nil
+		})
+		return &struct{ Body RepoLog }{out}, err
+	})
+
+	mux.HandleFunc("GET /api/environments/{env}/teammates/{id}/repository/raw", s.rawRepoFile)
+	api.OpenAPI().AddOperation(&huma.Operation{
+		OperationID: "downloadTeammateRepositoryFile", Method: http.MethodGet,
+		Path: "/api/environments/{env}/teammates/{id}/repository/raw", Tags: []string{"teammates"},
+		Summary: "Download a file of a teammate's Studio repository",
+		Description: "A file of the teammate's Studio repository at a branch or commit. A PNG, JPEG, GIF or WebP picture is served inline, " +
+			"for the pictures of a report; anything else, or with download set, as an attachment.",
+		Parameters: []*huma.Param{
+			{Name: "env", In: "path", Required: true, Description: "Environment ID", Schema: &huma.Schema{Type: "string"}},
+			{Name: "id", In: "path", Required: true, Description: "Teammate ID", Schema: &huma.Schema{Type: "string"}},
+			{Name: "path", In: "query", Required: true, Description: "The file's path in the repository", Schema: &huma.Schema{Type: "string", MaxLength: new(4096)}},
+			{Name: "ref", In: "query", Description: "A branch, or a full commit hash; main when empty", Schema: &huma.Schema{Type: "string", MaxLength: new(250)}},
+			{Name: "download", In: "query", Description: "Serve the file as an attachment, also a picture", Schema: &huma.Schema{Type: "boolean"}},
+		},
+		Responses: map[string]*huma.Response{
+			"200": {Description: "The file", Content: map[string]*huma.MediaType{
+				"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}},
+			}},
+			"default": {Description: "Error", Content: map[string]*huma.MediaType{
+				"application/problem+json": {Schema: &huma.Schema{Ref: "#/components/schemas/ErrorModel"}},
+			}},
+		},
+	})
+}
+
+// committedBy says who made a commit: Studio, the teammate (by its git identity), you, or
+// someone else.
+func committedBy(e studiorepo.CommitEntry, tm store.Teammate, host string) string {
+	email := strings.ToLower(e.AuthorEmail)
+	host = strings.ToLower(host)
+	switch {
+	case email == studiorepo.Studio.Email:
+		return "studio"
+	case host != "" && email == host && !tm.UseHostGitIdentity:
+		return "you"
+	case tm.GitEmail != "" && email == strings.ToLower(tm.GitEmail), host != "" && email == host:
+		return "teammate"
+	}
+	return "other"
+}
+
+// readRepo runs read on the teammate's Studio repository.
+func (s *Server) readRepo(ctx context.Context, env, id string, read func(store.Teammate, *git.Repository) error) error {
+	if err := s.checkEnvironment(ctx, env); err != nil {
+		return err
+	}
+	tm, err := s.Store.Teammate(ctx, env, id)
+	if err != nil {
+		return apiError(err)
+	}
+	if s.Git == nil {
+		return huma.Error404NotFound(gitreview.ErrNoStudioRepo.Error())
+	}
+	err = s.Git.ReadStudioRepo(tm, func(repo *git.Repository) error { return read(tm, repo) })
+	switch {
+	case errors.Is(err, gitreview.ErrNoStudioRepo), errors.Is(err, studiorepo.ErrNotFound):
+		return huma.Error404NotFound(err.Error())
+	case err != nil:
+		return apiError(err)
+	}
+	return nil
+}
+
+// rawRepoFile serves a file of a teammate's Studio repository.
+func (s *Server) rawRepoFile(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	p := q.Get("path")
+	if p == "" || len(p) > 4096 || len(q.Get("ref")) > 250 {
+		s.writeProblem(w, "", huma.Error422UnprocessableEntity("path is required, at most 4096 bytes; ref at most 250"))
+		return
+	}
+	download, _ := strconv.ParseBool(q.Get("download"))
+	var content []byte
+	err := s.readRepo(r.Context(), r.PathValue("env"), r.PathValue("id"), func(_ store.Teammate, repo *git.Repository) error {
+		c, err := studiorepo.Resolve(repo, q.Get("ref"))
+		if err != nil {
+			return err
+		}
+		content, _, err = studiorepo.ReadFile(c, p, studiorepo.MaxFileSize)
+		if err == nil && content == nil {
+			err = huma.Error422UnprocessableEntity("the file is larger than the repository takes")
+		}
+		return err
+	})
+	if err != nil {
+		s.writeProblem(w, "read a Studio repository file", err)
+		return
+	}
+	h := w.Header()
+	mediaType := http.DetectContentType(content)
+	inline := !download && shownImages[mediaType]
+	disposition := "inline"
+	if !inline {
+		mediaType, disposition = "application/octet-stream", "attachment"
+	}
+	h.Set("Content-Type", mediaType)
+	h.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": path.Base(p)}))
+	h.Set("Content-Length", strconv.Itoa(len(content)))
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'")
+	_, _ = w.Write(content)
+}

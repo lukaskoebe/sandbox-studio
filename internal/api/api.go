@@ -171,6 +171,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerLead(api)
 	s.registerMemoryDream(api)
 	s.registerTeammates(api)
+	s.registerStudioRepo(api, mux)
 	s.registerProviderModels(api)
 	s.registerTasks(api)
 	s.registerRoutines(api)
@@ -323,6 +324,11 @@ func (s *Server) deleteEnvironment(ctx context.Context, envID string) error {
 		if s.Templates != nil {
 			if err := s.Templates.DeleteEnvironment(ctx, envID); err != nil {
 				s.Log.Warn("the template images of a deleted environment stay until Studio restarts", "environment", envID, "err", err)
+			}
+		}
+		if s.Git != nil {
+			if err := s.Git.RemoveStudioRepos(envID); err != nil {
+				s.Log.Warn("the Studio repositories of a deleted environment stay", "environment", envID, "err", err)
 			}
 		}
 		return nil

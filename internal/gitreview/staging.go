@@ -127,7 +127,7 @@ func (s *Service) fetchMirror(ctx context.Context, rm *remote, r *git.Repository
 		}
 		// Through a scratch file, so a fetch cut short leaves no partial tmp_pack_* and no
 		// open files behind (ingestPack).
-		err = s.ingestPack(r, packOf(req, resp))
+		err = s.ingestPack(r.Storer, packOf(req, resp))
 		resp.Close()
 		if err != nil {
 			return err

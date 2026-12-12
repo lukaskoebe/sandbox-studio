@@ -3524,7 +3524,7 @@ export interface paths {
         get: operations["getTeammate"];
         put: operations["updateTeammate"];
         post?: never;
-        /** @description Deletes the teammate and the network rules scoped to it. Refused while it owns sandboxes. */
+        /** @description Deletes the teammate, the network rules scoped to it and its Studio repository. Refused while it owns sandboxes. */
         delete: operations["deleteTeammate"];
         options?: never;
         head?: never;
@@ -3607,9 +3607,73 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The files of a teammate's Studio repository
+         * @description Lists the files of the teammate's Studio repository at a branch or commit (main by default), and its branches. 404 for a teammate that never had one.
+         */
+        get: operations["getTeammateRepository"];
         /** @description Turns the teammate's Studio repository on or off (docs/design/studio-repository.md), an experiment: a git repository on the host that its computers clone at ~/studio, and whose pushes Studio checks. On creates it and clones it into the teammate's running computers; off keeps it, and the computers keep their clones. */
         put: operations["setTeammateRepository"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/teammates/{id}/repository/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A file of a teammate's Studio repository
+         * @description Reads a file of the teammate's Studio repository at a branch or commit: its text when it is text of at most 1 MiB, else only its size.
+         */
+        get: operations["readTeammateRepositoryFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/teammates/{id}/repository/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The history of a teammate's Studio repository
+         * @description The commits from a branch or commit, newest first, or those that change a file or folder, with who made each: the teammate, Studio, you or someone else. A commit's chat comes from its Chat: trailer, and its note says which checks a push was let past.
+         */
+        get: operations["getTeammateRepositoryLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/teammates/{id}/repository/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a file of a teammate's Studio repository
+         * @description A file of the teammate's Studio repository at a branch or commit. A PNG, JPEG, GIF or WebP picture is served inline, for the pictures of a report; anything else, or with download set, as an attachment.
+         */
+        get: operations["downloadTeammateRepositoryFile"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -5360,6 +5424,13 @@ export interface components {
             /** @description Text is only the start of the body */
             truncated?: boolean;
         };
+        BranchEntry: {
+            /** Format: int64 */
+            ahead: number;
+            chat?: string;
+            name: string;
+            tip: components["schemas"]["CommitEntry"];
+        };
         BranchResult: {
             branch: string;
             error?: string;
@@ -5926,6 +5997,19 @@ export interface components {
              * @description Files changed
              */
             files: number;
+        };
+        CommitEntry: {
+            authorEmail: string;
+            authorName: string;
+            body?: string;
+            chat?: string;
+            hash: string;
+            note?: string;
+            /** Format: int64 */
+            parents: number;
+            subject: string;
+            /** Format: date-time */
+            when: string;
         };
         CompanionStatus: {
             /**
@@ -10395,6 +10479,62 @@ export interface components {
             /** @description The repository's path on the forge, such as owner/repo; the remote URL is https://git.studio.internal/<forge>/<path>.git */
             path: string;
             private?: boolean;
+        };
+        RepoCommit: {
+            authorEmail: string;
+            authorName: string;
+            body?: string;
+            /**
+             * @description Who committed it: the teammate, Studio, you (the host's git identity) or someone else
+             * @enum {string}
+             */
+            by: "teammate" | "studio" | "you" | "other";
+            chat?: string;
+            hash: string;
+            note?: string;
+            /** Format: int64 */
+            parents: number;
+            subject: string;
+            /** Format: date-time */
+            when: string;
+        };
+        RepoFile: {
+            /** @description Not text: download it */
+            binary: boolean;
+            /** @description The commit it is read at */
+            commit: string;
+            path: string;
+            /** Format: int64 */
+            size: number;
+            /** @description Its contents, when it is text of at most 1 MiB */
+            text?: string;
+            /** @description Larger than 1 MiB */
+            tooLarge: boolean;
+        };
+        RepoFileEntry: {
+            /** @enum {string} */
+            kind: "file" | "executable" | "link" | "submodule";
+            path: string;
+            /** Format: int64 */
+            size: number;
+        };
+        RepoLog: {
+            /** @description Newest first */
+            commits: components["schemas"]["RepoCommit"][] | null;
+            /** @description There are older ones */
+            more: boolean;
+        };
+        RepoTree: {
+            /** @description main first, then by their last commit, newest first; wip/<chat> branches hold what a chat's turns left unpushed */
+            branches: components["schemas"]["BranchEntry"][] | null;
+            /** @description The commit shown */
+            commit: string;
+            /** @description Every file, by path */
+            files: components["schemas"]["RepoFileEntry"][] | null;
+            /** @description The branch or commit asked for; main when none was */
+            ref: string;
+            /** @description There are more files than are listed */
+            truncated: boolean;
         };
         RepoURL: {
             /**
@@ -21789,6 +21929,43 @@ export interface operations {
             };
         };
     };
+    getTeammateRepository: {
+        parameters: {
+            query?: {
+                /** @description A branch, or a full commit hash; main when empty */
+                ref?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoTree"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     setTeammateRepository: {
         parameters: {
             query?: never;
@@ -21814,6 +21991,129 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Teammate"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    readTeammateRepositoryFile: {
+        parameters: {
+            query: {
+                /** @description A branch, or a full commit hash; main when empty */
+                ref?: string;
+                /** @description The file's path in the repository */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoFile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getTeammateRepositoryLog: {
+        parameters: {
+            query?: {
+                /** @description A branch, or a full commit hash; main when empty */
+                ref?: string;
+                /** @description A file or folder; the whole repository when empty */
+                path?: string;
+                /** @description Commits to skip, for the next page */
+                skip?: number;
+                /** @description At most this many; 50 when 0 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoLog"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    downloadTeammateRepositoryFile: {
+        parameters: {
+            query: {
+                /** @description The file's path in the repository */
+                path: string;
+                /** @description A branch, or a full commit hash; main when empty */
+                ref?: string;
+                /** @description Serve the file as an attachment, also a picture */
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
                 };
             };
             /** @description Error */

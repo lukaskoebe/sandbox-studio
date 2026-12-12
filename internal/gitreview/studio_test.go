@@ -122,7 +122,8 @@ func TestStudioRepositoryPush(t *testing.T) {
 		t.Fatalf("main is %s, want %s", got, want)
 	}
 
-	// Gated files go to other branches; main takes only fast-forwards and no deletes.
+	// Gated files go to other branches. Branches are offered as .have lines only, so git sends
+	// every push and Studio merges one behind main; a delete names a branch git doesn't see.
 	write("soul.md", "Be brief.\n")
 	must(run(work, "add", "-A"))
 	must(run(work, "commit", "-q", "-m", "Soul"))
@@ -138,12 +139,16 @@ func TestStudioRepositoryPush(t *testing.T) {
 	write("memory/other.md", "x\n")
 	must(run(work, "add", "-A"))
 	must(run(work, "commit", "-q", "-m", "Other"))
-	out, _ = run(work, "push", "-f", "origin", "HEAD:main")
-	if !strings.Contains(out, "non-fast-forward") {
-		t.Errorf("forced push:\n%s", out)
+	landed := mainOf()
+	out = must(run(work, "push", "-f", "origin", "HEAD:main"))
+	if !strings.Contains(out, "remote: Sandbox Studio: main had 1 newer commit by Agent; Studio merged your push with them. git pull to get them.") {
+		t.Errorf("a push behind main:\n%s", out)
 	}
-	// git doesn't send a delete to a remote that doesn't offer delete-refs; Studio would refuse it.
-	if out, err := run(work, "push", "origin", ":propose/soul"); err == nil || !strings.Contains(out, "[remote rejected] propose/soul") {
+	if parents := strings.Fields(must(run(bare, "log", "-1", "--format=%P %an", "main"))); len(parents) != 3 ||
+		parents[0] != landed || parents[2] != "Studio" {
+		t.Errorf("the merge: %v", parents)
+	}
+	if out, err := run(work, "push", "origin", ":propose/soul"); err == nil || !strings.Contains(out, "remote ref does not exist") {
 		t.Errorf("delete: %v\n%s", err, out)
 	}
 	must(run(bare, "rev-parse", "refs/heads/propose/soul"))

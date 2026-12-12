@@ -72,7 +72,7 @@ func (s *Service) fetchObjects(ctx context.Context, rm *remote, r *git.Repositor
 	}
 	defer resp.Close()
 	// Through a scratch file, so a fetch cut short leaves nothing in the repository.
-	return s.ingestPack(r, &limitedBody{r: packOf(req, resp), n: limit})
+	return s.ingestPack(r.Storer, &limitedBody{r: packOf(req, resp), n: limit})
 }
 
 // lacking returns the objects of hs the repository doesn't have, each once.

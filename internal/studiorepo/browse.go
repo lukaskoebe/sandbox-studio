@@ -3,7 +3,6 @@ package studiorepo
 import (
 	"container/heap"
 	"errors"
-	"fmt"
 	"io"
 	"regexp"
 	"sort"
@@ -57,8 +56,8 @@ func Resolve(repo *git.Repository, ref string) (*object.Commit, error) {
 	return c, nil
 }
 
-// Entry is a file of the tree.
-type Entry struct {
+// RepoFileEntry is a file of the tree.
+type RepoFileEntry struct {
 	Path string `json:"path"`
 	Size int64  `json:"size"`
 	// Kind is file, executable, link or submodule.
@@ -66,14 +65,14 @@ type Entry struct {
 }
 
 // List lists the files of c's tree, at most MaxListed; truncated says there were more.
-func List(c *object.Commit) (files []Entry, truncated bool, err error) {
+func List(c *object.Commit) (files []RepoFileEntry, truncated bool, err error) {
 	t, err := c.Tree()
 	if err != nil {
 		return nil, false, err
 	}
 	w := object.NewTreeWalker(t, true, nil)
 	defer w.Close()
-	files = []Entry{}
+	files = []RepoFileEntry{}
 	for {
 		name, e, err := w.Next()
 		if errors.Is(err, io.EOF) {
@@ -88,7 +87,7 @@ func List(c *object.Commit) (files []Entry, truncated bool, err error) {
 		if len(files) == MaxListed {
 			return files, true, nil
 		}
-		f := Entry{Path: name, Kind: "file"}
+		f := RepoFileEntry{Path: name, Kind: "file"}
 		switch e.Mode {
 		case filemode.Executable:
 			f.Kind = "executable"
@@ -139,8 +138,8 @@ func ReadFile(c *object.Commit, p string, limit int64) (content []byte, size int
 	return b, f.Size, err
 }
 
-// LogEntry is one commit of a history.
-type LogEntry struct {
+// CommitEntry is one commit of a history.
+type CommitEntry struct {
 	Hash        string    `json:"hash"`
 	Subject     string    `json:"subject"`
 	Body        string    `json:"body,omitempty"`
@@ -159,8 +158,8 @@ const maxWalk = 5000
 
 // Log is the history from c, newest first: every commit, or with p the commits that change the
 // file or folder p, at most limit of them after skipping skip.
-func Log(repo *git.Repository, c *object.Commit, p string, skip, limit int) (out []LogEntry, more bool, err error) {
-	out = []LogEntry{}
+func Log(repo *git.Repository, c *object.Commit, p string, skip, limit int) (out []CommitEntry, more bool, err error) {
+	out = []CommitEntry{}
 	notes := readNotes(repo.Storer)
 	seen := map[plumbing.Hash]bool{c.Hash: true}
 	q := &commitQueue{c}
@@ -198,9 +197,9 @@ func Log(repo *git.Repository, c *object.Commit, p string, skip, limit int) (out
 	return out, false, nil
 }
 
-func logEntry(c *object.Commit, notes map[string]string) LogEntry {
+func logEntry(c *object.Commit, notes map[string]string) CommitEntry {
 	subject, body, _ := strings.Cut(strings.TrimSpace(c.Message), "\n")
-	return LogEntry{Hash: c.Hash.String(), Subject: subject, Body: strings.TrimSpace(body),
+	return CommitEntry{Hash: c.Hash.String(), Subject: subject, Body: strings.TrimSpace(body),
 		AuthorName: c.Author.Name, AuthorEmail: c.Author.Email, When: c.Author.When,
 		Parents: len(c.ParentHashes), Chat: Trailer(c.Message, "Chat"), Note: notes[c.Hash.String()]}
 }
@@ -260,10 +259,10 @@ func Trailer(message, key string) string {
 	return v
 }
 
-// BranchInfo is a branch and its last commit.
-type BranchInfo struct {
-	Name string   `json:"name"`
-	Tip  LogEntry `json:"tip"`
+// BranchEntry is a branch and its last commit.
+type BranchEntry struct {
+	Name string      `json:"name"`
+	Tip  CommitEntry `json:"tip"`
 	// Chat is the chat a wip/<chat> branch keeps the unpushed work of.
 	Chat string `json:"chat,omitempty"`
 	// Ahead counts its commits main doesn't have, at most 100.
@@ -274,7 +273,7 @@ type BranchInfo struct {
 const WipPrefix = "wip/"
 
 // Branches lists the repository's branches, main first, then by their last commit, newest first.
-func Branches(repo *git.Repository) ([]BranchInfo, error) {
+func Branches(repo *git.Repository) ([]BranchEntry, error) {
 	refs, err := repo.References()
 	if err != nil {
 		return nil, err
@@ -285,7 +284,7 @@ func Branches(repo *git.Repository) ([]BranchInfo, error) {
 	if r, err := repo.Reference(plumbing.NewBranchReferenceName(Branch), true); err == nil {
 		main = r.Hash()
 	}
-	out := []BranchInfo{}
+	out := []BranchEntry{}
 	err = refs.ForEach(func(r *plumbing.Reference) error {
 		if !r.Name().IsBranch() || r.Type() != plumbing.HashReference {
 			return nil
@@ -294,7 +293,7 @@ func Branches(repo *git.Repository) ([]BranchInfo, error) {
 		if err != nil {
 			return nil
 		}
-		b := BranchInfo{Name: r.Name().Short(), Tip: logEntry(c, notes)}
+		b := BranchEntry{Name: r.Name().Short(), Tip: logEntry(c, notes)}
 		if chat, ok := strings.CutPrefix(b.Name, WipPrefix); ok {
 			b.Chat = chat
 		}
@@ -344,9 +343,10 @@ func readNotes(s storage.Storer) map[string]string {
 	return out
 }
 
-// Note writes a note on commit as Studio, in NotesRef as git notes keeps them, and returns the
-// notes ref's new commit, for the caller to set once the objects are in place.
-func Note(s storage.Storer, commit plumbing.Hash, text string, sig object.Signature) (plumbing.Hash, *plumbing.Reference, error) {
+// Notes writes notes on commits (commit → text) as sig, in NotesRef as git notes keeps them,
+// and returns the notes ref's new commit and its old value, for the caller to set once the
+// objects are in place.
+func Notes(s storage.Storer, notes map[plumbing.Hash]string, sig object.Signature) (plumbing.Hash, *plumbing.Reference, error) {
 	var parent plumbing.Hash
 	old, err := s.Reference(NotesRef)
 	if err == nil {
@@ -354,7 +354,13 @@ func Note(s storage.Storer, commit plumbing.Hash, text string, sig object.Signat
 	} else {
 		old = nil
 	}
-	h, err := CommitFiles(s, parent, map[string][]byte{commit.String(): []byte(strings.TrimSpace(text) + "\n")}, sig,
-		fmt.Sprintf("Notes added by Studio on %s", commit.String()[:7]))
+	files := map[string][]byte{}
+	var short []string
+	for c, text := range notes {
+		files[c.String()] = []byte(strings.TrimSpace(text) + "\n")
+		short = append(short, c.String()[:7])
+	}
+	sort.Strings(short)
+	h, err := CommitFiles(s, parent, files, sig, "Notes added by Studio on "+strings.Join(short, ", "))
 	return h, old, err
 }

@@ -414,13 +414,18 @@ func (s *Server) registerTeammates(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "deleteTeammate", Method: http.MethodDelete, Path: "/api/environments/{env}/teammates/{id}", Tags: []string{"teammates"},
 		DefaultStatus: http.StatusNoContent,
-		Description:   "Deletes the teammate and the network rules scoped to it. Refused while it owns sandboxes.",
+		Description:   "Deletes the teammate, the network rules scoped to it and its Studio repository. Refused while it owns sandboxes.",
 	}, func(ctx context.Context, in *teammatePath) (*struct{}, error) {
 		if err := s.forgetBrowser(ctx, in.Env, in.ID); err != nil {
 			return nil, err
 		}
 		if err := s.Store.DeleteTeammate(ctx, in.Env, in.ID); err != nil {
 			return nil, apiError(err)
+		}
+		if s.Git != nil {
+			if err := s.Git.RemoveStudioRepo(in.Env, in.ID); err != nil {
+				s.Log.Warn("a deleted teammate's Studio repository stays", "teammate", in.ID, "err", err)
+			}
 		}
 		s.publishTeammates(in.Env)
 		// Its rules are gone; held connections and cached rules must see that.

@@ -23,6 +23,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp/capability"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp/sideband"
 	"github.com/go-git/go-git/v5/plumbing/revlist"
+	"github.com/go-git/go-git/v5/storage"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -149,7 +150,7 @@ func (l *limitedBody) Read(p []byte) (int, error) {
 // PackWriter.Close returns before closing its pack descriptors when its asynchronous
 // parser sees malformed or truncated input. Preflight uses the same parser before that
 // writer is opened, so untrusted input errors cannot leave its descriptors behind.
-func (s *Service) ingestPack(repo *git.Repository, src io.Reader) (retErr error) {
+func (s *Service) ingestPack(into storage.Storer, src io.Reader) (retErr error) {
 	tmp, err := os.CreateTemp(s.Dir, "studio-receive-pack-*")
 	if err != nil {
 		return err
@@ -179,7 +180,7 @@ func (s *Service) ingestPack(repo *git.Repository, src io.Reader) (retErr error)
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	return packfile.UpdateObjectStorage(repo.Storer, tmp)
+	return packfile.UpdateObjectStorage(into, tmp)
 }
 
 // validatePack scopes go-git's parser state to the validation pass so it can be
@@ -193,24 +194,24 @@ func validatePack(r io.ReadSeeker) error {
 	return err
 }
 
-// readPush reads a push's ref updates and takes its pack into repo. On a refusal it has
-// answered the client and returns false.
-func (s *Service) readPush(w http.ResponseWriter, r *http.Request, t target, repo *git.Repository) (*packp.ReferenceUpdateRequest, bool) {
+// readPush reads a push's ref updates and its push options, and takes its pack into the
+// storage into. On a refusal it has answered the client and returns false.
+func (s *Service) readPush(w http.ResponseWriter, r *http.Request, t target, into storage.Storer) (*packp.ReferenceUpdateRequest, []string, bool) {
 	if r.Header.Get("Content-Type") != "application/x-git-receive-pack-request" {
 		refuse(w, http.StatusUnsupportedMediaType, "Expected a git receive-pack request.")
-		return nil, false
+		return nil, nil, false
 	}
 	// Reject known oversized bodies without writing them to the bounded scratch file.
 	if r.ContentLength > s.Limits.MaxPack {
 		s.refuseLarge(w)
-		return nil, false
+		return nil, nil, false
 	}
 	var body io.Reader = http.MaxBytesReader(w, r.Body, s.Limits.MaxPack)
 	if r.Header.Get("Content-Encoding") == "gzip" {
 		gz, err := gzip.NewReader(body)
 		if err != nil {
 			refuse(w, http.StatusBadRequest, "The request body is not valid gzip.")
-			return nil, false
+			return nil, nil, false
 		}
 		body = gz
 	}
@@ -220,41 +221,60 @@ func (s *Service) readPush(w http.ResponseWriter, r *http.Request, t target, rep
 	if head, err := br.Peek(4); err == nil && string(head) == "0000" {
 		if _, err := br.Peek(5); errors.Is(err, io.EOF) {
 			w.WriteHeader(http.StatusOK)
-			return nil, false
+			return nil, nil, false
 		}
 	}
 	req := packp.NewReferenceUpdateRequest()
 	if err := req.Decode(br); err != nil {
 		if tooLarge(err) {
 			s.refuseLarge(w)
-			return nil, false
+			return nil, nil, false
 		}
 		refuse(w, http.StatusBadRequest, "Malformed push request.")
-		return nil, false
+		return nil, nil, false
 	}
 	if len(req.Commands) > s.Limits.MaxCommands {
 		refuse(w, http.StatusBadRequest, fmt.Sprintf("A push may update at most %d branches.", s.Limits.MaxCommands))
-		return nil, false
+		return nil, nil, false
+	}
+	var opts []string
+	if req.Capabilities.Supports(capability.PushOptions) && req.Packfile != nil {
+		// git sends the options of `git push -o` after the commands, up to a flush.
+		sc := pktline.NewScanner(req.Packfile)
+		for sc.Scan() && len(sc.Bytes()) > 0 {
+			if len(opts) == maxPushOptions {
+				refuse(w, http.StatusBadRequest, fmt.Sprintf("A push takes at most %d push options.", maxPushOptions))
+				return nil, nil, false
+			}
+			opts = append(opts, strings.TrimSuffix(string(sc.Bytes()), "\n"))
+		}
+		if sc.Err() != nil {
+			refuse(w, http.StatusBadRequest, "Malformed push options.")
+			return nil, nil, false
+		}
 	}
 	if req.Packfile != nil {
-		if err := s.ingestPack(repo, req.Packfile); err != nil {
+		if err := s.ingestPack(into, req.Packfile); err != nil {
 			if tooLarge(err) {
 				s.refuseLarge(w)
-				return nil, false
+				return nil, nil, false
 			}
 			s.Log.Info("git remote: bad pack", "sandbox", t.sb.ID, "err", err)
 			s.reply(w, req, "unpack failed", nil, nil)
-			return nil, false
+			return nil, nil, false
 		}
 	}
-	return req, true
+	return req, opts, true
 }
+
+// maxPushOptions bounds the options of one push.
+const maxPushOptions = 16
 
 // stage receives a push into the staging repository and raises a git.push approval for
 // each branch update that passes the checks. rm is the forge, for the files a review shows.
 func (s *Service) stage(w http.ResponseWriter, r *http.Request, t target, repo *git.Repository, rm *remote) {
 	ctx := r.Context()
-	req, ok := s.readPush(w, r, t, repo)
+	req, _, ok := s.readPush(w, r, t, repo.Storer)
 	if !ok {
 		return
 	}

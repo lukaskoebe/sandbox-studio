@@ -313,7 +313,7 @@ func TestBrowse(t *testing.T) {
 	}
 
 	// A note on c, as a skip leaves.
-	notes, old, err := Note(tr.r.Storer, c, "Pushed past: link", studio)
+	notes, old, err := Notes(tr.r.Storer, map[plumbing.Hash]string{c: "Pushed past: link"}, studio)
 	if err != nil {
 		t.Fatal(err)
 	}

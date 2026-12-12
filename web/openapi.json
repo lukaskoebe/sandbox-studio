@@ -773,6 +773,30 @@
         ],
         "type": "object"
       },
+      "BranchEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "ahead": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "chat": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tip": {
+            "$ref": "#/components/schemas/CommitEntry"
+          }
+        },
+        "required": [
+          "name",
+          "tip",
+          "ahead"
+        ],
+        "type": "object"
+      },
       "BranchResult": {
         "additionalProperties": false,
         "properties": {
@@ -2339,6 +2363,49 @@
           "deletions",
           "diff",
           "diffTruncated"
+        ],
+        "type": "object"
+      },
+      "CommitEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "authorEmail": {
+            "type": "string"
+          },
+          "authorName": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "chat": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "parents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "when": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash",
+          "subject",
+          "authorName",
+          "authorEmail",
+          "when",
+          "parents"
         ],
         "type": "object"
       },
@@ -14778,6 +14845,192 @@
         },
         "required": [
           "path"
+        ],
+        "type": "object"
+      },
+      "RepoCommit": {
+        "additionalProperties": false,
+        "properties": {
+          "authorEmail": {
+            "type": "string"
+          },
+          "authorName": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "by": {
+            "description": "Who committed it: the teammate, Studio, you (the host's git identity) or someone else",
+            "enum": [
+              "teammate",
+              "studio",
+              "you",
+              "other"
+            ],
+            "type": "string"
+          },
+          "chat": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "parents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "when": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "hash",
+          "subject",
+          "authorName",
+          "authorEmail",
+          "when",
+          "parents"
+        ],
+        "type": "object"
+      },
+      "RepoFile": {
+        "additionalProperties": false,
+        "properties": {
+          "binary": {
+            "description": "Not text: download it",
+            "type": "boolean"
+          },
+          "commit": {
+            "description": "The commit it is read at",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "description": "Its contents, when it is text of at most 1 MiB",
+            "type": "string"
+          },
+          "tooLarge": {
+            "description": "Larger than 1 MiB",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "commit",
+          "size",
+          "binary",
+          "tooLarge"
+        ],
+        "type": "object"
+      },
+      "RepoFileEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "file",
+              "executable",
+              "link",
+              "submodule"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "size",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "RepoLog": {
+        "additionalProperties": false,
+        "properties": {
+          "commits": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/RepoCommit"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "more": {
+            "description": "There are older ones",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "commits",
+          "more"
+        ],
+        "type": "object"
+      },
+      "RepoTree": {
+        "additionalProperties": false,
+        "properties": {
+          "branches": {
+            "description": "main first, then by their last commit, newest first; wip/\u003cchat\u003e branches hold what a chat's turns left unpushed",
+            "items": {
+              "$ref": "#/components/schemas/BranchEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "commit": {
+            "description": "The commit shown",
+            "type": "string"
+          },
+          "files": {
+            "description": "Every file, by path",
+            "items": {
+              "$ref": "#/components/schemas/RepoFileEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "ref": {
+            "description": "The branch or commit asked for; main when none was",
+            "type": "string"
+          },
+          "truncated": {
+            "description": "There are more files than are listed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "commit",
+          "files",
+          "truncated",
+          "branches"
         ],
         "type": "object"
       },
@@ -35454,7 +35707,7 @@
     },
     "/api/environments/{env}/teammates/{id}": {
       "delete": {
-        "description": "Deletes the teammate and the network rules scoped to it. Refused while it owns sandboxes.",
+        "description": "Deletes the teammate, the network rules scoped to it and its Studio repository. Refused while it owns sandboxes.",
         "operationId": "deleteTeammate",
         "parameters": [
           {
@@ -35909,6 +36162,70 @@
       }
     },
     "/api/environments/{env}/teammates/{id}/repository": {
+      "get": {
+        "description": "Lists the files of the teammate's Studio repository at a branch or commit (main by default), and its branches. 404 for a teammate that never had one.",
+        "operationId": "getTeammateRepository",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A branch, or a full commit hash; main when empty",
+            "explode": false,
+            "in": "query",
+            "name": "ref",
+            "schema": {
+              "description": "A branch, or a full commit hash; main when empty",
+              "maxLength": 250,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoTree"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The files of a teammate's Studio repository",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "read"
+      },
       "put": {
         "description": "Turns the teammate's Studio repository on or off (docs/design/studio-repository.md), an experiment: a git repository on the host that its computers clone at ~/studio, and whose pushes Studio checks. On creates it and clones it into the teammate's running computers; off keeps it, and the computers keep their clones.",
         "operationId": "setTeammateRepository",
@@ -35970,6 +36287,270 @@
           "teammates"
         ],
         "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/repository/file": {
+      "get": {
+        "description": "Reads a file of the teammate's Studio repository at a branch or commit: its text when it is text of at most 1 MiB, else only its size.",
+        "operationId": "readTeammateRepositoryFile",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A branch, or a full commit hash; main when empty",
+            "explode": false,
+            "in": "query",
+            "name": "ref",
+            "schema": {
+              "description": "A branch, or a full commit hash; main when empty",
+              "maxLength": 250,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file's path in the repository",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "The file's path in the repository",
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A file of a teammate's Studio repository",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/repository/log": {
+      "get": {
+        "description": "The commits from a branch or commit, newest first, or those that change a file or folder, with who made each: the teammate, Studio, you or someone else. A commit's chat comes from its Chat: trailer, and its note says which checks a push was let past.",
+        "operationId": "getTeammateRepositoryLog",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A branch, or a full commit hash; main when empty",
+            "explode": false,
+            "in": "query",
+            "name": "ref",
+            "schema": {
+              "description": "A branch, or a full commit hash; main when empty",
+              "maxLength": 250,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A file or folder; the whole repository when empty",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "A file or folder; the whole repository when empty",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Commits to skip, for the next page",
+            "explode": false,
+            "in": "query",
+            "name": "skip",
+            "schema": {
+              "description": "Commits to skip, for the next page",
+              "format": "int64",
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "At most this many; 50 when 0",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "At most this many; 50 when 0",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoLog"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The history of a teammate's Studio repository",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/repository/raw": {
+      "get": {
+        "description": "A file of the teammate's Studio repository at a branch or commit. A PNG, JPEG, GIF or WebP picture is served inline, for the pictures of a report; anything else, or with download set, as an attachment.",
+        "operationId": "downloadTeammateRepositoryFile",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file's path in the repository",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "maxLength": 4096,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A branch, or a full commit hash; main when empty",
+            "in": "query",
+            "name": "ref",
+            "schema": {
+              "maxLength": 250,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Serve the file as an attachment, also a picture",
+            "in": "query",
+            "name": "download",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download a file of a teammate's Studio repository",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/teammates/{id}/security-level": {

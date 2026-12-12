@@ -12,8 +12,6 @@ import (
 	"time"
 
 	git "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/protocol/packp"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
@@ -59,7 +57,8 @@ func (s *Service) studioTeammate(ctx context.Context, sb store.Sandbox) (store.T
 }
 
 // EnsureStudioRepo creates the teammate's repository with Studio's first commit, unless it has
-// one.
+// one, and brings the files Studio generates up to this version (studiorepo.Upgrade). It also
+// clears what an interrupted push left behind.
 func (s *Service) EnsureStudioRepo(tm store.Teammate) (*git.Repository, error) {
 	if s.RepoDir == "" {
 		return nil, errors.New("this Studio keeps no Studio repositories")
@@ -67,7 +66,63 @@ func (s *Service) EnsureStudioRepo(tm store.Teammate) (*git.Repository, error) {
 	dir := s.studioRepoPath(tm.EnvironmentID, tm.ID)
 	unlock := s.lock(dir)
 	defer unlock()
-	return studiorepo.Init(dir, tm.Name, time.Now())
+	repo, err := studiorepo.Init(dir, tm.Name, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if h, err := studiorepo.Upgrade(repo, tm.Name, time.Now()); err != nil {
+		s.Log.Warn("studio repository: upgrade", "teammate", tm.ID, "err", err)
+	} else if !h.IsZero() {
+		s.Log.Info("studio repository: upgraded", "teammate", tm.ID, "commit", h.String()[:10])
+	}
+	clearQuarantines(dir, time.Now())
+	return repo, nil
+}
+
+// ErrNoStudioRepo is a teammate without a Studio repository.
+var ErrNoStudioRepo = errors.New("the teammate has no Studio repository; turn it on in the teammate's settings")
+
+// ReadStudioRepo runs read on the teammate's repository, under its lock: one that was turned
+// off is still read, one that never was is ErrNoStudioRepo.
+func (s *Service) ReadStudioRepo(tm store.Teammate, read func(*git.Repository) error) error {
+	if s.RepoDir == "" {
+		return ErrNoStudioRepo
+	}
+	if tm.StudioRepo {
+		if _, err := s.EnsureStudioRepo(tm); err != nil {
+			return err
+		}
+	}
+	dir := s.studioRepoPath(tm.EnvironmentID, tm.ID)
+	unlock := s.lock(dir)
+	defer unlock()
+	repo, err := git.PlainOpen(dir)
+	if errors.Is(err, git.ErrRepositoryNotExists) {
+		return ErrNoStudioRepo
+	}
+	if err != nil {
+		return err
+	}
+	return read(repo)
+}
+
+// RemoveStudioRepo removes a deleted teammate's repository; the computers' clones go with them.
+func (s *Service) RemoveStudioRepo(envID, teammateID string) error {
+	if s.RepoDir == "" {
+		return nil
+	}
+	dir := s.studioRepoPath(envID, teammateID)
+	unlock := s.lock(dir)
+	defer unlock()
+	return os.RemoveAll(dir)
+}
+
+// RemoveStudioRepos removes the repositories of a deleted environment's teammates.
+func (s *Service) RemoveStudioRepos(envID string) error {
+	if s.RepoDir == "" || envID == "" || filepath.Base(envID) != envID {
+		return nil
+	}
+	return os.RemoveAll(filepath.Join(s.RepoDir, envID))
 }
 
 // serveStudio serves a request to the Studio repository of t's teammate.
@@ -91,7 +146,7 @@ func (s *Service) serveStudio(w http.ResponseWriter, r *http.Request, t target) 
 		return
 	}
 	if t.op == "info/refs" {
-		s.advertise(w, repo)
+		s.advertiseStudio(w, repo)
 		return
 	}
 	// ingestPack copies the pack to a scratch file in Dir first.
@@ -99,119 +154,7 @@ func (s *Service) serveStudio(w http.ResponseWriter, r *http.Request, t target) 
 		refuse(w, http.StatusInternalServerError, "Sandbox Studio could not take the push.")
 		return
 	}
-	req, ok := s.readPush(w, r, t, repo)
-	if !ok {
-		return
-	}
-	refs, err := mirrorRefs(repo)
-	if err != nil {
-		refuse(w, http.StatusInternalServerError, "Sandbox Studio could not read the Studio repository.")
-		return
-	}
-	statuses := make([]string, len(req.Commands))
-	var messages []string
-	for i, cmd := range req.Commands {
-		start := time.Now()
-		ds, files, err := s.studioCommand(t, repo, refs, cmd)
-		took := time.Since(start)
-		s.Log.Info("studio repository: push", "sandbox", t.sb.ID, "teammate", t.studio.Name, "ref", cmd.Name.Short(),
-			"files", files, "problems", len(ds), "refused", err != nil, "took", took)
-		messages = append(messages, studioAnswer(cmd, ds, files, err)...)
-		if err != nil {
-			statuses[i] = err.Error()
-		}
-	}
-	s.reply(w, req, "ok", statuses, messages)
-}
-
-// studioAnswer is what a push of cmd is told: the checker's lines, or that the branch moved.
-func studioAnswer(cmd *packp.Command, ds []studiorepo.Diagnostic, files int, err error) []string {
-	branch := cmd.Name.Short()
-	var out []string
-	var checks refusal
-	switch {
-	case errors.As(err, &checks) && checks == refusedByChecks:
-		n := studiorepo.Errors(ds)
-		out = append(out, fmt.Sprintf("Sandbox Studio: push to %s refused, %d %s", branch, n, plural(n, "problem", "problems")))
-	case err != nil:
-		return []string{"Sandbox Studio: push to " + branch + " refused: " + err.Error()}
-	case len(ds) > 0:
-		out = append(out, fmt.Sprintf("Sandbox Studio: %s updated, with %d %s", branch, len(ds), plural(len(ds), "warning", "warnings")))
-	default:
-		return []string{fmt.Sprintf("Sandbox Studio: %s updated; %d %s checked", branch, files, plural(files, "file", "files"))}
-	}
-	for _, d := range ds {
-		out = append(out, d.String())
-	}
-	if err != nil {
-		out = append(out, "Fix these and push again. `studio lint` runs the same checks before you commit.")
-	}
-	return out
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
-// refusedByChecks is the status of a ref the checker refused; the lines say why.
-const refusedByChecks refusal = "refused by Studio's checks"
-
-// studioCommand checks one ref update of a push to a Studio repository and, if it passes,
-// moves the branch. It returns the checker's findings and how many files it looked at.
-func (s *Service) studioCommand(t target, repo *git.Repository, refs map[plumbing.ReferenceName]plumbing.Hash, cmd *packp.Command) ([]studiorepo.Diagnostic, int, error) {
-	if !cmd.Name.IsBranch() || cmd.Name.Validate() != nil {
-		return nil, 0, refusal("only branches (refs/heads/...) can be pushed to the Studio repository")
-	}
-	if cmd.New.IsZero() {
-		return nil, 0, refusal("a branch of the Studio repository is never deleted")
-	}
-	current := refs[cmd.Name]
-	if cmd.Old != current {
-		return nil, 0, refusal("stale info: the branch moved; git pull --rebase, then push again")
-	}
-	newCommit, err := repo.CommitObject(cmd.New)
-	if err != nil {
-		return nil, 0, refusal("missing objects: the pushed commit was not received")
-	}
-	if !current.IsZero() {
-		oldCommit, err := repo.CommitObject(current)
-		if err != nil {
-			return nil, 0, refusal("internal error: the branch's commit is missing")
-		}
-		if ok, err := oldCommit.IsAncestor(newCommit); err != nil || !ok {
-			return nil, 0, refusal("non-fast-forward: the Studio repository takes only fast-forward pushes; git pull --rebase, then push again")
-		}
-	}
-	var known []plumbing.Hash
-	for name, h := range refs {
-		if name.IsBranch() {
-			known = append(known, h)
-		}
-	}
-	in, err := studiorepo.PushInput(repo, cmd.Name.Short(), current, cmd.New, known)
-	if errors.Is(err, studiorepo.ErrTooManyCommits) || errors.Is(err, studiorepo.ErrTooMuchToRead) {
-		return nil, 0, refusal(err.Error() + "; push them in parts")
-	}
-	if err != nil {
-		s.Log.Warn("studio repository: read a push", "sandbox", t.sb.ID, "err", err)
-		return nil, 0, refusal("missing objects: Studio could not read the push")
-	}
-	in.Author = t.studio.Name
-	ds := studiorepo.Check(in)
-	if studiorepo.Errors(ds) > 0 {
-		return ds, len(in.Final), refusedByChecks
-	}
-	var old *plumbing.Reference
-	if !current.IsZero() {
-		old = plumbing.NewHashReference(cmd.Name, current)
-	}
-	if err := repo.Storer.CheckAndSetReference(plumbing.NewHashReference(cmd.Name, cmd.New), old); err != nil {
-		return ds, len(in.Final), refusal("stale info: the branch moved; git pull --rebase, then push again")
-	}
-	return ds, len(in.Final), nil
+	s.receiveStudio(w, r, t, dir, repo)
 }
 
 // StudioConnected sets up ~/studio in a computer that just connected, if its teammate's
