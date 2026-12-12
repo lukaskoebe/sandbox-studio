@@ -63,22 +63,27 @@ func TestNextRun(t *testing.T) {
 	}
 }
 
-// A repeating task runs a few minutes past its set times, the same few every time, so the
-// runs of a round hour don't all start at once. A run's own time, or a set time it is past,
-// is never next: a time kept from before the jitter doesn't run twice.
+// A repeating task runs a few minutes from its set times, the same few every time, so the
+// runs of a round hour don't all start at once: every few hours later, set days earlier. A
+// run's own time, or a set time it is past, is never next: a time kept from before the jitter
+// doesn't run twice, and a run made before its set time doesn't find that set time again.
 func TestNextRunIsJittered(t *testing.T) {
 	at := func(d, hour, minute int) time.Time { return time.Date(2026, 10, d, hour, minute, 0, 0, time.Local) }
 	every4 := store.TaskSchedule{Repeat: store.RepeatHours, EveryHours: 4, FromHour: 8, ToHour: 20}
 	daily := store.TaskSchedule{Repeat: store.RepeatDays, Days: weekdays, Time: "09:00"}
 	once := store.TaskSchedule{Repeat: store.RepeatOnce, Date: "2026-10-24", Time: "14:00"}
 	for _, tc := range []struct {
-		s    store.TaskSchedule
-		most time.Duration
-	}{{every4, hoursJitter}, {daily, daysJitter}} {
+		s       store.TaskSchedule
+		most    time.Duration
+		earlier bool
+	}{{every4, hoursJitter, false}, {daily, daysJitter, true}} {
 		id := jitteredID(t, func(id string) time.Duration { return Jitter(tc.s, id) })
 		j := Jitter(tc.s, id)
-		if j != Jitter(tc.s, id) || j > tc.most || j%time.Minute != 0 {
+		if j != Jitter(tc.s, id) || j.Abs() > tc.most || j%time.Minute != 0 || (j < 0) != tc.earlier {
 			t.Fatalf("%s: jitter %v", tc.s.Repeat, j)
+		}
+		if again := Next(tc.s, id, at(19, 7, 0)); !Next(tc.s, id, again).After(again.Add(time.Hour)) {
+			t.Errorf("%s: the run at %v is next after itself", tc.s.Repeat, again)
 		}
 		first := Next(tc.s, id, at(19, 7, 0))
 		if !first.Equal(at(19, 8, 0).Add(j)) && !first.Equal(at(19, 9, 0).Add(j)) {

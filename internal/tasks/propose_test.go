@@ -76,7 +76,7 @@ func TestTaskCreateProposesASchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := asJSON(t, got)
-	if out["status"] != "awaiting approval" || out["approval"] == "" || !strings.HasPrefix(out["firstRun"].(string), "Mon 19 Oct 2026 09:0") || // 09:00 and its jitter
+	if out["status"] != "awaiting approval" || out["approval"] == "" || !strings.HasPrefix(out["firstRun"].(string), "Mon 19 Oct 2026 08:5") && out["firstRun"] != "Mon 19 Oct 2026 09:00" || // up to 10 minutes before 09:00
 		!strings.HasPrefix(out["schedule"].(string), "Every weekday at 09:00, 5 runs, quiet") {
 		t.Fatalf("answer: %v", out)
 	}

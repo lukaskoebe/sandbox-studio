@@ -113,42 +113,49 @@ func normalizeSchedule(s store.TaskSchedule) store.TaskSchedule {
 
 // Next returns the first run of s, the schedule of task id, after after, in after's location:
 // the scheduler passes the host's local time. A run is at the schedule's time plus the task's
-// Jitter, and comes after after when its set time does: a run's own time, or a set time that
-// passed a moment ago, is never next. It is zero when there is none: s is paused, runs once at
-// a time that has passed, or its last day has passed. A time that doesn't exist on a day the
-// clocks go forward runs when it would have. Next doesn't know how many runs s made: NextRun
-// does.
+// Jitter. A later run comes after after when its set time does: a run's own time, or a set time
+// that passed a moment ago, is never next. An earlier run (set days) comes after after itself,
+// so the run made a few minutes before its set time doesn't find that set time next again. It
+// is zero when there is none: s is paused, runs once at a time that has passed, or its last day
+// has passed. A time that doesn't exist on a day the clocks go forward runs when it would have.
+// Next doesn't know how many runs s made: NextRun does.
 func Next(s store.TaskSchedule, id string, after time.Time) time.Time {
-	at := next(s, after)
+	j := Jitter(s, id)
+	from := after
+	if j < 0 {
+		from = after.Add(-j)
+	}
+	at := next(s, from)
 	if at.IsZero() || s.Until != "" && at.Format(time.DateOnly) > s.Until {
 		return time.Time{}
 	}
-	return at.Add(Jitter(s, id))
+	return at.Add(j)
 }
 
-// The most a run is moved past its set time, so that the runs Studio starts at a round hour
-// don't all start in the same minute: every N hours spreads the most, as those add up.
+// The most a run is moved from its set time, so that the runs Studio starts at a round hour
+// don't all start in the same minute. Every N hours and check-ins move later; a time on set
+// days moves earlier, so its result is there by the time the user chose.
 const (
-	hoursJitter   = 10 * time.Minute
-	daysJitter    = 5 * time.Minute
-	checkInJitter = 10 * time.Minute
+	hoursJitter   = 20 * time.Minute
+	daysJitter    = 10 * time.Minute
+	checkInJitter = 20 * time.Minute
 )
 
-// Jitter is how much later than its set times the task id with schedule s runs: whole minutes,
-// from 0 to 10 for every few hours and to 5 for set days, the same for the task every time. A
-// schedule that runs once runs at its time.
+// Jitter is how far from its set times the task id with schedule s runs, the same for the task
+// every time: 0 to 20 whole minutes later for every few hours, 0 to 10 earlier (negative) for set
+// days. A schedule that runs once runs at its time.
 func Jitter(s store.TaskSchedule, id string) time.Duration {
 	switch s.Repeat {
 	case store.RepeatHours:
 		return spread(id, hoursJitter)
 	case store.RepeatDays:
-		return spread(id, daysJitter)
+		return -spread(id, daysJitter)
 	}
 	return 0
 }
 
 // CheckInJitter is how much later than the start of its window the check-ins of teammate id
-// start: whole minutes, from 0 to 10, the same every day.
+// start: whole minutes, from 0 to 20, the same every day.
 func CheckInJitter(id string) time.Duration { return spread(id, checkInJitter) }
 
 // spread is a stable offset of key, in whole minutes from 0 to most.

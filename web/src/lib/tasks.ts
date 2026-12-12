@@ -29,7 +29,7 @@ export function hourLabel(hour: number) {
 /**
  * A check-in schedule as a sentence, such as "Every 4 hours, 09:00 to 18:00 local time". With
  * around, the start is "around 09:00": a teammate's check-ins start the same few minutes past
- * the hour every day, so that teammates don't all start at once.
+ * the hour every day (up to 20), so that teammates don't all start at once.
  */
 export function heartbeatSentence(h: Heartbeat, around = false) {
   const every = h.everyHours === 1 ? "hour" : "hours"
@@ -91,8 +91,8 @@ function daysLabel(days: Weekday[]) {
 /**
  * A task's schedule as a sentence: "Every weekday at 09:00", "Once, Fri 24 Oct at 14:00",
  * "Every 4 hours, 08:00–20:00". With around, a repeating schedule's times are approximate,
- * "Every weekday around 09:00": its runs start the same few minutes late every time (up to 5
- * for days, 10 for hours), so that tasks set to a round hour don't all start at once.
+ * "Every weekday around 09:00": its runs start the same few minutes off every time (up to 10
+ * early for days, 20 late for hours), so that tasks set to a round hour don't all start at once.
  */
 export function scheduleSentence(s: TaskSchedule, around = false) {
   switch (s.repeat) {

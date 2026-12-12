@@ -122,10 +122,10 @@ test("a task gets a schedule in its dialog, its routine shows the next run, and 
   const saved = await listed()
   expect(saved?.schedule?.days).toEqual(["mon", "tue", "wed", "thu", "fri"])
   expect(saved?.nextRunAt).toBeTruthy()
-  // A few minutes past its time, the same for the task every day.
+  // Up to ten minutes before its time, the same for the task every day.
   const minute = new Date(saved!.nextRunAt!).getMinutes()
-  expect(minute).toBeGreaterThanOrEqual(30)
-  expect(minute).toBeLessThanOrEqual(35)
+  expect(minute).toBeGreaterThanOrEqual(20)
+  expect(minute).toBeLessThanOrEqual(30)
 
   // The teammate has no sandbox, so Run now is refused with why.
   await routine.getByRole("button", { name: "Run now" }).click()

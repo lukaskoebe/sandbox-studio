@@ -78,7 +78,7 @@ func TestCheckInJitter(t *testing.T) {
 func jitteredID(t *testing.T, jitter func(string) time.Duration) string {
 	t.Helper()
 	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
-		if jitter(id) > 0 {
+		if jitter(id) != 0 {
 			return id
 		}
 	}
