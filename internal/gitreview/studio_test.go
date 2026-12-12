@@ -238,8 +238,8 @@ func TestCloneStudioRepo(t *testing.T) {
 	if len(cg.runs) != 1 || strings.Join(cg.runs[0], " ") != want {
 		t.Fatalf("runs: %q", cg.runs)
 	}
-	if len(cg.files) != 1 || cg.files[0].Path != "studio/.git/hooks/pre-push" || cg.files[0].Mode != 0o755 ||
-		!strings.Contains(cg.files[0].Content, "exec studio lint --pre-push") {
+	if len(cg.files) != 2 || cg.files[0].Path != "studio/.git/hooks/pre-push" || cg.files[0].Mode != 0o755 ||
+		!strings.Contains(cg.files[0].Content, "exec studio lint --pre-push") || cg.files[1].Path != "studio/.git/hooks/prepare-commit-msg" {
 		t.Fatalf("files: %+v", cg.files)
 	}
 	if _, err := os.Stat(filepath.Join(h.svc.studioRepoPath(h.env.ID, tm.ID), "HEAD")); err != nil {
@@ -252,8 +252,8 @@ func TestCloneStudioRepo(t *testing.T) {
 	if err := h.svc.CloneStudioRepo(h.ctx, g.sb); err != nil {
 		t.Fatal(err)
 	}
-	if len(cg.files) != 1 {
-		t.Fatalf("an older guest got the hook: %+v", cg.files)
+	if len(cg.files) != 2 {
+		t.Fatalf("an older guest got the hooks: %+v", cg.files)
 	}
 	cg.stderr = "fatal: unable to access\n"
 	if err := h.svc.CloneStudioRepo(h.ctx, g.sb); err == nil {

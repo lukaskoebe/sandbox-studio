@@ -437,6 +437,10 @@ type LintReply struct {
 // chat's git send it (GitChatConfig), so that Studio tells which chat a push came from.
 const GitChatHeader = "X-Studio-Chat"
 
+// ChatEnv names the chat of a chat's agent in its environment, for the Studio repository's
+// Chat: trailer (the clone's prepare-commit-msg hook) and its wip/<chat> branch.
+const ChatEnv = "STUDIO_CHAT"
+
 // GitChatConfig is the GIT_CONFIG_PARAMETERS the guest agent gives chat's agent: git sends
 // GitChatHeader to GitHost alone. The variable, unlike GIT_CONFIG_KEY_<n>, has no KEY in its
 // name, which Codex strips from its tools' environment.

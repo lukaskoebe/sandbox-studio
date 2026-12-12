@@ -39,6 +39,11 @@ const (
 	studioCloneTimeout = 5 * 60 // seconds
 	// StudioHook is the clone's pre-push hook: one call, which never needs a guest's update.
 	StudioHook = "#!/bin/sh\nexec studio lint --pre-push \"$@\"\n"
+	// StudioCommitHook is the clone's prepare-commit-msg hook: a commit made in a chat names it
+	// in a Chat: trailer, also one made with -m, which a commit template would miss.
+	StudioCommitHook = "#!/bin/sh\n# Written by Studio: a commit made in a chat names it (Chat: <id>).\n" +
+		"[ -n \"$" + agentproto.ChatEnv + "\" ] || exit 0\n" +
+		"exec git interpret-trailers --in-place --if-exists addIfDifferent --trailer \"Chat: $" + agentproto.ChatEnv + "\" \"$1\"\n"
 )
 
 // studioRepoPath is the bare repository of a teammate.
@@ -201,7 +206,8 @@ func (s *Service) StudioTurnedOn(ctx context.Context, tm store.Teammate) error {
 
 // CloneStudioRepo clones the teammate's repository at ~/studio in sb, as the agent user,
 // through the guest's run stream, with the clone's config; a computer that has ~/studio keeps
-// it. A guest of Studio's own version, which has `studio lint`, gets the pre-push hook.
+// it. A guest of Studio's own version, which has `studio lint` and names a chat's agent its
+// chat, gets the pre-push and prepare-commit-msg hooks.
 func (s *Service) CloneStudioRepo(ctx context.Context, sb store.Sandbox) error {
 	tm, ok := s.studioTeammate(ctx, sb)
 	if !ok {
@@ -227,6 +233,7 @@ func (s *Service) CloneStudioRepo(ctx context.Context, sb store.Sandbox) error {
 	}
 	return s.Studio.WriteHomeFiles(ctx, sb.ID, []agentproto.HomeFile{
 		{Path: agentproto.StudioDir + "/.git/hooks/pre-push", Content: StudioHook, Mode: 0o755},
+		{Path: agentproto.StudioDir + "/.git/hooks/prepare-commit-msg", Content: StudioCommitHook, Mode: 0o755},
 	})
 }
 

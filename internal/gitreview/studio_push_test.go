@@ -10,6 +10,7 @@ import (
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 )
 
@@ -331,5 +332,33 @@ func TestStudioUpgradeAndRemove(t *testing.T) {
 	}
 	if _, err := os.Stat(env); !os.IsNotExist(err) {
 		t.Errorf("the environment's folder is still there: %v", err)
+	}
+}
+
+// The clone's prepare-commit-msg hook names a chat's commits by their chat, also with -m.
+func TestStudioCommitHook(t *testing.T) {
+	h := newHarness(t)
+	c := newStudioClone(t, h, "")
+	hook := filepath.Join(c.work, ".git", "hooks", "prepare-commit-msg")
+	if err := os.WriteFile(hook, []byte(StudioCommitHook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c.write(map[string]string{"memory/x.md": "x\n"})
+	c.must(c.git("add", "-A"))
+	t.Setenv(agentproto.ChatEnv, "c-42")
+	c.must(c.git("commit", "-q", "-m", "Notes"))
+	if msg := c.must(c.git("log", "-1", "--format=%B")); strings.TrimSpace(msg) != "Notes\n\nChat: c-42" {
+		t.Errorf("message: %q", msg)
+	}
+	c.must(c.git("commit", "-q", "--amend", "--no-edit"))
+	if msg := c.must(c.git("log", "-1", "--format=%B")); strings.Count(msg, "Chat:") != 1 {
+		t.Errorf("amended: %q", msg)
+	}
+	t.Setenv(agentproto.ChatEnv, "")
+	c.write(map[string]string{"memory/y.md": "y\n"})
+	c.must(c.git("add", "-A"))
+	c.must(c.git("commit", "-q", "-m", "By hand"))
+	if msg := c.must(c.git("log", "-1", "--format=%B")); strings.TrimSpace(msg) != "By hand" {
+		t.Errorf("without a chat: %q", msg)
 	}
 }

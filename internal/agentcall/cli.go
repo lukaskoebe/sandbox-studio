@@ -200,6 +200,10 @@ func RunCLI(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 			fmt.Fprintln(env.Stdout, jobHelp)
 			return ExitOK
 		}
+		if len(args) > 1 && args[1] == "lint" {
+			fmt.Fprintln(env.Stdout, lintHelp)
+			return ExitOK
+		}
 		if len(args) > 1 {
 			if cmd, _, ok := findCommand(cmds, args[1:]); ok {
 				printCommandHelp(env.Stdout, cmd)
@@ -1053,7 +1057,7 @@ Commands:
 	for _, c := range cmds {
 		width = max(width, len(usageLine(c)))
 	}
-	for _, l := range slices.Concat(mcpHelpLines, jobHelpLines) {
+	for _, l := range slices.Concat(mcpHelpLines, jobHelpLines, [][2]string{lintHelpLine}) {
 		width = max(width, len(l[0]))
 	}
 	group := ""
@@ -1076,6 +1080,7 @@ Commands:
 	for _, l := range jobHelpLines {
 		fmt.Fprintf(w, "  %-*s  %s\n", width, l[0], l[1])
 	}
+	fmt.Fprintf(w, "\n  %-*s  %s\n", width, lintHelpLine[0], lintHelpLine[1])
 	fmt.Fprintln(w, "\n~/forge holds the pull requests of this sandbox's repositories as files; ~/memory holds your memory.")
 	fmt.Fprintln(w, "`studio links` lists the studio: links a message can use to point the user at a place in Studio.")
 }

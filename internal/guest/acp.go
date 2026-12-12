@@ -190,7 +190,7 @@ func (a *Agent) serveACP(st net.Conn, br *bufio.Reader) error {
 	cmd := a.command("bash", acpArgs(req)...)
 	cmd.Dir = Workdir
 	// The chat's pushes say which chat they come from (checkStartACP keeps req.Chat plain).
-	cmd.Env = append(cmd.Env, "GIT_CONFIG_PARAMETERS="+agentproto.GitChatConfig(req.Chat))
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_PARAMETERS="+agentproto.GitChatConfig(req.Chat), agentproto.ChatEnv+"="+req.Chat)
 	return runACP(&a.acp, st, br, cmd, req.Chat, "/run/studio-agent/acp-"+req.Chat+".log")
 }
 

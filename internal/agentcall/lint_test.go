@@ -177,3 +177,13 @@ func TestLintOutsideTheStudioRepository(t *testing.T) {
 		t.Fatalf("exit %d, %d calls:\n%s", code, len(reqs), out)
 	}
 }
+
+func TestLintInHelp(t *testing.T) {
+	r := runCLI(t, &fakeCaller{}, "", nil, "--help")
+	if !strings.Contains(r.stdout, "  lint [--pre-push]") || !strings.Contains(r.stdout, "Check changes to the Studio repository (~/studio)") {
+		t.Errorf("studio --help:\n%s", r.stdout)
+	}
+	if r := runCLI(t, &fakeCaller{}, "", nil, "help", "lint"); !strings.HasPrefix(r.stdout, "usage: studio lint [--pre-push]") {
+		t.Errorf("studio help lint:\n%s", r.stdout)
+	}
+}

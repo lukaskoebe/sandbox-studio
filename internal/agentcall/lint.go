@@ -28,6 +28,9 @@ var StudioLintCall = Tool{agentproto.MethodStudioLint,
 		"files":  map[string]any{"type": "array", "description": "The changed files"},
 	})}
 
+// lintHelpLine is `studio lint`'s line in `studio --help`.
+var lintHelpLine = [2]string{"lint [--pre-push]", "Check changes to the Studio repository (~/studio) with the checks a push gets."}
+
 const lintHelp = `usage: studio lint [--pre-push]
 
 Checks your changes to the Studio repository (~/studio) with the checks Studio runs on a push:

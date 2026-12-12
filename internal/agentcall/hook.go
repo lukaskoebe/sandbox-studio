@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agenthook"
@@ -33,6 +34,8 @@ type HookOptions struct {
 	Now       func() time.Time
 	GitRemote func(ctx context.Context, dir string) string
 	Deadline  time.Duration
+	// Chat is the chat whose agent runs the hook ($STUDIO_CHAT); empty for one started by hand.
+	Chat string
 }
 
 func (o *HookOptions) defaults(event string) {
@@ -50,6 +53,9 @@ func (o *HookOptions) defaults(event string) {
 	}
 	if o.GitRemote == nil {
 		o.GitRemote = gitRemote
+	}
+	if o.Chat == "" {
+		o.Chat = os.Getenv(agentproto.ChatEnv)
 	}
 	if o.Deadline == 0 {
 		o.Deadline = HookDeadline
@@ -110,14 +116,39 @@ func hook(ctx context.Context, h agenthook.Format, event string, stdin io.Reader
 		if event == agenthook.SessionStart && ev.Cwd != "" {
 			ev.GitRemote = agenthook.NormalizeRemote(o.GitRemote(ctx, ev.Cwd))
 		}
+		// ~/studio is pulled while Studio answers; what the agent should know of it is added.
+		var studio chan string
+		if event == agenthook.SessionStart {
+			studio = make(chan string, 1)
+			go func() { studio <- studioSessionStart(ctx, o) }()
+		}
 		var res agenthook.Result
-		if err := o.Caller.Call(ctx, agentproto.MethodHook, ev, &res); err != nil {
+		err := o.Caller.Call(ctx, agentproto.MethodHook, ev, &res)
+		if studio != nil {
+			if note := <-studio; note != "" {
+				if err != nil {
+					res, err = agenthook.Result{}, nil
+				}
+				res.Context = strings.TrimSpace(res.Context + "\n\n" + note)
+			}
+		}
+		if err != nil {
 			return neutral, err
 		}
 		res.Event = event
 		return res, nil
 	}
+	// At the end of a turn, what it left unpushed in ~/studio goes to wip/<chat>, beside
+	// handing Studio the transcript.
+	var rescued chan error
+	if event == agenthook.Stop {
+		rescued = make(chan error, 1)
+		go func() { rescued <- studioRescue(ctx, o, ev.SessionID) }()
+	}
 	sent, err := sendTranscript(ctx, h, ev, o)
+	if rescued != nil {
+		err = errors.Join(err, <-rescued)
+	}
 	if event == agenthook.Stop && !sent && ev.SessionID != "" {
 		// Studio hears the end of every turn, with a transcript or without: a host sleep
 		// during the turn is told with the next prompt (internal/hostsleep).
