@@ -90,6 +90,41 @@ Invalid specs return HTTP `422`; a missing environment or job returns `404`; a c
 state or non-equivalent active request returns `409`. The list limit defaults to 50 and is
 capped at 100.
 
+## Saved templates
+
+A spec can be kept under a name: a template source (`template_sources`, migration 110), what
+the template's next build is made of. A name is lower-case letters, digits and dashes, at most
+40; an environment keeps at most 64 templates (`store.MaxTemplateSources`: sources with a spec,
+as the repository counts `template.yaml` files), counted in the same transaction as the write.
+A spec with credential-shaped text is refused with its line, in either storage, as the
+repository's checks would refuse it: what the database keeps can always move into the
+repository.
+
+| Method | Route | Result |
+|---|---|---|
+| `GET` | `/api/environments/{env}/template-sources` | Sources, each with its build source and status |
+| `PUT` | `/api/environments/{env}/template-sources/{name}` | Make or change one; body `{ "spec": "…" }`; nothing is built; `?new=true` makes a new one only (HTTP 409 when the name has one) |
+| `DELETE` | `/api/environments/{env}/template-sources/{name}` | Forget one; the templates built from it stay |
+| `POST` | `/api/environments/{env}/template-sources/{name}/build` | Build it, as `submitBuildJob` does; HTTP 202; HTTP 409 while its files on the repository's main didn't apply |
+
+A source's status is worked out, never kept: `built` when a ready template on the current base
+image has its canonical spec, `building` while a build of that spec runs, `needs-build`
+otherwise (never built, changed since, or built on an older base), and `invalid` when it makes
+no build source. A change, from the page or from its file, therefore marks it as needing a
+build, and nothing starts one but the user: Studio never builds a template on its own, since a
+build runs the spec's commands. The **Saved templates** section of Settings → Templates lists
+them; the build dialog keeps a spec under the name typed in **Keep it as**, and builds from what
+it kept. A new build's name may not be a saved template's (the dialog says so, and the route
+answers 409): changing a saved template is its own **Edit**.
+
+With the environment's settings in its repository
+([phase 5](design/studio-repository.md#phase-5)), a source is the folder `templates/<name>/`:
+`template.yaml`, the spec as written, and optionally `setup.sh`, the setup script as a file of
+its own. The build source is then the spec rendered with the script as its `setup`
+(`templatespec.Source`); a setup in both places is refused, as is a source over 64 KiB. The
+spec has no `nested` key: nested virtualization is a computer's (`nestedVirt` on create), not a
+template's, so a spec with one is refused as an unknown key.
+
 ## Edit the spec in the editor
 
 The "New template build" dialog (**New build** on Settings → Templates) edits the spec in a CodeMirror YAML editor that uses the Caddyfile

@@ -93,6 +93,7 @@ func (s *Service) View(ctx context.Context, env string) (LeadView, error) {
 		return v, err
 	} else if ok {
 		m, _ := agentmem.UtilityFor(p)
+		m = agentmem.Priced(ctx, s.Store, env, m)
 		if m.Provider == "" {
 			m.Provider = p.Name
 		}

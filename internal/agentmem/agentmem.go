@@ -75,12 +75,16 @@ type Service struct {
 }
 
 // Budget is the daily limit on extraction calls per environment. Priced models are held
-// to MaxCostMicros, estimated before each call; models without a known price (an
+// to MaxCostMicros, estimated before each call, and to pricedCallsFactor × MaxCalls calls, so a
+// price far too low can't make them unlimited; models without a known price (an
 // OpenAI-compatible endpoint) to MaxCalls.
 type Budget struct {
 	MaxCostMicros int64 `json:"maxCostMicros" doc:"USD × 10^6 per day for priced models"`
-	MaxCalls      int   `json:"maxCalls" doc:"Calls per day for models without a known price"`
+	MaxCalls      int   `json:"maxCalls" doc:"Calls per day for models without a known price; priced models get 20 times as many"`
 }
+
+// pricedCallsFactor is how many times MaxCalls a priced model may make in a day.
+const pricedCallsFactor = 20
 
 // DefaultBudget is $1 a day, or 200 calls.
 var DefaultBudget = Budget{MaxCostMicros: 1_000_000, MaxCalls: 200}

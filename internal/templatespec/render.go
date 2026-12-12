@@ -3,6 +3,7 @@ package templatespec
 import (
 	"bytes"
 	"strconv"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -80,4 +81,26 @@ func renderYAML(spec Spec, setupStyle yaml.Style) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// Source is the build source of a spec kept as a file with its setup script in a file of its
+// own (an environment repository's templates/<name>/template.yaml and setup.sh): spec as it is
+// without a script, else spec rendered with the script as its setup. A spec with a setup of
+// its own and a script both is refused, as is a source over 64 KiB.
+func Source(spec, setup []byte) ([]byte, error) {
+	parsed, err := ParseYAML(spec)
+	if err != nil {
+		return nil, err
+	}
+	if len(setup) == 0 {
+		return spec, nil
+	}
+	if parsed.Setup != "" {
+		return nil, invalid("the setup script is in setup.sh and under setup: both; keep it in one")
+	}
+	if err := validateSetup(string(setup)); err != nil {
+		return nil, invalid("setup.sh: %v", strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
+	}
+	parsed.Setup = string(setup)
+	return YAML(parsed)
 }

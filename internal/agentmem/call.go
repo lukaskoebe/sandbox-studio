@@ -27,6 +27,7 @@ func (s *Service) Call(ctx context.Context, env string, utility func(store.Provi
 		return Response{}, UtilityModel{}, ErrNoUtility
 	}
 	m, _ := UtilityFor(p)
+	m = Priced(ctx, s.Store, env, m)
 	estIn := (len(r.System) + len(r.User)) / 3
 	if reason, err := s.overBudget(ctx, env, m, estIn); err != nil {
 		return Response{}, m, err
@@ -50,6 +51,7 @@ func (s *Service) Call(ctx context.Context, env string, utility func(store.Provi
 	if err != nil {
 		return Response{}, m, err
 	}
+	m = Priced(ctx, s.Store, env, m)
 	resp, err := llm.Complete(ctx, r)
 	if errors.Is(err, ErrLowMemory) {
 		return resp, m, err // no call was made

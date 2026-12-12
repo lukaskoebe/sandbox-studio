@@ -414,6 +414,13 @@ func checkSecrets(ch Change) []Diagnostic {
 	return out
 }
 
+// CheckSecretText refuses credential-shaped text in text, as a push of it to path would be
+// refused. A settings page checks what it keeps with it, so that what it keeps in the database
+// can always move into the environment's repository.
+func CheckSecretText(path string, text []byte) []Diagnostic {
+	return checkSecrets(Change{Path: path, New: text})
+}
+
 // Chunks of an unread file the secret scan reads at a time, overlapping by scanOverlap so that a
 // key across two chunks is found.
 const (

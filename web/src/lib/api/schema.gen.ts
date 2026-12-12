@@ -2152,6 +2152,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/model-prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The environment's model prices
+         * @description Prices of models for Studio's own model calls (memory, the network reviewer, Lead), in US dollars per million tokens. A model listed takes its price instead of Studio's own.
+         */
+        get: operations["listModelPrices"];
+        /**
+         * Set the environment's model prices
+         * @description Replaces the environment's model prices, in US dollars per million tokens, from 0.01 to 1000. A subscription's calls stay capped by number.
+         */
+        put: operations["setModelPrices"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/notifications/elsewhere": {
         parameters: {
             query?: never;
@@ -3629,7 +3653,7 @@ export interface paths {
         get?: never;
         /**
          * Move the environment's settings into its repository, or back (an experiment)
-         * @description repository commits the environment's settings as files of its own repository, by Studio: network/ (the level, what becomes of unknown requests, its lasting rules, the local network list and this computer's ports), mcp/<server>.yaml, forges.yaml, secrets.yaml (names, never values) and notify.yaml. From then on the files on main are the truth: Studio applies them as they change, an edit in Studio is a commit by you, and you may push to it from a clone on this computer. No computer reaches it. database is the way back: the rows are what the files said, and the files stay. Only on this computer.
+         * @description repository commits the environment's settings as files of its own repository, by Studio: network/ (the level, what becomes of unknown requests, its lasting rules, the local network list and this computer's ports), mcp/<server>.yaml, forges.yaml, secrets.yaml (names, never values), notify.yaml, templates/<name>/ (what a template's next build is made of) and pricing.yaml. From then on the files on main are the truth: Studio applies them as they change, an edit in Studio is a commit by you, and you may push to it from a clone on this computer. No computer reaches it. database is the way back: the rows are what the files said, and the files stay. Only on this computer.
          */
         put: operations["setEnvironmentSettingsStorage"];
         post?: never;
@@ -4495,6 +4519,70 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["controlBrowser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/template-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The environment's template sources
+         * @description Named build sources of templates, and whether each needs a build: a change of one, here or in templates/<name>/ of the environment's repository, marks it so until a build of it is ready on the current base image.
+         */
+        get: operations["listTemplateSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/template-sources/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Keep a template's spec under a name
+         * @description Makes or changes a template source. Nothing is built: the source needs a build, which buildTemplateSource starts. A source whose setup script is a file of its own (setup.sh) keeps it, and its spec then has no setup of its own. A spec with credential-shaped text is refused, as the environment's repository would refuse it.
+         */
+        put: operations["setTemplateSource"];
+        post?: never;
+        /**
+         * Forget a template source
+         * @description Takes the template source away, spec and setup script. The templates built from it, and computers made from them, stay.
+         */
+        delete: operations["deleteTemplateSource"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/template-sources/{name}/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Build a template source
+         * @description Submits a build of the source, its setup.sh as its setup, as submitBuildJob does.
+         */
+        post: operations["buildTemplateSource"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6045,7 +6133,7 @@ export interface components {
         Budget: {
             /**
              * Format: int64
-             * @description Calls per day for models without a known price
+             * @description Calls per day for models without a known price; priced models get 20 times as many
              */
             maxCalls: number;
             /**
@@ -9872,6 +9960,30 @@ export interface components {
             /** @description One of the models the chat's teammate offers; empty for its default */
             model: string;
         };
+        ModelPrice: {
+            /**
+             * Format: double
+             * @description US dollars per million input tokens
+             */
+            input: number;
+            model: string;
+            /**
+             * Format: double
+             * @description US dollars per million output tokens
+             */
+            output: number;
+        };
+        ModelPricesView: {
+            /**
+             * @description The currency of the prices: Studio counts costs in US dollars
+             * @enum {string}
+             */
+            currency: "USD";
+            /** @description The models of the environment's providers a price of its own applies to; a price for another model changes nothing */
+            models: string[] | null;
+            /** @description By model, in US dollars per million tokens */
+            prices: components["schemas"]["ModelPrice"][] | null;
+        };
         MoveDisksInBody: {
             /** @description The person's word that no Studio or msb from before the update still runs, here or with another microsandbox home, and that none starts until the move ends */
             writersStopped: boolean;
@@ -10526,6 +10638,10 @@ export interface components {
             enabled: boolean;
             /** @description Show the one-time notice that previews are off: nobody has chosen yet and sandboxes exist. Any PUT ends it */
             notice: boolean;
+        };
+        PricesInBody: {
+            /** @description Every model's price: a model left out has none of its own */
+            prices: components["schemas"]["ModelPrice"][] | null;
         };
         PrivateHost: {
             /** @description A host name or a wildcard, as in rules (git.example.local or *.example.local), a private IPv4 address (192.168.178.20) or a range of them (192.168.178.0/24) */
@@ -12259,6 +12375,10 @@ export interface components {
             /** @description The whole list, which replaces the current one. Each from 1 to 65535 */
             ports: number[] | null;
         };
+        SetInBody: {
+            /** @description The template's spec in YAML, as a build takes it (template.yaml) */
+            spec: string;
+        };
         SetLevelInBody: {
             /**
              * @description What happens when no rule matches: locked asks, guarded allows the curated list and asks, assisted also asks an AI reviewer, open allows public addresses
@@ -12950,6 +13070,24 @@ export interface components {
             toolCount: number;
             tools: components["schemas"]["TeammateTool"][] | null;
             turnId: string;
+        };
+        TemplateSourceView: {
+            name: string;
+            problem?: string;
+            /** @description The setup script, when it is a file of its own (setup.sh) */
+            setup?: string;
+            /** @description The build source: the spec, with setup.sh as its setup; empty when they don't make one */
+            source?: string;
+            /** @description template.yaml as written */
+            spec: string;
+            /** @description Its tool pins, such as node-22+python-3.13 */
+            stack?: string;
+            /**
+             * @description built: a ready template on the current base image is made of it; building: a build of it runs; needs-build: neither, as after a change; invalid: it makes no build source (Problem says why)
+             * @enum {string}
+             */
+            status: "built" | "building" | "needs-build" | "invalid";
+            templateId?: string;
         };
         TemplateView: {
             /** @description Whether the template is built on an older base image than new sandboxes get; rebuilding it (POST …/rebuild) makes a version on the current base */
@@ -18863,6 +19001,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MergeView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listModelPrices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelPricesView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setModelPrices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PricesInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelPricesView"];
                 };
             };
             /** @description Error */
@@ -24808,6 +25014,145 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrowserStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listTemplateSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateSourceView"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTemplateSource: {
+        parameters: {
+            query?: {
+                /** @description Make a new template only: 409 when there is one of the name */
+                new?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description The template's name: lower-case letters, digits and dashes */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateSourceView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteTemplateSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description The template's name: lower-case letters, digits and dashes */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    buildTemplateSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description The template's name: lower-case letters, digits and dashes */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildJobView"];
                 };
             };
             /** @description Error */

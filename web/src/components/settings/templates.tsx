@@ -7,6 +7,10 @@ import { BuildDialog } from "@/components/build-dialog"
 import { BuildJobSheet } from "@/components/build-job-sheet"
 import { BuildCleanupStatus, BuildStatusBadge } from "@/components/build-status"
 import { CreateTemplateSandboxDialog } from "@/components/create-template-sandbox-dialog"
+import {
+  TemplateSources,
+  templateSourcesPath,
+} from "@/components/template-sources"
 import { Ident } from "@/components/ident"
 import { SettingsPage } from "@/components/settings/page"
 import { SectionHeader } from "@/components/section-header"
@@ -45,6 +49,8 @@ function BuildsWorkspace({ env }: { env: string }) {
   const [submission, setSubmission] = useState<{
     source: string
     key: number
+    name?: string
+    setupFile?: boolean
   } | null>(null)
   const submissionKey = useRef(0)
   const builds = $api.useQuery(
@@ -56,6 +62,10 @@ function BuildsWorkspace({ env }: { env: string }) {
   const templates = $api.useQuery("get", "/api/environments/{env}/templates", {
     params: { path: { env } },
   })
+  // Saved templates have a section of their own, which stands for the empty list too.
+  const saved =
+    $api.useQuery("get", templateSourcesPath, { params: { path: { env } } })
+      .data?.length ?? 0
   const queryClient = useQueryClient()
   const rebuild = $api.useMutation(
     "post",
@@ -94,9 +104,9 @@ function BuildsWorkspace({ env }: { env: string }) {
       .map((t) => t.id)
   )
 
-  function openSubmission(source: string) {
+  function openSubmission(source: string, name?: string, setupFile?: boolean) {
     submissionKey.current += 1
-    setSubmission({ source, key: submissionKey.current })
+    setSubmission({ source, key: submissionKey.current, name, setupFile })
   }
 
   return (
@@ -105,7 +115,7 @@ function BuildsWorkspace({ env }: { env: string }) {
         title="Templates"
         actions={
           // While there are no builds, the empty list has the one button.
-          builds.data?.length || templates.data?.length ? (
+          builds.data?.length || templates.data?.length || saved ? (
             <Button
               size="sm"
               onClick={() => openSubmission(exampleTemplateSource)}
@@ -122,6 +132,11 @@ function BuildsWorkspace({ env }: { env: string }) {
           </>
         }
       >
+        <TemplateSources
+          env={env}
+          onEdit={(s) => openSubmission(s.spec, s.name, Boolean(s.setup))}
+          onBuilt={(job) => setSelectedId(job.id)}
+        />
         {builds.isPending ? (
           <Spinner className="mx-auto block" />
         ) : builds.isError && !builds.data ? (
@@ -261,7 +276,7 @@ function BuildsWorkspace({ env }: { env: string }) {
                   </Table>
                 </div>
               </div>
-            ) : (
+            ) : saved ? null : (
               <EmptyState
                 icon={HammerIcon}
                 title="No templates yet"
@@ -313,6 +328,8 @@ function BuildsWorkspace({ env }: { env: string }) {
           env={env}
           open
           source={submission.source}
+          name={submission.name}
+          setupFile={submission.setupFile}
           onOpenChange={(open) => {
             if (!open) setSubmission(null)
           }}

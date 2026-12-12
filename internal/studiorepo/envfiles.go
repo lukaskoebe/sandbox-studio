@@ -219,6 +219,9 @@ var envHeaders = map[string]string{
 		"# sent; teammates whom it is for (none: every computer). A new name takes its value in Studio.\n",
 	EnvNotifyFile: "# Where Studio also tells you that something needs you: an MCP server's tool, called with these\n" +
 		"# arguments ({text} and {link} filled in). what: needs, proposals or finished.\n",
+	EnvPricingFile: "# The prices of the models Studio calls itself (memory, the network reviewer, Lead), in US dollars\n" +
+		"# per million tokens. A model listed here takes this price instead of Studio's own; one Studio knows\n" +
+		"# no price for is capped by calls until it has one. Subscriptions are capped by calls whatever it says.\n",
 }
 
 const envMCPHeader = "# An MCP server. A secret field names a secret of secrets.yaml, never its value. A tool not listed\n" +
@@ -638,6 +641,15 @@ func ParseEnvFile(p string, b []byte) (any, []Diagnostic) {
 	if MCPSlugOf(p) != "" {
 		return ParseEnvMCP(p, b)
 	}
+	switch _, file := TemplateFile(p); file {
+	case EnvTemplateSpec:
+		return ParseEnvTemplateSpec(p, b)
+	case EnvTemplateSetup:
+		return ParseEnvTemplateSetup(p, b)
+	}
+	if p == EnvPricingFile {
+		return ParseEnvPricing(b)
+	}
 	return nil, nil
 }
 
@@ -712,6 +724,8 @@ type PlanItem struct {
 	Text string `json:"text"`
 	// Relaxes says it lets more through than before: a passkey check on a paired device.
 	Relaxes bool `json:"relaxes,omitempty"`
+	// model is the model a pricing.yaml item is about (MarkUnusedPrices).
+	model string
 }
 
 // PlanFile is what changing the environment file p from old to new does (nil for absent), with
@@ -857,7 +871,12 @@ func PlanFile(p string, old, new []byte) ([]PlanItem, []Diagnostic) {
 		if o.What != n.What {
 			add(false, "tells about %s", orText(n.What, "needs"))
 		}
+	case EnvPricingFile:
+		items = planPricing(old, new)
 	default:
+		if name, _ := TemplateFile(p); name != "" {
+			return planTemplate(p, old, new), nil
+		}
 		slug := MCPSlugOf(p)
 		if slug == "" {
 			return nil, nil

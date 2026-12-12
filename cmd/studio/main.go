@@ -885,7 +885,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 			return memRepo.Signature(ctx, store.Teammate{}, memrepo.ByUser)
 		},
 		Changed: func(envID string) {
-			for _, topic := range []string{events.TopicRules, events.TopicSecrets, events.TopicMCP, events.TopicNotify} {
+			for _, topic := range []string{events.TopicRules, events.TopicSecrets, events.TopicMCP, events.TopicNotify, events.TopicBuilds} {
 				bus.Publish(events.Event{Topic: topic, EnvironmentID: envID})
 			}
 		}}

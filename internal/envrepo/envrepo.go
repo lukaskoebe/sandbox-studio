@@ -1,6 +1,6 @@
 // Package envrepo keeps an environment's settings in a repository of their own
 // (docs/design/studio-repository.md#phase-5): network/, mcp/<slug>.yaml, forges.yaml,
-// secrets.yaml and notify.yaml. While the environment's switch is on, the files on main are the
+// secrets.yaml, notify.yaml, templates/<name>/ and pricing.yaml. While the environment's switch is on, the files on main are the
 // truth and the database rows what Studio applies when they land (Landed), file by file, from
 // what changed since the commit it last applied: a row the files never had is left alone. An
 // edit on a settings page writes the rows and commits the files it changed as the user, both
@@ -165,7 +165,8 @@ func (s *Service) Move(ctx context.Context, env store.Environment) (store.Enviro
 		sig := studiorepo.Studio
 		sig.When = s.now()
 		msg := "Move " + env.Name + "'s settings into the repository\n\n" +
-			"Studio runs what these files say from now on: network/, mcp/, forges.yaml, secrets.yaml and notify.yaml."
+			"Studio runs what these files say from now on: network/, mcp/, forges.yaml, secrets.yaml, notify.yaml,\n" +
+			"templates/ and pricing.yaml."
 		hash, err := commit(studiorepo.CommitRequest{Files: files, Author: sig, Message: msg, Gated: true})
 		if err != nil {
 			return err

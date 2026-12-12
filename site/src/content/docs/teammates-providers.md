@@ -126,6 +126,10 @@ Until you choose one of these, Studio only checks that the CLIs' files exist and
 
 Add or rotate provider keys under **Settings → AI providers**. The key remains in Studio's host-side vault; the guest receives a placeholder, which Studio substitutes only for the provider's bound API host. Provider keys are managed with the provider: the [Secrets](../secrets/) page lists them, marked as provider keys, but changes them only here.
 
+### Model prices
+
+**Settings → AI providers → Model prices** sets what Studio's own model calls cost (memory, the network reviewer, Lead), in US dollars per million tokens. A model listed there takes that price instead of Studio's own; a model Studio knows no price for, such as an OpenAI-compatible endpoint's, is capped by a number of calls a day until it has one. Subscriptions stay capped by calls. A price is $0.01 to $1,000 per million tokens. A price for a model none of your providers calls is kept, and marked as changing nothing.
+
 ## Default teammate
 
 Adding a provider adds no teammate. The guided setup's **Teammate** step offers one named Iris, a generalist engineer, and adds it when you choose **Add Iris**. Iris runs on your first provider: Claude Code with an Anthropic key or a Claude subscription, Codex with an OpenAI key or a ChatGPT subscription, or OpenCode with a custom endpoint. **Change** picks another provider or model first. Iris commits as `Iris (agent) <iris@agents.invalid>`, and is an ordinary teammate: you can rename, edit or delete it.

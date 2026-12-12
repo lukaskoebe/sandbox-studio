@@ -811,7 +811,7 @@ func (d *dreamer) setupJudge(ctx context.Context) {
 		d.noJudge = err.Error()
 		return
 	}
-	d.llm, d.model, d.noJudge = llm, m, ""
+	d.llm, d.model, d.noJudge = llm, Priced(ctx, s.Store, d.env, m), ""
 	d.r.Stats.Model, d.r.Stats.Teammate = m.Model, p.ID
 }
 
