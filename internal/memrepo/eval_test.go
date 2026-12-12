@@ -23,8 +23,8 @@ func TestRetrievalEvalFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	var c struct {
-		Facts []struct{ Key, Kind, Text string }
-		Pages []struct{ Key, Slug, Title, Kind, Compiled string }
+		Facts   []struct{ Key, Kind, Text string }
+		Pages   []struct{ Key, Slug, Title, Kind, Compiled string }
 		Queries []struct {
 			Query string
 			Want  []string
