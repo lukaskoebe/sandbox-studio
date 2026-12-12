@@ -115,7 +115,9 @@ func (a Assets) ensureLibs(ctx context.Context) (string, error) {
 	goos, goarch := a.target()
 	asset, ok := a.Libs[goos+"/"+goarch]
 	if !ok {
-		return "", fmt.Errorf("no prebuilt llama.cpp for %s/%s", goos, goarch)
+		// Nothing to download will change that: the embedder is off until a restart.
+		return "", Unavailable{Err: fmt.Errorf("no prebuilt llama.cpp for %s/%s", goos, goarch),
+			Fix: "Set STUDIO_LLAMA_LIB to the directory of a llama.cpp build, then restart Studio."}
 	}
 	dir := filepath.Join(a.Dir, "llama-"+LlamaTag)
 	if rec, err := download.ReadInstallRecord(dir); err == nil && len(rec.Assets) == 1 && strings.EqualFold(rec.Assets[0].SHA256, asset.SHA256) {
