@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## v0.42.0 — 2026-12-12
 
 - **Studio repository (experiment).** A switch in a teammate's settings gives it a git
