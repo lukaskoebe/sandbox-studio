@@ -388,8 +388,15 @@ func TestRemoteSignOutAndNewCA(t *testing.T) {
 	if err := c.SignOut(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if devices, err := rs.Remote.Devices.List(ctx); err != nil || len(devices) != 0 {
-		t.Fatalf("devices after signing out: %+v, %v", devices, err)
+	// Studio answers first and revokes just after, since the revoke ends this very request.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		devices, err := rs.Remote.Devices.List(ctx)
+		if err == nil && len(devices) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("devices after signing out: %+v, %v", devices, err)
+		}
 	}
 
 	p = pairTerminal(t, rs, "Terminal on test")
