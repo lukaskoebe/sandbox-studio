@@ -2,13 +2,18 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -100,6 +105,19 @@ func TestMemoryStorageMove(t *testing.T) {
 		t.Fatalf("an edit the checks refuse: %d", code)
 	}
 
+	// A file Studio writes is never edited, nor a path outside the layout's clean form.
+	for _, p := range []string{"README.md", "memory/README.md", "memory/shared/inbox.md", ".studio/schema.yaml", "memory/../soul.md", "./soul.md"} {
+		rec := do(h, "PUT", teammate+"/repository/file", `{"path":"`+p+`","text":"mine\n","base":""}`)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("editing %s: %d %s", p, rec.Code, rec.Body)
+		}
+	}
+	// On the host a gated file reaches the checks, which keep main's soul.md to approvals.
+	if rec := do(h, "PUT", teammate+"/repository/file", `{"path":"soul.md","text":"Be brief.\n","base":""}`); rec.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(rec.Body.String(), "gated") {
+		t.Errorf("editing soul.md: %d %s", rec.Code, rec.Body)
+	}
+
 	// The way back.
 	rec = do(h, "PUT", storage, `{"storage":"database"}`)
 	if rec.Code != http.StatusOK || decode[MemoryStorage](t, rec).Storage != store.MemoryInDatabase {
@@ -114,4 +132,58 @@ func TestMemoryStorageMove(t *testing.T) {
 func quote(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
 	return `"` + r.Replace(s) + `"`
+}
+
+// TestEditRepoFileTiers: the file edit is a Steer route for memory and notes, but a gated file
+// or one only comments may change in is a setting: a paired device edits it only after a
+// passkey check, as the setting's own route needs. A file Studio writes is never edited.
+func TestEditRepoFileTiers(t *testing.T) {
+	until := time.Now().Add(time.Minute)
+	passkey := []remote.Passkey{{ID: "k"}}
+	contexts := []struct {
+		name  string
+		ctx   context.Context
+		check bool
+	}{
+		{"the host", context.Background(), true},
+		{"a device without a passkey", remote.WithDevice(context.Background(), remote.Device{}), false},
+		{"a device without a recent check", remote.WithDevice(context.Background(), remote.Device{Passkeys: passkey}), false},
+		{"a device after a check", remote.WithDevice(context.Background(), remote.Device{Passkeys: passkey, StepUpUntil: &until}), true},
+	}
+	for _, c := range []struct {
+		path   string
+		stepUp bool // needs a passkey check on a device
+		never  bool // refused for everyone
+	}{
+		{path: "memory/inbox.md"},
+		{path: "memory/project/webshop.md"},
+		{path: "one-time/2026-12-12/report.md"},
+		{path: "not/in/the/layout.txt"}, // the checks refuse it, with the layout's hint
+		{path: "soul.md", stepUp: true},
+		{path: "teammate.yaml", stepUp: true},
+		{path: "network/rules.yaml", stepUp: true},
+		{path: "tasks/backup/schedule", stepUp: true},
+		{path: "tools/mcp/files.yaml", stepUp: true},
+		{path: "README.md", never: true},
+		{path: "memory/README.md", never: true},
+		{path: "memory/shared/project/webshop.md", never: true},
+		{path: "secrets.md", never: true},
+		{path: "live/approvals.md", never: true},
+		{path: "memory/../soul.md", never: true},
+		{path: "../outside.md", never: true},
+		{path: "", never: true},
+	} {
+		for _, cx := range contexts {
+			err := mayEditRepoFile(cx.ctx, c.path)
+			want := !c.never && (!c.stepUp || cx.check)
+			if (err == nil) != want {
+				t.Errorf("%s by %s: err = %v, want ok %v", c.path, cx.name, err, want)
+				continue
+			}
+			var em *huma.ErrorModel
+			if err != nil && c.stepUp && (!errors.As(err, &em) || em.Status != http.StatusForbidden) {
+				t.Errorf("%s by %s: err = %#v, want a 403", c.path, cx.name, err)
+			}
+		}
+	}
 }

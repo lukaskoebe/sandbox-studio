@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"path"
@@ -15,6 +16,7 @@ import (
 	git "github.com/go-git/go-git/v5"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 )
@@ -180,8 +182,9 @@ func (s *Server) registerStudioRepo(api huma.API, mux *http.ServeMux) {
 		OperationID: "editTeammateRepositoryFile", Method: http.MethodPut, Path: "/api/environments/{env}/teammates/{id}/repository/file", Tags: []string{"teammates"},
 		Summary: "Edit a file of a teammate's Studio repository",
 		Description: "Commits your edit of a file on main, by you, through the checks a push gets; a memory page or memory/inbox.md of a teammate " +
-			"whose memory lives in the repository is checked as memory and read into the index at once. 409 when the file changed since " +
-			"base; 422 with the checks' findings when they refuse it.",
+			"whose memory lives in the repository is checked as memory and read into the index at once. A file Studio writes is never " +
+			"edited here; a gated file, or one only comments may change in, needs a passkey check from a paired device, as the settings " +
+			"it stands for do. 409 when the file changed since base; 422 with the checks' findings when they refuse it.",
 	}, func(ctx context.Context, in *editIn) (*struct{ Body editOut }, error) {
 		tm, err := s.storageTeammate(ctx, in.Env, in.ID)
 		if err != nil {
@@ -193,7 +196,11 @@ func (s *Server) registerStudioRepo(api huma.API, mux *http.ServeMux) {
 		if !utf8.ValidString(in.Body.Text) {
 			return nil, huma.Error422UnprocessableEntity("the text is not UTF-8")
 		}
-		h, err := s.MemRepo.EditFile(ctx, tm, strings.Trim(in.Body.Path, "/"), []byte(in.Body.Text), in.Body.Base)
+		file := strings.Trim(in.Body.Path, "/")
+		if err := mayEditRepoFile(ctx, file); err != nil {
+			return nil, err
+		}
+		h, err := s.MemRepo.EditFile(ctx, tm, file, []byte(in.Body.Text), in.Body.Base)
 		if err != nil {
 			return nil, storageError(err)
 		}
@@ -310,4 +317,27 @@ func (s *Server) rawRepoFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'")
 	_, _ = w.Write(content)
+}
+
+// mayEditRepoFile says whether the request may edit the repository file p: never a file Studio
+// writes, or a path that isn't one the layout names in clean form; a gated file, or one where
+// only comments may change, is a setting, so a paired device needs the passkey check its
+// setting's own route needs (step-up), though the route is Steer for memory and notes.
+func mayEditRepoFile(ctx context.Context, p string) error {
+	if p == "" || path.Clean(p) != p || p == ".." || strings.HasPrefix(p, "../") || strings.Contains(p, "\\") {
+		return huma.Error422UnprocessableEntity("give the file's path in the repository, such as memory/inbox.md")
+	}
+	t, ok := studiorepo.TypeOf(p)
+	if !ok {
+		return nil // the checks refuse it with the layout's hint
+	}
+	switch t.Class {
+	case studiorepo.Generated, studiorepo.Ignored:
+		return huma.Error422UnprocessableEntity(fmt.Sprintf("Studio writes %s (%s); it isn't edited by hand", p, t.About))
+	case studiorepo.Gated, studiorepo.Comments:
+		if pr := remote.StepUpProblem(ctx); pr != nil {
+			return &huma.ErrorModel{Type: pr.Type, Status: pr.Status, Title: pr.Title, Detail: pr.Detail}
+		}
+	}
+	return nil
 }
