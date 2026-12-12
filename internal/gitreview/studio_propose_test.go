@@ -2,16 +2,25 @@ package gitreview
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
 	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/chat"
+	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/souls"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/suggest"
+	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 )
 
 // proposalClone is a teammate whose settings live in its repository, with its files on main,
@@ -33,7 +42,7 @@ func newProposalClone(t *testing.T) *proposalClone {
 		t.Fatal(err, len(list))
 	}
 	tm := list[0]
-	tm.Model, tm.Models = "model-a", []string{"model-b"}
+	tm.Model, tm.Models, tm.Soul = "model-a", []string{"model-b"}, "Be kind.\n"
 	if tm, err = h.st.UpdateTeammate(h.ctx, tm); err != nil {
 		t.Fatal(err)
 	}
@@ -295,3 +304,131 @@ func TestProposeWrapper(t *testing.T) {
 		t.Errorf("bad: %v", err)
 	}
 }
+
+// pages is the settings pages as suggest needs them: a rule is checked as it is.
+type pages struct{}
+
+func (pages) CheckRule(_ context.Context, _ string, r store.Rule) (store.Rule, error) {
+	if r.Ports == nil {
+		r.Ports = []int{}
+	}
+	return r, nil
+}
+func (pages) ChangeRule(context.Context, string, store.Rule, bool, func(store.Rule, store.Write) error) error {
+	return nil
+}
+func (pages) SetToolPolicy(context.Context, string, string, string, string, func(store.Write) error) error {
+	return nil
+}
+func (pages) SetToolNote(_ context.Context, _, _, _, note string, _ func(store.Write) error) (string, error) {
+	return note, nil
+}
+func (pages) SendNote(context.Context, string, string, string, chat.FromSuggestion) error { return nil }
+
+// call runs one of an integration's tools from the teammate's computer.
+func (p *proposalClone) call(in integrations.Integration, tool string, args map[string]any) map[string]any {
+	p.t.Helper()
+	def, ok := integrations.Set{in}.Tool(tool)
+	if !ok {
+		p.t.Fatalf("no tool %s", tool)
+	}
+	raw, _ := json.Marshal(args)
+	out, err := def.Handle(agentproto.WithCallerChat(p.h.ctx, "c1"), p.sb, raw)
+	if err != nil {
+		p.t.Fatalf("%s: %v", tool, err)
+	}
+	b, _ := json.Marshal(out)
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	return m
+}
+
+// The agent's commands make proposals for a teammate whose settings live in its repository:
+// `studio soul propose`, `studio suggest rule-add` for its own lasting rule, and a task with a
+// schedule. A rule for one computer stays a suggestion card.
+func TestWrappersPropose(t *testing.T) {
+	p := newProposalClone(t)
+	st := p.h.st
+
+	so := &souls.Service{Store: st, Proposer: p.h.svc}
+	out := p.call(so, agentproto.MethodSoulPropose, map[string]any{"soul": "Be kind and brief.", "reason": "Shorter answers."})
+	if out["branch"] != "propose/soul" {
+		t.Fatalf("soul: %v", out)
+	}
+	if got := p.must(p.run(p.bare, "show", "propose/soul:soul.md")); got != "Be kind and brief.\n" {
+		t.Errorf("soul.md on the branch: %q", got)
+	}
+	if log := p.must(p.run(p.bare, "log", "-1", "--format=%an%n%B", "propose/soul")); !strings.Contains(log, "Chat: c1") {
+		t.Errorf("the proposal's commit: %s", log)
+	}
+
+	cfg := &configrepo.Service{Store: st, Repos: p.h.svc,
+		Sign: func(_ context.Context, tm store.Teammate, _ string) object.Signature {
+			return object.Signature{Name: tm.Name, Email: "agent@example.com"}
+		}}
+	tsk := &tasks.Service{Store: st, Proposer: p.h.svc, Repo: cfg, Log: slog.New(slog.NewTextHandler(testWriter{t}, nil))}
+	cfg.Tasks = tsk
+	p.h.svc.Landed = cfg.Landed
+
+	sug := &suggest.Service{Store: st, Proposer: p.h.svc}
+	sug.SetSettings(pages{})
+	out = p.call(sug, agentproto.MethodSuggestRuleAdd, map[string]any{"host": "api.example.com", "ports": "443", "for": "teammate", "reason": "The API"})
+	if out["branch"] != "propose/rule-api.example.com" {
+		t.Fatalf("rule: %v", out)
+	}
+	a := p.proposal("propose/rule-api.example.com")
+	pc, err := p.h.svc.proposedChange(p.h.ctx, a)
+	if err != nil || len(pc.Files) != 1 || len(pc.Files[0].Rules) != 1 || pc.Files[0].Rules[0].Op != "add" || pc.Files[0].Rules[0].Host != "api.example.com" {
+		t.Fatalf("rules card: %+v %v", pc, err)
+	}
+	if err := p.decide(a, integrations.Allow); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.must(p.run(p.bare, "show", "main:"+studiorepo.RulesFile)); !strings.Contains(got, "host: api.example.com") {
+		t.Errorf("rules.yaml after the merge:\n%s", got)
+	}
+	rules, _ := st.Rules(p.h.ctx, p.h.env.ID)
+	if len(rules) != 1 || rules[0].Host != "api.example.com" || rules[0].TeammateID != p.tm.ID || len(rules[0].Ports) != 1 {
+		t.Errorf("the rule Studio applied: %+v", rules)
+	}
+	// A rule for this computer alone isn't one the file keeps: a suggestion card, as before.
+	out = p.call(sug, agentproto.MethodSuggestRuleAdd, map[string]any{"host": "docs.example.com", "reason": "Docs"})
+	if out["branch"] != nil || out["status"] != "suggested" {
+		t.Errorf("a computer's rule: %v", out)
+	}
+
+	raw, _ := json.Marshal(map[string]any{"title": "Weekly report", "repeat": "days", "days": "mon", "time": "09:00", "until": "2027-01-31",
+		"reason": "The user asked for a weekly summary."})
+	res, err := tsk.HandleCall(p.h.ctx, p.sb.ID, agentproto.MethodTaskCreate, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(res)
+	if !strings.Contains(string(b), `"branch":"propose/weekly-report"`) {
+		t.Fatalf("task_create: %s", b)
+	}
+	if got := p.must(p.run(p.bare, "show", "main:tasks/weekly-report/task.md")); !strings.Contains(got, "title: Weekly report") {
+		t.Errorf("task.md on main:\n%s", got)
+	}
+	if got := p.must(p.run(p.bare, "show", "propose/weekly-report:tasks/weekly-report/schedule")); !strings.Contains(got, "0 9 * * 1") ||
+		!strings.Contains(got, "until=2027-01-31") {
+		t.Errorf("the proposed schedule:\n%s", got)
+	}
+}
+
+// studio lint checks a settings file as a push would.
+func TestLintSettings(t *testing.T) {
+	p := newProposalClone(t)
+	raw, _ := json.Marshal(agentproto.LintRequest{Branch: "propose/x", Files: []agentproto.LintFile{{Path: "tasks/x/schedule", Content: "0 25 * * *\n", Size: 11}}})
+	out, err := p.h.svc.studioLint(p.h.ctx, p.sb, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Join(out.(agentproto.LintReply).Lines, "\n"); !strings.Contains(lines, "error[cron]") {
+		t.Errorf("lint: %s", lines)
+	}
+}
+
+type testWriter struct{ t *testing.T }
+
+func (w testWriter) Write(b []byte) (int, error) { w.t.Log(string(b)); return len(b), nil }

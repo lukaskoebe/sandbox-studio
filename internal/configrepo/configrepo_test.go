@@ -257,10 +257,26 @@ func TestTouched(t *testing.T) {
 		t.Errorf("task.md by %s:\n%s", tip.Author.Email, md)
 	}
 
-	// A schedule is gated: the teammate's commit of one is refused, and the row goes back.
+	// A schedule is gated: the teammate's commit leaves it out, and its row goes back to main.
 	if _, err := f.svc.Tasks.Update(tctx, f.env, "iris", task.ID, tasks.TaskInput{Title: "Tidy notes", Status: store.TaskOpen,
-		Schedule: &store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"fri"}, Time: "16:00"}}); !errors.Is(err, ErrRefused) {
+		Schedule: &store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"fri"}, Time: "16:00"}}); err != nil {
 		t.Fatalf("a teammate's schedule: %v", err)
+	}
+	if s, _ := f.main("tasks/tidy-notes/schedule"); s != "" {
+		t.Errorf("the teammate's commit wrote a schedule:\n%s", s)
+	}
+
+	// A file the checks refuse is the user's error, and the rows go back too.
+	tm = f.teammate()
+	tm.Models = []string{"bad model name with spaces"}
+	if _, err := f.st.SetTeammateRepoSettings(f.ctx, tm); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Touched(ctx, f.env, "iris"); !errors.Is(err, ErrRefused) {
+		t.Fatalf("a refused edit: %v", err)
+	}
+	if got := f.teammate().Models; len(got) != 0 {
+		t.Errorf("the refused models stayed: %v", got)
 	}
 	if got, _ := f.st.Task(f.ctx, f.env, task.ID); got.Schedule != nil {
 		t.Errorf("the refused schedule stayed: %+v", got.Schedule)

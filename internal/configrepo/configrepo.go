@@ -192,6 +192,31 @@ func (s *Service) Touched(ctx context.Context, envID, teammateID string) error {
 		if err != nil || len(changed) == 0 {
 			return err
 		}
+		if by == memrepo.ByTeammate {
+			// The teammate's own commit holds only what it may change on main. A gated file
+			// whose rows differ from it is not its to change: those rows go back to what main
+			// says, which nothing it asked for depends on.
+			var free []string
+			gated := false
+			for _, p := range changed {
+				if t, ok := studiorepo.TypeOf(p); ok && t.Class == studiorepo.Gated {
+					delete(files, p)
+					gated = true
+					continue
+				}
+				free = append(free, p)
+			}
+			if gated {
+				s.log().Warn("settings: a teammate's write changed a gated file's rows; putting them back", "teammate", tm.ID)
+				if err := s.land(ctx, tm, repo, studiorepo.Landing{By: studiorepo.ByStudio}); err != nil {
+					return err
+				}
+			}
+			if len(free) == 0 {
+				return nil
+			}
+			changed = free
+		}
 		sig := s.Sign(ctx, tm, by)
 		sig.When = s.now()
 		_, err = commit(studiorepo.CommitRequest{Files: files, Author: sig, Message: touchMessage(by, changed),
