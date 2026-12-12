@@ -230,7 +230,7 @@ type ChatTurnSpan struct {
 	TeammateID string     `json:"teammateId"`
 	Title      string     `json:"title"`
 	State      string     `json:"state" doc:"The chat's state now"`
-	Scheduled  bool       `json:"scheduled,omitempty" doc:"The turn was started by a check-in or a scheduled task, not by the user: a turn of a run's chat or a check-in's, not the user's in the check-in thread"`
+	Scheduled  bool       `json:"scheduled,omitempty" doc:"The turn was started by a check-in or a scheduled task, not by the user: a turn of a run's chat or a check-in's, not the user's in a task's or the check-in thread"`
 	Origin     string     `json:"origin" enum:"chat,terminal"`
 	StopReason string     `json:"stopReason,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`

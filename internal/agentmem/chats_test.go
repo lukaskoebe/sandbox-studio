@@ -504,11 +504,20 @@ func TestChatTranscriptKeepsQuestionsWithTheirAnswers(t *testing.T) {
 	}
 }
 
-// The check-in thread is learned from as a chat: the user's turns are read, the check-ins'
-// aren't. A check-in's chat of its own isn't read at all.
-func TestCheckInThreadExtraction(t *testing.T) {
+// A routine's thread, the check-ins' or a task's, is learned from as a chat: the user's turns
+// are read, the runs' aren't. A run's chat of its own isn't read at all.
+func TestRoutineThreadExtraction(t *testing.T) {
+	for _, task := range []string{"", "task1"} {
+		t.Run("task="+task, func(t *testing.T) {
+			testRoutineThreadExtraction(t, task)
+		})
+	}
+}
+
+func testRoutineThreadExtraction(t *testing.T, task string) {
 	f := newFixture(t)
-	thread, err := f.st.CreateChat(f.ctx, store.Chat{EnvironmentID: f.env, SandboxID: f.sbAda.ID, TeammateID: f.ada.ID, Harness: "claude", Heartbeat: true, Title: "Check-ins", TitleSet: true})
+	thread, err := f.st.CreateChat(f.ctx, store.Chat{EnvironmentID: f.env, SandboxID: f.sbAda.ID, TeammateID: f.ada.ID, Harness: "claude", Heartbeat: task == "", TaskID: task,
+		Title: "Check-ins", TitleSet: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,8 +530,11 @@ func TestCheckInThreadExtraction(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		b, _ := json.Marshal(chat.UserBody{Text: strings.Repeat("Check in on the open pull requests and the failing nightly build. ", 5),
-			Run: &chat.FromRun{CheckIn: true, RunID: fmt.Sprint("b", n), At: time.Now()}})
+		run := &chat.FromRun{TaskID: task, CheckIn: task == "", RunID: fmt.Sprint("b", n), At: time.Now()}
+		if task != "" && n != 2 { // a task's second run is Run now, which has no due time
+			run.DueAt = &run.At
+		}
+		b, _ := json.Marshal(chat.UserBody{Text: strings.Repeat("Check in on the open pull requests and the failing nightly build. ", 5), Run: run})
 		if _, err := f.st.AddChatItem(f.ctx, store.ChatItem{ChatID: c.ID, TurnID: tr.ID, Kind: chat.KindUser, Body: b}); err != nil {
 			t.Fatal(err)
 		}
@@ -556,8 +568,8 @@ func TestCheckInThreadExtraction(t *testing.T) {
 	if seq, err := f.st.ChatMemorySeq(f.ctx, thread.ID); err != nil || seq == 0 {
 		t.Fatalf("cursor %d (%v)", seq, err)
 	}
-	// A check-in's chat of its own stays unread.
-	own, err := f.st.CreateChat(f.ctx, store.Chat{EnvironmentID: f.env, SandboxID: f.sbAda.ID, TeammateID: f.ada.ID, Harness: "claude", Heartbeat: true})
+	// A run's chat of its own stays unread.
+	own, err := f.st.CreateChat(f.ctx, store.Chat{EnvironmentID: f.env, SandboxID: f.sbAda.ID, TeammateID: f.ada.ID, Harness: "claude", Heartbeat: task == "", TaskID: task})
 	if err != nil {
 		t.Fatal(err)
 	}

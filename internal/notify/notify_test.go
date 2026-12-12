@@ -330,3 +330,43 @@ func TestFinishedWorkInTheCheckInThread(t *testing.T) {
 		t.Errorf("told: %q", got)
 	}
 }
+
+// In a task's thread every turn is told: the user's as a chat's, and its runs', Run now's too,
+// as in a run's chat of its own. A quiet run isn't, as main's OnTurnEnd asks
+// heartbeat.Service.TurnEnded first.
+func TestFinishedWorkInATaskThread(t *testing.T) {
+	s, f, env := newService(t)
+	ctx := context.Background()
+	st, _ := s.Settings(ctx, env)
+	st.What = WhatFinished
+	if err := s.SetSettings(ctx, env, st); err != nil {
+		t.Fatal(err)
+	}
+	sb, err := s.Store.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env, Name: "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := s.Store.CreateChat(ctx, store.Chat{EnvironmentID: env, SandboxID: sb.ID, Harness: "claude", TaskID: "task1", Title: "Inbox sweep", TitleSet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !thread.RoutineThread() {
+		t.Fatal("no thread")
+	}
+	turn := func(body string) store.ChatTurn {
+		tr, err := s.Store.StartChatTurn(ctx, thread.ID, store.OriginChat, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Store.AddChatItem(ctx, store.ChatItem{ChatID: thread.ID, TurnID: tr.ID, Kind: "user", Body: []byte(body)}); err != nil {
+			t.Fatal(err)
+		}
+		tr.StopReason = acp.StopEndTurn
+		return tr
+	}
+	told := func() int { return strings.Count(strings.Join(f.messages(), "\n"), "finished: “Inbox sweep”") }
+	s.TurnEnded(thread, turn(`{"text":"Scheduled run","run":{"taskId":"task1","runId":"r1","at":"2026-12-12T09:00:00Z"}}`), false)
+	waitFor(t, "the run's message", func() bool { return told() == 1 })
+	s.TurnEnded(thread, turn(`{"text":"What did you find?"}`), false)
+	waitFor(t, "the user's turn's message", func() bool { return told() == 2 })
+}

@@ -2051,7 +2051,7 @@
             "type": "string"
           },
           "titleSet": {
-            "description": "The user named the chat, or it is a teammate's check-in thread; the agent's titles no longer replace it",
+            "description": "The user named the chat, or it is a routine's thread, a task's or a teammate's check-ins'; the agent's titles no longer replace it",
             "type": "boolean"
           },
           "updatedAt": {
@@ -2157,7 +2157,7 @@
             "type": "string"
           },
           "scheduled": {
-            "description": "The turn was started by a check-in or a scheduled task, not by the user: a turn of a run's chat or a check-in's, not the user's in the check-in thread",
+            "description": "The turn was started by a check-in or a scheduled task, not by the user: a turn of a run's chat or a check-in's, not the user's in a task's or the check-in thread",
             "type": "boolean"
           },
           "startedAt": {

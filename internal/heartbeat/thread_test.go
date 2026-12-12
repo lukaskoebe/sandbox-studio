@@ -77,7 +77,7 @@ func TestRunsContinueTheTasksThread(t *testing.T) {
 		t.Fatalf("run marks: %+v", marks)
 	}
 	c, err := f.st.Chat(ctx, f.env.ID, first.ChatID)
-	if err != nil || c.Title != "Inbox" {
+	if err != nil || c.Title != "Inbox" || !c.RoutineThread() {
 		t.Fatalf("thread: %+v (%v)", c, err)
 	}
 }
@@ -96,7 +96,7 @@ func TestANewThreadForEachRun(t *testing.T) {
 		t.Fatalf("runs: %+v, thread %q", runs, task.RunChatID)
 	}
 	c, err := f.st.Chat(context.Background(), f.env.ID, runs[0].ChatID)
-	if err != nil || !strings.HasPrefix(c.Title, "Inbox · ") {
+	if err != nil || !strings.HasPrefix(c.Title, "Inbox · ") || c.RoutineThread() {
 		t.Fatalf("chat: %+v (%v)", c, err)
 	}
 	if p := f.prompts(); strings.Contains(p[1], "thread") {

@@ -99,7 +99,7 @@ func (s *Service) extractChat(ctx context.Context, d chatDue) error {
 	if err != nil {
 		return err
 	}
-	if c.State != store.ChatIdle || c.Heartbeat && !c.CheckInThread() || c.TaskID != "" || c.TeammateID == "" {
+	if c.State != store.ChatIdle || (c.Heartbeat || c.TaskID != "") && !c.RoutineThread() || c.TeammateID == "" {
 		return nil // a running chat is scheduled again when its turn ends
 	}
 	from, err := s.Store.ChatMemorySeq(ctx, c.ID)
@@ -111,13 +111,13 @@ func (s *Service) extractChat(ctx context.Context, d chatDue) error {
 		return err
 	}
 	last := items[len(items)-1].Seq
-	if c.Heartbeat {
-		// The check-in thread: the user's turns are learned from, the check-ins' aren't.
-		checkIns, err := s.Store.CheckInTurns(ctx, c.ID)
+	if c.RoutineThread() {
+		// A task's or the check-in thread: the user's turns are learned from, the runs' aren't.
+		runs, err := s.Store.RunTurns(ctx, c.ID)
 		if err != nil {
 			return err
 		}
-		items = slices.DeleteFunc(items, func(it store.ChatItem) bool { return checkIns[it.TurnID] })
+		items = slices.DeleteFunc(items, func(it store.ChatItem) bool { return runs[it.TurnID] })
 		if len(items) == 0 {
 			return s.Store.SetChatMemorySeq(ctx, c.ID, last)
 		}

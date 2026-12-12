@@ -470,7 +470,9 @@ a transcript: user and agent text, and one `[tool] <title>` line per tool call, 
 thoughts or tool output, the last 64 KiB of at most the newest 500 items, so a long stretch
 is read in bounded memory. Less than 200 characters waits for more if the user said
 something, and is passed over otherwise. The memory session is the chat's harness session
-(its hooks name it too), or `chat-<id>` before it has one. Heartbeat chats are not extracted.
+(its hooks name it too), or `chat-<id>` before it has one. A check-in's or a scheduled run's
+chat of its own is not extracted; a task's or the check-in thread is, without the runs' turns
+([teammates](teammates.md#the-tasks-thread)).
 
 **Catching up on chats.** The cursor moves once the turns were read: after the call, after
 an answer that was rejected, or when there is nothing to read (no teammate, no provider or

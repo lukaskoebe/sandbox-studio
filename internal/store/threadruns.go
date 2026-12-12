@@ -131,35 +131,42 @@ func (s *Store) SetRunsQuiet(ctx context.Context, envID, chatID string, runIDs [
 	})
 }
 
-// CheckInThread reports whether c is a teammate's check-in thread: a check-in's chat that keeps
-// its title (CreateHeartbeat names the thread), a long-lived conversation the user works in
-// too. A check-in's chat of its own is no thread. The user's turns in a thread count as a chat's
-// for notifications, memory, the Lead and activity; its check-ins' turns stay check-ins'.
-func (c Chat) CheckInThread() bool { return c.Heartbeat && c.TitleSet }
+// RoutineThread reports whether c is a routine's thread (docs/teammates.md#scheduled-tasks): a
+// task's thread or a teammate's check-in thread, a run's chat whose title is set (Studio sets
+// it when it makes the thread: chat.Service.CreateRun with thread, CreateHeartbeat with a
+// title; migration 112 for task threads made before), a long-lived conversation the user works
+// in too. A run's or a check-in's chat of its own is no thread.
+// The user's turns in a thread count as a chat's for notifications, memory, the Lead and
+// activity; its runs' turns stay runs'.
+func (c Chat) RoutineThread() bool { return (c.Heartbeat || c.TaskID != "") && c.TitleSet }
 
-// checkInTurn is true for turn t (chat_turns t) of a check-in's chat that a check-in started: the
-// chat's first turn, or one whose own message carries run (a check-in's, or Studio's /compact).
-const checkInTurn = `(t.seq = 1 OR IFNULL((SELECT json_extract(CAST(i.body AS TEXT), '$.run') IS NOT NULL FROM chat_items i
+// runTurn is true for turn t (chat_turns t) of a run's chat that a run started: the chat's first
+// turn, or one whose own message carries run (a task's run, Run now included, a check-in, or
+// Studio's /compact).
+const runTurn = `(t.seq = 1 OR IFNULL((SELECT json_extract(CAST(i.body AS TEXT), '$.run') IS NOT NULL FROM chat_items i
 	WHERE i.turn_id = t.id AND i.kind = 'user' AND json_valid(CAST(i.body AS TEXT)) ORDER BY i.seq LIMIT 1), 0))`
 
-// scheduledTurn is true for turn t of chat c that no one started: a turn of a task's run chat or
-// thread, of a check-in's chat of its own, or a check-in's turn in the check-in thread.
-const scheduledTurn = `(c.task_id != '' OR c.heartbeat = 1 AND (c.title_set = 0 OR ` + checkInTurn + `))`
+// runsTurn is true for turn t of chat c, a run's chat, that is a run's, not the user's: any turn
+// of a task's or a check-in's chat of its own, a run's turn in a routine's thread.
+const runsTurn = `(c.title_set = 0 OR ` + runTurn + `)`
 
-// CheckInTurn reports whether turn turnID of a check-in's chat is a check-in's (checkInTurn),
-// not the user's.
-func (s *Store) CheckInTurn(ctx context.Context, chatID, turnID string) (bool, error) {
+// scheduledTurn is true for turn t of chat c that no one started: a run's turn of a task's or a
+// check-in's chat (runsTurn).
+const scheduledTurn = `((c.task_id != '' OR c.heartbeat = 1) AND ` + runsTurn + `)`
+
+// RunTurn reports whether turn turnID of a run's chat is a run's (runTurn), not the user's.
+func (s *Store) RunTurn(ctx context.Context, chatID, turnID string) (bool, error) {
 	var ok bool
-	err := s.db.QueryRowContext(ctx, "SELECT "+checkInTurn+" FROM chat_turns t WHERE t.chat_id = ? AND t.id = ?", chatID, turnID).Scan(&ok)
+	err := s.db.QueryRowContext(ctx, "SELECT "+runTurn+" FROM chat_turns t WHERE t.chat_id = ? AND t.id = ?", chatID, turnID).Scan(&ok)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrNotFound
 	}
 	return ok, err
 }
 
-// CheckInTurns lists the IDs of the turns of a check-in's chat that check-ins started.
-func (s *Store) CheckInTurns(ctx context.Context, chatID string) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT t.id FROM chat_turns t WHERE t.chat_id = ? AND "+checkInTurn, chatID)
+// RunTurns lists the IDs of the turns of a run's chat that runs started.
+func (s *Store) RunTurns(ctx context.Context, chatID string) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT t.id FROM chat_turns t WHERE t.chat_id = ? AND "+runTurn, chatID)
 	if err != nil {
 		return nil, err
 	}

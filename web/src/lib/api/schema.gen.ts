@@ -6317,7 +6317,7 @@ export interface components {
             taskId?: string;
             teammateId: string;
             title: string;
-            /** @description The user named the chat, or it is a teammate's check-in thread; the agent's titles no longer replace it */
+            /** @description The user named the chat, or it is a routine's thread, a task's or a teammate's check-ins'; the agent's titles no longer replace it */
             titleSet?: boolean;
             /** Format: date-time */
             updatedAt: string;
@@ -6348,7 +6348,7 @@ export interface components {
             /** @enum {string} */
             origin: "chat" | "terminal";
             sandboxId: string;
-            /** @description The turn was started by a check-in or a scheduled task, not by the user: a turn of a run's chat or a check-in's, not the user's in the check-in thread */
+            /** @description The turn was started by a check-in or a scheduled task, not by the user: a turn of a run's chat or a check-in's, not the user's in a task's or the check-in thread */
             scheduled?: boolean;
             /** Format: date-time */
             startedAt: string;

@@ -53,7 +53,8 @@ computer (`api.NotifyLine`). A summary that starts with a verb ("Push", "Call", 
 action) reads on after "wants to"; a network request is "wants to reach <host>"; a push adds its
 newest commit's subject. It never carries a tool call's arguments, a diff, or a secret's value.
 A finished turn reads `Iris (web-app) finished: “<chat title>”.` (`notify.FinishedLine`);
-heartbeat check-ins aren't told.
+heartbeat check-ins aren't told; the user's own turns in a task's or the check-in thread are
+([teammates](teammates.md#the-tasks-thread)).
 
 The link starts with remote access's address while it is on, so it opens on the paired phone,
 and with Studio's own address on this machine otherwise. It leads to a push's review page, a

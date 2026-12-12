@@ -250,10 +250,11 @@ func (s *Service) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness
 }
 
 // CreateRun adds an idle chat for a scheduled run of a task, titled title, which the chat
-// list marks as scheduled, on model ("" for the teammate's default). Its title stays.
-func (s *Service) CreateRun(ctx context.Context, sb store.Sandbox, harnessName, taskID, title, model string) (store.Chat, error) {
+// list marks as scheduled, on model ("" for the teammate's default). Its title stays. thread
+// makes it the task's thread, which marks its title set (store.Chat.RoutineThread).
+func (s *Service) CreateRun(ctx context.Context, sb store.Sandbox, harnessName, taskID, title, model string, thread bool) (store.Chat, error) {
 	return s.create(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harnessName, TaskID: taskID, Title: title,
-		Model: model})
+		TitleSet: thread, Model: model})
 }
 
 func (s *Service) create(ctx context.Context, c store.Chat) (store.Chat, error) {

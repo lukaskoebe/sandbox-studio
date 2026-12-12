@@ -1309,7 +1309,7 @@ func testThreadRunsReleaseTheirAgent(t *testing.T, checkIn bool) {
 	done := `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}`
 	f := newFixture(t, &acptest.Agent{SessionID: "ses_1", Turns: []acptest.Turn{{Steps: steps(done)}, {Steps: steps(done)}, {Steps: steps(done)}}})
 	ctx := context.Background()
-	thread, err := f.s.CreateRun(ctx, f.sb, "opencode", "task1", "Inbox", "")
+	thread, err := f.s.CreateRun(ctx, f.sb, "opencode", "task1", "Inbox", "", true)
 	from := FromRun{TaskID: "task1"}
 	if checkIn {
 		thread, err = f.s.CreateHeartbeat(ctx, f.sb, "opencode", "Check-ins", "")

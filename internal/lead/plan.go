@@ -545,7 +545,7 @@ func (s *Service) roster(ctx context.Context, env string) (*roster, error) {
 		if len(r.Threads) == rosterThreads {
 			break
 		}
-		if c.Heartbeat && !c.CheckInThread() || c.TaskID != "" || c.State == store.ChatTerminal || tmRef[c.TeammateID] == "" || pcRef[c.SandboxID] == "" {
+		if (c.Heartbeat || c.TaskID != "") && !c.RoutineThread() || c.State == store.ChatTerminal || tmRef[c.TeammateID] == "" || pcRef[c.SandboxID] == "" {
 			continue
 		}
 		ref := fmt.Sprintf("th%d", len(r.Threads)+1)
@@ -559,7 +559,9 @@ func (s *Service) roster(ctx context.Context, env string) (*roster, error) {
 	}
 	busy := map[string]bool{}
 	for _, c := range chats {
-		if c.State == store.ChatRunning && (!c.Heartbeat || c.CheckInThread() && s.usersTurn(ctx, c)) {
+		// A task's run keeps its teammate busy; a check-in doesn't, only the user's turn in the
+		// check-in thread.
+		if c.State == store.ChatRunning && (!c.Heartbeat || c.RoutineThread() && s.usersTurn(ctx, c)) {
 			busy[tmRef[c.TeammateID]] = true
 		}
 	}
@@ -570,15 +572,15 @@ func (s *Service) roster(ctx context.Context, env string) (*roster, error) {
 	return r, nil
 }
 
-// usersTurn reports whether the turn running in check-in thread c is the user's, not a
-// check-in's.
+// usersTurn reports whether the turn running in routine thread c is the user's, not a run's
+// (store.RunTurn).
 func (s *Service) usersTurn(ctx context.Context, c store.Chat) bool {
 	t, err := s.Store.LastChatTurn(ctx, c.ID)
 	if err != nil {
 		return false
 	}
-	checkIn, err := s.Store.CheckInTurn(ctx, c.ID, t.ID)
-	return err == nil && !checkIn
+	run, err := s.Store.RunTurn(ctx, c.ID, t.ID)
+	return err == nil && !run
 }
 
 // rosterPRs are the open pull requests of the teammates' pushes in the last week, newest

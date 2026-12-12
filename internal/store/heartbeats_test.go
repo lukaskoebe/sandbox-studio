@@ -227,17 +227,23 @@ func TestTeammateSandboxAndPendingApprovals(t *testing.T) {
 	}
 }
 
-// checkInThread makes a check-in thread in sandbox with three ended turns, a check-in, the
-// user's and another check-in, and a check-in's chat of its own with the check-in's turn and
-// the user's.
-func checkInThread(t *testing.T, s *Store, env, teammate, sandbox string) (thread, own Chat, turns []ChatTurn) {
+// routineThread makes a routine's thread in sandbox with three ended turns, a run, the user's
+// and another run, and a run's chat of its own with the run's turn and the user's: a task's
+// with task, the check-ins' without.
+func routineThread(t *testing.T, s *Store, env, teammate, sandbox, task string) (thread, own Chat, turns []ChatTurn) {
 	t.Helper()
 	ctx := context.Background()
 	var err error
-	if thread, err = s.CreateChat(ctx, Chat{EnvironmentID: env, SandboxID: sandbox, TeammateID: teammate, Harness: "claude", Heartbeat: true, Title: "Check-ins", TitleSet: true}); err != nil {
+	title := "Check-ins"
+	if task != "" {
+		title = "Inbox sweep"
+	}
+	if thread, err = s.CreateChat(ctx, Chat{EnvironmentID: env, SandboxID: sandbox, TeammateID: teammate, Harness: "claude", Heartbeat: task == "", TaskID: task,
+		Title: title, TitleSet: true}); err != nil {
 		t.Fatal(err)
 	}
-	if own, err = s.CreateChat(ctx, Chat{EnvironmentID: env, SandboxID: sandbox, TeammateID: teammate, Harness: "claude", Heartbeat: true}); err != nil {
+	if own, err = s.CreateChat(ctx, Chat{EnvironmentID: env, SandboxID: sandbox, TeammateID: teammate, Harness: "claude", Heartbeat: task == "", TaskID: task,
+		Title: title + " · Mon 09:00"}); err != nil {
 		t.Fatal(err)
 	}
 	turn := func(c Chat, body string) ChatTurn {
@@ -253,15 +259,27 @@ func checkInThread(t *testing.T, s *Store, env, teammate, sandbox string) (threa
 		}
 		return tr
 	}
-	checkIn := `{"text":"Heartbeat","run":{"taskId":"","checkIn":true,"runId":"b1","at":"2026-12-12T09:00:00Z"}}`
-	turns = []ChatTurn{turn(thread, checkIn), turn(thread, `{"text":"What did you find?"}`), turn(thread, checkIn),
+	run := `{"text":"Heartbeat","run":{"taskId":"","checkIn":true,"runId":"b1","at":"2026-12-12T09:00:00Z"}}`
+	if task != "" {
+		// Run now: a run's all the same, though the user asked for it.
+		run = `{"text":"Scheduled run","run":{"taskId":"` + task + `","runId":"r1","at":"2026-12-12T09:00:00Z"}}`
+	}
+	turns = []ChatTurn{turn(thread, run), turn(thread, `{"text":"What did you find?"}`), turn(thread, run),
 		turn(own, `{"text":"Heartbeat"}`), turn(own, `{"text":"And then?"}`)}
 	return thread, own, turns
 }
 
-// In the check-in thread, the user's turns are a chat's, the check-ins' stay check-ins': for
-// activity spans, the timeline and memory. A check-in's chat of its own is all check-in.
-func TestUserTurnsInTheCheckInThread(t *testing.T) {
+// In a routine's thread, a task's or the check-ins', the user's turns are a chat's, the runs'
+// stay runs': for activity spans, the timeline and memory. A run's chat of its own is all run.
+func TestUserTurnsInARoutineThread(t *testing.T) {
+	for _, task := range []string{"", "task1"} {
+		t.Run("task="+task, func(t *testing.T) {
+			testUserTurnsInARoutineThread(t, task)
+		})
+	}
+}
+
+func testUserTurnsInARoutineThread(t *testing.T, task string) {
 	ctx := context.Background()
 	s, work, _ := openTeammateStore(t)
 	p, _ := s.CreateTeammate(ctx, Teammate{EnvironmentID: work.ID, Name: "Iris", Harness: "claude", GitName: "Iris", GitEmail: "iris@agents.invalid"})
@@ -269,25 +287,25 @@ func TestUserTurnsInTheCheckInThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	thread, own, turns := checkInThread(t, s, work.ID, p.ID, sb.ID)
-	if !thread.CheckInThread() || own.CheckInThread() {
-		t.Fatalf("thread %v, own %v", thread.CheckInThread(), own.CheckInThread())
+	thread, own, turns := routineThread(t, s, work.ID, p.ID, sb.ID, task)
+	if !thread.RoutineThread() || own.RoutineThread() {
+		t.Fatalf("thread %v, own %v", thread.RoutineThread(), own.RoutineThread())
 	}
 	want := map[string]bool{turns[0].ID: true, turns[1].ID: false, turns[2].ID: true, turns[3].ID: true, turns[4].ID: false}
-	for id, checkIn := range want {
+	for id, run := range want {
 		chatID := thread.ID
 		if id == turns[3].ID || id == turns[4].ID {
 			chatID = own.ID
 		}
-		if got, err := s.CheckInTurn(ctx, chatID, id); err != nil || got != checkIn {
-			t.Errorf("turn %s: check-in %v (%v), want %v", id, got, err, checkIn)
+		if got, err := s.RunTurn(ctx, chatID, id); err != nil || got != run {
+			t.Errorf("turn %s: run %v (%v), want %v", id, got, err, run)
 		}
 	}
-	if ids, err := s.CheckInTurns(ctx, thread.ID); err != nil || len(ids) != 2 || !ids[turns[0].ID] || !ids[turns[2].ID] {
-		t.Fatalf("check-in turns: %v %v", ids, err)
+	if ids, err := s.RunTurns(ctx, thread.ID); err != nil || len(ids) != 2 || !ids[turns[0].ID] || !ids[turns[2].ID] {
+		t.Fatalf("run turns: %v %v", ids, err)
 	}
-	// Spans and the timeline: scheduled, a check-in's, are the check-ins' turns and every turn of
-	// a check-in's chat of its own.
+	// Spans and the timeline: scheduled, a run's, are the runs' turns and every turn of a run's
+	// chat of its own.
 	spans, err := s.EnvironmentTurns(ctx, work.ID, time.Unix(0, 0), time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -302,15 +320,16 @@ func TestUserTurnsInTheCheckInThread(t *testing.T) {
 		t.Fatalf("scheduled turns: %v of %+v", scheduled, spans)
 	}
 	digests, err := s.TeammateTurns(ctx, work.ID, p.ID, time.Unix(0, 0), 10)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(digests) != 5 {
+		t.Fatalf("timeline: %+v %v", digests, err)
 	}
 	for _, d := range digests {
-		if d.Heartbeat != (want[d.TurnID] || d.ChatID == own.ID) {
-			t.Errorf("timeline turn %s: check-in %v", d.TurnID, d.Heartbeat)
+		run := want[d.TurnID] || d.ChatID == own.ID
+		if d.Heartbeat != (run && task == "") || d.TaskID != map[bool]string{true: task}[run] {
+			t.Errorf("timeline turn %s: check-in %v, task %q", d.TurnID, d.Heartbeat, d.TaskID)
 		}
 	}
-	// Memory reads the check-in thread, not a check-in's chat of its own.
+	// Memory reads the thread, not a run's chat of its own.
 	chats, err := s.ChatsToRemember(ctx, time.Unix(0, 0), time.Now().Add(time.Hour), time.Now().Add(time.Hour), 10)
 	if err != nil || len(chats) != 1 || chats[0].ID != thread.ID {
 		t.Fatalf("chats to remember: %+v %v", chats, err)

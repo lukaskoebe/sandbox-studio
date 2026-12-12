@@ -390,8 +390,9 @@ A due run:
   run of your task below. Do it now, then report what you did in a short final message. Record
   anything the next run should know with task_add_note.", a line on how the conversation
   stands, and the task inside `<studio-tasks>` tags. The chat's `taskId` names the task: the
-  chat list marks it as scheduled, its title stays, and memory leaves it out, as it does
-  heartbeats. The run's message carries `run` (`chat.FromRun`: task, run, due time), which
+  chat list marks it as scheduled and its title stays. Memory leaves a run's chat of its own
+  out, as it does a check-in's; the task's thread is the user's chat too
+  ([below](#the-tasks-thread)). The run's message carries `run` (`chat.FromRun`: task, run, due time), which
   the thread shows as a divider, "Scheduled run · Mon 09:00", with Studio's message folded
   under it ("Run now · …" for Run now).
 
@@ -430,6 +431,28 @@ the context small (`internal/heartbeat/thread.go`):
   divider says "new session".
 
 The thread's runs are its turns: the chat loads a long thread in pages, as any chat.
+
+**The user's turns are a chat's.** A task's thread and the check-in thread are routine threads
+(`store.Chat.RoutineThread`: a task's or a check-in's chat whose title is set, as Studio sets
+it on the thread it makes; migration 112 marks the task threads made before). The user works in
+them too, so a turn there counts by who started it (`store.RunTurn`): a run's turn is the
+chat's first or one whose own message carries `run` (a scheduled run, Run now, a check-in, or
+Studio's `/compact`); any other is the user's. A run's or a check-in's chat of its own stays
+all run, the user's later turns in it included.
+
+- **Notifications.** The user's turn ends with a "finished" message, as a chat's. Runs keep
+  their rules: a task's run is told unless it was quiet or Studio's `/compact` (Run now is
+  never quiet, so it is told), a check-in isn't.
+- **Memory** reads the thread as a chat (`ChatsToRemember`), with the runs' turns dropped from
+  the transcript; a thread of runs alone moves the cursor without a call.
+- **The Lead** lists the thread among the threads it can name. A teammate is busy while the
+  user's turn runs there; a task's run keeps it busy as before, a check-in doesn't.
+- **Activity.** Home's spans mark a run's turn `scheduled`, not the user's; the teammate's
+  timeline gives a run's turn its `taskId`, or `heartbeat` for a check-in, and the user's turn
+  neither.
+- **The web** offers the thread to browser notes' **Send the notes to** and to `@` mentions of
+  other chats, as any chat (`routineThread` in `lib/chats.ts`); a chat of a run's own is left
+  out of the notes, and a check-in's of mentions, as before.
 
 The schedule moves on just before the chat starts, so a crash at that moment loses the run rather
 than running it twice when Studio comes back, and a one-off task lost this way stays open with no
@@ -559,6 +582,9 @@ check-ins were set before (migration 111):
   folds it to its divider, it isn't news on the web, in the TUI or in notifications, and it
   doesn't hide earlier news (`chats.news_rev`). A turn of the user's in the thread ends the
   quiet. Check-ins aren't quiet unless set so.
+- The user's own turns in the thread count as a chat's, as in a task's thread
+  ([the user's turns](#the-tasks-thread)): they notify, memory learns from them, and the Lead
+  sees the thread.
 - The agent is released a minute after the check-in's turn, also in a thread with a session:
   the check-in's message makes it unattended again.
 

@@ -45,9 +45,9 @@ type Chat struct {
 	// Model is the model the chat runs on, one its teammate offers; empty is the teammate's
 	// default.
 	Model string `json:"model,omitempty" doc:"The model the chat runs on from its next message; empty is the teammate's default"`
-	// TitleSet marks a title the user gave the chat, or Studio gave a teammate's check-in
-	// thread, which the agent's titles don't replace.
-	TitleSet bool `json:"titleSet,omitempty" doc:"The user named the chat, or it is a teammate's check-in thread; the agent's titles no longer replace it"`
+	// TitleSet marks a title the user gave the chat, or Studio gave a routine's thread (a task's
+	// or a teammate's check-ins'), which the agent's titles don't replace.
+	TitleSet bool `json:"titleSet,omitempty" doc:"The user named the chat, or it is a routine's thread, a task's or a teammate's check-ins'; the agent's titles no longer replace it"`
 	// Quiet marks the chat of a scheduled run that changed nothing the user must see, of a
 	// schedule that only tells the user when something changed (scheduled-tasks.md).
 	Quiet bool `json:"quiet,omitempty" doc:"A quiet scheduled run: it raised no card, made no write call, pushed nothing and changed no files, so it isn't news"`
@@ -208,11 +208,11 @@ func (s *Store) ChatsInState(ctx context.Context, state string) ([]Chat, error) 
 }
 
 // ChatsToRemember lists up to limit idle chats of teammates, check-ins' and scheduled runs' aside
-// (a check-in thread is the user's chat too: Chat.CheckInThread), with items
+// (a routine's thread is the user's chat too: Chat.RoutineThread), with items
 // after their memory cursor: the chats memory extraction hasn't read to the end. A chat counts
 // if it changed between since and idleBefore, and isn't put off past now; the oldest come first.
 func (s *Store) ChatsToRemember(ctx context.Context, since, idleBefore, now time.Time, limit int) ([]Chat, error) {
-	return s.chats(ctx, "SELECT "+chatCols+` FROM chats c WHERE state = ? AND (heartbeat = 0 OR title_set = 1) AND task_id = '' AND teammate_id != ''
+	return s.chats(ctx, "SELECT "+chatCols+` FROM chats c WHERE state = ? AND (heartbeat = 0 AND task_id = '' OR title_set = 1) AND teammate_id != ''
 		AND updated_at >= ? AND updated_at <= ? AND memory_retry_at <= ?
 		AND (SELECT IFNULL(MAX(seq), 0) FROM chat_items i WHERE i.chat_id = c.id) > memory_seq ORDER BY updated_at LIMIT ?`,
 		ChatIdle, since.Unix(), idleBefore.Unix(), now.Unix(), limit)
@@ -622,8 +622,8 @@ type TurnDigest struct {
 	ChatID     string
 	ChatTitle  string
 	SandboxID  string
-	Heartbeat  bool // a check-in's turn: not the user's in the check-in thread
-	TaskID     string
+	Heartbeat  bool   // a check-in's turn: not the user's in the check-in thread
+	TaskID     string // the task whose run the turn is: not the user's turn in the task's thread
 	TurnID     string
 	Origin     string
 	StartedAt  time.Time
@@ -645,7 +645,8 @@ type ToolDigest struct {
 // TeammateTurns digests the latest turns of a teammate's chats since since, newest first, at
 // most limit; turns undone are left out. Bodies are read only for the fields shown.
 func (s *Store) TeammateTurns(ctx context.Context, envID, teammateID string, since time.Time, limit int) ([]TurnDigest, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.chat_id, c.title, c.sandbox_id, c.heartbeat = 1 AND (c.title_set = 0 OR `+checkInTurn+`), c.task_id, t.origin, t.started_at, t.ended_at
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.chat_id, c.title, c.sandbox_id, c.heartbeat = 1 AND `+runsTurn+`,
+		CASE WHEN `+runsTurn+` THEN c.task_id ELSE '' END, t.origin, t.started_at, t.ended_at
 		FROM chat_turns t JOIN chats c ON c.id = t.chat_id
 		WHERE c.environment_id = ? AND c.teammate_id = ? AND t.started_at >= ? AND t.undone_at IS NULL
 		ORDER BY t.started_at DESC, t.seq DESC LIMIT ?`, envID, teammateID, since.Unix(), limit)

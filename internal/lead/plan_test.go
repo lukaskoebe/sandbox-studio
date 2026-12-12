@@ -570,12 +570,32 @@ func TestPlanStopsAtAStepItCantClaim(t *testing.T) {
 	}
 }
 
-// The check-in thread is a conversation the user has too: the Lead sees it, and its teammate is
-// busy while the user's turn works in it, not while a check-in does.
-func TestRosterHasTheCheckInThread(t *testing.T) {
+// A routine's thread, the check-ins' or a task's, is a conversation the user has too: the Lead
+// sees it, and its teammate is busy while the user's turn works in it. A check-in doesn't keep
+// the teammate busy; a task's run does, Run now too, as in a run's chat of its own. A run's chat
+// of its own isn't in the roster.
+func TestRosterHasTheRoutineThreads(t *testing.T) {
+	t.Run("check-ins", func(t *testing.T) {
+		testRosterHasTheRoutineThread(t, "", `{"text":"Heartbeat","run":{"taskId":"","checkIn":true,"runId":"b1","at":"2026-12-12T09:00:00Z"}}`)
+	})
+	t.Run("task", func(t *testing.T) {
+		testRosterHasTheRoutineThread(t, "task1", `{"text":"Scheduled run","run":{"taskId":"task1","runId":"r1","at":"2026-12-12T09:00:00Z"}}`)
+	})
+}
+
+func testRosterHasTheRoutineThread(t *testing.T, task, run string) {
 	f, _ := planFixture(t)
 	ctx := context.Background()
-	thread, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: f.env, SandboxID: f.sb.ID, TeammateID: f.ada.ID, Harness: "claude", Heartbeat: true, Title: "Check-ins", TitleSet: true})
+	title := "Check-ins"
+	if task != "" {
+		title = "Inbox sweep"
+	}
+	if _, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: f.env, SandboxID: f.sb.ID, TeammateID: f.ada.ID, Harness: "claude", Heartbeat: task == "", TaskID: task,
+		Title: title + " · Mon 09:00"}); err != nil {
+		t.Fatal(err)
+	}
+	thread, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: f.env, SandboxID: f.sb.ID, TeammateID: f.ada.ID, Harness: "claude", Heartbeat: task == "", TaskID: task,
+		Title: title, TitleSet: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -595,7 +615,7 @@ func TestRosterHasTheCheckInThread(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(r.Threads) != 2 || r.Threads[0].Title != "Check-ins" && r.Threads[1].Title != "Check-ins" {
+		if len(r.Threads) != 2 || r.Threads[0].Title != title && r.Threads[1].Title != title {
 			t.Fatalf("threads = %+v", r.Threads)
 		}
 		if _, err := f.st.EndChatTurn(ctx, thread.ID, tr.ID, "end_turn", nil); err != nil {
@@ -606,8 +626,8 @@ func TestRosterHasTheCheckInThread(t *testing.T) {
 		}
 		return r.Teammates[0].Busy
 	}
-	if busy(`{"text":"Heartbeat","run":{"taskId":"","checkIn":true,"runId":"b1","at":"2026-12-12T09:00:00Z"}}`) {
-		t.Error("busy with a check-in")
+	if busy(run) != (task != "") {
+		t.Errorf("busy with a run: %v", task == "")
 	}
 	if !busy(`{"text":"What did you find?"}`) {
 		t.Error("not busy with the user's turn")

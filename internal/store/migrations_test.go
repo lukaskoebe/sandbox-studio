@@ -1073,3 +1073,42 @@ func TestMigrateCheckInThreads(t *testing.T) {
 		t.Fatalf("queued: %+v %v", runs, err)
 	}
 }
+
+// Migration 112 marks a task's thread a routine's thread: the chat run_chat_id names, not a
+// run's chat of its own.
+func TestMigrateTaskThreadTitles(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", "file::memory:?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	t.Cleanup(func() { s.Close() })
+	if err := s.migrateTo(ctx, 111); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO environments (id, name, created_at) VALUES ('env', 'Work', 1)`,
+		`INSERT INTO teammates (id, environment_id, name, role, soul, harness, model, git_name, git_email, created_at, updated_at)
+		 VALUES ('ada', 'env', 'Ada', '', '', 'claude', '', 'Ada', 'ada@agents.invalid', 1, 1)`,
+		`INSERT INTO sandboxes (id, environment_id, name, cpus, memory_mib, workspace_mib, docker_mib, created_at, teammate_id) VALUES ('sb', 'env', 'sb', 1, 512, 1024, 1024, 1, 'ada')`,
+		`INSERT INTO chats (id, environment_id, sandbox_id, teammate_id, harness, title, state, rev, created_at, updated_at, task_id) VALUES ('thread', 'env', 'sb', 'ada', 'claude', 'Inbox', 'idle', 1, 1, 1, 'task')`,
+		`INSERT INTO chats (id, environment_id, sandbox_id, teammate_id, harness, title, state, rev, created_at, updated_at, task_id) VALUES ('own', 'env', 'sb', 'ada', 'claude', 'Inbox · Mon 09:00', 'idle', 1, 1, 1, 'task')`,
+		`INSERT INTO teammate_tasks (id, environment_id, teammate_id, title, created_at, updated_at, schedule, sandbox_id, schedule_by, run_chat_id)
+		 VALUES ('task', 'env', 'ada', 'Inbox', 1, 1, '{"repeat":"days","days":["mon"],"time":"09:00"}', 'sb', 'user', 'thread')`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := s.migrateTo(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{"thread": true, "own": false} {
+		c, err := s.Chat(ctx, "env", id)
+		if err != nil || c.RoutineThread() != want || c.Title != map[string]string{"thread": "Inbox", "own": "Inbox · Mon 09:00"}[id] {
+			t.Errorf("%s: %+v %v", id, c, err)
+		}
+	}
+}

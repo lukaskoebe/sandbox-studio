@@ -222,7 +222,7 @@ func (s *Service) newChat(ctx context.Context, r routine, sb store.Sandbox, harn
 		}
 		title = runTitle(*r.task, at)
 	}
-	return s.Chats.CreateRun(ctx, sb, harnessName, r.task.ID, title, model)
+	return s.Chats.CreateRun(ctx, sb, harnessName, r.task.ID, title, model, thread)
 }
 
 // setThread records chatID as the thread r's runs continue.
@@ -360,7 +360,7 @@ func (s *Service) thread(ctx context.Context, r routine, sb store.Sandbox, harne
 	}
 	var left store.Chat
 	for _, c := range chats {
-		if usable(c) && c.CheckInThread() && c.Title == checkInThreadTitle && (left.ID == "" || c.UpdatedAt.After(left.UpdatedAt)) {
+		if usable(c) && c.RoutineThread() && c.Title == checkInThreadTitle && (left.ID == "" || c.UpdatedAt.After(left.UpdatedAt)) {
 			left = c
 		}
 	}

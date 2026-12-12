@@ -113,7 +113,7 @@ func (f *fakeChats) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harne
 	return c, err
 }
 
-func (f *fakeChats) CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title, model string) (store.Chat, error) {
+func (f *fakeChats) CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title, model string, thread bool) (store.Chat, error) {
 	if f.onRun != nil {
 		f.onRun()
 	}
@@ -121,7 +121,7 @@ func (f *fakeChats) CreateRun(ctx context.Context, sb store.Sandbox, harness, ta
 		return store.Chat{}, f.createErr
 	}
 	c, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harness, TaskID: taskID, Title: title,
-		Model: model})
+		TitleSet: thread, Model: model})
 	if err == nil {
 		f.mu.Lock()
 		f.created = append(f.created, c)

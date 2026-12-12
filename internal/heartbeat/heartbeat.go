@@ -58,7 +58,7 @@ type Sandboxes interface {
 // Chats is the part of the chat service that check-ins and task runs use.
 type Chats interface {
 	CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness, title, model string) (store.Chat, error)
-	CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title, model string) (store.Chat, error)
+	CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title, model string, thread bool) (store.Chat, error)
 	Send(ctx context.Context, envID, chatID string, launch chat.Launch, p chat.Prompt) (store.ChatTurn, error)
 	// SteerRunning sends into the chat's running turn, and only there.
 	SteerRunning(ctx context.Context, envID, chatID string, p chat.Prompt) (bool, error)
