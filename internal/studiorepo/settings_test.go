@@ -220,6 +220,13 @@ func TestRenderers(t *testing.T) {
 		len(r.Schedule.Next) != 3 || !r.Schedule.Next[0].Equal(time.Date(2026, 12, 14, 8, 30, 0, 0, time.UTC)) {
 		t.Errorf("schedule: %+v", r.Schedule)
 	}
+	cr := renderSchedule(RenderInput{Path: CheckInsFile, Old: []byte("0 9-17/4 * * *\n"), New: []byte("0 9-17/4 * * *\nthread=new quiet\n"), Facts: Facts{Now: now}})
+	if cr == nil || !cr.Schedule.CheckIns || cr.Schedule.After != cr.Schedule.Before+", a thread per check-in, quiet" {
+		t.Errorf("check-ins: %+v", cr.Schedule)
+	}
+	if nr := renderSchedule(RenderInput{Path: "tasks/brief/schedule", New: []byte("0 7 * * 1-5\nthread=new\n"), Facts: Facts{Now: now}}); nr == nil || nr.Schedule.After != "at 07:00 on Monday to Friday, a thread per run" {
+		t.Errorf("a thread per run: %+v", nr)
+	}
 	rr := renderRules(RenderInput{Path: RulesFile, Old: FormatRules([]Rule{{Host: "a.example.com"}, {Host: "b.example.com"}}),
 		New: FormatRules([]Rule{{Host: "a.example.com"}, {Host: "c.example.com", Ports: []int{443}, Action: "deny"}})})
 	var ops []string

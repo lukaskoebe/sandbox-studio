@@ -397,7 +397,8 @@ func (s Schedule) Heartbeat() (store.Heartbeat, bool) {
 }
 
 // Describe says when s runs in a sentence: "at 07:00 on Monday to Friday, until 2027-01-31".
-func (s Schedule) Describe() string {
+// checkIns says it of the check-ins' schedule, whose runs are check-ins.
+func (s Schedule) Describe(checkIns bool) string {
 	if s.Cron.IsZero() {
 		return ""
 	}
@@ -415,7 +416,9 @@ func (s Schedule) Describe() string {
 			parts = append(parts, fmt.Sprintf("moved up to %d min", int(*s.Jitter/time.Minute)))
 		}
 	}
-	if s.Thread == store.ThreadNew {
+	if s.Thread == store.ThreadNew && checkIns {
+		parts = append(parts, "a thread per check-in")
+	} else if s.Thread == store.ThreadNew {
 		parts = append(parts, "a thread per run")
 	}
 	if s.Quiet {
@@ -467,7 +470,7 @@ func renderSchedule(r RenderInput) *approvals.ProposedFile {
 	out := &approvals.ProposedFile{Renderer: approvals.RenderSchedule, Schedule: &approvals.ScheduleChange{CheckIns: checkIns}}
 	if r.Old != nil {
 		if s, ds := ParseSchedule(r.Path, r.Old, checkIns); Errors(ds) == 0 {
-			out.Schedule.Before, out.Schedule.BeforeCron = s.Describe(), s.Cron.String()
+			out.Schedule.Before, out.Schedule.BeforeCron = s.Describe(checkIns), s.Cron.String()
 		}
 	}
 	if r.New != nil {
@@ -475,7 +478,7 @@ func renderSchedule(r RenderInput) *approvals.ProposedFile {
 		if Errors(ds) > 0 {
 			return nil
 		}
-		out.Schedule.After, out.Schedule.AfterCron = s.Describe(), s.Cron.String()
+		out.Schedule.After, out.Schedule.AfterCron = s.Describe(checkIns), s.Cron.String()
 		out.Schedule.Next = s.nextRuns(now, 3)
 	}
 	if !checkIns {
