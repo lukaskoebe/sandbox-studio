@@ -68,6 +68,37 @@ test("a teammate's settings in its repository: proposals merge or are declined, 
   ).toBeVisible()
   expect((await teammateOf(api, env, tm)).settingsStorage).toBe("repository")
   await shoot(page, "settings-storage", () => where.scrollIntoViewIfNeeded())
+  // Studio applied main as the move committed it: nothing waits.
+  const applied = await api.json<{ commit: string; pending: string[] }>(
+    "GET",
+    `/api/environments/${env}/teammates/${tm}/settings/applied`
+  )
+  expect(applied!.commit).not.toBe("")
+  expect(applied!.pending).toEqual([])
+  await expect(where.getByRole("status", { name: "Not applied" })).toHaveCount(
+    0
+  )
+  // A file that didn't apply shows with why (the answer stands in for one Studio recorded).
+  await page.route("**/settings/applied", (route) =>
+    route.fulfill({
+      json: {
+        commit: applied!.commit,
+        pending: ["tasks/digest/schedule", "tasks/digest/task.md"],
+        problem:
+          "tasks: tasks/digest: invalid: a teammate has at most 20 scheduled tasks",
+      },
+    })
+  )
+  await page.reload()
+  const notApplied = where.getByRole("status", { name: "Not applied" })
+  await expect(notApplied).toContainText(
+    "Not applied: tasks/digest/schedule, tasks/digest/task.md"
+  )
+  await expect(notApplied).toContainText("at most 20 scheduled tasks")
+  await shoot(page, "settings-not-applied", () =>
+    notApplied.scrollIntoViewIfNeeded()
+  )
+  await page.unroute("**/settings/applied")
 
   // soul.md on main is the user's: a push of it says how to propose it instead.
   const refused = await api.push(sb, {

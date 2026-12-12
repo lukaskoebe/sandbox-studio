@@ -632,8 +632,9 @@ Settings in the repository and proposals as pull requests, per teammate:
 `teammates.settings_storage` is `database` (the default, and what every existing teammate
 keeps) or `repository`, which needs `studio_repo` on. It is its own switch, apart from
 `memory_storage`: moving memory runs a retrieval check first, moving settings needs none, and
-either may move without the other. Migration 106 adds it and `teammate_tasks.repo_name`, the
-folder a task has under `tasks/` (unique per teammate, never renamed). Layout 4.
+either may move without the other. Migration 106 adds it, `teammate_tasks.repo_name`, the
+folder a task has under `tasks/` (unique per teammate, never renamed), and
+`settings_repo_applied`, what Studio last applied of a teammate's files. Layout 4.
 
 #### Modules
 
@@ -720,22 +721,32 @@ so nothing is copied, and the files stay as notes. That is the way back for one 
 
 **On land** (`configrepo.Landed`, beside memory's, on every change of main: a push, a merged
 proposal, an edit in the Files view): the rows become what main's files say, for the files that
-changed since main's previous tip (`Landing.From`), so what Studio changed in a row itself (a
-task a run started) stays. Soul and settings are one write (`SetTeammateRepoSettings`);
+changed since the commit Studio last applied (`settings_repo_applied`; before the first, since
+main's previous tip), so what Studio changed in a row itself (a task a run started) stays. A
+file that doesn't apply (a schedule past the limit of scheduled tasks, a store error) is
+recorded with why, and applied again with every later land, before every edit and at Studio's
+start (`CatchUp`), so a crash or a refusal never leaves the rows behind main for good. The
+settings section says which files wait and why (`GET …/settings/applied`). Soul and settings are one write (`SetTeammateRepoSettings`);
 check-ins `SetHeartbeat`; rules are reconciled (a rule that stays keeps its ID and counts, a
 changed note is updated, others added or removed) and the network engine settles; a new task
 folder is a new task, a changed one is updated through the task service, which computes the next
 run. A merged proposal's schedule is the teammate's, pinned to the computer it came from, as an
-allowed `task.schedule` card leaves it.
+allowed `task.schedule` card leaves it; only the tasks whose schedule file the proposal
+changed.
 
-**Write-through** (`configrepo.Touched`): the settings pages, the task dialog and the task tools
-keep writing rows. Then, for a repository teammate, Studio renders the files, commits the ones
-that changed through `CommitChecked`, as whoever wrote (the user from the API, the teammate from
-its task tools) and lands nothing (`WithLanding` marks Studio's own writes, so applying a change
-never commits it back). The user's commit may change gated files; the teammate's holds only free
-ones (a task.md), and should its rows differ from a gated file, they go back to what main says. A
-commit the checks refuse puts the rows back as the files say and answers 422 with the findings.
-An answer to an older `teammate.soul` or `task.schedule` card is committed the same way.
+**Write-through** (`configrepo.Edit`): the settings pages, the task dialog and the task tools
+write their rows inside `Edit`, which holds the teammate's repository lock throughout: it
+applies what main has that the rows don't yet, renders the files, runs the write, renders them
+again and commits only the files the write changed, through `CommitChecked`, as whoever wrote (the
+user from the API, the teammate from its task tools). No push lands and no other edit commits
+between a write and its commit, and rows that differ from main for another reason are never
+committed over main by someone else's edit. A write that changes two teammates' rules locks both,
+in the order of their IDs. `WithLanding` marks Studio's own writes, so applying a change never
+commits it back, and a write inside an `Edit` of the same teammate doesn't lock again. The user's
+commit may change gated files; the teammate's holds only free ones (a task.md), and should its
+write have changed a gated file's rows, those rows go back to what main says. A commit the checks
+refuse puts the rows the write changed back and answers 422 with the findings. An answer to an
+older `teammate.soul` or `task.schedule` card is decided and committed inside one `Edit`.
 
 #### Proposals
 
@@ -745,14 +756,18 @@ every branch), and once its objects are stored Studio raises or replaces a `stud
 card: the branch, its commit and merge base, the commit's title and the rest of its message as
 the reason, the `Chat:` trailer, the gated files it changes and the others the merge would bring.
 A branch with no gated file is told to push to main. One card per branch: a newer push of it
-replaces the card.
+replaces the card. A push Studio couldn't store raises none, and a new `propose/` branch while 10
+of the teammate's proposals wait is refused, as the wrappers are.
 
 The card (`RepoProposalDecision`) shows each file as its type renders it, against main as it is
 now, with its diff behind a disclosure; while main changed one of its files since, or the branch
 moved, it says so (`Stale`) and Merge is refused with 409.
 
 **Merge** (Allow): the branch must still be where the card shows it; main and the branch merge
-file by file from their merge base (a fast-forward tree when main didn't move); the checks run
+file by file from their merge base (a fast-forward tree when main didn't move); the merge may
+change no gated file the card doesn't list (main may have moved so that the branch now changes
+more than it did against the base it was pushed on, which its card and its step-up didn't
+cover: 409, propose it again); the checks run
 again on what main would be, as the user's commit (gated allowed); then a merge commit by the
 user, `Merge propose/<name>: <title>` with `Approval: <id>`, moves main, and on-land applies it.
 **Decline** (Deny) records the user's note; Ignore (Dismiss) closes it without one. A declined
@@ -780,11 +795,14 @@ answers say it in words.
 Verified: the cron parser, next runs and words (`internal/cron`), the jitter of a cron schedule
 (`TestCronSchedule`), the formats and their round trips (`TestScheduleRoundTrip`,
 `TestSettingsRoundTrip`, `TestSettingsChecks`, `TestGatedByTheUser`, `TestRenderers`), the move,
-export, write-through and land (`internal/configrepo`: `TestExportAndMove`, `TestTouched`,
-`TestLand`, `TestLandProposal`), proposals end to end with real git (`TestProposalApprove`,
-`TestProposalDecline`, `TestProposalChecksAgainOnMerge`, `TestProposalStale`,
-`TestProposalNeedsGatedFiles`, `TestProposeWrapper`, `TestWrappersPropose`,
-`TestLintSettings`), the API and step-up (`TestSettingsStorage`, `TestDeviceMayDecide`) and e2e
+export, write-through and land (`internal/configrepo`: `TestExportAndMove`, `TestEdit`,
+`TestTeammateEditLeavesOthersRows`, `TestLandFailureRetries`, `TestLand`, `TestLandProposal`),
+proposals end to end with real git (`TestProposalApprove`, `TestProposalDecline`,
+`TestProposalChecksAgainOnMerge`, `TestProposalStale`, `TestProposalMergesOnlyWhatItShows`,
+`TestProposalPushLimit`, `TestProposalNotRaisedWhenNotStored`, `TestProposalNeedsGatedFiles`,
+`TestProposeWrapper`, `TestWrappersPropose`, `TestLintSettings`), a handler's panic answered as
+a failed call (`TestHubCalls`), the API and step-up (`TestSettingsStorage`,
+`TestDeviceMayDecide`) and e2e
 (`settings-repository.spec.ts`: the move, a soul merged, a schedule declined and then merged,
 Routines and the task dialog reading the file).
 

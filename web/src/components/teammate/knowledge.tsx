@@ -861,6 +861,8 @@ export function TeammateRepository({
   )
 }
 
+const settingsAppliedPath =
+  "/api/environments/{env}/teammates/{id}/settings/applied" as const
 const settingsStoragePath =
   "/api/environments/{env}/teammates/{id}/settings/storage"
 
@@ -880,6 +882,13 @@ function SettingsStorage({
   const queryClient = useQueryClient()
   const [back, setBack] = useState(false)
   const inRepo = teammate.settingsStorage === "repository"
+  const applied = $api.useQuery(
+    "get",
+    settingsAppliedPath,
+    { params: { path: { env, id: teammate.id } } },
+    { enabled: inRepo }
+  )
+  const pending = applied.data?.pending ?? []
   const move = $api.useMutation("put", settingsStoragePath, {
     onSuccess: (t) =>
       toast.success(
@@ -892,9 +901,14 @@ function SettingsStorage({
         description: errorMessage(err),
       }),
     onSettled: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["get", "/api/environments/{env}/teammates"],
-      }),
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["get", "/api/environments/{env}/teammates"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["get", settingsAppliedPath],
+        }),
+      ]),
   })
   const to = (storage: "repository" | "database") =>
     move.mutate({
@@ -917,6 +931,33 @@ function SettingsStorage({
             runs what main says; a change here is a commit by you, and{" "}
             {teammate.name} proposes one as a branch you merge.
           </p>
+          {pending.length > 0 && (
+            <div
+              role="status"
+              aria-label="Not applied"
+              className="grid min-w-0 gap-1 rounded-md border p-2"
+            >
+              <p className="flex items-start gap-1.5 font-medium">
+                <WarningIcon className="size-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                <span className="min-w-0">
+                  Not applied:{" "}
+                  <span className="font-mono wrap-anywhere">
+                    {pending.join(", ")}
+                  </span>
+                </span>
+              </p>
+              {applied.data?.problem && (
+                <p className="text-caption break-words text-muted-foreground">
+                  {applied.data.problem}
+                </p>
+              )}
+              <p className="text-caption text-muted-foreground">
+                Studio runs these as they were before and tries again with every
+                change of main. Fix the file on main, or change the setting
+                here.
+              </p>
+            </div>
+          )}
           <div>
             <Button
               size="sm"
