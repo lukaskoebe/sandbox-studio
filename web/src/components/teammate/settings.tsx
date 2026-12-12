@@ -7,6 +7,7 @@ import {
   CheckSquareIcon,
   ClockIcon,
   CopyIcon,
+  GitBranchIcon,
   GlobeIcon,
   HourglassMediumIcon,
   KeyIcon,
@@ -47,6 +48,7 @@ import {
   RulesSummary,
   TaskSummary,
   TeammateKnowledge,
+  TeammateRepository,
   TeammateRules,
   TeammateTaskList,
 } from "@/components/teammate/knowledge"
@@ -147,6 +149,16 @@ export function TeammateSettings({
               teammate={teammate}
               onTasks={() => onView("tasks")}
             />
+          </DisclosureRow>
+          <DisclosureRow
+            {...row(
+              "repository",
+              GitBranchIcon,
+              "Studio repository",
+              teammate.studioRepo ? "On, at ~/studio" : "Off"
+            )}
+          >
+            <TeammateRepository env={env} teammate={teammate} />
           </DisclosureRow>
         </DisclosureGroup>
         <DisclosureGroup title="Network">

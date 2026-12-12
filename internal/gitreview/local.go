@@ -152,6 +152,12 @@ func (s *Service) localUploadPack(w http.ResponseWriter, r *http.Request, t targ
 		refuse(w, http.StatusNotFound, fmt.Sprintf("There is no repository %s in %s on this computer.", t.path(), t.forge.BaseURL))
 		return
 	}
+	s.uploadPackDir(w, r, t, dir)
+}
+
+// uploadPackDir serves one smart HTTP request of a fetch from the repository at dir on the
+// host with the host's git upload-pack: a local forge's, or a Studio repository (studio.go).
+func (s *Service) uploadPackDir(w http.ResponseWriter, r *http.Request, t target, dir string) {
 	protocol := ""
 	if strings.Contains(r.Header.Get("Git-Protocol"), "version=2") {
 		protocol = "version=2"

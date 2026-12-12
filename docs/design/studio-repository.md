@@ -1,7 +1,7 @@
 # The Studio repository (design)
 
 Status: decided 2026-12-12; phase 0 (the spike) built behind a per-teammate switch, off by
-default. The rest is a plan. Builds on the [git remote](../git-review.md) and finishes stage 5 of
+default (section "Phase 0 as built"). The rest is a plan. Builds on the [git remote](../git-review.md) and finishes stage 5 of
 [gates and grants](gates-and-grants.md).
 
 A teammate's durable state becomes a git repository it works in with the tools it already knows:
@@ -204,3 +204,14 @@ changes is that an answer that leaves a lasting grant is written as a commit by 
 - `internal/agentcall/lint.go`: `studio lint` and `--pre-push`.
 
 Nothing reads the files yet: memory, tasks and schedules still live in the database.
+
+Measured (2026-12-12, `TestPushLatency`, `BenchmarkPushCheck`, and the handler's log in
+`TestStudioRepositoryPush`): reading and checking a usual push (4 commits, 7 pages) on a
+repository with 2000 earlier commits and 300 linked pages takes 5 to 7 ms; on disk through the
+handler, 3 to 5 ms per push, against 40 ms for the whole `git push`. The commit walk reads only
+the commits near the tips, so it doesn't grow with the history.
+
+Not built in phase 0: the per-type checks (`cron`, front matter, YAML schemas), `author`,
+`-o skip=` and `-o mark-stale`, the server-side merge (a push behind main is refused with
+"git pull --rebase"), the `wip/` rescue, objects of refused pushes kept out of the repository
+(they wait for a `git gc` that nothing runs yet), and removing a deleted teammate's repository.

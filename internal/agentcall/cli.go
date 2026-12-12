@@ -45,6 +45,9 @@ type CLIEnv struct {
 	// Git runs git in the working directory and returns its trimmed output; it finds the
 	// repository and branch a pull request command is about.
 	Git func(ctx context.Context, args ...string) (string, error)
+	// GitBytes runs git and returns its output as it is, for file contents and NUL-separated
+	// lists (`studio lint`).
+	GitBytes func(ctx context.Context, args ...string) ([]byte, error)
 	// ReadFile reads a --<flag>-file argument.
 	ReadFile func(name string) ([]byte, error)
 	// WriteFile writes an image a tool returned.
@@ -69,6 +72,9 @@ func OSEnv() CLIEnv {
 		Git: func(ctx context.Context, args ...string) (string, error) {
 			out, err := exec.CommandContext(ctx, "git", args...).Output()
 			return strings.TrimSpace(string(out)), err
+		},
+		GitBytes: func(ctx context.Context, args ...string) ([]byte, error) {
+			return exec.CommandContext(ctx, "git", args...).Output()
 		},
 		ReadFile:  os.ReadFile,
 		WriteFile: func(name string, data []byte) error { return os.WriteFile(name, data, 0o644) },
@@ -219,6 +225,9 @@ func RunCLI(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 	}
 	if args[0] == "job" {
 		return runJob(ctx, c, args[1:], env)
+	}
+	if args[0] == "lint" {
+		return runLint(ctx, c, args[1:], env)
 	}
 	cmd, rest, ok := findCommand(cmds, args)
 	if group := groupCommands(cmds, args[0]); !ok && len(group) > 0 {

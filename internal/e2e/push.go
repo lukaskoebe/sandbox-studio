@@ -168,10 +168,14 @@ func (g *Guest) gateway() (transport.ProxyOptions, []byte, error) {
 }
 
 // runGit fakes the git clone Studio runs to clone a repository into the workspace
-// (POST .../sandboxes/{id}/clone): it clones the URL through the gateway into memory, as git
-// in a sandbox would, and records the folder the clone went to.
+// (POST .../sandboxes/{id}/clone) or the Studio repository into the home: it clones the URL
+// through the gateway into memory, as git in a sandbox would, and records the folder the
+// clone went to. -c options before the -- are taken and ignored.
 func (g *Guest) runGit(ctx context.Context, req agentproto.RunRequest) agentproto.RunResult {
 	a := req.Args
+	for len(a) > 3 && a[2] == "-c" {
+		a = append(a[:2:2], a[4:]...)
+	}
 	if len(a) != 5 || a[1] != "clone" || a[2] != "--" {
 		return agentproto.RunResult{ExitCode: 127, Stderr: "the e2e guest doesn't run " + strings.Join(a, " ")}
 	}

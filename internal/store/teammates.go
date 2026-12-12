@@ -337,6 +337,9 @@ type Teammate struct {
 	MemoryLearn bool `json:"memoryLearn" doc:"Facts are learned from the teammate's chats and sessions; off, its memory only grows by facts it saves itself or you add"`
 	// MemoryDream consolidates the teammate's memory every night and after many new facts.
 	MemoryDream bool `json:"memoryDream" doc:"The teammate's memory is consolidated every night and after 25 new facts; Dream now works either way"`
+	// StudioRepo keeps a git repository for the teammate, cloned at ~/studio in its computers
+	// (docs/design/studio-repository.md). Phase 0: nothing reads its files yet.
+	StudioRepo bool `json:"studioRepo" doc:"The teammate has a Studio repository, cloned at ~/studio when its computers start (experimental)"`
 	// Heartbeat is the check-in schedule; nil while it is off.
 	Heartbeat *Heartbeat `json:"heartbeat,omitempty"`
 	// HeartbeatAt is the last check-in of any outcome, which the schedule counts from.
@@ -344,14 +347,14 @@ type Teammate struct {
 }
 
 // teammateCols selects a teammate; provider_id reads as "" for a teammate without a provider.
-const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream"
+const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream, studio_repo"
 
 func scanTeammate(row interface{ Scan(...any) error }) (Teammate, error) {
 	var p Teammate
 	var created, updated, beat int64
 	var every, from, to int
 	var models, beatModel string
-	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream)
+	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo)
 	p.Models = []string{}
 	if err == nil {
 		err = json.Unmarshal([]byte(models), &p.Models)
@@ -414,6 +417,19 @@ func (p Teammate) Offers(model string) bool {
 // browser picks it up with its next command.
 func (s *Store) SetTeammateBrowserStealth(ctx context.Context, envID, id string, on bool) (Teammate, error) {
 	res, err := s.db.ExecContext(ctx, "UPDATE teammates SET browser_stealth = ?, updated_at = ? WHERE environment_id = ? AND id = ?", on, now(), envID, id)
+	if err != nil {
+		return Teammate{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Teammate{}, ErrNotFound
+	}
+	return s.Teammate(ctx, envID, id)
+}
+
+// SetTeammateStudioRepo turns the teammate's Studio repository on or off. Off keeps the
+// repository on the host; its computers keep their clones.
+func (s *Store) SetTeammateStudioRepo(ctx context.Context, envID, id string, on bool) (Teammate, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE teammates SET studio_repo = ?, updated_at = ? WHERE environment_id = ? AND id = ?", on, now(), envID, id)
 	if err != nil {
 		return Teammate{}, err
 	}

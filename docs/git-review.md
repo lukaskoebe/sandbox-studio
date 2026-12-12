@@ -259,6 +259,21 @@ here, reviewed like any other push.
 - The approval says "Approving pushes it to <folder>/<path> on this computer." No pull
   requests. "Test" without a repository checks the folder.
 
+## The Studio repository
+
+An experiment behind a per-teammate switch, off by default (**the teammate's settings →
+Knowledge → Studio repository**, `PUT …/teammates/{id}/repository`, migration 104): a bare
+repository per teammate in `<data>/studio-repos/<environment>/<teammate>.git`, served as
+`https://git.studio.internal/studio/teammate.git` to that teammate's computers only, and cloned
+at `~/studio` when one starts. A push to it isn't staged: it is received into the repository
+and checked before the branch moves, every branch fast-forward only and never deleted, and the
+checker's problems are the push's `remote:` lines. `studio lint` and the clone's pre-push hook
+send the changes over the call socket (`studio_lint`) for the same answer. While the switch is
+on, it shadows a forge the user named `studio` for that teammate. Code:
+`internal/gitreview/studio.go`, the checks in `internal/studiorepo`, the command in
+`internal/agentcall/lint.go`; design and phases in
+[the Studio repository](design/studio-repository.md).
+
 ## Cloning into a sandbox
 
 The setup's sandbox step can clone repositories of a forge into the new sandbox, so it

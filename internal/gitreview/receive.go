@@ -193,25 +193,24 @@ func validatePack(r io.ReadSeeker) error {
 	return err
 }
 
-// stage receives a push into the staging repository and raises a git.push approval for
-// each branch update that passes the checks. rm is the forge, for the files a review shows.
-func (s *Service) stage(w http.ResponseWriter, r *http.Request, t target, repo *git.Repository, rm *remote) {
-	ctx := r.Context()
+// readPush reads a push's ref updates and takes its pack into repo. On a refusal it has
+// answered the client and returns false.
+func (s *Service) readPush(w http.ResponseWriter, r *http.Request, t target, repo *git.Repository) (*packp.ReferenceUpdateRequest, bool) {
 	if r.Header.Get("Content-Type") != "application/x-git-receive-pack-request" {
 		refuse(w, http.StatusUnsupportedMediaType, "Expected a git receive-pack request.")
-		return
+		return nil, false
 	}
 	// Reject known oversized bodies without writing them to the bounded scratch file.
 	if r.ContentLength > s.Limits.MaxPack {
 		s.refuseLarge(w)
-		return
+		return nil, false
 	}
 	var body io.Reader = http.MaxBytesReader(w, r.Body, s.Limits.MaxPack)
 	if r.Header.Get("Content-Encoding") == "gzip" {
 		gz, err := gzip.NewReader(body)
 		if err != nil {
 			refuse(w, http.StatusBadRequest, "The request body is not valid gzip.")
-			return
+			return nil, false
 		}
 		body = gz
 	}
@@ -221,32 +220,43 @@ func (s *Service) stage(w http.ResponseWriter, r *http.Request, t target, repo *
 	if head, err := br.Peek(4); err == nil && string(head) == "0000" {
 		if _, err := br.Peek(5); errors.Is(err, io.EOF) {
 			w.WriteHeader(http.StatusOK)
-			return
+			return nil, false
 		}
 	}
 	req := packp.NewReferenceUpdateRequest()
 	if err := req.Decode(br); err != nil {
 		if tooLarge(err) {
 			s.refuseLarge(w)
-			return
+			return nil, false
 		}
 		refuse(w, http.StatusBadRequest, "Malformed push request.")
-		return
+		return nil, false
 	}
 	if len(req.Commands) > s.Limits.MaxCommands {
 		refuse(w, http.StatusBadRequest, fmt.Sprintf("A push may update at most %d branches.", s.Limits.MaxCommands))
-		return
+		return nil, false
 	}
 	if req.Packfile != nil {
 		if err := s.ingestPack(repo, req.Packfile); err != nil {
 			if tooLarge(err) {
 				s.refuseLarge(w)
-				return
+				return nil, false
 			}
 			s.Log.Info("git remote: bad pack", "sandbox", t.sb.ID, "err", err)
 			s.reply(w, req, "unpack failed", nil, nil)
-			return
+			return nil, false
 		}
+	}
+	return req, true
+}
+
+// stage receives a push into the staging repository and raises a git.push approval for
+// each branch update that passes the checks. rm is the forge, for the files a review shows.
+func (s *Service) stage(w http.ResponseWriter, r *http.Request, t target, repo *git.Repository, rm *remote) {
+	ctx := r.Context()
+	req, ok := s.readPush(w, r, t, repo)
+	if !ok {
+		return
 	}
 	upstream, err := mirrorRefs(repo)
 	if err != nil {

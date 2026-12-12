@@ -3600,6 +3600,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{id}/repository": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Turns the teammate's Studio repository on or off (docs/design/studio-repository.md), an experiment: a git repository on the host that its computers clone at ~/studio, and whose pushes Studio checks. On creates it and clones it into the teammate's running computers; off keeps it, and the computers keep their clones. */
+        put: operations["setTeammateRepository"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{id}/security-level": {
         parameters: {
             query?: never;
@@ -11424,6 +11441,10 @@ export interface components {
         SetRecordingRequest: {
             recording: boolean;
         };
+        SetRepositoryInBody: {
+            /** @description Keep a Studio repository for the teammate */
+            on: boolean;
+        };
         SetStealthInBody: {
             /** @description Run the teammate's browser in stealth mode */
             on: boolean;
@@ -11941,6 +11962,8 @@ export interface components {
             securityLevel: "" | "locked" | "guarded" | "assisted" | "open";
             /** @description Personality and working rules, as markdown */
             soul: string;
+            /** @description The teammate has a Studio repository, cloned at ~/studio when its computers start (experimental) */
+            studioRepo: boolean;
             /** Format: date-time */
             updatedAt: string;
             /** @description Sessions commit with the git identity of the user Studio runs as; gitName and gitEmail are used when the host has none */
@@ -21743,6 +21766,44 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SetMemoryInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Teammate"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTeammateRepository: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRepositoryInBody"];
             };
         };
         responses: {

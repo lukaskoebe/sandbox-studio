@@ -80,6 +80,11 @@ type Service struct {
 	Pictures   PictureReader
 	PictureDir string
 
+	// RepoDir keeps the teammates' Studio repositories (studio.go); empty: none are kept.
+	RepoDir string
+	// Studio clones a Studio repository into the computers (agentchan.Hub); nil: none is cloned.
+	Studio StudioGuest
+
 	slowSign time.Duration // DefaultSlowSign if zero
 
 	once   sync.Once
@@ -172,6 +177,8 @@ type target struct {
 	op          string // info/refs, git-upload-pack or git-receive-pack
 	service     string // the service asked for
 	chat        string // the chat the request says it comes from, unchecked; see pushChat
+	// studio is the teammate whose Studio repository the request is to, instead of a forge's.
+	studio *store.Teammate
 }
 
 // path is the repository's path on the forge, without .git.
@@ -205,6 +212,10 @@ func (s *Service) Serve(sb store.Sandbox) http.Handler {
 		t, code, msg := s.parse(r, sb)
 		if code != 0 {
 			refuse(w, code, msg)
+			return
+		}
+		if t.studio != nil {
+			s.serveStudio(w, r, t)
 			return
 		}
 		switch t.service {
@@ -246,6 +257,16 @@ func (s *Service) parse(r *http.Request, sb store.Sandbox) (target, int, string)
 		t.service = t.op
 	default:
 		return t, http.StatusNotFound, "Not a git smart HTTP request."
+	}
+	// The teammate's own repository, while its switch is on, shadows a forge named studio.
+	if forge == agentproto.StudioForge {
+		if tm, ok := s.studioTeammate(r.Context(), sb); ok {
+			if owner != "" || repo != agentproto.StudioRepo {
+				return t, http.StatusNotFound, "The teammate's Studio repository is " + agentproto.StudioRemote
+			}
+			t.studio = &tm
+			return t, 0, ""
+		}
 	}
 	f, err := s.Store.ForgeByName(r.Context(), sb.EnvironmentID, forge)
 	if errors.Is(err, store.ErrNotFound) {

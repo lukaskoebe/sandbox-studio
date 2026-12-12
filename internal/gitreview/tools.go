@@ -34,6 +34,8 @@ func (s *Service) Tools() []integrations.Tool {
 		{Def: agentcall.ForgeSyncCall, Handle: s.toolForgeSync},
 		{Def: agentcall.GitCredentialCall, Handle: s.credential},
 		{Def: agentcall.GitSignCall, Handle: s.sign},
+		// `studio lint` and the Studio repository's pre-push hook (studio.go).
+		{Def: agentcall.StudioLintCall, Handle: s.studioLint},
 	}
 }
 

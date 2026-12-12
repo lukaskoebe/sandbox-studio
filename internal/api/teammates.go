@@ -382,6 +382,35 @@ func (s *Server) registerTeammates(api huma.API) {
 		return &struct{ Body store.Teammate }{t}, nil
 	})
 
+	type setRepositoryIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		ID   string `path:"id" doc:"Teammate ID"`
+		Body struct {
+			On bool `json:"on" doc:"Keep a Studio repository for the teammate"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "setTeammateRepository", Method: http.MethodPut, Path: "/api/environments/{env}/teammates/{id}/repository", Tags: []string{"teammates"},
+		Description: "Turns the teammate's Studio repository on or off (docs/design/studio-repository.md), an experiment: a git repository " +
+			"on the host that its computers clone at ~/studio, and whose pushes Studio checks. On creates it and clones it into the teammate's " +
+			"running computers; off keeps it, and the computers keep their clones.",
+	}, func(ctx context.Context, in *setRepositoryIn) (*struct{ Body store.Teammate }, error) {
+		if err := s.checkEnvironment(ctx, in.Env); err != nil {
+			return nil, err
+		}
+		t, err := s.Store.SetTeammateStudioRepo(ctx, in.Env, in.ID, in.Body.On)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		if t.StudioRepo && s.Git != nil {
+			if err := s.Git.StudioTurnedOn(ctx, t); err != nil {
+				return nil, apiError(err)
+			}
+		}
+		s.publishTeammates(in.Env)
+		return &struct{ Body store.Teammate }{t}, nil
+	})
+
 	huma.Register(api, huma.Operation{
 		OperationID: "deleteTeammate", Method: http.MethodDelete, Path: "/api/environments/{env}/teammates/{id}", Tags: []string{"teammates"},
 		DefaultStatus: http.StatusNoContent,

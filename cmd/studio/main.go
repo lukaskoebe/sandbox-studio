@@ -539,7 +539,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	authority := &ca.Authority{Store: st, Sealer: vault}
 	caddy := &caddyrule.Engine{Dir: filepath.Join(p.Data, "caddy"), Dial: gateway.DialGuest}
 	gitRemote := &gitreview.Service{Store: st, Secrets: vault, Bus: bus, Dir: filepath.Join(p.Data, "git-staging"), Log: log,
-		Client: forgeClient(p.Data), PictureDir: filepath.Join(p.Data, "pr-pictures"),
+		RepoDir: filepath.Join(p.Data, "studio-repos"), Client: forgeClient(p.Data), PictureDir: filepath.Join(p.Data, "pr-pictures"),
 		HostEmail: func(ctx context.Context) string { return api.HostGitIdentity(ctx).Email }}
 	integs := integrations.Set{gitRemote}
 	brw := newBrowser(st, vault, bus, p.Data, image, log) // settles browser.action, browser.credential and browser.control approvals
@@ -649,9 +649,11 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// lists them once it connects, and on each change.
 	jobSvc := &jobs.Service{Store: st, Guest: hub, Bus: bus, Log: log, Stopped: sandboxStopped(mgr)}
 	integs = append(integs, jobSvc) // serves the job tools and settles job.ended cards
+	gitRemote.Studio = hub
 	hub.OnConnect = func(id string) {
 		mgr.Configure(id)
 		jobSvc.Connected(id)
+		gitRemote.StudioConnected(id) // ~/studio, once git trusts the CA Configure sent
 	}
 	// Package MCP servers install and run in broker VMs (docs/mcp.md#local-servers).
 	mcpServers.Brokers, mcpServers.Guest = mgr, hub

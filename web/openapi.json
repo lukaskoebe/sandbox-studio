@@ -17478,6 +17478,19 @@
         ],
         "type": "object"
       },
+      "SetRepositoryInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "description": "Keep a Studio repository for the teammate",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "type": "object"
+      },
       "SetStealthInBody": {
         "additionalProperties": false,
         "properties": {
@@ -18859,6 +18872,10 @@
             "description": "Personality and working rules, as markdown",
             "type": "string"
           },
+          "studioRepo": {
+            "description": "The teammate has a Studio repository, cloned at ~/studio when its computers start (experimental)",
+            "type": "boolean"
+          },
           "updatedAt": {
             "format": "date-time",
             "type": "string"
@@ -18891,7 +18908,8 @@
           "browserOwnTab",
           "browserOwnLocalhost",
           "memoryLearn",
-          "memoryDream"
+          "memoryDream",
+          "studioRepo"
         ],
         "type": "object"
       },
@@ -35857,6 +35875,70 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SetMemoryInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Teammate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/repository": {
+      "put": {
+        "description": "Turns the teammate's Studio repository on or off (docs/design/studio-repository.md), an experiment: a git repository on the host that its computers clone at ~/studio, and whose pushes Studio checks. On creates it and clones it into the teammate's running computers; off keeps it, and the computers keep their clones.",
+        "operationId": "setTeammateRepository",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRepositoryInBody"
               }
             }
           },

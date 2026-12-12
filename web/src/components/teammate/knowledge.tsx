@@ -484,6 +484,55 @@ export function TeammateRules({ env, id }: { env: string; id: string }) {
   )
 }
 
+/**
+ * The Studio repository row: an experiment, off by default. On, Studio keeps a git repository
+ * for the teammate that its computers clone at ~/studio, and checks every push to it.
+ */
+export function TeammateRepository({
+  env,
+  teammate,
+}: {
+  env: string
+  teammate: Teammate
+}) {
+  const queryClient = useQueryClient()
+  const set = $api.useMutation(
+    "put",
+    "/api/environments/{env}/teammates/{id}/repository",
+    {
+      onSuccess: () =>
+        queryClient.invalidateQueries({
+          queryKey: ["get", "/api/environments/{env}/teammates"],
+        }),
+      onError: (err) =>
+        toast.error("Could not change it", { description: errorMessage(err) }),
+    }
+  )
+  return (
+    <label className="flex items-start gap-2 text-xs">
+      <Checkbox
+        className="mt-0.5"
+        checked={teammate.studioRepo}
+        disabled={set.isPending}
+        onCheckedChange={(on) =>
+          set.mutate({
+            params: { path: { env, id: teammate.id } },
+            body: { on: on === true },
+          })
+        }
+      />
+      <span>
+        Keep a Studio repository
+        <span className="block text-caption text-muted-foreground">
+          An experiment: a git repository its computers clone at ~/studio for
+          notes, reports and projects. Studio checks every push and says what to
+          fix. Memory and tasks stay where they are.
+        </span>
+      </span>
+    </label>
+  )
+}
+
 /** The Copy row: a copy of the teammate in another environment. */
 export function CopyTeammate({
   env,

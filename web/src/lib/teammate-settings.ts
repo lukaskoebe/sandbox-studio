@@ -37,6 +37,11 @@ export const teammateSettings: {
     rows: [
       { id: "memory", label: "Memory", keywords: "facts knowledge learned" },
       { id: "tasks", label: "Tasks", keywords: "todo backlog" },
+      {
+        id: "repository",
+        label: "Studio repository",
+        keywords: "git studio repo files lint",
+      },
     ],
   },
   {
