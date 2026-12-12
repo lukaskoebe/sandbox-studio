@@ -38,6 +38,9 @@ import (
 //     client refusing it locally. A push behind its branch that overlaps is refused with
 //     `git pull --rebase`; nothing is ever forced.
 //   - `git push -o mark-stale` and `-o skip=<check>` are read as push options.
+//   - A push is all or nothing: when one of its branches is refused, none moves and none of
+//     its objects stays.
+//   - Branch names are lower case, so that two never share a file on a case-insensitive disk.
 
 // advertiseStudio is a Studio repository's receive-pack advertisement: the tips of its branches
 // as .have lines, which the client needn't send, and no refs.
@@ -148,21 +151,36 @@ func (s *Service) receiveStudio(w http.ResponseWriter, r *http.Request, t target
 	}
 	var messages []string
 	var updates []studioUpdate
+	results := make([]studioResult, len(req.Commands))
+	refused := false
 	for i, cmd := range req.Commands {
 		start := time.Now()
 		res := s.studioCommand(t, work, refs, cmd, o)
 		s.Log.Info("studio repository: push", "sandbox", t.sb.ID, "teammate", t.studio.Name, "ref", cmd.Name.Short(),
 			"files", res.files, "problems", len(res.ds), "merged", res.merged > 0, "refused", res.err != nil,
 			"skip", o.skip, "took", time.Since(start))
-		messages = append(messages, res.answer(cmd.Name.Short())...)
+		results[i] = res
 		if res.err != nil {
 			statuses[i] = res.err.Error()
+			refused = true
 			continue
 		}
 		if res.update != nil {
 			updates = append(updates, *res.update)
 			refs[cmd.Name] = res.update.new
 		}
+	}
+	for i, cmd := range req.Commands {
+		if refused && results[i].err == nil {
+			// All or nothing: a refused branch keeps the others, and their objects, out too.
+			statuses[i] = "atomic push failed: another branch of the push was refused"
+			messages = append(messages, "Sandbox Studio: "+cmd.Name.Short()+" not updated: a push is all or nothing, and another branch of it was refused")
+			continue
+		}
+		messages = append(messages, results[i].answer(cmd.Name.Short())...)
+	}
+	if refused {
+		updates = nil
 	}
 	if len(updates) > 0 {
 		if err := s.landStudio(q, dir, repo, updates); err != nil {
@@ -199,19 +217,72 @@ func (s *Service) landStudio(q *quarantine, dir string, repo *git.Repository, up
 		return err
 	}
 	for _, u := range updates {
-		var old *plumbing.Reference
-		if !u.old.IsZero() {
-			old = plumbing.NewHashReference(u.name, u.old)
-		}
-		if err := repo.Storer.CheckAndSetReference(plumbing.NewHashReference(u.name, u.new), old); err != nil {
+		if err := setStudioRef(dir, repo, u.name, u.new, u.old); err != nil {
 			return err
 		}
 	}
 	if notes != nil {
-		return repo.Storer.CheckAndSetReference(notes, notesOld)
+		var old plumbing.Hash
+		if notesOld != nil {
+			old = notesOld.Hash()
+		}
+		return setStudioRef(dir, repo, notes.Name(), notes.Hash(), old)
 	}
 	return nil
 }
+
+// setStudioRef moves ref name of the repository at dir from old (zero: it must not exist) to
+// new as git does: under name.lock, written whole and renamed over the ref, so that a reader,
+// such as an upload-pack at the same time, never sees it empty or half written. A ref that
+// exists where old says none does, as refs/heads/Main on a case-insensitive disk that has
+// main, is refused.
+func setStudioRef(dir string, repo *git.Repository, name plumbing.ReferenceName, new, old plumbing.Hash) error {
+	p := filepath.Join(dir, filepath.FromSlash(name.String()))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	lock := p + ".lock"
+	f, err := os.OpenFile(lock, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return fmt.Errorf("lock %s: %w", name, err)
+	}
+	renamed := false
+	defer func() {
+		_ = f.Close()
+		if !renamed {
+			_ = os.Remove(lock)
+		}
+	}()
+	cur, err := repo.Storer.Reference(name)
+	switch {
+	case errors.Is(err, plumbing.ErrReferenceNotFound):
+		if !old.IsZero() {
+			return fmt.Errorf("%s: gone since the push began", name)
+		}
+	case err != nil:
+		return err
+	case cur.Type() != plumbing.HashReference || cur.Hash() != old:
+		return fmt.Errorf("%s: moved since the push began", name)
+	}
+	if _, err := f.WriteString(new.String() + "\n"); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(lock, p); err != nil {
+		return err
+	}
+	renamed = true
+	return nil
+}
+
+// studioBranchName is a branch the Studio repository takes: lower-case names of letters,
+// digits, dots, dashes and underscores, separated by slashes.
+var studioBranchName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$`)
 
 func studioSig() object.Signature {
 	sig := studiorepo.Studio
@@ -296,7 +367,20 @@ func (s *Service) studioCommand(t target, work *git.Repository, refs map[plumbin
 	if cmd.New.IsZero() {
 		return fail("a branch of the Studio repository is never deleted")
 	}
+	short := cmd.Name.Short()
+	if len(short) > 200 || !studioBranchName.MatchString(short) || strings.Contains(short, "..") || strings.HasSuffix(short, ".lock") {
+		return fail("a branch of the Studio repository is named in lower case: letters, digits, . _ - and /")
+	}
 	current := refs[cmd.Name]
+	if current.IsZero() {
+		// A new branch that differs from one there only in case would share its file on a
+		// case-insensitive disk.
+		for name := range refs {
+			if name.IsBranch() && name != cmd.Name && strings.EqualFold(name.String(), cmd.Name.String()) {
+				return fail("the branch " + name.Short() + " exists already, named so in another case")
+			}
+		}
+	}
 	// Clients see no refs, so they send zero; one that names the branch's old tip is let past.
 	if !cmd.Old.IsZero() && cmd.Old != current {
 		return fail("stale info: the branch moved; git pull --rebase, then push again")

@@ -27,12 +27,12 @@ func staleTitle(p, commit string) string {
 // Relinks are the markdown files of tip whose links Studio rewrites after a push, by path, with
 // their new contents: links to a file in removed (path → the commit that removed it) are
 // marked stale, and marked links to a file that exists again lose their mark. It reads at most
-// as many files as the link check does.
+// as many files as the link check does, and only free files (relinkable).
 func Relinks(tip Tree, removed map[string]string) map[string][]byte {
 	out := map[string][]byte{}
 	read, bytesRead := 0, 0
 	for _, f := range tip.Files() {
-		if !isMarkdown(f) {
+		if !isMarkdown(f) || !relinkable(f) {
 			continue
 		}
 		if read >= maxReferrerFiles || bytesRead >= maxReferrerBytes {
@@ -49,6 +49,14 @@ func Relinks(tip Tree, removed map[string]string) map[string][]byte {
 		}
 	}
 	return out
+}
+
+// relinkable says whether Studio may mark the links of file p: only in the teammate's free
+// files. A gated file changes only with the user's approval, a generated one is Studio's own
+// and written whole, a comments file takes only comments.
+func relinkable(p string) bool {
+	t, ok := TypeOf(p)
+	return ok && t.Class == Free
 }
 
 // RelinkPaths are the paths of Relinks, sorted, for an answer.

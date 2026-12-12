@@ -162,7 +162,7 @@ func MergeInput(repo *git.Repository, branch string, current, pushed, tree plumb
 		return in, err
 	}
 	in.Tip = TreeOf(mergedTree)
-	in.Final, err = treeChanges(curTree, mergedTree, b, true)
+	in.Final, err = treeChanges(curTree, mergedTree, b)
 	return in, err
 }
 

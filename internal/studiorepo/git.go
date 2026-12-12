@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -34,7 +35,7 @@ type budget struct{ left int64 }
 
 // PushInput reads what a push to branch brings, from old (zero for a new branch) to new, out of
 // repo, which has the pushed objects: every new commit's changes against its first parent, the
-// net change, and the tree it leaves. A commit is new when old can't reach it, or, for a new
+// net change, which the class rules check too, and the tree it leaves. A commit is new when old can't reach it, or, for a new
 // branch, none of known (the tips of the other branches) can: whatever enters a branch is
 // checked by that branch's rules.
 func PushInput(repo *git.Repository, branch string, old, new plumbing.Hash, known []plumbing.Hash) (Input, error) {
@@ -79,7 +80,7 @@ func PushInput(repo *git.Repository, branch string, old, new plumbing.Hash, know
 			return in, err
 		}
 	}
-	in.Final, err = treeChanges(base, tipTree, b, true)
+	in.Final, err = treeChanges(base, tipTree, b)
 	return in, err
 }
 
@@ -150,7 +151,31 @@ func newCommits(repo *git.Repository, new plumbing.Hash, boundary []plumbing.Has
 			push(p, f)
 		}
 	}
-	// A commit taken as new and painted old later, behind a skewed clock, is old after all.
+	// What the boundary reaches is painted on a little further: a commit taken as new because
+	// it was walked before the boundary's paint got to it, as among commits of one second, or
+	// behind a skewed clock, is old after all. The walk goes on through the commits up to an
+	// hour older than the oldest one taken as new, not the whole history.
+	if len(out) > 0 {
+		oldest := out[0].Committer.When
+		for _, c := range out {
+			if c.Committer.When.Before(oldest) {
+				oldest = c.Committer.When
+			}
+		}
+		for walked := 0; q.Len() > 0 && walked < 10*MaxCommits; walked++ {
+			if (*q)[0].Committer.When.Before(oldest.Add(-time.Hour)) {
+				break
+			}
+			c := heap.Pop(q).(*object.Commit)
+			for _, h := range c.ParentHashes {
+				p, err := repo.CommitObject(h)
+				if err != nil {
+					return nil, fmt.Errorf("commit %s: parent %s: %w", c.Hash, h, err)
+				}
+				push(p, flags[c.Hash])
+			}
+		}
+	}
 	out = slices.DeleteFunc(out, func(c *object.Commit) bool { return flags[c.Hash]&isOld != 0 })
 	slices.Reverse(out)
 	return out, nil
@@ -171,7 +196,9 @@ func (q *commitQueue) Pop() any {
 }
 
 // commitChanges are what c changes against its first parent. A merge commit's are only what
-// differs from every parent: what came from another parent was checked on its way in.
+// differs from every parent. That a change matches another parent proves nothing by itself, as
+// that parent may be any old commit: the net change of the push (Input.Final), which the same
+// rules check, is what holds a merge to them.
 func commitChanges(c *object.Commit, b *budget) ([]Change, error) {
 	tree, err := c.Tree()
 	if err != nil {
@@ -198,7 +225,7 @@ func commitChanges(c *object.Commit, b *budget) ([]Change, error) {
 	if len(parents) > 0 {
 		first = parents[0]
 	}
-	changes, err := treeChanges(first, tree, b, false)
+	changes, err := treeChanges(first, tree, b)
 	if err != nil || len(parents) < 2 {
 		return changes, err
 	}
@@ -209,7 +236,7 @@ func commitChanges(c *object.Commit, b *budget) ([]Change, error) {
 			switch {
 			case err != nil && perr != nil:
 				return true // removed here and absent there
-			case err == nil && perr == nil && e.Hash == pe.Hash:
+			case err == nil && perr == nil && e.Hash == pe.Hash && e.Mode == pe.Mode:
 				return true
 			}
 		}
@@ -217,9 +244,9 @@ func commitChanges(c *object.Commit, b *budget) ([]Change, error) {
 	}), nil
 }
 
-// treeChanges are the files that differ from a (nil for none) to b, with their contents. The
-// net change of a push (net) needs only the new markdown, for its links.
-func treeChanges(a, b *object.Tree, left *budget, net bool) ([]Change, error) {
+// treeChanges are the files that differ from a (nil for none) to b, with their contents. A file
+// too large to read, or a link, can be opened (Change.Open) for the secret scan.
+func treeChanges(a, b *object.Tree, left *budget) ([]Change, error) {
 	if a == nil {
 		a = &object.Tree{}
 	}
@@ -233,17 +260,27 @@ func treeChanges(a, b *object.Tree, left *budget, net bool) ([]Change, error) {
 		if ch.Path == "" {
 			ch.Path, ch.Deleted = d.From.Name, true
 		}
-		if d.From.Name != "" && !net {
+		if d.From.Name != "" {
 			if ch.Old, _, err = readEntry(a, d.From, left, true); err != nil {
 				return nil, err
 			}
 		}
 		if !ch.Deleted {
 			var size int64
-			if ch.New, size, err = readEntry(b, d.To, left, !net || isMarkdown(ch.Path)); err != nil {
+			if ch.New, size, err = readEntry(b, d.To, left, true); err != nil {
 				return nil, err
 			}
 			ch.Size, ch.Unread = size, ch.New == nil
+			if e := d.To.TreeEntry; ch.Unread && e.Mode != filemode.Submodule {
+				ch.Blob = e.Hash.String()
+				ch.Open = func() (io.ReadCloser, error) {
+					f, err := b.TreeEntryFile(&e)
+					if err != nil {
+						return nil, err
+					}
+					return f.Reader()
+				}
+			}
 		}
 		out = append(out, ch)
 	}
