@@ -599,7 +599,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 
 	// Memory embeds in the background, with the model in a child process. The model is
 	// downloaded on the first memory write, never at startup.
-	embedder := &memory.Llama{Assets: memory.DefaultAssets(filepath.Join(p.Data, "memory")), Log: log}
+	embedder := &memory.Llama{Assets: embedAssets(filepath.Join(p.Data, "memory")), Log: log}
 	mem := memory.New(st.DB(), embedder, log)
 	memDone := make(chan struct{})
 	go func() { defer close(memDone); mem.Run(ctx) }()
