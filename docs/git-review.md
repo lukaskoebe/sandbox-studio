@@ -276,7 +276,11 @@ when they overlap. Nothing is force-pushed or deleted. The checker's problems ar
 the changes over the call socket (`studio_lint`) for the same answer. A chat's commits carry a
 `Chat:` trailer from the clone's prepare-commit-msg hook, and the agent's stop hook pushes what a
 turn left unpushed to `wip/<chat>`. The teammate's profile shows the files, the `wip/` branches
-and the history (**Settings → Knowledge → Studio repository → Open the files**). The forge
+and the history (**Settings → Knowledge → Studio repository → Open the files**); its pages,
+markdown, SVG, pictures, tables and JSON under `one-time/`, `projects/` and task notes are
+artifacts, with a card under the turn that pushed them and an Artifacts tab beside the chat, a
+page served in a sandbox on an opaque origin under `/a/<token>/`
+([design](design/studio-repository.md#artifacts)). The forge
 name `studio` is reserved for it: a new forge can't take it (`CheckForge`), and one named so
 before the reservation is shadowed for teammates whose switch is on. Code:
 `internal/gitreview/studio.go` and `studio_push.go`, the checks in `internal/studiorepo`, the
