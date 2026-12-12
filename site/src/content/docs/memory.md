@@ -35,7 +35,7 @@ A teammate's home shows what it learned between its threads, each with **Forget*
 
 ## Memory inside a computer
 
-Each computer of a teammate has a read-only folder of what the teammate's memory holds, in `~/memory`:
+Each computer of a teammate has a read-only folder of what the teammate's memory holds, in `~/memory` (for memory in the repository, see below):
 
 - `index.md` lists the teammate's pages, then the shared ones.
 - `pages/<slug>.md` is one page, with its facts, its timeline and what links to it. Links between pages are ordinary relative links, so `grep -r`, `cat` and an editor follow them.
@@ -45,6 +45,20 @@ Each computer of a teammate has a read-only folder of what the teammate's memory
 Studio rewrites the folder shortly after memory changes while the computer is connected. The agent knows it is there, and you can read it from a terminal too. To search, remember or correct, an agent runs `studio memory search`, `get`, `page`, `remember`, `share`, `correct` and `forget` (see [CLI](../cli/#inside-a-computer)). Facts that hold only in a context and text that looks like a credential are left out.
 
 Agents write pages too: a teammate keeps its own pages up to date, and its changes to a shared page, or to a page you wrote, wait for your approval on Home.
+
+## Memory in the repository
+
+A teammate with a [Studio repository](../teammates-providers/#the-studio-repository) can keep its memory there, as markdown files it reads and edits with git: a page per topic in `memory/`, and `memory/inbox.md` for facts no page holds yet. Its computers find them at `~/studio/memory`, and `~/memory` points there.
+
+To move it, open the teammate's settings, then **Knowledge → Memory**. Under **Where it lives**, **Check the move** writes the memory out as files without saving them and searches both with queries made from the teammate's own facts. It shows how well each finds the right fact (recall@5 and MRR). When the files do as well, within a point, **Move memory into the repository** moves it.
+
+After the move:
+
+- The **Memory** sheet works as before, and says where each page's file is. What you change there is a git commit by you. You can also edit a file in **Open the files**: **Edit**, then **Commit**. Studio checks it as it checks a push and says what to fix.
+- What the teammate remembers with its tools is a commit by the teammate. What Studio learns from a chat, or changes when it tidies, is one commit by **Studio Memory** per run, so the history shows who taught it what.
+- Shared memory stays where it is. The teammate gets a copy in `memory/shared/`, and its changes to shared memory still wait for your approval.
+
+**Move back to the database** undoes it. Memory is then what it was at the move. What the teammate learned since stays in the files and their history.
 
 ## What leaves the host
 

@@ -243,7 +243,7 @@ page, a list or the lint is asked for, so editing the text is all it takes.
 
 ## Browsable memory
 
-Each sandbox of a teammate has a read-only folder of what the teammate can read, in
+Each sandbox of a teammate whose memory is in the database has a read-only folder of what the teammate can read, in
 `~/memory` (`internal/agentmem/folder.go`):
 
     ~/memory/
@@ -267,6 +267,28 @@ wakes the loop) and every 15 seconds for each connected sandbox whose memory cha
 sandbox that is not connected gets nothing until it is. A guest of another version answers
 `ErrGuestOutdated`, and gets the two files of before, `shared.md` and `yours.md`, through the
 home-file path. The managed instructions describe the folder.
+
+## Memory in the repository
+
+A teammate with a Studio repository can keep its memory there instead
+(`teammates.memory_storage = repository`; design and internals in
+[studio-repository.md, phase 2](design/studio-repository.md#phase-2)). Its pages are
+`memory/<slug>.md` (front matter, what holds now, `## Timeline`), its loose facts
+`memory/inbox.md`, a fact a line ending in `<!-- kind=… -->`. The rows stay what memory searches
+and ranks: they are an index of the files, rebuilt per changed file after every push and every
+commit Studio makes, and every write Studio makes goes through the push checker first.
+
+- Writers (API, tools, extraction, the dream) write rows as before; `internal/memrepo` renders
+  them into the files and commits them: the teammate for its tools, `Studio Memory` for an
+  extraction or dream run (trailers `Session:` and `Source: inferred|consolidation`), the user for
+  edits in the UI. A commit the checker refuses reverts the rows and fails the write.
+- A push's facts are `inferred` with the teammate as author; the user's commits are `user`; only
+  the user may write `source=user`.
+- `~/memory` links to `~/studio/memory`; the folder copy above is for database teammates.
+- The move checks first: the retrieval eval runs against the database and a scratch index of the
+  exported files, and the move happens only when the files' recall@5 is within 0.01 and MRR
+  within 0.02 of the database's. The old rows stay archived for one release; moving back
+  restores them.
 
 ## Suggestions
 

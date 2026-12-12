@@ -51,7 +51,9 @@ To use the same teammate in another environment, choose **Copy to another enviro
 
 An experiment, off until you tick **Keep a Studio repository** under **Knowledge → Studio repository**: a git repository the teammate's computers clone at `~/studio`, for its notes, projects and one-off reports. Studio checks every push and answers with what to fix, such as a file in the wrong folder, a broken link or a commit not made as the teammate. Two computers that push different files are merged by Studio. What a turn leaves unpushed is saved to a branch of its own, `wip/<chat>`, never to main.
 
-**Open the files** shows the repository: its folders, a report rendered with its links and pictures working, a file's **Source** and **History**, and who made each commit (the teammate, Studio or you) with the chat it came from. The branch menu at the top opens a `wip/` branch. Memory and tasks stay where they are for now.
+**Open the files** shows the repository: its folders, a report rendered with its links and pictures working, a file's **Source** and **History**, and who made each commit (the teammate, Studio or you) with the chat it came from. The branch menu at the top opens a `wip/` branch. Tasks stay where they are for now.
+
+With the repository on, its memory can move there too: see [Memory in the repository](../memory/#memory-in-the-repository).
 
 ## Choose a provider
 
