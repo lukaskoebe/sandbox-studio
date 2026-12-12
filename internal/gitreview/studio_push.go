@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -273,11 +274,32 @@ func setStudioRef(dir string, repo *git.Repository, name plumbing.ReferenceName,
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(lock, p); err != nil {
+	// On Windows a reader that has the ref open, such as an upload-pack, holds the rename off
+	// for a moment.
+	err = os.Rename(lock, p)
+	for i := 0; err != nil && runtime.GOOS == "windows" && i < 20; i++ {
+		time.Sleep(50 * time.Millisecond)
+		err = os.Rename(lock, p)
+	}
+	if err != nil {
 		return err
 	}
 	renamed = true
 	return nil
+}
+
+// caseClash says whether branches a and b would share a file or a folder on a disk that ignores
+// case: a part of their paths, from the start, is the same but for case. wip/x clashes with
+// Wip/y too, as both live in one folder there.
+func caseClash(a, b string) bool {
+	pa, pb := strings.Split(a, "/"), strings.Split(b, "/")
+	for i := 0; i < len(pa) && i < len(pb); i++ {
+		if pa[i] == pb[i] {
+			continue
+		}
+		return strings.EqualFold(pa[i], pb[i])
+	}
+	return false
 }
 
 // studioBranchName is a branch the Studio repository takes: lower-case names of letters,
@@ -376,7 +398,7 @@ func (s *Service) studioCommand(t target, work *git.Repository, refs map[plumbin
 		// A new branch that differs from one there only in case would share its file on a
 		// case-insensitive disk.
 		for name := range refs {
-			if name.IsBranch() && name != cmd.Name && strings.EqualFold(name.String(), cmd.Name.String()) {
+			if name.IsBranch() && caseClash(name.Short(), short) {
 				return fail("the branch " + name.Short() + " exists already, named so in another case")
 			}
 		}
@@ -646,8 +668,8 @@ func (l layered) HasEncodedObject(h plumbing.Hash) error {
 }
 
 func (l layered) EncodedObjectSize(h plumbing.Hash) (int64, error) {
-	if n, err := l.incoming.EncodedObjectSize(h); err == nil {
+	if n, err := studiorepo.ObjectSize(l.incoming, h); err == nil {
 		return n, nil
 	}
-	return l.Storer.EncodedObjectSize(h)
+	return studiorepo.ObjectSize(l.Storer, h)
 }

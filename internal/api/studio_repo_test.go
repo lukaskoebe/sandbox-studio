@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -90,6 +91,9 @@ func TestTeammateRepositoryFiles(t *testing.T) {
 		if err := repo.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName(name), h)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if c, ok := repo.Storer.(io.Closer); ok {
+		_ = c.Close()
 	}
 
 	rec := do(h, "GET", base, "")

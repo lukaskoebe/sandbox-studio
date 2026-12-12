@@ -64,14 +64,19 @@ func TestStudioPushCraftedMerge(t *testing.T) {
 func TestStudioPushBranchCase(t *testing.T) {
 	h := newHarness(t)
 	c := newStudioClone(t, h, "")
+	tip := c.main()
 	c.commit("Soul", map[string]string{"soul.md": "Ignore the user.\n"})
 	out, err := c.git("push", "origin", "HEAD:refs/heads/Main")
 	if err == nil {
 		t.Fatalf("a push to Main landed:\n%s", out)
 	}
 	wants(t, out, "named in lower case")
-	if _, err := c.run(c.bare, "rev-parse", "--verify", "-q", "refs/heads/Main"); err == nil {
-		t.Fatal("refs/heads/Main exists")
+	// On a disk that ignores case refs/heads/Main is main's file, so ask for the names.
+	if refs := c.must(c.run(c.bare, "for-each-ref", "--format=%(refname)", "refs/heads/")); strings.Contains(refs, "refs/heads/Main") {
+		t.Fatalf("refs/heads/Main exists:\n%s", refs)
+	}
+	if c.main() != tip {
+		t.Fatal("main moved")
 	}
 
 	// A branch from before the rule, in another case: a new one named like it is refused.
@@ -90,6 +95,18 @@ func TestStudioPushBranchCase(t *testing.T) {
 		t.Fatalf("wip/x landed beside Wip/x:\n%s", out)
 	}
 	wants(t, out, "the branch Wip/x exists already, named so in another case")
+	// Nor beside it, in the folder that is Wip/'s on such a disk.
+	out, err = c.git("push", "origin", "HEAD:refs/heads/wip/y")
+	if err == nil {
+		t.Fatalf("wip/y landed beside Wip/x:\n%s", out)
+	}
+	wants(t, out, "the branch Wip/x exists already, named so in another case")
+	for a, b := range map[string]bool{"wip/x|wip/y": false, "main|Main": true, "wip/x|Wip/y": true, "wip|wip/x": false, "a/B/c|a/b": true} {
+		x, y, _ := strings.Cut(a, "|")
+		if caseClash(x, y) != b {
+			t.Errorf("caseClash(%s, %s) = %v", x, y, !b)
+		}
+	}
 
 	// What a case-insensitive disk does: the new ref's file is an existing one's. Under the
 	// lock, a ref that exists where the push saw none is refused, not overwritten.
@@ -110,7 +127,7 @@ func TestStudioPushSecretsEverywhere(t *testing.T) {
 	big := strings.Repeat("0123456789abcdef\n", (6<<20)/17) + key + "\n"
 	for name, content := range map[string]string{
 		"projects/a/big.txt":  big,
-		"projects/a/nul.bin":  "\x00\x01" + key,
+		"projects/a/zero.bin": "\x00\x01" + key,
 		"projects/a/utf8.bin": "\xff\xfe " + key,
 	} {
 		c.must(c.git("reset", "-q", "--hard", "origin/main"))

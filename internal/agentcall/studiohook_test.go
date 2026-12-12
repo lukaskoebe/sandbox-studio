@@ -52,7 +52,9 @@ func newStudioHome(t *testing.T) *studioHome {
 	dir := t.TempDir()
 	s := &studioHome{t: t, home: filepath.Join(dir, "home"), bare: filepath.Join(dir, "teammate.git")}
 	config := filepath.Join(dir, "gitconfig")
-	if err := os.WriteFile(config, []byte("[user]\n\tname = Iris\n\temail = iris@example.com\n[url \""+s.bare+"\"]\n\tinsteadOf = "+agentproto.StudioRemote+"\n[init]\n\tdefaultBranch = main\n"), 0o644); err != nil {
+	// A config file reads a backslash as an escape: on Windows the path is written with
+	// slashes, which git takes there too.
+	if err := os.WriteFile(config, []byte("[user]\n\tname = Iris\n\temail = iris@example.com\n[url \""+filepath.ToSlash(s.bare)+"\"]\n\tinsteadOf = "+agentproto.StudioRemote+"\n[init]\n\tdefaultBranch = main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
