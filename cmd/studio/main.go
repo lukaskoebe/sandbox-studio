@@ -556,6 +556,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	waits := &approvals.Waiters{}
 	engine.Waiters = waits
 	brw.Waiters = waits
+	// live/approvals says what is held.
+	gitRemote.Waiters = waits
 	creds := &credentials.Service{Store: st, Secrets: vault, Bus: bus, Log: log, Waiters: waits} // settles credential.issue approvals
 	integs = append(integs, creds)
 	integs = append(integs, &reports.Service{Store: st, Bus: bus, Log: log, Host: func() []reports.Name { // settles studio.report approvals
@@ -716,6 +718,18 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		return route(callerChat(ctx, st, id), id, method, params)
 	}
 	go gitRemote.RunForgeFiles(ctx, forgeHub{hub}) // ~/forge in the sandboxes that run a session, cleaned
+	// Studio repositories: live/approvals in the computers' checkouts, and the activity log
+	// committed once a day, and what waits of it as Studio stops.
+	go gitRemote.RunStudioLive(ctx)
+	activityDone := make(chan struct{})
+	go func() { defer close(activityDone); gitRemote.RunStudioActivity(ctx) }()
+	defer func() {
+		stop()
+		select {
+		case <-activityDone:
+		case <-time.After(12 * time.Second):
+		}
+	}()
 	hub.OnForward = brw.DialForward
 	brw.Runner, brw.VMs, brw.Conns = hub, mgr, conns
 	// An MCP login window runs a browser VM of its own, whose localhost reaches the program

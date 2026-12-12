@@ -226,6 +226,19 @@ func (c *cloneGuest) WriteHomeFiles(_ context.Context, _ string, files []agentpr
 	return nil
 }
 
+// hooks are the clone's hooks among the files written; live/approvals goes beside them.
+func (c *cloneGuest) hooks() []agentproto.HomeFile {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []agentproto.HomeFile
+	for _, f := range c.files {
+		if strings.HasPrefix(f.Path, "studio/.git/hooks/") {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 func TestCloneStudioRepo(t *testing.T) {
 	h := newHarness(t)
 	g, tm := studioGuest(t, h, true)
@@ -238,8 +251,9 @@ func TestCloneStudioRepo(t *testing.T) {
 	if len(cg.runs) != 1 || strings.Join(cg.runs[0], " ") != want {
 		t.Fatalf("runs: %q", cg.runs)
 	}
-	if len(cg.files) != 2 || cg.files[0].Path != "studio/.git/hooks/pre-push" || cg.files[0].Mode != 0o755 ||
-		!strings.Contains(cg.files[0].Content, "exec studio lint --pre-push") || cg.files[1].Path != "studio/.git/hooks/prepare-commit-msg" {
+	hooks := cg.hooks()
+	if len(hooks) != 2 || hooks[0].Path != "studio/.git/hooks/pre-push" || hooks[0].Mode != 0o755 ||
+		!strings.Contains(hooks[0].Content, "exec studio lint --pre-push") || hooks[1].Path != "studio/.git/hooks/prepare-commit-msg" {
 		t.Fatalf("files: %+v", cg.files)
 	}
 	if _, err := os.Stat(filepath.Join(h.svc.studioRepoPath(h.env.ID, tm.ID), "HEAD")); err != nil {
@@ -252,7 +266,7 @@ func TestCloneStudioRepo(t *testing.T) {
 	if err := h.svc.CloneStudioRepo(h.ctx, g.sb); err != nil {
 		t.Fatal(err)
 	}
-	if len(cg.files) != 2 {
+	if len(cg.hooks()) != 2 {
 		t.Fatalf("an older guest got the hooks: %+v", cg.files)
 	}
 	cg.stderr = "fatal: unable to access\n"

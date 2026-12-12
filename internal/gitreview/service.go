@@ -25,6 +25,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -95,6 +96,9 @@ type Service struct {
 	// teammate's git identity, and Studio's user.
 	Signature func(ctx context.Context, tm store.Teammate, by string) object.Signature
 
+	// Waiters says which approvals hold an action now, for live/approvals (studio_live.go).
+	Waiters *approvals.Waiters
+
 	slowSign time.Duration // DefaultSlowSign if zero
 
 	once   sync.Once
@@ -111,6 +115,9 @@ type Service struct {
 	forge     *forgeFiles
 	// pushPRs keeps what pushes' pull requests were lately (pushpr.go).
 	pushPRs pushPRCache
+	// live is live/approvals' state (studio_live.go).
+	liveOnce sync.Once
+	live     *studioLive
 }
 
 func (s *Service) httpClient() *http.Client {

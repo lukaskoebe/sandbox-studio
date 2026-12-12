@@ -278,6 +278,8 @@ func (s *Service) CloneStudioRepo(ctx context.Context, sb store.Sandbox) error {
 	if res.ExitCode != 0 && !strings.Contains(res.Stderr, "already exists") {
 		return fmt.Errorf("git clone: %s", lastLine(res.Stderr))
 	}
+	// The clone is there: live/approvals can go in it (studio_live.go).
+	defer s.liveCloned(ctx, sb)
 	if tm.MemoryStorage == store.MemoryInRepository {
 		if err := s.LinkStudioMemory(ctx, sb.ID); err != nil {
 			s.Log.Info("studio repository: link ~/memory", "sandbox", sb.ID, "err", err)
