@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Check-ins continue one thread.** A teammate's check-ins now go into one chat, **Check-ins**,
+  and the teammate keeps the conversation from one check-in to the next, each starting with a
+  divider such as *Check-in · Sat 09:00*; existing teammates switch too. As with scheduled runs,
+  Studio compacts the conversation once it is half full or starts a new session with the last
+  check-in's report, and a check-in due while the last one works goes into it as a message or
+  waits queued. Your own turns in the thread notify and count like any chat's. Turn off
+  **Continue in one thread** in the check-ins settings (or write `thread=new` in
+  `tasks/check-ins/schedule`) for a chat per check-in; the new **Only tell me when something
+  changed** (`quiet`) folds check-ins that did nothing and keeps them from notifying you.
 - **Saved templates.** Keep a template's spec under a name on Settings → Templates (**Keep it
   as** in the build dialog). A saved template shows **Needs a build** after a change until you
   build it; nothing builds by itself. Keys and tokens in a spec are refused, and a new build can't
