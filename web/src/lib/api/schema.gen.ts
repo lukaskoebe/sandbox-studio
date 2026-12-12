@@ -6348,7 +6348,7 @@ export interface components {
             /** @enum {string} */
             origin: "chat" | "terminal";
             sandboxId: string;
-            /** @description The chat was opened by a heartbeat or a scheduled task, not by the user */
+            /** @description The turn was started by a check-in or a scheduled task, not by the user: a turn of a run's chat or a check-in's, not the user's in the check-in thread */
             scheduled?: boolean;
             /** Format: date-time */
             startedAt: string;

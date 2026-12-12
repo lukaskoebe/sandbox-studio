@@ -2157,7 +2157,7 @@
             "type": "string"
           },
           "scheduled": {
-            "description": "The chat was opened by a heartbeat or a scheduled task, not by the user",
+            "description": "The turn was started by a check-in or a scheduled task, not by the user: a turn of a run's chat or a check-in's, not the user's in the check-in thread",
             "type": "boolean"
           },
           "startedAt": {
