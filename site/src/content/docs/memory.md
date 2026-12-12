@@ -50,7 +50,7 @@ Agents write pages too: a teammate keeps its own pages up to date, and its chang
 
 A teammate with a [Studio repository](../teammates-providers/#the-studio-repository) can keep its memory there, as markdown files it reads and edits with git: a page per topic in `memory/`, and `memory/inbox.md` for facts no page holds yet. Its computers find them at `~/studio/memory`, and `~/memory` points there.
 
-To move it, open the teammate's settings, then **Knowledge → Memory**. Under **Where it lives**, **Check the move** writes the memory out as files without saving them and searches both with queries made from the teammate's own facts. It shows how well each finds the right fact (recall@5 and MRR). When the files do as well, within a point, **Move memory into the repository** moves it.
+To move it, open the teammate's settings, then **Knowledge → Memory**. Under **Where it lives**, **Check the move** writes the memory out as files without saving them and searches both with queries made from the teammate's own facts. It shows how well each finds the right fact (recall@5 and MRR). When the files do as well, within a point, **Move memory into the repository** moves it. On a very busy machine the check gives up after 5 minutes and says so: try again later.
 
 After the move:
 

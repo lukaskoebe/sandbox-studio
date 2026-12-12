@@ -59,6 +59,12 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	return newFixtureWith(t, nil)
+}
+
+// newFixtureWith has emb embed memory, as Studio's model does: the live rows' and the check's.
+func newFixtureWith(t *testing.T, emb memory.Embedder) *fixture {
+	t.Helper()
 	ctx := context.Background()
 	st, err := store.Open(ctx, ":memory:")
 	if err != nil {
@@ -78,9 +84,9 @@ func newFixture(t *testing.T) *fixture {
 		VALUES ('iris', ?, 'Iris', 'claude', 'prov', 'Iris', 'iris@example.com', 1, 0, 0)`, e.ID); err != nil {
 		t.Fatal(err)
 	}
-	mem := memory.New(db, nil, nil)
+	mem := memory.New(db, emb, nil)
 	repos := &fakeRepos{dir: t.TempDir(), moved: make(chan string, 8)}
-	svc := &Service{Store: st, Mem: mem, Repos: repos,
+	svc := &Service{Store: st, Mem: mem, Repos: repos, Embedder: emb,
 		HostIdentity: func(context.Context) (string, string) { return "Pat Example", "pat@example.com" }}
 	mem.SetRepoHook(svc)
 	f := &fixture{t: t, ctx: ctx, st: st, mem: mem, svc: svc, repos: repos, env: e.ID}

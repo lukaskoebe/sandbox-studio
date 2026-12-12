@@ -143,6 +143,11 @@ changes, update the thresholds in the same commit and say why.
 - One background worker embeds new chunks from a bounded queue (256); when it overflows, or
   at startup, it sweeps for chunks without a vector of the current model. Writes never
   wait for it, and search uses BM25 alone until the model is ready.
+- The e2e build downloads nothing (`embedAssets` in `cmd/studio/runtime_e2e.go`): its assets
+  have no llama.cpp for any system, so the model never loads and memory searches by keywords
+  there, as before the model is loaded. With the real assets each Studio of a run downloaded
+  llama.cpp and the 334 MB model and, half a minute or so into its worker, switched to
+  vectors, and the memory specs' timing came to depend on the host's load.
 - The first chunk to embed activates the model: the worker downloads llama.cpp `b11429`
   for the platform and the GGUF at a pinned Hugging Face revision into
   `<data>/memory/`, verifying the pinned SHA-256 of each (about 335 MB in all). An unused
@@ -291,8 +296,12 @@ commit Studio makes, and every write Studio makes goes through the push checker 
 - The move checks first: the retrieval eval runs against the database and a scratch index of the
   exported files, and the move happens only when the files' recall@5 is within 0.01 of the
   database's (MRR is shown beside it, but one near tie moves it too much to decide on). With fewer than 10 queries there is too little memory to
-  compare, and the move may go. The old rows stay archived for one release; moving back
-  restores them.
+  compare, and the move may go. With the model loaded, both sides search with vectors too,
+  and each query is embedded once for both. A check runs for at most 5 minutes
+  (`memrepo.CheckTimeout`): on a busy host the model embeds one text at a time beside the
+  background worker, and past that the check fails with 503 and says why. A check waiting for
+  another one of the same teammate, or running, ends when its request does. The old rows stay
+  archived for one release; moving back restores them.
 
 ## Suggestions
 
