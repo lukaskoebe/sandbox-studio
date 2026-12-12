@@ -117,7 +117,7 @@ test("a task gets a schedule in its dialog, its routine shows the next run, and 
     .getByRole("listitem", { name: `Scheduled task: ${title}` })
   await expect(row).toContainText("⟳ Routine")
   await expect(routine).toContainText(
-    "every weekday at 09:30 · set by you · next "
+    "every weekday at 09:30 · one thread · set by you · next "
   )
   const saved = await listed()
   expect(saved?.schedule?.days).toEqual(["mon", "tue", "wed", "thu", "fri"])

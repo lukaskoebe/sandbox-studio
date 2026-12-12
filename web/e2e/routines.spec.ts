@@ -134,7 +134,9 @@ test("a teammate's routines list its check-ins, schedule, reminder and watch wit
     "every 4 h, 09:00–18:00 · set by you · next "
   )
   const run = list.getByRole("listitem", { name: `Scheduled task: ${title}` })
-  await expect(run).toContainText("every weekday at 09:00 · set by you")
+  await expect(run).toContainText(
+    "every weekday at 09:00 · one thread · set by you"
+  )
   await expect(run).toContainText("needs a sign-in; Studio tries again until")
   await expect(run.getByRole("link", { name: "Sign in" })).toHaveAttribute(
     "href",

@@ -159,6 +159,7 @@ function TaskForm({
   const [until, setUntil] = useState(current?.until ?? inDays(30))
   const [runs, setRuns] = useState(current?.runs ?? 10)
   const [quiet, setQuiet] = useState(current?.quiet ?? false)
+  const [oneThread, setOneThread] = useState(current?.thread !== "new")
   const [model, setModel] = useState(current?.model ?? "")
   const [sandboxId, setSandboxId] = useState(task?.sandboxId || latest)
   const [formError, setFormError] = useState<string>()
@@ -178,13 +179,14 @@ function TaskForm({
     ...Object.fromEntries(owned.map((s) => [s.id, s.name])),
   }
 
-  // The end, quiet and model go with every schedule, empty to clear them: a PUT keeps what
-  // it leaves out of a schedule's end, quiet and model.
+  // The end, quiet, model and thread go with every schedule, empty to clear them: a PUT
+  // keeps what it leaves out of a schedule's end, quiet, model and thread.
   const end = {
     until: repeat !== "once" && ends === "until" ? until : "",
     runs: repeat !== "once" && ends === "runs" ? runs : 0,
     quiet,
     model,
+    thread: oneThread ? ("same" as const) : ("new" as const),
   }
   const schedule: TaskSchedule | undefined =
     repeat === "off" || repeat === "cron"
@@ -524,8 +526,7 @@ function TaskForm({
           ) : (
             <FieldDescription>
               {scheduleSentence(schedule, true)}
-              {scheduleEnd(schedule)}, in this Studio&apos;s local time. Each
-              run is a new chat.
+              {scheduleEnd(schedule)}, in this Studio&apos;s local time.
             </FieldDescription>
           )}
           {repeat !== "once" && (
@@ -597,6 +598,23 @@ function TaskForm({
               </span>
             </span>
           </label>
+          {repeat !== "once" && (
+            <label className="flex items-start gap-2 text-xs">
+              <Switch
+                className="mt-0.5"
+                checked={oneThread}
+                onCheckedChange={setOneThread}
+              />
+              <span className="grid gap-0.5">
+                <span>Continue in one thread</span>
+                <span className="text-muted-foreground">
+                  {oneThread
+                    ? "Every run goes into the task's thread, and the agent keeps the conversation from run to run. Studio compacts it when the context is half full."
+                    : "Every run opens a thread of its own and starts the conversation afresh."}
+                </span>
+              </span>
+            </label>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="task-sandbox">Computer</FieldLabel>

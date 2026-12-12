@@ -30,6 +30,7 @@ import {
 } from "@/components/chat/context-meter"
 import { PlanCard } from "@/components/chat/plan-card"
 import { StepRun } from "@/components/chat/step-run"
+import { RunStart } from "@/components/chat/run-start"
 import { foldSteps, type Entry } from "@/components/chat/step-runs"
 import { ToolCallCard, toolPicture } from "@/components/chat/tool-call-card"
 import { QueuedPrompts } from "@/components/chat/queued-prompts"
@@ -226,6 +227,13 @@ function ChatLog({
     [every, items, turnById, open?.id]
   )
   const [opened, setOpened] = useState<Record<string, boolean>>({})
+  // A task's thread: each run starts with its divider, and a quiet run folds to it.
+  const runs = useMemo(() => runTurns(items), [items])
+  const [openRuns, setOpenRuns] = useState<Record<string, boolean>>({})
+  const foldedRun = (turnId: string) => {
+    const run = runs.byTurn.get(turnId)
+    return !!run && runs.quiet.has(run) && !openRuns[run]
+  }
 
   // The message being sent shows until the log has it as a message or a queued prompt.
   const users = items.filter((i) => i.kind === "user").length
@@ -301,6 +309,7 @@ function ChatLog({
                     const lastOfTurn =
                       turnOf(entries.at(i + 1)) !== first.turnId
                     const made =
+                      !foldedRun(first.turnId) &&
                       lastOfTurn &&
                       turn?.endedAt &&
                       artifacts?.some((a) =>
@@ -309,6 +318,7 @@ function ChatLog({
                         ? turn
                         : undefined
                     const footer =
+                      !foldedRun(first.turnId) &&
                       lastOfTurn &&
                       turn?.endedAt &&
                       (changeCount(turn) > 0 || turnUsage(turn))
@@ -324,6 +334,12 @@ function ChatLog({
                         entry.item.marker?.kind === "undo"
                       )
                     if (entry.kind === "item" && entry.item.id === pinned?.id)
+                      return null
+                    const run =
+                      entry.kind === "item" ? entry.item.user?.run : undefined
+                    const folded = foldedRun(first.turnId)
+                    // A folded quiet run shows its divider alone.
+                    if (folded && !(run && runs.starts.has(first.id)))
                       return null
                     const switched =
                       turnOf(entries.at(i - 1)) !== first.turnId
@@ -353,6 +369,15 @@ function ChatLog({
                               ctx={{ env, chatId: chat.id, teammateName }}
                               onShowFile={(path) =>
                                 onShowChanges(entry.turnId, path)
+                              }
+                            />
+                          ) : run ? (
+                            <RunStart
+                              item={entry.item}
+                              run={run}
+                              folded={folded}
+                              onFold={(f) =>
+                                setOpenRuns((o) => ({ ...o, [run.runId]: !f }))
                               }
                             />
                           ) : entry.ended && entry.item.tool ? (
@@ -612,6 +637,28 @@ export function ComposerDock({
   )
 }
 
+/**
+ * The scheduled runs of a task's thread, from the messages that started them: the run each turn
+ * a run's message opened belongs to (Studio's /compact after a run belongs to that run), the
+ * messages that start a run, which show its divider, and the runs judged quiet.
+ */
+function runTurns(items: ChatItem[]) {
+  const byTurn = new Map<string, string>()
+  const starts = new Set<string>()
+  const quiet = new Set<string>()
+  const seen = new Set<string>()
+  for (const i of items) {
+    if (i.kind !== "user" || seen.has(i.turnId)) continue
+    seen.add(i.turnId)
+    const run = i.user?.run
+    if (!run) continue
+    byTurn.set(i.turnId, run.runId)
+    if (!run.compact) starts.add(i.id)
+    if (run.quiet) quiet.add(run.runId)
+  }
+  return { byTurn, starts, quiet }
+}
+
 /** Where a thread went on with another model. */
 function ModelSwitch({ model }: { model: string }) {
   return (
@@ -647,7 +694,12 @@ function sentBefore(items: ChatItem[], turns: ChatTurn[]) {
       .filter((i) => i.turnId === t.id && i.kind === "user" && i.user)
       .filter(
         ({ user: u }) =>
-          !u?.lead && !u?.watch && !u?.job && !u?.reminder && !u?.scan
+          !u?.lead &&
+          !u?.watch &&
+          !u?.job &&
+          !u?.reminder &&
+          !u?.scan &&
+          !u?.run
       )
       .map((i) => i.user?.text ?? "")
     for (const text of own.length > 0 ? own : [t.prompt ?? ""])
