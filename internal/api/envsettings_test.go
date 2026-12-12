@@ -1,0 +1,139 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/envrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
+)
+
+// TestEnvironmentSettingsRepository: the environment's settings move into its repository, a
+// settings page's change is then the user's commit, an edit of a file applies only what it
+// changed, a secret's value is refused, and the clone's route wants the host's password.
+func TestEnvironmentSettingsRepository(t *testing.T) {
+	h, s := newTestServer(t)
+	ctx := context.Background()
+	s.Git = &gitreview.Service{Store: s.Store, Secrets: s.Vault, Bus: s.Bus, Dir: t.TempDir(), RepoDir: t.TempDir(), Log: s.Log}
+	s.EnvRepo = &envrepo.Service{Store: s.Store, Repos: s.Git, Files: EnvFiles{S: s}, Log: s.Log}
+	s.Git.EnvLanded, s.Git.EnvProposal = s.EnvRepo.Landed, s.EnvRepo.Proposal
+	env := newEnvironment(t, s, "work")
+	base := testOrigin + "/api/environments/" + env.ID
+	repo := base + "/settings/repository"
+	file := func(p string) RepoFile {
+		t.Helper()
+		rec := do(h, "GET", repo+"/file?path="+p, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("read %s: %d %s", p, rec.Code, rec.Body)
+		}
+		return decode[RepoFile](t, rec)
+	}
+	ok := func(rec interface {
+		Result() *http.Response
+	}, what string, code int) {
+		t.Helper()
+		if c := rec.Result().StatusCode; c != code {
+			t.Fatalf("%s: %d", what, c)
+		}
+	}
+	ok(do(h, "POST", base+"/rules", `{"host":"api.example.com","ports":[443],"action":"allow"}`), "rule", http.StatusCreated)
+	// A rule for a time stays the database's: a grant, not a setting.
+	ok(do(h, "POST", base+"/rules", `{"host":"tmp.example.com","action":"allow","lifetime":"1h"}`), "timed rule", http.StatusCreated)
+	ok(do(h, "POST", base+"/secrets", `{"name":"API_TOKEN","value":"hunter2","hosts":["api.example.com"]}`), "secret", http.StatusCreated)
+	if rec := do(h, "GET", repo+"/tree", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("a tree before the move: %d", rec.Code)
+	}
+
+	rec := do(h, "PUT", base+"/settings/storage", `{"storage":"repository"}`)
+	if rec.Code != http.StatusOK || decode[store.Environment](t, rec).SettingsStorage != store.SettingsInRepository {
+		t.Fatalf("move: %d %s", rec.Code, rec.Body)
+	}
+	rules := file(studiorepo.EnvRulesFile).Text
+	if !strings.Contains(rules, "api.example.com") || strings.Contains(rules, "tmp.example.com") {
+		t.Fatalf("rules.yaml:\n%s", rules)
+	}
+	secrets := file(studiorepo.EnvSecretsFile).Text
+	if !strings.Contains(secrets, "API_TOKEN") || strings.Contains(secrets, "hunter2") {
+		t.Fatalf("secrets.yaml:\n%s", secrets)
+	}
+
+	// A settings page's change is the user's commit of the file it changed.
+	ok(do(h, "PUT", base+"/unknown", `{"unknown":"deny"}`), "unknown", http.StatusOK)
+	if got := file(studiorepo.EnvNetworkFile).Text; !strings.Contains(got, "unknown: deny") {
+		t.Fatalf("settings.yaml:\n%s", got)
+	}
+	log := decode[RepoLog](t, do(h, "GET", repo+"/log", ""))
+	if len(log.Commits) < 2 || log.Commits[0].By != "you" || !strings.Contains(log.Commits[0].Subject, "network/settings.yaml") {
+		t.Fatalf("log: %+v", log.Commits)
+	}
+	ok(do(h, "POST", base+"/rules", `{"host":"docs.example.com","action":"allow"}`), "rule", http.StatusCreated)
+	if got := file(studiorepo.EnvRulesFile).Text; !strings.Contains(got, "docs.example.com") {
+		t.Fatalf("rules.yaml after a new rule:\n%s", got)
+	}
+
+	// An edit of the file: its plan, then the commit, which applies what it changed alone.
+	f := file(studiorepo.EnvRulesFile)
+	text := strings.Replace(f.Text, "  - host: docs.example.com\n", "", 1)
+	body, _ := json.Marshal(map[string]string{"path": studiorepo.EnvRulesFile, "text": text})
+	plan := decode[EnvPlan](t, do(h, "POST", repo+"/plan", string(body)))
+	if len(plan.Items) != 1 || !strings.Contains(plan.Items[0].Text, "docs.example.com") || plan.Relaxes {
+		t.Fatalf("plan: %+v", plan)
+	}
+	body, _ = json.Marshal(map[string]string{"path": studiorepo.EnvRulesFile, "text": text, "base": f.Blob})
+	rec = do(h, "PUT", repo+"/file", string(body))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit: %d %s", rec.Code, rec.Body)
+	}
+	list, err := s.Store.Rules(ctx, env.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hosts []string
+	for _, r := range list {
+		hosts = append(hosts, r.Host)
+	}
+	if got := strings.Join(hosts, ","); strings.Contains(got, "docs.example.com") || !strings.Contains(got, "tmp.example.com") || !strings.Contains(got, "api.example.com") {
+		t.Fatalf("rules after the edit: %s", got)
+	}
+	// The same base again is stale.
+	if rec := do(h, "PUT", repo+"/file", string(body)); rec.Code != http.StatusConflict {
+		t.Fatalf("a stale edit: %d %s", rec.Code, rec.Body)
+	}
+
+	// A secret's value is refused, and nothing changes.
+	s2 := file(studiorepo.EnvSecretsFile)
+	body, _ = json.Marshal(map[string]string{"path": studiorepo.EnvSecretsFile, "text": s2.Text + "  - name: OTHER\n    value: hunter3\n", "base": s2.Blob})
+	if rec := do(h, "PUT", repo+"/file", string(body)); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "never goes in a repository") {
+		t.Fatalf("a secret's value: %d %s", rec.Code, rec.Body)
+	}
+	if got := file(studiorepo.EnvSecretsFile).Text; strings.Contains(got, "hunter3") {
+		t.Fatal("a secret's value reached main")
+	}
+
+	// A file Studio writes isn't edited.
+	readme := file("README.md")
+	body, _ = json.Marshal(map[string]string{"path": "README.md", "text": "mine", "base": readme.Blob})
+	if rec := do(h, "PUT", repo+"/file", string(body)); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("README.md: %d %s", rec.Code, rec.Body)
+	}
+
+	// The clone's route wants the host's password; without an install key there is none.
+	if rec := do(h, "GET", testOrigin+"/git/environments/"+env.ID+"/environment.git/info/refs?service=git-upload-pack", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("the git route without a password: %d", rec.Code)
+	}
+
+	// Moving back: the database is the truth, a page writes no files.
+	ok(do(h, "PUT", base+"/settings/storage", `{"storage":"database"}`), "move back", http.StatusOK)
+	before := file(studiorepo.EnvNetworkFile).Commit
+	ok(do(h, "PUT", base+"/unknown", `{"unknown":"ask"}`), "unknown", http.StatusOK)
+	time.Sleep(10 * time.Millisecond)
+	if after := file(studiorepo.EnvNetworkFile).Commit; after != before {
+		t.Fatal("a page committed after moving back")
+	}
+}

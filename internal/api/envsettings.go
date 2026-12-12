@@ -1,0 +1,448 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"path"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/danielgtaylor/huma/v2"
+	git "github.com/go-git/go-git/v5"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/envrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
+)
+
+// An environment's settings in its own repository (docs/design/studio-repository.md#phase-5):
+// network/, mcp/<slug>.yaml, forges.yaml, secrets.yaml and notify.yaml. While the switch is on,
+// a settings page's change writes the rows and commits the files it changed as the user, under
+// the repository's lock (envEditOps, and settingsEdit for the routes that use it); the user's
+// clone pushes to /git/environments/<env>/environment.git with a password only the host has.
+
+// envEditOps are the routes that change the environment's settings files and don't go through
+// settingsEdit: wrapped whole, their answer held back until the commit is made, so that a
+// change the files refuse is a 422 and nothing changed.
+var envEditOps = map[string]bool{
+	"setSecurityLevel": true, "setUnknown": true, "setTrackers": true, "setCurated": true,
+	"setPrivateHosts": true, "setHostPorts": true,
+	"createMCPServer": true, "updateMCPServer": true, "deleteMCPServer": true, "setMCPAssignments": true, "setMCPToolPolicy": true, "setMCPToolNote": true,
+	"createForge": true, "deleteForge": true, "setForgeAuth": true, "setForgeAPI": true, "removeForgeAPI": true,
+	"createSecret": true, "updateSecret": true, "deleteSecret": true,
+	"setNotifyElsewhere": true, "revokeGrant": true,
+}
+
+// errHandlerFailed: the wrapped route answered an error, so nothing is committed.
+var errHandlerFailed = errors.New("the route failed")
+
+// envEditMiddleware runs the routes of envEditOps inside envrepo's Edit.
+func (s *Server) envEditMiddleware(api huma.API) func(huma.Context, func(huma.Context)) {
+	return func(hc huma.Context, next func(huma.Context)) {
+		op := hc.Operation()
+		env := hc.Param("env")
+		if s.EnvRepo == nil || op == nil || !envEditOps[op.OperationID] || env == "" {
+			next(hc)
+			return
+		}
+		buf := &bufferedContext{humaContext: hc, header: http.Header{}}
+		err := s.EnvRepo.Edit(hc.Context(), env, nil, func(ctx context.Context) error {
+			buf.ctx = ctx
+			next(buf)
+			if buf.status >= 400 {
+				return errHandlerFailed
+			}
+			return nil
+		})
+		if err != nil && !errors.Is(err, errHandlerFailed) {
+			s.Log.Warn("environment settings: an edit's commit", "environment", env, "operation", op.OperationID, "err", err)
+			status, msg := http.StatusInternalServerError, "The change couldn't be committed to the environment's repository, so Studio put it back: "+err.Error()
+			if errors.Is(err, envrepo.ErrRefused) {
+				status, msg = http.StatusUnprocessableEntity, "The environment's repository refuses the change, so Studio put it back: "+err.Error()
+			}
+			_ = huma.WriteErr(api, hc, status, msg)
+			return
+		}
+		buf.replay(hc)
+	}
+}
+
+// humaContext is huma.Context under a name that isn't one of its methods, to embed.
+type humaContext interface{ huma.Context }
+
+// bufferedContext holds a route's answer back.
+type bufferedContext struct {
+	humaContext
+	ctx    context.Context
+	status int
+	header http.Header
+	body   bytes.Buffer
+}
+
+func (b *bufferedContext) Context() context.Context {
+	if b.ctx != nil {
+		return b.ctx
+	}
+	return b.humaContext.Context()
+}
+func (b *bufferedContext) SetStatus(code int)              { b.status = code }
+func (b *bufferedContext) Status() int                     { return b.status }
+func (b *bufferedContext) SetHeader(name, value string)    { b.header.Set(name, value) }
+func (b *bufferedContext) AppendHeader(name, value string) { b.header.Add(name, value) }
+func (b *bufferedContext) BodyWriter() io.Writer           { return &b.body }
+
+func (b *bufferedContext) replay(hc huma.Context) {
+	for k, vs := range b.header {
+		for i, v := range vs {
+			if i == 0 {
+				hc.SetHeader(k, v)
+			} else {
+				hc.AppendHeader(k, v)
+			}
+		}
+	}
+	if b.status != 0 {
+		hc.SetStatus(b.status)
+	}
+	if b.body.Len() > 0 {
+		_, _ = hc.BodyWriter().Write(b.body.Bytes())
+	}
+}
+
+// EnvRepoStatus is where an environment's settings live, and what Studio applied of its files.
+type EnvRepoStatus struct {
+	Storage string                `json:"storage" enum:"database,repository"`
+	Applied store.SettingsApplied `json:"applied" doc:"With storage repository: main's commit Studio last applied, and the files that didn't apply, with why"`
+}
+
+// EnvRepoRemote is how the user clones the environment's repository on this computer.
+type EnvRepoRemote struct {
+	URL     string `json:"url" doc:"The repository's address on this computer, with its password: only this computer's Studio serves it, and only to it"`
+	Command string `json:"command" doc:"A git clone of it"`
+}
+
+// EnvPlan is what an edit of an environment file would do.
+type EnvPlan struct {
+	Problems []studiorepo.Diagnostic `json:"problems" doc:"What the checks find; an error refuses the edit"`
+	Items    []studiorepo.PlanItem   `json:"items" doc:"What changes in Studio"`
+	Relaxes  bool                    `json:"relaxes" doc:"It lets more through: saving it needs a passkey check on a paired device"`
+}
+
+func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
+	tags := []string{"environments"}
+	type envIn struct {
+		Env string `path:"env" doc:"Environment ID"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "getEnvironmentSettingsRepository", Method: http.MethodGet, Path: "/api/environments/{env}/settings/repository", Tags: tags,
+		Summary:     "Where the environment's settings live",
+		Description: "database, or repository: the environment's own repository, whose files Studio applies. With repository, what Studio last applied and what it couldn't.",
+	}, func(ctx context.Context, in *envIn) (*struct{ Body EnvRepoStatus }, error) {
+		e, err := s.Store.Environment(ctx, in.Env)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		out := EnvRepoStatus{Storage: e.SettingsStorage, Applied: store.SettingsApplied{Pending: []string{}}}
+		if s.EnvRepo != nil && envrepo.InRepository(e) {
+			if out.Applied, err = s.EnvRepo.Applied(ctx, in.Env); err != nil {
+				return nil, apiError(err)
+			}
+		}
+		return &struct{ Body EnvRepoStatus }{out}, nil
+	})
+
+	type storageIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		Body struct {
+			Storage string `json:"storage" enum:"database,repository" doc:"repository moves the settings into the environment's repository; database is the way back"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "setEnvironmentSettingsStorage", Method: http.MethodPut, Path: "/api/environments/{env}/settings/storage", Tags: tags,
+		Summary: "Move the environment's settings into its repository, or back (an experiment)",
+		Description: "repository commits the environment's settings as files of its own repository, by Studio: network/ (the level, what becomes " +
+			"of unknown requests, its lasting rules, the local network list and this computer's ports), mcp/<server>.yaml, forges.yaml, " +
+			"secrets.yaml (names, never values) and notify.yaml. From then on the files on main are the truth: Studio applies them as they " +
+			"change, an edit in Studio is a commit by you, and you may push to it from a clone on this computer. No computer reaches it. " +
+			"database is the way back: the rows are what the files said, and the files stay. Only on this computer.",
+	}, func(ctx context.Context, in *storageIn) (*struct{ Body store.Environment }, error) {
+		e, err := s.Store.Environment(ctx, in.Env)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		if s.EnvRepo == nil {
+			return nil, huma.Error503ServiceUnavailable("this Studio keeps no repositories")
+		}
+		switch in.Body.Storage {
+		case store.SettingsInRepository:
+			e, err = s.EnvRepo.Move(ctx, e)
+		case store.SettingsInDatabase:
+			e, err = s.EnvRepo.MoveBack(ctx, e)
+		}
+		if err != nil {
+			return nil, storageError(err)
+		}
+		s.publishRules(in.Env)
+		return &struct{ Body store.Environment }{e}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getEnvironmentRepositoryRemote", Method: http.MethodGet, Path: "/api/environments/{env}/settings/repository/remote", Tags: tags,
+		Summary:     "Clone the environment's repository",
+		Description: "The address of the environment's repository on this computer, with its password, and a git clone of it. Only on this computer.",
+	}, func(ctx context.Context, in *envIn) (*struct{ Body EnvRepoRemote }, error) {
+		if _, err := s.Store.Environment(ctx, in.Env); err != nil {
+			return nil, apiError(err)
+		}
+		token := s.Auth.EnvironmentGitToken(in.Env)
+		if token == "" || s.Addr == "" {
+			return nil, huma.Error503ServiceUnavailable("this Studio serves no repositories to clone")
+		}
+		u := "http://studio:" + token + "@" + clientAddr(s.Addr) + "/git/environments/" + in.Env + "/environment.git"
+		return &struct{ Body EnvRepoRemote }{EnvRepoRemote{URL: u, Command: "git clone " + u + " studio-environment"}}, nil
+	})
+
+	type repoIn struct {
+		Env string `path:"env" doc:"Environment ID"`
+		Ref string `query:"ref" maxLength:"250" doc:"main, or a full commit hash; main when empty"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "getEnvironmentRepository", Method: http.MethodGet, Path: "/api/environments/{env}/settings/repository/tree", Tags: tags,
+		Summary:     "The files of the environment's repository",
+		Description: "Lists the files of the environment's repository at main or a commit. 404 for an environment that never had one.",
+	}, func(ctx context.Context, in *repoIn) (*struct{ Body RepoTree }, error) {
+		var out RepoTree
+		err := s.readEnvRepo(ctx, in.Env, func(repo *git.Repository) error {
+			c, err := studiorepo.Resolve(repo, in.Ref)
+			if err != nil {
+				return err
+			}
+			out = RepoTree{Ref: orDefault(in.Ref, studiorepo.Branch), Commit: c.Hash.String()}
+			if out.Files, out.Truncated, err = studiorepo.List(repo.Storer, c); err != nil {
+				return err
+			}
+			out.Branches, err = studiorepo.Branches(repo)
+			return err
+		})
+		return &struct{ Body RepoTree }{out}, err
+	})
+
+	type fileIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		Ref  string `query:"ref" maxLength:"250" doc:"main, or a full commit hash; main when empty"`
+		Path string `query:"path" required:"true" minLength:"1" maxLength:"4096" doc:"The file's path in the repository"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "readEnvironmentRepositoryFile", Method: http.MethodGet, Path: "/api/environments/{env}/settings/repository/file", Tags: tags,
+		Summary: "A file of the environment's repository",
+	}, func(ctx context.Context, in *fileIn) (*struct{ Body RepoFile }, error) {
+		var out RepoFile
+		err := s.readEnvRepo(ctx, in.Env, func(repo *git.Repository) error {
+			c, err := studiorepo.Resolve(repo, in.Ref)
+			if err != nil {
+				return err
+			}
+			content, size, err := studiorepo.ReadFile(c, in.Path, maxShownFile)
+			if err != nil {
+				return err
+			}
+			out = RepoFile{Path: in.Path, Commit: c.Hash.String(), Size: size, TooLarge: content == nil}
+			if f, err := c.File(in.Path); err == nil {
+				out.Blob = f.Hash.String()
+			}
+			if content != nil {
+				if utf8.Valid(content) && bytes.IndexByte(content, 0) < 0 {
+					out.Text = string(content)
+				} else {
+					out.Binary = true
+				}
+			}
+			return nil
+		})
+		return &struct{ Body RepoFile }{out}, err
+	})
+
+	type logIn struct {
+		Env   string `path:"env" doc:"Environment ID"`
+		Path  string `query:"path" maxLength:"4096" doc:"A file or folder; the whole repository when empty"`
+		Skip  int    `query:"skip" minimum:"0" maximum:"10000" doc:"Commits to skip, for the next page"`
+		Limit int    `query:"limit" minimum:"0" maximum:"200" doc:"At most this many; 50 when 0"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "getEnvironmentRepositoryLog", Method: http.MethodGet, Path: "/api/environments/{env}/settings/repository/log", Tags: tags,
+		Summary: "The history of the environment's repository",
+	}, func(ctx context.Context, in *logIn) (*struct{ Body RepoLog }, error) {
+		limit := in.Limit
+		if limit == 0 {
+			limit = 50
+		}
+		host := strings.ToLower(s.hostGitIdentity(ctx).Email)
+		var out RepoLog
+		err := s.readEnvRepo(ctx, in.Env, func(repo *git.Repository) error {
+			c, err := studiorepo.Resolve(repo, "")
+			if err != nil {
+				return err
+			}
+			entries, more, err := studiorepo.Log(repo, c, strings.Trim(in.Path, "/"), in.Skip, limit)
+			if err != nil {
+				return err
+			}
+			out = RepoLog{Commits: make([]RepoCommit, 0, len(entries)), More: more}
+			for _, e := range entries {
+				by := "other"
+				switch email := strings.ToLower(e.AuthorEmail); {
+				case email == studiorepo.Studio.Email:
+					by = "studio"
+				case email == studiorepo.User.Email, host != "" && email == host:
+					by = "you"
+				}
+				out.Commits = append(out.Commits, RepoCommit{CommitEntry: e, By: by})
+			}
+			return nil
+		})
+		return &struct{ Body RepoLog }{out}, err
+	})
+
+	type planIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		Body struct {
+			Path string `json:"path" minLength:"1" maxLength:"4096" doc:"The file's path in the repository"`
+			Text string `json:"text" maxLength:"1048576" doc:"Its new contents"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "planEnvironmentRepositoryFile", Method: http.MethodPost, Path: "/api/environments/{env}/settings/repository/plan", Tags: tags,
+		Summary:     "What an edit of an environment file would do",
+		Description: "Checks new contents of a file of the environment's repository against main's, and says what would change in Studio. Changes nothing.",
+	}, func(ctx context.Context, in *planIn) (*struct{ Body EnvPlan }, error) {
+		file := strings.Trim(in.Body.Path, "/")
+		out := EnvPlan{Problems: []studiorepo.Diagnostic{}, Items: []studiorepo.PlanItem{}}
+		err := s.readEnvRepo(ctx, in.Env, func(repo *git.Repository) error {
+			c, err := studiorepo.Resolve(repo, "")
+			if err != nil {
+				return err
+			}
+			old, _, _ := studiorepo.ReadFile(c, file, studiorepo.MaxFileSize)
+			if _, ds := studiorepo.ParseEnvFile(file, []byte(in.Body.Text)); len(ds) > 0 {
+				out.Problems = ds
+			}
+			items, ds := studiorepo.PlanFile(file, old, []byte(in.Body.Text))
+			out.Problems = append(out.Problems, ds...)
+			if items != nil {
+				out.Items = items
+			}
+			out.Relaxes = studiorepo.Relaxes(items)
+			return nil
+		})
+		return &struct{ Body EnvPlan }{out}, err
+	})
+
+	type editIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		Body struct {
+			Path    string `json:"path" minLength:"1" maxLength:"4096" doc:"The file's path in the repository"`
+			Text    string `json:"text" maxLength:"1048576" doc:"Its new contents"`
+			Base    string `json:"base" maxLength:"64" doc:"The blob the edit started from (RepoFile.blob); empty for a new file"`
+			Message string `json:"message,omitempty" maxLength:"2000" doc:"The commit message; Studio writes one when empty"`
+		}
+	}
+	type envEditOut struct {
+		Commit  string                `json:"commit" doc:"The commit on main, empty when nothing changed"`
+		Applied store.SettingsApplied `json:"applied" doc:"What Studio applied, and the files that didn't apply, with why"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "editEnvironmentRepositoryFile", Method: http.MethodPut, Path: "/api/environments/{env}/settings/repository/file", Tags: tags,
+		Summary: "Edit a file of the environment's repository",
+		Description: "Commits your edit of a file on main, by you, through the checks a push gets, and applies it. A secret's value is refused: " +
+			"secrets.yaml names secrets, and their values stay in Studio. A paired device needs a passkey check, as the settings do. " +
+			"409 when the file changed since base or the settings live in the database; 422 with the checks' findings when they refuse it.",
+	}, func(ctx context.Context, in *editIn) (*struct{ Body envEditOut }, error) {
+		if s.EnvRepo == nil {
+			return nil, huma.Error503ServiceUnavailable("this Studio keeps no repositories")
+		}
+		if !utf8.ValidString(in.Body.Text) {
+			return nil, huma.Error422UnprocessableEntity("the text is not UTF-8")
+		}
+		file := strings.Trim(in.Body.Path, "/")
+		if file == "" || path.Clean(file) != file || strings.HasPrefix(file, "../") || strings.Contains(file, "\\") {
+			return nil, huma.Error422UnprocessableEntity("give the file's path in the repository, such as network/settings.yaml")
+		}
+		if t, ok := studiorepo.EnvTypeOf(file); ok && (t.Class == studiorepo.Generated || t.Class == studiorepo.Ignored) {
+			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("Studio writes %s (%s); it isn't edited by hand", file, t.About))
+		}
+		if pr := remote.StepUpProblem(ctx); pr != nil {
+			return nil, &huma.ErrorModel{Type: pr.Type, Status: pr.Status, Title: pr.Title, Detail: pr.Detail}
+		}
+		commit, applied, err := s.EnvRepo.EditFile(ctx, in.Env, file, []byte(in.Body.Text), in.Body.Base, in.Body.Message)
+		switch {
+		case errors.Is(err, envrepo.ErrNotInRepository):
+			return nil, huma.Error409Conflict(err.Error())
+		case err != nil:
+			return nil, storageError(apiError(err))
+		}
+		if applied.Pending == nil {
+			applied.Pending = []string{}
+		}
+		return &struct{ Body envEditOut }{envEditOut{Commit: commit, Applied: applied}}, nil
+	})
+
+	// The user's clone pulls and pushes here: on Studio's own address, never the computers'
+	// git.studio.internal, with a password only the host can read (webauth.EnvironmentGitToken).
+	// It has no tier, so a paired device never reaches it (RouteTiers).
+	mux.HandleFunc("/git/environments/{env}/environment.git/{rest...}", s.serveEnvironmentGit)
+}
+
+// serveEnvironmentGit serves the environment's repository to the user's clone.
+func (s *Server) serveEnvironmentGit(w http.ResponseWriter, r *http.Request) {
+	env := r.PathValue("env")
+	_, password, ok := r.BasicAuth()
+	want := s.Auth.EnvironmentGitToken(env)
+	if !ok || want == "" || subtle.ConstantTimeCompare([]byte(password), []byte(want)) != 1 {
+		w.Header().Set("WWW-Authenticate", `Basic realm="Sandbox Studio environment repository"`)
+		http.Error(w, "Sandbox Studio: the environment repository's password is wrong; copy the address from Settings → Environment.", http.StatusUnauthorized)
+		return
+	}
+	if s.Git == nil {
+		http.Error(w, "Sandbox Studio keeps no repositories.", http.StatusNotFound)
+		return
+	}
+	s.Git.ServeEnvironmentGit(w, r, env, r.PathValue("rest"))
+}
+
+// readEnvRepo runs read on the environment's repository.
+func (s *Server) readEnvRepo(ctx context.Context, env string, read func(*git.Repository) error) error {
+	if err := s.checkEnvironment(ctx, env); err != nil {
+		return err
+	}
+	if s.Git == nil {
+		return huma.Error404NotFound(gitreview.ErrNoEnvRepo.Error())
+	}
+	err := s.Git.ReadEnvRepo(env, read)
+	switch {
+	case errors.Is(err, gitreview.ErrNoEnvRepo), errors.Is(err, studiorepo.ErrNotFound):
+		return huma.Error404NotFound(err.Error())
+	case err != nil:
+		return apiError(err)
+	}
+	return nil
+}
+
+// clientAddr is addr as a client dials it: a listener on every address is reached on loopback.
+func clientAddr(addr string) string {
+	switch {
+	case strings.HasPrefix(addr, ":"):
+		return "127.0.0.1" + addr
+	case strings.HasPrefix(addr, "0.0.0.0:"):
+		return "127.0.0.1" + strings.TrimPrefix(addr, "0.0.0.0")
+	case strings.HasPrefix(addr, "[::]:"):
+		return "127.0.0.1" + strings.TrimPrefix(addr, "[::]")
+	}
+	return addr
+}

@@ -4234,6 +4234,42 @@
         ],
         "type": "object"
       },
+      "Diagnostic": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "line": {
+            "description": "1-based; 0 for the file as a whole",
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "error",
+              "warning"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "severity",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "DiagnosticsReport": {
         "additionalProperties": false,
         "properties": {
@@ -4768,6 +4804,38 @@
         ],
         "type": "object"
       },
+      "EditInBody1": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "description": "The blob the edit started from (RepoFile.blob); empty for a new file",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "message": {
+            "description": "The commit message; Studio writes one when empty",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "path": {
+            "description": "The file's path in the repository",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "description": "Its new contents",
+            "maxLength": 1048576,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "text",
+          "base"
+        ],
+        "type": "object"
+      },
       "EditOut": {
         "additionalProperties": false,
         "properties": {
@@ -4872,6 +4940,98 @@
         ],
         "type": "object"
       },
+      "EnvEditOut": {
+        "additionalProperties": false,
+        "properties": {
+          "applied": {
+            "$ref": "#/components/schemas/SettingsApplied",
+            "description": "What Studio applied, and the files that didn't apply, with why"
+          },
+          "commit": {
+            "description": "The commit on main, empty when nothing changed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "applied"
+        ],
+        "type": "object"
+      },
+      "EnvPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "What changes in Studio",
+            "items": {
+              "$ref": "#/components/schemas/PlanItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "problems": {
+            "description": "What the checks find; an error refuses the edit",
+            "items": {
+              "$ref": "#/components/schemas/Diagnostic"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "relaxes": {
+            "description": "It lets more through: saving it needs a passkey check on a paired device",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "problems",
+          "items",
+          "relaxes"
+        ],
+        "type": "object"
+      },
+      "EnvRepoRemote": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "description": "A git clone of it",
+            "type": "string"
+          },
+          "url": {
+            "description": "The repository's address on this computer, with its password: only this computer's Studio serves it, and only to it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "command"
+        ],
+        "type": "object"
+      },
+      "EnvRepoStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "applied": {
+            "$ref": "#/components/schemas/SettingsApplied",
+            "description": "With storage repository: main's commit Studio last applied, and the files that didn't apply, with why"
+          },
+          "storage": {
+            "enum": [
+              "database",
+              "repository"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "storage",
+          "applied"
+        ],
+        "type": "object"
+      },
       "Environment": {
         "additionalProperties": false,
         "properties": {
@@ -4908,6 +5068,14 @@
             ],
             "type": "string"
           },
+          "settingsStorage": {
+            "description": "Where the environment's settings live: database, or repository, the environment's own repository whose files Studio applies (an experiment)",
+            "enum": [
+              "database",
+              "repository"
+            ],
+            "type": "string"
+          },
           "unknown": {
             "description": "What happens to a request that no standing answer, level or reviewer decides: ask holds the action and asks you; deny records the request and fails the action at once, for an environment nobody watches",
             "enum": [
@@ -4924,7 +5092,8 @@
           "blockTrackers",
           "securityLevel",
           "curatedOff",
-          "unknown"
+          "unknown",
+          "settingsStorage"
         ],
         "type": "object"
       },
@@ -13586,6 +13755,46 @@
         ],
         "type": "object"
       },
+      "PlanInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The file's path in the repository",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "description": "Its new contents",
+            "maxLength": 1048576,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "text"
+        ],
+        "type": "object"
+      },
+      "PlanItem": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "relaxes": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "text"
+        ],
+        "type": "object"
+      },
       "PlanPayload": {
         "additionalProperties": false,
         "properties": {
@@ -19244,6 +19453,23 @@
         "properties": {
           "storage": {
             "description": "repository moves the settings into the repository's files; database is the way back",
+            "enum": [
+              "database",
+              "repository"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "storage"
+        ],
+        "type": "object"
+      },
+      "StorageInBody1": {
+        "additionalProperties": false,
+        "properties": {
+          "storage": {
+            "description": "repository moves the settings into the environment's repository; database is the way back",
             "enum": [
               "database",
               "repository"
@@ -36482,6 +36708,464 @@
           "sandboxes"
         ],
         "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/settings/repository": {
+      "get": {
+        "description": "database, or repository: the environment's own repository, whose files Studio applies. With repository, what Studio last applied and what it couldn't.",
+        "operationId": "getEnvironmentSettingsRepository",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvRepoStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Where the environment's settings live",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/settings/repository/file": {
+      "get": {
+        "operationId": "readEnvironmentRepositoryFile",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "main, or a full commit hash; main when empty",
+            "explode": false,
+            "in": "query",
+            "name": "ref",
+            "schema": {
+              "description": "main, or a full commit hash; main when empty",
+              "maxLength": 250,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file's path in the repository",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "The file's path in the repository",
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A file of the environment's repository",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "description": "Commits your edit of a file on main, by you, through the checks a push gets, and applies it. A secret's value is refused: secrets.yaml names secrets, and their values stay in Studio. A paired device needs a passkey check, as the settings do. 409 when the file changed since base or the settings live in the database; 422 with the checks' findings when they refuse it.",
+        "operationId": "editEnvironmentRepositoryFile",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditInBody1"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvEditOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Edit a file of the environment's repository",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/settings/repository/log": {
+      "get": {
+        "operationId": "getEnvironmentRepositoryLog",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A file or folder; the whole repository when empty",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "A file or folder; the whole repository when empty",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Commits to skip, for the next page",
+            "explode": false,
+            "in": "query",
+            "name": "skip",
+            "schema": {
+              "description": "Commits to skip, for the next page",
+              "format": "int64",
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "At most this many; 50 when 0",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "At most this many; 50 when 0",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoLog"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The history of the environment's repository",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/settings/repository/plan": {
+      "post": {
+        "description": "Checks new contents of a file of the environment's repository against main's, and says what would change in Studio. Changes nothing.",
+        "operationId": "planEnvironmentRepositoryFile",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvPlan"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What an edit of an environment file would do",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/settings/repository/remote": {
+      "get": {
+        "description": "The address of the environment's repository on this computer, with its password, and a git clone of it. Only on this computer.",
+        "operationId": "getEnvironmentRepositoryRemote",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvRepoRemote"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Clone the environment's repository",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/environments/{env}/settings/repository/tree": {
+      "get": {
+        "description": "Lists the files of the environment's repository at main or a commit. 404 for an environment that never had one.",
+        "operationId": "getEnvironmentRepository",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "main, or a full commit hash; main when empty",
+            "explode": false,
+            "in": "query",
+            "name": "ref",
+            "schema": {
+              "description": "main, or a full commit hash; main when empty",
+              "maxLength": 250,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoTree"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The files of the environment's repository",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/settings/storage": {
+      "put": {
+        "description": "repository commits the environment's settings as files of its own repository, by Studio: network/ (the level, what becomes of unknown requests, its lasting rules, the local network list and this computer's ports), mcp/\u003cserver\u003e.yaml, forges.yaml, secrets.yaml (names, never values) and notify.yaml. From then on the files on main are the truth: Studio applies them as they change, an edit in Studio is a commit by you, and you may push to it from a clone on this computer. No computer reaches it. database is the way back: the rows are what the files said, and the files stay. Only on this computer.",
+        "operationId": "setEnvironmentSettingsStorage",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageInBody1"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Environment"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move the environment's settings into its repository, or back (an experiment)",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/environments/{env}/teammates": {

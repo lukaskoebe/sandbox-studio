@@ -35,7 +35,8 @@ var tierLists = map[remote.Tier][]string{
 		"listPrivateHosts", "listHostPorts",
 		// chats, teammates, tasks and Lead
 		"listChats", "listSandboxChats", "getChat", "listTeammates", "getTeammate", "teammateTimeline",
-		"getTeammateRepository", "readTeammateRepositoryFile", "getTeammateRepositoryLog", "downloadTeammateRepositoryFile", "getTeammateMemoryStorage", "getTeammateSettingsApplied",
+		"getTeammateRepository", "readTeammateRepositoryFile", "getEnvironmentSettingsRepository", "getEnvironmentRepository",
+		"readEnvironmentRepositoryFile", "getEnvironmentRepositoryLog", "planEnvironmentRepositoryFile", "getTeammateRepositoryLog", "downloadTeammateRepositoryFile", "getTeammateMemoryStorage", "getTeammateSettingsApplied",
 		"listTeammateArtifacts", "getTeammateArtifact", "downloadTeammateArtifact", "downloadTeammateActivity", "listHeartbeats", "listTeammateTasks",
 		"listTeammateTaskRuns", "listTaskRuns", "listRoutines", "getTeammateTurns", "getLead", "getLeadDay", "getLeadPlan", "listLeadAsks", "listLeadOrders", "listLeadPlans",
 		// memory
@@ -103,7 +104,7 @@ var tierLists = map[remote.Tier][]string{
 		// pushes and pull requests
 		"openPullRequest", "pushAgain", "revertApproval",
 		// rules and security levels
-		"createRule", "updateRule", "deleteRule", "revokeGrant", "setSecurityLevel", "setUnknown", "setTeammateSecurityLevel",
+		"createRule", "updateRule", "deleteRule", "revokeGrant", "editEnvironmentRepositoryFile", "setSecurityLevel", "setUnknown", "setTeammateSecurityLevel",
 		// teammates
 		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setTeammateRepository", "checkTeammateMemoryStorage", "setTeammateMemoryStorage", "setTeammateSettingsStorage", "setLeadSettings",
 		"setTeammateTurns",
@@ -135,6 +136,8 @@ var tierLists = map[remote.Tier][]string{
 		"getSecretValue", "listHostFolders", "getHostLogins", "getHostCodexAccount", "listHostOpencodeKeys", "importOpencodeKey",
 		// what opens the host and the LAN to computers, and commit signing
 		"setHostPorts", "setPrivateHosts", "setGitSigning", "setSSHAccess",
+		// the environment's settings repository: moving them, and the clone's password
+		"setEnvironmentSettingsStorage", "getEnvironmentRepositoryRemote",
 		// the Studio process, its log, and its own browser sessions
 		"createDiagnosticsReport", "setAutostart", "restart", "shutdown", "listWebSessions", "signOutEverywhere",
 		// DevTools and keyed preview hosts

@@ -36,6 +36,7 @@ import (
 	"time"
 
 	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentbin"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
@@ -53,6 +54,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/credentials"
 	"github.com/lukaskoebe/sandbox-studio/internal/dnsproxy"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
+	"github.com/lukaskoebe/sandbox-studio/internal/envrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
@@ -874,6 +876,20 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess,
 		Budget: turns, Reminders: rem, Notify: notifier}
 	notifier.Call, notifier.Describe, notifier.Who = apiServer.NotifyCaller(), apiServer.NotifyApproval, apiServer.NotifyWho
+	// An environment's settings can live in a repository of its own, which the user clones on
+	// this computer: the files on main are the truth, applied as they land (internal/envrepo).
+	envRepo := &envrepo.Service{Store: st, Repos: gitRemote, Files: api.EnvFiles{S: apiServer}, Log: log.With("component", "envrepo"),
+		User: func(ctx context.Context) object.Signature {
+			return memRepo.Signature(ctx, store.Teammate{}, memrepo.ByUser)
+		},
+		Changed: func(envID string) {
+			for _, topic := range []string{events.TopicRules, events.TopicSecrets, events.TopicMCP, events.TopicNotify} {
+				bus.Publish(events.Event{Topic: topic, EnvironmentID: envID})
+			}
+		}}
+	apiServer.EnvRepo = envRepo
+	gitRemote.EnvLanded, gitRemote.EnvProposal = envRepo.Landed, envRepo.Proposal
+	go envRepo.CatchUp(ctx)
 	notifier.Origin = func() string {
 		if u := remoteAccess.URL(); u != "" {
 			return u

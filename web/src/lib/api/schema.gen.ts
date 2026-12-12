@@ -3481,6 +3481,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/settings/repository": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the environment's settings live
+         * @description database, or repository: the environment's own repository, whose files Studio applies. With repository, what Studio last applied and what it couldn't.
+         */
+        get: operations["getEnvironmentSettingsRepository"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/settings/repository/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A file of the environment's repository */
+        get: operations["readEnvironmentRepositoryFile"];
+        /**
+         * Edit a file of the environment's repository
+         * @description Commits your edit of a file on main, by you, through the checks a push gets, and applies it. A secret's value is refused: secrets.yaml names secrets, and their values stay in Studio. A paired device needs a passkey check, as the settings do. 409 when the file changed since base or the settings live in the database; 422 with the checks' findings when they refuse it.
+         */
+        put: operations["editEnvironmentRepositoryFile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/settings/repository/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The history of the environment's repository */
+        get: operations["getEnvironmentRepositoryLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/settings/repository/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What an edit of an environment file would do
+         * @description Checks new contents of a file of the environment's repository against main's, and says what would change in Studio. Changes nothing.
+         */
+        post: operations["planEnvironmentRepositoryFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/settings/repository/remote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Clone the environment's repository
+         * @description The address of the environment's repository on this computer, with its password, and a git clone of it. Only on this computer.
+         */
+        get: operations["getEnvironmentRepositoryRemote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/settings/repository/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The files of the environment's repository
+         * @description Lists the files of the environment's repository at main or a commit. 404 for an environment that never had one.
+         */
+        get: operations["getEnvironmentRepository"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/settings/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move the environment's settings into its repository, or back (an experiment)
+         * @description repository commits the environment's settings as files of its own repository, by Studio: network/ (the level, what becomes of unknown requests, its lasting rules, the local network list and this computer's ports), mcp/<server>.yaml, forges.yaml, secrets.yaml (names, never values) and notify.yaml. From then on the files on main are the truth: Studio applies them as they change, an edit in Studio is a commit by you, and you may push to it from a clone on this computer. No computer reaches it. database is the way back: the rows are what the files said, and the files stay. Only on this computer.
+         */
+        put: operations["setEnvironmentSettingsStorage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates": {
         parameters: {
             query?: never;
@@ -6837,6 +6975,19 @@ export interface components {
             host: string;
             url: string;
         };
+        Diagnostic: {
+            code: string;
+            commit?: string;
+            /**
+             * Format: int64
+             * @description 1-based; 0 for the file as a whole
+             */
+            line?: number;
+            message: string;
+            path: string;
+            /** @enum {string} */
+            severity: "error" | "warning";
+        };
         DiagnosticsReport: {
             /** Format: date-time */
             createdAt: string;
@@ -7084,6 +7235,16 @@ export interface components {
             /** @description Its new contents */
             text: string;
         };
+        EditInBody1: {
+            /** @description The blob the edit started from (RepoFile.blob); empty for a new file */
+            base: string;
+            /** @description The commit message; Studio writes one when empty */
+            message?: string;
+            /** @description The file's path in the repository */
+            path: string;
+            /** @description Its new contents */
+            text: string;
+        };
         EditOut: {
             /** @description The commit on main, empty when nothing changed */
             commit: string;
@@ -7126,6 +7287,32 @@ export interface components {
             /** Format: double */
             y: number;
         };
+        EnvEditOut: {
+            /** @description What Studio applied, and the files that didn't apply, with why */
+            applied: components["schemas"]["SettingsApplied"];
+            /** @description The commit on main, empty when nothing changed */
+            commit: string;
+        };
+        EnvPlan: {
+            /** @description What changes in Studio */
+            items: components["schemas"]["PlanItem"][] | null;
+            /** @description What the checks find; an error refuses the edit */
+            problems: components["schemas"]["Diagnostic"][] | null;
+            /** @description It lets more through: saving it needs a passkey check on a paired device */
+            relaxes: boolean;
+        };
+        EnvRepoRemote: {
+            /** @description A git clone of it */
+            command: string;
+            /** @description The repository's address on this computer, with its password: only this computer's Studio serves it, and only to it */
+            url: string;
+        };
+        EnvRepoStatus: {
+            /** @description With storage repository: main's commit Studio last applied, and the files that didn't apply, with why */
+            applied: components["schemas"]["SettingsApplied"];
+            /** @enum {string} */
+            storage: "database" | "repository";
+        };
         Environment: {
             blockTrackers: boolean;
             /** Format: date-time */
@@ -7139,6 +7326,11 @@ export interface components {
              * @enum {string}
              */
             securityLevel: "locked" | "guarded" | "assisted" | "open";
+            /**
+             * @description Where the environment's settings live: database, or repository, the environment's own repository whose files Studio applies (an experiment)
+             * @enum {string}
+             */
+            settingsStorage: "database" | "repository";
             /**
              * @description What happens to a request that no standing answer, level or reviewer decides: ask holds the action and asks you; deny records the request and fails the action at once, for an environment nobody watches
              * @enum {string}
@@ -10190,6 +10382,17 @@ export interface components {
             state: "drafting" | "asking" | "proposed" | "running" | "done" | "cancelled" | "failed";
             title: string;
         };
+        PlanInBody: {
+            /** @description The file's path in the repository */
+            path: string;
+            /** @description Its new contents */
+            text: string;
+        };
+        PlanItem: {
+            path: string;
+            relaxes?: boolean;
+            text: string;
+        };
         PlanPayload: {
             /** @description Of the steps; the approval holds only while the plan has them */
             digest: string;
@@ -12283,6 +12486,13 @@ export interface components {
         StorageInBody: {
             /**
              * @description repository moves the settings into the repository's files; database is the way back
+             * @enum {string}
+             */
+            storage: "database" | "repository";
+        };
+        StorageInBody1: {
+            /**
+             * @description repository moves the settings into the environment's repository; database is the way back
              * @enum {string}
              */
             storage: "database" | "repository";
@@ -22034,6 +22244,289 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionLines"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getEnvironmentSettingsRepository: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvRepoStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    readEnvironmentRepositoryFile: {
+        parameters: {
+            query: {
+                /** @description main, or a full commit hash; main when empty */
+                ref?: string;
+                /** @description The file's path in the repository */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoFile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    editEnvironmentRepositoryFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditInBody1"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvEditOut"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getEnvironmentRepositoryLog: {
+        parameters: {
+            query?: {
+                /** @description A file or folder; the whole repository when empty */
+                path?: string;
+                /** @description Commits to skip, for the next page */
+                skip?: number;
+                /** @description At most this many; 50 when 0 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoLog"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    planEnvironmentRepositoryFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvPlan"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getEnvironmentRepositoryRemote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvRepoRemote"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getEnvironmentRepository: {
+        parameters: {
+            query?: {
+                /** @description main, or a full commit hash; main when empty */
+                ref?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoTree"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setEnvironmentSettingsStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageInBody1"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Environment"];
                 };
             };
             /** @description Error */

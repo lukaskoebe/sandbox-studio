@@ -10,6 +10,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 )
 
 // A teammate's settings in its Studio repository (docs/design/studio-repository.md#settings-as-files):
@@ -20,7 +21,19 @@ import (
 // settingsEdit runs write, which changes settings rows of the teammates, and commits them into
 // their repositories where their settings live there, under the repositories' locks. A commit
 // the checks refuse puts the rows back, and is configrepo.ErrRefused (422 through apiError).
+//
+// The environment's files follow too, where its settings live in its repository: the
+// environment's lock is taken first, then the teammates'.
 func (s *Server) settingsEdit(ctx context.Context, env string, teammateIDs []string, write func(context.Context) error) error {
+	if s.EnvRepo != nil {
+		return s.EnvRepo.Edit(ctx, env, studiorepo.AnswerOf(ctx), func(ctx context.Context) error {
+			return s.teammatesEdit(ctx, env, teammateIDs, write)
+		})
+	}
+	return s.teammatesEdit(ctx, env, teammateIDs, write)
+}
+
+func (s *Server) teammatesEdit(ctx context.Context, env string, teammateIDs []string, write func(context.Context) error) error {
 	if s.SettingsRepo == nil {
 		return write(ctx)
 	}

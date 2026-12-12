@@ -24,6 +24,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/caddyrule"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/envrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
@@ -74,10 +75,13 @@ type Server struct {
 	// SettingsRepo keeps teammates' settings in their Studio repositories (internal/configrepo);
 	// nil: they live in the database.
 	SettingsRepo *configrepo.Service
-	Lead         *lead.Service // writes the environments' days; its endpoints answer 503 without it
-	Log          *slog.Logger
-	Addr         string       // the address Studio listens on, used to build preview URLs
-	Guest        SessionGuest // agent sessions' guest channel; Sandboxes.Hub when nil
+	// EnvRepo keeps environments' settings in their own repositories (internal/envrepo); nil:
+	// they live in the database.
+	EnvRepo *envrepo.Service
+	Lead    *lead.Service // writes the environments' days; its endpoints answer 503 without it
+	Log     *slog.Logger
+	Addr    string       // the address Studio listens on, used to build preview URLs
+	Guest   SessionGuest // agent sessions' guest channel; Sandboxes.Hub when nil
 	// Integrations settle the approvals they raise; Git is the git review remote among them.
 	Integrations integrations.Set
 	Git          *gitreview.Service
@@ -152,6 +156,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	api.UseMiddleware(func(hc huma.Context, next func(huma.Context)) {
 		next(huma.WithContext(hc, memrepo.WithCommitter(hc.Context(), memrepo.Committer{By: memrepo.ByUser})))
 	})
+	api.UseMiddleware(s.envEditMiddleware(api))
 	api.OpenAPI().OnAddOperation = append(api.OpenAPI().OnAddOperation, addTier)
 	s.registerEnvironments(api)
 	s.registerBuilds(api)
@@ -189,6 +194,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerArtifacts(api, mux)
 	s.registerMemoryStorage(api)
 	s.registerSettingsStorage(api)
+	s.registerEnvironmentRepo(api, mux)
 	s.registerProviderModels(api)
 	s.registerTasks(api)
 	s.registerRoutines(api)
