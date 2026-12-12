@@ -3579,6 +3579,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/settings/repository/remote/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the clone's password
+         * @description Gives the environment repository's clones a new password: whatever read the old one signs in no more. A clone with Studio's credential helper takes the new one by itself. Only on this computer.
+         */
+        post: operations["rotateEnvironmentRepositoryPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/settings/repository/tree": {
         parameters: {
             query?: never;
@@ -7302,9 +7322,11 @@ export interface components {
             relaxes: boolean;
         };
         EnvRepoRemote: {
-            /** @description A git clone of it */
+            /** @description A git clone of it that asks helper for the password */
             command: string;
-            /** @description The repository's address on this computer, with its password: only this computer's Studio serves it, and only to it */
+            /** @description The clone's credential helper: studio git-credential, which reads the password from Studio's data folder, so the clone never holds it. For a clone made before, set it with git config credential.helper and credential.useHttpPath true */
+            helper: string;
+            /** @description The repository's address on this computer: only this computer's Studio serves it, and only to it. It holds no password */
             url: string;
         };
         EnvRepoStatus: {
@@ -22438,6 +22460,38 @@ export interface operations {
         };
     };
     getEnvironmentRepositoryRemote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvRepoRemote"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    rotateEnvironmentRepositoryPassword: {
         parameters: {
             query?: never;
             header?: never;

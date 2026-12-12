@@ -250,16 +250,6 @@ func ControlToken(key []byte) string {
 	return base64.RawURLEncoding.EncodeToString(sum)
 }
 
-// EnvironmentGitToken is the password of the user's clone of an environment's repository
-// (docs/design/studio-repository.md#phase-5): derived from the install key, so only what can
-// read the key, the host's Studio and its user, has it. Empty without a key.
-func (a *Auth) EnvironmentGitToken(env string) string {
-	if a == nil || len(a.key) != 32 {
-		return ""
-	}
-	return base64.RawURLEncoding.EncodeToString(mac(a.key, "environment-git/v1", []byte(env)))
-}
-
 // Middleware serves the exact authentication endpoints, protects every other
 // /api path, and gates preview hosts with their separate preview cookie.
 func (a *Auth) Middleware(next http.Handler) http.Handler {

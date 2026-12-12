@@ -173,6 +173,25 @@ function CloneCommand({ env }: { env: string }) {
     }
     setCommand(res.data.command)
   }
+  const rotate = async () => {
+    setLoading(true)
+    const res = await fetchClient.POST(
+      "/api/environments/{env}/settings/repository/remote/password",
+      { params: { path: { env } } }
+    )
+    setLoading(false)
+    if (res.error) {
+      toast.error("Could not change the password", {
+        description: errorMessage(res.error),
+      })
+      return
+    }
+    setCommand(res.data.command)
+    toast.success("The clone has a new password", {
+      description:
+        "Clones with Studio's credential helper take it by themselves.",
+    })
+  }
   if (!command) {
     return (
       <div>
@@ -207,9 +226,17 @@ function CloneCommand({ env }: { env: string }) {
         </Button>
       </div>
       <p className="text-caption text-muted-foreground">
-        The address holds the repository&apos;s password: keep it on this
-        computer. A push is checked, answered with its plan, and applied.
+        The clone asks Studio&apos;s credential helper for its password, which
+        stays in Studio&apos;s data folder. Clone it outside the folders you
+        share with computers: a computer that can write to a clone can change
+        what it runs. A push is checked, answered with its plan, and applied.
       </p>
+      <div>
+        <Button size="sm" variant="ghost" disabled={loading} onClick={rotate}>
+          {loading && <Spinner />}
+          New password
+        </Button>
+      </div>
     </div>
   )
 }

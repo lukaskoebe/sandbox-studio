@@ -3,12 +3,13 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -133,8 +134,9 @@ type EnvRepoStatus struct {
 
 // EnvRepoRemote is how the user clones the environment's repository on this computer.
 type EnvRepoRemote struct {
-	URL     string `json:"url" doc:"The repository's address on this computer, with its password: only this computer's Studio serves it, and only to it"`
-	Command string `json:"command" doc:"A git clone of it"`
+	URL     string `json:"url" doc:"The repository's address on this computer: only this computer's Studio serves it, and only to it. It holds no password"`
+	Command string `json:"command" doc:"A git clone of it that asks helper for the password"`
+	Helper  string `json:"helper" doc:"The clone's credential helper: studio git-credential, which reads the password from Studio's data folder, so the clone never holds it. For a clone made before, set it with git config credential.helper and credential.useHttpPath true"`
 }
 
 // EnvPlan is what an edit of an environment file would do.
@@ -207,15 +209,17 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 		Summary:     "Clone the environment's repository",
 		Description: "The address of the environment's repository on this computer, with its password, and a git clone of it. Only on this computer.",
 	}, func(ctx context.Context, in *envIn) (*struct{ Body EnvRepoRemote }, error) {
-		if _, err := s.Store.Environment(ctx, in.Env); err != nil {
-			return nil, apiError(err)
-		}
-		token := s.Auth.EnvironmentGitToken(in.Env)
-		if token == "" || s.Addr == "" {
-			return nil, huma.Error503ServiceUnavailable("this Studio serves no repositories to clone")
-		}
-		u := "http://studio:" + token + "@" + clientAddr(s.Addr) + "/git/environments/" + in.Env + "/environment.git"
-		return &struct{ Body EnvRepoRemote }{EnvRepoRemote{URL: u, Command: "git clone " + u + " studio-environment"}}, nil
+		out, err := s.envRepoRemote(ctx, in.Env, false)
+		return &struct{ Body EnvRepoRemote }{out}, err
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "rotateEnvironmentRepositoryPassword", Method: http.MethodPost, Path: "/api/environments/{env}/settings/repository/remote/password", Tags: tags,
+		Summary:     "Change the clone's password",
+		Description: "Gives the environment repository's clones a new password: whatever read the old one signs in no more. A clone with Studio's credential helper takes the new one by itself. Only on this computer.",
+	}, func(ctx context.Context, in *envIn) (*struct{ Body EnvRepoRemote }, error) {
+		out, err := s.envRepoRemote(ctx, in.Env, true)
+		return &struct{ Body EnvRepoRemote }{out}, err
 	})
 
 	type repoIn struct {
@@ -412,7 +416,7 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 	})
 
 	// The user's clone pulls and pushes here: on Studio's own address, never the computers'
-	// git.studio.internal, with a password only the host can read (webauth.EnvironmentGitToken).
+	// git.studio.internal, with a password only the host can read (gitreview.EnvClonePassword).
 	// It has no tier, so a paired device never reaches it (RouteTiers).
 	mux.HandleFunc("GET /git/environments/{env}/environment.git/{rest...}", s.serveEnvironmentGit)
 	mux.HandleFunc("POST /git/environments/{env}/environment.git/{rest...}", s.serveEnvironmentGit)
@@ -451,18 +455,49 @@ func envFileTier(p string) remote.Tier {
 	return remote.Local
 }
 
+// envRepoRemote is the clone's address and command, with a new password first when rotate.
+func (s *Server) envRepoRemote(ctx context.Context, env string, rotate bool) (EnvRepoRemote, error) {
+	if _, err := s.Store.Environment(ctx, env); err != nil {
+		return EnvRepoRemote{}, apiError(err)
+	}
+	if s.Git == nil || s.Git.RepoDir == "" || s.Addr == "" {
+		return EnvRepoRemote{}, huma.Error503ServiceUnavailable("this Studio serves no repositories to clone")
+	}
+	var err error
+	if rotate {
+		_, err = s.Git.RotateEnvClonePassword(env)
+	} else {
+		_, err = s.Git.EnvClonePassword(env)
+	}
+	if err != nil {
+		return EnvRepoRemote{}, apiError(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		exe = "studio"
+	}
+	helper := "!" + shellQuote(filepath.ToSlash(exe)) + " git-credential " + shellQuote(filepath.ToSlash(s.Git.RepoDir))
+	u := "http://" + clientAddr(s.Addr) + "/git/environments/" + env + "/environment.git"
+	cmd := "git clone -c credential.helper= -c " + shellQuote("credential.helper="+helper) + " -c credential.useHttpPath=true " + u + " studio-environment"
+	return EnvRepoRemote{URL: u, Command: cmd, Helper: helper}, nil
+}
+
+// shellQuote quotes s for a POSIX shell.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 // serveEnvironmentGit serves the environment's repository to the user's clone.
 func (s *Server) serveEnvironmentGit(w http.ResponseWriter, r *http.Request) {
 	env := r.PathValue("env")
-	_, password, ok := r.BasicAuth()
-	want := s.Auth.EnvironmentGitToken(env)
-	if !ok || want == "" || subtle.ConstantTimeCompare([]byte(password), []byte(want)) != 1 {
-		w.Header().Set("WWW-Authenticate", `Basic realm="Sandbox Studio environment repository"`)
-		http.Error(w, "Sandbox Studio: the environment repository's password is wrong; copy the address from Settings → Environment.", http.StatusUnauthorized)
-		return
-	}
 	if s.Git == nil {
 		http.Error(w, "Sandbox Studio keeps no repositories.", http.StatusNotFound)
+		return
+	}
+	_, password, ok := r.BasicAuth()
+	if !ok || !s.Git.CheckEnvClonePassword(env, password) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="Sandbox Studio environment repository"`)
+		http.Error(w, "Sandbox Studio: the environment repository's password is wrong; clone it with the command from Settings → Environment, which asks Studio for it.", http.StatusUnauthorized)
 		return
 	}
 	s.Git.ServeEnvironmentGit(w, r, env, r.PathValue("rest"))

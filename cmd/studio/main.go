@@ -203,6 +203,8 @@ func main() {
 		os.Exit(runMSBSandboxID(flag.Args()[1:]))
 	case "msb-backup": // for the backups of msb's database, which Studio's process can't read either
 		os.Exit(runMSBBackup(flag.Args()[1:]))
+	case "git-credential": // the credential helper of the user's clone of an environment's repository
+		os.Exit(runGitCredential(flag.Args()[1:]))
 	case "pair":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		status := runPair(ctx, os.Stdin, os.Stdout, os.Stderr, flag.Args()[1:])

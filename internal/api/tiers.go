@@ -139,7 +139,7 @@ var tierLists = map[remote.Tier][]string{
 		// what opens the host and the LAN to computers, and commit signing
 		"setHostPorts", "setPrivateHosts", "setGitSigning", "setSSHAccess",
 		// the environment's settings repository: moving them, and the clone's password
-		"setEnvironmentSettingsStorage", "getEnvironmentRepositoryRemote",
+		"setEnvironmentSettingsStorage", "getEnvironmentRepositoryRemote", "rotateEnvironmentRepositoryPassword",
 		// the Studio process, its log, and its own browser sessions
 		"createDiagnosticsReport", "setAutostart", "restart", "shutdown", "listWebSessions", "signOutEverywhere",
 		// DevTools and keyed preview hosts

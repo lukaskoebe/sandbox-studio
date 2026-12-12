@@ -4997,17 +4997,22 @@
         "additionalProperties": false,
         "properties": {
           "command": {
-            "description": "A git clone of it",
+            "description": "A git clone of it that asks helper for the password",
+            "type": "string"
+          },
+          "helper": {
+            "description": "The clone's credential helper: studio git-credential, which reads the password from Studio's data folder, so the clone never holds it. For a clone made before, set it with git config credential.helper and credential.useHttpPath true",
             "type": "string"
           },
           "url": {
-            "description": "The repository's address on this computer, with its password: only this computer's Studio serves it, and only to it",
+            "description": "The repository's address on this computer: only this computer's Studio serves it, and only to it. It holds no password",
             "type": "string"
           }
         },
         "required": [
           "url",
-          "command"
+          "command",
+          "helper"
         ],
         "type": "object"
       },
@@ -24763,7 +24768,7 @@
         "tags": [
           "network"
         ],
-        "x-studio-tier": "steer"
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/export": {
@@ -37051,6 +37056,51 @@
           }
         },
         "summary": "Clone the environment's repository",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/environments/{env}/settings/repository/remote/password": {
+      "post": {
+        "description": "Gives the environment repository's clones a new password: whatever read the old one signs in no more. A clone with Studio's credential helper takes the new one by itself. Only on this computer.",
+        "operationId": "rotateEnvironmentRepositoryPassword",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvRepoRemote"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change the clone's password",
         "tags": [
           "environments"
         ],

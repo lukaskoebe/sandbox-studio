@@ -133,9 +133,41 @@ func TestEnvironmentSettingsRepository(t *testing.T) {
 		t.Fatalf("README.md: %d %s", rec.Code, rec.Body)
 	}
 
-	// The clone's route wants the host's password; without an install key there is none.
-	if rec := do(h, "GET", testOrigin+"/git/environments/"+env.ID+"/environment.git/info/refs?service=git-upload-pack", ""); rec.Code != http.StatusUnauthorized {
+	// The clone's route wants the clone's password, which the clone never holds: its command
+	// sets up Studio's credential helper. A new password locks the old one out.
+	refs := testOrigin + "/git/environments/" + env.ID + "/environment.git/info/refs?service=git-upload-pack"
+	if rec := do(h, "GET", refs, ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("the git route without a password: %d", rec.Code)
+	}
+	remoteOut := decode[EnvRepoRemote](t, do(h, "GET", repo+"/remote", ""))
+	if strings.Contains(remoteOut.URL, "@") || !strings.Contains(remoteOut.Command, "git-credential") || !strings.Contains(remoteOut.Command, "credential.useHttpPath=true") {
+		t.Fatalf("the clone's remote: %+v", remoteOut)
+	}
+	pw, err := s.Git.EnvClonePassword(env.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(remoteOut.Command, pw) {
+		t.Fatal("the clone command holds the password")
+	}
+	withPassword := func(pw string) int {
+		r := httptest.NewRequest("GET", refs, nil)
+		r.SetBasicAuth("studio", pw)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := withPassword(pw); code != http.StatusOK {
+		t.Fatalf("the clone's password: %d", code)
+	}
+	if rec := do(h, "POST", repo+"/remote/password", ""); rec.Code != http.StatusOK {
+		t.Fatalf("a new password: %d %s", rec.Code, rec.Body)
+	}
+	if code := withPassword(pw); code != http.StatusUnauthorized {
+		t.Fatalf("the old password after a new one: %d", code)
+	}
+	if TierOf("rotateEnvironmentRepositoryPassword") != remote.Local {
+		t.Error("a device may change the clone's password")
 	}
 
 	// Moving back: the database is the truth, a page writes no files.
