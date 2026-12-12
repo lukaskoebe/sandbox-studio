@@ -321,20 +321,28 @@ The user can give a task a schedule, in the Studio host's local time (`internal/
 
 - `paused: true` keeps the schedule and stops the runs. `sandboxId` picks the sandbox the runs
   go to; empty means the teammate's latest. `removeSchedule: true` on a `PUT` removes it; a `PUT`
-  that sends a schedule without `until`, `runs` or `quiet` keeps theirs.
+  that sends a schedule without `until`, `runs`, `quiet`, `model` or `thread` keeps theirs.
+- **One thread.** `thread` is `same` (the default, also when absent, for schedules from before
+  too) or `new`. With `same` every run goes into the task's thread (`runChatId`), and the
+  agent keeps its conversation from run to run; with `new` each run opens a chat of its own. See
+  [the task's thread](#the-tasks-thread).
 - **An end.** `until` (YYYY-MM-DD) is the last day it runs, `runs` (1 to 1000) how many runs it
   starts. `scheduleRuns` counts the runs since the schedule was set; past its end the task has
   no `nextRunAt` and the list says "1 of 1 runs · ended".
-- **Quiet runs.** With `quiet: true` ("Only tell me when something changed") a run whose first
+- **Quiet runs.** With `quiet: true` ("Only tell me when something changed") a run whose own
   turn raised no card, made no MCP write call, pushed nothing and changed no files is marked
-  quiet (`quiet` on the chat and the run), from Studio's records, not the agent's word. Its chat
-  isn't unread and chat lists say "Quiet run"; the tasks sheet folds quiet runs into one line
-  and counts them. See [scheduled-tasks](design/scheduled-tasks.md#ends-and-quiet-runs).
+  quiet (`quiet` on the run and its message), from Studio's records, not the agent's word.
+  Quiet is judged per run (`task_runs.turn_seq` is the turn of its chat a run went into), and
+  a chat is as quiet as its latest run: a quiet chat isn't unread, chat lists say "Quiet run",
+  nothing is sent to the user's notification channel, and the thread folds the run to its
+  divider. A later turn of the user's in the thread ends its latest run's quiet. The tasks sheet
+  folds quiet runs into one line and counts them. See
+  [scheduled-tasks](design/scheduled-tasks.md#ends-and-quiet-runs).
 - **Jitter.** A repeating task runs a few whole minutes from its set times, the same for the
   task every time: a hash of its ID picks 0 to 20 minutes later for `hours`, and 0 to 10 minutes
   *earlier* for `days`, so a set time's result is there by that time; `once` runs at its time
   (`tasks.Jitter`). Tasks set to a round hour so don't all start in the same tick. `nextRunAt`,
-  the Routines row and the run's chat title show the real minute; the task dialog says "around
+  the Routines row and the run's divider show the real minute; the task dialog says "around
   09:00". A later set time is next only while it hasn't passed, so a `nextRunAt` kept from
   before the jitter runs once; an earlier run looks for the next set time past itself plus its
   jitter, so the run at 08:53 doesn't find 09:00 next. The scheduler's due times (`dueTimes`)
@@ -358,17 +366,54 @@ A due run:
   the reason clears it starts, and the skip becomes the run. Past the hour it is logged `missed`
   with that reason and the schedule moves on. Studio restarted meanwhile carries the wait on;
 - other reasons, such as an agent that can't be planned, skip the run at once with why;
-- waits while the teammate is busy: a turn running in the sandbox, approvals waiting there, or
-  the task's previous run still running. Cards the agent waits on no answer to don't count:
+- goes into the task's previous run when that still works: as a message into its turn ("The
+  next scheduled run of this task is due while you still work on the last one…"), marked
+  `steered`, or, while the user's turn runs in the thread, as the next turn after it. It is
+  logged `started` with that chat. Run now waits for the previous run instead (a 409);
+- waits while the teammate is busy: a turn running in the sandbox or approvals waiting there.
+  Cards the agent waits on no answer to don't count:
   a watch's news, a report to send, a refused secret, memory to share or a memory conflict
   (`NoWait` on the approval kind). It tries again every minute for up to 30 minutes, then
   is skipped and logged with why;
-- otherwise starts a new chat, titled after the task and the time ("CI triage · Mon 20 Oct
-  09:00"), with the fixed message "Scheduled run of your task below. Do it now, then report
-  what you did in a short final message. Record anything the next run should know with
-  task_add_note." and the task inside `<studio-tasks>` tags. The chat's `taskId` names the task:
-  the chat list marks it as scheduled, its title stays, and memory leaves it out, as it does
-  heartbeats.
+- otherwise sends the run into the task's thread, or a new chat titled after the task and the
+  time ("CI triage · Mon 20 Oct 09:00") for `thread: new`, with the fixed message "Scheduled
+  run of your task below. Do it now, then report what you did in a short final message. Record
+  anything the next run should know with task_add_note.", a line on how the conversation
+  stands, and the task inside `<studio-tasks>` tags. The chat's `taskId` names the task: the
+  chat list marks it as scheduled, its title stays, and memory leaves it out, as it does
+  heartbeats. The run's message carries `run` (`chat.FromRun`: task, run, due time), which
+  the thread shows as a divider, "Scheduled run · Mon 09:00", with Studio's message folded
+  under it ("Run now · …" for Run now).
+
+A run's or a check-in's agent is released a minute after its turn ends (`runIdle`) instead of
+holding one of the computer's agent slots for 30 minutes; a message of the user's in the chat
+gives it the usual 30.
+
+#### The task's thread
+
+The thread is a chat titled after the task, made by the first run of a `thread: same`
+schedule and kept in `teammate_tasks.run_chat_id`. A thread that was deleted, moved to the
+terminal, lost its session, or is on another computer or harness than the run is replaced by a
+new one; switching the schedule to `new` and back goes on in the old thread.
+
+Each run continues the agent's conversation: it resumes the thread's ACP session. Studio keeps
+the context small (`internal/heartbeat/thread.go`):
+
+- **Compacted at half.** When a run's turn ends with its context at least half full (the
+  turn's `usage_update` `used` and `size`, [harnesses](harnesses.md#context-and-compacting)),
+  Studio queues `/compact` into the thread, which every harness's agent takes
+  (`harness.Compactor`). It goes right after the run, marked `run.compact`: the thread shows it
+  as a line of the run's, and it isn't news. Claude Code and Codex compact on their own only
+  near the limit, so a scheduled task keeps half its window for its own work.
+- **A new session otherwise.** A run that still finds the context half full (the compaction
+  didn't happen or didn't help), or a thread none of whose turns said how full the context is,
+  starts a new session of the agent's in the same thread (`chat.Service.NewSession`): Studio
+  stops the thread's agent and forgets its session. That run's message carries the last run's
+  final message (up to 2 KB) in `<studio-last-run>` tags and, for a task in the Studio
+  repository, the path of its notes (`~/studio/tasks/<name>/notes/`); its divider says "new
+  session".
+
+The thread's runs are its turns: the chat loads a long thread in pages, as any chat.
 
 The schedule moves on just before the chat starts, so a crash at that moment loses the run rather
 than running it twice when Studio comes back, and a one-off task lost this way stays open with no
@@ -474,6 +519,8 @@ the live watches of the teammate's computers. Without `teammateId` it lists ever
 Each row has its `kind` (`checkin`, `schedule`, `reminder`, `watch`) and the `id` its own
 endpoints take, a `state`, who set it (`setBy`), its schedule, next and last time, and where it
 writes. A schedule the teammate proposed is a card until the user allows it; then it is a row.
+A repeating task's row says "one thread" or "a thread per run" after its schedule; the task
+dialog's **Continue in one thread** switch sets it.
 
 A scheduled task whose latest run was skipped or missed has a `problem`: the run's time and
 reason, `retryUntil` while Studio still tries it, and the `fix` that would clear what holds the

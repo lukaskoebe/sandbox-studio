@@ -27,7 +27,7 @@ the [turn budget](#turn-budget) and [reminders](#reminders), below section 8. Th
 section 4 (the teammate proposes schedules now) and section 5 (a `PUT` keeps what it leaves out).
 
 A task on a teammate's list can get a schedule. At the scheduled time, the teammate works on
-that task in a chat of its own: once, on a date and time, or again and again (on some days at
+that task in the task's thread ([below](#runs-continue-one-thread)): once, on a date and time, or again and again (on some days at
 a time, or every few hours). Examples: "every weekday at 09:00, read the CI failures of the
 night and open a fix", "on 2026-10-24 at 14:00, check that the release went out", "every 4
 hours from 8 to 20, update the dependency report".
@@ -194,16 +194,42 @@ Built 2026-12-08. Every schedule may have an end and may be quiet (`internal/tas
   - pushed nothing;
   - changed no files: the turn's snapshot shows none, and a turn without one counts as changed.
 
-  A quiet run's chat gets `quiet: true` (`chats.quiet`, and `task_runs.quiet`). It is not
-  unread on the web and not news in the TUI; chat lists say "Quiet run" where they say
-  "Scheduled". A later turn in it, the user's or the agent's own, ends the quiet. Run now is never
-  quiet: the user asked for it. The tasks sheet folds a task's quiet runs in a row into one
+  Quiet is judged per run since runs share a thread ([below](#runs-continue-one-thread)): the
+  run (`task_runs.quiet`), its message (`run.quiet`) and the chat (`chats.quiet`, as quiet as
+  its latest run) are marked. A quiet chat is not unread on the web and not news in the TUI;
+  chat lists say "Quiet run" where they say "Scheduled". A later turn of the user's or the
+  agent's own in the thread ends the latest run's quiet. Run now is never quiet: the user asked
+  for it. The tasks sheet folds a task's quiet runs in a row into one
   line ("3 quiet runs of “Inbox”") and counts them under Activity ("2 runs were quiet").
 - **A `PUT` keeps what it leaves out.** A field the request doesn't send stays, and so do a
   schedule's `until`, `runs` and `quiet` when the schedule it sends leaves them out, so the TUI
   and older pages don't drop them. `removeSchedule: true` takes the schedule away. The web sends
   the end and quiet with every schedule, empty to clear them.
 - Migration 092 adds `schedule_runs` to `teammate_tasks`, `quiet` to `chats` and `task_runs`.
+
+## Runs continue one thread
+
+Built 2026-12-12 (`internal/heartbeat/thread.go`, migration 107). Every run of a task went into
+a chat of its own, so an hourly task opened a chat an hour and its agent started from nothing
+each time. Now a schedule's `thread` is `same` (the default, for existing schedules too) or
+`new`:
+
+- `teammate_tasks.run_chat_id` is the task's thread, titled after the task. A run sends into it
+  as reminders and job news write into an existing chat; a thread that was deleted, moved to
+  the terminal, lost its session or is on another computer or harness is replaced.
+- The agent's session goes on from run to run. A run whose turn ended with the context at
+  least half full is followed by Studio's `/compact` (every harness takes it); a run that still
+  finds it that full, or a thread whose turns never said how full it is, starts a new session
+  in the thread (`chat.Service.NewSession`) with the last run's final message, about 2 KB, and
+  the path of the task's notes.
+- Each run's message carries `run` (`chat.FromRun`); the chat shows a divider, "Scheduled run ·
+  Mon 09:00", with Studio's message folded under it, and folds a quiet run to that line.
+  `task_runs.turn_seq` is the turn a run went into.
+- A run due while the last still works goes into its turn as a message (`steered`) rather than
+  waiting; while the user's turn runs in the thread, it goes as the next turn.
+- The agent is released a minute after the run's turn (`runIdle`), also in a thread that had
+  earlier runs: a run's message makes it unattended again.
+- Not yet: check-ins still open a chat each.
 
 ## Schedules agents propose
 
