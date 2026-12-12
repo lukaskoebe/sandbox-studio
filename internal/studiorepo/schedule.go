@@ -594,10 +594,16 @@ func checkTasks(in Input) []Diagnostic {
 		return nil
 	}
 	var out []Diagnostic
+	// The models the teammate offers: teammate.yaml's as the push leaves it, which names none
+	// besides the default when it has no model; without the file, what Studio knows of the
+	// teammate (Facts); nil when neither says, and then any model goes.
 	offered := in.Facts.Models
 	if b, ok := in.Tip.Read(SettingsFile); ok {
 		if s, ds := ParseSettings(b); Errors(ds) == 0 {
 			offered = s.offered()
+			if offered == nil {
+				offered = []string{}
+			}
 		}
 	}
 	for _, ch := range in.Final {
@@ -626,9 +632,12 @@ func checkTasks(in Input) []Diagnostic {
 			if file, _ := in.Tip.Stat(dir + "/schedule"); !file {
 				out = append(out, Diagnostic{Path: ch.Path, Line: keyLine(ch.New, "model"), Severity: Error, Code: CodeFrontMatter,
 					Message: "model is the model of the task's scheduled runs, and it has no schedule; leave it out"})
-			} else if len(offered) > 0 && !slices.Contains(offered, t.Model) {
-				out = append(out, Diagnostic{Path: ch.Path, Line: keyLine(ch.New, "model"), Severity: Error, Code: CodeFrontMatter,
-					Message: fmt.Sprintf("model: %s is not a model you offer (%s)", t.Model, strings.Join(offered, ", "))})
+			} else if offered != nil && !slices.Contains(offered, t.Model) {
+				msg := fmt.Sprintf("model: %s is not a model you offer (%s)", t.Model, strings.Join(offered, ", "))
+				if len(offered) == 0 {
+					msg = fmt.Sprintf("model: %s is not a model you offer: you run on your default only; leave model out", t.Model)
+				}
+				out = append(out, Diagnostic{Path: ch.Path, Line: keyLine(ch.New, "model"), Severity: Error, Code: CodeFrontMatter, Message: msg})
 			}
 		}
 	}

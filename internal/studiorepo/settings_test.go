@@ -77,6 +77,24 @@ func TestSettingsChecks(t *testing.T) {
 		"tasks/brief/task.md:4: error[front-matter]: model: other is not a model you offer (fast, deep)",
 		"tasks/notes-only/task.md: error[task]: a task stays",
 	)
+	// A teammate.yaml that names no model offers none besides the default.
+	plain := tr.commit(base, map[string]string{SettingsFile: "role: Reviewer\n", "tasks/brief/task.md": brief + "More.\n"})
+	expect(t, tr.pushSettings("propose/plain", plain, true),
+		"tasks/brief/task.md:4: error[front-matter]: model: fast is not a model you offer: you run on your default only; leave model out")
+	// Without a teammate.yaml, what the teammate offers in Studio decides.
+	none := tr.commit(base, map[string]string{SettingsFile: "<deleted>", "tasks/brief/task.md": brief + "More.\n"})
+	in, err := PushInput(tr.r, "propose/none", plumbing.ZeroHash, none, []plumbing.Hash{tr.tip})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Author, in.Settings, in.Facts.Models = "Iris", true, []string{"deep"}
+	found := false
+	for _, d := range Check(in) {
+		found = found || strings.Contains(d.String(), "model: fast is not a model you offer (deep)")
+	}
+	if !found {
+		t.Errorf("without teammate.yaml, the offered models weren't checked: %v", Check(in))
+	}
 	checkIns := tr.commit(base, map[string]string{"tasks/check-ins/task.md": brief})
 	expect(t, tr.pushSettings(Branch, checkIns, true), "tasks/check-ins/task.md: error[task]: tasks/check-ins/ holds the schedule of your check-ins")
 	missing := tr.commit(base, map[string]string{"tasks/brief/task.md": "title: no front matter\n"})

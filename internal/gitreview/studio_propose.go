@@ -174,7 +174,9 @@ func (s *Service) raiseProposal(ctx context.Context, tm store.Teammate, sb store
 		Branch: branch, Head: head.String(), Base: base.String(), Title: title, Reason: reason, Files: gated, Others: others}
 	raw, _ := json.Marshal(p)
 	a, _, err := s.Store.RequestApprovalInstead(ctx, store.Approval{EnvironmentID: tm.EnvironmentID, SandboxID: sb.ID, Kind: KindProposal,
-		Subject: tm.Name + ": " + title, Payload: raw}, store.Instead{Field: "key", Value: p.Key, Keep: 10})
+		// The branch is in the subject: a card of the same subject from the same computer is
+		// taken for the same request, and two branches may carry one title.
+		Subject: tm.Name + ": " + title + " (" + branch + ")", Payload: raw}, store.Instead{Field: "key", Value: p.Key, Keep: 10})
 	if err != nil {
 		s.Log.Warn("studio repository: raise a proposal", "teammate", tm.ID, "branch", branch, "err", err)
 		return []string{"Sandbox Studio: " + branch + " is kept, but Studio could not show it to the user; push it again."}, ""
@@ -449,6 +451,15 @@ func (s *Service) mergeProposal(ctx context.Context, a store.Approval, p *Propos
 		}
 		tree = m.Tree
 	}
+	// The merge may change only the gated files the card shows, and whose operations the
+	// step-up was asked for: main moved since the push, and what the branch changes against it
+	// can be more than it was against the base it was pushed on.
+	if extra, err := gatedBeyond(repo, current, tree, p.Files); err != nil {
+		return err
+	} else if len(extra) > 0 {
+		return fmt.Errorf("%w: merged with main as it is now, it would also change %s, which the card doesn't show; ask %s to propose it again against main",
+			ErrProposalStale, strings.Join(extra, ", "), tm.Name)
+	}
 	// The checks once more, on what main would be: main moved since the push was checked.
 	in, err := studiorepo.MergeInput(repo, studiorepo.Branch, current, head, tree)
 	if err != nil {
@@ -482,12 +493,47 @@ func (s *Service) mergeProposal(ctx context.Context, a store.Approval, p *Propos
 	}
 	s.publish(a.EnvironmentID, a.ID)
 	if s.Landed != nil {
-		lctx := studiorepo.WithLanding(context.WithoutCancel(ctx), studiorepo.Landing{By: studiorepo.ByTeammate, SandboxID: a.SandboxID, Approval: a.ID, From: current})
+		lctx := studiorepo.WithLanding(context.WithoutCancel(ctx), studiorepo.Landing{By: studiorepo.ByTeammate, SandboxID: a.SandboxID, Approval: a.ID, From: current,
+			Proposed: p.Files})
 		if cur, err := s.Store.Teammate(ctx, tm.EnvironmentID, tm.ID); err == nil {
 			s.Landed(lctx, cur, repo)
 		}
 	}
 	return nil
+}
+
+// gatedBeyond are the gated files that tree changes against main's commit and that shown
+// doesn't list.
+func gatedBeyond(repo *git.Repository, main, tree plumbing.Hash, shown []string) ([]string, error) {
+	c, err := repo.CommitObject(main)
+	if err != nil {
+		return nil, err
+	}
+	old, err := c.Tree()
+	if err != nil {
+		return nil, err
+	}
+	merged, err := repo.TreeObject(tree)
+	if err != nil {
+		return nil, err
+	}
+	changes, err := object.DiffTree(old, merged)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, ch := range changes {
+		for _, name := range []string{ch.From.Name, ch.To.Name} {
+			if name == "" || slices.Contains(shown, name) || slices.Contains(out, name) {
+				continue
+			}
+			if t, ok := studiorepo.TypeOf(name); ok && t.Class == studiorepo.Gated {
+				out = append(out, name)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
 func (s *Service) proposalOutcome(_ context.Context, a store.Approval) (map[string]any, bool, error) {

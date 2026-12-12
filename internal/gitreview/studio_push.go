@@ -160,9 +160,29 @@ func (s *Service) receiveStudio(w http.ResponseWriter, r *http.Request, t target
 	var updates []studioUpdate
 	results := make([]studioResult, len(req.Commands))
 	refused := false
+	// The branches with a proposal waiting, for the limit of proposals: nil until a propose/
+	// branch is pushed.
+	var waiting map[string]bool
 	for i, cmd := range req.Commands {
 		start := time.Now()
-		res := s.studioCommand(t, work, refs, cmd, o)
+		var res studioResult
+		if branch := cmd.Name.Short(); settingsInRepository(*t.studio) && strings.HasPrefix(branch, ProposeBranch) && !cmd.New.IsZero() {
+			if waiting == nil {
+				waiting = map[string]bool{}
+				for _, a := range s.pendingProposals(r.Context(), *t.studio, "") {
+					if p, err := ReadProposal(a); err == nil {
+						waiting[p.Branch] = true
+					}
+				}
+			}
+			if !waiting[branch] && len(waiting) >= MaxProposals {
+				res.err = fmt.Errorf("%d of your proposals wait for the user already, as many as may; wait for their answers (studio wait <approval>) before you propose more", MaxProposals)
+			}
+			waiting[branch] = true
+		}
+		if res.err == nil {
+			res = s.studioCommand(t, work, refs, cmd, o)
+		}
 		s.Log.Info("studio repository: push", "sandbox", t.sb.ID, "teammate", t.studio.Name, "ref", cmd.Name.Short(),
 			"files", res.files, "problems", len(res.ds), "merged", res.merged > 0, "refused", res.err != nil,
 			"skip", o.skip, "took", time.Since(start))
@@ -191,6 +211,7 @@ func (s *Service) receiveStudio(w http.ResponseWriter, r *http.Request, t target
 	}
 	if len(updates) > 0 {
 		if err := s.landStudio(q, dir, repo, updates); err != nil {
+			updates = nil // nothing moved: no proposal to raise, nothing to apply
 			s.Log.Error("studio repository: land a push", "teammate", t.studio.ID, "err", err)
 			for i := range statuses {
 				if statuses[i] == "" {

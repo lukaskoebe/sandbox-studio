@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -432,3 +436,81 @@ func TestLintSettings(t *testing.T) {
 type testWriter struct{ t *testing.T }
 
 func (w testWriter) Write(b []byte) (int, error) { w.t.Log(string(b)); return len(b), nil }
+
+// A proposal whose merge would change more gated files than its card shows is refused: here
+// B, built on A, puts A's soul back, which after A's merge B's card doesn't show.
+func TestProposalMergesOnlyWhatItShows(t *testing.T) {
+	p := newProposalClone(t)
+	p.must(p.git("checkout", "-q", "-B", "propose/a", "origin/main"))
+	p.commit("Be brief", map[string]string{studiorepo.SoulFile: "Be brief.\n"})
+	p.must(p.git("push", "origin", "HEAD:propose/a"))
+	p.must(p.git("checkout", "-q", "-B", "propose/b"))
+	p.commit("A rule", map[string]string{studiorepo.SoulFile: "Be kind.\n",
+		studiorepo.RulesFile: "rules:\n  - host: api.example.com\n    ports: [443]\n"})
+	p.must(p.git("push", "origin", "HEAD:propose/b"))
+	p.must(p.git("checkout", "-q", "main"))
+	b := p.proposal("propose/b")
+	if pb, _ := ReadProposal(b); len(pb.Files) != 1 || pb.Files[0] != studiorepo.RulesFile {
+		t.Fatalf("b's files: %v", pb.Files)
+	}
+	if err := p.decide(p.proposal("propose/a"), integrations.Allow); err != nil {
+		t.Fatal(err)
+	}
+	err := p.decide(b, integrations.Allow)
+	if !errors.Is(err, ErrProposalStale) || !strings.Contains(err.Error(), "soul.md") {
+		t.Fatalf("b merged what its card doesn't show: %v", err)
+	}
+	if got := p.must(p.run(p.bare, "show", "main:"+studiorepo.SoulFile)); got != "Be brief.\n" {
+		t.Errorf("soul.md on main: %q", got)
+	}
+}
+
+// A teammate's own propose/ pushes count toward the limit of waiting proposals, as the
+// wrappers' do; a newer push of a waiting branch replaces its card, so it still goes.
+func TestProposalPushLimit(t *testing.T) {
+	p := newProposalClone(t)
+	for i := range MaxProposals {
+		p.propose(fmt.Sprintf("p%d", i), "Soul", map[string]string{studiorepo.SoulFile: fmt.Sprintf("Be kind %d.\n", i)})
+	}
+	if n := len(p.h.svc.pendingProposals(p.h.ctx, p.tm, "")); n != MaxProposals {
+		t.Fatalf("%d proposals of one title wait; want one per branch, %d", n, MaxProposals)
+	}
+	p.must(p.git("checkout", "-q", "-B", "propose/one-more", "origin/main"))
+	p.commit("Soul", map[string]string{studiorepo.SoulFile: "Be kinder.\n"})
+	out, err := p.git("push", "origin", "HEAD:propose/one-more")
+	if err == nil {
+		t.Fatalf("an 11th proposal went through:\n%s", out)
+	}
+	wants(t, out, "wait for the user already")
+	p.must(p.git("checkout", "-q", "-B", "propose/p0", "origin/propose/p0"))
+	p.commit("Soul again", map[string]string{studiorepo.SoulFile: "Be kind, again.\n"})
+	p.must(p.git("push", "origin", "HEAD:propose/p0"))
+}
+
+// A push Studio couldn't store raises no proposal.
+func TestProposalNotRaisedWhenNotStored(t *testing.T) {
+	p := newProposalClone(t)
+	objects := filepath.Join(p.bare, "objects")
+	setMode := func(mode os.FileMode) {
+		_ = filepath.WalkDir(objects, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				_ = os.Chmod(path, mode)
+			}
+			return nil
+		})
+	}
+	setMode(0o555)
+	t.Cleanup(func() { setMode(0o755) })
+	p.must(p.git("checkout", "-q", "-B", "propose/soul", "origin/main"))
+	p.commit("Soul", map[string]string{studiorepo.SoulFile: "Be brief.\n"})
+	out, err := p.git("push", "origin", "HEAD:propose/soul")
+	if err == nil {
+		t.Fatalf("the push went through:\n%s", out)
+	}
+	if strings.Contains(out, "proposal waiting") {
+		t.Errorf("a proposal was raised for a push that wasn't stored:\n%s", out)
+	}
+	if n := len(p.h.svc.pendingProposals(p.h.ctx, p.tm, "")); n != 0 {
+		t.Errorf("%d proposals wait", n)
+	}
+}
