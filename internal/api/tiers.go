@@ -93,7 +93,7 @@ var tierLists = map[remote.Tier][]string{
 		// forges, without changing them
 		"testForge", "dismissForgeAgentHint",
 		// the UI's own state
-		"setCurated", "setOnboarding", "setSetup", "setChatStepsSetting", "setTerminalSetting", "setPreviewSetting", "checkUpdates",
+		"setOnboarding", "setSetup", "setChatStepsSetting", "setTerminalSetting", "setPreviewSetting", "checkUpdates",
 		// remote access: a device may revoke devices, itself included. Removing a passkey asks
 		// for a passkey check in the handler, unless a device removes its own last one.
 		"revokeRemoteDevice", "revokeAllRemoteDevices", "deleteRemotePasskey",
@@ -130,6 +130,8 @@ var tierLists = map[remote.Tier][]string{
 		"deleteBrowser", "setBrowserStealth", "setBrowserOwnLocalhost", "createBrowserPattern", "deleteBrowserPattern",
 		// updates and trackers
 		"installUpdate", "setUpdates", "setTrackers",
+		// the curated list: an entry turned on again lets more through
+		"setCurated",
 	},
 	remote.Local: {
 		// secret values and the host's own logins and files

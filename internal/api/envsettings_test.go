@@ -10,6 +10,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/envrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 )
@@ -135,5 +136,62 @@ func TestEnvironmentSettingsRepository(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	if after := file(studiorepo.EnvNetworkFile).Commit; after != before {
 		t.Fatal("a page committed after moving back")
+	}
+}
+
+// A file of the environment's repository needs the tier of the routes that change what it holds:
+// the local network list and this computer's ports are this computer's alone, so no paired
+// device edits them, passkey or not; the clone's route is local only.
+func TestEnvironmentFileTiers(t *testing.T) {
+	for p, want := range map[string]remote.Tier{
+		studiorepo.EnvPrivateHostsFile: remote.Local, studiorepo.EnvNetworkFile: remote.StepUp, studiorepo.EnvRulesFile: remote.StepUp,
+		"mcp/tickets.yaml": remote.StepUp, studiorepo.EnvSecretsFile: remote.StepUp, studiorepo.EnvForgesFile: remote.StepUp,
+		studiorepo.EnvNotifyFile: remote.StepUp, "templates/base.yaml": remote.Local,
+	} {
+		if got := envFileTier(p); got != want {
+			t.Errorf("%s: %s, want %s", p, got, want)
+		}
+	}
+	for _, f := range envFileOps {
+		for _, op := range f.ops {
+			if _, ok := opTiers[op]; !ok {
+				t.Errorf("%s: no operation %s", f.prefix, op)
+			}
+		}
+	}
+	for _, m := range []string{"GET", "POST"} {
+		if plainTiers[m+" /git/environments/{env}/environment.git/{rest...}"] != remote.Local {
+			t.Errorf("%s of the clone's route isn't local only", m)
+		}
+	}
+	if TierOf("setCurated") != remote.StepUp {
+		t.Error("setCurated turns an entry on again without a passkey check")
+	}
+
+	h, s := newTestServer(t)
+	s.Git = &gitreview.Service{Store: s.Store, Secrets: s.Vault, Bus: s.Bus, Dir: t.TempDir(), RepoDir: t.TempDir(), Log: s.Log}
+	s.EnvRepo = &envrepo.Service{Store: s.Store, Repos: s.Git, Files: EnvFiles{S: s}, Log: s.Log}
+	env := newEnvironment(t, s, "work")
+	repo := testOrigin + "/api/environments/" + env.ID + "/settings/repository"
+	if rec := do(h, "PUT", testOrigin+"/api/environments/"+env.ID+"/settings/storage", `{"storage":"repository"}`); rec.Code != http.StatusOK {
+		t.Fatalf("move: %d %s", rec.Code, rec.Body)
+	}
+	f := decode[RepoFile](t, do(h, "GET", repo+"/file?path="+studiorepo.EnvPrivateHostsFile, ""))
+	until := time.Now().Add(time.Minute)
+	phone := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d := remote.Device{ID: "d1", Passkeys: []remote.Passkey{{ID: "k"}}, StepUpUntil: &until}
+		h.ServeHTTP(w, r.WithContext(remote.WithDevice(r.Context(), d)))
+	})
+	body, _ := json.Marshal(map[string]string{"path": studiorepo.EnvPrivateHostsFile, "base": f.Blob,
+		"text": "hosts:\n  - host: nas.example.local\nhost-ports: [22]\n"})
+	if rec := do(phone, "PUT", repo+"/file", string(body)); rec.Code != http.StatusForbidden {
+		t.Fatalf("a phone with a recent passkey check edited private-hosts.yaml: %d %s", rec.Code, rec.Body)
+	}
+	if ports, _ := s.Store.HostPorts(context.Background(), env.ID); len(ports) != 0 {
+		t.Fatalf("host ports opened: %v", ports)
+	}
+	// On this computer it takes.
+	if rec := do(h, "PUT", repo+"/file", string(body)); rec.Code != http.StatusOK {
+		t.Fatalf("on this computer: %d %s", rec.Code, rec.Body)
 	}
 }

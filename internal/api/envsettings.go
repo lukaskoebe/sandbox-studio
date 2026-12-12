@@ -377,8 +377,17 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 		if t, ok := studiorepo.EnvTypeOf(file); ok && (t.Class == studiorepo.Generated || t.Class == studiorepo.Ignored) {
 			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("Studio writes %s (%s); it isn't edited by hand", file, t.About))
 		}
-		if pr := remote.StepUpProblem(ctx); pr != nil {
-			return nil, &huma.ErrorModel{Type: pr.Type, Status: pr.Status, Title: pr.Title, Detail: pr.Detail}
+		// The file is the settings it stands for: a device may edit it only where it may change
+		// them through their own routes.
+		switch envFileTier(file) {
+		case remote.Local:
+			if _, device := remote.DeviceFrom(ctx); device {
+				return nil, huma.Error403Forbidden(file + " opens this computer or its network to computers: edit it on this computer")
+			}
+		default:
+			if pr := remote.StepUpProblem(ctx); pr != nil {
+				return nil, &huma.ErrorModel{Type: pr.Type, Status: pr.Status, Title: pr.Title, Detail: pr.Detail}
+			}
 		}
 		commit, applied, err := s.EnvRepo.EditFile(ctx, in.Env, file, []byte(in.Body.Text), in.Body.Base, in.Body.Message)
 		switch {
@@ -398,6 +407,39 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 	// It has no tier, so a paired device never reaches it (RouteTiers).
 	mux.HandleFunc("GET /git/environments/{env}/environment.git/{rest...}", s.serveEnvironmentGit)
 	mux.HandleFunc("POST /git/environments/{env}/environment.git/{rest...}", s.serveEnvironmentGit)
+}
+
+// envFileOps are the routes that change what each file of the environment's repository holds.
+var envFileOps = []struct {
+	prefix string
+	ops    []string
+}{
+	{studiorepo.EnvNetworkFile, []string{"setSecurityLevel", "setUnknown", "setTrackers", "setCurated"}},
+	{studiorepo.EnvRulesFile, []string{"createRule", "updateRule", "deleteRule"}},
+	{studiorepo.EnvPrivateHostsFile, []string{"setPrivateHosts", "setHostPorts"}},
+	{studiorepo.EnvForgesFile, []string{"createForge", "deleteForge", "setForgeAuth", "setForgeAPI", "removeForgeAPI"}},
+	{studiorepo.EnvSecretsFile, []string{"createSecret", "updateSecret", "deleteSecret", "revokeGrant"}},
+	{studiorepo.EnvNotifyFile, []string{"setNotifyElsewhere"}},
+	{studiorepo.EnvMCPDir, []string{"createMCPServer", "updateMCPServer", "deleteMCPServer", "setMCPAssignments", "setMCPToolPolicy", "setMCPToolNote"}},
+}
+
+var tierRank = map[remote.Tier]int{remote.Read: 0, remote.Steer: 1, remote.StepUp: 2, remote.Local: 3}
+
+// envFileTier is the tier editing p needs: the strictest of the routes that change what it
+// holds. A file no route stands for is local only.
+func envFileTier(p string) remote.Tier {
+	for _, f := range envFileOps {
+		if p == f.prefix || strings.HasSuffix(f.prefix, "/") && strings.HasPrefix(p, f.prefix) {
+			t := remote.Read
+			for _, op := range f.ops {
+				if ot := TierOf(op); tierRank[ot] > tierRank[t] {
+					t = ot
+				}
+			}
+			return t
+		}
+	}
+	return remote.Local
 }
 
 // serveEnvironmentGit serves the environment's repository to the user's clone.
