@@ -60,15 +60,20 @@ type Service struct {
 
 	now    func() time.Time
 	shared sharedCache
-	moves  sync.Map // teammate ID → *sync.Mutex: one check, move or way back at a time
+	moves  sync.Map // teammate ID → chan struct{} of 1: one check, move or way back at a time
 }
 
 // moveLock holds the teammate's move lock until the returned func is called.
-func (s *Service) moveLock(teammateID string) func() {
-	m, _ := s.moves.LoadOrStore(teammateID, &sync.Mutex{})
-	mu := m.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+// A caller that gives up stops waiting: a check can take minutes.
+func (s *Service) moveLock(ctx context.Context, teammateID string) (func(), error) {
+	m, _ := s.moves.LoadOrStore(teammateID, make(chan struct{}, 1))
+	slot := m.(chan struct{})
+	select {
+	case slot <- struct{}{}:
+		return func() { <-slot }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // current is tm as the store has it now: read under the repository's lock, it can't change

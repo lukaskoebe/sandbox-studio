@@ -41,6 +41,8 @@ func storageError(err error) error {
 		return huma.Error409Conflict(err.Error())
 	case errors.As(err, &refused):
 		return huma.Error422UnprocessableEntity(err.Error())
+	case errors.Is(err, memrepo.ErrCheckTooLong):
+		return huma.Error503ServiceUnavailable(err.Error())
 	}
 	return memoryError(err)
 }
@@ -91,7 +93,8 @@ func (s *Server) registerMemoryStorage(api huma.API) {
 		Summary: "Check a move of a teammate's memory into its repository",
 		Description: "Writes the teammate's memory as the files of its repository's memory/ in a scratch index, without committing, and runs " +
 			"the retrieval eval on the database and on the files: queries made from its own facts and pages. Recall holds when the files' " +
-			"recall@5 is at most 1 point and their MRR at most 2 points under the database's, and nothing else is in the way.",
+			"recall@5 is at most 1 point and their MRR at most 2 points under the database's, and nothing else is in the way. 503 when it runs " +
+			"for more than 5 minutes, as with the embedding model on a busy host.",
 	}, func(ctx context.Context, in *teammatePath) (*struct{ Body memrepo.CheckResult }, error) {
 		tm, err := s.storageTeammate(ctx, in.Env, in.ID)
 		if err != nil {

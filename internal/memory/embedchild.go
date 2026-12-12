@@ -241,6 +241,10 @@ func (l *Llama) Prepare(ctx context.Context) error {
 		return err
 	}
 	libDir, modelPath, err := l.Assets.Ensure(ctx)
+	var u Unavailable
+	if errors.As(err, &u) {
+		return l.fail(u) // no llama.cpp for this system: the worker logs it once
+	}
 	if err != nil {
 		return err
 	}

@@ -56,6 +56,14 @@ func TestMemoryStorageMove(t *testing.T) {
 	if got := decode[MemoryStorage](t, do(h, "GET", storage, "")); got.LastCheck == nil || !got.LastCheck.Holds {
 		t.Fatalf("last check: %+v", got)
 	}
+	// A check past its time says so.
+	limit := memrepo.CheckTimeout
+	memrepo.CheckTimeout = time.Nanosecond
+	rec = do(h, "POST", storage+"/check", "")
+	memrepo.CheckTimeout = limit
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "try again later") {
+		t.Fatalf("check past its time: %d %s", rec.Code, rec.Body)
+	}
 
 	// The move.
 	rec = do(h, "PUT", storage, `{"storage":"repository"}`)

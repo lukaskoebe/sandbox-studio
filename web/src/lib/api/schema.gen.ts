@@ -3695,7 +3695,7 @@ export interface paths {
         put?: never;
         /**
          * Check a move of a teammate's memory into its repository
-         * @description Writes the teammate's memory as the files of its repository's memory/ in a scratch index, without committing, and runs the retrieval eval on the database and on the files: queries made from its own facts and pages. Recall holds when the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, and nothing else is in the way.
+         * @description Writes the teammate's memory as the files of its repository's memory/ in a scratch index, without committing, and runs the retrieval eval on the database and on the files: queries made from its own facts and pages. Recall holds when the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, and nothing else is in the way. 503 when it runs for more than 5 minutes, as with the embedding model on a busy host.
          */
         post: operations["checkTeammateMemoryStorage"];
         delete?: never;
@@ -6091,6 +6091,8 @@ export interface components {
             /** @description Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, or there is too little memory to compare, and nothing else is in the way */
             holds: boolean;
             inFiles: components["schemas"]["Score"];
+            /** @description Why both sides were searched by keywords although the embedding model is loaded, such as chunks of the teammate's memory not embedded yet */
+            keywordsWhy?: string;
             /** @description Up to ten queries the files answer worse */
             misses: components["schemas"]["Miss"][] | null;
             /** @description What the move leaves behind, such as facts that look like credentials, which stay set aside */

@@ -21,6 +21,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostlogins"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
+	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/npmrelease"
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
@@ -148,6 +149,16 @@ func modelsClient() *http.Client { return fakeUpstream.Client() }
 // mcpClient sends the calls of the MCP servers Studio owns to the fake upstream, which
 // serves an MCP server at every https://mcp.example.test/... URL. It follows forgeClient.
 func mcpClient() *http.Client { return fakeUpstream.Client() }
+
+// embedAssets have no llama.cpp to download, so the embedding model never loads and memory
+// searches by keywords, as before the model is there. The real assets are llama.cpp and a
+// 334 MB model from the internet, and a llama.cpp process per Studio: loaded partway through
+// a run, they made the memory tests' timing depend on the host's load. The model's own
+// download, never reached, would go to the fake upstream, which hasn't got it. It follows
+// forgeClient.
+func embedAssets(dir string) memory.Assets {
+	return memory.Assets{Dir: dir, Model: memory.ModelAsset, Client: fakeUpstream.Client()}
+}
 
 // mcpHold is short, so tests see a call to review queued without waiting 30 s.
 const mcpHold = 5 * time.Second

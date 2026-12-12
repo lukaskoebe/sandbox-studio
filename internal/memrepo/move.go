@@ -44,20 +44,21 @@ type Miss struct {
 
 // CheckResult is the check before a move.
 type CheckResult struct {
-	CheckedAt time.Time `json:"checkedAt"`
-	Facts     int       `json:"facts" doc:"Facts the move writes into files"`
-	Pages     int       `json:"pages" doc:"Pages the move writes into files"`
-	Files     []string  `json:"files" doc:"The memory files the move writes"`
-	Removes   []string  `json:"removes" doc:"Files in memory/ the move removes: no page of the teammate's memory is there; git keeps them"`
-	Queries   int       `json:"queries" doc:"Queries of the eval, made from the teammate's own facts and pages"`
-	Vectors   bool      `json:"vectors" doc:"Both sides were searched with the embedding model too; otherwise by keywords"`
-	Database  Score     `json:"database"`
-	InFiles   Score     `json:"inFiles"`
-	Misses    []Miss    `json:"misses" doc:"Up to ten queries the files answer worse"`
-	Problems  []string  `json:"problems" doc:"What keeps the move from happening besides recall"`
-	Notes     []string  `json:"notes" doc:"What the move leaves behind, such as facts that look like credentials, which stay set aside"`
-	TooLittle bool      `json:"tooLittle" doc:"Fewer queries than the eval needs to compare (MinEvalQueries): the move may go, as there is little to lose, and the scores say nothing"`
-	Holds     bool      `json:"holds" doc:"Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, or there is too little memory to compare, and nothing else is in the way"`
+	CheckedAt   time.Time `json:"checkedAt"`
+	Facts       int       `json:"facts" doc:"Facts the move writes into files"`
+	Pages       int       `json:"pages" doc:"Pages the move writes into files"`
+	Files       []string  `json:"files" doc:"The memory files the move writes"`
+	Removes     []string  `json:"removes" doc:"Files in memory/ the move removes: no page of the teammate's memory is there; git keeps them"`
+	Queries     int       `json:"queries" doc:"Queries of the eval, made from the teammate's own facts and pages"`
+	Vectors     bool      `json:"vectors" doc:"Both sides were searched with the embedding model too; otherwise by keywords"`
+	KeywordsWhy string    `json:"keywordsWhy,omitempty" doc:"Why both sides were searched by keywords although the embedding model is loaded, such as chunks of the teammate's memory not embedded yet"`
+	Database    Score     `json:"database"`
+	InFiles     Score     `json:"inFiles"`
+	Misses      []Miss    `json:"misses" doc:"Up to ten queries the files answer worse"`
+	Problems    []string  `json:"problems" doc:"What keeps the move from happening besides recall"`
+	Notes       []string  `json:"notes" doc:"What the move leaves behind, such as facts that look like credentials, which stay set aside"`
+	TooLittle   bool      `json:"tooLittle" doc:"Fewer queries than the eval needs to compare (MinEvalQueries): the move may go, as there is little to lose, and the scores say nothing"`
+	Holds       bool      `json:"holds" doc:"Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, or there is too little memory to compare, and nothing else is in the way"`
 }
 
 // MinEvalQueries is the fewest queries whose scores say something: under it, the check says
@@ -67,10 +68,22 @@ const MinEvalQueries = 10
 // ErrDoesNotHold is a move whose check failed.
 var ErrDoesNotHold = errors.New("recall doesn't hold with the files")
 
+// CheckTimeout bounds a check. With the embedding model it embeds the files and every query,
+// one at a time beside the background embedding of new memory: on a busy host that can take
+// minutes, and past this the check gives up and says so rather than keep the request open.
+var CheckTimeout = 5 * time.Minute
+
+// ErrCheckTooLong is a check that ran past CheckTimeout.
+var ErrCheckTooLong = errors.New("the check took too long")
+
 // Check runs the check of a move for tm and keeps its result.
 func (s *Service) Check(ctx context.Context, tm store.Teammate) (CheckResult, error) {
-	defer s.moveLock(tm.ID)()
-	tm, err := s.current(ctx, tm)
+	unlock, err := s.moveLock(ctx, tm.ID)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	defer unlock()
+	tm, err = s.current(ctx, tm)
 	if err != nil {
 		return CheckResult{}, err
 	}
@@ -99,8 +112,27 @@ func (s *Service) LastCheck(ctx context.Context, tm store.Teammate) (*CheckResul
 	return &res, json.Unmarshal([]byte(raw), &res)
 }
 
-// check exports tm's memory and measures it; it returns the export too.
+// check exports tm's memory and measures it, within CheckTimeout; it returns the export too.
 func (s *Service) check(ctx context.Context, tm store.Teammate) (CheckResult, rendered, error) {
+	cctx, cancel := context.WithTimeoutCause(ctx, CheckTimeout, ErrCheckTooLong)
+	defer cancel()
+	res, exp, err := s.measure(cctx, tm)
+	if err != nil && ctx.Err() == nil && errors.Is(context.Cause(cctx), ErrCheckTooLong) {
+		why := "Studio is busy"
+		if res.Vectors {
+			why = "the embedding model answers slowly while Studio is busy"
+		}
+		limit := CheckTimeout.String()
+		if CheckTimeout%time.Minute == 0 {
+			limit = studiorepo.Plural(int(CheckTimeout/time.Minute), "minute", "minutes")
+		}
+		err = fmt.Errorf("%w: it ran for more than %s, as %s; try again later", ErrCheckTooLong, limit, why)
+	}
+	return res, exp, err
+}
+
+// measure is check without its time limit.
+func (s *Service) measure(ctx context.Context, tm store.Teammate) (CheckResult, rendered, error) {
 	res := CheckResult{CheckedAt: s.clock().UTC().Truncate(time.Second), Files: []string{}, Removes: []string{}, Misses: []Miss{}, Problems: []string{}, Notes: []string{}}
 	var exp rendered
 	if !tm.StudioRepo {
@@ -182,8 +214,12 @@ func (s *Service) openConflicts(ctx context.Context, tm store.Teammate) (int, er
 // Studio, the rows set aside as they are (the way back), the index read from the files with
 // the facts' statistics carried over, and the switch flipped.
 func (s *Service) Move(ctx context.Context, tm store.Teammate) (CheckResult, error) {
-	defer s.moveLock(tm.ID)()
-	tm, err := s.current(ctx, tm)
+	unlock, err := s.moveLock(ctx, tm.ID)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	defer unlock()
+	tm, err = s.current(ctx, tm)
 	if err != nil {
 		return CheckResult{}, err
 	}
@@ -327,7 +363,11 @@ func (s *Service) carry(ctx context.Context, tm store.Teammate) (map[string]memo
 // as they were then, and its files stay in the repository as notes. What it learned since
 // the move is in the files and their history, not in the database.
 func (s *Service) MoveBack(ctx context.Context, tm store.Teammate) error {
-	defer s.moveLock(tm.ID)()
+	unlock, err := s.moveLock(ctx, tm.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	back := func(tm store.Teammate) error {
 		if tm.MemoryStorage != store.MemoryInRepository {
 			return nil // back already, by another request meanwhile
@@ -509,10 +549,13 @@ func (s *Service) evaluate(ctx context.Context, tm store.Teammate, docs map[stri
 	if err != nil {
 		return err
 	}
+	// Both sides search the live rows' way: by keywords, and with the model's vectors when it
+	// is loaded and has embedded both. The model embeds each query once for both, which
+	// halves the queries' share of a check's time.
 	var emb memory.Embedder
 	res.Vectors = s.Embedder != nil && s.Embedder.Ready()
 	if res.Vectors {
-		emb = s.Embedder
+		emb = &queryMemo{Embedder: s.Embedder, got: map[string]memoQuery{}}
 	}
 	files := memory.New(scratch.DB(), emb, s.Log)
 	carry := map[string]memory.Fact{}
@@ -530,14 +573,16 @@ func (s *Service) evaluate(ctx context.Context, tm store.Teammate, docs map[stri
 	if _, err := files.IndexFiles(ctx, env.ID, scope, in, memory.IndexOptions{Tier: memory.TierInferred, Full: true, Carry: carry, Trusted: true}); err != nil {
 		return err
 	}
-	db := searcher(s.Mem)
 	if res.Vectors {
-		if _, err := files.EmbedPending(ctx); err != nil {
+		if res.KeywordsWhy, err = s.embedBoth(ctx, tm, emb, files); err != nil {
 			return err
 		}
-	} else {
-		db = memory.New(s.Store.DB(), nil, s.Log) // keywords on both sides
+		if res.KeywordsWhy != "" {
+			res.Vectors, emb = false, nil
+		}
 	}
+	db := memory.New(s.Store.DB(), emb, s.Log)
+	files = memory.New(scratch.DB(), emb, s.Log)
 	var dbRanks, fileRanks []int
 	for _, q := range qs {
 		a, err := rank(ctx, db, tm.EnvironmentID, tm.ID, q)
@@ -555,6 +600,68 @@ func (s *Service) evaluate(ctx context.Context, tm store.Teammate, docs map[stri
 	}
 	res.Database, res.InFiles = score(dbRanks), score(fileRanks)
 	return nil
+}
+
+// embedBoth embeds what the eval searches by vectors: the teammate's live chunks the worker
+// hasn't embedded yet, else the database would be searched partly by keywords and the files
+// wholly by meaning, and the files' chunks. It has half the check's time left; when that or
+// the model fails, it says why both sides search by keywords instead.
+func (s *Service) embedBoth(ctx context.Context, tm store.Teammate, emb memory.Embedder, files *memory.Service) (string, error) {
+	budget := CheckTimeout / 2
+	if d, ok := ctx.Deadline(); ok {
+		budget = time.Until(d) / 2
+	}
+	bctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	live := memory.New(s.Store.DB(), emb, s.Log)
+	scope := memory.TeammateScope(tm.ID)
+	_, err := live.EmbedScopePending(bctx, tm.EnvironmentID, scope)
+	if err == nil {
+		_, err = files.EmbedPending(bctx)
+	}
+	switch {
+	case err == nil:
+		return "", nil
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case bctx.Err() == nil:
+		return "the embedding model failed: " + err.Error(), nil
+	}
+	n, err := live.PendingInScope(ctx, tm.EnvironmentID, scope)
+	if err != nil {
+		return "", err
+	}
+	if n == 0 {
+		return "the files weren't embedded in time", nil
+	}
+	if n == 1 {
+		return "1 of its chunks wasn't embedded yet", nil
+	}
+	return fmt.Sprintf("%d of its chunks weren't embedded yet", n), nil
+}
+
+// queryMemo embeds each query once for both sides of the eval, which search one after the
+// other. A failure is kept too, so both sides search that query by keywords alike; a caller
+// giving up is not kept.
+type queryMemo struct {
+	memory.Embedder
+	got map[string]memoQuery
+}
+
+type memoQuery struct {
+	vec []float32
+	err error
+}
+
+func (m *queryMemo) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
+	if q, ok := m.got[text]; ok {
+		return q.vec, q.err
+	}
+	vec, err := m.Embedder.EmbedQuery(ctx, text)
+	if ctx.Err() == nil {
+		m.got[text] = memoQuery{vec, err}
+	}
+	return vec, err
 }
 
 // worse says whether rank b is worse than a.
