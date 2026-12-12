@@ -25,7 +25,7 @@ type prHome struct {
 // as a folder on the user's computer: the forges with pull requests that the sandbox's clones of
 // it also have as remotes, through Studio's git remote, and, for a local forge, those the
 // folder's repository itself has as remotes. forges are the environment's.
-func prHomes(ctx context.Context, f store.Forge, repo string, clones []agentproto.GitRepo, forges []store.Forge) []prHome {
+func prHomes(ctx context.Context, f store.Forge, repo string, clones []agentproto.GitRepo, forges []store.Forge, deny []string) []prHome {
 	var out []prHome
 	add := func(c store.Forge, path string) {
 		if !slices.ContainsFunc(out, func(h prHome) bool { return h.forge.ID == c.ID && h.repo == path }) {
@@ -45,7 +45,7 @@ func prHomes(ctx context.Context, f store.Forge, repo string, clones []agentprot
 	}
 	if f.Kind == KindLocal {
 		if owner, name, ok := splitPath(repo); ok {
-			if dir, err := localRepo(target{forge: f, owner: owner, repo: name}); err == nil {
+			if dir, err := localRepo(target{forge: f, owner: owner, repo: name, deny: deny}); err == nil {
 				for _, raw := range folderRemotes(ctx, dir) {
 					if c, path, ok := remoteOn(forges, raw); ok {
 						add(c, path)
@@ -246,7 +246,7 @@ func (s *Service) pullRequestsOf(ctx context.Context, sb store.Sandbox, forge, r
 	if err != nil {
 		return "", "", err
 	}
-	homes := prHomes(ctx, f, strings.Trim(repository, "/"), s.sandboxClones(ctx, sb), forges)
+	homes := prHomes(ctx, f, strings.Trim(repository, "/"), s.sandboxClones(ctx, sb), forges, s.protected())
 	switch len(homes) {
 	case 0:
 		return forge, repository, nil

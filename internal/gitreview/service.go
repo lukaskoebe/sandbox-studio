@@ -86,6 +86,8 @@ type Service struct {
 
 	// RepoDir keeps the teammates' Studio repositories (studio.go); empty: none are kept.
 	RepoDir string
+	// DataDir is Studio's data folder: no local forge serves a repository in it.
+	DataDir string
 	// Studio clones a Studio repository into the computers (agentchan.Hub); nil: none is cloned.
 	Studio StudioGuest
 	// Landed is told, under the repository's lock, that a push moved a teammate's main: the
@@ -206,6 +208,9 @@ type target struct {
 	// envCopies: the environment's settings live in its repository, so the copies of its files
 	// in studio's are proposals on a propose/ branch.
 	envCopies bool
+	// deny are folders a local forge's repository may not be in, contain or be: Studio's own
+	// data (Service.protected). localRepo refuses a target without them.
+	deny []string
 }
 
 // path is the repository's path on the forge, without .git.
@@ -255,7 +260,7 @@ func (s *Service) Serve(sb store.Sandbox) http.Handler {
 }
 
 func (s *Service) parse(r *http.Request, sb store.Sandbox) (target, int, string) {
-	t := target{sb: sb, chat: r.Header.Get(agentproto.GitChatHeader)}
+	t := target{sb: sb, chat: r.Header.Get(agentproto.GitChatHeader), deny: s.protected()}
 	const usage = "Use https://" + Host + "/<forge>/<path>.git"
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	// The operation is the last one or two segments; the repository path is in between.
@@ -304,7 +309,7 @@ func (s *Service) parse(r *http.Request, sb store.Sandbox) (target, int, string)
 		return t, http.StatusInternalServerError, "Sandbox Studio could not look up the forge."
 	}
 	t.forge = f
-	if f.Kind == KindLocal && s.inStudioRepos(filepath.Join(f.BaseURL, filepath.FromSlash(t.path()))) {
+	if f.Kind == KindLocal && overlaps(filepath.Join(f.BaseURL, filepath.FromSlash(t.path())), t.deny) {
 		// Studio's own repositories, the environment's above all, are never a forge's: a
 		// computer reaches its teammate's at studio/teammate.git, and the environment's never.
 		return t, http.StatusNotFound, "Studio's own repositories aren't served through a forge."
@@ -315,35 +320,23 @@ func (s *Service) parse(r *http.Request, sb store.Sandbox) (target, int, string)
 	return t, 0, ""
 }
 
-// inStudioRepos reports whether dir is in, or holds, the folder of Studio's own repositories.
-func (s *Service) inStudioRepos(dir string) bool {
-	if s.RepoDir == "" {
-		return false
-	}
-	repos, err := filepath.Abs(s.RepoDir)
-	if err != nil {
-		return true
-	}
-	dir, err = filepath.Abs(dir)
-	if err != nil {
-		return true
-	}
-	if r, err := filepath.EvalSymlinks(repos); err == nil {
-		repos = r
-	}
-	if d, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = d
-	}
-	for _, p := range []string{dir + ".git", dir} {
-		rel, err := filepath.Rel(repos, p)
-		if err == nil && (rel == "." || !strings.HasPrefix(rel, "..")) {
-			return true
+// protected are the folders no local forge may serve from: Studio's repositories, its staging
+// repositories, pictures, and its data folder.
+func (s *Service) protected() []string {
+	var out []string
+	for _, d := range []string{s.DataDir, s.RepoDir, s.Dir, s.PictureDir} {
+		if d == "" {
+			continue
 		}
-		if rel, err := filepath.Rel(p, repos); err == nil && !strings.HasPrefix(rel, "..") {
-			return true
+		if abs, err := filepath.Abs(d); err == nil {
+			out = append(out, abs)
 		}
 	}
-	return false
+	if len(out) == 0 {
+		// A Studio with no folders of its own still never serves the file system's root.
+		out = append(out, string(filepath.Separator)+"nonexistent-studio-root")
+	}
+	return out
 }
 
 // refuse answers a git client with a message it shows its user as "remote: ..." lines.

@@ -414,7 +414,7 @@ func (s *Service) forgeRepos(ctx context.Context, g ForgeGuest, sb store.Sandbox
 		if i < 0 || HasAPI(forges[i]) {
 			continue
 		}
-		homes := prHomes(ctx, forges[i], r.repo, reply.Repos, forges)
+		homes := prHomes(ctx, forges[i], r.repo, reply.Repos, forges, s.protected())
 		if len(homes) == 0 {
 			continue
 		}

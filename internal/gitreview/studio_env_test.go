@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -143,6 +144,50 @@ func TestEnvironmentRepositoryNotForComputers(t *testing.T) {
 		}
 		if out, err := run(parent, "ls-remote", g.srv.URL+path); err == nil {
 			t.Errorf("a computer listed %s:\n%s", path, out)
+		}
+	}
+}
+
+// A local forge's folder that a computer can write to, through a host folder mount, can't link
+// a repository name to Studio's own repositories: localRepo opens where the link leads, and
+// refuses Studio's folders.
+func TestLocalForgeSymlinkToStudioRepos(t *testing.T) {
+	run := gitRunner(t)
+	h := newHarness(t)
+	g, tm := studioGuest(t, h, true)
+	envOn(t, h, store.SettingsInRepository)
+	if err := h.svc.EnsureEnvRepo(h.env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.EnsureStudioRepo(tm); err != nil {
+		t.Fatal(err)
+	}
+	folder := t.TempDir()
+	if _, err := h.st.CreateForge(h.ctx, store.Forge{ID: store.NewID(), EnvironmentID: h.env.ID, Name: "disk", Kind: KindLocal,
+		BaseURL: folder, Auth: store.ForgeAuthNone}, store.Secret{}); err != nil {
+		t.Fatal(err)
+	}
+	// A real repository beside the links is served: the guard isn't refusing everything.
+	if out, err := run(folder, "init", "-q", "--bare", "real.git"); err != nil {
+		t.Fatal(out)
+	}
+	links := map[string]string{
+		"x.git": h.svc.envRepoPath(h.env.ID),            // a repository name
+		"link":  filepath.Join(h.svc.RepoDir, h.env.ID), // a folder
+		"mate":  h.svc.studioRepoPath(h.env.ID, tm.ID),  // another teammate's
+		"all":   h.svc.RepoDir,                          // all of them
+	}
+	for name, to := range links {
+		if err := os.Symlink(to, filepath.Join(folder, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := run(folder, "ls-remote", g.srv.URL+"/disk/real"); err != nil {
+		t.Fatalf("a real repository of the folder: %v\n%s", err, out)
+	}
+	for _, path := range []string{"/disk/x", "/disk/link/environment", "/disk/mate", "/disk/all/" + h.env.ID + "/environment"} {
+		if out, err := run(folder, "ls-remote", g.srv.URL+path); err == nil {
+			t.Errorf("a computer listed %s through a symlink:\n%s", path, out)
 		}
 	}
 }

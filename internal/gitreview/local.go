@@ -70,12 +70,27 @@ func CheckLocalPath(raw string) (ForgeURL, error) {
 // localRepo finds the repository a local forge's target names: <folder>/<path>.git, a bare
 // repository, or <folder>/<path>, a working copy or a bare repository. splitPath already
 // refused ".." and segments starting with a dot, so the path stays in the folder.
+//
+// The repository is the folder a symlink leads to: that folder, never one of Studio's own
+// (t.deny), is what is opened. A computer that can write into a forge's folder through a host
+// folder mount could otherwise link a repository name to Studio's repositories.
 func localRepo(t target) (string, error) {
+	if len(t.deny) == 0 {
+		return "", fmt.Errorf("%w: Studio doesn't know its own folders, so it serves no local forge", transport.ErrRepositoryNotFound)
+	}
 	p := filepath.Join(t.forge.BaseURL, filepath.FromSlash(t.path()))
 	for _, dir := range []string{p + ".git", p} {
-		if IsRepository(dir) {
-			return dir, nil
+		if !IsRepository(dir) {
+			continue
 		}
+		real, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return "", fmt.Errorf("%w: %s has no repository %s", transport.ErrRepositoryNotFound, t.forge.BaseURL, t.path())
+		}
+		if overlaps(real, t.deny) {
+			return "", fmt.Errorf("%w: %s is one of Studio's own folders, never a forge's", transport.ErrRepositoryNotFound, t.path())
+		}
+		return real, nil
 	}
 	return "", fmt.Errorf("%w: %s has no repository %s", transport.ErrRepositoryNotFound, t.forge.BaseURL, t.path())
 }
@@ -320,4 +335,26 @@ func pushUpdatingCheckedOut(ctx context.Context, t target, staging string, r *gi
 		return "", err
 	}
 	return fmt.Sprintf("pushed %s to %s and updated the files checked out in %s", short(p.NewSHA), name.Short(), dir), nil
+}
+
+// overlaps reports whether dir, a path without symlinks, is in, holds or is one of roots.
+func overlaps(dir string, roots []string) bool {
+	for _, root := range roots {
+		if root == "" {
+			continue
+		}
+		if r, err := filepath.EvalSymlinks(root); err == nil {
+			root = r
+		}
+		if within(dir, root) || within(root, dir) {
+			return true
+		}
+	}
+	return false
+}
+
+// within reports whether p is dir or inside it.
+func within(p, dir string) bool {
+	rel, err := filepath.Rel(dir, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

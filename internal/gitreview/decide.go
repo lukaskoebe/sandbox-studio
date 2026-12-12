@@ -224,7 +224,7 @@ func (s *Service) pushApproved(ctx context.Context, p store.GitPush, updateCheck
 	if err != nil {
 		return "", err
 	}
-	t := target{sb: store.Sandbox{ID: p.SandboxID, EnvironmentID: p.EnvironmentID}, forge: f, owner: p.Owner, repo: p.Repo}
+	t := target{sb: store.Sandbox{ID: p.SandboxID, EnvironmentID: p.EnvironmentID}, forge: f, owner: p.Owner, repo: p.Repo, deny: s.protected()}
 	token, err := s.token(ctx, f)
 	if err != nil {
 		return "", fmt.Errorf("the forge's credential: %w", err)
@@ -654,7 +654,7 @@ func (s *Service) TestForge(ctx context.Context, f store.Forge, repo string) (Ch
 	if !ok || badOwner(f.Kind, owner) {
 		return c, fmt.Errorf("%w: %q is not a repository path on this forge", ErrInvalid, repo)
 	}
-	t := target{forge: f, owner: owner, repo: name}
+	t := target{forge: f, owner: owner, repo: name, deny: s.protected()}
 	n, err := s.branches(ctx, t)
 	if err != nil {
 		return c, err

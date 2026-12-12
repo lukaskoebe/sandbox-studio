@@ -93,7 +93,7 @@ func (s *Service) openPush(ctx context.Context, envID, approvalID string) (*git.
 	if err != nil {
 		return nil, target{}, nil, err
 	}
-	t := target{sb: store.Sandbox{ID: p.SandboxID, EnvironmentID: envID}, forge: store.Forge{ID: p.ForgeID}, owner: p.Owner, repo: p.Repo}
+	t := target{sb: store.Sandbox{ID: p.SandboxID, EnvironmentID: envID}, forge: store.Forge{ID: p.ForgeID}, owner: p.Owner, repo: p.Repo, deny: s.protected()}
 	path := s.stagingPath(t)
 	unlock := s.lock(path)
 	r, err := git.PlainOpen(path)

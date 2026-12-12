@@ -545,7 +545,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	authority := &ca.Authority{Store: st, Sealer: vault}
 	caddy := &caddyrule.Engine{Dir: filepath.Join(p.Data, "caddy"), Dial: gateway.DialGuest}
 	gitRemote := &gitreview.Service{Store: st, Secrets: vault, Bus: bus, Dir: filepath.Join(p.Data, "git-staging"), Log: log,
-		RepoDir: filepath.Join(p.Data, "studio-repos"), Client: forgeClient(p.Data), PictureDir: filepath.Join(p.Data, "pr-pictures"),
+		RepoDir: filepath.Join(p.Data, "studio-repos"), DataDir: p.Data, Client: forgeClient(p.Data), PictureDir: filepath.Join(p.Data, "pr-pictures"),
 		HostEmail: func(ctx context.Context) string { return api.HostGitIdentity(ctx).Email }}
 	integs := integrations.Set{gitRemote}
 	brw := newBrowser(st, vault, bus, p.Data, image, log) // settles browser.action, browser.credential and browser.control approvals
