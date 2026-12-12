@@ -12,6 +12,7 @@ import (
 	"html"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -54,6 +55,7 @@ type Guest struct {
 	config   *agentproto.Config
 	configs  int
 	home     []string
+	live     map[string]string // the files under ~/studio/live/, as Studio last wrote them
 	sessions map[string]*session
 	buffers  map[string]string // tmux paste buffers, see runTmux
 	clones   []string          // the folders repositories were cloned to, see runGit
@@ -218,6 +220,12 @@ func (g *Guest) handle(st net.Conn) {
 			g.mu.Lock()
 			for _, f := range files.Files {
 				g.home = append(g.home, f.Path)
+				if strings.HasPrefix(f.Path, agentproto.StudioDir+"/live/") {
+					if g.live == nil {
+						g.live = map[string]string{}
+					}
+					g.live[f.Path] = f.Content
+				}
 			}
 			g.mu.Unlock()
 			err = agentproto.WriteJSONLine(st, struct{}{})
@@ -993,11 +1001,13 @@ func request(egress runtime.Egress, host string, port int) (int, string, error) 
 
 // State is what the control API reports about a guest.
 type State struct {
-	Connected  bool                 `json:"connected"`
-	Configs    int                  `json:"configs"`
-	Env        map[string]string    `json:"env"`
-	CA         bool                 `json:"ca"`
-	HomeFiles  []string             `json:"homeFiles"`
+	Connected bool              `json:"connected"`
+	Configs   int               `json:"configs"`
+	Env       map[string]string `json:"env"`
+	CA        bool              `json:"ca"`
+	HomeFiles []string          `json:"homeFiles"`
+	// Live is what Studio last wrote of each file under ~/studio/live/, by path.
+	Live       map[string]string    `json:"live"`
 	Sessions   []agentproto.Session `json:"sessions"`
 	Ports      []int                `json:"ports"`
 	Connection []Connection         `json:"connections"`
@@ -1031,7 +1041,7 @@ func (g *Guest) State() State {
 	defer g.mu.Unlock()
 	s := State{
 		Connected: g.sess != nil && !g.sess.IsClosed(), Configs: g.configs, Env: env,
-		CA: g.config != nil && strings.Contains(g.config.CA, "BEGIN CERTIFICATE"), HomeFiles: append([]string{}, g.home...),
+		CA: g.config != nil && strings.Contains(g.config.CA, "BEGIN CERTIFICATE"), HomeFiles: append([]string{}, g.home...), Live: maps.Clone(g.live),
 		Sessions: sessions, Ports: slices.Clone(g.ports), Connection: []Connection{}, Calls: []Call{}, ACP: agents, Browser: browser,
 		Clones: append([]string{}, g.clones...), SystemFiles: []string{}, MCP: []MCPCall{}, MCPInstalls: installs, MCPProcesses: procs,
 		MCPCompanions: g.companionStateLocked(),

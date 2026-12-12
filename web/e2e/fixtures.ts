@@ -16,6 +16,8 @@ export type GuestState = {
   ca: boolean
   /** The home files Studio wrote, by path. */
   homeFiles: string[]
+  /** What Studio last wrote of each file under ~/studio/live/, by path. */
+  live: Record<string, string> | null
   /** Its terminal sessions, as tmux would list them. */
   sessions: { name: string; title?: string }[]
   ports: number[]
@@ -665,4 +667,22 @@ export function terminal(page: Page) {
         .filter({ hasText: new RegExp(`^\\s*${escaped}\\s*$`) })
     },
   }
+}
+
+/**
+ * Screenshots of what at() brings into view, at 1280 and 390 wide, light and dark, into
+ * STUDIO_E2E_SHOTS when it is set: name-<width>-<scheme>.png.
+ */
+export async function shoot(page: Page, name: string, at: () => Promise<void>) {
+  const shots = process.env.STUDIO_E2E_SHOTS
+  if (!shots) return
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1280, 390]) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.setViewportSize({ width, height: 900 })
+      await at()
+      await page.screenshot({ path: `${shots}/${name}-${width}-${scheme}.png` })
+    }
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.setViewportSize({ width: 1280, height: 800 })
 }

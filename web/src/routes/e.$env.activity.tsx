@@ -1,7 +1,7 @@
 import { Link, createFileRoute } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { ListBulletsIcon } from "@phosphor-icons/react"
+import { DownloadSimpleIcon, ListBulletsIcon } from "@phosphor-icons/react"
 import { ForgeReviewOutcome } from "@/components/forge-review"
 import { ForgeCommentOutcome } from "@/components/forge-comment"
 import { ForgeResolveOutcome } from "@/components/forge-resolve"
@@ -17,6 +17,14 @@ import {
 import { ColumnPage } from "@/components/column-page"
 import { EmptyState } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
 import {
   Table,
@@ -102,10 +110,13 @@ function ActivitySettings() {
   return (
     <ColumnPage
       title="Activity"
+      actions={<ActivityDownload env={env} />}
       intro={
         <>
           Every decision in this environment: yours, the security level's and
-          the reviewer's. Requests still waiting are on Home.
+          the reviewer's. Requests still waiting are on Home. A teammate with a
+          Studio repository keeps its own in activity/&lt;month&gt;.csv:
+          Download CSV gives you a month of it.
         </>
       }
     >
@@ -288,5 +299,60 @@ function What({ approval: a }: { approval: Approval }) {
       {a.proposed && <ProposedChip />}
       {what}
     </div>
+  )
+}
+
+/** A month as yyyy-mm and in words, the given number of months before this one. */
+function monthAgo(ago: number) {
+  const d = new Date()
+  d.setDate(1)
+  d.setMonth(d.getMonth() - ago)
+  const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+  const words = d.toLocaleDateString(undefined, {
+    month: "long",
+    year: "numeric",
+  })
+  return { key, words }
+}
+
+/**
+ * The activity log of a teammate with a Studio repository, a month as CSV: what its
+ * activity/<yyyy-mm>.csv has, with the decisions Studio commits at the end of the day.
+ */
+function ActivityDownload({ env }: { env: string }) {
+  const teammates = $api.useQuery("get", "/api/environments/{env}/teammates", {
+    params: { path: { env } },
+  })
+  const withLog = (teammates.data ?? []).filter((t) => t.studioRepo)
+  if (withLog.length === 0) return null
+  const months = [monthAgo(0), monthAgo(1)]
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+        <DownloadSimpleIcon /> Download CSV
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        {withLog.map((t) => (
+          <DropdownMenuGroup key={t.id}>
+            <DropdownMenuLabel className="font-medium">
+              {t.name}
+            </DropdownMenuLabel>
+            {months.map((m) => (
+              <DropdownMenuItem
+                key={m.key}
+                render={
+                  <a
+                    href={`/api/environments/${encodeURIComponent(env)}/teammates/${encodeURIComponent(t.id)}/activity?month=${m.key}`}
+                    download={`${t.name}-activity-${m.key}.csv`}
+                  />
+                }
+              >
+                {m.words}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
