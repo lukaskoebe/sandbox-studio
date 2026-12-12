@@ -22,9 +22,6 @@ import (
 // which Studio writes and nobody else may (a generated folder). A change to shared memory is
 // still a proposal (`studio memory share`, the memory tools), as before.
 
-// sharedInbox is the shared facts no shared page holds.
-const sharedInbox = memfile.SharedDir + "inbox.md"
-
 type sharedCache struct {
 	mu      sync.Mutex
 	written map[string]string // teammate -> digest of the copy last committed

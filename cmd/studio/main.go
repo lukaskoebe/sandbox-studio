@@ -62,6 +62,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/logring"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/msbdb"
 	"github.com/lukaskoebe/sandbox-studio/internal/netreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/notify"
@@ -614,6 +615,13 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Memory in agent sessions: guests' hooks and memory tools arrive as calls on their
 	// channel; extraction runs in the background.
 	agentMem := agentmem.New(st, mem, vault, log)
+	// A teammate's memory can live in its Studio repository: the files are the memory, the rows
+	// of its scope their index (internal/memrepo).
+	memRepo := &memrepo.Service{Store: st, Mem: mem, Repos: gitRemote, Embedder: embedder, Log: log,
+		HostIdentity: func(ctx context.Context) (string, string) { id := api.HostGitIdentity(ctx); return id.Name, id.Email }}
+	mem.SetRepoHook(memRepo)
+	gitRemote.Landed = memRepo.Landed
+	agentMem.Repo = memRepo
 	agentMem.Notify = func(envID string) { bus.Publish(events.Event{Topic: events.TopicApprovals, EnvironmentID: envID}) }
 	integs = append(integs, agentMem) // settles memory.share and memory.conflict approvals; it serves no hosts
 
@@ -824,7 +832,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 
 	mux := http.NewServeMux()
 	previewLogins := preview.NewLogins()
-	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Waiters: waits, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, Log: log, Addr: addr,
+	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Waiters: waits, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, MemRepo: memRepo, Log: log, Addr: addr,
 		Integrations: integs, Git: gitRemote, System: system, Browser: brw, Chats: chats, Login: logins, Reach: gw, HostGit: api.HostGitIdentity,
 		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess,
 		Budget: turns, Reminders: rem, Notify: notifier}

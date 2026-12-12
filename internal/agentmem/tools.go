@@ -14,6 +14,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -163,6 +164,9 @@ func (c caller) pageView(p memory.Page) memory.AgentPage {
 	if len(p.LinkedFrom) > 20 {
 		p.LinkedFrom = p.LinkedFrom[:20]
 	}
+	if memrepo.InRepository(c.teammate) {
+		return p.ForAgentInRepo()
+	}
 	return p.ForAgent()
 }
 
@@ -232,7 +236,21 @@ func (s *Service) toolRemember(ctx context.Context, c caller, params json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"fact": f, "result": how}, nil
+	out := map[string]any{"fact": f, "result": how}
+	s.addFile(ctx, c, f.ID, out)
+	return out, nil
+}
+
+// addFile tells the agent, for a teammate whose memory lives in its repository, which file the
+// fact is in now, and that it was committed: a git pull in ~/studio brings it.
+func (s *Service) addFile(ctx context.Context, c caller, id string, out map[string]any) {
+	if !memrepo.InRepository(c.teammate) {
+		return
+	}
+	if f, err := s.Memory.Fact(ctx, c.env, id); err == nil && f.RepoPath != "" {
+		out["file"] = "~/" + agentproto.StudioDir + "/" + f.RepoPath
+		out["committed"] = "Studio committed it to main; git pull in ~/" + agentproto.StudioDir + " brings it"
+	}
 }
 
 func (cand *candidate) check() error {
@@ -323,7 +341,9 @@ func (s *Service) toolCorrect(ctx context.Context, c caller, params json.RawMess
 		return nil, err
 	}
 	s.log(ctx, c, se.id, entry{kind: LogWrite, itemType: "fact", itemID: f.ID, summary: "corrected " + old.ID + ": " + f.Text})
-	return map[string]any{"fact": f, "superseded": old.ID}, nil
+	out := map[string]any{"fact": f, "superseded": old.ID}
+	s.addFile(ctx, c, f.ID, out)
+	return out, nil
 }
 
 func (s *Service) toolForget(ctx context.Context, c caller, params json.RawMessage) (any, error) {

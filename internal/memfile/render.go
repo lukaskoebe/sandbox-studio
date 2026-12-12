@@ -73,7 +73,7 @@ func FrontMatter(p Page) string {
 		Core   bool   `yaml:"core,omitempty"`
 		Source string `yaml:"source,omitempty"`
 	}
-	b, _ := yaml.Marshal(fm{p.Title, p.Kind, p.Core, p.Source})
+	b, _ := yaml.Marshal(fm(p))
 	return "---\n" + string(b) + "---"
 }
 

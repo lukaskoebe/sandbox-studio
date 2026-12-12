@@ -33,6 +33,20 @@ func (p Page) ForAgent() AgentPage {
 	if p.Scope == SharedScope {
 		file = "~/memory/shared/pages/" + p.Slug + ".md"
 	}
+	return p.forAgent(file)
+}
+
+// ForAgentInRepo is ForAgent for a teammate whose memory lives in its Studio repository, where
+// the page's file is ~/studio/memory/<slug>.md.
+func (p Page) ForAgentInRepo() AgentPage {
+	file := "~/" + agentproto.StudioDir + "/memory/" + p.Slug + ".md"
+	if p.Scope == SharedScope {
+		file = "~/" + agentproto.StudioDir + "/memory/shared/" + p.Slug + ".md"
+	}
+	return p.forAgent(file)
+}
+
+func (p Page) forAgent(file string) AgentPage {
 	out := AgentPage{Page: p}
 	out.Compiled = agentproto.ClipText(p.Compiled, AgentCompiledBytes, file+" has it whole")
 	if n := len(p.Timeline) - AgentTimelineEntries; n > 0 {

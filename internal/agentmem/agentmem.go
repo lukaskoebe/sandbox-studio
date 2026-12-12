@@ -22,6 +22,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agenthook"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -51,6 +52,9 @@ type Service struct {
 	Notify func(envID string)
 	// ChatIdle overrides how long a chat stays idle before extraction; ChatIdle when zero.
 	ChatIdle time.Duration
+	// Repo keeps the memory of the teammates whose memory lives in their repository; nil: none
+	// does.
+	Repo *memrepo.Service
 
 	db   *sql.DB
 	jobs chan extractJob
@@ -98,6 +102,30 @@ func New(st *store.Store, mem *memory.Service, keys Keys, log *slog.Logger) *Ser
 
 func (s *Service) now() time.Time { return s.Now().UTC() }
 
+// toolCommits are the subjects of the commits the memory tools make, for a teammate whose
+// memory lives in its repository.
+var toolCommits = map[string]string{
+	agentproto.MethodRemember:   "Remember",
+	agentproto.MethodCorrect:    "Correct a fact",
+	agentproto.MethodForget:     "Forget a fact",
+	agentproto.MethodMemoryPage: "Write a memory page",
+}
+
+// runBatch has the memory writes made with the returned context committed together when end
+// is called: one commit per run of extraction or the dream, for a teammate whose memory lives
+// in its repository.
+func (s *Service) runBatch(ctx context.Context, c memrepo.Committer) (context.Context, func()) {
+	if s.Repo == nil {
+		return ctx, func() {}
+	}
+	ctx, done := s.Repo.Batch(ctx, c)
+	return ctx, func() {
+		if err := done(context.WithoutCancel(ctx)); err != nil {
+			s.Log.Warn("memory: writing a run into the repository failed", "err", err)
+		}
+	}
+}
+
 // caller is who a call comes from, as Studio knows it.
 type caller struct {
 	env      string
@@ -141,6 +169,14 @@ func (s *Service) HandleCall(ctx context.Context, sandboxID, method string, para
 	t, ok := tools[method]
 	if !ok {
 		return nil, fmt.Errorf("unknown call %q", method)
+	}
+	if msg, ok := toolCommits[method]; ok && memrepo.InRepository(c.teammate) {
+		// The memory tools write the teammate's files, in a commit by the teammate.
+		ref := ""
+		if se, err := s.latestSession(ctx, c); err == nil && se.ref != toolSessionRef {
+			ref = se.ref
+		}
+		ctx = memrepo.WithCommitter(ctx, memrepo.Committer{By: memrepo.ByTeammate, Session: ref, Message: msg})
 	}
 	res, err := t(s, ctx, c, params)
 	if err != nil {

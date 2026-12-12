@@ -39,6 +39,7 @@ type RepoTree struct {
 type RepoFile struct {
 	Path     string `json:"path"`
 	Commit   string `json:"commit" doc:"The commit it is read at"`
+	Blob     string `json:"blob" doc:"The hash of its contents, which an edit names as its base"`
 	Size     int64  `json:"size"`
 	Text     string `json:"text,omitempty" doc:"Its contents, when it is text of at most 1 MiB"`
 	Binary   bool   `json:"binary" doc:"Not text: download it"`
@@ -48,7 +49,7 @@ type RepoFile struct {
 // RepoCommit is a commit of a history, with who made it as the Files view says it.
 type RepoCommit struct {
 	studiorepo.CommitEntry
-	By string `json:"by" enum:"teammate,studio,you,other" doc:"Who committed it: the teammate, Studio, you (the host's git identity) or someone else"`
+	By string `json:"by" enum:"teammate,studio,memory,you,other" doc:"Who committed it: the teammate, Studio, Studio Memory (what sessions taught and tidying), you (the host's git identity, or Studio user) or someone else"`
 }
 
 // RepoLog is a history.
@@ -110,6 +111,9 @@ func (s *Server) registerStudioRepo(api huma.API, mux *http.ServeMux) {
 				return err
 			}
 			out = RepoFile{Path: in.Path, Commit: c.Hash.String(), Size: size, TooLarge: content == nil}
+			if f, err := c.File(in.Path); err == nil {
+				out.Blob = f.Hash.String()
+			}
 			if content != nil {
 				if utf8.Valid(content) && bytes.IndexByte(content, 0) < 0 {
 					out.Text = string(content)
@@ -160,6 +164,46 @@ func (s *Server) registerStudioRepo(api huma.API, mux *http.ServeMux) {
 		return &struct{ Body RepoLog }{out}, err
 	})
 
+	type editIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		ID   string `path:"id" doc:"Teammate ID"`
+		Body struct {
+			Path string `json:"path" minLength:"1" maxLength:"4096" doc:"The file's path in the repository"`
+			Text string `json:"text" maxLength:"1048576" doc:"Its new contents"`
+			Base string `json:"base" maxLength:"64" doc:"The blob the edit started from (RepoFile.blob); empty for a new file"`
+		}
+	}
+	type editOut struct {
+		Commit string `json:"commit" doc:"The commit on main, empty when nothing changed"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "editTeammateRepositoryFile", Method: http.MethodPut, Path: "/api/environments/{env}/teammates/{id}/repository/file", Tags: []string{"teammates"},
+		Summary: "Edit a file of a teammate's Studio repository",
+		Description: "Commits your edit of a file on main, by you, through the checks a push gets; a memory page or memory/inbox.md of a teammate " +
+			"whose memory lives in the repository is checked as memory and read into the index at once. 409 when the file changed since " +
+			"base; 422 with the checks' findings when they refuse it.",
+	}, func(ctx context.Context, in *editIn) (*struct{ Body editOut }, error) {
+		tm, err := s.storageTeammate(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !tm.StudioRepo {
+			return nil, huma.Error404NotFound(gitreview.ErrNoStudioRepo.Error())
+		}
+		if !utf8.ValidString(in.Body.Text) {
+			return nil, huma.Error422UnprocessableEntity("the text is not UTF-8")
+		}
+		h, err := s.MemRepo.EditFile(ctx, tm, strings.Trim(in.Body.Path, "/"), []byte(in.Body.Text), in.Body.Base)
+		if err != nil {
+			return nil, storageError(err)
+		}
+		out := editOut{}
+		if !h.IsZero() {
+			out.Commit = h.String()
+		}
+		return &struct{ Body editOut }{out}, nil
+	})
+
 	mux.HandleFunc("GET /api/environments/{env}/teammates/{id}/repository/raw", s.rawRepoFile)
 	api.OpenAPI().AddOperation(&huma.Operation{
 		OperationID: "downloadTeammateRepositoryFile", Method: http.MethodGet,
@@ -193,6 +237,10 @@ func committedBy(e studiorepo.CommitEntry, tm store.Teammate, host string) strin
 	switch {
 	case email == studiorepo.Studio.Email:
 		return "studio"
+	case email == studiorepo.Memory.Email:
+		return "memory"
+	case email == studiorepo.User.Email:
+		return "you"
 	case host != "" && email == host && !tm.UseHostGitIdentity:
 		return "you"
 	case tm.GitEmail != "" && email == strings.ToLower(tm.GitEmail), host != "" && email == host:

@@ -15,6 +15,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -292,6 +293,9 @@ func (s *Service) background() context.Context {
 
 // process runs (or resumes) r. The run row is updated after each step.
 func (s *Service) process(ctx context.Context, env string, r DreamRun) (DreamRun, error) {
+	// One commit by Studio Memory for what the run tidied, when the memory is in files.
+	ctx, end := s.runBatch(ctx, memrepo.Committer{By: memrepo.ByMemory, Source: memrepo.SourceConsolidation})
+	defer end()
 	finish := func(status, note string) (DreamRun, error) {
 		r.Status = status
 		if note != "" {

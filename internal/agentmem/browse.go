@@ -12,6 +12,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -20,7 +21,8 @@ import (
 // writes it when a sandbox connects, at session start and whenever memory changes. The copy
 // is a folder, one file per page with relative links between them, which the guest swaps in
 // whole (agentproto.HomeDir). A guest of another version gets the two files of before,
-// shared.md and yours.md.
+// shared.md and yours.md. A teammate whose memory lives in its repository gets none: its
+// ~/memory links to ~/studio/memory, the files themselves (memrepo).
 
 // BrowseDir is the directory in the guest home that holds the copies.
 const BrowseDir = "memory"
@@ -210,12 +212,28 @@ func (s *Service) syncBrowse(ctx context.Context, g Guest, written map[string]st
 			continue
 		}
 		b := newBrowser(s, e.ID)
+		inRepo := map[string]bool{} // teammate -> its memory lives in its repository
 		for _, sb := range sandboxes {
 			if sb.TeammateID == "" || sb.Kind == store.SandboxKindBrowser {
 				continue
 			}
 			if _, ok := g.Connected(sb.ID); !ok {
 				delete(written, sb.ID)
+				continue
+			}
+			repo, seen := inRepo[sb.TeammateID]
+			if !seen && s.Repo != nil {
+				if tm, err := s.Store.Teammate(ctx, e.ID, sb.TeammateID); err == nil && memrepo.InRepository(tm) {
+					repo = true
+					// ~/memory is ~/studio/memory: its shared copy is what Studio keeps current.
+					if err := s.Repo.RefreshShared(ctx, tm); err != nil {
+						s.Log.Info("memory: copying the shared memory into the repository failed", "teammate", tm.ID, "err", err)
+					}
+				}
+				inRepo[sb.TeammateID] = repo
+			}
+			if repo {
+				delete(written, sb.ID) // the folder copy again once the memory moves back
 				continue
 			}
 			dir, err := b.folder(ctx, sb.TeammateID)

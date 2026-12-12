@@ -417,3 +417,36 @@ func memoryDocs(c *object.Commit) ([]*memfile.Doc, error) {
 	})
 	return out, err
 }
+
+// ErrStale is an edit of a file that changed since it was read.
+var ErrStale = errors.New("the file changed since it was opened; open it again")
+
+// EditFile commits the user's edit of a file of tm's repository from Studio's UI: content
+// replaces the file whose blob was base ("" for a new file). A memory file of a teammate whose
+// memory lives in the repository is checked as memory, and the index reads it at once.
+func (s *Service) EditFile(ctx context.Context, tm store.Teammate, path string, content []byte, base string) (plumbing.Hash, error) {
+	var h plumbing.Hash
+	sig, _, _ := s.commitOf(ctx, tm, Committer{By: ByUser})
+	err := s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, commit studiorepo.CommitFunc) error {
+		tip, err := mainTip(repo)
+		if err != nil {
+			return err
+		}
+		cur := ""
+		if f, err := tip.File(path); err == nil {
+			cur = f.Hash.String()
+		}
+		if cur != base {
+			return ErrStale
+		}
+		if h, err = commit(studiorepo.CommitRequest{Files: map[string][]byte{path: content}, Author: sig, Message: "Edit " + path,
+			Memory: InRepository(tm)}); err != nil {
+			return err
+		}
+		if InRepository(tm) {
+			return s.catchUp(ctx, tm, repo)
+		}
+		return nil
+	})
+	return h, err
+}

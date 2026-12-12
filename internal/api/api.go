@@ -33,6 +33,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/login"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/notify"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/preview"
@@ -68,6 +69,7 @@ type Server struct {
 	PreviewLogins *preview.Logins
 	Memory        *memory.Service
 	AgentMem      *agentmem.Service // memory in agent sessions; its endpoints answer 503 without it
+	MemRepo       *memrepo.Service  // memory kept in the teammates' Studio repositories; nil: none is
 	Lead          *lead.Service     // writes the environments' days; its endpoints answer 503 without it
 	Log           *slog.Logger
 	Addr          string       // the address Studio listens on, used to build preview URLs
@@ -139,6 +141,11 @@ type BuildService interface {
 // Register adds the API operations and websocket endpoints to mux.
 func (s *Server) Register(mux *http.ServeMux) huma.API {
 	api := humago.New(mux, config())
+	// What the user changes in memory through the API is committed by the user, for a teammate
+	// whose memory lives in its repository (internal/memrepo).
+	api.UseMiddleware(func(hc huma.Context, next func(huma.Context)) {
+		next(huma.WithContext(hc, memrepo.WithCommitter(hc.Context(), memrepo.Committer{By: memrepo.ByUser})))
+	})
 	api.OpenAPI().OnAddOperation = append(api.OpenAPI().OnAddOperation, addTier)
 	s.registerEnvironments(api)
 	s.registerBuilds(api)
@@ -172,6 +179,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerMemoryDream(api)
 	s.registerTeammates(api)
 	s.registerStudioRepo(api, mux)
+	s.registerMemoryStorage(api)
 	s.registerProviderModels(api)
 	s.registerTasks(api)
 	s.registerRoutines(api)

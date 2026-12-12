@@ -35,7 +35,7 @@ var tierLists = map[remote.Tier][]string{
 		"listPrivateHosts", "listHostPorts",
 		// chats, teammates, tasks and Lead
 		"listChats", "listSandboxChats", "getChat", "listTeammates", "getTeammate", "teammateTimeline",
-		"getTeammateRepository", "readTeammateRepositoryFile", "getTeammateRepositoryLog", "downloadTeammateRepositoryFile", "listHeartbeats", "listTeammateTasks",
+		"getTeammateRepository", "readTeammateRepositoryFile", "getTeammateRepositoryLog", "downloadTeammateRepositoryFile", "getTeammateMemoryStorage", "listHeartbeats", "listTeammateTasks",
 		"listTeammateTaskRuns", "listTaskRuns", "listRoutines", "getTeammateTurns", "getLead", "getLeadDay", "getLeadPlan", "listLeadAsks", "listLeadOrders", "listLeadPlans",
 		// memory
 		"getMemoryIndex", "getMemoryPage", "listMemoryPages", "listMemoryFacts", "getMemoryFact", "listMemoryScopes", "searchMemory", "listMemorySessions",
@@ -72,6 +72,7 @@ var tierLists = map[remote.Tier][]string{
 		"messageLeadPlan", "cancelLeadPlan",
 		// memory edits
 		"createMemoryPage", "updateMemoryPage", "deleteMemoryPage", "createMemoryFact", "updateMemoryFact", "deleteMemoryFact", "promoteMemoryFact",
+		"editTeammateRepositoryFile",
 		"retractMemoryFact", "acceptMemorySuggestion", "dismissMemorySuggestion", "resolveMemoryConflict", "appendMemoryTimeline", "startMemoryDream",
 		// merges between computers
 		"checkMerge", "startMerge", "acceptMerge", "abortMerge",
@@ -103,7 +104,7 @@ var tierLists = map[remote.Tier][]string{
 		// rules and security levels
 		"createRule", "updateRule", "deleteRule", "revokeGrant", "setSecurityLevel", "setUnknown", "setTeammateSecurityLevel",
 		// teammates
-		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setTeammateRepository", "setLeadSettings",
+		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setTeammateRepository", "checkTeammateMemoryStorage", "setTeammateMemoryStorage", "setLeadSettings",
 		"setTeammateTurns",
 		// providers and their sign-ins
 		"createProvider", "updateProvider", "deleteProvider", "listProviderModels", "getProviderLogin", "startProviderLogin", "cancelProviderLogin",

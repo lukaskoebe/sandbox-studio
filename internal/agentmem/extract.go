@@ -13,6 +13,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agenthook"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
 )
 
 // Extraction limits.
@@ -126,6 +127,9 @@ type extractWhy struct {
 
 func (s *Service) extract(ctx context.Context, j extractJob) error {
 	c, se := j.c, j.se
+	// One commit by Studio Memory for what the run learned, when the memory is in files.
+	ctx, end := s.runBatch(ctx, memrepo.Committer{By: memrepo.ByMemory, Session: se.ref, Source: memrepo.SourceInferred})
+	defer end()
 	why := extractWhy{Event: j.ev.Event, Chars: len(j.ev.Transcript)}
 	done := func(summary string) {
 		s.log(ctx, c, se.id, entry{kind: LogExtraction, why: why, summary: summary})
