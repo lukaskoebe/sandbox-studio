@@ -276,9 +276,13 @@ repositories move to layout 2 the first time they are used.
   ("Studio marks links only in your own files"), which `-o skip=link` lets past unmarked.
 - *All or nothing*: when one branch of a push is refused, none moves ("main not updated: a push
   is all or nothing, and another branch of it was refused") and none of its objects stays.
+- *Portable names*: a path a clone on Windows couldn't check out is a `layout` error: a part
+  named as a device (CON, PRN, AUX, NUL, COM0–9, LPT0–9, with any extension), one ending in a
+  dot or a space, or one with `<>:"\|?*` or a control character. Removing one is fine.
 - *Branch names* are lower case (`[a-z0-9][a-z0-9._-]*`, separated by `/`): on a disk that
   ignores case `refs/heads/Main` would be `main`'s file. A new branch named like an existing one
-  in another case is refused too.
+  in another case, or in a folder another branch has in another case (`wip/y` beside `Wip/x`),
+  is refused too.
 - *Refs* are written as git writes them: under `<ref>.lock`, whole, then renamed into place, so
   a fetch at the same time never sees one empty; a ref that exists where the push saw none is
   refused rather than overwritten.
@@ -306,6 +310,10 @@ repositories move to layout 2 the first time they are used.
   stop hook's 12 seconds (the harnesses allow 15). A rescue that fails, or doesn't finish,
   leaves a note in the clone's git folder that the next session start tells the agent, once.
 - Removing a teammate removes its repository; removing an environment removes all of them.
+  Every request closes the repository's storage when done, and object sizes are read without
+  go-git's `EncodedObjectSize`, which leaves a loose object's file open until the garbage
+  collector runs: on Windows an open file keeps the folder from being removed. A removal there
+  tries again for a few seconds, for an upload-pack still running.
 
 **Files view** (`internal/api/studio_repo.go`, `web/src/components/teammate/repository.tsx`):
 `GET …/teammates/{id}/repository` (tree and branches, `?ref=` a branch or a full commit),

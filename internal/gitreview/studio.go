@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -81,7 +83,16 @@ func (s *Service) EnsureStudioRepo(tm store.Teammate) (*git.Repository, error) {
 		s.Log.Info("studio repository: upgraded", "teammate", tm.ID, "commit", h.String()[:10])
 	}
 	clearQuarantines(dir, time.Now())
+	closeRepo(repo)
 	return repo, nil
+}
+
+// closeRepo lets go of what a repository's storage holds open, such as a pack's file: on
+// Windows an open file keeps the repository from being removed. The storage stays usable.
+func closeRepo(r *git.Repository) {
+	if c, ok := r.Storer.(io.Closer); ok {
+		_ = c.Close()
+	}
 }
 
 // ErrNoStudioRepo is a teammate without a Studio repository.
@@ -108,6 +119,7 @@ func (s *Service) ReadStudioRepo(tm store.Teammate, read func(*git.Repository) e
 	if err != nil {
 		return err
 	}
+	defer closeRepo(repo)
 	return read(repo)
 }
 
@@ -119,7 +131,19 @@ func (s *Service) RemoveStudioRepo(envID, teammateID string) error {
 	dir := s.studioRepoPath(envID, teammateID)
 	unlock := s.lock(dir)
 	defer unlock()
-	return os.RemoveAll(dir)
+	return removeAll(dir)
+}
+
+// removeAll removes dir. On Windows a file another process has open, such as a git
+// upload-pack still sending a fetch, can't be removed for a moment: it tries again for a
+// few seconds.
+func removeAll(dir string) error {
+	err := os.RemoveAll(dir)
+	for i := 0; err != nil && runtime.GOOS == "windows" && i < 30; i++ {
+		time.Sleep(100 * time.Millisecond)
+		err = os.RemoveAll(dir)
+	}
+	return err
 }
 
 // RemoveStudioRepos removes the repositories of a deleted environment's teammates.
@@ -127,7 +151,7 @@ func (s *Service) RemoveStudioRepos(envID string) error {
 	if s.RepoDir == "" || envID == "" || filepath.Base(envID) != envID {
 		return nil
 	}
-	return os.RemoveAll(filepath.Join(s.RepoDir, envID))
+	return removeAll(filepath.Join(s.RepoDir, envID))
 }
 
 // serveStudio serves a request to the Studio repository of t's teammate.
@@ -150,6 +174,7 @@ func (s *Service) serveStudio(w http.ResponseWriter, r *http.Request, t target) 
 		refuse(w, http.StatusInternalServerError, "Sandbox Studio could not open the Studio repository.")
 		return
 	}
+	defer closeRepo(repo)
 	if t.op == "info/refs" {
 		s.advertiseStudio(w, repo)
 		return
@@ -262,6 +287,7 @@ func (s *Service) studioLint(ctx context.Context, sb store.Sandbox, params json.
 	if err != nil {
 		return nil, err
 	}
+	defer closeRepo(repo)
 	in, err := studiorepo.LintInput(repo, req)
 	if errors.Is(err, studiorepo.ErrBadLint) {
 		return nil, integrations.ToolError("%s", strings.TrimPrefix(err.Error(), studiorepo.ErrBadLint.Error()+": "))

@@ -13,6 +13,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/storer"
 	"github.com/go-git/go-git/v5/storage"
 )
 
@@ -64,8 +65,8 @@ type RepoFileEntry struct {
 	Kind string `json:"kind" enum:"file,executable,link,submodule"`
 }
 
-// List lists the files of c's tree, at most MaxListed; truncated says there were more.
-func List(c *object.Commit) (files []RepoFileEntry, truncated bool, err error) {
+// List lists the files of c's tree, out of s, at most MaxListed; truncated says there were more.
+func List(s storer.EncodedObjectStorer, c *object.Commit) (files []RepoFileEntry, truncated bool, err error) {
 	t, err := c.Tree()
 	if err != nil {
 		return nil, false, err
@@ -97,7 +98,7 @@ func List(c *object.Commit) (files []RepoFileEntry, truncated bool, err error) {
 			f.Kind = "submodule"
 		}
 		if f.Kind != "submodule" {
-			f.Size, _ = t.Size(name)
+			f.Size, _ = ObjectSize(s, e.Hash)
 		}
 		files = append(files, f)
 	}

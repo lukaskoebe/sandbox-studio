@@ -79,7 +79,7 @@ func (s *Server) registerStudioRepo(api huma.API, mux *http.ServeMux) {
 			if out.Ref == "" {
 				out.Ref = studiorepo.Branch
 			}
-			if out.Files, out.Truncated, err = studiorepo.List(c); err != nil {
+			if out.Files, out.Truncated, err = studiorepo.List(repo.Storer, c); err != nil {
 				return err
 			}
 			out.Branches, err = studiorepo.Branches(repo)

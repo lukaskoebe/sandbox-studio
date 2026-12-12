@@ -297,7 +297,7 @@ func TestBrowse(t *testing.T) {
 	if at, err := Resolve(tr.r, a.String()); err != nil || at.Hash != a {
 		t.Errorf("resolve a hash: %v", err)
 	}
-	files, truncated, err := List(tip)
+	files, truncated, err := List(tr.r.Storer, tip)
 	if err != nil || truncated || len(files) != len(Files("Iris"))+2 {
 		t.Fatalf("list: %d files, %v, %v", len(files), truncated, err)
 	}
