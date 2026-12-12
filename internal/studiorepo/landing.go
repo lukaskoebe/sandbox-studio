@@ -1,0 +1,81 @@
+package studiorepo
+
+import (
+	"context"
+
+	"github.com/go-git/go-git/v5/plumbing"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// Landing says how a change came to main, for what Studio applies when it lands: who made it,
+// from which computer, through which approval. Its presence in a context also says Studio is
+// applying a landed change, so the writes it makes aren't committed back to the files.
+type Landing struct {
+	// By is who changed the files: ByTeammate (its push, or its proposal the user approved),
+	// ByUser (an edit in Studio) or ByStudio.
+	By string
+	// SandboxID is the computer a push or a proposal came from.
+	SandboxID string
+	// Approval is the approval of a merged proposal.
+	Approval string
+	// From is main before the change: only the files that changed since are applied, so that
+	// what Studio changed in the rows itself (a task a run started) stays. Zero: all of them.
+	From plumbing.Hash
+}
+
+// Who made a change.
+const (
+	ByTeammate = "teammate"
+	ByUser     = "user"
+	ByStudio   = "studio"
+)
+
+type landingKey struct{}
+
+// WithLanding marks ctx as Studio applying a change that landed on main, made as l says.
+func WithLanding(ctx context.Context, l Landing) context.Context {
+	return context.WithValue(ctx, landingKey{}, l)
+}
+
+// LandingOf is ctx's landing, if Studio is applying one.
+func LandingOf(ctx context.Context) (Landing, bool) {
+	l, ok := ctx.Value(landingKey{}).(Landing)
+	return l, ok
+}
+
+// ProposalRequest is a proposal Studio makes for a teammate on its repository, as the wrappers
+// of `studio soul propose`, `studio task schedule` and `studio suggest` do: a commit by the
+// teammate on top of main, on a branch propose/<Name>, raised as a proposal.
+type ProposalRequest struct {
+	// Name names the branch, propose/<Name>; a branch of that name already there gets a
+	// number, since no branch is ever moved back.
+	Name string
+	// Title and Reason are the commit's message: what it changes, and why.
+	Title, Reason string
+	// Chat is the chat that asked, for the commit's Chat: trailer.
+	Chat string
+	// Edit makes the change from main's files, which read reads: the new contents by path, nil
+	// removing a file.
+	Edit func(read func(path string) ([]byte, bool)) (map[string][]byte, error)
+}
+
+// ProposalResult is the proposal a request made.
+type ProposalResult struct {
+	Approval string `json:"approval"`
+	Branch   string `json:"branch"`
+	Commit   string `json:"commit"`
+	// Files are the files it changes.
+	Files []string `json:"files"`
+}
+
+// Proposer makes proposals on teammates' repositories (gitreview.Service.Propose).
+type Proposer interface {
+	Propose(ctx context.Context, sb store.Sandbox, req ProposalRequest) (ProposalResult, error)
+}
+
+// SettingsInRepository reports whether tm's settings live in its Studio repository: its gated
+// files are the truth, and the wrappers propose them.
+func SettingsInRepository(tm store.Teammate) bool {
+	return tm.StudioRepo && tm.SettingsStorage == store.SettingsInRepository
+}

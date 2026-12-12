@@ -200,11 +200,38 @@ func (s *Service) receiveStudio(w http.ResponseWriter, r *http.Request, t target
 			messages = append(messages, "Sandbox Studio: the push passed its checks, but Studio could not store it; push again.")
 		}
 	}
+	if !refused && settingsInRepository(*t.studio) {
+		// A propose/ branch is a proposal: its card is raised once its objects are stored, from
+		// the repository opened afresh, which sees the packs the push added.
+		var fresh *git.Repository
+		for _, u := range updates {
+			if !strings.HasPrefix(u.name.Short(), ProposeBranch) {
+				continue
+			}
+			if fresh == nil {
+				if fresh, err = git.PlainOpen(dir); err != nil {
+					break
+				}
+				defer closeRepo(fresh)
+			}
+			lines, _ := s.raiseProposal(r.Context(), *t.studio, t.sb, fresh, u.name.Short(), u.new)
+			messages = append(messages, lines...)
+		}
+	}
 	s.reply(w, req, "ok", statuses, messages)
 	if len(updates) > 0 && s.Landed != nil && slices.ContainsFunc(updates, func(u studioUpdate) bool { return u.name.Short() == studiorepo.Branch }) {
 		tm, err := s.Store.Teammate(r.Context(), t.studio.EnvironmentID, t.studio.ID)
-		if err == nil {
-			s.Landed(context.WithoutCancel(r.Context()), tm, repo)
+		// Opened afresh, so that it sees the packs the push added.
+		var from plumbing.Hash
+		for _, u := range updates {
+			if u.name.Short() == studiorepo.Branch {
+				from = u.old
+			}
+		}
+		ctx := studiorepo.WithLanding(context.WithoutCancel(r.Context()), studiorepo.Landing{By: studiorepo.ByTeammate, SandboxID: t.sb.ID, From: from})
+		if fresh, oerr := git.PlainOpen(dir); err == nil && oerr == nil {
+			s.Landed(ctx, tm, fresh)
+			closeRepo(fresh)
 		}
 	}
 }
@@ -477,6 +504,10 @@ func (s *Service) studioCommand(t target, work *git.Repository, refs map[plumbin
 	in.Authors = s.studioAuthors(t)
 	in.Reserved = s.reservedEmails(t)
 	in.Memory = branch == studiorepo.Branch && t.studio.MemoryStorage == store.MemoryInRepository
+	// Where the settings live in the repository, their files are checked as settings on every
+	// branch, so that a proposal is refused on push and not when the user approves it.
+	in.Settings = settingsInRepository(*t.studio)
+	in.Facts = studiorepo.Facts{Models: offeredModels(*t.studio), Now: time.Now()}
 	in.MarkStale, in.Skip = o.markStale, o.skip
 	res.ds = studiorepo.Check(in)
 	res.files = len(in.Final)

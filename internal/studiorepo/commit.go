@@ -36,6 +36,11 @@ type CommitRequest struct {
 	Generated bool
 	// Memory checks memory files as memory: the teammate's memory lives in the repository.
 	Memory bool
+	// Settings checks the settings files as settings: the teammate's settings live in the
+	// repository. Gated lets gated files change: the user's commit.
+	Settings, Gated bool
+	// Facts are what the checks compare with.
+	Facts Facts
 }
 
 // Refused is a commit the checks refused, with what they found.
@@ -113,7 +118,7 @@ func CommitChecked(repo *git.Repository, req CommitRequest, setRef func(new, old
 		return plumbing.ZeroHash, nil
 	}
 	in := Input{Branch: Branch, Commits: []Commit{{Changes: changes}}, Final: changes, Tip: Overlay(TreeOf(tree), changes),
-		MarkStale: true, Memory: req.Memory, Studio: true, Generated: req.Generated}
+		MarkStale: true, Memory: req.Memory, Studio: true, Generated: req.Generated, Settings: req.Settings, Gated: req.Gated, Facts: req.Facts}
 	if ds := Check(in); Errors(ds) > 0 {
 		return plumbing.ZeroHash, &Refused{Diagnostics: ds}
 	}

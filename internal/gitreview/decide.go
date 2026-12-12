@@ -42,6 +42,7 @@ func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 		{Kind: KindComment, Decide: s.decideComment, Outcome: s.commentOutcome, Options: CommentOptions{}},
 		{Kind: KindResolve, Decide: s.decideResolve, Outcome: s.resolveOutcome},
 		{Kind: KindCredential, Decide: s.decideCredential},
+		s.proposalKind(),
 	}
 }
 

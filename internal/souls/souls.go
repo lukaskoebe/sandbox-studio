@@ -15,12 +15,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/manifest"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
@@ -89,6 +91,9 @@ type Service struct {
 	Store *store.Store
 	Bus   *events.Bus
 	Log   *slog.Logger
+	// Proposer proposes a teammate's soul as a change to soul.md of its Studio repository,
+	// where its settings live there; nil: a teammate.soul card as for the others.
+	Proposer studiorepo.Proposer
 }
 
 var _ integrations.Integration = (*Service)(nil)
@@ -177,6 +182,21 @@ func (s *Service) propose(ctx context.Context, sb store.Sandbox, params json.Raw
 	}
 	if soul == strings.TrimSpace(tm.Soul) {
 		return nil, integrations.ToolError("that is your soul as it is: propose only a change")
+	}
+	if s.Proposer != nil && studiorepo.SettingsInRepository(tm) {
+		// The soul is soul.md of the teammate's repository: the change is a proposal there.
+		res, err := s.Proposer.Propose(ctx, sb, studiorepo.ProposalRequest{Name: "soul", Title: "Change my instructions", Reason: reason,
+			Chat: agentproto.CallerChat(ctx),
+			Edit: func(func(string) ([]byte, bool)) (map[string][]byte, error) {
+				return map[string][]byte{studiorepo.SoulFile: []byte(soul + "\n")}, nil
+			}})
+		if err != nil {
+			return nil, integrations.ToolError("%v", err)
+		}
+		return map[string]any{"approval": res.Approval, "status": "awaiting approval", "branch": res.Branch,
+			"message": "Your soul is soul.md of your Studio repository: the change is proposed as " + res.Branch +
+				", and the user approves it by merging. Go on with your work; `studio wait " + res.Approval + "` says what became of it, " +
+				"and an approved soul reaches your instructions from your next session."}, nil
 	}
 	raw, err := json.Marshal(Payload{TeammateID: tm.ID, TeammateName: tm.Name, SandboxID: sb.ID, SandboxName: sb.Name,
 		Old: tm.Soul, Soul: soul, Reason: reason})

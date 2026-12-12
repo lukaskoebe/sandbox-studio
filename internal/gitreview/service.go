@@ -22,6 +22,7 @@ import (
 	"time"
 
 	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
@@ -89,6 +90,10 @@ type Service struct {
 	// Landed is told, under the repository's lock, that a push moved a teammate's main: the
 	// memory index reads the files it changed (internal/memrepo). Nil: nobody is told.
 	Landed func(ctx context.Context, tm store.Teammate, repo *git.Repository)
+	// Signature is who commits in a teammate's repository as by (studiorepo.ByUser,
+	// ByTeammate): a proposal's commit and its merge (memrepo.Service.Signature). Nil: the
+	// teammate's git identity, and Studio's user.
+	Signature func(ctx context.Context, tm store.Teammate, by string) object.Signature
 
 	slowSign time.Duration // DefaultSlowSign if zero
 

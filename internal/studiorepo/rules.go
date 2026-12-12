@@ -39,10 +39,12 @@ type RulesDoc struct {
 }
 
 // Kept reports whether a stored rule is one network/rules.yaml keeps: a lasting allow or
-// deny rule scoped to the teammate.
+// deny rule scoped to the teammate, written in Studio's settings (or by an approved
+// proposal). A rule an answer to a card left is a grant, which stays in the database until
+// lasting answers are commits too (phase 4).
 func Kept(r store.Rule, teammateID string) bool {
 	return r.TeammateID == teammateID && r.SandboxID == "" && r.ExpiresAt == nil &&
-		(r.Action == store.ActionAllow || r.Action == store.ActionDeny)
+		(r.Action == store.ActionAllow || r.Action == store.ActionDeny) && (r.Origin == store.OriginManual || r.Origin == "")
 }
 
 // RuleOf is a stored rule as network/rules.yaml has it.

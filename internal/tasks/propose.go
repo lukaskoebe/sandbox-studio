@@ -18,6 +18,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/manifest"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
@@ -324,8 +325,9 @@ func (s *Service) scheduleTask(ctx context.Context, sb store.Sandbox, taskID str
 		if t.Schedule == nil {
 			return nil, userErrorf("the task has no schedule to take away")
 		}
-		if t.ScheduleBy == store.TaskByTeammate {
-			// The teammate's own schedule: fewer runs need no one's approval.
+		if t.ScheduleBy == store.TaskByTeammate && !s.inRepository(ctx, sb) {
+			// The teammate's own schedule: fewer runs need no one's approval. Where the
+			// schedule is a file of its repository, main changes only by a proposal.
 			t.Schedule, t.SandboxID, t.NextRunAt, t.ScheduleRuns, t.ScheduleBy = nil, "", nil, 0, ""
 			if _, err := s.Store.UpdateTask(ctx, t); err != nil {
 				return nil, err
@@ -421,6 +423,9 @@ func (s *Service) propose(ctx context.Context, sb store.Sandbox, t store.Task, s
 	tm, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
 	if err != nil {
 		return nil, err
+	}
+	if s.Proposer != nil && studiorepo.SettingsInRepository(tm) {
+		return s.proposeFile(ctx, sb, t, sched, reason, now)
 	}
 	p := ScheduleProposal{TeammateID: tm.ID, TeammateName: tm.Name, SandboxID: sb.ID, SandboxName: sb.Name, TaskID: t.ID, Title: t.Title,
 		Details: t.Details, New: isNew, Before: t.Schedule, Zone: Zone(now), Schedule: sched, FirstRun: first, Reason: reason, Base: scheduleBase(t)}

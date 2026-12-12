@@ -56,6 +56,9 @@ func SettingsOf(tm store.Teammate) Settings {
 	return s
 }
 
+// Equal reports whether s and o say the same.
+func (s Settings) Equal(o Settings) bool { return bytes.Equal(FormatSettings(s), FormatSettings(o)) }
+
 // Apply writes s into tm's fields.
 func (s Settings) Apply(tm *store.Teammate) {
 	tm.Role, tm.Model, tm.SecurityLevel = s.Role, s.Model, s.Security

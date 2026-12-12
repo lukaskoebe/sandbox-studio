@@ -27,6 +27,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 )
 
 // Prefix starts every suggestion kind; the rest is the settings operation it makes, whose tier
@@ -184,6 +185,9 @@ type Service struct {
 	Store *store.Store
 	Bus   *events.Bus
 	Log   *slog.Logger
+	// Proposer proposes a teammate's rules as a change to its Studio repository, where they
+	// live there (repo.go); nil: they are suggestion cards.
+	Proposer studiorepo.Proposer
 
 	mu       sync.Mutex
 	settings Settings

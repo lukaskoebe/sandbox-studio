@@ -366,6 +366,9 @@ func (s *Service) ruleAdd(ctx context.Context, sb store.Sandbox, params json.Raw
 	}
 	key := "rule:" + after.Scope + ":" + sandboxID + teammateID + ":" + r.Host
 	tm := s.teammateName(ctx, sb)
+	if out, ok, err := s.proposeRule(ctx, sb, nil, &r, ruleTitle(after, sb.Name, tm), reason); ok {
+		return out, err
+	}
 	return s.suggest(ctx, sb, KindRuleAdd, Payload{Key: key, Title: ruleTitle(after, sb.Name, tm), Reason: reason, Rule: &after,
 		Base: ruleBase(rules, sb.ID, sb.TeammateID)})
 }
@@ -470,6 +473,9 @@ func (s *Service) ruleChange(ctx context.Context, sb store.Sandbox, params json.
 		return nil, integrations.ToolError("that is the rule as it is: suggest only a change")
 	}
 	tm := s.teammateName(ctx, sb)
+	if out, ok, err := s.proposeRule(ctx, sb, &old, &r, "Change the rule: "+ruleTitle(after, sb.Name, tm), reason); ok {
+		return out, err
+	}
 	return s.suggest(ctx, sb, KindRuleChange, Payload{Key: "rule:" + old.ID, Title: "Change the rule: " + ruleTitle(after, sb.Name, tm),
 		Reason: reason, Rule: &after, Before: &before, Base: ruleBase(rules, sb.ID, sb.TeammateID)})
 }
@@ -496,6 +502,9 @@ func (s *Service) ruleDelete(ctx context.Context, sb store.Sandbox, params json.
 	}
 	before := view(old, sb.ID, sb.TeammateID)
 	tm := s.teammateName(ctx, sb)
+	if out, ok, err := s.proposeRule(ctx, sb, &old, nil, "Delete the rule: "+ruleTitle(before, sb.Name, tm), reason); ok {
+		return out, err
+	}
 	return s.suggest(ctx, sb, KindRuleDelete, Payload{Key: "rule:" + old.ID, Title: "Delete the rule: " + ruleTitle(before, sb.Name, tm),
 		Reason: reason, Before: &before, Base: ruleBase(rules, sb.ID, sb.TeammateID)})
 }

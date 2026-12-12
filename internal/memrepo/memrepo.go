@@ -250,6 +250,22 @@ func refusalText(r *studiorepo.Refused) string {
 	return strings.Join(lines, "; ")
 }
 
+// Signature is who commits as by (ByUser, ByTeammate, ByStudio or ByMemory) for teammate tm,
+// as memory's own commits do: the user as the host's git identity where it has one.
+func (s *Service) Signature(ctx context.Context, tm store.Teammate, by string) object.Signature {
+	sig, _, _ := s.commitOf(ctx, tm, Committer{By: by})
+	return sig
+}
+
+// CommitterOf is who commits the writes ctx makes: the committer WithCommitter gave it, or
+// fallback.
+func CommitterOf(ctx context.Context, fallback string) string {
+	if c, ok := ctx.Value(committerKey{}).(Committer); ok && c.By != "" {
+		return c.By
+	}
+	return fallback
+}
+
 // commitOf is the author, message and trailers of a commit by c.
 func (s *Service) commitOf(ctx context.Context, tm store.Teammate, c Committer) (object.Signature, string, [][2]string) {
 	var sig object.Signature

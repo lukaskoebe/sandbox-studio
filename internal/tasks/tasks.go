@@ -16,7 +16,9 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
@@ -91,6 +93,22 @@ type Service struct {
 	Log   *slog.Logger
 	// Now is the clock that schedules count from; nil means time.Now.
 	Now func() time.Time
+	// Repo commits a teammate's tasks into its Studio repository after they changed, when its
+	// settings live there (configrepo.Service); nil: none do.
+	Repo interface {
+		Touched(ctx context.Context, envID, teammateID string) error
+	}
+	// Proposer makes a teammate's schedule a proposal on its Studio repository when its
+	// settings live there (gitreview.Service); nil: none do.
+	Proposer studiorepo.Proposer
+}
+
+// touched commits the teammate's tasks into its repository, where they live there.
+func (s *Service) touched(ctx context.Context, envID, teammateID string) error {
+	if s.Repo == nil {
+		return nil
+	}
+	return s.Repo.Touched(ctx, envID, teammateID)
 }
 
 func (s *Service) now() time.Time {
@@ -128,10 +146,14 @@ func (s *Service) Create(ctx context.Context, envID, teammateID, by string, in T
 		return store.Task{}, err
 	}
 	t, err := s.Store.CreateTask(ctx, t)
-	if err == nil {
-		s.changed(envID)
+	if err != nil {
+		return t, err
 	}
-	return t, err
+	s.changed(envID)
+	if err := s.touched(ctx, envID, teammateID); err != nil {
+		return t, err
+	}
+	return s.Store.Task(ctx, envID, t.ID)
 }
 
 // Update replaces the title, details, due, status, schedule and sandbox of a task of a
@@ -170,6 +192,9 @@ func (s *Service) Update(ctx context.Context, envID, teammateID, id string, in T
 		}
 	}
 	s.changed(envID)
+	if err := s.touched(ctx, envID, teammateID); err != nil {
+		return t, err
+	}
 	return s.Store.Task(ctx, envID, id)
 }
 
@@ -215,6 +240,9 @@ func (s *Service) SetStatus(ctx context.Context, envID, teammateID, id, status s
 		}
 	}
 	s.changed(envID)
+	if err := s.touched(ctx, envID, teammateID); err != nil {
+		return StatusResult{}, err
+	}
 	t, err = s.Store.Task(ctx, envID, id)
 	return StatusResult{Task: t}, err
 }
@@ -304,10 +332,14 @@ func (s *Service) AddNote(ctx context.Context, envID, teammateID, id, note strin
 	if errors.Is(err, store.ErrTooLarge) {
 		return store.Task{}, fmt.Errorf("%w: the details would be larger than %d KiB", teammates.ErrInvalid, teammates.MaxTaskDetailsSize>>10)
 	}
-	if err == nil {
-		s.changed(envID)
+	if err != nil {
+		return t, err
 	}
-	return t, err
+	s.changed(envID)
+	if err := s.touched(ctx, envID, teammateID); err != nil {
+		return t, err
+	}
+	return t, nil
 }
 
 // task returns a task of a teammate; another teammate's task is not found.
@@ -367,6 +399,9 @@ func (s *Service) HandleCall(ctx context.Context, sandboxID, method string, para
 	if sb.TeammateID == "" || sb.BuildJobID != "" || sb.Kind != "" {
 		return nil, userErrorf("this sandbox has no teammate, so it has no tasks")
 	}
+	// What the teammate's tools change in its tasks is its own commit, where they live in its
+	// Studio repository.
+	ctx = memrepo.WithCommitter(ctx, memrepo.Committer{By: memrepo.ByTeammate})
 	res, err := s.call(ctx, sb, method, params)
 	if err == nil {
 		return res, nil
