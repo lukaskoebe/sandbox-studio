@@ -100,6 +100,8 @@ type Commit struct {
 	Changes []Change
 	// AuthorName and AuthorEmail are the commit's author; empty for `studio lint`.
 	AuthorName, AuthorEmail string
+	// CommitterEmail is the commit's committer.
+	CommitterEmail string
 }
 
 // Tree is the repository as a push leaves it, which links are resolved in.
@@ -123,6 +125,9 @@ type Input struct {
 	// Authors are the emails the teammate commits with: every new commit is authored with one
 	// of them. Empty skips the author check.
 	Authors []string
+	// Reserved are emails no commit of a push may carry, as author or committer, whatever
+	// Authors says: Studio's own, Studio Memory's and the user's, whose commits memory trusts.
+	Reserved []string
 	// MarkStale is `git push -o mark-stale`: a link to a file the push removes is a warning,
 	// and Studio marks it stale (StaleMarks) instead of refusing the push.
 	MarkStale bool
@@ -236,7 +241,19 @@ func Errors(ds []Diagnostic) int {
 // checkAuthor refuses a commit the teammate didn't author: its commits carry its own git
 // identity, so that who wrote a line is what git blame says.
 func checkAuthor(in Input, c Commit) (Diagnostic, bool) {
-	if len(in.Authors) == 0 || c.ID == "" {
+	if c.ID == "" {
+		return Diagnostic{}, false
+	}
+	for _, r := range in.Reserved {
+		for _, e := range []string{c.AuthorEmail, c.CommitterEmail} {
+			if r != "" && strings.EqualFold(strings.TrimSpace(r), strings.TrimSpace(e)) {
+				return Diagnostic{Severity: Error, Code: CodeAuthor, Commit: c.ID, Message: fmt.Sprintf(
+					"made as <%s>, which is Studio's or the user's: only they commit as it. Commit as yourself; "+
+						"`git commit --amend --no-edit --reset-author` mends the last one", e)}, true
+			}
+		}
+	}
+	if len(in.Authors) == 0 {
 		return Diagnostic{}, false
 	}
 	for _, a := range in.Authors {

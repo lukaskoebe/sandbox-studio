@@ -470,6 +470,7 @@ func (s *Service) studioCommand(t target, work *git.Repository, refs map[plumbin
 	}
 	in.Author = t.studio.Name
 	in.Authors = s.studioAuthors(t)
+	in.Reserved = s.reservedEmails(t)
 	in.Memory = branch == studiorepo.Branch && t.studio.MemoryStorage == store.MemoryInRepository
 	in.MarkStale, in.Skip = o.markStale, o.skip
 	res.ds = studiorepo.Check(in)
@@ -526,6 +527,21 @@ func (s *Service) studioAuthors(t target) []string {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if e := s.HostEmail(ctx); e != "" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// reservedEmails are the addresses a push's commits may never carry: Studio's, Studio
+// Memory's and the user's, which memory trusts, and the host's, unless the teammate commits as
+// the host or has the host's address as its own.
+func (s *Service) reservedEmails(t target) []string {
+	out := []string{studiorepo.Studio.Email, studiorepo.Memory.Email, studiorepo.User.Email}
+	if s.HostEmail != nil && !t.studio.UseHostGitIdentity {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if e := s.HostEmail(ctx); e != "" && !strings.EqualFold(e, t.studio.GitEmail) {
 			out = append(out, e)
 		}
 	}

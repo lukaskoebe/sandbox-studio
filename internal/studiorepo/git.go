@@ -92,7 +92,7 @@ func (in *Input) addCommits(commits []*object.Commit, b *budget) error {
 			return err
 		}
 		in.Commits = append(in.Commits, Commit{ID: c.Hash.String()[:10], Changes: changes,
-			AuthorName: c.Author.Name, AuthorEmail: c.Author.Email})
+			AuthorName: c.Author.Name, AuthorEmail: c.Author.Email, CommitterEmail: c.Committer.Email})
 	}
 	return nil
 }

@@ -285,6 +285,43 @@ func TestStudioPushAuthor(t *testing.T) {
 	c.must(c.git("push", "-q", "origin", "HEAD:main"))
 }
 
+// TestStudioPushReservedAuthor: no push carries Studio's, Studio Memory's or the user's address,
+// whose commits memory trusts, as author or committer: also from a teammate without a git
+// email, whose author isn't otherwise checked (review finding 6).
+func TestStudioPushReservedAuthor(t *testing.T) {
+	h := newHarness(t)
+	c := newStudioClone(t, h, "")
+	c.commit("Mine", map[string]string{"memory/x.md": "x\n"})
+	c.must(c.git("push", "-q", "origin", "HEAD:main"))
+	for _, who := range []string{"Studio user <user@studio.internal>", "Studio Memory <memory@studio.internal>", "Studio <studio@studio.internal>"} {
+		c.write(map[string]string{"memory/y.md": who + "\n"})
+		c.must(c.git("add", "-A"))
+		c.must(c.git("commit", "-q", "--author="+who, "-m", "As someone else"))
+		out, err := c.git("push", "origin", "HEAD:main")
+		if err == nil {
+			t.Fatalf("pushed as %s:\n%s", who, out)
+		}
+		wants(t, out, "remote: error[author]: made as <")
+		c.must(c.git("reset", "-q", "--hard", "HEAD~1"))
+	}
+	// As committer too: the runner's environment names the committer, so the commit is made
+	// by hand.
+	c.write(map[string]string{"memory/z.md": "z\n"})
+	c.must(c.git("add", "-A"))
+	tree := strings.TrimSpace(c.must(c.git("write-tree")))
+	parent := strings.TrimSpace(c.must(c.git("rev-parse", "HEAD")))
+	raw := filepath.Join(t.TempDir(), "commit")
+	if err := os.WriteFile(raw, []byte("tree "+tree+"\nparent "+parent+"\nauthor Agent <agent@example.com> 1765500000 +0000\n"+
+		"committer Studio user <user@studio.internal> 1765500000 +0000\n\nCommitted as the user\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hash := strings.TrimSpace(c.must(c.git("hash-object", "-t", "commit", "-w", raw)))
+	c.must(c.git("reset", "-q", "--hard", hash))
+	if out, err := c.git("push", "origin", "HEAD:main"); err == nil || !strings.Contains(out, "made as <user@studio.internal>") {
+		t.Fatalf("pushed with the user as committer: %v\n%s", err, out)
+	}
+}
+
 // The guest's wip/ rescue: a commit of the working tree with the branch's last wip commit as a
 // second parent, so each turn's push is a fast-forward.
 func TestStudioWipBranch(t *testing.T) {
