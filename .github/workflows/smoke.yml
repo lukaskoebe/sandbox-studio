@@ -160,15 +160,22 @@ jobs:
             echo "boot=false" >> "$GITHUB_OUTPUT"
           fi
       # Teammate memory embeds on the host with llama.cpp: the real model on each OS (spike S9),
-      # as Studio runs it, in a child process, then loaded in the test's own process (apart, so
-      # a native crash in the second still lets the first report).
+      # as Studio runs it, in a child process. Three runs, so an intermittent native crash in the
+      # child shows here too.
       - name: Local embeddings
         timeout-minutes: 15
         env:
           CGO_ENABLED: "1"
-        run: |
-          STUDIO_EMBED_ASSETS="$RUNNER_TEMP/embed" go test -tags "$GO_TAGS" -run '^TestLlamaEmbedsChild$' -v ./internal/memory/
-          STUDIO_EMBED_ASSETS="$RUNNER_TEMP/embed" go test -tags "$GO_TAGS" -run '^TestLlamaEmbeds$' -v ./internal/memory/
+        run: STUDIO_EMBED_ASSETS="$RUNNER_TEMP/embed" go test -tags "$GO_TAGS" -count=3 -run '^TestLlamaEmbedsChild$' -v ./internal/memory/
+      # The same model loaded in the test's own process, which Studio no longer does: on Windows
+      # it crashes now and then without a word (v0.37.0, v0.39.0, v0.41.0). It still runs, to see
+      # whether that crash is gone, but doesn't fail the release.
+      - name: Local embeddings in-process (informational)
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          CGO_ENABLED: "1"
+        run: STUDIO_EMBED_ASSETS="$RUNNER_TEMP/embed" go test -tags "$GO_TAGS" -run '^TestLlamaEmbeds$' -v ./internal/memory/
       - name: Create a sandbox and wait until its agent connects
         if: steps.doctor.outputs.boot != 'false'
         timeout-minutes: 25
