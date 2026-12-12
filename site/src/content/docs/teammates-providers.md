@@ -51,9 +51,28 @@ To use the same teammate in another environment, choose **Copy to another enviro
 
 An experiment, off until you tick **Keep a Studio repository** under **Knowledge → Studio repository**: a git repository the teammate's computers clone at `~/studio`, for its notes, projects and one-off reports. Studio checks every push and answers with what to fix, such as a file in the wrong folder, a broken link or a commit not made as the teammate. Two computers that push different files are merged by Studio. What a turn leaves unpushed is saved to a branch of its own, `wip/<chat>`, never to main.
 
-**Open the files** shows the repository: its folders, a report rendered with its links and pictures working, a file's **Source** and **History**, and who made each commit (the teammate, Studio or you) with the chat it came from. The branch menu at the top opens a `wip/` branch. Tasks stay where they are for now.
+**Open the files** shows the repository: its folders, a report rendered with its links and pictures working, a file's **Source** and **History**, and who made each commit (the teammate, Studio or you) with the chat it came from. The branch menu at the top opens a `wip/` branch.
 
 With the repository on, its memory can move there too: see [Memory in the repository](../memory/#memory-in-the-repository).
+
+#### Settings in the repository
+
+**Move settings into the repository**, under **Knowledge → Studio repository → Its settings**, writes the teammate's settings as files, and from then on the files decide:
+
+| File | What it holds |
+| --- | --- |
+| `soul.md` | its instructions |
+| `teammate.yaml` | role, models, network level, browser switches, memory switches, git identity |
+| `tasks/<name>/task.md` | a task: title, status, due date, the model its runs use, and its details |
+| `tasks/<name>/schedule` | when the task runs: a cron line such as `30 7 * * 1-5`, and options such as `until=2027-06-30 runs=20 jitter=5m` |
+| `tasks/check-ins/schedule` | its check-ins |
+| `network/rules.yaml` | its lasting allow and deny rules |
+
+The settings pages still work: a change you make there is a commit by you, and Studio refuses one the checks would refuse, as it does a push. Name, picture, provider, approval setting and turns of the day stay in the settings only, and so do rules for one computer, rules that expire and the ones answering a request leaves. A schedule only a cron line can say, such as *at 07:30 on weekdays*, shows in Routines and the task dialog in words, with the file to change it in.
+
+The teammate may edit a task's `task.md` and push it. Everything else above is yours to approve: the teammate pushes its change to a branch `propose/<name>`, and a **Proposal** card on Home shows each file as what it means: a schedule as a sentence with its next runs, rules as a list, instructions word by word, `teammate.yaml` as the settings it changes, anything else as a diff. **Merge** checks the change again and merges it as you, and Studio applies it. **Decline…** takes a note; the branch stays. A proposal that a newer change to main has overtaken says so and can't be merged. On a paired phone, merging asks for your passkey first. `studio soul propose`, `studio task schedule` and `studio suggest` for its own lasting rules make these branches for it.
+
+**Move back to the database…** makes the settings pages decide again, with the settings as the files last said; the files stay as notes.
 
 #### Artifacts
 

@@ -1,7 +1,7 @@
 # The Studio repository (design)
 
-Status: decided 2026-12-12; phases 0 and 1 built behind a per-teammate switch, off by
-default (section "As built"). The rest is a plan. Builds on the [git remote](../git-review.md) and finishes stage 5 of
+Status: decided 2026-12-12; phases 0 to 3 built behind per-teammate switches, off by
+default (section "As built"). Phases 4 and 5 are a plan. Builds on the [git remote](../git-review.md) and finishes stage 5 of
 [gates and grants](gates-and-grants.md).
 
 A teammate's durable state becomes a git repository it works in with the tools it already knows:
@@ -69,8 +69,9 @@ links reach it, but in `.gitignore`. A path that matches no line above is refuse
 
 - **free**: the teammate commits and pushes to `main`; the checker runs.
 - **gated**: on `main` only through a merged proposal. A push to `main` that touches one is
-  refused with the command that proposes it. Until phase 3 that is today's command
-  (`studio soul propose`, `studio task schedule`, `studio suggest`); other branches take it.
+  refused with the way to propose it: for a teammate whose settings live in the repository a
+  branch `propose/<name>` (phase 3), for the others today's command (`studio soul propose`,
+  `studio task schedule`, `studio suggest`); other branches take it.
 - **generated**: only Studio commits it: every `README.md`, `.studio/`, `.gitignore`, the tool
   docs and definitions, the copies from the environment, the daily logs.
 - **comments** (`tools/mcp/*.yaml`): old and new are parsed with yaml.v3's node API, comments
@@ -129,6 +130,7 @@ Each problem has a code:
 | `secret` | credential-shaped text (`memory.CredentialLike`, private key blocks) | 0 |
 | `link` | a relative link in a changed markdown, HTML or SVG file that doesn't resolve (in a page its `href`, `src`, `poster` and `data` too, and `/_studio/` names); a removed file still linked to | 0 |
 | `cron`, `front-matter`, `yaml`, `page` | per type: cron syntax, task and page front matter, YAML against its schema, page sizes | 1–3 |
+| `task` | a task folder's files: a schedule without its task.md, a removed task.md, a model not offered | 3 |
 | `author` | a commit not authored by the pushing teammate's identity | 1 |
 
 `git push -o skip=<code>` is allowed for `link` and `size` (logged, shown in the file's
@@ -624,8 +626,174 @@ recall@5 0.909, MRR 0.909 (`TestRetrievalEvalFiles`).
 Postponed by the user: moving every teammate by default, and the token A/B run of the tools
 against the files.
 
+### Phase 3
+
+Settings in the repository and proposals as pull requests, per teammate:
+`teammates.settings_storage` is `database` (the default, and what every existing teammate
+keeps) or `repository`, which needs `studio_repo` on. It is its own switch, apart from
+`memory_storage`: moving memory runs a retrieval check first, moving settings needs none, and
+either may move without the other. Migration 106 adds it and `teammate_tasks.repo_name`, the
+folder a task has under `tasks/` (unique per teammate, never renamed). Layout 4.
+
+#### Modules
+
+`internal/studiorepo/module.go`. A module is a part of Studio that keeps files in a teammate's
+repository. It declares its file types; the layout is the modules' types in order, and the first
+that matches a path is its type.
+
+```go
+type FileType struct {
+	Match     string            // slash pattern: * one segment, ** any, <date>, <name>
+	Class     Class             // Free, Gated, Generated, Comments, Ignored
+	About     string            // what goes here: READMEs and the checker's answers
+	Propose   string            // a gated file's legacy command, for teammates in the database
+	What      string            // a word or two for a proposal's card: Schedule, Instructions
+	Check     func(Input, Change) []Diagnostic        // per file, its contents
+	Render    func(RenderInput) *approvals.ProposedFile // a proposal's view; nil: the diff
+	Operation string            // the settings operation (tiers.go) a change stands for
+}
+
+type Module struct {
+	Name      string
+	Types     []FileType
+	Readme    map[string]Readme      // its part of each folder's README.md
+	Active    func(Input) bool       // whether it reads its files for this push; nil: always
+	CheckPush func(Input) []Diagnostic // across its files, once per push
+	Lands     bool                   // Studio applies its files when they change on main
+}
+```
+
+The modules: `repository`, `soul`, `settings`, `memory`, `tasks`, `tools`, `jobs`, `secrets`,
+`logs`, `network`, `browser`, `projects`, `one-time`, `live`. Memory is active with
+`Input.Memory` (its checks moved onto `CheckPush`); soul, settings, tasks and network with
+`Input.Settings`, so a teammate whose settings live in the database gets exactly the checks it
+got before. The READMEs are written from the modules' `Readme` parts. On-land needs the
+database, which `studiorepo` doesn't know: `internal/configrepo` does it for the modules marked
+`Lands`, and `studiorepo.Lands`/`Proposable` say which files those are.
+
+| Type | Class | Check (codes) | Renderer | Operation |
+|---|---|---|---|---|
+| `soul.md` | gated | `teammates.CheckSoul` (`page`) | `text`: a word diff | `updateTeammate` |
+| `teammate.yaml` | gated | strict YAML, every value as the settings page checks it (`yaml`) | `settings`: the changed settings | `updateTeammate` |
+| `tasks/check-ins/schedule` | gated | a window of hours, only `model=` (`cron`) | `schedule` | `setTeammateHeartbeat` |
+| `tasks/<name>/schedule` | gated | cron line and options (`cron`); a task.md beside it (`task`) | `schedule`: a sentence, the cron line, the next three runs | `task.schedule` |
+| `tasks/<name>/task.md` | free | front matter (`front-matter`); never removed (`task`); its model offered and only with a schedule | diff | `updateTeammateTask` |
+| `network/rules.yaml` | gated | strict YAML, each rule as the Rules page checks it, no duplicates (`yaml`) | `rules`: the list, added and removed marked | `createRule` |
+| anything else | its class | as before | `diff` (`approvals.Patch`) | none |
+
+#### Settings as files
+
+| File | Holds |
+|---|---|
+| `soul.md` | the instructions, as written |
+| `teammate.yaml` | `role`, `model`, `models`, `security`, `browser` (`stealth`, `share-pages`, `own-tab`, `own-localhost`), `memory` (`learn`, `dream`), `git` (`name`, `email`, `host-identity`) |
+| `tasks/<name>/task.md` | front matter `title`, `status` (open, in_progress, done), `due`, `model` (the scheduled runs' model), then the brief |
+| `tasks/<name>/schedule` | line 1 a cron line (minute hour day month weekday, names and ranges and steps; no `@daily`); line 2 options: `until=YYYY-MM-DD`, `runs=N` (1–1000), `jitter=Nm` (0–60), `quiet`, `paused`. `#` lines are comments |
+| `tasks/check-ins/schedule` | `0 <from>-<to>/<every> * * *` (or one hour), options `model=` only; absent: check-ins off |
+| `network/rules.yaml` | `rules:` each with `host`, `ports` (`[443]`, `8000-8100`), `action` (allow, the default, or deny), `method`, `path`, `browser-only`, `note` |
+
+What stays in the UI and the database: the name and avatar, the harness and provider, the
+approval scope, the switches themselves, turns a day. Rules of one computer, the environment's,
+proxy and Caddy rules, rules that expire, and the grants an answer to a card leaves (origin
+`approval` or `reviewer`) stay in the Rules page: the file keeps only the teammate's lasting
+allow and deny rules written in Studio (origin `manual`). `tools/mcp/<server>.yaml`'s `policy`
+and `note` are the environment's settings, not one teammate's: they become files with the
+environment repository (phase 5), and `studio mcp request` stays as it is.
+
+**Cron** (`internal/cron`): five fields, names, ranges, steps, lists, 7 as Sunday; macros are
+refused with the five fields they stand for, and a day no month has (`31 2`) too. `Next` works in
+minutes in Studio's local time; a time a DST change skips runs at the shifted time.
+`Describe` words it: "at 07:30 on Monday to Friday", "every 2 hours from 09:00 to 17:00". A cron
+schedule is `repeat: cron` in the task's row (`schedule.cron`, `schedule.jitterMinutes`, and
+`schedule.text`, the words, read-only). Today's jitter rules hold: a line that runs more than once
+a day starts up to 20 minutes late, one that runs at most daily up to 10 minutes early, the same
+offset every time per task; `jitter=` sets the most, `jitter=0` none. A file's schedule that
+says what the task dialog can (one day, weekdays at a time, every N hours in a window) becomes
+that kind; anything else stays a cron line, which the task dialog shows read-only with the file
+to edit.
+
+**The move** (`configrepo.Move`, `PUT …/teammates/{id}/settings/storage`, step-up): under the
+repository's lock, Studio writes the settings as the files above (`Export`: tasks get their
+folder name, a slug of the title, `-2` on a clash) in one commit by Studio, then flips the switch.
+**The way back** (`MoveBack`) flips it: the rows are what the files said when they last landed,
+so nothing is copied, and the files stay as notes. That is the way back for one release.
+
+**On land** (`configrepo.Landed`, beside memory's, on every change of main: a push, a merged
+proposal, an edit in the Files view): the rows become what main's files say, for the files that
+changed since main's previous tip (`Landing.From`), so what Studio changed in a row itself (a
+task a run started) stays. Soul and settings are one write (`SetTeammateRepoSettings`);
+check-ins `SetHeartbeat`; rules are reconciled (a rule that stays keeps its ID and counts, a
+changed note is updated, others added or removed) and the network engine settles; a new task
+folder is a new task, a changed one is updated through the task service, which computes the next
+run. A merged proposal's schedule is the teammate's, pinned to the computer it came from, as an
+allowed `task.schedule` card leaves it.
+
+**Write-through** (`configrepo.Touched`): the settings pages, the task dialog and the task tools
+keep writing rows. Then, for a repository teammate, Studio renders the files, commits the ones
+that changed through `CommitChecked`, as whoever wrote (the user from the API, the teammate from
+its task tools) and lands nothing (`WithLanding` marks Studio's own writes, so applying a change
+never commits it back). The user's commit may change gated files; the teammate's holds only free
+ones (a task.md), and should its rows differ from a gated file, they go back to what main says. A
+commit the checks refuse puts the rows back as the files say and answers 422 with the findings.
+An answer to an older `teammate.soul` or `task.schedule` card is committed the same way.
+
+#### Proposals
+
+A branch `propose/<name>` that changes a gated file is a proposal (`gitreview/studio_propose.go`).
+Its push is checked as any branch is (with the settings checks, since `Input.Settings` holds on
+every branch), and once its objects are stored Studio raises or replaces a `studio.proposal`
+card: the branch, its commit and merge base, the commit's title and the rest of its message as
+the reason, the `Chat:` trailer, the gated files it changes and the others the merge would bring.
+A branch with no gated file is told to push to main. One card per branch: a newer push of it
+replaces the card.
+
+The card (`RepoProposalDecision`) shows each file as its type renders it, against main as it is
+now, with its diff behind a disclosure; while main changed one of its files since, or the branch
+moved, it says so (`Stale`) and Merge is refused with 409.
+
+**Merge** (Allow): the branch must still be where the card shows it; main and the branch merge
+file by file from their merge base (a fast-forward tree when main didn't move); the checks run
+again on what main would be, as the user's commit (gated allowed); then a merge commit by the
+user, `Merge propose/<name>: <title>` with `Approval: <id>`, moves main, and on-land applies it.
+**Decline** (Deny) records the user's note; Ignore (Dismiss) closes it without one. A declined
+branch stays: no branch of the repository is ever deleted or moved back, and the history keeps
+what was proposed; a new proposal goes on a new branch.
+
+**Step-up**: a paired device may merge a proposal only after a passkey check, and only when
+every file's operation is one a device may do at all (`proposalOperations`, `TierOf`):
+proposals may relax what they change, so even a Steer operation asks for the check.
+
+**The commands as wrappers**, for a repository teammate: `studio soul propose` commits soul.md on
+`propose/soul`; `studio task schedule` and `studio task create` with a schedule commit the task's
+schedule file (and its model in task.md) on `propose/<task>`; `studio suggest rule-add`,
+`rule-change` and `rule-delete` for the teammate's own lasting allow or deny rule commit
+`network/rules.yaml` on `propose/rule-<host>`. Each is a commit by the teammate on top of main,
+checked before its branch exists, on a fresh branch (`-2`, `-3` … when the name is taken), and a
+newer one closes the older card of the same name, as the old cards did. At most 10 wait per
+teammate. A suggested rule for one computer or the environment stays a suggestion card, and so
+do tool policies and notes. `studio lint` checks settings files as a push does.
+
+**UI**: Knowledge → Studio repository → *Its settings* moves them in and back. Home shows the
+proposal card. The task dialog shows a cron schedule read-only, and Routines and the agent's
+answers say it in words.
+
+Verified: the cron parser, next runs and words (`internal/cron`), the jitter of a cron schedule
+(`TestCronSchedule`), the formats and their round trips (`TestScheduleRoundTrip`,
+`TestSettingsRoundTrip`, `TestSettingsChecks`, `TestGatedByTheUser`, `TestRenderers`), the move,
+export, write-through and land (`internal/configrepo`: `TestExportAndMove`, `TestTouched`,
+`TestLand`, `TestLandProposal`), proposals end to end with real git (`TestProposalApprove`,
+`TestProposalDecline`, `TestProposalChecksAgainOnMerge`, `TestProposalStale`,
+`TestProposalNeedsGatedFiles`, `TestProposeWrapper`, `TestWrappersPropose`,
+`TestLintSettings`), the API and step-up (`TestSettingsStorage`, `TestDeviceMayDecide`) and e2e
+(`settings-repository.spec.ts`: the move, a soul merged, a schedule declined and then merged,
+Routines and the task dialog reading the file).
+
+Postponed by the user: the repository as the default for every teammate, phases 4 and 5.
+
 ### Not built yet
 
-- The per-type checks (`cron`, YAML schemas) and everything of phases 3–5.
+- Everything of phases 4 and 5: `live/approvals`, the activity CSV, lasting answers to gates as
+  commits, the environment repository, and with it `tools/mcp/<server>.yaml` as the truth.
+- `thread:` in task.md's front matter (L3).
 - Retiring the memory tools after their wrapper release, and the database rows of moved
   teammates after the release that keeps them.
