@@ -6049,6 +6049,8 @@ export interface components {
             /** @description Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, or there is too little memory to compare, and nothing else is in the way */
             holds: boolean;
             inFiles: components["schemas"]["Score"];
+            /** @description Why both sides were searched by keywords although the embedding model is loaded, such as chunks of the teammate's memory not embedded yet */
+            keywordsWhy?: string;
             /** @description Up to ten queries the files answer worse */
             misses: components["schemas"]["Miss"][] | null;
             /** @description What the move leaves behind, such as facts that look like credentials, which stay set aside */

@@ -571,7 +571,7 @@ func TestEmbeddingFallbackAndReembed(t *testing.T) {
 	// A new model re-embeds everything; vectors of the old model are ignored meanwhile.
 	emb2 := &FakeEmbedder{Name: "fake-v2", Dims: 32}
 	svc2 := New(f.st.DB(), emb2, nil)
-	pending, err := svc2.pendingChunks(ctx, 100)
+	pending, err := svc2.pendingChunks(ctx, "", "", 100)
 	if err != nil || len(pending) != 2 {
 		t.Fatalf("pending %v %v", pending, err)
 	}
@@ -623,7 +623,7 @@ func TestWorkerEmbedsInBackground(t *testing.T) {
 		f.fact(f.env, "shared", KindFact, "bulk fact "+strings.Repeat("x", i%5+1), UserOrigin)
 	}
 	for {
-		pending, _ := f.svc.pendingChunks(ctx, 1)
+		pending, _ := f.svc.pendingChunks(ctx, "", "", 1)
 		if len(pending) == 0 {
 			break
 		}

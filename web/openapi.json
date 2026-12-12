@@ -2201,6 +2201,10 @@
           "inFiles": {
             "$ref": "#/components/schemas/Score"
           },
+          "keywordsWhy": {
+            "description": "Why both sides were searched by keywords although the embedding model is loaded, such as chunks of the teammate's memory not embedded yet",
+            "type": "string"
+          },
           "misses": {
             "description": "Up to ten queries the files answer worse",
             "items": {

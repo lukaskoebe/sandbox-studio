@@ -50,3 +50,24 @@ func TestNoLlamaForSystemLogsOnce(t *testing.T) {
 		t.Errorf("failure: %v", l.Failure())
 	}
 }
+
+// EmbedScopePending embeds one scope's chunks only.
+func TestEmbedScopePending(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.fact(f.env, "teammate:a", KindFact, "the heron stands in the reeds", UserOrigin)
+	f.fact(f.env, "teammate:a", KindFact, "the osprey fishes in the lake", UserOrigin)
+	f.fact(f.env, "teammate:b", KindFact, "the kite circles over the field", UserOrigin)
+	if n, err := f.svc.PendingInScope(ctx, f.env, "teammate:a"); n != 2 || err != nil {
+		t.Fatalf("pending: %d %v", n, err)
+	}
+	if n, err := f.svc.EmbedScopePending(ctx, f.env, "teammate:a"); n != 2 || err != nil {
+		t.Fatalf("embedded: %d %v", n, err)
+	}
+	if n, _ := f.svc.PendingInScope(ctx, f.env, "teammate:a"); n != 0 {
+		t.Errorf("still pending in a: %d", n)
+	}
+	if n, _ := f.svc.PendingInScope(ctx, f.env, "teammate:b"); n != 1 {
+		t.Errorf("pending in b: %d", n)
+	}
+}

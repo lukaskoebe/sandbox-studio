@@ -144,9 +144,25 @@ func (s *Service) Run(ctx context.Context) {
 // model, but for those whose text the model can't embed. It prepares the embedder only when
 // there is work, so an unused memory never downloads the model.
 func (s *Service) EmbedPending(ctx context.Context) (int, error) {
+	return s.embedPending(ctx, "", "")
+}
+
+// EmbedScopePending is EmbedPending for one scope of envID: a caller comparing searches
+// embeds the chunks it searches first, rather than wait for the worker.
+func (s *Service) EmbedScopePending(ctx context.Context, envID, scope string) (int, error) {
+	return s.embedPending(ctx, envID, scope)
+}
+
+// PendingInScope counts scope's chunks in envID that EmbedScopePending would embed.
+func (s *Service) PendingInScope(ctx context.Context, envID, scope string) (int, error) {
+	ids, err := s.pendingChunks(ctx, envID, scope, -1)
+	return len(ids), err
+}
+
+func (s *Service) embedPending(ctx context.Context, envID, scope string) (int, error) {
 	total := 0
 	for {
-		ids, err := s.pendingChunks(ctx, 32)
+		ids, err := s.pendingChunks(ctx, envID, scope, 32)
 		if err != nil || len(ids) == 0 {
 			return total, err
 		}
@@ -157,12 +173,19 @@ func (s *Service) EmbedPending(ctx context.Context) (int, error) {
 	}
 }
 
-func (s *Service) pendingChunks(ctx context.Context, limit int) ([]int64, error) {
+// pendingChunks are up to limit (-1: all) chunks without a vector of the current model, of
+// scope in envID, or of all when envID is "".
+func (s *Service) pendingChunks(ctx context.Context, envID, scope string, limit int) ([]int64, error) {
 	model := s.emb.Model()
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id FROM memory_chunks c LEFT JOIN memory_embeddings e ON e.chunk_id = c.id
+	q := `SELECT c.id FROM memory_chunks c LEFT JOIN memory_embeddings e ON e.chunk_id = c.id
 		WHERE (e.chunk_id IS NULL OR e.model != ?)
-			AND NOT EXISTS (SELECT 1 FROM memory_unembeddable u WHERE u.chunk_id = c.id AND u.model = ?)
-		ORDER BY c.id LIMIT ?`, model, model, limit)
+			AND NOT EXISTS (SELECT 1 FROM memory_unembeddable u WHERE u.chunk_id = c.id AND u.model = ?)`
+	args := []any{model, model}
+	if envID != "" {
+		q += " AND c.environment_id = ? AND c.scope = ?"
+		args = append(args, envID, scope)
+	}
+	rows, err := s.db.QueryContext(ctx, q+" ORDER BY c.id LIMIT ?", append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}

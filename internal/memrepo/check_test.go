@@ -13,13 +13,15 @@ import (
 )
 
 // slowEmbedder is the embedding model on a busy host: ready, counting what it embeds, and,
-// with stuck, not answering until the caller gives up. started is closed at its first call.
+// with stuck, not answering until the caller gives up (stuckDocs, stuckQueries: only those),
+// or with failDocs failing documents. started is closed at its first call.
 type slowEmbedder struct {
 	memory.FakeEmbedder
-	stuck   bool
-	queries atomic.Int32
-	once    sync.Once
-	started chan struct{}
+	stuck, stuckDocs, stuckQueries bool
+	failDocs                       error
+	queries                        atomic.Int32
+	once                           sync.Once
+	started                        chan struct{}
 }
 
 func newSlowEmbedder(stuck bool) *slowEmbedder {
@@ -38,6 +40,13 @@ func (e *slowEmbedder) wait(ctx context.Context) error {
 }
 
 func (e *slowEmbedder) EmbedDocument(ctx context.Context, title, text string) ([]float32, error) {
+	if e.failDocs != nil {
+		return nil, e.failDocs
+	}
+	if e.stuckDocs {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if err := e.wait(ctx); err != nil {
 		return nil, err
 	}
@@ -46,6 +55,10 @@ func (e *slowEmbedder) EmbedDocument(ctx context.Context, title, text string) ([
 
 func (e *slowEmbedder) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
 	e.queries.Add(1)
+	if e.stuckQueries {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if err := e.wait(ctx); err != nil {
 		return nil, err
 	}
@@ -128,12 +141,14 @@ func TestCheckCancel(t *testing.T) {
 	}
 }
 
-// A check whose model doesn't answer ends at CheckTimeout and says why, rather than leaving
-// the request open.
+// A check whose model doesn't answer a query ends at CheckTimeout and says why, rather than
+// leaving the request open.
 func TestCheckTimeLimit(t *testing.T) {
 	defer func(d time.Duration) { CheckTimeout = d }(CheckTimeout)
 	CheckTimeout = 500 * time.Millisecond
-	f := newFixtureWith(t, newSlowEmbedder(true))
+	emb := newSlowEmbedder(false)
+	emb.stuckQueries = true
+	f := newFixtureWith(t, emb)
 	for _, text := range checkFacts {
 		f.fact(f.ctx, "fact", text)
 	}
@@ -152,5 +167,55 @@ func TestCheckTimeLimit(t *testing.T) {
 	}
 	if last, err := f.svc.LastCheck(f.ctx, f.tm); err != nil || last != nil {
 		t.Errorf("a check that didn't finish was kept: %+v %v", last, err)
+	}
+}
+
+// The database side is searched as the files are: the teammate's chunks the worker hasn't
+// embedded yet are embedded first, else the database would be searched partly by keywords
+// and the files wholly by meaning, which favours the move.
+func TestCheckEmbedsTheDatabaseFirst(t *testing.T) {
+	emb := newSlowEmbedder(false)
+	f := newFixtureWith(t, emb)
+	for _, text := range checkFacts {
+		f.fact(f.ctx, "fact", text)
+	}
+	res, err := f.svc.Check(f.ctx, f.tm)
+	if err != nil || !res.Vectors || res.KeywordsWhy != "" {
+		t.Fatalf("check: %v %+v", err, res)
+	}
+	if n, err := f.mem.PendingInScope(f.ctx, f.env, memory.TeammateScope("iris")); n != 0 || err != nil {
+		t.Errorf("%d of the teammate's chunks searched without vectors (%v)", n, err)
+	}
+	if res.Database != res.InFiles {
+		t.Errorf("the same memory both ways: %+v", res)
+	}
+}
+
+// When the model can't embed both sides, both are searched by keywords, and the check says why.
+func TestCheckFallsBackToKeywords(t *testing.T) {
+	defer func(d time.Duration) { CheckTimeout = d }(CheckTimeout)
+	CheckTimeout = 4 * time.Second
+	for _, c := range []struct {
+		name string
+		emb  *slowEmbedder
+		why  string
+	}{
+		{"slow", &slowEmbedder{stuckDocs: true}, "10 of its chunks weren't embedded yet"},
+		{"failing", &slowEmbedder{failDocs: errors.New("the process crashed")}, "the embedding model failed: "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_ = c.emb.Prepare(context.Background())
+			f := newFixtureWith(t, c.emb)
+			for _, text := range checkFacts {
+				f.fact(f.ctx, "fact", text)
+			}
+			res, err := f.svc.Check(f.ctx, f.tm)
+			if err != nil || res.Vectors || !strings.Contains(res.KeywordsWhy, c.why) || !res.Holds {
+				t.Fatalf("check: %v %+v", err, res)
+			}
+			if n := c.emb.queries.Load(); n != 0 {
+				t.Errorf("%d queries embedded for a search by keywords", n)
+			}
+		})
 	}
 }

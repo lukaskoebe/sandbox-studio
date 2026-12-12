@@ -44,20 +44,21 @@ type Miss struct {
 
 // CheckResult is the check before a move.
 type CheckResult struct {
-	CheckedAt time.Time `json:"checkedAt"`
-	Facts     int       `json:"facts" doc:"Facts the move writes into files"`
-	Pages     int       `json:"pages" doc:"Pages the move writes into files"`
-	Files     []string  `json:"files" doc:"The memory files the move writes"`
-	Removes   []string  `json:"removes" doc:"Files in memory/ the move removes: no page of the teammate's memory is there; git keeps them"`
-	Queries   int       `json:"queries" doc:"Queries of the eval, made from the teammate's own facts and pages"`
-	Vectors   bool      `json:"vectors" doc:"Both sides were searched with the embedding model too; otherwise by keywords"`
-	Database  Score     `json:"database"`
-	InFiles   Score     `json:"inFiles"`
-	Misses    []Miss    `json:"misses" doc:"Up to ten queries the files answer worse"`
-	Problems  []string  `json:"problems" doc:"What keeps the move from happening besides recall"`
-	Notes     []string  `json:"notes" doc:"What the move leaves behind, such as facts that look like credentials, which stay set aside"`
-	TooLittle bool      `json:"tooLittle" doc:"Fewer queries than the eval needs to compare (MinEvalQueries): the move may go, as there is little to lose, and the scores say nothing"`
-	Holds     bool      `json:"holds" doc:"Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, or there is too little memory to compare, and nothing else is in the way"`
+	CheckedAt   time.Time `json:"checkedAt"`
+	Facts       int       `json:"facts" doc:"Facts the move writes into files"`
+	Pages       int       `json:"pages" doc:"Pages the move writes into files"`
+	Files       []string  `json:"files" doc:"The memory files the move writes"`
+	Removes     []string  `json:"removes" doc:"Files in memory/ the move removes: no page of the teammate's memory is there; git keeps them"`
+	Queries     int       `json:"queries" doc:"Queries of the eval, made from the teammate's own facts and pages"`
+	Vectors     bool      `json:"vectors" doc:"Both sides were searched with the embedding model too; otherwise by keywords"`
+	KeywordsWhy string    `json:"keywordsWhy,omitempty" doc:"Why both sides were searched by keywords although the embedding model is loaded, such as chunks of the teammate's memory not embedded yet"`
+	Database    Score     `json:"database"`
+	InFiles     Score     `json:"inFiles"`
+	Misses      []Miss    `json:"misses" doc:"Up to ten queries the files answer worse"`
+	Problems    []string  `json:"problems" doc:"What keeps the move from happening besides recall"`
+	Notes       []string  `json:"notes" doc:"What the move leaves behind, such as facts that look like credentials, which stay set aside"`
+	TooLittle   bool      `json:"tooLittle" doc:"Fewer queries than the eval needs to compare (MinEvalQueries): the move may go, as there is little to lose, and the scores say nothing"`
+	Holds       bool      `json:"holds" doc:"Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, or there is too little memory to compare, and nothing else is in the way"`
 }
 
 // MinEvalQueries is the fewest queries whose scores say something: under it, the check says
@@ -549,14 +550,13 @@ func (s *Service) evaluate(ctx context.Context, tm store.Teammate, docs map[stri
 		return err
 	}
 	// Both sides search the live rows' way: by keywords, and with the model's vectors when it
-	// is loaded. The model embeds each query once for both, which halves the queries' share
-	// of a check's time.
+	// is loaded and has embedded both. The model embeds each query once for both, which
+	// halves the queries' share of a check's time.
 	var emb memory.Embedder
 	res.Vectors = s.Embedder != nil && s.Embedder.Ready()
 	if res.Vectors {
 		emb = &queryMemo{Embedder: s.Embedder, got: map[string]memoQuery{}}
 	}
-	db := memory.New(s.Store.DB(), emb, s.Log)
 	files := memory.New(scratch.DB(), emb, s.Log)
 	carry := map[string]memory.Fact{}
 	for _, f := range facts {
@@ -574,10 +574,15 @@ func (s *Service) evaluate(ctx context.Context, tm store.Teammate, docs map[stri
 		return err
 	}
 	if res.Vectors {
-		if _, err := files.EmbedPending(ctx); err != nil {
+		if res.KeywordsWhy, err = s.embedBoth(ctx, tm, emb, files); err != nil {
 			return err
 		}
+		if res.KeywordsWhy != "" {
+			res.Vectors, emb = false, nil
+		}
 	}
+	db := memory.New(s.Store.DB(), emb, s.Log)
+	files = memory.New(scratch.DB(), emb, s.Log)
 	var dbRanks, fileRanks []int
 	for _, q := range qs {
 		a, err := rank(ctx, db, tm.EnvironmentID, tm.ID, q)
@@ -595,6 +600,44 @@ func (s *Service) evaluate(ctx context.Context, tm store.Teammate, docs map[stri
 	}
 	res.Database, res.InFiles = score(dbRanks), score(fileRanks)
 	return nil
+}
+
+// embedBoth embeds what the eval searches by vectors: the teammate's live chunks the worker
+// hasn't embedded yet, else the database would be searched partly by keywords and the files
+// wholly by meaning, and the files' chunks. It has half the check's time left; when that or
+// the model fails, it says why both sides search by keywords instead.
+func (s *Service) embedBoth(ctx context.Context, tm store.Teammate, emb memory.Embedder, files *memory.Service) (string, error) {
+	budget := CheckTimeout / 2
+	if d, ok := ctx.Deadline(); ok {
+		budget = time.Until(d) / 2
+	}
+	bctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	live := memory.New(s.Store.DB(), emb, s.Log)
+	scope := memory.TeammateScope(tm.ID)
+	_, err := live.EmbedScopePending(bctx, tm.EnvironmentID, scope)
+	if err == nil {
+		_, err = files.EmbedPending(bctx)
+	}
+	switch {
+	case err == nil:
+		return "", nil
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case bctx.Err() == nil:
+		return "the embedding model failed: " + err.Error(), nil
+	}
+	n, err := live.PendingInScope(ctx, tm.EnvironmentID, scope)
+	if err != nil {
+		return "", err
+	}
+	if n == 0 {
+		return "the files weren't embedded in time", nil
+	}
+	if n == 1 {
+		return "1 of its chunks wasn't embedded yet", nil
+	}
+	return fmt.Sprintf("%d of its chunks weren't embedded yet", n), nil
 }
 
 // queryMemo embeds each query once for both sides of the eval, which search one after the
