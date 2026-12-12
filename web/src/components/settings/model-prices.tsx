@@ -12,10 +12,10 @@ const pricesPath = "/api/environments/{env}/model-prices" as const
 
 type Row = { model: string; input: string; output: string }
 
-/** A price is US dollars per million tokens: more than 0 and at most 1000. */
+/** A price is US dollars per million tokens: at least 0.01 and at most 1000. */
 function validPrice(v: string) {
   const n = Number(v)
-  return v.trim() !== "" && Number.isFinite(n) && n > 0 && n <= 1000
+  return v.trim() !== "" && Number.isFinite(n) && n >= 0.01 && n <= 1000
 }
 
 /**
@@ -50,6 +50,8 @@ export function ModelPrices({ env }: { env: string }) {
   const edit = (i: number, part: Partial<Row>) =>
     setDraft(rows.map((r, j) => (j === i ? { ...r, ...part } : r)))
   const models = rows.map((r) => r.model.trim())
+  // The providers' models a price applies to; a price for another changes nothing.
+  const used = prices.data?.models ?? []
   const invalid = rows.some(
     (r, i) =>
       r.model.trim() === "" ||
@@ -83,6 +85,13 @@ export function ModelPrices({ env }: { env: string }) {
         price instead of Studio&apos;s own, and a model Studio knows no price
         for is capped by calls until it has one. Subscriptions stay capped by
         calls.
+        {used.length > 0 && (
+          <>
+            {" "}
+            Your providers&apos; models that take a price:{" "}
+            <span className="font-mono">{used.join(", ")}</span>.
+          </>
+        )}
       </p>
       {prices.isPending ? (
         <Spinner />
@@ -131,6 +140,11 @@ export function ModelPrices({ env }: { env: string }) {
                 >
                   <TrashIcon />
                 </Button>
+                {r.model.trim() !== "" && !used.includes(r.model.trim()) && (
+                  <p className="col-span-3 -mt-1 text-xs text-muted-foreground sm:col-span-4">
+                    Matches no model of a provider, so it changes nothing.
+                  </p>
+                )}
               </div>
             ))}
           </div>

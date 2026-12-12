@@ -26,7 +26,12 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { TemplateSpecEditor } from "@/components/template-spec-editor"
 import { templateSourcesPath } from "@/components/template-sources"
-import { errorMessage, fetchClient, type BuildJob } from "@/lib/api/client"
+import {
+  $api,
+  errorMessage,
+  fetchClient,
+  type BuildJob,
+} from "@/lib/api/client"
 import {
   decodeTemplateSource,
   downloadTemplateSource,
@@ -64,10 +69,23 @@ export function BuildDialog({
   const [draft, setDraft] = useState(source)
   const [keepAs, setKeepAs] = useState(name ?? "")
   const saveName = keepAs.trim()
+  // A new build's name may not be a saved template's: saving it would replace that one.
+  const sources = $api.useQuery(
+    "get",
+    templateSourcesPath,
+    { params: { path: { env } } },
+    { enabled: open && name === undefined }
+  )
+  const taken =
+    name === undefined &&
+    Boolean(saveName) &&
+    (sources.data ?? []).some((s) => s.name === saveName && s.spec !== "")
   const nameError =
     saveName && !sourceName.test(saveName)
       ? "A name is lower-case letters, digits and dashes, at most 40."
-      : null
+      : taken
+        ? `There is a saved template named ${saveName} already: open it under Saved templates to change it, or pick another name.`
+        : null
   // Bumped when an import replaces the draft, so the editor is rebuilt from the file's exact bytes.
   const [editorKey, setEditorKey] = useState(0)
   const [serverError, setServerError] = useState<string | null>(null)
@@ -200,7 +218,11 @@ export function BuildDialog({
     const saved = await fetchClient.PUT(
       "/api/environments/{env}/template-sources/{name}",
       {
-        params: { path: { env, name: saveName } },
+        // A new build's name makes a new template only (409 when there is one).
+        params: {
+          path: { env, name: saveName },
+          query: { new: name === undefined },
+        },
         body: { spec: draft },
       }
     )

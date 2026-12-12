@@ -52,6 +52,13 @@ test("a saved template and the model prices as files: the plan of a template's e
   // A new spec is kept under the name typed for it.
   await page.getByRole("button", { name: "Build a template" }).click()
   const fresh = page.getByRole("dialog", { name: "New template build" })
+  // A saved template's name isn't taken over by a new one.
+  await fresh.getByRole("textbox", { name: "Keep it as" }).fill("web")
+  await expect(fresh).toContainText("There is a saved template named web")
+  await expect(
+    fresh.getByRole("button", { name: "Save", exact: true })
+  ).toBeDisabled()
+  await shoot(page, "build-dialog-name-taken", async () => {})
   await fresh.getByRole("textbox", { name: "Keep it as" }).fill("api")
   await expect(
     fresh.getByRole("button", { name: "Save and build" })
@@ -68,6 +75,10 @@ test("a saved template and the model prices as files: the plan of a template's e
   const prices = page.getByRole("region", { name: "Model prices" })
   await expect(prices.getByRole("textbox", { name: "Model" })).toHaveValue(
     "claude-haiku-4-5"
+  )
+  // No provider of the environment calls it, which the row says.
+  await expect(prices).toContainText(
+    "Matches no model of a provider, so it changes nothing."
   )
   await shoot(page, "model-prices", () => prices.scrollIntoViewIfNeeded())
 
