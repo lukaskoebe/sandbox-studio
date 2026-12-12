@@ -73,8 +73,19 @@ func headEnd(page []byte) int {
 // left out and named at the top of the file.
 const MaxInlined = 1 << 20
 
-// maxInlinedTotal bounds what one download takes in from the repository.
+// maxInlinedTotal bounds what one download takes in, from the repository and Studio's files
+// alike, counted as written (base64 for a data: address).
 const maxInlinedTotal = 16 << 20
+
+// maxDownload bounds a download: the page itself (at most studiorepo.MaxFileSize) and what it
+// takes in.
+const maxDownload = 24 << 20
+
+// DownloadPolicy is the policy a downloaded page carries in a <meta>, first in its <head>, so
+// opened from the disk it still reaches no network: its inline scripts and styles run, the
+// files written in load from data: and blob: addresses, and nothing else loads.
+const DownloadPolicy = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; " +
+	"img-src data: blob:; font-src data:; media-src data: blob:; connect-src blob: data:; form-action 'none'; base-uri 'none'"
 
 // Download makes an HTML artifact at path p one plain file: Studio's stylesheets and scripts it
 // links are written in as <style> and <script>, its own relative ones too, pictures as data:
@@ -83,7 +94,7 @@ const maxInlinedTotal = 16 << 20
 // false for none, and nil contents for one larger than MaxInlined. Files over MaxInlined are left out and named in a comment at the top. commit names the
 // version in that comment.
 func Download(page []byte, p, commit string, read func(string) ([]byte, bool)) []byte {
-	d := &downloader{from: p, read: read, data: map[string][]byte{}}
+	d := &downloader{from: p, read: read, data: map[string][]byte{}, cache: map[string]cached{}, written: map[string]bool{}, gone: map[string]bool{}}
 	body := d.rewrite(page)
 	var head strings.Builder
 	fmt.Fprintf(&head, "<!-- %s, downloaded from Sandbox Studio at %s. -->\n", commentSafe(p), commentSafe(shortCommit(commit)))
@@ -94,6 +105,8 @@ func Download(page []byte, p, commit string, read func(string) ([]byte, bool)) [
 	if shim := d.fetchShim(); shim != "" {
 		body = injectAt(body, shim)
 	}
+	// Last, so it is first in <head>.
+	body = injectAt(body, `<meta http-equiv="Content-Security-Policy" content="`+DownloadPolicy+`">`)
 	at := doctypeEnd(body)
 	out := make([]byte, 0, len(body)+head.Len())
 	out = append(out, body[:at]...)
@@ -149,6 +162,17 @@ type downloader struct {
 	// data are the files of the version the page's scripts name, by repository path.
 	data map[string][]byte
 	left []string
+	gone map[string]bool
+	// cache has each file read once, by its name (a repository path, or /_studio/…).
+	cache map[string]cached
+	// written are the scripts and stylesheets written in already: a second <script> or <link>
+	// of one is dropped.
+	written map[string]bool
+}
+
+type cached struct {
+	b  []byte
+	ok bool
 }
 
 // resolve reads a page's reference: a file Studio serves (/_studio/… or a relative path that
@@ -185,34 +209,47 @@ var scheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 // load reads a reference's file within the limits; a file over them is named as left out.
 func (d *downloader) load(ref string) ([]byte, string, bool) { return d.loadFrom(d.from, ref) }
 
-// loadFrom is load for a reference in the file from.
+// loadFrom is load for a reference in the file from. It reads each file once; what it costs the
+// download is the caller's to charge.
 func (d *downloader) loadFrom(from, ref string) ([]byte, string, bool) {
 	p, studio, ok := resolveFrom(from, ref)
 	if !ok {
 		return nil, "", false
 	}
+	name := p
 	if studio {
-		b, ok := file(p)
-		return b, Prefix + p, ok
+		name = Prefix + p
 	}
-	b, ok := d.read(p)
-	if !ok {
-		return nil, p, false
+	if c, seen := d.cache[name]; seen {
+		return c.b, name, c.ok
 	}
-	if b == nil || len(b) > MaxInlined || d.total+len(b) > maxInlinedTotal {
+	var b []byte
+	if studio {
+		b, ok = file(p)
+	} else if b, ok = d.read(p); ok && (b == nil || len(b) > MaxInlined) {
 		d.leave(p)
-		return nil, p, false
+		b, ok = nil, false
 	}
-	d.total += len(b)
-	return b, p, true
+	d.cache[name] = cached{b, ok}
+	return b, name, ok
+}
+
+// charge counts n more bytes of name against what one download takes in: false, and name left
+// out, past it.
+func (d *downloader) charge(name string, n int) bool {
+	if d.total+n > maxInlinedTotal {
+		d.leave(name)
+		return false
+	}
+	d.total += n
+	return true
 }
 
 func (d *downloader) leave(p string) {
-	for _, l := range d.left {
-		if l == p {
-			return
-		}
+	if d.gone[p] {
+		return
 	}
+	d.gone[p] = true
 	d.left = append(d.left, p)
 }
 
@@ -233,16 +270,29 @@ func (d *downloader) rewrite(page []byte) []byte {
 			switch tok.Data {
 			case "link":
 				if css, ok := d.stylesheet(tok); ok {
-					out.WriteString("<style>" + css + "</style>")
+					if css != "" {
+						out.WriteString("<style>" + css + "</style>")
+					}
 					continue
 				}
 			case "script":
 				if src := attr(tok, "src"); src != "" {
-					if js, _, ok := d.load(src); ok {
-						d.scan(string(js))
-						out.WriteString(scriptOpen(tok) + escapeScript(string(js)) + "</script>")
-						skipScriptBody = tt == nethtml.StartTagToken
-						continue
+					if js, name, ok := d.load(src); ok {
+						if d.written[name] {
+							out.WriteString("<!-- " + commentSafe(name) + ": written in above -->")
+							skipScriptBody = tt == nethtml.StartTagToken
+							continue
+						}
+						if d.charge(name, len(js)) {
+							d.written[name] = true
+							if !strings.HasPrefix(name, Prefix) {
+								// Studio's files name no files of the version.
+								d.scan(string(js))
+							}
+							out.WriteString(scriptOpen(tok) + escapeScript(string(js)) + "</script>")
+							skipScriptBody = tt == nethtml.StartTagToken
+							continue
+						}
 					}
 				}
 			case "img", "source", "video", "audio":
@@ -311,6 +361,14 @@ func (d *downloader) stylesheet(t nethtml.Token) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	if d.written[where] {
+		// Written in above already.
+		return "", true
+	}
+	if !d.charge(where, len(b)) {
+		return "", false
+	}
+	d.written[where] = true
 	css := d.cssURLs(string(b), where)
 	return styleEnd.ReplaceAllString(css, `<\/$1`), true
 }
@@ -334,15 +392,17 @@ func (d *downloader) cssURLs(css, where string) string {
 				target = strings.TrimPrefix(ref, Prefix)
 			}
 			var found bool
-			if b, found = file(target); !found {
+			if b, name, found = d.loadFrom("", Prefix+target); !found {
 				return m
 			}
-			name = target
 		} else {
 			var found bool
 			if b, name, found = d.loadFrom(where, ref); !found {
 				return m
 			}
+		}
+		if !d.charge(name, base64.StdEncoding.EncodedLen(len(b))) {
+			return m
 		}
 		return `url("data:` + ContentType(name) + ";base64," + base64.StdEncoding.EncodeToString(b) + `")`
 	})
@@ -355,7 +415,7 @@ func (d *downloader) media(t nethtml.Token) (string, bool) {
 		return "", false
 	}
 	b, name, ok := d.load(src)
-	if !ok {
+	if !ok || !d.charge(name, base64.StdEncoding.EncodedLen(len(b))) {
 		return "", false
 	}
 	var out strings.Builder
@@ -387,7 +447,7 @@ func (d *downloader) scan(js string) {
 		if _, seen := d.data[p]; seen {
 			continue
 		}
-		if b, _, ok := d.load(m[1]); ok {
+		if b, name, ok := d.load(m[1]); ok && d.charge(name, base64.StdEncoding.EncodedLen(len(b))) {
 			d.data[p] = b
 		}
 	}

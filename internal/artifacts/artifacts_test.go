@@ -162,3 +162,66 @@ func TestDownload(t *testing.T) {
 		t.Error("the shim comes after the scripts")
 	}
 }
+
+// A page that names Studio's files or its own many times gets each written in once, and what a
+// download takes in, Studio's files too, stays within its bound.
+func TestDownloadIsBounded(t *testing.T) {
+	pic := bytes.Repeat([]byte{0x89}, 900<<10)
+	reads := 0
+	read := func(p string) ([]byte, bool) {
+		reads++
+		if p == "one-time/2026-12-12/pic.png" {
+			return pic, true
+		}
+		return nil, false
+	}
+	var page strings.Builder
+	page.WriteString("<!doctype html><html><head><title>Many</title>")
+	for range 20 {
+		page.WriteString(`<script src="/_studio/lib/mermaid-12.4.1.tiny.js"></script><link rel="stylesheet" href="/_studio/theme.v1.css">`)
+	}
+	page.WriteString("</head><body>")
+	for range 2000 {
+		page.WriteString(`<img src="pic.png">`)
+	}
+	page.WriteString("</body></html>")
+	out := Download([]byte(page.String()), "one-time/2026-12-12/many.html", "8c41e2a0123456789", read)
+	mermaid, _ := file("lib/mermaid-12.4.1.tiny.js")
+	if n := bytes.Count(out, mermaid[:200]); n != 1 {
+		t.Errorf("mermaid written in %d times", n)
+	}
+	if n := bytes.Count(out, []byte("--chart-1: #008ba0")); n != 1 {
+		t.Errorf("theme.v1.css written in %d times", n)
+	}
+	if len(out) > maxDownload {
+		t.Errorf("the download is %d MB", len(out)>>20)
+	}
+	if !bytes.Contains(out, []byte("too much in all: one-time/2026-12-12/pic.png")) {
+		t.Errorf("the picture past the bound isn't named:\n%s", out[:300])
+	}
+	if reads > 1 {
+		t.Errorf("the picture was read %d times", reads)
+	}
+}
+
+// A downloaded page opened from the disk keeps the sandbox's network rules: its policy comes
+// first in <head>, and lets the files written in work.
+func TestDownloadKeepsAPolicy(t *testing.T) {
+	read := func(p string) ([]byte, bool) {
+		if p == "a/data.csv" {
+			return []byte("x\n1\n"), true
+		}
+		return nil, false
+	}
+	out := string(Download([]byte(`<!doctype html><html><head><title>P</title></head><body><script>fetch("data.csv")</script></body></html>`), "a/p.html", "c0ffee", read))
+	head := out[strings.Index(out, "<head>")+len("<head>"):]
+	want := `<meta http-equiv="Content-Security-Policy" content="` + DownloadPolicy + `">`
+	if !strings.HasPrefix(head, want) {
+		t.Errorf("the policy isn't first in <head>:\n%s", head[:min(len(head), 300)])
+	}
+	for _, d := range []string{"default-src 'none'", "script-src 'unsafe-inline'", "connect-src blob:", "img-src data: blob:", "font-src data:"} {
+		if !strings.Contains(DownloadPolicy, d) {
+			t.Errorf("the policy lacks %s", d)
+		}
+	}
+}
