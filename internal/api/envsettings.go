@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -40,6 +41,9 @@ var envEditOps = map[string]bool{
 	"setNotifyElsewhere": true, "revokeGrant": true,
 }
 
+// envEditBound is how long a route of envEditOps may hold the environment's lock.
+var envEditBound = 90 * time.Second
+
 // errHandlerFailed: the wrapped route answered an error, so nothing is committed.
 var errHandlerFailed = errors.New("the route failed")
 
@@ -54,6 +58,11 @@ func (s *Server) envEditMiddleware(api huma.API) func(huma.Context, func(huma.Co
 		}
 		buf := &bufferedContext{humaContext: hc, header: http.Header{}}
 		err := s.EnvRepo.Edit(hc.Context(), env, nil, func(ctx context.Context) error {
+			// The route runs under the environment's lock, and some reach out over the network
+			// first (an MCP server is connected and its tools listed before it is stored): it
+			// gets envEditBound, so that no hung server holds every other edit up.
+			ctx, cancel := context.WithTimeout(ctx, envEditBound)
+			defer cancel()
 			buf.ctx = ctx
 			next(buf)
 			if buf.status >= 400 {
