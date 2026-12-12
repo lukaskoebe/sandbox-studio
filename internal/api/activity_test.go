@@ -154,6 +154,44 @@ func TestLastingAnswerCommits(t *testing.T) {
 	if rec := do(h, "GET", teammate+"/activity?month=12-2026", ""); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("a bad month: %d", rec.Code)
 	}
+
+	// Revoked under Standing answers: the file loses it in a commit of its own, and nothing
+	// brings it back.
+	rules, _ = s.Store.Rules(ctx, env.ID)
+	var answer string
+	for _, r := range rules {
+		if r.Host == "api.example.com" {
+			answer = r.ID
+		}
+	}
+	if rec := do(h, "DELETE", base+"/grants?id=rule:"+answer, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke: %d %s", rec.Code, rec.Body)
+	}
+	if got := file(studiorepo.RulesFile); strings.Contains(got, "api.example.com") {
+		t.Fatalf("rules.yaml after the revoke:\n%s", got)
+	}
+	if c := tip(); c.Author.Email == studiorepo.Studio.Email || !strings.HasPrefix(c.Message, "Revoke allow api.example.com\n") ||
+		studiorepo.Trailer(c.Message, "Approval") != "" {
+		t.Fatalf("the revoke's commit: %s\n%s", c.Author.Email, c.Message)
+	}
+	s.SettingsRepo.CatchUp(ctx)
+	if _, err := s.Store.Rule(ctx, env.ID, answer); err == nil {
+		t.Fatal("the revoked answer came back")
+	}
+	for _, r := range mustRules(t, s, env.ID) {
+		if r.Host == "api.example.com" {
+			t.Fatalf("the revoked answer came back: %+v", r)
+		}
+	}
+}
+
+func mustRules(t *testing.T, s *Server, env string) []store.Rule {
+	t.Helper()
+	rules, err := s.Store.Rules(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rules
 }
 
 // A lasting answer the teammate's file doesn't take is no answer: refused by the checks (a

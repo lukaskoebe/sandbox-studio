@@ -3,11 +3,13 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 )
 
 // grantSources are every store of kept answers: the network's rules, and what the
@@ -74,8 +76,8 @@ func (s *Server) registerGrants(api huma.API) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
 		}
-		if err := s.grantSources().Revoke(ctx, in.Env, in.ID); err != nil {
-			return nil, apiError(err)
+		if err := s.revokeGrant(ctx, in.Env, in.ID); err != nil {
+			return nil, httpError(err)
 		}
 		// The list changed, whichever kind kept the answer: open pages read it again.
 		if s.Bus != nil {
@@ -83,4 +85,24 @@ func (s *Server) registerGrants(api huma.API) {
 		}
 		return nil, nil
 	})
+}
+
+// revokeGrant removes a kept answer. A network rule goes as the Rules page deletes it: where
+// it is a teammate's network/rules.yaml's, the file loses it in the user's commit of its own,
+// under the repository's lock, so no landing brings it back.
+func (s *Server) revokeGrant(ctx context.Context, env, id string) error {
+	if s.Policy == nil {
+		return apiError(s.grantSources().Revoke(ctx, env, id))
+	}
+	ruleID, isRule := strings.CutPrefix(id, s.Policy.GrantSource()+":")
+	if !isRule || ruleID == "" {
+		return apiError(s.grantSources().Revoke(ctx, env, id))
+	}
+	r, err := s.Store.Rule(ctx, env, ruleID)
+	if err != nil {
+		return apiError(err)
+	}
+	ans := &studiorepo.Answer{Title: oneLine("Revoke "+r.Action+" "+r.Host, 120)}
+	_, err = s.changeRule(studiorepo.WithAnswer(ctx, ans), env, ruleChange{ID: ruleID, Delete: true}, nil)
+	return err
 }
