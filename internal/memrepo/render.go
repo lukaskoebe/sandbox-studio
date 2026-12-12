@@ -20,6 +20,8 @@ type rendered struct {
 	Removes []string
 	// Docs are the memory files as they are after the change.
 	Docs map[string]*memfile.Doc
+	// Placed are the facts no file had yet, by ID, with the file they go to.
+	Placed map[string]string
 }
 
 // render is the teammate's memory rows as files, against main's: those that differ. With
@@ -27,7 +29,7 @@ type rendered struct {
 // a dream compiled into it (its facts are on the page themselves), and every fact finds its
 // file anew.
 func (s *Service) render(ctx context.Context, tm store.Teammate, repo *git.Repository, export bool) (rendered, error) {
-	out := rendered{Files: map[string][]byte{}, Docs: map[string]*memfile.Doc{}}
+	out := rendered{Files: map[string][]byte{}, Docs: map[string]*memfile.Doc{}, Placed: map[string]string{}}
 	tip, err := mainTip(repo)
 	if err != nil {
 		return out, err
@@ -44,6 +46,7 @@ func (s *Service) render(ctx context.Context, tm store.Teammate, repo *git.Repos
 	if err != nil {
 		return out, err
 	}
+	out.Placed = wants.placed
 	for p, w := range wants.files {
 		if p == memfile.Inbox && len(w.Facts) == 0 && cur[p] == nil {
 			continue
@@ -69,8 +72,9 @@ func (s *Service) render(ctx context.Context, tm store.Teammate, repo *git.Repos
 // scopeWants are the files a scope's rows make.
 type scopeWants struct {
 	files  map[string]*memfile.Want
-	pages  map[string]bool // own slugs
-	shared map[string]bool // shared slugs, for links into memory/shared/
+	placed map[string]string // facts without a file yet: the file they go to
+	pages  map[string]bool   // own slugs
+	shared map[string]bool   // shared slugs, for links into memory/shared/
 }
 
 // toFile writes memory's [[slug]] links as relative links from the file at p.
@@ -92,7 +96,7 @@ func (w scopeWants) toFile(p string) func(string) string {
 // it, memory/inbox.md the others. A fact keeps the file it is in; one that has none yet goes
 // to its entity's page if there is one, and the core pages have room, else to the inbox.
 func (s *Service) wants(ctx context.Context, envID, scope string, export bool) (scopeWants, error) {
-	w := scopeWants{files: map[string]*memfile.Want{}, pages: map[string]bool{}, shared: map[string]bool{}}
+	w := scopeWants{files: map[string]*memfile.Want{}, placed: map[string]string{}, pages: map[string]bool{}, shared: map[string]bool{}}
 	pages, err := s.Mem.Pages(ctx, envID, scope)
 	if err != nil {
 		return w, err
@@ -143,14 +147,16 @@ func (s *Service) wants(ctx context.Context, envID, scope string, export bool) (
 		return w, err
 	}
 	for _, f := range facts {
-		if memory.CredentialLike.MatchString(f.Text) {
+		if memory.LooksSecret(f.Text) {
 			continue // the checks refuse it, and memory keeps none
 		}
 		path := f.RepoPath
 		if export {
 			path = ""
 		}
-		if _, ok := w.files[path]; !ok || path == "" {
+		_, has := w.files[path]
+		placed := !has || path == ""
+		if placed {
 			path = memfile.Inbox
 			if slug := memory.FactPageSlug(f); w.pages[slug] {
 				p := memfile.PagePath(slug)
@@ -162,6 +168,9 @@ func (s *Service) wants(ctx context.Context, envID, scope string, export bool) (
 					}
 				}
 			}
+		}
+		if placed {
+			w.placed[f.ID] = path
 		}
 		slug, _ := memfile.SlugOf(path)
 		w.files[path].Facts = append(w.files[path].Facts, wantFact(f, slug))

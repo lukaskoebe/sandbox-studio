@@ -334,6 +334,14 @@ func (s *Service) AppendTimeline(ctx context.Context, envID, pageID string, in T
 	if err := validateTeammate(o.AuthorTeammate); err != nil {
 		return TimelineEntry{}, err
 	}
+	if s.repo != nil {
+		var pageScope string
+		if err := s.db.QueryRowContext(ctx, "SELECT scope FROM memory_pages WHERE environment_id = ? AND id = ?", envID, pageID).Scan(&pageScope); err == nil {
+			if err := s.fitsFiles(ctx, envID, pageScope, "", in.Text); err != nil {
+				return TimelineEntry{}, err
+			}
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return TimelineEntry{}, err

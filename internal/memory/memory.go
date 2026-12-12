@@ -42,6 +42,20 @@ var teammateIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // imports refuse text that has one, and the copies in sandboxes redact it.
 var CredentialLike = regexp.MustCompile(`\b(sk-[A-Za-z0-9_-]{16,}|studio-[0-9a-f]{32}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})`)
 
+// SecretLike are the credential-shaped texts no memory file keeps, which the Studio
+// repository's checks refuse: CredentialLike's, and private keys.
+var SecretLike = []*regexp.Regexp{CredentialLike, regexp.MustCompile(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`)}
+
+// LooksSecret says whether text has a credential-shaped part (SecretLike).
+func LooksSecret(text string) bool {
+	for _, re := range SecretLike {
+		if re.MatchString(text) {
+			return true
+		}
+	}
+	return false
+}
+
 // ValidateScope checks a scope: "shared" or "teammate:<id>".
 func ValidateScope(scope string) error {
 	if scope == SharedScope {

@@ -203,6 +203,9 @@ func (s *Service) MergeFacts(ctx context.Context, envID, keepID, dropID string) 
 // Within one scope new also links back to old. changed is false when old was superseded
 // or retracted already.
 func (s *Service) Supersede(ctx context.Context, envID, oldID, newID, reason string) (changed bool, err error) {
+	if LooksSecret(reason) {
+		return false, fmt.Errorf("%w: the reason looks like it holds a credential, which memory never keeps", ErrInvalid)
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err

@@ -53,6 +53,11 @@ func (r *ConflictResolution) validate() error {
 			return fmt.Errorf("%w: text is longer than 2000 characters", ErrInvalid)
 		}
 	}
+	for _, t := range []string{r.Text, r.TextA, r.TextB, r.Note} {
+		if LooksSecret(t) {
+			return fmt.Errorf("%w: the text looks like it holds a credential, which memory never keeps", ErrInvalid)
+		}
+	}
 	return nil
 }
 

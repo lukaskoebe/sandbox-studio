@@ -349,11 +349,9 @@ func generatedHint(t FileType) string {
 	return "Leave it as it is."
 }
 
-// secretLike are credential-shaped texts: memory's API keys and placeholders, and private keys.
-var secretLike = []*regexp.Regexp{
-	memory.CredentialLike,
-	regexp.MustCompile(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`),
-}
+// secretLike are credential-shaped texts: memory's API keys and placeholders, and private keys,
+// as memory refuses them before it writes (memory.SecretLike).
+var secretLike = memory.SecretLike
 
 // checkSecrets refuses credential-shaped text on the lines a change adds.
 func checkSecrets(ch Change) []Diagnostic {

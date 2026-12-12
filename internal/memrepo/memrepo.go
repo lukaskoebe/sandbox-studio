@@ -142,24 +142,102 @@ func (s *Service) flush(ctx context.Context, envID, teammateID string, c Committ
 		if err := s.catchUp(ctx, tm, repo); err != nil {
 			return err
 		}
-		files, err := s.render(ctx, tm, repo, false)
-		if err != nil || len(files.Files) == 0 {
+		scope := memory.TeammateScope(tm.ID)
+		mark, err := s.Mem.PendingMark(ctx, scope)
+		if err != nil {
 			return err
 		}
-		_, err = commit(studiorepo.CommitRequest{Files: files.Files, Author: sig, Message: msg, Trailers: trailers, Memory: true})
+		files, err := s.render(ctx, tm, repo, false)
+		if err != nil {
+			return err
+		}
+		if len(files.Files) == 0 {
+			return s.Mem.Committed(ctx, scope, mark)
+		}
+		req := studiorepo.CommitRequest{Files: files.Files, Author: sig, Message: msg, Trailers: trailers, Memory: true}
+		_, err = commit(req)
 		var refused *studiorepo.Refused
 		if errors.As(err, &refused) {
-			// The rows go back to what the files say.
-			if rerr := s.rebuild(ctx, tm, repo); rerr != nil {
-				s.log().Warn("memory: reading the files back after a refused commit", "teammate", tm.ID, "err", rerr)
-			}
-			return fmt.Errorf("%w: the teammate's memory files refuse the change: %s", memory.ErrInvalid, refusalText(refused))
+			return s.refused(ctx, tm, repo, commit, req, files, mark, refused)
 		}
 		if err != nil {
 			return err
 		}
+		// Committed first: the index of Studio's own commit then reads the rows it wrote.
+		if err := s.Mem.Committed(ctx, scope, mark); err != nil {
+			return err
+		}
 		return s.catchUp(ctx, tm, repo)
 	})
+}
+
+// refused handles a flush the checks refused: the files they found nothing in are committed
+// alone, and the rows of the others go back to what main's files say, the facts Studio
+// placed into them leaving. What Studio wrote into other files stays, and is committed.
+func (s *Service) refused(ctx context.Context, tm store.Teammate, repo *git.Repository, commit studiorepo.CommitFunc,
+	req studiorepo.CommitRequest, files rendered, mark int64, refused *studiorepo.Refused) error {
+	scope := memory.TeammateScope(tm.ID)
+	bad := map[string]bool{}
+	for _, d := range refused.Diagnostics {
+		if d.Severity == studiorepo.Error {
+			if _, ok := req.Files[d.Path]; ok {
+				bad[d.Path] = true
+			} else {
+				bad = nil // a finding of the whole commit: none of it goes
+				break
+			}
+		}
+	}
+	good := map[string][]byte{}
+	for p, b := range req.Files {
+		if bad != nil && !bad[p] {
+			good[p] = b
+		}
+	}
+	if len(good) > 0 {
+		req.Files = good
+		if _, err := commit(req); err != nil {
+			s.log().Warn("memory: committing the files a refused commit had no finding in", "teammate", tm.ID, "err", err)
+			good = nil // the rest alone doesn't pass either: all of it goes back
+		}
+	}
+	if err := s.catchUp(ctx, tm, repo); err != nil {
+		return err
+	}
+	tip, err := mainTip(repo)
+	if err != nil {
+		return err
+	}
+	var back []memory.IndexFile
+	for p := range files.Files {
+		if _, ok := good[p]; ok {
+			continue
+		}
+		f := memory.IndexFile{Path: p}
+		if file, err := tip.File(p); err == nil {
+			b, err := file.Contents()
+			if err != nil {
+				return err
+			}
+			f.Doc = memfile.Parse(p, []byte(b), memOptions)
+		}
+		back = append(back, f)
+	}
+	var retract []string
+	for id, p := range files.Placed {
+		if _, ok := good[p]; !ok {
+			retract = append(retract, id)
+		}
+	}
+	o := s.options(ctx, tm, tip)
+	o.Revert, o.Retract, o.Trusted = true, retract, true
+	if _, err := s.Mem.IndexFiles(ctx, tm.EnvironmentID, scope, back, o); err != nil {
+		s.log().Warn("memory: reading files back after a refused commit", "teammate", tm.ID, "err", err)
+	}
+	if err := s.Mem.Committed(ctx, scope, mark); err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: the teammate's memory files refuse the change: %s", memory.ErrInvalid, refusalText(refused))
 }
 
 func refusalText(r *studiorepo.Refused) string {
@@ -327,15 +405,7 @@ func (s *Service) catchUp(ctx context.Context, tm store.Teammate, repo *git.Repo
 	return nil
 }
 
-// rebuild reads all of the teammate's memory files at main into its rows.
-func (s *Service) rebuild(ctx context.Context, tm store.Teammate, repo *git.Repository) error {
-	tip, err := mainTip(repo)
-	if err != nil {
-		return err
-	}
-	return s.rebuildAt(ctx, tm, tip)
-}
-
+// rebuildAt reads all of the teammate's memory files at c into its rows.
 func (s *Service) rebuildAt(ctx context.Context, tm store.Teammate, c *object.Commit) error {
 	docs, err := memoryDocs(c)
 	if err != nil {

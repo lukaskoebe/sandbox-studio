@@ -67,7 +67,7 @@ func (s *Service) fitsFiles(ctx context.Context, envID, scope, slug string, text
 		return fmt.Errorf("%w: the slug %q names a file the teammate's repository keeps for itself", ErrInvalid, slug)
 	}
 	for _, t := range texts {
-		if CredentialLike.MatchString(t) {
+		if LooksSecret(t) {
 			return fmt.Errorf("%w: the text looks like it holds a credential, which memory files never keep", ErrInvalid)
 		}
 	}
@@ -213,6 +213,12 @@ type IndexOptions struct {
 	// Full says the files are all of the scope's memory (a rebuild): rows no file holds
 	// leave, also those Studio wrote and no file has yet.
 	Full bool
+	// Revert reads the files as they are over what Studio wrote meanwhile: the rows of these
+	// files go back to them (a commit of them was refused), and Retract are the facts Studio
+	// placed into them that no file has yet, which leave. Otherwise what Studio wrote since its
+	// last commit (memory_repo_pending) stays as it is, to be committed next.
+	Revert  bool
+	Retract []string
 	// Trusted says the commit is Studio's own (written from memory's rows) or the user's: its
 	// source= marks are memory's word. A commit by the teammate, or a merge of its push, is
 	// not: it may keep a fact or page of the user's as it is, but one it changes, or marks
@@ -273,6 +279,18 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 	}
 	defer tx.Rollback()
 	now := s.unix()
+	// What this transaction writes is the files' word, not Studio's: no pending rows.
+	if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO memory_repo_indexing (scope) VALUES (?)", scope); err != nil {
+		return st, err
+	}
+	pend, err := loadPending(ctx, tx, scope)
+	if err != nil {
+		return st, err
+	}
+	if opt.Revert {
+		pend = pending{}
+	}
+	keep := func(id string) bool { return pend.items[id] }
 
 	// Candidates: the live facts of the files, and those Studio wrote that no file has yet.
 	q := "scope = ? AND status IN ('active', 'disputed')"
@@ -322,6 +340,12 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 	var chunks []int64
 	var withdrawn []string
 	for i, p := range parsed {
+		if match[i] < 0 && pend.shadows[memfile.Normalize(p.f.Text)] {
+			continue // a line of a fact Studio changed or let go since: its commit rewrites it
+		}
+		if match[i] >= 0 && keep(cands[match[i]].ID) {
+			continue // Studio's change of it is committed next
+		}
 		if match[i] < 0 {
 			id, cs, err := s.indexNewFact(ctx, tx, envID, scope, p, opt, now)
 			if err != nil {
@@ -362,8 +386,12 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 		}
 	}
 	// What the files lost leaves memory: retracted, so its ID still reads in the session log.
+	retract := map[string]bool{}
+	for _, id := range opt.Retract {
+		retract[id] = true
+	}
 	for j, c := range cands {
-		if used[j] || (c.RepoPath == "" && !opt.Full) {
+		if used[j] || keep(c.ID) || (c.RepoPath == "" && !opt.Full && !retract[c.ID]) {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE memory_facts SET status = ?, repo_path = NULL, updated_at = ? WHERE id = ?", StatusRetracted, now, c.ID); err != nil {
@@ -383,6 +411,9 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 		if !isPage {
 			continue
 		}
+		if pend.deletedPages[slug] || (file.Doc == nil && pend.pageSlugs[slug]) {
+			continue // Studio removed or wrote this page since its last commit
+		}
 		if file.Doc == nil {
 			res, err := tx.ExecContext(ctx, "DELETE FROM memory_pages WHERE environment_id = ? AND scope = ? AND slug = ?", envID, scope, slug)
 			if err != nil {
@@ -393,7 +424,7 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 			}
 			continue
 		}
-		cs, changed, err := s.indexPage(ctx, tx, envID, scope, slug, file.Doc, file.Prev, opt, now)
+		cs, changed, err := s.indexPage(ctx, tx, envID, scope, slug, file.Doc, file.Prev, opt, pend, now)
 		if err != nil {
 			return st, err
 		}
@@ -415,7 +446,7 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 				rows.Close()
 				return st, err
 			}
-			if !paths[memfile.PagePath(slug)] {
+			if !paths[memfile.PagePath(slug)] && !pend.pageSlugs[slug] {
 				gone = append(gone, slug)
 			}
 		}
@@ -427,12 +458,73 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 			st.Pages++
 		}
 	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM memory_repo_indexing WHERE scope = ?", scope); err != nil {
+		return st, err
+	}
 	if err := tx.Commit(); err != nil {
 		return st, err
 	}
 	s.enqueue(chunks...)
 	s.tellWithdrawn(ctx, envID, withdrawn)
 	return st, nil
+}
+
+// pending is what Studio wrote into a repository scope's rows since it last committed them
+// (memory_repo_pending).
+type pending struct {
+	items        map[string]bool // facts, pages and entries Studio wrote
+	pageSlugs    map[string]bool // the pages among them
+	shadows      map[string]bool // facts' texts before Studio changed or removed them, normalized
+	deletedPages map[string]bool // slugs of pages Studio removed
+	deletedText  map[string]bool // entries Studio removed, by normalized text
+}
+
+func loadPending(ctx context.Context, tx execer, scope string) (pending, error) {
+	p := pending{items: map[string]bool{}, pageSlugs: map[string]bool{}, shadows: map[string]bool{}, deletedPages: map[string]bool{}, deletedText: map[string]bool{}}
+	rows, err := tx.QueryContext(ctx, `SELECT d.kind, d.item_id, d.deleted, IFNULL(d.old_text, ''), IFNULL(pg.slug, '')
+		FROM memory_repo_pending d LEFT JOIN memory_pages pg ON d.kind = 'page' AND pg.id = d.item_id WHERE d.scope = ?`, scope)
+	if err != nil {
+		return p, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, id, old, slug string
+		var deleted bool
+		if err := rows.Scan(&kind, &id, &deleted, &old, &slug); err != nil {
+			return p, err
+		}
+		switch {
+		case kind == "page" && deleted:
+			p.deletedPages[old] = true
+		case kind == "page":
+			p.items[id] = true
+			if slug != "" {
+				p.pageSlugs[slug] = true
+			}
+		case kind == "entry" && deleted:
+			p.deletedText[memfile.Normalize(old)] = true
+		default:
+			p.items[id] = true
+			if old != "" {
+				p.shadows[memfile.Normalize(old)] = true
+			}
+		}
+	}
+	return p, rows.Err()
+}
+
+// PendingMark is the latest of what Studio wrote into scope's rows: Committed(scope, mark)
+// after a commit of the files rendered from them.
+func (s *Service) PendingMark(ctx context.Context, scope string) (int64, error) {
+	var n int64
+	err := s.db.QueryRowContext(ctx, "SELECT IFNULL(MAX(seq), 0) FROM memory_repo_pending WHERE scope = ?", scope).Scan(&n)
+	return n, err
+}
+
+// Committed says the files have what Studio wrote into scope's rows up to mark.
+func (s *Service) Committed(ctx context.Context, scope string, mark int64) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM memory_repo_pending WHERE scope = ? AND seq <= ?", scope, mark)
+	return err
 }
 
 func timeEq(a, b *time.Time) bool {
@@ -567,7 +659,7 @@ func (s *Service) indexNewFact(ctx context.Context, tx execer, envID, scope stri
 }
 
 // indexPage brings a page's row and timeline to what its file says.
-func (s *Service) indexPage(ctx context.Context, tx execer, envID, scope, slug string, d, prev *memfile.Doc, opt IndexOptions, now int64) ([]int64, bool, error) {
+func (s *Service) indexPage(ctx context.Context, tx execer, envID, scope, slug string, d, prev *memfile.Doc, opt IndexOptions, pend pending, now int64) ([]int64, bool, error) {
 	pg := memfile.Page{Title: slug, Kind: slugKind(slug)}
 	if d.Page != nil {
 		pg = *d.Page
@@ -603,7 +695,9 @@ func (s *Service) indexPage(ctx context.Context, tx execer, envID, scope, slug s
 	var chunks []int64
 	changed := false
 	id := old.ID
-	if isNew {
+	if !isNew && pend.items[old.ID] {
+		// Studio's change of the page is committed next; its timeline still takes the file's.
+	} else if isNew {
 		id = newID()
 		created := now
 		if c, ok := opt.Carry["page:"+slug]; ok {
@@ -660,6 +754,9 @@ func (s *Service) indexPage(ctx context.Context, tx execer, envID, scope, slug s
 	usedE := make([]bool, len(have))
 	for _, e := range d.Timeline {
 		n := memfile.Normalize(e.Text)
+		if pend.deletedText[n] {
+			continue // Studio removed it since its last commit
+		}
 		found := false
 		for j, h := range have {
 			if !usedE[j] && h.at.Format(time.DateOnly) == e.Date.Format(time.DateOnly) && memfile.Normalize(h.text) == n {
@@ -683,7 +780,7 @@ func (s *Service) indexPage(ctx context.Context, tx execer, envID, scope, slug s
 		changed = true
 	}
 	for j, h := range have {
-		if usedE[j] {
+		if usedE[j] || pend.items[h.id] {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM memory_timeline WHERE id = ?", h.id); err != nil {
