@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Saved templates.** Keep a template's spec under a name on Settings → Templates (**Keep it
+  as** in the build dialog). A saved template shows **Needs a build** after a change until you
+  build it; nothing builds by itself. Keys and tokens in a spec are refused, and a new build can't
+  take a saved template's name.
+- **Model prices.** Settings → AI providers → **Model prices** sets what Studio's own model calls
+  cost, from $0.01 to $1,000 per million tokens; it overrides Studio's built-in prices and gives
+  OpenAI-compatible models a price. Every priced call costs at least a micro-dollar and priced
+  models keep a daily call cap, so a mistyped price can't make calls free or unlimited. A price no
+  provider uses is kept and marked as changing nothing.
+- **Templates and prices in the environment's repository.** `templates/<name>/template.yaml`
+  (with an optional `setup.sh`) and `pricing.yaml` join the environment's files: an edit or push
+  shows what the next build changes and marks the template as needing a build.
 - **New threads stay new.** A teammate's first thread is marked new even if Studio hadn't shown
   you a thread before or listed it a moment late; Studio now notes your first visit when it
   opens.
