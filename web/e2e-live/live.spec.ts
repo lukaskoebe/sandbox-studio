@@ -164,7 +164,8 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
     await waiting.click()
     const popover = page.getByTestId("waiting-popover")
     await expect(popover).toContainText("registry.npmjs.org")
-    await popover.getByRole("button", { name: "Always allow all" }).click()
+    // Allow's default lifetime is always: a lasting rule, as the old "Always allow all" made.
+    await popover.getByRole("button", { name: /^Allow( all)?$/ }).click()
     await expect(waiting).toBeHidden()
     expect(await term.result("npm", 2 * 60_000)).toBe("200")
 
