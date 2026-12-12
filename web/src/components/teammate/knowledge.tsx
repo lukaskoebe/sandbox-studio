@@ -524,9 +524,10 @@ function CheckView({ result: r }: { result: CheckResult }) {
             {r.queries} {r.queries === 1 ? "query" : "queries"} made from its
             own facts and pages, by{" "}
             {r.vectors ? "keywords and meaning" : "keywords"}. The files may be
-            at most 1 point lower in recall@5 and 0.02 in MRR. The move writes{" "}
-            {r.pages} {r.pages === 1 ? "page" : "pages"} and {r.facts}{" "}
-            {r.facts === 1 ? "fact" : "facts"} into {(r.files ?? []).length}{" "}
+            at most 1 point lower in recall@5; MRR is shown for comparison. The
+            move writes {r.pages} {r.pages === 1 ? "page" : "pages"} and{" "}
+            {r.facts} {r.facts === 1 ? "fact" : "facts"} into{" "}
+            {(r.files ?? []).length}{" "}
             {(r.files ?? []).length === 1 ? "file" : "files"}.
           </p>
         </>

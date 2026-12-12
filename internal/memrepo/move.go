@@ -23,12 +23,10 @@ import (
 // repository"): Check exports the rows as files, indexes them into a scratch database and runs
 // the retrieval eval on both; Move does it for real when recall holds; MoveBack flips back.
 
-// Holding: the files' recall@5 may be at most RecallSlack under the database's, and their MRR
-// at most MRRSlack: the move may not cost findability.
-const (
-	RecallSlack = 0.01
-	MRRSlack    = 0.02
-)
+// Holding: the files' recall@5 may be at most RecallSlack under the database's: the move may
+// not cost findability. MRR is shown beside it but doesn't decide: with a few dozen queries one
+// near tie that swaps ranks 1 and 2 moves it by several hundredths.
+const RecallSlack = 0.01
 
 // Score is the retrieval eval of one side.
 type Score struct {
@@ -167,10 +165,10 @@ func (s *Service) check(ctx context.Context, tm store.Teammate) (CheckResult, re
 	return res, exp, nil
 }
 
-// Holds says whether files keep recall: see RecallSlack and MRRSlack.
+// Holds says whether files keep recall: see RecallSlack.
 func Holds(db, files Score) bool {
 	const eps = 1e-9
-	return files.RecallAt5+RecallSlack+eps >= db.RecallAt5 && files.MRR+MRRSlack+eps >= db.MRR
+	return files.RecallAt5+RecallSlack+eps >= db.RecallAt5
 }
 
 func (s *Service) openConflicts(ctx context.Context, tm store.Teammate) (int, error) {

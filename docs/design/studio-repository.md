@@ -580,7 +580,8 @@ memory stays a proposal (`studio memory share`), as before.
    the second when it has four or more, at most three, so the query isn't the fact) and per page title,
    at most 400, scoring the teammate's own hits in the top 10; with the embedder ready, vectors
    on both sides, else keywords on both. It holds when the files' recall@5 is at least the
-   database's minus 0.01 and their MRR at least the database's minus 0.02, and nothing else is
+   database's minus 0.01 (MRR is shown, not gated: one near tie that swaps ranks 1 and 2 moves it
+   by about 0.04 at 25 queries), and nothing else is
    in the way: an open conflict on the teammate's facts, a page on a reserved slug, a file that
    wouldn't parse. Under 10 queries the check says there is too little memory to compare and
    lets the move go when nothing else is in the way, showing no scores. Facts that look like

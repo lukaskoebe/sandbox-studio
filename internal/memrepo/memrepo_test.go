@@ -403,8 +403,11 @@ func TestMoveGate(t *testing.T) {
 	if !Holds(Score{RecallAt5: 0.9, MRR: 0.8}, Score{RecallAt5: 0.89, MRR: 0.78}) {
 		t.Error("within the slack holds")
 	}
-	if Holds(Score{RecallAt5: 0.9, MRR: 0.8}, Score{RecallAt5: 0.88, MRR: 0.8}) || Holds(Score{RecallAt5: 0.9, MRR: 0.8}, Score{RecallAt5: 0.9, MRR: 0.77}) {
+	if Holds(Score{RecallAt5: 0.9, MRR: 0.8}, Score{RecallAt5: 0.88, MRR: 0.8}) {
 		t.Error("more than the slack holds")
+	}
+	if !Holds(Score{RecallAt5: 1, MRR: 1}, Score{RecallAt5: 1, MRR: 0.962}) {
+		t.Error("a near tie in MRR blocks the move")
 	}
 
 	f := newFixture(t)

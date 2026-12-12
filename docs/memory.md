@@ -289,8 +289,8 @@ commit Studio makes, and every write Studio makes goes through the push checker 
   page's prose. A push may not commit as Studio or the user.
 - `~/memory` links to `~/studio/memory`; the folder copy above is for database teammates.
 - The move checks first: the retrieval eval runs against the database and a scratch index of the
-  exported files, and the move happens only when the files' recall@5 is within 0.01 and MRR
-  within 0.02 of the database's. With fewer than 10 queries there is too little memory to
+  exported files, and the move happens only when the files' recall@5 is within 0.01 of the
+  database's (MRR is shown beside it, but one near tie moves it too much to decide on). With fewer than 10 queries there is too little memory to
   compare, and the move may go. The old rows stay archived for one release; moving back
   restores them.
 
