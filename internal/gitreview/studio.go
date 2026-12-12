@@ -14,6 +14,7 @@ import (
 	"time"
 
 	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
@@ -121,6 +122,30 @@ func (s *Service) ReadStudioRepo(tm store.Teammate, read func(*git.Repository) e
 	}
 	defer closeRepo(repo)
 	return read(repo)
+}
+
+// WriteStudioRepo runs write on the teammate's repository under its lock, with commit, which
+// makes Studio's commits on main through the checks (studiorepo.CommitChecked) and moves main
+// as a push does. The repository is created first if the teammate has it on.
+func (s *Service) WriteStudioRepo(tm store.Teammate, write func(*git.Repository, studiorepo.CommitFunc) error) error {
+	if s.RepoDir == "" || !tm.StudioRepo {
+		return ErrNoStudioRepo
+	}
+	if _, err := s.EnsureStudioRepo(tm); err != nil {
+		return err
+	}
+	dir := s.studioRepoPath(tm.EnvironmentID, tm.ID)
+	unlock := s.lock(dir)
+	defer unlock()
+	repo, err := git.PlainOpen(dir)
+	if err != nil {
+		return err
+	}
+	defer closeRepo(repo)
+	main := plumbing.NewBranchReferenceName(studiorepo.Branch)
+	return write(repo, func(req studiorepo.CommitRequest) (plumbing.Hash, error) {
+		return studiorepo.CommitChecked(repo, req, func(new, old plumbing.Hash) error { return setStudioRef(dir, repo, main, new, old) })
+	})
 }
 
 // RemoveStudioRepo removes a deleted teammate's repository; the computers' clones go with them.
@@ -253,6 +278,11 @@ func (s *Service) CloneStudioRepo(ctx context.Context, sb store.Sandbox) error {
 	if res.ExitCode != 0 && !strings.Contains(res.Stderr, "already exists") {
 		return fmt.Errorf("git clone: %s", lastLine(res.Stderr))
 	}
+	if tm.MemoryStorage == store.MemoryInRepository {
+		if err := s.LinkStudioMemory(ctx, sb.ID); err != nil {
+			s.Log.Info("studio repository: link ~/memory", "sandbox", sb.ID, "err", err)
+		}
+	}
 	if hello, _ := s.Studio.Connected(sb.ID); hello.Version != version.Version {
 		return nil
 	}
@@ -260,6 +290,54 @@ func (s *Service) CloneStudioRepo(ctx context.Context, sb store.Sandbox) error {
 		{Path: agentproto.StudioDir + "/.git/hooks/pre-push", Content: StudioHook, Mode: 0o755},
 		{Path: agentproto.StudioDir + "/.git/hooks/prepare-commit-msg", Content: StudioCommitHook, Mode: 0o755},
 	})
+}
+
+// linkMemory makes ~/memory a link to ~/studio/memory, where the teammate's memory lives once
+// it moved into the repository; the read-only copy that was there goes. Moving back needs
+// nothing of the computer: the next copy of memory replaces the link (agentmem's browse loop).
+const linkMemory = `cd "$HOME" && [ -d studio/memory ] && { [ -L memory ] || { rm -rf memory && ln -s studio/memory memory; }; }`
+
+// LinkStudioMemory points ~/memory of a computer at ~/studio/memory.
+func (s *Service) LinkStudioMemory(ctx context.Context, id string) error {
+	if s.Studio == nil {
+		return nil
+	}
+	res, err := s.Studio.Run(ctx, id, agentproto.RunRequest{Args: []string{"sh", "-c", linkMemory}, TimeoutSec: 30})
+	if err != nil {
+		return err
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("link ~/memory: %s", lastLine(res.Stderr))
+	}
+	return nil
+}
+
+// StudioMemoryMoved links ~/memory in the teammate's connected computers after its memory
+// moved into the repository. They pull first, so ~/studio/memory has the files.
+func (s *Service) StudioMemoryMoved(ctx context.Context, tm store.Teammate) {
+	if s.Studio == nil {
+		return
+	}
+	all, err := s.Store.Sandboxes(ctx, tm.EnvironmentID)
+	if err != nil {
+		return
+	}
+	for _, sb := range all {
+		if sb.TeammateID != tm.ID || sb.Kind != "" || sb.BuildJobID != "" {
+			continue
+		}
+		if _, ok := s.Studio.Connected(sb.ID); !ok {
+			continue
+		}
+		res, err := s.Studio.Run(ctx, sb.ID, agentproto.RunRequest{Args: []string{"sh", "-c", `cd "$HOME/studio" && git pull -q --rebase`},
+			Env: map[string]string{"GIT_TERMINAL_PROMPT": "0"}, TimeoutSec: 60})
+		if err == nil && res.ExitCode != 0 {
+			s.Log.Info("studio repository: pull before linking ~/memory", "sandbox", sb.ID, "err", lastLine(res.Stderr))
+		}
+		if err := s.LinkStudioMemory(ctx, sb.ID); err != nil {
+			s.Log.Info("studio repository: link ~/memory", "sandbox", sb.ID, "err", err)
+		}
+	}
 }
 
 func lastLine(out string) string {

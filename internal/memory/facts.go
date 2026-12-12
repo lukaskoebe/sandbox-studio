@@ -176,6 +176,9 @@ func (s *Service) CreateFactWith(ctx context.Context, envID string, in FactInput
 	if err := in.validate(); err != nil {
 		return Fact{}, err
 	}
+	if err := s.fitsFiles(ctx, envID, in.Scope, "", in.Text, in.Attribute, in.Context); err != nil {
+		return Fact{}, err
+	}
 	if err := o.validate(); err != nil {
 		return Fact{}, err
 	}
@@ -262,6 +265,9 @@ func (s *Service) UpdateFact(ctx context.Context, envID, id string, in FactInput
 	in.Scope = old.Scope // scopes are fixed; moving to shared is a share, not an edit
 	in.Supersedes = ""
 	if err := in.validate(); err != nil {
+		return Fact{}, err
+	}
+	if err := s.fitsFiles(ctx, envID, in.Scope, "", in.Text, in.Attribute, in.Context); err != nil {
 		return Fact{}, err
 	}
 	if err := o.validate(); err != nil {
@@ -412,6 +418,8 @@ func (s *Service) Facts(ctx context.Context, envID string, f FactFilter) ([]Fact
 		}
 		q += " AND scope = ?"
 		args = append(args, f.Scope)
+	} else {
+		q += " AND scope NOT LIKE 'archived:%'"
 	}
 	if f.Status != "" {
 		if err := oneOf("status", f.Status, []string{StatusActive, StatusSuperseded, StatusDisputed, StatusRetracted}); err != nil {

@@ -60,8 +60,9 @@ var ErrMoved = errors.New("main moved while Studio committed")
 // bypasses them. Links to a file it removes are marked stale by a second commit, by Studio,
 // that names the first (as a push with -o mark-stale gets), and marked links whose file is back
 // lose their mark. It returns main's new tip, or zero when nothing changed; a refusal is a
-// *Refused. The caller holds the repository's lock.
-func CommitChecked(repo *git.Repository, req CommitRequest) (plumbing.Hash, error) {
+// *Refused. setRef moves main from old to new (nil: go-git's check-and-set); the caller holds
+// the repository's lock.
+func CommitChecked(repo *git.Repository, req CommitRequest, setRef func(new, old plumbing.Hash) error) (plumbing.Hash, error) {
 	name := plumbing.NewBranchReferenceName(Branch)
 	ref, err := repo.Reference(name, false)
 	if err != nil {
@@ -158,11 +159,19 @@ func CommitChecked(repo *git.Repository, req CommitRequest) (plumbing.Hash, erro
 			}
 		}
 	}
-	if err := repo.Storer.CheckAndSetReference(plumbing.NewHashReference(name, h), ref); err != nil {
+	if setRef == nil {
+		setRef = func(new, _ plumbing.Hash) error {
+			return repo.Storer.CheckAndSetReference(plumbing.NewHashReference(name, new), ref)
+		}
+	}
+	if err := setRef(h, ref.Hash()); err != nil {
 		return plumbing.ZeroHash, fmt.Errorf("%w: %w", ErrMoved, err)
 	}
 	return h, nil
 }
+
+// CommitFunc commits a CommitRequest on main of a repository the caller holds locked.
+type CommitFunc func(CommitRequest) (plumbing.Hash, error)
 
 func oneLineTrailer(s string) string { return strings.Join(strings.Fields(s), " ") }
 

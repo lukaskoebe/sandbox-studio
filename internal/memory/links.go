@@ -123,7 +123,7 @@ func graphScopes(scope string) []string {
 
 func scopeFilter(col string, scopes []string) (string, []any) {
 	if len(scopes) == 0 {
-		return "", nil
+		return " AND " + col + " NOT LIKE 'archived:%'", nil
 	}
 	args := make([]any, len(scopes))
 	for i, s := range scopes {

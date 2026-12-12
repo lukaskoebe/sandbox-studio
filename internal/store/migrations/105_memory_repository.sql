@@ -10,7 +10,7 @@ ALTER TABLE memory_facts ADD COLUMN repo_path TEXT;
 -- How far the index of a teammate's memory files has read its repository's main.
 CREATE TABLE memory_repo_index (
     environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
-    teammate_id    TEXT NOT NULL,
+    teammate_id    TEXT NOT NULL REFERENCES teammates(id) ON DELETE CASCADE,
     commit_hash    TEXT NOT NULL,
     indexed_at     INTEGER NOT NULL,
     PRIMARY KEY (environment_id, teammate_id)
@@ -21,7 +21,7 @@ CREATE TABLE memory_repo_index (
 CREATE TABLE memory_storage_checks (
     id             TEXT PRIMARY KEY,
     environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
-    teammate_id    TEXT NOT NULL,
+    teammate_id    TEXT NOT NULL REFERENCES teammates(id) ON DELETE CASCADE,
     created_at     INTEGER NOT NULL,
     result         TEXT NOT NULL -- JSON: memrepo.Check
 );

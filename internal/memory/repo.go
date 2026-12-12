@@ -56,6 +56,24 @@ func (s *Service) touched(ctx context.Context, envID string, scopes ...string) e
 	return errors.Join(errs...)
 }
 
+// fitsFiles refuses, for a repository scope, what its files can't hold: text with a
+// credential in it, which the repository's checks refuse, and a page slug the repository keeps
+// for itself (memory/inbox.md, memory/shared/).
+func (s *Service) fitsFiles(ctx context.Context, envID, scope, slug string, texts ...string) error {
+	if !s.backed(ctx, envID, scope) {
+		return nil
+	}
+	if slug != "" && memfile.Reserved(slug) {
+		return fmt.Errorf("%w: the slug %q names a file the teammate's repository keeps for itself", ErrInvalid, slug)
+	}
+	for _, t := range texts {
+		if CredentialLike.MatchString(t) {
+			return fmt.Errorf("%w: the text looks like it holds a credential, which memory files never keep", ErrInvalid)
+		}
+	}
+	return nil
+}
+
 // ArchivedScope is where the rows of a teammate's memory wait while it lives in its
 // repository: no API names it, so nothing reads them, and moving back renames them back.
 func ArchivedScope(teammateID string) string { return "archived:" + TeammateScope(teammateID) }
@@ -152,6 +170,24 @@ func (s *Service) RestoreScope(ctx context.Context, envID, teammateID string) er
 // statistics.
 func (s *Service) ArchivedFacts(ctx context.Context, envID, teammateID string) ([]Fact, error) {
 	return s.queryFacts(ctx, "scope = ? ORDER BY observed_at DESC, created_at DESC, id", envID, ArchivedScope(teammateID))
+}
+
+// ArchivedPages are the pages set aside for a teammate.
+func (s *Service) ArchivedPages(ctx context.Context, envID, teammateID string) ([]Page, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+pageCols+" FROM memory_pages WHERE environment_id = ? AND scope = ? ORDER BY slug", envID, ArchivedScope(teammateID))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Page
+	for rows.Next() {
+		p, err := scanPage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // IndexFile is a memory file of a repository scope as the indexer reads it; Doc is nil for a

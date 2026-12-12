@@ -21,6 +21,8 @@ import (
 	"sync"
 	"time"
 
+	git "github.com/go-git/go-git/v5"
+
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
@@ -84,6 +86,9 @@ type Service struct {
 	RepoDir string
 	// Studio clones a Studio repository into the computers (agentchan.Hub); nil: none is cloned.
 	Studio StudioGuest
+	// Landed is told, under the repository's lock, that a push moved a teammate's main: the
+	// memory index reads the files it changed (internal/memrepo). Nil: nobody is told.
+	Landed func(ctx context.Context, tm store.Teammate, repo *git.Repository)
 
 	slowSign time.Duration // DefaultSlowSign if zero
 

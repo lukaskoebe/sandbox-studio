@@ -155,7 +155,7 @@ func (s *Service) Quality(ctx context.Context, env string) (QualityView, error) 
 		into  map[string]int
 		query string
 	}{
-		{v.Facts, `SELECT status, COUNT(*) FROM memory_facts WHERE environment_id = ? GROUP BY status`},
+		{v.Facts, `SELECT status, COUNT(*) FROM memory_facts WHERE environment_id = ? AND scope NOT LIKE 'archived:%' GROUP BY status`},
 		{v.Verdicts, `SELECT verdict, COUNT(*) FROM memory_judgments WHERE environment_id = ? GROUP BY verdict`},
 		{v.Conflicts, `SELECT status, COUNT(*) FROM memory_conflicts WHERE environment_id = ? GROUP BY status`},
 		{v.Suggestions, `SELECT kind, COUNT(*) FROM memory_suggestions WHERE environment_id = ? AND status = 'open' GROUP BY kind`},
@@ -179,7 +179,7 @@ func (s *Service) Quality(ctx context.Context, env string) (QualityView, error) 
 		}
 		rows.Close()
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_facts WHERE environment_id = ? AND context != '' AND status IN ('active', 'disputed')`,
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_facts WHERE environment_id = ? AND scope NOT LIKE 'archived:%' AND context != '' AND status IN ('active', 'disputed')`,
 		env).Scan(&v.Contextual); err != nil {
 		return v, err
 	}

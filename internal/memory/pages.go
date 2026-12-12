@@ -140,6 +140,9 @@ func (s *Service) CreatePageWith(ctx context.Context, envID string, in PageInput
 	if err := in.validate(); err != nil {
 		return Page{}, err
 	}
+	if err := s.fitsFiles(ctx, envID, in.Scope, in.Slug, in.Title, in.Compiled); err != nil {
+		return Page{}, err
+	}
 	if err := o.validate(); err != nil {
 		return Page{}, err
 	}
@@ -193,6 +196,15 @@ func (s *Service) UpdatePage(ctx context.Context, envID, id string, in PageInput
 func (s *Service) UpdatePageWith(ctx context.Context, envID, id string, in PageInput, o Origin, also func(tx *sql.Tx) error) (Page, error) {
 	if err := in.validate(); err != nil {
 		return Page{}, err
+	}
+	if s.repo != nil {
+		cur, err := s.Page(ctx, envID, id)
+		if err != nil {
+			return Page{}, err
+		}
+		if err := s.fitsFiles(ctx, envID, cur.Scope, "", in.Title, in.Compiled); err != nil {
+			return Page{}, err
+		}
 	}
 	if err := o.validate(); err != nil {
 		return Page{}, err
@@ -294,6 +306,8 @@ func (s *Service) Pages(ctx context.Context, envID, scope string) ([]Page, error
 		}
 		q += " AND scope = ?"
 		args = append(args, scope)
+	} else {
+		q += " AND scope NOT LIKE 'archived:%'"
 	}
 	rows, err := s.db.QueryContext(ctx, q+" ORDER BY always_load DESC, slug", args...)
 	if err != nil {

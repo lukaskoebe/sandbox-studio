@@ -1,0 +1,419 @@
+// Package memrepo keeps a teammate's memory in its Studio repository
+// (docs/design/studio-repository.md#memory-as-files): the memory/ files are the memory, and the
+// rows of its scope in the database are their index.
+//
+//   - Studio's writers (the UI, the memory tools, extraction, the dream) keep writing rows
+//     through memory.Service. After each write, or at the end of a run's Batch, the hook here
+//     writes what changed into the files (memfile.Reconcile, which keeps every line it can)
+//     and commits it through studiorepo.CommitChecked, by the context's Committer. A commit the
+//     checks refuse leaves the files as they were, and the rows are read back from them.
+//   - After a push lands, and after each of Studio's commits, the index reads the memory files
+//     the new commits changed (memory.IndexFiles), commit by commit, with the committer's tier
+//     for what a file adds without a source= mark.
+//   - memory/shared/ is a copy of the shared memory Studio writes (RefreshShared).
+package memrepo
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/memfile"
+	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
+)
+
+// Repos is the Studio repository side (gitreview.Service).
+type Repos interface {
+	// WriteStudioRepo runs write on the teammate's repository under its lock.
+	WriteStudioRepo(tm store.Teammate, write func(*git.Repository, studiorepo.CommitFunc) error) error
+	// StudioMemoryMoved points ~/memory of the teammate's computers at ~/studio/memory.
+	StudioMemoryMoved(ctx context.Context, tm store.Teammate)
+}
+
+// Service is the repository side of memory: memory.RepoHook, the index, the move.
+type Service struct {
+	Store *store.Store
+	Mem   *memory.Service
+	Repos Repos
+	// Embedder embeds the check's scratch index when it is ready; nil or not ready, the check
+	// compares keyword search on both sides.
+	Embedder memory.Embedder
+	// HostIdentity is the user's git name and email; nil or empty, the user commits as
+	// studiorepo.User.
+	HostIdentity func(ctx context.Context) (name, email string)
+	Log          *slog.Logger
+
+	now    func() time.Time
+	shared sharedCache
+}
+
+func (s *Service) log() *slog.Logger {
+	if s.Log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return s.Log
+}
+
+func (s *Service) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+var memOptions = memfile.Options{ValidContext: memory.ValidateContext}
+
+// teammateOf is the teammate of a teammate scope.
+func teammateOf(scope string) (string, bool) {
+	return strings.CutPrefix(scope, "teammate:")
+}
+
+// InRepository says whether tm's memory lives in its repository.
+func InRepository(tm store.Teammate) bool {
+	return tm.StudioRepo && tm.MemoryStorage == store.MemoryInRepository
+}
+
+// Backed is memory.RepoHook's: whether scope's memory lives in a repository.
+func (s *Service) Backed(ctx context.Context, envID, scope string) bool {
+	id, ok := teammateOf(scope)
+	if !ok || s.Repos == nil {
+		return false
+	}
+	tm, err := s.Store.Teammate(ctx, envID, id)
+	return err == nil && InRepository(tm)
+}
+
+// Touched is memory.RepoHook's: a write changed scope. A repository scope's files get the
+// change now, or when the context's Batch ends.
+func (s *Service) Touched(ctx context.Context, envID, scope string) error {
+	id, ok := teammateOf(scope)
+	if !ok || !s.Backed(ctx, envID, scope) {
+		return nil
+	}
+	if b, ok := ctx.Value(batchKey{}).(*batch); ok {
+		b.add(envID, id)
+		return nil
+	}
+	return s.flush(ctx, envID, id, committerOf(ctx))
+}
+
+// flush writes the teammate's memory rows into its files in one commit by c, and reads the
+// files back.
+func (s *Service) flush(ctx context.Context, envID, teammateID string, c Committer) error {
+	tm, err := s.Store.Teammate(ctx, envID, teammateID)
+	if err != nil {
+		return err
+	}
+	if !InRepository(tm) {
+		return nil
+	}
+	sig, msg, trailers := s.commitOf(ctx, tm, c)
+	return s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, commit studiorepo.CommitFunc) error {
+		if err := s.catchUp(ctx, tm, repo); err != nil {
+			return err
+		}
+		files, err := s.render(ctx, tm, repo, false)
+		if err != nil || len(files.Files) == 0 {
+			return err
+		}
+		_, err = commit(studiorepo.CommitRequest{Files: files.Files, Author: sig, Message: msg, Trailers: trailers, Memory: true})
+		var refused *studiorepo.Refused
+		if errors.As(err, &refused) {
+			// The rows go back to what the files say.
+			if rerr := s.rebuild(ctx, tm, repo); rerr != nil {
+				s.log().Warn("memory: reading the files back after a refused commit", "teammate", tm.ID, "err", rerr)
+			}
+			return fmt.Errorf("%w: the teammate's memory files refuse the change: %s", memory.ErrInvalid, refusalText(refused))
+		}
+		if err != nil {
+			return err
+		}
+		return s.catchUp(ctx, tm, repo)
+	})
+}
+
+func refusalText(r *studiorepo.Refused) string {
+	var lines []string
+	for _, d := range r.Diagnostics {
+		if d.Severity == studiorepo.Error {
+			lines = append(lines, d.String())
+		}
+	}
+	return strings.Join(lines, "; ")
+}
+
+// commitOf is the author, message and trailers of a commit by c.
+func (s *Service) commitOf(ctx context.Context, tm store.Teammate, c Committer) (object.Signature, string, [][2]string) {
+	var sig object.Signature
+	msg := c.Message
+	switch c.By {
+	case ByUser:
+		sig = studiorepo.User
+		if name, email := s.host(ctx); name != "" && email != "" && !tm.UseHostGitIdentity {
+			sig = object.Signature{Name: name, Email: email}
+		}
+		if msg == "" {
+			msg = "Edit memory"
+		}
+	case ByTeammate:
+		sig = object.Signature{Name: tm.Name, Email: tm.GitEmail}
+		if tm.GitName != "" {
+			sig.Name = tm.GitName
+		}
+		if name, email := s.host(ctx); tm.UseHostGitIdentity && name != "" && email != "" {
+			sig = object.Signature{Name: name, Email: email}
+		}
+		if sig.Email == "" {
+			sig.Email = tm.ID + "@teammates.studio.internal"
+		}
+		if msg == "" {
+			msg = "Update memory"
+		}
+	case ByStudio:
+		sig = studiorepo.Studio
+		if msg == "" {
+			msg = "Update memory"
+		}
+	default:
+		sig = studiorepo.Memory
+		if msg == "" {
+			msg = "Remember what a session taught"
+			if c.Source == SourceConsolidation {
+				msg = "Tidy memory"
+			}
+		}
+	}
+	sig.When = s.clock()
+	var trailers [][2]string
+	if c.Session != "" {
+		trailers = append(trailers, [2]string{"Session", c.Session})
+	}
+	if c.By == ByMemory {
+		src := c.Source
+		if src == "" {
+			src = SourceInferred
+		}
+		trailers = append(trailers, [2]string{"Source", src})
+	}
+	return sig, msg, trailers
+}
+
+func (s *Service) host(ctx context.Context) (string, string) {
+	if s.HostIdentity == nil {
+		return "", ""
+	}
+	return s.HostIdentity(ctx)
+}
+
+// --- the index ------------------------------------------------------------------------
+
+// Landed is gitreview's: a push moved main of tm's repository, which the caller holds
+// locked. The index reads the memory files it changed.
+func (s *Service) Landed(ctx context.Context, tm store.Teammate, repo *git.Repository) {
+	if !InRepository(tm) {
+		return
+	}
+	if err := s.catchUp(ctx, tm, repo); err != nil {
+		s.log().Warn("memory: indexing a push", "teammate", tm.ID, "err", err)
+	}
+}
+
+// maxCatchUp is the most commits read one by one; behind more, the index is rebuilt.
+const maxCatchUp = 200
+
+// indexed is the commit the teammate's index has read, zero if none.
+func (s *Service) indexed(ctx context.Context, tm store.Teammate) (plumbing.Hash, error) {
+	var h string
+	err := s.Store.DB().QueryRowContext(ctx, "SELECT commit_hash FROM memory_repo_index WHERE environment_id = ? AND teammate_id = ?",
+		tm.EnvironmentID, tm.ID).Scan(&h)
+	if errors.Is(err, sql.ErrNoRows) {
+		return plumbing.ZeroHash, nil
+	}
+	return plumbing.NewHash(h), err
+}
+
+func (s *Service) setIndexed(ctx context.Context, tm store.Teammate, h plumbing.Hash) error {
+	_, err := s.Store.DB().ExecContext(ctx, `INSERT INTO memory_repo_index (environment_id, teammate_id, commit_hash, indexed_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (environment_id, teammate_id) DO UPDATE SET commit_hash = excluded.commit_hash, indexed_at = excluded.indexed_at`,
+		tm.EnvironmentID, tm.ID, h.String(), s.clock().Unix())
+	return err
+}
+
+func mainTip(repo *git.Repository) (*object.Commit, error) {
+	ref, err := repo.Reference(plumbing.NewBranchReferenceName(studiorepo.Branch), true)
+	if err != nil {
+		return nil, err
+	}
+	return repo.CommitObject(ref.Hash())
+}
+
+// catchUp brings the index to main: the memory files each new commit changed are read, with
+// that commit's author, oldest first.
+func (s *Service) catchUp(ctx context.Context, tm store.Teammate, repo *git.Repository) error {
+	tip, err := mainTip(repo)
+	if err != nil {
+		return err
+	}
+	last, err := s.indexed(ctx, tm)
+	if err != nil || last == tip.Hash {
+		return err
+	}
+	var chain []*object.Commit
+	for c := tip; ; {
+		chain = append(chain, c)
+		if len(c.ParentHashes) == 0 || len(chain) > maxCatchUp || last.IsZero() {
+			return s.rebuildAt(ctx, tm, tip)
+		}
+		if c.ParentHashes[0] == last {
+			break
+		}
+		if c, err = repo.CommitObject(c.ParentHashes[0]); err != nil {
+			return err
+		}
+	}
+	slices.Reverse(chain)
+	scope := memory.TeammateScope(tm.ID)
+	for _, c := range chain {
+		parent, err := c.Parent(0)
+		if err != nil {
+			return err
+		}
+		files, err := changedFiles(parent, c)
+		if err != nil {
+			return err
+		}
+		if len(files) > 0 {
+			if _, err := s.Mem.IndexFiles(ctx, tm.EnvironmentID, scope, files, s.options(ctx, tm, c)); err != nil {
+				return err
+			}
+		}
+		if err := s.setIndexed(ctx, tm, c.Hash); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rebuild reads all of the teammate's memory files at main into its rows.
+func (s *Service) rebuild(ctx context.Context, tm store.Teammate, repo *git.Repository) error {
+	tip, err := mainTip(repo)
+	if err != nil {
+		return err
+	}
+	return s.rebuildAt(ctx, tm, tip)
+}
+
+func (s *Service) rebuildAt(ctx context.Context, tm store.Teammate, c *object.Commit) error {
+	docs, err := memoryDocs(c)
+	if err != nil {
+		return err
+	}
+	files := make([]memory.IndexFile, 0, len(docs))
+	for _, d := range docs {
+		files = append(files, memory.IndexFile{Path: d.Path, Doc: d})
+	}
+	o := s.options(ctx, tm, c)
+	o.Full = true
+	if _, err := s.Mem.IndexFiles(ctx, tm.EnvironmentID, memory.TeammateScope(tm.ID), files, o); err != nil {
+		return err
+	}
+	return s.setIndexed(ctx, tm, c.Hash)
+}
+
+// options are how the index reads what commit c wrote: a fact without a source= mark is the
+// user's word in the user's commit, else inferred; the teammate's own commits name it as
+// their author.
+func (s *Service) options(ctx context.Context, tm store.Teammate, c *object.Commit) memory.IndexOptions {
+	o := memory.IndexOptions{Tier: memory.TierInferred, At: c.Author.When, SessionRef: trailer(c.Message, "Session")}
+	email := strings.ToLower(c.Author.Email)
+	switch email {
+	case studiorepo.Studio.Email, studiorepo.Memory.Email:
+		return o
+	case studiorepo.User.Email:
+		o.Tier = memory.TierUser
+		return o
+	}
+	if _, host := s.host(ctx); host != "" && email == strings.ToLower(host) && !tm.UseHostGitIdentity {
+		o.Tier = memory.TierUser
+		return o
+	}
+	o.Author = tm.ID
+	return o
+}
+
+// trailer is the value of the last trailer key in msg.
+func trailer(msg, key string) string {
+	val := ""
+	for _, line := range strings.Split(msg, "\n") {
+		if v, ok := strings.CutPrefix(line, key+": "); ok {
+			val = strings.TrimSpace(v)
+		}
+	}
+	return val
+}
+
+// changedFiles are the memory files c changed against parent, parsed; a removed one has no Doc.
+func changedFiles(parent, c *object.Commit) ([]memory.IndexFile, error) {
+	pt, err := parent.Tree()
+	if err != nil {
+		return nil, err
+	}
+	ct, err := c.Tree()
+	if err != nil {
+		return nil, err
+	}
+	changes, err := object.DiffTree(pt, ct)
+	if err != nil {
+		return nil, err
+	}
+	var out []memory.IndexFile
+	for _, ch := range changes {
+		for _, p := range []string{ch.From.Name, ch.To.Name} {
+			if p == "" || !memfile.IsMemoryFile(p) || slices.ContainsFunc(out, func(f memory.IndexFile) bool { return f.Path == p }) {
+				continue
+			}
+			f := memory.IndexFile{Path: p}
+			if file, err := ct.File(p); err == nil {
+				b, err := file.Contents()
+				if err != nil {
+					return nil, err
+				}
+				f.Doc = memfile.Parse(p, []byte(b), memOptions)
+			}
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// memoryDocs are the memory files of c, parsed.
+func memoryDocs(c *object.Commit) ([]*memfile.Doc, error) {
+	t, err := c.Tree()
+	if err != nil {
+		return nil, err
+	}
+	var out []*memfile.Doc
+	err = t.Files().ForEach(func(f *object.File) error {
+		if !memfile.IsMemoryFile(f.Name) {
+			return nil
+		}
+		b, err := f.Contents()
+		if err != nil {
+			return err
+		}
+		out = append(out, memfile.Parse(f.Name, []byte(b), memOptions))
+		return nil
+	})
+	return out, err
+}

@@ -26,6 +26,7 @@ import (
 	"github.com/go-git/go-git/v5/storage"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 )
 
@@ -195,6 +196,12 @@ func (s *Service) receiveStudio(w http.ResponseWriter, r *http.Request, t target
 		}
 	}
 	s.reply(w, req, "ok", statuses, messages)
+	if len(updates) > 0 && s.Landed != nil && slices.ContainsFunc(updates, func(u studioUpdate) bool { return u.name.Short() == studiorepo.Branch }) {
+		tm, err := s.Store.Teammate(r.Context(), t.studio.EnvironmentID, t.studio.ID)
+		if err == nil {
+			s.Landed(context.WithoutCancel(r.Context()), tm, repo)
+		}
+	}
 }
 
 // landStudio moves the quarantined objects into the repository, then its branches, and adds
@@ -463,6 +470,7 @@ func (s *Service) studioCommand(t target, work *git.Repository, refs map[plumbin
 	}
 	in.Author = t.studio.Name
 	in.Authors = s.studioAuthors(t)
+	in.Memory = branch == studiorepo.Branch && t.studio.MemoryStorage == store.MemoryInRepository
 	in.MarkStale, in.Skip = o.markStale, o.skip
 	res.ds = studiorepo.Check(in)
 	res.files = len(in.Final)
