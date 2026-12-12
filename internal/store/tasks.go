@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -48,6 +49,9 @@ type Task struct {
 	// ScheduleBy says who set the schedule: the user, or the teammate through a task.schedule
 	// card the user allowed, which pins it to the proposing computer (SandboxID).
 	ScheduleBy string `json:"scheduleBy,omitempty" enum:"user,teammate" doc:"Who set the schedule: teammate for one the user allowed on its card, pinned to the computer that proposed it"`
+	// RepoName is the task's folder in its teammate's Studio repository, tasks/<name>/, once
+	// the teammate's settings live there.
+	RepoName string `json:"repoName,omitempty" doc:"The task's folder in the teammate's Studio repository, tasks/<name>/, while its settings live there"`
 }
 
 // Schedule repeats.
@@ -55,12 +59,15 @@ const (
 	RepeatOnce  = "once"
 	RepeatDays  = "days"
 	RepeatHours = "hours"
+	// RepeatCron runs at the times of a cron line (Cron): a schedule file that the schedule
+	// dialog's shapes don't fit.
+	RepeatCron = "cron"
 )
 
 // TaskSchedule is when a task runs, in the Studio host's local time: once at Date and Time, on
 // Days at Time, or every EveryHours hours from FromHour while the hour is before ToHour.
 type TaskSchedule struct {
-	Repeat     string   `json:"repeat" enum:"once,days,hours"`
+	Repeat     string   `json:"repeat" enum:"once,days,hours,cron"`
 	Date       string   `json:"date,omitempty" doc:"once: the day, YYYY-MM-DD"`
 	Time       string   `json:"time,omitempty" doc:"once and days: the local time, HH:MM"`
 	Days       []string `json:"days,omitempty" enum:"mon,tue,wed,thu,fri,sat,sun" doc:"days: the weekdays it runs on"`
@@ -76,6 +83,10 @@ type TaskSchedule struct {
 	// Model is the model the runs' chats start on, one the teammate offers; empty for its
 	// default. A model it no longer offers runs on the default.
 	Model string `json:"model,omitempty" maxLength:"200" doc:"The model the runs start on, one the teammate offers; empty for its default"`
+	// Cron is the line of a cron schedule; JitterMinutes the most a run moves from its set
+	// time, nil for Studio's usual (both from a schedule file of a Studio repository).
+	Cron          string `json:"cron,omitempty" maxLength:"200" doc:"cron: the five fields (minute hour day month weekday), in Studio's time, as a schedule file in the teammate's Studio repository says"`
+	JitterMinutes *int   `json:"jitterMinutes,omitempty" minimum:"0" maximum:"60" doc:"The most a run moves from its set time, in minutes; absent for Studio's usual: up to 20 later for runs every few hours, up to 10 earlier for set times"`
 }
 
 // Repeats reports whether the schedule runs more than once.
@@ -103,7 +114,7 @@ type TaskRun struct {
 	Quiet         bool       `json:"quiet,omitempty" doc:"The run of a quiet schedule changed nothing: no card, write call, push or file change"`
 }
 
-const taskCols = "id, environment_id, teammate_id, title, details, status, due, created_by, created_at, updated_at, IFNULL(schedule, ''), IFNULL(sandbox_id, ''), next_run_at, schedule_runs, schedule_by"
+const taskCols = "id, environment_id, teammate_id, title, details, status, due, created_by, created_at, updated_at, IFNULL(schedule, ''), IFNULL(sandbox_id, ''), next_run_at, schedule_runs, schedule_by, repo_name"
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
@@ -111,7 +122,7 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var schedule string
 	var next sql.NullInt64
 	err := row.Scan(&t.ID, &t.EnvironmentID, &t.TeammateID, &t.Title, &t.Details, &t.Status, &t.Due, &t.CreatedBy, &created, &updated,
-		&schedule, &t.SandboxID, &next, &t.ScheduleRuns, &t.ScheduleBy)
+		&schedule, &t.SandboxID, &next, &t.ScheduleRuns, &t.ScheduleBy, &t.RepoName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -169,8 +180,8 @@ func (s *Store) CreateTask(ctx context.Context, t Task) (Task, error) {
 		return t, err
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO teammate_tasks (id, environment_id, teammate_id, title, details, status, due, created_by,
-		created_at, updated_at, schedule, sandbox_id, next_run_at, schedule_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ID, t.EnvironmentID, t.TeammateID, t.Title, t.Details, t.Status, t.Due, t.CreatedBy, at, at, schedule, sandbox, next, scheduleBy(t))
+		created_at, updated_at, schedule, sandbox_id, next_run_at, schedule_by, repo_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ID, t.EnvironmentID, t.TeammateID, t.Title, t.Details, t.Status, t.Due, t.CreatedBy, at, at, schedule, sandbox, next, scheduleBy(t), t.RepoName)
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 		return t, ErrNotFound
 	}
@@ -264,6 +275,22 @@ func (s *Store) UpdateTask(ctx context.Context, t Task) (Task, error) {
 		return t, ErrNotFound
 	}
 	return s.Task(ctx, t.EnvironmentID, t.ID)
+}
+
+// SetTaskRepoName gives a task its folder in its teammate's Studio repository; a name is
+// given once. ErrExists: another task of the teammate has it.
+func (s *Store) SetTaskRepoName(ctx context.Context, envID, id, name string) error {
+	res, err := s.db.ExecContext(ctx, "UPDATE teammate_tasks SET repo_name = ? WHERE environment_id = ? AND id = ? AND repo_name = ''", name, envID, id)
+	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+		return fmt.Errorf("a task named %q: %w", name, ErrExists)
+	}
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // AppendTaskNote adds note to the details of a task of its teammate, after a blank line. The

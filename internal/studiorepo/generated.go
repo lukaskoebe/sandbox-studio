@@ -27,9 +27,6 @@ var Studio = object.Signature{Name: "Studio", Email: "studio@studio.internal"}
 // Branch is the repository's main branch.
 const Branch = "main"
 
-// readmeDirs are the folders whose README.md Studio writes: those a teammate writes in.
-var readmeDirs = []string{"memory", "tasks", "projects", "one-time"}
-
 // Files are the files Studio generates for a teammate's repository, by path.
 func Files(teammate string) map[string][]byte {
 	files := map[string][]byte{
@@ -37,7 +34,7 @@ func Files(teammate string) map[string][]byte {
 		".gitignore":          []byte("# Written by Studio: live/ is in your checkout, never in history.\n/live/\n"),
 		".studio/schema.yaml": []byte(fmt.Sprintf("# Written by Studio: the version of this repository's layout and formats.\nlayout: %d\n", SchemaVersion)),
 	}
-	for _, dir := range readmeDirs {
+	for _, dir := range readmeDirs() {
 		files[dir+"/README.md"] = []byte(dirReadme(dir))
 	}
 	return files
@@ -97,6 +94,17 @@ underscores. A path that isn't in the table has no place here: put work of your 
 - **secret**: no keys or tokens; Studio keeps secrets, which the user adds.
 - **link**: every relative markdown link resolves, and a file still linked to isn't removed.
 - **author**: every commit is authored by you.
+- **cron**, **yaml**, **front-matter**, **task**: once your settings live here, a schedule's cron line and
+  options, teammate.yaml and network/rules.yaml, and a task's front matter are what Studio can run.
+
+## Proposals
+
+Once the user keeps your settings here, a change to a file the user approves (soul.md, teammate.yaml,
+a schedule, network/rules.yaml) is a proposal: commit it, push it to a branch named
+` + "`propose/<name>`" + ` (` + "`git push origin HEAD:propose/morning-schedule`" + `), and Studio shows it to the user
+with what it changes. When they approve, Studio merges it into main as them and runs it; when they
+decline, the branch stays as it is. Pushing the branch again updates the proposal. ` + "`git pull`" + ` after
+an approval brings the merge.
 `)
 	return b.String()
 }
@@ -115,31 +123,24 @@ func who(c Class) string {
 	return "Studio"
 }
 
-// dirIntro is what each folder's README says before its file types; dirMore what it says after.
-var (
-	dirIntro = map[string]string{
-		"memory":   "Your memory as files: a page per topic, and an inbox for facts no page holds yet.",
-		"tasks":    "One folder per task: `tasks/<name>/`.",
-		"projects": "Long-lived work of your own: one folder per project, `projects/<name>/`, with whatever it needs: code, data, its own README.md.",
-		"one-time": "One-off reports and results, in a folder per day: `one-time/<yyyy-mm-dd>/`.",
-	}
-	dirMore = map[string]string{
-		"memory": memoryReadme,
-		"tasks": "## Example\n\n`tasks/morning-brief/notes/2026-01-31.md`:\n\n" +
-			"```markdown\n# Morning brief, 2026-01-31\n\n" +
-			"- Three pull requests wait for review.\n" +
-			"- The deploy freeze holds; see [last week's notes](2026-01-24.md).\n```\n\n" +
-			"Link to other files of the repository with relative links; Studio checks that they resolve.\n" +
-			"Studio doesn't read task.md and schedule yet: tasks and schedules are still `studio task …`.\n",
-		"projects": "## Example\n\n`projects/price-watch/README.md`, `projects/price-watch/scrape.py`, `projects/price-watch/data/2026-01.csv`.\n\n" +
-			"A file is at most 5 MiB: keep large data in /workspace, and what builds there in its own repository.\n",
-		"one-time": "## Example\n\n`one-time/2026-01-31/release-check.md`, with a picture beside it:\n\n" +
-			"```markdown\n# Release check, 2026-01-31\n\n" +
-			"![Build times](build-times.png)\n\n" +
-			"The slow step is the image build; see [the project](../../projects/price-watch/README.md).\n```\n\n" +
-			"The user reads a markdown report in Studio rendered, its relative links and pictures working.\n",
-	}
-)
+// tasksReadme is the format of tasks/, for tasks/README.md.
+const tasksReadme = "## A task\n\n`tasks/morning-brief/task.md`:\n\n" +
+	"```markdown\n---\ntitle: Morning brief\nstatus: open        # open, in_progress or done\ndue: 2026-02-01      # optional\n" +
+	"model: fast-model   # optional, for the scheduled runs: a model you offer\n---\n" +
+	"Read the open pull requests and write what needs the user to notes/.\n```\n\n" +
+	"`tasks/morning-brief/schedule`, when it runs: one cron line (minute hour day month weekday, in Studio's time), and\n" +
+	"an options line:\n\n```\n0 7 * * 1-5\nuntil=2026-03-31 runs=40 jitter=10m quiet\n```\n\n" +
+	"- `until=` the last day, `runs=` how many runs it starts, `jitter=` how far Studio may move a run (by default up to 10\n" +
+	"  minutes earlier for set times, 20 later for runs every few hours; `jitter=0` for none), `quiet` tells the user only\n" +
+	"  when a run changed something, `paused` keeps it and stops the runs.\n" +
+	"- `tasks/check-ins/schedule` is when your check-ins run: every few hours within a window, `0 9-17/2 * * *`, and\n" +
+	"  `model=` on the options line. No file, no check-ins.\n" +
+	"- A run's notes go in `tasks/<name>/notes/<yyyy-mm-dd>.md`. Link to other files with relative links; Studio checks\n" +
+	"  that they resolve.\n\n" +
+	"Once the user keeps your settings here, Studio runs what these files say: a push that adds or changes a task.md\n" +
+	"adds or changes the task (a finished one is status: done; tasks aren't removed). A schedule changes only with the user's approval: push it to a branch\n" +
+	"`propose/<name>` (`git push origin HEAD:propose/morning-brief`) and Studio shows it to them as a proposal; when they\n" +
+	"approve, Studio merges it into main. Until then these files are notes, and tasks and schedules are `studio task …`.\n"
 
 // memoryReadme is the format of memory/ (internal/memfile), for memory/README.md.
 const memoryReadme = "Once the user moves your memory here (your settings, Knowledge), these files are your memory:\n" +
@@ -200,14 +201,15 @@ func artifactsReadme() string {
 
 func dirReadme(dir string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s/\n\nStudio writes this file. %s\n\n", dir, dirIntro[dir])
+	r := readmeOf(dir)
+	fmt.Fprintf(&b, "# %s/\n\nStudio writes this file. %s\n\n", dir, r.Intro)
 	for _, t := range Layout {
 		if strings.HasPrefix(t.Match, dir+"/") && t.Match != "*/README.md" {
 			fmt.Fprintf(&b, "- `%s` (%s): %s.\n", t.Match, who(t.Class), t.About)
 		}
 	}
-	if more := dirMore[dir]; more != "" {
-		b.WriteString("\n" + more)
+	if r.More != "" {
+		b.WriteString("\n" + r.More)
 	}
 	if dir == "one-time" || dir == "projects" {
 		b.WriteString("\n" + artifactsReadme())

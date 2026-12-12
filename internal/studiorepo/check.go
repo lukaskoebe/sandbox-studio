@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
@@ -30,6 +31,11 @@ const (
 	CodeSecret    = "secret"
 	CodeLink      = "link"
 	CodeAuthor    = "author"
+	// The modules' checks of a file's contents: a schedule's cron line and options, YAML
+	// against its schema, a task's folder.
+	CodeCron = "cron"
+	CodeYAML = "yaml"
+	CodeTask = "task"
 )
 
 // Skippable are the checks `git push -o skip=<code>` lets a push past: their errors become
@@ -149,6 +155,22 @@ type Input struct {
 	Studio bool
 	// Generated lets generated files change: Studio's own commits of them.
 	Generated bool
+	// Settings says the teammate's settings live in the repository: the settings modules read
+	// their files (soul.md, teammate.yaml, tasks/, network/rules.yaml) and check them.
+	Settings bool
+	// Gated lets gated files change on main: the user's own commits, an edit in Studio or a
+	// proposal they approved.
+	Gated bool
+	// Facts are what Studio knows of the teammate that the checks compare with.
+	Facts Facts
+}
+
+// Facts are what the checks know of the teammate beyond its files.
+type Facts struct {
+	// Models are the models the teammate offers: its default and the others. Empty: any.
+	Models []string
+	// Now is the time the checks and renderers count from, in Studio's time zone; zero is now.
+	Now time.Time
 }
 
 // Check runs the checks on a push or a working tree and returns what it found, errors first.
@@ -204,10 +226,8 @@ func Check(in Input) []Diagnostic {
 			add(d)
 		}
 	}
-	if in.Memory {
-		for _, d := range checkMemory(in) {
-			add(d)
-		}
+	for _, d := range checkModules(in) {
+		add(d)
 	}
 	for i, d := range out {
 		if d.Severity == Error && slices.Contains(in.Skip, d.Code) && slices.Contains(Skippable, d.Code) {
@@ -286,7 +306,11 @@ func checkChange(in Input, ch Change, scan func(Change) []Diagnostic) []Diagnost
 	case t.Class == Generated && in.Generated:
 	case t.Class == Generated:
 		return []Diagnostic{e(CodeGenerated, 0, "Studio writes this file (%s). %s", t.About, generatedHint(t))}
-	case t.Class == Gated && strings.EqualFold(in.Branch, Branch):
+	case t.Class == Gated && strings.EqualFold(in.Branch, Branch) && !in.Gated:
+		if in.Settings {
+			return []Diagnostic{e(CodeGated, 0, "this file changes on main only with the user's approval: push the change to a branch "+
+				"propose/<name> (git push origin HEAD:propose/<name>), and Studio shows it to them as a proposal")}
+		}
 		return []Diagnostic{e(CodeGated, 0, "this file changes on main only with the user's approval: %s. Other branches take it", t.Propose)}
 	}
 	var out []Diagnostic

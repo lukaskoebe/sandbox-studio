@@ -14,7 +14,7 @@ import (
 
 // SchemaVersion is the version of the layout and the file formats, kept in .studio/schema.yaml.
 // A release that changes a format raises it and commits the migration as Studio (Upgrade).
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 // schemaNotes say what each layout version changed, as the message of the commit that brings
 // a repository to it.
@@ -27,6 +27,10 @@ var schemaNotes = map[int]string{
 		"<!-- kind=… -->, and a ## Timeline; memory/inbox.md for facts no page holds yet.\n" +
 		"memory/README.md has the format. The READMEs of one-time/ and projects/ say how Studio\n" +
 		"shows artifacts (pages, SVG, CSV, JSON) and how to write a page for it.",
+	4: "Your settings can live here once the user moves them: soul.md (your instructions), teammate.yaml,\n" +
+		"tasks/<name>/task.md and schedule (a cron line and options), tasks/check-ins/schedule and\n" +
+		"network/rules.yaml. Studio runs what they say. A change to a gated file is a proposal: push it to a\n" +
+		"branch propose/<name>, and the user approves or declines it. tasks/README.md has the formats.",
 }
 
 // Class says who may change a file and how.
@@ -44,53 +48,6 @@ const (
 	// Ignored paths are in the checkout but never in history (live/).
 	Ignored Class = "ignored"
 )
-
-// FileType is a kind of file in the repository: where it goes, its class, and what it is.
-type FileType struct {
-	// Match is a slash-separated pattern: * is one path segment (path.Match), ** any number,
-	// <date> a day as yyyy-mm-dd and <name> a name (a letter or digit, then letters, digits,
-	// dots, dashes and underscores).
-	Match string
-	Class Class
-	// About says what goes here, for the READMEs and the checker's answers.
-	About string
-	// Propose, for a gated file, is how the teammate proposes a change today.
-	Propose string
-}
-
-// Layout is the repository's file types; the first that matches a path is its type. A path
-// that matches none has no place in the repository.
-var Layout = []FileType{
-	{Match: "README.md", Class: Generated, About: "what this repository is, its layout and rules"},
-	{Match: "*/README.md", Class: Generated, About: "what goes in the folder"},
-	{Match: ".gitignore", Class: Generated, About: "keeps live/ out of history"},
-	{Match: ".studio/**", Class: Generated, About: "schema versions and the link-check state"},
-	{Match: "soul.md", Class: Gated, About: "your instructions: who you are and how you work",
-		Propose: "`studio soul propose` asks the user"},
-	{Match: "teammate.yaml", Class: Gated, About: "your settings: models, security level, browser, memory, git identity, computer defaults",
-		Propose: "the user changes them in your settings"},
-	{Match: "memory/shared/**", Class: Generated, About: "a copy of the memory shared by every teammate",
-		Propose: "`studio memory share` proposes a fact for it"},
-	{Match: "memory/**/*.md", Class: Free, About: "your memory: a page per topic, memory/<slug>.md (front matter, what holds now, dated entries), and inbox.md for facts no page holds yet"},
-	{Match: "tasks/<name>/schedule", Class: Gated, About: "when a task runs: one cron line, and an options line (until= runs= jitter=)",
-		Propose: "`studio task schedule` asks the user"},
-	{Match: "tasks/<name>/task.md", Class: Free, About: "a task: front matter (status, model, thread) and its brief"},
-	{Match: "tasks/<name>/notes/<date>.md", Class: Free, About: "a run's notes, one file per day"},
-	{Match: "tools/shell/**", Class: Generated, About: "the commands you have, such as studio, and how to use them"},
-	{Match: "tools/mcp/*.yaml", Class: Comments, About: "an MCP server's tools; add a comment such as `# note (<your name>, <yyyy-mm-dd>): …` beside a tool"},
-	{Match: "jobs/*.yaml", Class: Free, About: "permanent jobs: command, dir, port, restart, max-retries"},
-	{Match: "watches/*.yaml", Class: Free, About: "lasting watches"},
-	{Match: "reminders/*.md", Class: Free, About: "reminders: due: and thread: in front matter; deleting one cancels it"},
-	{Match: "secrets.md", Class: Generated, About: "the names, variables and scopes of the secrets you have, never their values"},
-	{Match: "chats/**", Class: Generated, About: "summaries of your sessions"},
-	{Match: "activity/**", Class: Generated, About: "one row per decision on your requests"},
-	{Match: "network/rules.yaml", Class: Gated, About: "the network rules that apply to you",
-		Propose: "`studio suggest rule-add` asks the user"},
-	{Match: "browser/sites/*.md", Class: Free, About: "what you know about a site, one file per domain"},
-	{Match: "projects/<name>/**", Class: Free, About: "long-lived work of your own, code included, one folder per project"},
-	{Match: "one-time/<date>/**", Class: Free, About: "one-off reports and results, in a folder per day"},
-	{Match: "live/**", Class: Ignored, About: "what changes from outside: open approvals, ~/forge, the catalogue; never committed"},
-}
 
 // TypeOf finds a path's file type.
 func TypeOf(p string) (FileType, bool) {

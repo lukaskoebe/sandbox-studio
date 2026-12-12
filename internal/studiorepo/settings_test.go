@@ -1,0 +1,202 @@
+package studiorepo
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-git/go-git/v5/plumbing"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// pushSettings checks a push of branch for a teammate whose settings live in the repository.
+func (tr *testRepo) pushSettings(branch string, new plumbing.Hash, settings bool) []Diagnostic {
+	tr.t.Helper()
+	old := tr.tip
+	if branch != Branch {
+		old = plumbing.ZeroHash
+	}
+	in, err := PushInput(tr.r, branch, old, new, []plumbing.Hash{tr.tip})
+	if err != nil {
+		tr.t.Fatal(err)
+	}
+	in.Author, in.Settings = "Iris", settings
+	return Check(in)
+}
+
+const brief = "---\ntitle: Morning brief\nstatus: open\nmodel: fast\n---\nRead the open pull requests.\n"
+
+func TestSettingsChecks(t *testing.T) {
+	tr := newRepo(t)
+	base := tr.commit(tr.tip, map[string]string{
+		SettingsFile:               "model: deep\nmodels: [fast]\n",
+		"tasks/brief/task.md":      brief,
+		"tasks/brief/schedule":     "0 7 * * 1-5\n",
+		"tasks/notes-only/task.md": "---\ntitle: Notes\n---\n",
+	})
+	tr.land(base) // as the move would have committed them
+
+	// On a propose/ branch, gated files are taken and their contents checked.
+	bad := tr.commit(base, map[string]string{
+		"tasks/brief/schedule":     "0 7 * * 1-5 *\nuntil=2027-13-01 often\n",
+		CheckInsFile:               "*/30 * * * *\nquiet\n",
+		SettingsFile:               "model: deep\nsecurity: lax\ncolour: blue\n",
+		RulesFile:                  "rules:\n  - host: 'bad host'\n  - host: api.example.com\n    action: proxy\n",
+		"tasks/new/schedule":       "0 9 * * *\n",
+		"tasks/notes-only/task.md": "---\ntitle: Notes\nmodel: deep\n---\n",
+	})
+	expect(t, tr.pushSettings("propose/all", bad, true),
+		"tasks/brief/schedule:1: error[cron]: 6 fields; a schedule has 5",
+		"tasks/brief/schedule:2: error[cron]: until=2027-13-01: the last day is a date",
+		`tasks/brief/schedule:2: error[cron]: "often" is not an option`,
+		"tasks/check-ins/schedule:1: error[cron]: check-ins run every few hours within a window",
+		`tasks/check-ins/schedule:2: error[cron]: "quiet": the check-ins' options line takes model= alone`,
+		"teammate.yaml:3: error[yaml]: field colour is not a setting",
+		"network/rules.yaml:2: error[yaml]: rule 1 (bad host)",
+		"network/rules.yaml:3: error[yaml]: rule 2 (api.example.com): action is allow or deny",
+		"tasks/new/schedule: error[task]: a schedule runs a task: write tasks/new/task.md beside it",
+		"tasks/notes-only/task.md:3: error[front-matter]: model is the model of the task's scheduled runs, and it has no schedule",
+	)
+	// teammate.yaml's other problem waits until the unknown key is gone: yaml stops there.
+	sec := tr.commit(base, map[string]string{SettingsFile: "model: deep\nsecurity: lax\n"})
+	expect(t, tr.pushSettings("propose/sec", sec, true), `teammate.yaml:2: error[yaml]: security: "lax" is not a security level`)
+
+	// Without the settings in the repository, they are files like others.
+	expect(t, tr.pushSettings("propose/all", bad, false))
+
+	// On main a gated file is refused, with the way to propose it.
+	good := tr.commit(base, map[string]string{"tasks/brief/schedule": "0 8 * * 1-5\nquiet\n"})
+	expect(t, tr.pushSettings(Branch, good, true), "error[gated]: this file changes on main only with the user's approval: push the change to a branch propose/<name>")
+	expect(t, tr.pushSettings("propose/later", good, true))
+
+	// A task's model is one the teammate offers; a task stays.
+	free := tr.commit(base, map[string]string{"tasks/brief/task.md": strings.Replace(brief, "fast", "other", 1), "tasks/notes-only/task.md": "<deleted>"})
+	expect(t, tr.pushSettings(Branch, free, true),
+		"tasks/brief/task.md:4: error[front-matter]: model: other is not a model you offer (fast, deep)",
+		"tasks/notes-only/task.md: error[task]: a task stays",
+	)
+	checkIns := tr.commit(base, map[string]string{"tasks/check-ins/task.md": brief})
+	expect(t, tr.pushSettings(Branch, checkIns, true), "tasks/check-ins/task.md: error[task]: tasks/check-ins/ holds the schedule of your check-ins")
+	missing := tr.commit(base, map[string]string{"tasks/brief/task.md": "title: no front matter\n"})
+	expect(t, tr.pushSettings(Branch, missing, true), "tasks/brief/task.md:1: error[front-matter]: a task starts with front matter")
+}
+
+func TestGatedByTheUser(t *testing.T) {
+	tr := newRepo(t)
+	h := tr.commit(tr.tip, map[string]string{SoulFile: "Be brief.\n"})
+	in, err := PushInput(tr.r, Branch, tr.tip, h, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Settings, in.Gated = true, true
+	expect(t, Check(in))
+}
+
+func TestScheduleRoundTrip(t *testing.T) {
+	ten := 10
+	for _, ts := range []store.TaskSchedule{
+		{Repeat: store.RepeatOnce, Date: "2027-01-31", Time: "09:30"},
+		{Repeat: store.RepeatDays, Days: []string{"mon", "wed", "sun"}, Time: "07:00", Until: "2027-03-01", Quiet: true},
+		{Repeat: store.RepeatDays, Days: []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}, Time: "18:15", Runs: 30},
+		{Repeat: store.RepeatHours, EveryHours: 2, FromHour: 9, ToHour: 18, Paused: true},
+		{Repeat: store.RepeatHours, EveryHours: 3, FromHour: 8, ToHour: 17, JitterMinutes: &ten},
+		{Repeat: store.RepeatHours, EveryHours: 1, FromHour: 0, ToHour: 24},
+		{Repeat: store.RepeatCron, Cron: "*/15 9-17 * * 1-5"},
+	} {
+		s, err := ScheduleOfTask(ts)
+		if err != nil {
+			t.Fatalf("%+v: %v", ts, err)
+		}
+		file := FormatSchedule(s, false)
+		back, ds := ParseSchedule("tasks/x/schedule", file, false)
+		if len(ds) > 0 {
+			t.Fatalf("%s: %s", file, lines(ds))
+		}
+		got := back.TaskSchedule("")
+		if got.Repeat != ts.Repeat || got.Date != ts.Date || got.Time != ts.Time || strings.Join(got.Days, ",") != strings.Join(ts.Days, ",") ||
+			got.EveryHours != ts.EveryHours || got.FromHour != ts.FromHour || got.ToHour != ts.ToHour || got.Until != ts.Until ||
+			got.Runs != ts.Runs || got.Quiet != ts.Quiet || got.Paused != ts.Paused || got.Cron != ts.Cron ||
+			(got.JitterMinutes == nil) != (ts.JitterMinutes == nil) {
+			t.Errorf("%+v\nwrote %q\nread  %+v", ts, file, got)
+		}
+	}
+	// Sunday goes last, as the week shows it.
+	s, _ := ScheduleOfTask(store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"sun", "mon"}, Time: "07:00"})
+	if s.Cron.String() != "0 7 * * 1,0" {
+		t.Errorf("days: %s", s.Cron)
+	}
+	h := store.Heartbeat{EveryHours: 2, FromHour: 9, ToHour: 18, Model: "fast"}
+	file := FormatSchedule(ScheduleOfCheckIns(h), true)
+	if !strings.Contains(string(file), "\n0 9-17/2 * * *\nmodel=fast\n") {
+		t.Errorf("check-ins: %q", file)
+	}
+	back, ds := ParseSchedule(CheckInsFile, file, true)
+	if got, ok := back.Heartbeat(); len(ds) > 0 || !ok || got != h {
+		t.Errorf("check-ins back: %+v %v %s", got, ok, lines(ds))
+	}
+}
+
+func TestSettingsRoundTrip(t *testing.T) {
+	tm := store.Teammate{Role: "Reviewer", Model: "deep", Models: []string{"fast"}, SecurityLevel: "guarded", BrowserOwnTab: true,
+		MemoryLearn: true, GitName: "Iris", GitEmail: "iris@example.com"}
+	file := FormatSettings(SettingsOf(tm))
+	s, ds := ParseSettings(file)
+	if len(ds) > 0 {
+		t.Fatal(lines(ds))
+	}
+	var back store.Teammate
+	s.Apply(&back)
+	if back.Role != tm.Role || back.Model != tm.Model || strings.Join(back.Models, ",") != "fast" || back.SecurityLevel != "guarded" ||
+		!back.BrowserOwnTab || back.BrowserStealth || !back.MemoryLearn || back.GitEmail != tm.GitEmail {
+		t.Errorf("wrote:\n%s\nread %+v", file, back)
+	}
+	rules := []Rule{{Host: "api.example.com", Ports: []int{443}, Method: "GET", Path: "/repos/*"}, {Host: "ads.example.com", Action: "deny", Note: "no: trackers"},
+		{Host: "*.example.org", PortRanges: []string{"8000-8100"}, BrowserOnly: true}}
+	rfile := FormatRules(rules)
+	got, ds := ParseRules(rfile)
+	if len(ds) > 0 || len(got) != 3 || got[1].Note != "no: trackers" || got[2].PortRanges[0] != "8000-8100" {
+		t.Errorf("rules:\n%s\n%+v %s", rfile, got, lines(ds))
+	}
+	sr, err := got[2].StoreRule("env", "tm")
+	if err != nil || sr.Action != store.ActionAllow || sr.PortRanges[0] != (store.PortRange{From: 8000, To: 8100}) || !Kept(sr, "tm") {
+		t.Errorf("store rule %+v %v", sr, err)
+	}
+	if again := RuleOf(sr); again.Host != "*.example.org" || again.Action != "" {
+		t.Errorf("rule of %+v", again)
+	}
+	task := Task{Title: "Morning brief", Status: store.TaskInProgress, Due: "2027-01-02", Brief: "Read them.\n\nAll of them."}
+	tb, ds := ParseTask("tasks/brief/task.md", FormatTask(task))
+	if len(ds) > 0 || tb != (Task{Title: task.Title, Status: task.Status, Due: task.Due, Brief: "Read them.\n\nAll of them.\n"}) {
+		t.Errorf("task: %+v %s", tb, lines(ds))
+	}
+}
+
+func TestRenderers(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC) // a Friday
+	tr := newRepo(t)
+	h := tr.commit(tr.tip, map[string]string{"tasks/brief/task.md": brief})
+	c, _ := tr.r.CommitObject(h)
+	tree, _ := c.Tree()
+	r := renderSchedule(RenderInput{Path: "tasks/brief/schedule", Old: []byte("0 7 * * 1-5\n"), New: []byte("30 8 * * 1-5\nuntil=2027-01-31 quiet\n"),
+		Tree: TreeOf(tree), Facts: Facts{Now: now}})
+	if r == nil || r.Renderer != approvals.RenderSchedule || r.Schedule.Task != "Morning brief" ||
+		r.Schedule.Before != "at 07:00 on Monday to Friday" || r.Schedule.After != "at 08:30 on Monday to Friday, until 2027-01-31, quiet" ||
+		len(r.Schedule.Next) != 3 || !r.Schedule.Next[0].Equal(time.Date(2026, 12, 14, 8, 30, 0, 0, time.UTC)) {
+		t.Errorf("schedule: %+v", r.Schedule)
+	}
+	rr := renderRules(RenderInput{Path: RulesFile, Old: FormatRules([]Rule{{Host: "a.example.com"}, {Host: "b.example.com"}}),
+		New: FormatRules([]Rule{{Host: "a.example.com"}, {Host: "c.example.com", Ports: []int{443}, Action: "deny"}})})
+	var ops []string
+	for _, x := range rr.Rules {
+		ops = append(ops, x.Op+" "+x.Action+" "+x.Host+" "+x.Ports)
+	}
+	if strings.Join(ops, "; ") != "same allow a.example.com any port; add deny c.example.com 443; del allow b.example.com any port" {
+		t.Errorf("rules: %v", ops)
+	}
+	sr := renderSettings(RenderInput{Path: SettingsFile, Old: []byte("security: guarded\n"), New: []byte("security: open\nbrowser:\n  stealth: true\n")})
+	if sr == nil || len(sr.Settings) != 2 || sr.Settings[0] != (approvals.SettingChange{Key: "security", Label: "Security level", Before: "guarded", After: "open"}) {
+		t.Errorf("settings: %+v", sr)
+	}
+}

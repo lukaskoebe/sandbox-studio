@@ -34,6 +34,67 @@ type ProposedChange struct {
 	// Again says the user can ask the agent to propose it once more, against what is there now:
 	// it came from a chat a note can go to.
 	Again bool `json:"again,omitempty" doc:"Whether the agent can be asked to propose it again, against what is there now"`
+	// Files are the files of a teammate's Studio repository a proposal made as a pull request
+	// changes (docs/design/studio-repository.md#proposals), each as its file type shows it.
+	Files []ProposedFile `json:"files,omitempty" doc:"For a proposal made as a branch propose/<name> of a teammate's Studio repository: the files it changes, each as Studio's renderer for its type shows it, with its diff"`
+}
+
+// Renderers of a proposed file: how a card shows the change.
+const (
+	RenderSchedule = "schedule"
+	RenderRules    = "rules"
+	RenderText     = "text"
+	RenderSettings = "settings"
+	RenderDiff     = "diff"
+)
+
+// ProposedFile is one file a proposal changes, with what its type's renderer shows; every file
+// has its diff, the fallback.
+type ProposedFile struct {
+	Path string `json:"path" doc:"The file in the teammate's Studio repository"`
+	What string `json:"what" doc:"What the file is, in a word or two: Schedule, Instructions, Settings, Network rules, Task, File"`
+	Verb string `json:"verb" enum:"adds,changes,removes"`
+	// Renderer names the view: schedule, rules, text (a word diff of Before and After),
+	// settings, or diff (Patch alone).
+	Renderer string      `json:"renderer" enum:"schedule,rules,text,settings,diff" doc:"How the card shows the change: schedule (sentences and the next runs), rules (the list, added and removed marked), text (a word diff of before and after), settings (the settings it changes), diff (the lines)"`
+	Patch    []PatchLine `json:"patch,omitempty" doc:"The change as lines of the file"`
+	// Before and After are the texts, for the text renderer.
+	Before   string          `json:"before,omitempty"`
+	After    string          `json:"after,omitempty"`
+	Schedule *ScheduleChange `json:"schedule,omitempty"`
+	Rules    []RuleChange    `json:"rules,omitempty"`
+	Settings []SettingChange `json:"settings,omitempty"`
+}
+
+// ScheduleChange is a schedule before and after, as sentences.
+type ScheduleChange struct {
+	Task       string      `json:"task,omitempty" doc:"The title of the task it runs; absent for check-ins"`
+	CheckIns   bool        `json:"checkIns,omitempty" doc:"The teammate's check-ins rather than a task"`
+	Before     string      `json:"before,omitempty" doc:"When it runs now, in a sentence; absent for none"`
+	BeforeCron string      `json:"beforeCron,omitempty"`
+	After      string      `json:"after,omitempty" doc:"When it runs with the change, in a sentence; absent when the change takes it away"`
+	AfterCron  string      `json:"afterCron,omitempty"`
+	Next       []time.Time `json:"next,omitempty" doc:"Its next set times with the change, at most three, before Studio moves each by a few minutes"`
+}
+
+// RuleChange is one rule of a rules file, added, removed or kept.
+type RuleChange struct {
+	Op          string `json:"op" enum:"add,del,same"`
+	Action      string `json:"action" enum:"allow,deny"`
+	Host        string `json:"host"`
+	Ports       string `json:"ports" doc:"The ports, as 443, 8000-8100, or any port"`
+	Method      string `json:"method,omitempty"`
+	Path        string `json:"path,omitempty"`
+	BrowserOnly bool   `json:"browserOnly,omitempty"`
+	Note        string `json:"note,omitempty"`
+}
+
+// SettingChange is one setting a change sets.
+type SettingChange struct {
+	Key    string `json:"key" doc:"The key in teammate.yaml, such as browser.stealth"`
+	Label  string `json:"label"`
+	Before string `json:"before"`
+	After  string `json:"after"`
 }
 
 // What a proposal does to the object at its path.

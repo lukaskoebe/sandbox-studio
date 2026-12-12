@@ -343,6 +343,10 @@ type Teammate struct {
 	// MemoryStorage is where the teammate's memory lives: the database, or the memory/ files
 	// of its Studio repository (docs/design/studio-repository.md#memory-as-files).
 	MemoryStorage string `json:"memoryStorage" enum:"database,repository" doc:"Where the teammate's memory lives: the database, or the memory/ files of its Studio repository"`
+	// SettingsStorage is where the teammate's settings live: the database, or soul.md,
+	// teammate.yaml, tasks/ and network/rules.yaml in its Studio repository
+	// (docs/design/studio-repository.md#settings-as-files).
+	SettingsStorage string `json:"settingsStorage" enum:"database,repository" doc:"Where the teammate's settings live: the database, or the files of its Studio repository (soul.md, teammate.yaml, tasks/, network/rules.yaml), which Studio applies as they change on main"`
 	// Heartbeat is the check-in schedule; nil while it is off.
 	Heartbeat *Heartbeat `json:"heartbeat,omitempty"`
 	// HeartbeatAt is the last check-in of any outcome, which the schedule counts from.
@@ -350,14 +354,14 @@ type Teammate struct {
 }
 
 // teammateCols selects a teammate; provider_id reads as "" for a teammate without a provider.
-const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream, studio_repo, memory_storage"
+const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream, studio_repo, memory_storage, settings_storage"
 
 func scanTeammate(row interface{ Scan(...any) error }) (Teammate, error) {
 	var p Teammate
 	var created, updated, beat int64
 	var every, from, to int
 	var models, beatModel string
-	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo, &p.MemoryStorage)
+	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo, &p.MemoryStorage, &p.SettingsStorage)
 	p.Models = []string{}
 	if err == nil {
 		err = json.Unmarshal([]byte(models), &p.Models)
@@ -442,10 +446,16 @@ func (s *Store) SetTeammateStudioRepo(ctx context.Context, envID, id string, on 
 	return s.Teammate(ctx, envID, id)
 }
 
-// Memory storages of a teammate.
+// Memory storages of a teammate; its settings take the same two.
 const (
 	MemoryInDatabase   = "database"
 	MemoryInRepository = "repository"
+)
+
+// Settings storages of a teammate.
+const (
+	SettingsInDatabase   = "database"
+	SettingsInRepository = "repository"
 )
 
 // SetTeammateMemoryStorage records where the teammate's memory lives. Moving it is
@@ -459,6 +469,36 @@ func (s *Store) SetTeammateMemoryStorage(ctx context.Context, envID, id, storage
 		return Teammate{}, ErrNotFound
 	}
 	return s.Teammate(ctx, envID, id)
+}
+
+// SetTeammateSettingsStorage records where the teammate's settings live. Moving them is
+// internal/configrepo's: this only flips the column.
+func (s *Store) SetTeammateSettingsStorage(ctx context.Context, envID, id, storage string) (Teammate, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE teammates SET settings_storage = ?, updated_at = ? WHERE environment_id = ? AND id = ?", storage, now(), envID, id)
+	if err != nil {
+		return Teammate{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Teammate{}, ErrNotFound
+	}
+	return s.Teammate(ctx, envID, id)
+}
+
+// SetTeammateRepoSettings writes the settings a teammate's repository keeps (soul.md and
+// teammate.yaml, studiorepo.Settings) from p, as they landed on main.
+func (s *Store) SetTeammateRepoSettings(ctx context.Context, p Teammate) (Teammate, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE teammates SET role = ?, soul = ?, model = ?, models = ?, security_level = ?, browser_stealth = ?,
+		browser_share_pages = ?, browser_own_tab = ?, browser_own_localhost = ?, memory_learn = ?, memory_dream = ?, git_name = ?, git_email = ?,
+		use_host_git_identity = ?, updated_at = ? WHERE environment_id = ? AND id = ?`,
+		p.Role, p.Soul, p.Model, modelsJSON(p.Models), p.SecurityLevel, p.BrowserStealth, p.BrowserSharePages, p.BrowserOwnTab, p.BrowserOwnLocalhost,
+		p.MemoryLearn, p.MemoryDream, p.GitName, p.GitEmail, p.UseHostGitIdentity, now(), p.EnvironmentID, p.ID)
+	if err != nil {
+		return Teammate{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Teammate{}, ErrNotFound
+	}
+	return s.Teammate(ctx, p.EnvironmentID, p.ID)
 }
 
 // SetTeammateMemory sets what the teammate's memory does on its own; a nil switch stays.
