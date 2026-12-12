@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Memory in the repository (experiment).** A teammate with a Studio repository can move its
+  memory there, as markdown pages and an inbox it reads and edits with git. Studio first checks
+  that search finds as much in the files as in the database, shows both numbers, and moves only
+  then; your edits in the Files view are commits by you, a teammate can't rewrite or take over
+  what you wrote, and Move back restores the database. Editing a file only you may change needs
+  a step-up; files Studio writes can't be edited.
 - **Artifacts.** Pages, markdown, SVG, pictures, tables and JSON a teammate pushes to its Studio
   repository show as cards in the chat with a live preview, and in a new Artifacts tab beside
   Changes and Files: versions, Compare, a full view with the version list, and Download as one
