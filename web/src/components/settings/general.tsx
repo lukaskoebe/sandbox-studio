@@ -36,6 +36,7 @@ import {
 import { SettingsLink } from "@/components/settings/link"
 import { SettingsPage } from "@/components/settings/page"
 import { NotifyElsewhere } from "@/components/settings/notify-elsewhere"
+import { EnvironmentRepositorySection } from "@/components/settings/environment-repository"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { Spinner } from "@/components/ui/spinner"
 import { Ident } from "@/components/ident"
@@ -106,6 +107,7 @@ export function EnvironmentSettings({ env }: { env: string }) {
       <SettingsGroup>
         <EnvironmentNameSection key={env} env={env} />
         <EnvironmentFilesSection env={env} />
+        <EnvironmentRepositorySection env={env} />
         <EnvironmentDeleteSection key={`delete-${env}`} env={env} />
       </SettingsGroup>
     </SettingsPage>
