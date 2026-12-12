@@ -3,6 +3,8 @@ package gitreview
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -25,6 +27,10 @@ type liveGuest struct {
 	mu     sync.Mutex
 	off    bool
 	writes [][]agentproto.HomeFile
+	// fail fails the writes to these computers; hang holds them until the write's ctx ends.
+	fail, hang map[string]bool
+	tries      map[string]int
+	to         map[string]int // successful writes by computer
 }
 
 func (g *liveGuest) Connected(string) (agentproto.Hello, bool) {
@@ -37,11 +43,37 @@ func (g *liveGuest) Run(context.Context, string, agentproto.RunRequest) (agentpr
 	return agentproto.RunResult{}, nil
 }
 
-func (g *liveGuest) WriteHomeFiles(_ context.Context, _ string, files []agentproto.HomeFile) error {
+func (g *liveGuest) WriteHomeFiles(ctx context.Context, id string, files []agentproto.HomeFile) error {
+	live := len(files) > 0 && strings.HasPrefix(files[0].Path, "studio/live/")
+	g.mu.Lock()
+	if g.tries == nil {
+		g.tries, g.to = map[string]int{}, map[string]int{}
+	}
+	if live {
+		g.tries[id]++
+	}
+	fail, hang := g.fail[id] && live, g.hang[id] && live
+	g.mu.Unlock()
+	if hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	if fail {
+		return errors.New("the guest went away")
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.writes = append(g.writes, files)
+	if live {
+		g.to[id]++
+	}
 	return nil
+}
+
+func (g *liveGuest) count(id string) (tries, written int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.tries[id], g.to[id]
 }
 
 // live is the last write of live/approvals: the files by path below ~/studio, and how many
@@ -169,17 +201,111 @@ func TestLiveApprovals(t *testing.T) {
 	cancel()
 	<-done
 
-	// A teammate whose repository is off gets nothing more.
-	if _, err := h.st.SetTeammateStudioRepo(h.ctx, h.env.ID, tm.ID, false); err != nil {
+	// Turned off: the computers hear so once, and get nothing more.
+	if _, err := h.svc.TurnStudioRepoOff(h.ctx, tm); err != nil {
 		t.Fatal(err)
 	}
+	files, before := lg.live()
+	if !strings.Contains(files["live/approvals/network/open.md"], "Studio's repository is off for this teammate") ||
+		strings.Contains(files["live/approvals/network/open.md"], "cdn.example.com") {
+		t.Fatalf("after turning it off:\n%s", files["live/approvals/network/open.md"])
+	}
 	ask(g.sb, "late.example.com")
-	_, before := lg.live()
+	h.svc.liveDirtyAll()
 	if err := h.svc.writeLive(h.ctx, h.env.ID, []string{g.sb.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if _, n := lg.live(); n != before {
 		t.Fatal("written for a teammate whose repository is off")
+	}
+	if len(h.svc.liveState().cloned) != 0 {
+		t.Fatalf("still kept: %v", h.svc.liveState().cloned)
+	}
+}
+
+// live/approvals in more computers: one that hangs holds up no other, one whose write fails
+// is tried again later rather than at every pass, and every request that waits counts, the
+// oldest first, however many there are.
+func TestLiveWrites(t *testing.T) {
+	h := newHarness(t)
+	h.svc.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	g, tm := studioGuest(t, h, true)
+	lg := &liveGuest{hang: map[string]bool{g.sb.ID: true}, fail: map[string]bool{}}
+	timeout := liveWriteTimeout
+	liveWriteTimeout = 3 * time.Second
+	t.Cleanup(func() { liveWriteTimeout = timeout })
+	h.svc.Studio = lg
+	h.svc.Waiters = &approvals.Waiters{}
+	other, err := h.st.CreateSandbox(h.ctx, store.Sandbox{EnvironmentID: h.env.ID, Name: "iris-2", TeammateID: tm.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	third, err := h.st.CreateSandbox(h.ctx, store.Sandbox{EnvironmentID: h.env.ID, Name: "iris-3", TeammateID: tm.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lg.fail[third.ID] = true
+	// 501 requests, the first an hour older than the rest.
+	var first store.Approval
+	for i := range 501 {
+		a, _, err := h.st.RequestApproval(h.ctx, store.Approval{EnvironmentID: h.env.ID, SandboxID: other.ID, Kind: "mcp.call",
+			Subject: fmt.Sprintf("tool-%d", i), Payload: []byte(`{}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = a
+		}
+	}
+	if _, err := h.st.DB().Exec("UPDATE approvals SET created_at = created_at - 3600, updated_at = updated_at - 3600 WHERE id = ?", first.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = h.svc.writeLive(h.ctx, h.env.ID, []string{g.sb.ID, other.ID, third.ID})
+	}()
+	deadline := time.Now().Add(time.Second) // well before the hanging write runs out of time
+	for {
+		if _, n := lg.count(other.ID); n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a computer that hangs held up the others")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	files, _ := lg.live()
+	calls := files["live/approvals/mcp/open.md"]
+	if i, j := strings.Index(calls, "`tool-0`"), strings.Index(calls, "`tool-1`"); i < 0 || j >= 0 && j < i ||
+		!strings.Contains(calls, "451 more wait") {
+		t.Fatalf("mcp/open.md:\n%s", calls[:min(len(calls), 600)])
+	}
+	<-done // the hanging write ran out of time
+
+	// The failed one isn't tried again at once, nor the one that hung.
+	if tries, _ := lg.count(third.ID); tries != 1 {
+		t.Fatalf("%d tries", tries)
+	}
+	lg.mu.Lock()
+	lg.hang[g.sb.ID], lg.fail[third.ID] = false, false
+	lg.mu.Unlock()
+	if err := h.svc.writeLive(h.ctx, h.env.ID, []string{g.sb.ID, other.ID, third.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if tries, _ := lg.count(third.ID); tries != 1 {
+		t.Fatalf("tried again at once: %d tries", tries)
+	}
+	if tries, _ := lg.count(g.sb.ID); tries != 1 {
+		t.Fatalf("tried again at once: %d tries", tries)
+	}
+	// Connecting again tries at once.
+	if err := h.svc.CloneStudioRepo(h.ctx, third); err != nil {
+		t.Fatal(err)
+	}
+	if tries, n := lg.count(third.ID); n != 1 {
+		t.Fatalf("after connecting: %d tries, %d written", tries, n)
 	}
 }
 
@@ -198,6 +324,9 @@ func TestActivityCommits(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := h.st.DecideApproval(h.ctx, h.env.ID, a.ID, store.StatusDenied, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.st.NoteActivityDecision(h.ctx, a.ID, store.ActivityDecision{}); err != nil {
 			t.Fatal(err)
 		}
 		return a
@@ -252,8 +381,66 @@ func TestActivityCommits(t *testing.T) {
 		t.Fatalf("%d commits, file:\n%s", n, file)
 	}
 
-	// Off: the rows waiting go, uncommitted.
-	decide("three.example.com")
+	// A row that may still get its answer's note waits for it, a little while.
+	c := decide("three.example.com")
+	if _, err := h.st.DB().Exec("UPDATE activity_pending SET noted = 0 WHERE approval_id = ?", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.FlushActivity(h.ctx, time.Time{})
+	if n, _ := commits(); n != 2 {
+		t.Fatal("committed before its note")
+	}
+	if err := h.st.NoteActivityDecision(h.ctx, c.ID, store.ActivityDecision{By: "user", Lifetime: "always"}); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.FlushActivity(h.ctx, time.Time{})
+	if n, file = commits(); n != 3 || !strings.Contains(file, ",always,,user,,"+c.ID+",") {
+		t.Fatalf("%d commits, file:\n%s", n, file)
+	}
+	// Without a note it goes once it is older.
+	d := decide("four.example.com")
+	if _, err := h.st.DB().Exec("UPDATE activity_pending SET noted = 0, decided_at = decided_at - 300 WHERE approval_id = ?", d.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.FlushActivity(h.ctx, time.Time{})
+	if n, _ := commits(); n != 4 {
+		t.Fatalf("%d commits: an old row without a note waits", n)
+	}
+
+	// Committed, but Studio stopped before the rows were cleared: they aren't added twice.
+	_, file = commits()
+	if _, err := h.st.DB().Exec(`INSERT INTO activity_pending (environment_id, teammate_id, approval_id, decided_at, kind, subject, computer, decision, decided_by, noted)
+		VALUES (?, ?, ?, ?, 'network', 'two.example.com:443', 'iris-1', 'denied', '', 1)`, h.env.ID, tm.ID, b.ID, mustDecidedAt(t, h, b.ID)); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.FlushActivity(h.ctx, time.Time{})
+	if n, again := commits(); n != 4 || again != file {
+		t.Fatalf("%d commits, file:\n%s", n, again)
+	}
+
+	// Turned off: what waits is committed first, even a row just decided.
+	e := decide("five.example.com")
+	if _, err := h.st.DB().Exec("UPDATE activity_pending SET noted = 0 WHERE approval_id = ?", e.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.TurnStudioRepoOff(h.ctx, tm); err != nil {
+		t.Fatal(err)
+	}
+	if n, file = commits(); n != 5 || !strings.Contains(file, e.ID) {
+		t.Fatalf("%d commits, file:\n%s", n, file)
+	}
+	if rows, _ := h.st.PendingActivity(h.ctx, h.env.ID, tm.ID, 10); len(rows) != 0 {
+		t.Fatalf("rows left: %+v", rows)
+	}
+	if got, _ := h.st.Teammate(h.ctx, h.env.ID, tm.ID); got.StudioRepo {
+		t.Fatal("still on")
+	}
+
+	// Off: rows of it, should any come, go uncommitted.
+	if _, err := h.st.SetTeammateStudioRepo(h.ctx, h.env.ID, tm.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	decide("six.example.com")
 	if _, err := h.st.SetTeammateStudioRepo(h.ctx, h.env.ID, tm.ID, false); err != nil {
 		t.Fatal(err)
 	}
@@ -283,4 +470,14 @@ func TestPushRefusesActivityAndLive(t *testing.T) {
 		t.Fatalf("a push of live/ went through:\n%s", out)
 	}
 	wants(t, out, "live/approvals/network/open.md: error[layout]: live/ is written by Studio")
+}
+
+// mustDecidedAt is when an approval was decided, in Unix seconds.
+func mustDecidedAt(t *testing.T, h *harness, id string) int64 {
+	t.Helper()
+	var at int64
+	if err := h.st.DB().QueryRow("SELECT decided_at FROM approvals WHERE id = ?", id).Scan(&at); err != nil {
+		t.Fatal(err)
+	}
+	return at
 }

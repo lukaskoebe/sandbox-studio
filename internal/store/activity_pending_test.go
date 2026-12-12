@@ -78,10 +78,10 @@ func TestActivityRows(t *testing.T) {
 	}
 	r := rows[0]
 	if r.ApprovalID != a.ID || r.Kind != "network" || r.Subject != "api.example.com:443" || r.Computer != "iris-1" || r.Decision != StatusApproved ||
-		r.Lifetime != "always" || r.Scope != "teammate" || r.By != "user" || r.Note != "builds" || r.Commit != "c0ffee" || r.DecidedAt.IsZero() {
+		r.Lifetime != "always" || r.Scope != "teammate" || r.By != "user" || r.Note != "builds" || r.Commit != "c0ffee" || r.DecidedAt.IsZero() || !r.Noted {
 		t.Fatalf("row: %+v", r)
 	}
-	if rows[1].Decision != "denied once" || rows[1].By != "" {
+	if rows[1].Decision != "denied once" || rows[1].By != "" || rows[1].Noted {
 		t.Fatalf("once: %+v", rows[1])
 	}
 	if rows[2].By != "open" || rows[2].Decision != StatusApproved {

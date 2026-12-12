@@ -25,6 +25,9 @@ const (
 	activityEvery = time.Hour
 	// activityBatch is the most rows one commit takes; more go in the next.
 	activityBatch = 5000
+	// activityNoteWait is how long a row waits for its answer's note (store.ActivityRow.Noted)
+	// before it is committed without one.
+	activityNoteWait = 2 * time.Minute
 )
 
 // RunStudioActivity commits the teammates' activity once a day, and what waits as ctx ends.
@@ -74,13 +77,31 @@ func (s *Service) FlushActivity(ctx context.Context, before time.Time) {
 	}
 }
 
-// FlushTeammateActivity commits what waits of tm's activity now, such as before its repository
-// is turned off.
-func (s *Service) FlushTeammateActivity(ctx context.Context, tm store.Teammate) error {
-	return s.flushActivityOf(ctx, tm.EnvironmentID, tm.ID)
+// TurnStudioRepoOff turns tm's repository off: what waits of its activity is committed first,
+// all under the repository's lock, so no decision's row is left between.
+func (s *Service) TurnStudioRepoOff(ctx context.Context, tm store.Teammate) (store.Teammate, error) {
+	out := tm
+	err := s.WriteStudioRepo(tm, func(repo *git.Repository, commit studiorepo.CommitFunc) error {
+		if err := s.flushHeld(ctx, tm, repo, commit, true); err != nil {
+			s.Log.Warn("studio repository: activity before turning it off", "teammate", tm.ID, "err", err)
+		}
+		var err error
+		if out, err = s.Store.SetTeammateStudioRepo(ctx, tm.EnvironmentID, tm.ID, false); err != nil {
+			return err
+		}
+		// Rows the commit couldn't take: there is no log any more.
+		return s.Store.ClearActivity(ctx, tm.EnvironmentID, tm.ID, 1<<62)
+	})
+	if errors.Is(err, ErrNoStudioRepo) {
+		return s.Store.SetTeammateStudioRepo(ctx, tm.EnvironmentID, tm.ID, false)
+	}
+	if err == nil {
+		s.liveOff(ctx, out)
+	}
+	return out, err
 }
 
-// flushActivityOf commits the rows waiting of one teammate, a batch at a time.
+// flushActivityOf commits the rows waiting of one teammate, under its repository's lock.
 func (s *Service) flushActivityOf(ctx context.Context, envID, teammateID string) error {
 	tm, err := s.Store.Teammate(ctx, envID, teammateID)
 	if errors.Is(err, store.ErrNotFound) || err == nil && (!tm.StudioRepo || s.RepoDir == "") {
@@ -90,54 +111,80 @@ func (s *Service) flushActivityOf(ctx context.Context, envID, teammateID string)
 	if err != nil {
 		return err
 	}
+	return s.WriteStudioRepo(tm, func(repo *git.Repository, commit studiorepo.CommitFunc) error {
+		return s.flushHeld(ctx, tm, repo, commit, false)
+	})
+}
+
+// flushHeld commits tm's rows waiting, a batch at a time; the caller holds the lock. A row
+// still waiting for its answer's note stops it there, unless force; rows the file has already
+// (a commit whose rows weren't cleared) aren't added again.
+func (s *Service) flushHeld(ctx context.Context, tm store.Teammate, repo *git.Repository, commit studiorepo.CommitFunc, force bool) error {
 	for {
-		rows, err := s.Store.PendingActivity(ctx, envID, teammateID, activityBatch)
+		rows, err := s.Store.PendingActivity(ctx, tm.EnvironmentID, tm.ID, activityBatch)
 		if err != nil || len(rows) == 0 {
 			return err
 		}
-		err = s.WriteStudioRepo(tm, func(repo *git.Repository, commit studiorepo.CommitFunc) error {
-			files, err := activityFiles(repo, rows)
-			if err != nil {
-				return err
+		full := len(rows) == activityBatch
+		if !force {
+			rows = settledRows(rows, time.Now())
+			if len(rows) == 0 {
+				return nil
 			}
-			sig := studiorepo.Studio
-			sig.When = time.Now()
-			_, err = commit(studiorepo.CommitRequest{Files: files, Author: sig, Generated: true, Message: activityMessage(rows)})
-			return err
-		})
+		}
+		files, n, err := activityFiles(repo, rows)
 		if err != nil {
 			return err
 		}
-		if err := s.Store.ClearActivity(ctx, envID, teammateID, rows[len(rows)-1].Seq); err != nil {
+		if n > 0 {
+			sig := studiorepo.Studio
+			sig.When = time.Now()
+			if _, err := commit(studiorepo.CommitRequest{Files: files, Author: sig, Generated: true, Message: activityMessage(rows, n)}); err != nil {
+				return err
+			}
+		}
+		if err := s.Store.ClearActivity(ctx, tm.EnvironmentID, tm.ID, rows[len(rows)-1].Seq); err != nil {
 			return err
 		}
-		if len(rows) < activityBatch {
+		if !full || len(rows) < activityBatch {
 			return nil
 		}
 	}
 }
 
-// activityMessage is the message of a commit of rows.
-func activityMessage(rows []store.ActivityRow) string {
+// settledRows are the rows up to the first that may still get its answer's note: one decided
+// a moment ago without it.
+func settledRows(rows []store.ActivityRow, now time.Time) []store.ActivityRow {
+	for i, r := range rows {
+		if !r.Noted && now.Sub(r.DecidedAt) < activityNoteWait {
+			return rows[:i]
+		}
+	}
+	return rows
+}
+
+// activityMessage is the message of a commit of rows, n of them new to the file.
+func activityMessage(rows []store.ActivityRow, n int) string {
 	first, last := rows[0].DecidedAt.Local(), rows[len(rows)-1].DecidedAt.Local()
 	days := first.Format(time.DateOnly)
 	if d := last.Format(time.DateOnly); d != days {
 		days += " to " + d
 	}
-	n := "1 decision"
-	if len(rows) != 1 {
-		n = fmt.Sprintf("%d decisions", len(rows))
+	what := "1 decision"
+	if n != 1 {
+		what = fmt.Sprintf("%d decisions", n)
 	}
-	return "Activity of " + days + "\n\n" + n + " on your requests."
+	return "Activity of " + days + "\n\n" + what + " on your requests."
 }
 
 // activityFiles are the month files rows go in, by path, as main has them with the rows added:
 // each row in its month's file, in local time, a month's next part once one would pass
-// studiorepo.MaxActivityFile.
-func activityFiles(repo *git.Repository, rows []store.ActivityRow) (map[string][]byte, error) {
+// studiorepo.MaxActivityFile. A row a file of its month has already is left out; n is how many
+// went in.
+func activityFiles(repo *git.Repository, rows []store.ActivityRow) (out map[string][]byte, n int, err error) {
 	tree, err := mainTreeOf(repo)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	read := func(p string) ([]byte, error) {
 		f, err := tree.File(p)
@@ -147,30 +194,41 @@ func activityFiles(repo *git.Repository, rows []store.ActivityRow) (map[string][
 		c, err := f.Contents()
 		return []byte(c), err
 	}
-	out := map[string][]byte{}
-	part := map[string]int{} // by month, the part rows go in
+	out = map[string][]byte{}
+	part := map[string]int{}             // by month, the part rows go in
+	have := map[string]map[string]bool{} // by month, the keys of the rows its files have
 	for _, r := range rows {
 		at := r.DecidedAt.Local()
 		month := at.Format("2006-01")
 		if part[month] == 0 {
-			part[month] = 1
-			// The month's last part.
+			have[month] = map[string]bool{}
+			// The month's last part, and the rows of all its parts.
 			for {
-				if b, err := read(studiorepo.ActivityPath(at, part[month]+1)); err != nil {
-					return nil, err
-				} else if b == nil {
+				b, err := read(studiorepo.ActivityPath(at, part[month]+1))
+				if err != nil {
+					return nil, 0, err
+				}
+				if b == nil && part[month] > 0 {
 					break
 				}
 				part[month]++
+				for _, row := range studiorepo.ReadActivity(b) {
+					have[month][studiorepo.ActivityKey(row)] = true
+				}
 			}
 		}
 		e := activityEntry(r)
+		if have[month][e.Key()] {
+			continue // committed before, its rows not cleared
+		}
+		have[month][e.Key()] = true
+		n++
 		for {
 			p := studiorepo.ActivityPath(at, part[month])
 			cur, ok := out[p]
 			if !ok {
 				if cur, err = read(p); err != nil {
-					return nil, err
+					return nil, 0, err
 				}
 			}
 			next := studiorepo.AppendActivity(cur, []studiorepo.ActivityEntry{e})
@@ -182,7 +240,7 @@ func activityFiles(repo *git.Repository, rows []store.ActivityRow) (map[string][
 			break
 		}
 	}
-	return out, nil
+	return out, n, nil
 }
 
 // activityEntry is a row as the file has it.
@@ -199,7 +257,14 @@ func activityEntry(r store.ActivityRow) studiorepo.ActivityEntry {
 // parts) with the rows not yet committed added: what Settings → Activity downloads.
 func (s *Service) ActivityMonth(ctx context.Context, tm store.Teammate, month time.Time) ([]byte, error) {
 	var out []byte
+	var pending []store.ActivityRow
+	have := map[string]bool{}
+	// Main and the rows waiting under the lock: a commit of the day's rows isn't half seen.
 	err := s.ReadStudioRepo(tm, func(repo *git.Repository) error {
+		var err error
+		if pending, err = s.Store.PendingActivity(ctx, tm.EnvironmentID, tm.ID, 1<<20); err != nil {
+			return err
+		}
 		tree, err := mainTreeOf(repo)
 		if err != nil {
 			return err
@@ -214,6 +279,9 @@ func (s *Service) ActivityMonth(ctx context.Context, tm store.Teammate, month ti
 				return err
 			}
 			rows := studiorepo.ReadActivity([]byte(c))
+			for _, row := range rows {
+				have[studiorepo.ActivityKey(row)] = true
+			}
 			if out == nil {
 				out = studiorepo.AppendActivity(nil, nil)
 			}
@@ -226,15 +294,11 @@ func (s *Service) ActivityMonth(ctx context.Context, tm store.Teammate, month ti
 	if out == nil {
 		out = studiorepo.AppendActivity(nil, nil)
 	}
-	pending, err := s.Store.PendingActivity(ctx, tm.EnvironmentID, tm.ID, 1<<20)
-	if err != nil {
-		return nil, err
-	}
 	var more []studiorepo.ActivityEntry
 	key := month.Format("2006-01")
 	for _, r := range pending {
-		if r.DecidedAt.Local().Format("2006-01") == key {
-			more = append(more, activityEntry(r))
+		if e := activityEntry(r); r.DecidedAt.Local().Format("2006-01") == key && !have[e.Key()] {
+			more = append(more, e)
 		}
 	}
 	return studiorepo.AppendActivity(out, more), nil

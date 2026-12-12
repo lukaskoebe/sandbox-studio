@@ -71,6 +71,21 @@ func AppendActivityRows(b []byte, rows [][]string) []byte {
 	return out.Bytes()
 }
 
+// Key is what tells a row from another in the file: its time and approval. A row whose key a
+// file has is in it already.
+func (r ActivityEntry) Key() string {
+	c := r.cells()
+	return ActivityKey(c)
+}
+
+// ActivityKey is the key of a row as ReadActivity reads it (ActivityEntry.Key).
+func ActivityKey(row []string) string {
+	if len(row) < len(ActivityColumns) {
+		return ""
+	}
+	return row[0] + "|" + row[9]
+}
+
 func (r ActivityEntry) cells() []string {
 	return []string{
 		r.Time.Format(time.RFC3339), cell(r.Kind), cell(r.Subject), cell(r.Computer), cell(r.Decision), cell(r.Lifetime),

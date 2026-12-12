@@ -19,7 +19,10 @@ CREATE TABLE activity_pending (
     scope          TEXT NOT NULL DEFAULT '',
     decided_by     TEXT NOT NULL DEFAULT '',
     note           TEXT NOT NULL DEFAULT '',
-    commit_hash    TEXT NOT NULL DEFAULT ''
+    commit_hash    TEXT NOT NULL DEFAULT '',
+    -- noted: the answer's handler added its part; a row without it is committed only once it
+    -- is a little older, so the commit doesn't come between the decision and its note.
+    noted          INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX activity_pending_teammate ON activity_pending (environment_id, teammate_id, seq);
 CREATE INDEX activity_pending_approval ON activity_pending (approval_id);

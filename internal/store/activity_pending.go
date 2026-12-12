@@ -26,6 +26,8 @@ type ActivityRow struct {
 	Lifetime, Scope, By, Note string
 	// Commit is the commit by the user that a lasting answer made in the repository.
 	Commit string
+	// Noted is whether the answer's handler added its part (NoteActivityDecision).
+	Noted bool
 }
 
 // ActivityDecision is what the user's answer adds to the row its request took.
@@ -36,7 +38,7 @@ type ActivityDecision struct {
 // NoteActivityDecision adds d to the last row the approval's decision took, if it took one: its
 // teammate has a Studio repository.
 func (s *Store) NoteActivityDecision(ctx context.Context, approvalID string, d ActivityDecision) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE activity_pending SET lifetime = ?, scope = ?, decided_by = ?, note = ?, commit_hash = ?
+	_, err := s.db.ExecContext(ctx, `UPDATE activity_pending SET lifetime = ?, scope = ?, decided_by = ?, note = ?, commit_hash = ?, noted = 1
 		WHERE seq = (SELECT MAX(seq) FROM activity_pending WHERE approval_id = ?)`,
 		d.Lifetime, d.Scope, d.By, d.Note, d.Commit, approvalID)
 	return err
@@ -73,7 +75,7 @@ func (s *Store) ActivityOwners(ctx context.Context) ([]ActivityOwner, error) {
 // limit of them.
 func (s *Store) PendingActivity(ctx context.Context, envID, teammateID string, limit int) ([]ActivityRow, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT seq, environment_id, teammate_id, approval_id, decided_at, kind, subject, computer, decision,
-		lifetime, scope, decided_by, note, commit_hash FROM activity_pending WHERE environment_id = ? AND teammate_id = ? ORDER BY seq LIMIT ?`,
+		lifetime, scope, decided_by, note, commit_hash, noted FROM activity_pending WHERE environment_id = ? AND teammate_id = ? ORDER BY seq LIMIT ?`,
 		envID, teammateID, limit)
 	if err != nil {
 		return nil, err
@@ -84,7 +86,7 @@ func (s *Store) PendingActivity(ctx context.Context, envID, teammateID string, l
 		var r ActivityRow
 		var at int64
 		if err := rows.Scan(&r.Seq, &r.EnvironmentID, &r.TeammateID, &r.ApprovalID, &at, &r.Kind, &r.Subject, &r.Computer, &r.Decision,
-			&r.Lifetime, &r.Scope, &r.By, &r.Note, &r.Commit); err != nil {
+			&r.Lifetime, &r.Scope, &r.By, &r.Note, &r.Commit, &r.Noted); err != nil {
 			return nil, err
 		}
 		r.DecidedAt = time.Unix(at, 0)

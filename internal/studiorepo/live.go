@@ -82,6 +82,18 @@ func LiveFiles(reqs []LiveRequest, settings bool) map[string][]byte {
 	return out
 }
 
+// LiveOffFiles are what live/approvals says once the teammate's repository is off: Studio
+// doesn't keep it current any more, and what waits is on Home.
+func LiveOffFiles() map[string][]byte {
+	out := map[string][]byte{}
+	for _, k := range LiveKinds {
+		out[LiveApprovals+"/"+k+"/open.md"] = []byte(fmt.Sprintf("# %s waiting for the user\n\n"+
+			"Studio's repository is off for this teammate: this file isn't kept current any more. "+
+			"`studio wait <approval>` still waits for an answer.\n", liveTitles[k]))
+	}
+	return out
+}
+
 var liveTitles = map[string]string{
 	"network": "Network requests", "mcp": "MCP calls and servers", "browser": "Browser actions",
 	"git": "Pushes, pull requests and reviews", "proposals": "Proposals", "other": "Other requests",

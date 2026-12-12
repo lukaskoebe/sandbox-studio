@@ -27,8 +27,14 @@ import (
 const (
 	liveDebounce = 2 * time.Second
 	liveEvery    = 30 * time.Second
-	liveListMax  = 500 // pending approvals read per environment
+	// liveWriters is how many computers are written at once.
+	liveWriters = 8
+	// liveBackoffMax is the longest a computer whose write failed waits before the next try.
+	liveBackoffMax = 10 * time.Minute
 )
+
+// liveWriteTimeout is how long one computer's write may take.
+var liveWriteTimeout = 20 * time.Second
 
 // studioLive is the state of live/ across computers.
 type studioLive struct {
@@ -40,12 +46,23 @@ type studioLive struct {
 	// dirty are the environments to write again, and since when.
 	dirty map[string]time.Time
 	wake  chan struct{}
+	// busy are the environments being written now: a flush leaves them for the next.
+	busy map[string]bool
+	// failed are the computers whose last write failed: when to try again, and the error, which
+	// is logged when it changes.
+	failed map[string]liveFailure
+}
+
+type liveFailure struct {
+	tries int
+	next  time.Time
+	err   string
 }
 
 func (s *Service) liveState() *studioLive {
 	s.liveOnce.Do(func() {
 		s.live = &studioLive{cloned: map[string]string{}, written: map[string][sha256.Size]byte{}, dirty: map[string]time.Time{},
-			wake: make(chan struct{}, 1)}
+			wake: make(chan struct{}, 1), busy: map[string]bool{}, failed: map[string]liveFailure{}}
 	})
 	return s.live
 }
@@ -56,6 +73,10 @@ func (s *Service) liveCloned(ctx context.Context, sb store.Sandbox) {
 	l.mu.Lock()
 	l.cloned[sb.ID] = sb.EnvironmentID
 	delete(l.written, sb.ID) // a computer that connects again gets them again
+	if f, ok := l.failed[sb.ID]; ok {
+		f.next = time.Time{} // and is tried at once
+		l.failed[sb.ID] = f
+	}
 	l.mu.Unlock()
 	if err := s.writeLive(ctx, sb.EnvironmentID, []string{sb.ID}); err != nil {
 		s.Log.Info("studio repository: live/approvals", "sandbox", sb.ID, "err", err)
@@ -132,18 +153,52 @@ func (s *Service) liveFlush(ctx context.Context) {
 	}
 	l.dirty = map[string]time.Time{}
 	l.mu.Unlock()
-	envs := make([]string, 0, len(byEnv))
-	for env := range byEnv {
-		envs = append(envs, env)
-	}
-	sort.Strings(envs)
-	for _, env := range envs {
+	// Each environment on its own: one with a computer that hangs holds up no other. One still
+	// being written is written again next time.
+	for env, ids := range byEnv {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.writeLive(ctx, env, byEnv[env]); err != nil {
-			s.Log.Info("studio repository: live/approvals", "environment", env, "err", err)
+		l.mu.Lock()
+		if l.busy[env] {
+			if _, ok := l.dirty[env]; !ok {
+				l.dirty[env] = time.Now()
+			}
+			l.mu.Unlock()
+			continue
 		}
+		l.busy[env] = true
+		l.mu.Unlock()
+		go func() {
+			defer func() {
+				l.mu.Lock()
+				delete(l.busy, env)
+				l.mu.Unlock()
+			}()
+			if err := s.writeLive(ctx, env, ids); err != nil {
+				s.Log.Info("studio repository: live/approvals", "environment", env, "err", err)
+			}
+		}()
+	}
+}
+
+// liveOff writes to tm's computers that Studio keeps live/approvals no more, as its
+// repository goes off; a computer that is off gets it while Studio runs, when it connects.
+func (s *Service) liveOff(ctx context.Context, tm store.Teammate) {
+	l := s.liveState()
+	var ids []string
+	l.mu.Lock()
+	for id, env := range l.cloned {
+		if env == tm.EnvironmentID {
+			ids = append(ids, id)
+		}
+	}
+	l.mu.Unlock()
+	if len(ids) == 0 {
+		return
+	}
+	if err := s.writeLive(ctx, tm.EnvironmentID, ids); err != nil {
+		s.Log.Info("studio repository: live/approvals", "environment", tm.EnvironmentID, "err", err)
 	}
 }
 
@@ -169,6 +224,7 @@ func (s *Service) writeLive(ctx context.Context, env string, ids []string) error
 			l.mu.Lock()
 			delete(l.cloned, id) // removed
 			delete(l.written, id)
+			delete(l.failed, id)
 			l.mu.Unlock()
 			continue
 		}
@@ -179,7 +235,8 @@ func (s *Service) writeLive(ctx context.Context, env string, ids []string) error
 	if len(targets) == 0 {
 		return nil
 	}
-	pending, err := s.Store.Approvals(ctx, env, store.StatusPending, liveListMax)
+	// Every request that waits: -1 is no limit (the newest first would drop the oldest).
+	pending, err := s.Store.Approvals(ctx, env, store.StatusPending, -1)
 	if err != nil {
 		return err
 	}
@@ -188,21 +245,28 @@ func (s *Service) writeLive(ctx context.Context, env string, ids []string) error
 		names[sb.ID] = sb.Name
 	}
 	files := map[string]map[string][]byte{} // by teammate
+	off := map[string]bool{}                // teammates whose repository is off
+	var writes []liveWrite
+	now := time.Now()
 	for _, sb := range targets {
 		if _, ok := files[sb.TeammateID]; !ok {
 			tm, err := s.Store.Teammate(ctx, env, sb.TeammateID)
-			if err != nil || !tm.StudioRepo {
+			switch {
+			case err != nil:
 				files[sb.TeammateID] = nil
-				continue
-			}
-			var reqs []studiorepo.LiveRequest
-			for _, a := range pending {
-				if owner, ok := byID[a.SandboxID]; ok && owner.TeammateID == tm.ID && !liveNotice(a.Kind) {
-					reqs = append(reqs, s.liveRequest(a, names[a.SandboxID]))
+			case !tm.StudioRepo:
+				// Turned off: the computers hear it once, and are forgotten.
+				files[sb.TeammateID], off[sb.TeammateID] = studiorepo.LiveOffFiles(), true
+			default:
+				var reqs []studiorepo.LiveRequest
+				for _, a := range pending {
+					if owner, ok := byID[a.SandboxID]; ok && owner.TeammateID == tm.ID && !liveNotice(a.Kind) {
+						reqs = append(reqs, s.liveRequest(a, names[a.SandboxID]))
+					}
 				}
+				sort.SliceStable(reqs, func(i, j int) bool { return reqs[i].Since.Before(reqs[j].Since) })
+				files[sb.TeammateID] = studiorepo.LiveFiles(reqs, studiorepo.SettingsInRepository(tm))
 			}
-			sort.SliceStable(reqs, func(i, j int) bool { return reqs[i].Since.Before(reqs[j].Since) })
-			files[sb.TeammateID] = studiorepo.LiveFiles(reqs, studiorepo.SettingsInRepository(tm))
 		}
 		fs := files[sb.TeammateID]
 		if fs == nil {
@@ -211,27 +275,72 @@ func (s *Service) writeLive(ctx context.Context, env string, ids []string) error
 		digest := liveDigest(fs)
 		l.mu.Lock()
 		same := l.written[sb.ID] == digest
+		f, failed := l.failed[sb.ID]
+		_, kept := l.cloned[sb.ID]
 		l.mu.Unlock()
-		if same {
-			continue
+		if same || failed && now.Before(f.next) || off[sb.TeammateID] && !kept {
+			continue // the same, tried again later, or told it is off already
 		}
-		home := make([]agentproto.HomeFile, 0, len(fs))
-		for p, c := range fs {
-			home = append(home, agentproto.HomeFile{Path: agentproto.StudioDir + "/" + p, Content: string(c), Mode: 0o644})
-		}
-		sort.Slice(home, func(i, j int) bool { return home[i].Path < home[j].Path })
-		wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		err := s.Studio.WriteHomeFiles(wctx, sb.ID, home)
-		cancel()
-		if err != nil {
-			s.Log.Info("studio repository: writing live/approvals", "sandbox", sb.ID, "err", err)
-			continue
-		}
-		l.mu.Lock()
-		l.written[sb.ID] = digest
-		l.mu.Unlock()
+		writes = append(writes, liveWrite{sb: sb, files: fs, digest: digest, off: off[sb.TeammateID]})
 	}
+	// A few computers at a time, each with a time limit.
+	sem := make(chan struct{}, liveWriters)
+	var wg sync.WaitGroup
+	for _, w := range writes {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			s.liveWrite(ctx, w)
+		}()
+	}
+	wg.Wait()
 	return nil
+}
+
+// liveWrite is one computer's write of live/approvals.
+type liveWrite struct {
+	sb     store.Sandbox
+	files  map[string][]byte
+	digest [sha256.Size]byte
+	off    bool // the teammate's repository is off: forget the computer once written
+}
+
+func (s *Service) liveWrite(ctx context.Context, w liveWrite) {
+	l := s.liveState()
+	home := make([]agentproto.HomeFile, 0, len(w.files))
+	for p, c := range w.files {
+		home = append(home, agentproto.HomeFile{Path: agentproto.StudioDir + "/" + p, Content: string(c), Mode: 0o644})
+	}
+	sort.Slice(home, func(i, j int) bool { return home[i].Path < home[j].Path })
+	wctx, cancel := context.WithTimeout(ctx, liveWriteTimeout)
+	err := s.Studio.WriteHomeFiles(wctx, w.sb.ID, home)
+	cancel()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err != nil {
+		// Tried again later, longer each time; logged when what went wrong changes.
+		f := l.failed[w.sb.ID]
+		f.tries++
+		wait := liveEvery << min(f.tries-1, 5)
+		f.next = time.Now().Add(min(wait, liveBackoffMax))
+		if msg := err.Error(); msg != f.err {
+			f.err = msg
+			s.Log.Info("studio repository: writing live/approvals", "sandbox", w.sb.ID, "err", err)
+		}
+		l.failed[w.sb.ID] = f
+		return
+	}
+	if f, ok := l.failed[w.sb.ID]; ok {
+		s.Log.Info("studio repository: writing live/approvals works again", "sandbox", w.sb.ID, "after", f.tries)
+		delete(l.failed, w.sb.ID)
+	}
+	if w.off {
+		delete(l.cloned, w.sb.ID)
+		delete(l.written, w.sb.ID)
+		return
+	}
+	l.written[w.sb.ID] = w.digest
 }
 
 // liveDigest is a digest of the files: a computer gets them again only when they changed.
