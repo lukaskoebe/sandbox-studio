@@ -78,16 +78,19 @@ export function markChatSeen(id: string, rev: number) {
 
 /**
  * Whether a chat has changes this browser hasn't seen, now that its agent is done. A quiet
- * scheduled run has none.
+ * scheduled run has none, but doesn't hide the news of the runs before it in the thread.
  */
 export function hasNews(c: Chat, seen: Seen) {
-  // A quiet scheduled run changed nothing: its schedule only tells when something did.
-  if (c.state === "running" || c.quiet) return false
+  if (c.state === "running") return false
+  // A quiet scheduled run changed nothing: its schedule only tells when something did. What
+  // was new before it, up to newsRev, still is.
+  const news = c.quiet ? (c.newsRev ?? 0) : c.rev
+  if (!news) return false
   const rev = seen.revs[c.id]
   // Chats are timed to the second, so one from the second of the first visit is new too.
   if (rev === undefined)
     return Date.parse(c.createdAt) >= Math.floor(seen.since / 1000) * 1000
-  return c.rev > rev
+  return news > rev
 }
 
 /** This browser's seen chats, current across components and tabs. */

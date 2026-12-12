@@ -47,13 +47,21 @@ func TestScheduleEnds(t *testing.T) {
 	if once.Until != "" || once.Runs != 0 || !once.Quiet {
 		t.Errorf("once: %+v", once)
 	}
+	// Runs continue one thread by default: same is kept as nothing, new as itself.
+	if s := normalizeSchedule(store.TaskSchedule{Repeat: store.RepeatHours, EveryHours: 1, FromHour: 9, ToHour: 17, Thread: "same"}); s.Thread != "" {
+		t.Errorf("same: %+v", s)
+	}
+	if err := CheckSchedule(store.TaskSchedule{Repeat: store.RepeatHours, EveryHours: 1, FromHour: 9, ToHour: 17, Thread: "own"}); err == nil {
+		t.Error("thread own was taken")
+	}
 }
 
 // A PUT keeps what it leaves out: the fields, and a schedule's end and quiet, which older
 // clients don't send.
 func TestMergeKeepsWhatAPutLeavesOut(t *testing.T) {
 	old := store.Task{Title: "Digest", Details: "Read the inbox", Due: "2026-10-30", Status: store.TaskInProgress, SandboxID: "sb1",
-		Schedule: &store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"mon"}, Time: "09:00", Until: "2026-12-01", Runs: 5, Quiet: true}}
+		Schedule: &store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"mon"}, Time: "09:00", Until: "2026-12-01", Runs: 5, Quiet: true,
+			Thread: store.ThreadNew}}
 	put := func(body string) TaskInput {
 		t.Helper()
 		var in TaskInput
@@ -77,12 +85,13 @@ func TestMergeKeepsWhatAPutLeavesOut(t *testing.T) {
 	}
 	// An older page sends the schedule it knows: the end and quiet stay.
 	in = put(`{"title": "Digest", "details": "", "schedule": {"repeat": "days", "days": ["tue"], "time": "10:00"}}`)
-	if in.Details != "" || in.Schedule.Days[0] != "tue" || in.Schedule.Until != "2026-12-01" || in.Schedule.Runs != 5 || !in.Schedule.Quiet {
+	if in.Details != "" || in.Schedule.Days[0] != "tue" || in.Schedule.Until != "2026-12-01" || in.Schedule.Runs != 5 || !in.Schedule.Quiet ||
+		in.Schedule.Thread != store.ThreadNew {
 		t.Fatalf("older page: %+v %+v", in, in.Schedule)
 	}
 	// A client that knows them sends them, empty to clear.
-	in = put(`{"title": "Digest", "schedule": {"repeat": "days", "days": ["tue"], "time": "10:00", "until": "", "runs": 0, "quiet": false}}`)
-	if in.Schedule.Until != "" || in.Schedule.Runs != 0 || in.Schedule.Quiet {
+	in = put(`{"title": "Digest", "schedule": {"repeat": "days", "days": ["tue"], "time": "10:00", "until": "", "runs": 0, "quiet": false, "thread": "same"}}`)
+	if in.Schedule.Until != "" || in.Schedule.Runs != 0 || in.Schedule.Quiet || in.Schedule.Thread != store.ThreadSame {
 		t.Fatalf("cleared: %+v", in.Schedule)
 	}
 	in = put(`{"title": "Digest", "removeSchedule": true}`)

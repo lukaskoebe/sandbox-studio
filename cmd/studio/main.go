@@ -746,8 +746,10 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, Waiters: waits, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled,
 		OnTaskDone: mgr.TaskDone, OnAgent: mcpServers.ChatAgent,
 		OnTurnEnd: func(c store.Chat, t store.ChatTurn, changed bool) {
-			beats.TurnEnded(c, t, changed)
-			notifier.TurnEnded(c, t, changed)
+			// A quiet scheduled run, and Studio's /compact in a task's thread, aren't news.
+			if beats.TurnEnded(c, t, changed) {
+				notifier.TurnEnded(c, t, changed)
+			}
 		}, OnOwnTurn: turns.OwnTurn,
 		OnTerminal: mcpServers.SessionStarted, Images: filepath.Join(p.Data, "chat-images")}
 	if err := chats.Recover(ctx); err != nil {

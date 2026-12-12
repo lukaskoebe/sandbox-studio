@@ -42,7 +42,7 @@ memory/<slug>.md                   free       a page: front matter, what holds n
 memory/inbox.md                    free       facts no page holds yet
 memory/shared/…                    generated  copy of shared memory; a change is a proposal
 tasks/<name>/task.md               free       front matter (status, model, thread) + the brief
-tasks/<name>/schedule              gated      one cron line (+ an options line: until= runs= jitter=)
+tasks/<name>/schedule              gated      one cron line (+ an options line: until= runs= jitter= thread=)
 tasks/<name>/notes/<date>.md       free       a run's notes
 tasks/check-ins/schedule           gated      check-ins as a routine
 tools/shell/<command>.md           generated  docs of studio, job, browser, propose, lint …
@@ -689,7 +689,7 @@ database, which `studiorepo` doesn't know: `internal/configrepo` does it for the
 | `soul.md` | the instructions, as written |
 | `teammate.yaml` | `role`, `model`, `models`, `security`, `browser` (`stealth`, `share-pages`, `own-tab`, `own-localhost`), `memory` (`learn`, `dream`), `git` (`name`, `email`, `host-identity`) |
 | `tasks/<name>/task.md` | front matter `title`, `status` (open, in_progress, done), `due`, `model` (the scheduled runs' model), then the brief |
-| `tasks/<name>/schedule` | line 1 a cron line (minute hour day month weekday, names and ranges and steps; no `@daily`); line 2 options: `until=YYYY-MM-DD`, `runs=N` (1–1000), `jitter=Nm` (0–60), `quiet`, `paused`. `#` lines are comments |
+| `tasks/<name>/schedule` | line 1 a cron line (minute hour day month weekday, names and ranges and steps; no `@daily`); line 2 options: `until=YYYY-MM-DD`, `runs=N` (1–1000), `jitter=Nm` (0–60), `thread=same` (the default: every run continues the task's one thread) or `thread=new` (every run opens its own), `quiet`, `paused`. `#` lines are comments |
 | `tasks/check-ins/schedule` | `0 <from>-<to>/<every> * * *` (or one hour), options `model=` only; absent: check-ins off |
 | `network/rules.yaml` | `rules:` each with `host`, `ports` (`[443]`, `8000-8100`), `action` (allow, the default, or deny), `method`, `path`, `browser-only`, `note` |
 

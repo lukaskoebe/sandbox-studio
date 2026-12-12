@@ -38,6 +38,9 @@ type Schedule struct {
 	Quiet, Paused bool
 	// Model is the check-ins' model; a task's runs take theirs from task.md.
 	Model string
+	// Thread is where the runs go: store.ThreadNew opens a chat for each; "" (thread=same)
+	// continues the task's one thread.
+	Thread string
 }
 
 // MaxJitter is the most a schedule's jitter= may say.
@@ -125,6 +128,15 @@ func (s *Schedule) option(opt string, checkIns bool) string {
 		} else {
 			s.Paused = true
 		}
+	case "thread":
+		switch value {
+		case store.ThreadSame:
+			s.Thread = ""
+		case store.ThreadNew:
+			s.Thread = store.ThreadNew
+		default:
+			return fmt.Sprintf("thread=%s: same, every run continues the task's one thread (the default), or new, every run opens a thread of its own", value)
+		}
 	case "model":
 		if !checkIns {
 			return "model=: a task's runs take the model in its task.md"
@@ -137,7 +149,7 @@ func (s *Schedule) option(opt string, checkIns bool) string {
 		if checkIns {
 			return fmt.Sprintf("%q: the check-ins' options line takes model= alone", opt)
 		}
-		return fmt.Sprintf("%q is not an option: until=<yyyy-mm-dd> runs=<n> jitter=<minutes>m quiet paused", opt)
+		return fmt.Sprintf("%q is not an option: until=<yyyy-mm-dd> runs=<n> jitter=<minutes>m thread=same|new quiet paused", opt)
 	}
 	return ""
 }
@@ -162,7 +174,7 @@ func FormatSchedule(s Schedule, checkIns bool) []byte {
 	if checkIns {
 		b.WriteString("# When your check-ins run, in Studio's time: every few hours within a window. Options: model=\n")
 	} else {
-		b.WriteString("# When the task runs, in Studio's time: minute hour day month weekday. Options: until= runs= jitter= quiet paused\n")
+		b.WriteString("# When the task runs, in Studio's time: minute hour day month weekday. Options: until= runs= jitter= thread= quiet paused\n")
 	}
 	b.WriteString(s.Cron.String() + "\n")
 	var opts []string
@@ -178,6 +190,9 @@ func FormatSchedule(s Schedule, checkIns bool) []byte {
 		} else {
 			opts = append(opts, fmt.Sprintf("jitter=%dm", int(*s.Jitter/time.Minute)))
 		}
+	}
+	if s.Thread == store.ThreadNew {
+		opts = append(opts, "thread=new")
 	}
 	if s.Quiet {
 		opts = append(opts, "quiet")
@@ -199,6 +214,9 @@ var weekdayKeys = []string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
 // ScheduleOfTask is a task's schedule as its file has it.
 func ScheduleOfTask(ts store.TaskSchedule) (Schedule, error) {
 	s := Schedule{Until: ts.Until, Runs: ts.Runs, Quiet: ts.Quiet, Paused: ts.Paused}
+	if ts.NewThreads() {
+		s.Thread = store.ThreadNew
+	}
 	if ts.JitterMinutes != nil {
 		d := time.Duration(*ts.JitterMinutes) * time.Minute
 		s.Jitter = &d
@@ -265,7 +283,7 @@ var (
 // the line says so in a way the schedule dialog shows, else by cron. model is the runs' model,
 // from task.md.
 func (s Schedule) TaskSchedule(model string) store.TaskSchedule {
-	out := store.TaskSchedule{Until: s.Until, Runs: s.Runs, Quiet: s.Quiet, Paused: s.Paused, Model: model}
+	out := store.TaskSchedule{Until: s.Until, Runs: s.Runs, Quiet: s.Quiet, Paused: s.Paused, Model: model, Thread: s.Thread}
 	if s.Jitter != nil {
 		m := int(*s.Jitter / time.Minute)
 		out.JitterMinutes = &m
@@ -392,6 +410,9 @@ func (s Schedule) Describe() string {
 		} else {
 			parts = append(parts, fmt.Sprintf("moved up to %d min", int(*s.Jitter/time.Minute)))
 		}
+	}
+	if s.Thread == store.ThreadNew {
+		parts = append(parts, "a thread per run")
 	}
 	if s.Quiet {
 		parts = append(parts, "quiet")

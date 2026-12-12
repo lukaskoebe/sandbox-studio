@@ -2003,6 +2003,11 @@
             "description": "The model the chat runs on from its next message; empty is the teammate's default",
             "type": "string"
           },
+          "newsRev": {
+            "description": "While the chat is quiet: the rev of its last news before the quiet runs, which a viewer who saw an older rev hasn't seen; absent for none",
+            "format": "int64",
+            "type": "integer"
+          },
           "quiet": {
             "description": "A quiet scheduled run: it raised no card, made no write call, pushed nothing and changed no files, so it isn't news",
             "type": "boolean"
@@ -6489,6 +6494,49 @@
         "required": [
           "id",
           "setAt"
+        ],
+        "type": "object"
+      },
+      "FromRun": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When the run started",
+            "format": "date-time",
+            "type": "string"
+          },
+          "compact": {
+            "description": "Studio's /compact after the run, as the context was half full; no run of its own",
+            "type": "boolean"
+          },
+          "dueAt": {
+            "description": "The run's scheduled time; absent for Run now",
+            "format": "date-time",
+            "type": "string"
+          },
+          "fresh": {
+            "description": "The run started a new session of the agent's: it has the last run's final message and the task's notes, not the conversation before",
+            "type": "boolean"
+          },
+          "quiet": {
+            "description": "The run changed nothing: the chat folds it to its divider",
+            "type": "boolean"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "steered": {
+            "description": "The run was due while the last one still worked, and was sent into it",
+            "type": "boolean"
+          },
+          "taskId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "runId",
+          "at"
         ],
         "type": "object"
       },
@@ -15026,6 +15074,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "runId": {
+            "description": "The scheduled run whose message it is",
+            "type": "string"
+          },
           "text": {
             "type": "string"
           }
@@ -19607,6 +19659,10 @@
             "description": "The task's folder in the teammate's Studio repository, tasks/\u003cname\u003e/, while its settings live there",
             "type": "string"
           },
+          "runChatId": {
+            "description": "The chat the task's runs continue, for a schedule whose thread is same; absent until the first run opens it",
+            "type": "string"
+          },
           "sandboxId": {
             "description": "The sandbox the runs go to; empty for the teammate's latest",
             "type": "string"
@@ -19680,7 +19736,7 @@
           },
           "schedule": {
             "$ref": "#/components/schemas/TaskSchedule",
-            "description": "When the task runs in a chat of its own; absent for none. A PUT without it keeps the schedule"
+            "description": "When the task runs, in its thread; absent for none. A PUT without it keeps the schedule"
           },
           "status": {
             "enum": [
@@ -19721,9 +19777,10 @@
             "type": "string"
           },
           "outcome": {
-            "description": "done: the teammate marked the run's work done",
+            "description": "done: the teammate marked the run's work done; queued: the run waits in its thread's queue for the turn that runs there",
             "enum": [
               "started",
+              "queued",
               "done",
               "skipped",
               "missed"
@@ -19743,6 +19800,11 @@
           },
           "teammateId": {
             "type": "string"
+          },
+          "turnSeq": {
+            "description": "The turn of its chat the run went into",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -19838,6 +19900,14 @@
           "text": {
             "description": "cron: the schedule in words, as Studio reads the line; read-only",
             "readOnly": true,
+            "type": "string"
+          },
+          "thread": {
+            "description": "same (the default, also when absent): every run continues the task's one thread and the agent's conversation, compacted when it gets long; new: every run opens a chat of its own",
+            "enum": [
+              "same",
+              "new"
+            ],
             "type": "string"
           },
           "time": {
@@ -21575,6 +21645,9 @@
           },
           "reminder": {
             "$ref": "#/components/schemas/FromReminder"
+          },
+          "run": {
+            "$ref": "#/components/schemas/FromRun"
           },
           "scan": {
             "$ref": "#/components/schemas/FromScan"
@@ -38172,7 +38245,7 @@
         "x-studio-tier": "read"
       },
       "post": {
-        "description": "Adds a task to the teammate's list, created by the user. A new task is open; its status is not read. A schedule runs it in a chat of its own at its times, in the sandbox sandboxId or the teammate's latest.",
+        "description": "Adds a task to the teammate's list, created by the user. A new task is open; its status is not read. A schedule runs it at its times in the task's thread (runChatId), or a chat each for thread new, in the sandbox sandboxId or the teammate's latest.",
         "operationId": "createTeammateTask",
         "parameters": [
           {
@@ -38310,7 +38383,7 @@
     },
     "/api/environments/{env}/teammates/{id}/tasks/{task}/run": {
       "post": {
-        "description": "Starts a run of the task now, in a chat of its own, as its schedule would. It makes the same checks but doesn't wait: a run that can't start now, such as while a turn runs in the sandbox, is a 409 that says why. The schedule's next run stays.",
+        "description": "Starts a run of the task now, in its thread, as its schedule would. It makes the same checks but doesn't wait: a run that can't start now, such as while a turn runs in the sandbox, is a 409 that says why. The schedule's next run stays.",
         "operationId": "runTeammateTask",
         "parameters": [
           {

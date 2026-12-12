@@ -49,7 +49,7 @@ func (s *Server) registerTasks(api huma.API) {
 		OperationID: "createTeammateTask", Method: http.MethodPost, Path: "/api/environments/{env}/teammates/{id}/tasks", Tags: []string{"teammates"},
 		DefaultStatus: http.StatusCreated,
 		Description: "Adds a task to the teammate's list, created by the user. A new task is open; its status is not read. " +
-			"A schedule runs it in a chat of its own at its times, in the sandbox sandboxId or the teammate's latest.",
+			"A schedule runs it at its times in the task's thread (runChatId), or a chat each for thread new, in the sandbox sandboxId or the teammate's latest.",
 	}, func(ctx context.Context, in *createTaskIn) (*struct{ Body store.Task }, error) {
 		if _, err := s.Store.Teammate(ctx, in.Env, in.ID); err != nil {
 			return nil, apiError(err)
@@ -95,7 +95,7 @@ func (s *Server) registerTasks(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "runTeammateTask", Method: http.MethodPost, Path: "/api/environments/{env}/teammates/{id}/tasks/{task}/run", Tags: []string{"teammates"},
 		DefaultStatus: http.StatusCreated,
-		Description: "Starts a run of the task now, in a chat of its own, as its schedule would. It makes the same checks but doesn't wait: " +
+		Description: "Starts a run of the task now, in its thread, as its schedule would. It makes the same checks but doesn't wait: " +
 			"a run that can't start now, such as while a turn runs in the sandbox, is a 409 that says why. The schedule's next run stays.",
 	}, func(ctx context.Context, in *taskPath) (*struct{ Body store.TaskRun }, error) {
 		if s.TaskRuns == nil {

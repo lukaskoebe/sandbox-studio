@@ -1,0 +1,246 @@
+import type { Page } from "@playwright/test"
+import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
+
+// A task's scheduled runs continue one thread (docs/teammates.md#scheduled-tasks): each run
+// starts with a divider, a quiet run folds to it, and the agent keeps the conversation until its
+// context is half full, when Studio compacts it, or starts a new session in the same thread. The
+// fake guest's quiet agents answer each prompt in a line and say how full their context is.
+
+type Task = { id: string; runChatId?: string }
+type FromRun = {
+  runId: string
+  dueAt?: string
+  quiet?: boolean
+  compact?: boolean
+  fresh?: boolean
+}
+type Log = {
+  chat: { id: string; state: string; quiet?: boolean; title: string }
+  items: { kind: string; user?: { text: string; run?: FromRun } }[]
+}
+
+/** Screenshots of the page at both widths and in both schemes. */
+async function shoot(page: Page, name: string, at: () => Promise<void>) {
+  const shots = process.env.STUDIO_E2E_SHOTS
+  if (!shots) return
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1280, 390]) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.setViewportSize({ width, height: 900 })
+      await at()
+      await page.screenshot({ path: `${shots}/${name}-${width}-${scheme}.png` })
+    }
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.setViewportSize({ width: 1280, height: 800 })
+}
+
+/** A teammate with a computer whose agents answer quietly, using context tokens of 200000. */
+async function quietTeammate(api: Api, env: string, context: number) {
+  const name = sandboxName("Keeper")
+  const teammate = await addTeammate(api, env, name)
+  const sb = await api.createSandbox(sandboxName("web"), teammate)
+  await api.guestReady(sb)
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/quiet`, { on: true, context })
+  return { name, teammate, sb }
+}
+
+function taskRuns(api: Api, env: string, teammate: string, taskId: string) {
+  const task = async () =>
+    (await api.json<Task[]>(
+      "GET",
+      `/api/environments/${env}/teammates/${teammate}/tasks`
+    ))!.find((t) => t.id === taskId)!
+  const log = async (chat: string) =>
+    (await api.json<Log>("GET", `/api/environments/${env}/chats/${chat}`))!
+  /** The run marks of the thread's messages, once its turns are over. */
+  const marks = async (chat: string) => {
+    const l = await log(chat)
+    if (l.chat.state !== "idle") return undefined
+    return l.items.flatMap((i) => (i.user?.run ? [i.user.run] : []))
+  }
+  /** Makes the task's next run due now, and waits until it ran in the thread. */
+  const due = async (thread: string | undefined, runs: number) => {
+    await api.json("POST", `/api/e2e/environments/${env}/due/task/${taskId}`)
+    let id = thread
+    await expect
+      .poll(
+        async () => {
+          id ??= (await task()).runChatId
+          const m = id ? await marks(id) : undefined
+          return m?.filter((r) => !r.compact).length
+        },
+        { timeout: 30_000 }
+      )
+      .toBe(runs)
+    return id!
+  }
+  return { task, log, marks, due }
+}
+
+test("a task's runs continue one thread: each starts with a divider, and a quiet run folds to it", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { name, teammate } = await quietTeammate(api, env, 30_000)
+  const title = `Inbox sweep ${name}`
+  const task = (await api.json<Task>(
+    "POST",
+    `/api/environments/${env}/teammates/${teammate}/tasks`,
+    {
+      title,
+      schedule: {
+        repeat: "days",
+        days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+        time: "09:00",
+        quiet: true,
+      },
+    }
+  ))!
+  const runs = taskRuns(api, env, teammate, task.id)
+  // The first visit: threads that start after it are new until opened.
+  await page.goto(`/e/${env}/teammates/${teammate}`)
+  const row = page.locator("[data-inbox-row]").filter({ hasText: title })
+  const news = row.getByTitle("New since you last looked")
+
+  // Two scheduled runs, both quiet, go into one thread named after the task.
+  const thread = await runs.due(undefined, 1)
+  await expect.poll(async () => (await runs.log(thread)).chat.quiet).toBe(true)
+  expect(await runs.due(thread, 2)).toBe(thread)
+  await expect.poll(async () => (await runs.log(thread)).chat.quiet).toBe(true)
+  const log = await runs.log(thread)
+  expect(log.chat.title).toBe(title)
+  const marks = (await runs.marks(thread))!
+  expect(marks.map((r) => [!!r.dueAt, !!r.quiet, !!r.fresh])).toEqual([
+    [true, true, false],
+    [true, true, false],
+  ])
+  // The second run went on in the conversation.
+  expect(log.items.filter((i) => i.kind === "user")[1].user?.text).toContain(
+    "your earlier runs are above"
+  )
+  // Quiet runs aren't news.
+  await page.reload()
+  await expect(row).toBeVisible()
+  await expect(news).toHaveCount(0)
+  // Away from the page, which would see the runs it follows as they work.
+  await page.goto("about:blank")
+
+  // Run now is the user's ask: it is news, and isn't folded.
+  await api.json(
+    "POST",
+    `/api/environments/${env}/teammates/${teammate}/tasks/${task.id}/run`
+  )
+  await expect
+    .poll(async () => (await runs.marks(thread))?.length, { timeout: 30_000 })
+    .toBe(3)
+  // A quiet run after it doesn't hide that news, which nobody saw yet.
+  await runs.due(thread, 4)
+  await expect.poll(async () => (await runs.log(thread)).chat.quiet).toBe(true)
+  await page.goto(`/e/${env}/teammates/${teammate}`)
+  await expect(row).toBeVisible()
+  await expect(news).toHaveCount(1)
+
+  await page.goto(`/e/${env}/chats/${thread}`)
+  const main = page.getByRole("main")
+  const starts = main.getByTestId("run-start")
+  await expect(starts).toHaveCount(4)
+  const folded = starts.getByRole("button", {
+    name: /^Scheduled run · .* · quiet$/,
+  })
+  await expect(folded).toHaveCount(3)
+  await expect(folded.first()).toHaveAttribute("aria-expanded", "false")
+  await expect(starts.nth(2)).toContainText(/^Run now · /)
+  // The quiet runs show their dividers alone; Run now's answer shows.
+  await expect(main.getByText("Nothing new since the last run.")).toHaveCount(1)
+  await shoot(page, "thread-runs", async () => {
+    await starts.first().scrollIntoViewIfNeeded()
+  })
+  await folded.first().click()
+  await expect(folded.first()).toHaveAttribute("aria-expanded", "true")
+  await expect(main.getByText("Nothing new since the last run.")).toHaveCount(2)
+  await starts
+    .first()
+    .getByRole("button", { name: "Studio's message to the agent" })
+    .click()
+  await expect(starts.first()).toContainText("This chat is the task's thread")
+
+  // The Routines row says the runs share a thread; the dialog makes each run its own.
+  await page.goto(`/e/${env}/teammates/${teammate}?profile=tasks`)
+  const routine = page
+    .getByRole("region", { name: "Routines" })
+    .getByRole("listitem", { name: `Scheduled task: ${title}` })
+  await expect(routine).toContainText("every day at 09:00 · one thread")
+  await shoot(page, "routines-thread", async () => {
+    await routine.scrollIntoViewIfNeeded()
+  })
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: title })
+    .filter({ has: page.getByRole("checkbox") })
+    .getByRole("button", { name: title })
+    .click()
+  const dialog = page.getByRole("dialog", { name: "Edit task" })
+  const same = dialog.getByRole("switch", { name: /Continue in one thread/ })
+  await expect(same).toBeChecked()
+  await shoot(page, "task-thread", async () => {
+    await same.scrollIntoViewIfNeeded()
+  })
+  await same.click()
+  await expect(dialog).toContainText("Every run opens a thread of its own")
+  await dialog.getByRole("button", { name: "Save" }).click()
+  await expect(dialog).toBeHidden()
+  await expect(routine).toContainText("every day at 09:00 · a thread per run")
+})
+
+test("a thread whose context is half full is compacted after its run, and the next run starts a new session there", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { name, teammate, sb } = await quietTeammate(api, env, 120_000)
+  const title = `Release notes ${name}`
+  const task = (await api.json<Task>(
+    "POST",
+    `/api/environments/${env}/teammates/${teammate}/tasks`,
+    {
+      title,
+      schedule: { repeat: "hours", everyHours: 1, fromHour: 0, toHour: 24 },
+    }
+  ))!
+  const runs = taskRuns(api, env, teammate, task.id)
+  const thread = await runs.due(undefined, 1)
+  // Studio's /compact follows the run that left the context at 120000 of 200000 tokens.
+  await expect
+    .poll(async () => (await runs.marks(thread))?.map((r) => !!r.compact), {
+      timeout: 30_000,
+    })
+    .toEqual([false, true])
+  // The fake agent's context stays as full: the next run starts a new session, with the last
+  // run's final message.
+  await runs.due(thread, 2)
+  const marks = (await runs.marks(thread))!.filter((r) => !r.compact)
+  expect(marks.map((r) => !!r.fresh)).toEqual([false, true])
+  const prompt = (await runs.log(thread)).items
+    .filter((i) => i.user?.run && !i.user.run.compact)
+    .at(-1)?.user?.text
+  expect(prompt).toContain(
+    "<studio-last-run>\nNothing new since the last run.\n</studio-last-run>"
+  )
+  const guest = await api.guest(sb)
+  expect(
+    guest.acp.some((a) =>
+      a.prompts.some((p) => JSON.stringify(p).includes("/compact"))
+    )
+  ).toBe(true)
+
+  await page.goto(`/e/${env}/chats/${thread}`)
+  const main = page.getByRole("main")
+  await expect(main.getByTestId("run-compact").first()).toBeVisible()
+  await expect(main.getByTestId("run-start").last()).toContainText(
+    " · new session"
+  )
+  await shoot(page, "thread-compact", async () => {
+    await main.getByTestId("run-compact").first().scrollIntoViewIfNeeded()
+  })
+})

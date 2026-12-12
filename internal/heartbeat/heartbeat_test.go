@@ -2,6 +2,7 @@ package heartbeat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -85,6 +86,17 @@ type fakeChats struct {
 	gate      chan struct{} // Send waits on it after the chat is running
 	entered   chan struct{} // receives when Send has started a chat
 	onRun     func()        // called as a run's chat is made
+	steered   []string      // messages put into a running turn
+	queued    []queuedRun   // messages that wait for their chat
+	fresh     []string      // chats that started a new session
+	noSteer   bool          // running turns take no messages
+	busyAgent bool          // NewSession finds the agent at work
+}
+
+type queuedRun struct {
+	env, chat string
+	p         chat.Prompt
+	sent      func()
 }
 
 func (f *fakeChats) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness, model string) (store.Chat, error) {
@@ -128,13 +140,134 @@ func (f *fakeChats) Send(ctx context.Context, envID, chatID string, _ chat.Launc
 	f.mu.Lock()
 	f.prompts = append(f.prompts, p.Text)
 	f.mu.Unlock()
+	turn, err := f.turn(ctx, chatID, p)
+	if err != nil {
+		return turn, err
+	}
 	if entered != nil {
 		entered <- struct{}{}
 	}
 	if gate != nil {
 		<-gate
 	}
-	return store.ChatTurn{ChatID: chatID}, nil
+	return turn, nil
+}
+
+// turn starts a turn of the chat with p as its message, as the chat service does.
+func (f *fakeChats) turn(ctx context.Context, chatID string, p chat.Prompt) (store.ChatTurn, error) {
+	turn, err := f.st.StartChatTurnOn(ctx, chatID, store.OriginChat, "", "")
+	if err != nil {
+		return turn, err
+	}
+	return turn, f.message(ctx, turn, p)
+}
+
+// message adds p to the turn as the user's message, as the chat service does.
+func (f *fakeChats) message(ctx context.Context, turn store.ChatTurn, p chat.Prompt) error {
+	body, err := json.Marshal(chat.UserBody{Text: p.Text, Run: p.Run})
+	if err != nil {
+		return err
+	}
+	_, err = f.st.AddChatItem(ctx, store.ChatItem{ChatID: turn.ChatID, TurnID: turn.ID, Kind: chat.KindUser, Body: body})
+	return err
+}
+
+// SteerRunning puts p into the chat's running turn, as an agent that takes messages mid-turn
+// does; with noSteer set, the turn takes none.
+func (f *fakeChats) SteerRunning(ctx context.Context, envID, chatID string, p chat.Prompt) (bool, error) {
+	c, err := f.st.Chat(ctx, envID, chatID)
+	if err != nil {
+		return false, err
+	}
+	f.mu.Lock()
+	noSteer := f.noSteer
+	f.mu.Unlock()
+	if c.State != store.ChatRunning || noSteer {
+		return false, nil
+	}
+	turn, err := f.st.LastChatTurn(ctx, chatID)
+	if err != nil {
+		return false, err
+	}
+	f.mu.Lock()
+	f.steered = append(f.steered, p.Text)
+	f.mu.Unlock()
+	return true, f.message(ctx, turn, p)
+}
+
+// Queued lists the prompts that wait for the chat.
+func (f *fakeChats) Queued(chatID string) []chat.QueuedPrompt {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []chat.QueuedPrompt
+	for _, q := range f.queued {
+		if q.chat == chatID {
+			v := chat.QueuedPrompt{Text: q.p.Text}
+			if q.p.Run != nil {
+				v.RunID = q.p.Run.RunID
+			}
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// Enqueue sends p, or keeps it for after the running turn (sendQueued).
+func (f *fakeChats) Enqueue(ctx context.Context, envID, chatID string, launch chat.Launch, p chat.Prompt, sent func()) (chat.QueuedPrompt, bool, error) {
+	c, err := f.st.Chat(ctx, envID, chatID)
+	if err != nil {
+		return chat.QueuedPrompt{}, false, err
+	}
+	if c.State == store.ChatRunning {
+		f.mu.Lock()
+		q := queuedRun{env: envID, chat: chatID, p: p, sent: sent}
+		if p.First {
+			f.queued = append([]queuedRun{q}, f.queued...)
+		} else {
+			f.queued = append(f.queued, q)
+		}
+		f.mu.Unlock()
+		return chat.QueuedPrompt{Text: p.Text}, true, nil
+	}
+	if _, err := f.Send(ctx, envID, chatID, launch, p); err != nil {
+		return chat.QueuedPrompt{}, false, err
+	}
+	if sent != nil {
+		sent()
+	}
+	return chat.QueuedPrompt{}, false, nil
+}
+
+// sendQueued sends the prompts that wait for chats, as the chat service does once a chat is idle.
+func (f *fakeChats) sendQueued(ctx context.Context) error {
+	f.mu.Lock()
+	list := f.queued
+	f.queued = nil
+	f.mu.Unlock()
+	for _, q := range list {
+		if _, err := f.Send(ctx, q.env, q.chat, chat.Launch{}, q.p); err != nil {
+			return err
+		}
+		if q.sent != nil {
+			q.sent()
+		}
+	}
+	return nil
+}
+
+func (f *fakeChats) NewSession(ctx context.Context, envID, chatID string) error {
+	f.mu.Lock()
+	if f.busyAgent {
+		f.mu.Unlock()
+		return chat.ErrBusy
+	}
+	f.fresh = append(f.fresh, chatID)
+	f.mu.Unlock()
+	return f.st.SetChatSession(ctx, chatID, "")
+}
+
+func (f *fakeChats) MarkRuns(ctx context.Context, envID, chatID string, runIDs []string, quiet bool) error {
+	return f.st.SetTaskRunsQuiet(ctx, envID, chatID, runIDs, quiet)
 }
 
 func (f *fakeChats) Delete(_ context.Context, _, chatID string) error {
@@ -163,6 +296,8 @@ type fixture struct {
 	teammate  store.Teammate
 	planErr   error
 	teammates int
+	compacts  bool // the harness compacts on request
+	lastNews  bool // what the last endTurn's TurnEnded said
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -216,8 +351,16 @@ func (f *fixture) plan(_ context.Context, _ store.Sandbox, model string) (chat.L
 	if f.planErr != nil {
 		return chat.Launch{}, f.planErr
 	}
+	if f.compacts {
+		return chat.Launch{Harness: compactingHarness{}, ModelName: model}, nil
+	}
 	return chat.Launch{Harness: fakeHarness{}, ModelName: model}, nil
 }
+
+// compactingHarness takes /compact.
+type compactingHarness struct{ fakeHarness }
+
+func (compactingHarness) CompactsOnRequest() bool { return true }
 
 // teammateWith makes the fixture's teammate: scheduled from 9 to 18, with a provider.
 func (f *fixture) teammateWith(providerID string) {

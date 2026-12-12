@@ -182,6 +182,7 @@ type QueuedPrompt struct {
 	Attachments []string  `json:"attachments,omitempty" doc:"The names of its files"`
 	QueuedAt    time.Time `json:"queuedAt"`
 	Error       string    `json:"error,omitempty" doc:"Why it couldn't go when the turn before it ended; it waits until the next message"`
+	RunID       string    `json:"runId,omitempty" doc:"The scheduled run whose message it is"`
 }
 
 func (s *Service) log() *slog.Logger {
@@ -470,6 +471,11 @@ type Prompt struct {
 	Suggestion *FromSuggestion
 	// Scan is set on Studio's word about a network scan of the computer's, which it refused.
 	Scan *FromScan
+	// Run is set on a scheduled run's message, which Studio sends into the task's thread.
+	Run *FromRun
+	// First puts the prompt at the head of the chat's queue, where it waits: Studio's /compact
+	// right after a run.
+	First bool
 	// chats is the conversations of the chats it mentions, as the agent gets them
 	// (chatMentions).
 	chats []acp.ContentBlock
@@ -514,7 +520,7 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 		var atts []Attachment
 		if blocks, atts, err = l.prompt(p); err == nil {
 			var t store.ChatTurn
-			user := UserBody{Text: p.Text, Attachments: atts, Mentions: p.Mentions, Lead: p.Lead, Watch: p.Watch, Job: p.Job, Reminder: p.Reminder, Suggestion: p.Suggestion, Scan: p.Scan}
+			user := UserBody{Text: p.Text, Attachments: atts, Mentions: p.Mentions, Lead: p.Lead, Watch: p.Watch, Job: p.Job, Reminder: p.Reminder, Suggestion: p.Suggestion, Scan: p.Scan, Run: p.Run}
 			s.keepAttached(&user, p.Attachments)
 			if t, err = l.start(ctx, c, user, blocks, launch.ModelName); err == nil {
 				return t, nil
@@ -613,6 +619,9 @@ func (s *Service) Enqueue(ctx context.Context, envID, chatID string, launch Laun
 		}
 	}
 	view := QueuedPrompt{ID: store.NewID(), Text: p.Text, QueuedAt: time.Now().UTC()}
+	if p.Run != nil {
+		view.RunID = p.Run.RunID
+	}
 	for _, f := range p.Attachments {
 		view.Attachments = append(view.Attachments, f.Name)
 	}
@@ -620,7 +629,12 @@ func (s *Service) Enqueue(ctx context.Context, envID, chatID string, launch Laun
 	if s.queue == nil {
 		s.queue = map[string][]queuedPrompt{}
 	}
-	s.queue[chatID] = append(s.queue[chatID], queuedPrompt{envID: envID, launch: launch, p: p, sent: sent, view: view})
+	q := queuedPrompt{envID: envID, launch: launch, p: p, sent: sent, view: view}
+	if p.First {
+		s.queue[chatID] = append([]queuedPrompt{q}, s.queue[chatID]...)
+	} else {
+		s.queue[chatID] = append(s.queue[chatID], q)
+	}
 	s.mu.Unlock()
 	s.changed(envID, chatID, false)
 	// The turn may have ended since Send refused; then nothing else sends it.
@@ -696,7 +710,7 @@ func (l *live) steer(ctx context.Context, p Prompt) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	user := UserBody{Text: p.Text, Attachments: atts, Mentions: p.Mentions, Scan: p.Scan}
+	user := UserBody{Text: p.Text, Attachments: atts, Mentions: p.Mentions, Scan: p.Scan, Run: p.Run}
 	if p.Scan != nil {
 		blocks = append([]acp.ContentBlock{{Type: "text", Text: scanNote(p.Scan)}}, blocks...)
 	}
@@ -720,6 +734,9 @@ func (l *live) steer(ctx context.Context, p Prompt) (bool, error) {
 		// The joined prompt's answer comes once the turn is done, so the message shows now.
 		l.mu.Lock()
 		l.add(r, &user)
+		if user.Run == nil { // someone works in the chat
+			l.unattended = false
+		}
 		l.mu.Unlock()
 		answer, err := l.conn.StartPrompt(context.Background(), l.session, blocks)
 		if err != nil {
@@ -746,6 +763,9 @@ func (l *live) steer(ctx context.Context, p Prompt) (bool, error) {
 	}
 	if ok {
 		l.add(r, &user)
+		if user.Run == nil { // someone works in the chat
+			l.unattended = false
+		}
 		// Codex starts a turn of its own when its last one just ended, and ACP says nothing
 		// when that one ends: this turn goes on until the agent is quiet.
 		r.detached = r.detached || resp.Outcome == acp.SteerStartedNewTurn
@@ -935,7 +955,9 @@ type live struct {
 	harness   string // the harness's name, which a background task's end names
 	// unattended is the agent of a scheduled run or a check-in that nobody sent a message
 	// since: once its turn ended, it is retired after runIdle, not idleTimeout, so it doesn't
-	// hold one of the sandbox's agent slots for long. prompted is set by the first message.
+	// hold one of the sandbox's agent slots for long. prompted is set by the first message. A
+	// check-in's agent starts unattended; a scheduled run's message (UserBody.Run) makes the
+	// agent unattended, also in a task's thread that had other turns.
 	unattended, prompted bool
 
 	mu     sync.Mutex
@@ -1021,7 +1043,7 @@ func (s *Service) startAgent(ctx context.Context, c store.Chat, launch Launch, r
 		return nil, nil, fmt.Errorf("starting %s's chat agent: %w", h.Name(), err)
 	}
 	l := &live{s: s, envID: c.EnvironmentID, chatID: c.ID, sandboxID: c.SandboxID, harness: h.Name(), textOnly: launch.NoImages, asks: map[string]*ask{}, used: time.Now(),
-		unattended: (c.Heartbeat || c.TaskID != "") && c.ACPSessionID == ""}
+		unattended: c.Heartbeat && c.ACPSessionID == ""} // a run's message says so itself (start)
 	if j, ok := h.(harness.PromptJoiner); ok {
 		l.joins = j.JoinsPrompts()
 	}
@@ -1775,7 +1797,10 @@ func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []
 	l.turn = r
 	l.used = time.Now()
 	l.idle.Stop()
-	if l.prompted { // a message after the run's own: someone works in the chat
+	switch {
+	case user.Run != nil: // a scheduled run's own message, also in a thread that had others
+		l.unattended = true
+	case l.prompted: // a message after the run's own: someone works in the chat
 		l.unattended = false
 	}
 	l.prompted = true

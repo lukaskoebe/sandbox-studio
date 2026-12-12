@@ -114,7 +114,7 @@ var Modules = []Module{
 			{Match: CheckInsFile, Class: Gated, About: "when your check-ins run: every few hours within a window, such as `0 9-17/2 * * *`, and an options line (model=)",
 				Propose: "the user sets them in your settings", What: "Check-ins",
 				Check: checkCheckIns, Render: renderSchedule, Operation: "setTeammateHeartbeat"},
-			{Match: "tasks/<name>/schedule", Class: Gated, About: "when a task runs: one cron line, and an options line (until= runs= jitter= quiet paused)",
+			{Match: "tasks/<name>/schedule", Class: Gated, About: "when a task runs: one cron line, and an options line (until= runs= jitter= thread= quiet paused)",
 				Propose: "`studio task schedule` asks the user", What: "Schedule",
 				Check: checkScheduleFile, Render: renderSchedule, Operation: "task.schedule"},
 			{Match: "tasks/<name>/task.md", Class: Free, About: "a task: front matter (title, status, due, model) and its brief",

@@ -983,3 +983,48 @@ func TestMigrateSecretTeammates(t *testing.T) {
 		t.Fatalf("after ada: %+v", list)
 	}
 }
+
+// Migration 107 rebuilds task_runs so a run may be queued: the runs come through, and the
+// trigger that logs a pinned schedule's end still does.
+func TestMigrateTaskThreads(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", "file::memory:?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	t.Cleanup(func() { s.Close() })
+	if err := s.migrateTo(ctx, 106); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO environments (id, name, created_at) VALUES ('env', 'Work', 1)`,
+		`INSERT INTO teammates (id, environment_id, name, role, soul, harness, model, git_name, git_email, created_at, updated_at)
+		 VALUES ('ada', 'env', 'Ada', '', '', 'claude', '', 'Ada', 'ada@agents.invalid', 1, 1)`,
+		`INSERT INTO sandboxes (id, environment_id, name, cpus, memory_mib, workspace_mib, docker_mib, created_at, teammate_id) VALUES ('sb', 'env', 'sb', 1, 512, 1024, 1024, 1, 'ada')`,
+		`INSERT INTO teammate_tasks (id, environment_id, teammate_id, title, created_at, updated_at, schedule, sandbox_id, schedule_by)
+		 VALUES ('task', 'env', 'ada', 'Inbox', 1, 1, '{"repeat":"days","days":["mon"],"time":"09:00"}', 'sb', 'teammate')`,
+		`INSERT INTO task_runs (id, environment_id, teammate_id, task_id, due_at, at, outcome, reason, quiet) VALUES ('r1', 'env', 'ada', 'task', 5, 6, 'started', '', 1)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := s.migrateTo(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.TaskRuns(ctx, "env", "task", 10)
+	if err != nil || len(runs) != 1 || runs[0].ID != "r1" || runs[0].Outcome != RunStarted || !runs[0].Quiet || runs[0].TurnSeq != 0 {
+		t.Fatalf("runs: %+v %v", runs, err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO task_runs (id, environment_id, teammate_id, task_id, at, outcome) VALUES ('r2', 'env', 'ada', 'task', 7, 'queued')`); err != nil {
+		t.Fatalf("a queued run: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE teammate_tasks SET sandbox_id = NULL WHERE id = 'task'`); err != nil {
+		t.Fatal(err)
+	}
+	if runs, _ = s.TaskRuns(ctx, "env", "task", 10); len(runs) != 3 || runs[0].Outcome != RunSkipped {
+		t.Fatalf("the pinned schedule's end: %+v", runs)
+	}
+}

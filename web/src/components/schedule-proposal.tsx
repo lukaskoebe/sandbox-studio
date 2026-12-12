@@ -40,9 +40,12 @@ function useAnswer(approval: Approval) {
   return { send, busy, pending: decide.isPending }
 }
 
-/** A schedule in words, with its end, whether its runs are quiet and the model they start on. */
+/**
+ * A schedule in words, with its end, whether each run opens a thread, whether its runs are quiet
+ * and the model they start on.
+ */
 export function scheduleWords(s: TaskSchedule) {
-  return `${scheduleSentence(s)}${scheduleEnd(s)}${s.quiet ? ", quiet" : ""}${s.model ? `, on ${s.model}` : ""}`
+  return `${scheduleSentence(s)}${scheduleEnd(s)}${s.thread === "new" ? ", a thread per run" : ""}${s.quiet ? ", quiet" : ""}${s.model ? `, on ${s.model}` : ""}`
 }
 
 /**

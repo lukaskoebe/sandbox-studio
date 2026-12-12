@@ -123,6 +123,19 @@ type CompactionReporter interface {
 	ReportsCompaction() bool
 }
 
+// Compactor is a harness whose ACP agent compacts its conversation when the prompt is /compact
+// (docs/harnesses.md#context-and-compacting). A scheduled run's thread is compacted that way
+// once its context is half full; one whose harness can't goes on in a new session instead.
+type Compactor interface {
+	CompactsOnRequest() bool
+}
+
+// CompactsOnRequest reports whether h's agent compacts its conversation when asked.
+func CompactsOnRequest(h Harness) bool {
+	c, ok := h.(Compactor)
+	return ok && c.CompactsOnRequest()
+}
+
 // LateSessions is a harness whose ACP agent may not know an existing session for a while after
 // it starts, and answers that it has none: chats try such a session again for a while before
 // they close the chat.
