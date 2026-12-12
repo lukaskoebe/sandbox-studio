@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.41.0 — 2026-12-12
 
 - **Pick the model for a routine.** A scheduled task and the check-ins can start on any model
   the teammate offers, such as a smaller one for a routine sweep. Pick it in the task dialog or
