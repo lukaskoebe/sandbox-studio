@@ -37,6 +37,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/sigstore/sigstore-go v1.3.0
 	github.com/superradcompany/microsandbox/sdk/go v0.8.3
+	github.com/yuin/goldmark v1.8.7
 	github.com/zalando/go-keyring v0.2.8
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.59.0
