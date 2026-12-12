@@ -50,6 +50,7 @@ func userFacts(changes []Change) []memfile.Fact {
 // userPageHint is how a teammate changes a page the user wrote: by proposing it.
 const userPageHint = "the user wrote this page, so its text changes when they approve: propose the new text with " +
 	"`studio memory page` (its compiled text), which waits for them on Studio's Home. Facts and timeline entries you may add"
+
 // checkMemory checks the memory files of the net change.
 func checkMemory(in Input) []Diagnostic {
 	var out []Diagnostic
