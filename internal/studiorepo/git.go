@@ -1,0 +1,422 @@
+package studiorepo
+
+import (
+	"container/heap"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"slices"
+	"sort"
+	"strings"
+
+	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
+	"github.com/go-git/go-git/v5/plumbing/object"
+)
+
+// MaxCommits is the most new commits one push may bring.
+const MaxCommits = 500
+
+// ErrTooManyCommits refuses a push with more than MaxCommits new commits.
+var ErrTooManyCommits = fmt.Errorf("a push brings at most %d new commits", MaxCommits)
+
+// MaxRead is the most file contents the checks of one push read. A pack of 100 MiB can hold
+// far more once unpacked; past this the push is refused rather than read.
+const MaxRead = 64 << 20
+
+// ErrTooMuchToRead refuses a push whose changed files add up to more than MaxRead.
+var ErrTooMuchToRead = fmt.Errorf("the push changes more than %d MiB of files", MaxRead>>20)
+
+// budget is what's left of MaxRead.
+type budget struct{ left int64 }
+
+// PushInput reads what a push to branch brings, from old (zero for a new branch) to new, out of
+// repo, which has the pushed objects: every new commit's changes against its first parent, the
+// net change, and the tree it leaves. A commit is new when old can't reach it, or, for a new
+// branch, none of known (the tips of the other branches) can: whatever enters a branch is
+// checked by that branch's rules.
+func PushInput(repo *git.Repository, branch string, old, new plumbing.Hash, known []plumbing.Hash) (Input, error) {
+	in := Input{Branch: branch}
+	boundary := known
+	if !old.IsZero() {
+		boundary = []plumbing.Hash{old}
+	}
+	commits, err := newCommits(repo, new, boundary)
+	if err != nil {
+		return in, err
+	}
+	b := &budget{left: MaxRead}
+	for _, c := range commits {
+		changes, err := commitChanges(c, b)
+		if err != nil {
+			return in, err
+		}
+		in.Commits = append(in.Commits, Commit{ID: c.Hash.String()[:10], Changes: changes})
+	}
+	tip, err := repo.CommitObject(new)
+	if err != nil {
+		return in, err
+	}
+	tipTree, err := tip.Tree()
+	if err != nil {
+		return in, err
+	}
+	in.Tip = TreeOf(tipTree)
+	// A new branch's net change starts where it forks: the first new commit's parent.
+	from := old
+	switch {
+	case !old.IsZero():
+	case len(commits) == 0:
+		from = new
+	case len(commits[0].ParentHashes) > 0:
+		from = commits[0].ParentHashes[0]
+	}
+	var base *object.Tree
+	if !from.IsZero() {
+		c, err := repo.CommitObject(from)
+		if err != nil {
+			return in, err
+		}
+		if base, err = c.Tree(); err != nil {
+			return in, err
+		}
+	}
+	in.Final, err = treeChanges(base, tipTree, b, true)
+	return in, err
+}
+
+// newCommits are the commits new reaches and none of boundary does, oldest first. Like git's
+// merge-base walk it goes back newest first from both sides, painting what the boundary
+// reaches, and stops when everything left to walk is the boundary's: it reads only the commits
+// near the tips, not the whole history.
+func newCommits(repo *git.Repository, new plumbing.Hash, boundary []plumbing.Hash) ([]*object.Commit, error) {
+	const (
+		isNew = 1
+		isOld = 2
+	)
+	flags := map[plumbing.Hash]uint8{}
+	q := &commitQueue{}
+	push := func(c *object.Commit, f uint8) {
+		if flags[c.Hash]|f == flags[c.Hash] {
+			return
+		}
+		flags[c.Hash] |= f
+		heap.Push(q, c)
+	}
+	tip, err := repo.CommitObject(new)
+	if err != nil {
+		return nil, err
+	}
+	push(tip, isNew)
+	for _, h := range boundary {
+		if c, err := repo.CommitObject(h); err == nil {
+			push(c, isOld)
+		}
+	}
+	interesting := func() bool {
+		for _, c := range *q {
+			if flags[c.Hash] == isNew {
+				return true
+			}
+		}
+		return false
+	}
+	var out []*object.Commit
+	for q.Len() > 0 && interesting() {
+		c := heap.Pop(q).(*object.Commit)
+		f := flags[c.Hash]
+		if f == isNew {
+			out = append(out, c)
+			if len(out) > MaxCommits {
+				return nil, ErrTooManyCommits
+			}
+		}
+		for _, h := range c.ParentHashes {
+			p, err := repo.CommitObject(h)
+			if err != nil {
+				return nil, fmt.Errorf("commit %s: parent %s: %w", c.Hash, h, err)
+			}
+			push(p, f)
+		}
+	}
+	// A commit taken as new and painted old later, behind a skewed clock, is old after all.
+	out = slices.DeleteFunc(out, func(c *object.Commit) bool { return flags[c.Hash]&isOld != 0 })
+	slices.Reverse(out)
+	return out, nil
+}
+
+// commitQueue is a max-heap of commits by committer time.
+type commitQueue []*object.Commit
+
+func (q commitQueue) Len() int           { return len(q) }
+func (q commitQueue) Less(i, j int) bool { return q[i].Committer.When.After(q[j].Committer.When) }
+func (q commitQueue) Swap(i, j int)      { q[i], q[j] = q[j], q[i] }
+func (q *commitQueue) Push(x any)        { *q = append(*q, x.(*object.Commit)) }
+func (q *commitQueue) Pop() any {
+	old := *q
+	c := old[len(old)-1]
+	*q = old[:len(old)-1]
+	return c
+}
+
+// commitChanges are what c changes against its first parent. A merge commit's are only what
+// differs from every parent: what came from another parent was checked on its way in.
+func commitChanges(c *object.Commit, b *budget) ([]Change, error) {
+	tree, err := c.Tree()
+	if err != nil {
+		return nil, err
+	}
+	var parents []*object.Tree
+	iter := c.Parents()
+	defer iter.Close()
+	for {
+		p, err := iter.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		t, err := p.Tree()
+		if err != nil {
+			return nil, err
+		}
+		parents = append(parents, t)
+	}
+	var first *object.Tree
+	if len(parents) > 0 {
+		first = parents[0]
+	}
+	changes, err := treeChanges(first, tree, b, false)
+	if err != nil || len(parents) < 2 {
+		return changes, err
+	}
+	return slices.DeleteFunc(changes, func(ch Change) bool {
+		e, err := tree.FindEntry(ch.Path)
+		for _, p := range parents[1:] {
+			pe, perr := p.FindEntry(ch.Path)
+			switch {
+			case err != nil && perr != nil:
+				return true // removed here and absent there
+			case err == nil && perr == nil && e.Hash == pe.Hash:
+				return true
+			}
+		}
+		return false
+	}), nil
+}
+
+// treeChanges are the files that differ from a (nil for none) to b, with their contents. The
+// net change of a push (net) needs only the new markdown, for its links.
+func treeChanges(a, b *object.Tree, left *budget, net bool) ([]Change, error) {
+	if a == nil {
+		a = &object.Tree{}
+	}
+	diff, err := object.DiffTree(a, b)
+	if err != nil {
+		return nil, err
+	}
+	var out []Change
+	for _, d := range diff {
+		ch := Change{Path: d.To.Name}
+		if ch.Path == "" {
+			ch.Path, ch.Deleted = d.From.Name, true
+		}
+		if d.From.Name != "" && !net {
+			if ch.Old, _, err = readEntry(a, d.From, left, true); err != nil {
+				return nil, err
+			}
+		}
+		if !ch.Deleted {
+			var size int64
+			if ch.New, size, err = readEntry(b, d.To, left, !net || isMarkdown(ch.Path)); err != nil {
+				return nil, err
+			}
+			ch.Size, ch.Unread = size, ch.New == nil
+		}
+		out = append(out, ch)
+	}
+	return out, nil
+}
+
+// readEntry reads a changed file's contents, unless read is false: nil for one larger than
+// MaxFileSize, which isn't read, or for a submodule or a link, which has none to check.
+func readEntry(t *object.Tree, e object.ChangeEntry, left *budget, read bool) ([]byte, int64, error) {
+	if e.TreeEntry.Mode == filemode.Submodule {
+		return nil, 0, nil
+	}
+	if e.TreeEntry.Mode == filemode.Symlink {
+		return nil, 0, nil
+	}
+	f, err := t.TreeEntryFile(&e.TreeEntry)
+	if err != nil {
+		return nil, 0, err
+	}
+	blob := &f.Blob
+	if blob.Size > MaxFileSize || !read {
+		return nil, blob.Size, nil
+	}
+	if left.left -= blob.Size; left.left < 0 {
+		return nil, 0, ErrTooMuchToRead
+	}
+	r, err := blob.Reader()
+	if err != nil {
+		return nil, 0, err
+	}
+	defer r.Close()
+	b, err := io.ReadAll(r)
+	if b == nil {
+		b = []byte{}
+	}
+	return b, blob.Size, err
+}
+
+// gitTree is a Tree of a commit.
+type gitTree struct {
+	t     *object.Tree
+	files []string
+}
+
+// TreeOf is the Tree of a git tree; nil is the empty tree.
+func TreeOf(t *object.Tree) Tree { return &gitTree{t: t} }
+
+func (g *gitTree) Stat(p string) (bool, bool) {
+	if g.t == nil {
+		return false, p == ""
+	}
+	e, err := g.t.FindEntry(p)
+	if err != nil {
+		return false, false
+	}
+	return e.Mode != filemode.Dir, e.Mode == filemode.Dir
+}
+
+func (g *gitTree) List(dir string) []string {
+	if g.t == nil {
+		return nil
+	}
+	t := g.t
+	if dir != "" && dir != "." {
+		var err error
+		if t, err = g.t.Tree(dir); err != nil {
+			return nil
+		}
+	}
+	var out []string
+	for _, e := range t.Entries {
+		out = append(out, e.Name)
+	}
+	return out
+}
+
+func (g *gitTree) Files() []string {
+	if g.t == nil {
+		return nil
+	}
+	if g.files == nil {
+		g.files = []string{}
+		_ = g.t.Files().ForEach(func(f *object.File) error {
+			g.files = append(g.files, f.Name)
+			return nil
+		})
+	}
+	return g.files
+}
+
+func (g *gitTree) Read(p string) ([]byte, bool) {
+	if g.t == nil {
+		return nil, false
+	}
+	f, err := g.t.File(p)
+	if err != nil || f.Size > MaxFileSize {
+		return nil, false
+	}
+	s, err := f.Contents()
+	return []byte(s), err == nil
+}
+
+// Overlay is base with changes on top: the working tree `studio lint` sends.
+func Overlay(base Tree, changes []Change) Tree {
+	o := &overlay{base: base, changes: map[string]Change{}}
+	for _, ch := range changes {
+		o.changes[ch.Path] = ch
+	}
+	return o
+}
+
+type overlay struct {
+	base    Tree
+	changes map[string]Change
+}
+
+func (o *overlay) Stat(p string) (bool, bool) {
+	if ch, ok := o.changes[p]; ok {
+		return !ch.Deleted, false
+	}
+	for q, ch := range o.changes {
+		if !ch.Deleted && strings.HasPrefix(q, p+"/") {
+			return false, true
+		}
+	}
+	return o.base.Stat(p)
+}
+
+func (o *overlay) List(dir string) []string {
+	names := map[string]bool{}
+	for _, n := range o.base.List(dir) {
+		names[n] = true
+	}
+	prefix := dir + "/"
+	if dir == "" || dir == "." {
+		prefix = ""
+	}
+	for q, ch := range o.changes {
+		rest, ok := strings.CutPrefix(q, prefix)
+		if !ok {
+			continue
+		}
+		name, _, _ := strings.Cut(rest, "/")
+		if ch.Deleted && !strings.Contains(rest, "/") {
+			delete(names, name)
+		} else if !ch.Deleted {
+			names[name] = true
+		}
+	}
+	out := make([]string, 0, len(names))
+	for n := range names {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (o *overlay) Files() []string {
+	var out []string
+	for _, f := range o.base.Files() {
+		if _, ok := o.changes[f]; !ok {
+			out = append(out, f)
+		}
+	}
+	for q, ch := range o.changes {
+		if !ch.Deleted {
+			out = append(out, q)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (o *overlay) Read(p string) ([]byte, bool) {
+	if ch, ok := o.changes[p]; ok {
+		return ch.New, !ch.Deleted && !ch.Unread
+	}
+	return o.base.Read(p)
+}
+
+// cleanPath checks a path a client sent: relative, slash-separated, without . or .. segments.
+func cleanPath(p string) bool {
+	return p != "" && !strings.HasPrefix(p, "/") && path.Clean(p) == p && p != "." &&
+		!strings.HasPrefix(p, "../") && !strings.Contains(p, "\x00")
+}

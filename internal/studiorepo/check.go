@@ -1,0 +1,258 @@
+package studiorepo
+
+import (
+	"bytes"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+)
+
+// Severities of a Diagnostic. An error refuses the push; a warning is told and lets it through.
+const (
+	Error   = "error"
+	Warning = "warning"
+)
+
+// Codes of the checks (docs/design/studio-repository.md#the-checker).
+const (
+	CodeLayout    = "layout"
+	CodeGenerated = "generated"
+	CodeGated     = "gated"
+	CodeComments  = "comments"
+	CodeSection   = "section"
+	CodeSize      = "size"
+	CodeSecret    = "secret"
+	CodeLink      = "link"
+)
+
+// MaxFileSize is the largest file the repository takes.
+const MaxFileSize = 5 << 20
+
+// Diagnostic is one problem the checker found, printed as git prints a compiler's:
+// path:line: error[code]: message.
+type Diagnostic struct {
+	Path     string `json:"path"`
+	Line     int    `json:"line,omitempty" doc:"1-based; 0 for the file as a whole"`
+	Severity string `json:"severity" enum:"error,warning"`
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	// Commit is the commit of a push the problem is in, when the push has several.
+	Commit string `json:"commit,omitempty"`
+}
+
+func (d Diagnostic) String() string {
+	var b strings.Builder
+	b.WriteString(d.Path)
+	if d.Line > 0 {
+		fmt.Fprintf(&b, ":%d", d.Line)
+	}
+	fmt.Fprintf(&b, ": %s[%s]: %s", d.Severity, d.Code, d.Message)
+	if d.Commit != "" {
+		fmt.Fprintf(&b, " (commit %s)", d.Commit)
+	}
+	return b.String()
+}
+
+// Change is one file a commit adds, changes or removes.
+type Change struct {
+	Path string
+	// Old and New are the contents before and after; nil where the file is absent. A file
+	// whose contents weren't read (Unread) has nil New too, with Deleted false.
+	Old, New []byte
+	Deleted  bool
+	// Size is the new file's size, read or not.
+	Size int64
+	// Unread is a file whose new contents the checker didn't get: too large for `studio lint`
+	// to send, or for the checker to read. Only its path and size are checked.
+	Unread bool
+}
+
+func (c Change) added() bool { return c.Old == nil && !c.Deleted }
+
+// text reports whether b is text the content checks read: UTF-8 without NUL bytes.
+func text(b []byte) bool {
+	head := b[:min(len(b), 8000)]
+	return bytes.IndexByte(head, 0) < 0 && utf8.Valid(b)
+}
+
+// Commit is the changes of one commit, checked as one step.
+type Commit struct {
+	ID      string // short hash, or "" for `studio lint`'s working tree
+	Changes []Change
+}
+
+// Tree is the repository as a push leaves it, which links are resolved in.
+type Tree interface {
+	// Stat says whether p is a file or a folder in the tree.
+	Stat(p string) (file, dir bool)
+	// List names the entries of folder dir ("" for the top).
+	List(dir string) []string
+	// Files lists every file's path.
+	Files() []string
+	// Read reads a file.
+	Read(p string) ([]byte, bool)
+}
+
+// Input is what a check is about.
+type Input struct {
+	// Branch is the branch the push moves, such as main.
+	Branch string
+	// Author is the teammate's name, which its comments in a comments file carry.
+	Author string
+	// Commits are the new commits, each against its first parent.
+	Commits []Commit
+	// Final is the net change from the branch's old tip to the new one, and Tip the tree it
+	// leaves: links are checked there.
+	Final []Change
+	Tip   Tree
+}
+
+// Check runs the checks on a push or a working tree and returns what it found, errors first.
+func Check(in Input) []Diagnostic {
+	var out []Diagnostic
+	seen := map[string]bool{}
+	add := func(d Diagnostic) {
+		key := d.Path + "\x00" + fmt.Sprint(d.Line) + "\x00" + d.Code + "\x00" + d.Message
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, d)
+		}
+	}
+	several := len(in.Commits) > 1
+	for _, c := range in.Commits {
+		for _, ch := range c.Changes {
+			for _, d := range checkChange(in, ch) {
+				if several {
+					d.Commit = c.ID
+				}
+				add(d)
+			}
+		}
+	}
+	if in.Tip != nil {
+		for _, d := range checkLinks(in.Final, in.Tip) {
+			add(d)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Diagnostic) int {
+		if a.Severity != b.Severity {
+			if a.Severity == Error {
+				return -1
+			}
+			return 1
+		}
+		return 0
+	})
+	return out
+}
+
+// Errors counts the errors among ds.
+func Errors(ds []Diagnostic) int {
+	n := 0
+	for _, d := range ds {
+		if d.Severity == Error {
+			n++
+		}
+	}
+	return n
+}
+
+// checkChange runs the per-file checks: the class rules, the size and secrets.
+func checkChange(in Input, ch Change) []Diagnostic {
+	e := func(code string, line int, format string, args ...any) Diagnostic {
+		return Diagnostic{Path: ch.Path, Line: line, Severity: Error, Code: code, Message: fmt.Sprintf(format, args...)}
+	}
+	t, ok := TypeOf(ch.Path)
+	switch {
+	case !ok:
+		return []Diagnostic{e(CodeLayout, 0, "nothing in the Studio repository goes here. Work of your own goes in projects/<name>/, a one-off result in one-time/<yyyy-mm-dd>/; README.md has the layout")}
+	case t.Class == Ignored:
+		return []Diagnostic{e(CodeLayout, 0, "live/ is written by Studio into your checkout and never committed; it is in .gitignore")}
+	case t.Class == Generated:
+		return []Diagnostic{e(CodeGenerated, 0, "Studio writes this file (%s). %s", t.About, generatedHint(t))}
+	case t.Class == Gated && in.Branch == "main":
+		return []Diagnostic{e(CodeGated, 0, "this file changes on main only with the user's approval: %s. Other branches take it", t.Propose)}
+	}
+	var out []Diagnostic
+	if ch.Size > MaxFileSize {
+		out = append(out, e(CodeSize, 0, "%d MiB; a file in the Studio repository is at most %d MiB. Keep large files in /workspace", ch.Size>>20, MaxFileSize>>20))
+	}
+	if ch.Deleted {
+		if t.Class == Comments {
+			out = append(out, e(CodeComments, 0, "Studio writes the tool definitions; you may only add comments"))
+		}
+		return out
+	}
+	if ch.Unread || !text(ch.New) {
+		if t.Class == Comments {
+			out = append(out, e(CodeComments, 0, "not a YAML text file"))
+		}
+		return out
+	}
+	out = append(out, checkSecrets(ch)...)
+	out = append(out, checkSections(ch)...)
+	if t.Class == Comments {
+		out = append(out, checkComments(ch, in.Author)...)
+	}
+	return out
+}
+
+func generatedHint(t FileType) string {
+	switch {
+	case t.Propose != "":
+		return "To change it, " + t.Propose + "."
+	case strings.HasSuffix(t.Match, "README.md"):
+		return "Put your own text in the files beside it."
+	}
+	return "Leave it as it is."
+}
+
+// secretLike are credential-shaped texts: memory's API keys and placeholders, and private keys.
+var secretLike = []*regexp.Regexp{
+	memory.CredentialLike,
+	regexp.MustCompile(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`),
+}
+
+// checkSecrets refuses credential-shaped text on the lines a change adds.
+func checkSecrets(ch Change) []Diagnostic {
+	var out []Diagnostic
+	for _, l := range addedLines(ch.Old, ch.New) {
+		for _, re := range secretLike {
+			if m := re.FindString(l.text); m != "" {
+				out = append(out, Diagnostic{Path: ch.Path, Line: l.n, Severity: Error, Code: CodeSecret,
+					Message: fmt.Sprintf("%s… looks like a credential. Keys and tokens never go in a repository: Studio keeps them as secrets, which the user adds", m[:min(len(m), 6)])})
+				break
+			}
+		}
+	}
+	return out
+}
+
+type line struct {
+	n    int
+	text string
+}
+
+// addedLines are the lines of new that old doesn't have, as many times as new has them more.
+func addedLines(old, new []byte) []line {
+	have := map[string]int{}
+	for l := range strings.Lines(string(old)) {
+		have[strings.TrimRight(l, "\r\n")]++
+	}
+	var out []line
+	n := 0
+	for l := range strings.Lines(string(new)) {
+		n++
+		l = strings.TrimRight(l, "\r\n")
+		if have[l] > 0 {
+			have[l]--
+			continue
+		}
+		out = append(out, line{n, l})
+	}
+	return out
+}

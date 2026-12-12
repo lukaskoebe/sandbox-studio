@@ -368,6 +368,11 @@ const (
 	// only `studio forge sync` makes it.
 	MethodForgeSync = "forge_sync"
 
+	// MethodStudioLint checks changes to the teammate's Studio repository with the checks a
+	// push to it gets, and answers with the same lines (docs/design/studio-repository.md). It
+	// is no MCP tool: `studio lint` and the clone's pre-push hook make it.
+	MethodStudioLint = "studio_lint"
+
 	// MethodMCPServers, MethodMCPTools and MethodMCPCall are `studio mcp`: the MCP servers
 	// Studio gives the computer, a server's tools, and one call of a tool through Studio's
 	// limits and gate (docs/agent-cli.md#mcp-servers). They are no MCP tools.
@@ -388,6 +393,45 @@ const (
 // GitHost is the host of Studio's git remote in the sandbox:
 // https://git.studio.internal/<forge>/<repository>.git (docs/git-review.md).
 const GitHost = "git.studio.internal"
+
+// The Studio repository (docs/design/studio-repository.md): a teammate's own repository at
+// https://git.studio.internal/studio/teammate.git, cloned at ~/studio.
+const (
+	StudioForge  = "studio"
+	StudioRepo   = "teammate"
+	StudioRemote = "https://" + GitHost + "/" + StudioForge + "/" + StudioRepo + ".git"
+	StudioDir    = "studio"
+	MaxLintBytes = 640 << 10 // file contents in one lint call, so it stays within MaxCallLine
+	MaxLintFiles = 2000
+)
+
+// LintRequest is MethodStudioLint's: what changed against Base, a commit of the repository.
+type LintRequest struct {
+	// Base is the commit the changes are against; Studio has it when it is a commit of the
+	// repository's branches, such as origin/main.
+	Base string `json:"base"`
+	// Branch is the branch the changes go to, which decides whether gated files may change.
+	Branch string     `json:"branch"`
+	Files  []LintFile `json:"files"`
+}
+
+// LintFile is one changed file. Content is the new contents of a text file that fit in the
+// call; a file without them is checked by its path and size only (Unread).
+type LintFile struct {
+	Path    string `json:"path"`
+	Deleted bool   `json:"deleted,omitempty"`
+	Content string `json:"content,omitempty"`
+	Size    int64  `json:"size"`
+	Unread  bool   `json:"unread,omitempty"`
+}
+
+// LintReply is Studio's answer: the lines a push would print, and their counts.
+type LintReply struct {
+	Lines    []string `json:"lines"`
+	Errors   int      `json:"errors"`
+	Warnings int      `json:"warnings"`
+	Files    int      `json:"files"`
+}
 
 // GitChatHeader names the chat whose agent's git talks to GitHost. The guest agent has each
 // chat's git send it (GitChatConfig), so that Studio tells which chat a push came from.
