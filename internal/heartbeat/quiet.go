@@ -26,7 +26,7 @@ func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) bool {
 		return true
 	}
 	ctx := context.Background()
-	runIDs, first, compact, user, err := s.turnRuns(ctx, c, t)
+	runs, first, compact, user, err := s.turnRuns(ctx, c, t)
 	if err != nil {
 		s.log().Warn("task runs: the runs of a turn", "chat", c.ID, "err", err)
 		return true
@@ -34,7 +34,7 @@ func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) bool {
 	if compact && !user {
 		return false // Studio's own, after the run
 	}
-	if len(runIDs) == 0 {
+	if len(runs) == 0 {
 		// The user's turn, or the agent's own, in the thread: its latest run isn't quiet now.
 		if c.Quiet {
 			if last, err := s.Store.LastTaskRunOfChat(ctx, c.EnvironmentID, c.ID); err == nil {
@@ -43,14 +43,15 @@ func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) bool {
 		}
 		return true
 	}
-	for _, id := range runIDs {
-		if err := s.Store.SetTaskRunTurn(ctx, c.EnvironmentID, id, t.Seq); err != nil {
+	// The runs are judged from their messages, not their log: the agent may answer before
+	// Studio logged the run that sent it (it logs a run once its message went), and the log
+	// takes the run's quiet from its message then (store.AddTaskRun).
+	ids := make([]string, len(runs))
+	for i, r := range runs {
+		ids[i] = r.RunID
+		if err := s.Store.SetTaskRunTurn(ctx, c.EnvironmentID, r.RunID, t.Seq); err != nil {
 			s.log().Warn("task runs: record a run's turn", "chat", c.ID, "err", err)
 		}
-	}
-	runs, err := s.Store.TaskRunsOfTurn(ctx, c.EnvironmentID, c.ID, t.Seq)
-	if err != nil || len(runs) == 0 {
-		return true
 	}
 	quiet := false
 	if first && !user { // a turn someone wrote in is theirs too
@@ -59,10 +60,6 @@ func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) bool {
 		}
 	}
 	if quiet || c.Quiet {
-		ids := make([]string, len(runs))
-		for i, r := range runs {
-			ids[i] = r.ID
-		}
 		s.markRuns(ctx, c, ids, quiet)
 	}
 	s.compact(ctx, c, t, runs[len(runs)-1])
@@ -72,7 +69,7 @@ func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) bool {
 // turnRuns reads the runs whose messages went into turn t of chat c, from the messages: first
 // says the turn's own message is a run's, compact that it is Studio's /compact, and user that
 // a message in it is no run's: someone wrote in the turn.
-func (s *Service) turnRuns(ctx context.Context, c store.Chat, t store.ChatTurn) (ids []string, first, compact, user bool, err error) {
+func (s *Service) turnRuns(ctx context.Context, c store.Chat, t store.ChatTurn) (runs []chat.FromRun, first, compact, user bool, err error) {
 	items, err := s.Store.ChatItems(ctx, c.ID, t.ID)
 	if err != nil {
 		return nil, false, false, false, err
@@ -94,9 +91,9 @@ func (s *Service) turnRuns(ctx context.Context, c store.Chat, t store.ChatTurn) 
 			continue
 		}
 		first = first || own
-		ids = append(ids, u.Run.RunID)
+		runs = append(runs, *u.Run)
 	}
-	return ids, first, compact, user, nil
+	return runs, first, compact, user, nil
 }
 
 func (s *Service) markRuns(ctx context.Context, c store.Chat, ids []string, quiet bool) {
@@ -110,7 +107,7 @@ func (s *Service) markRuns(ctx context.Context, c store.Chat, ids []string, quie
 // quiet decides whether turn t of chat c, which runs started, was quiet: each is a scheduled
 // run of a quiet schedule (Run now is the user's ask, so it is news), and the turn did nothing
 // the user must see.
-func (s *Service) quiet(ctx context.Context, c store.Chat, t store.ChatTurn, changed bool, runs []store.TaskRun) (bool, error) {
+func (s *Service) quiet(ctx context.Context, c store.Chat, t store.ChatTurn, changed bool, runs []chat.FromRun) (bool, error) {
 	if changed || t.StopReason != acp.StopEndTurn {
 		return false, nil
 	}
