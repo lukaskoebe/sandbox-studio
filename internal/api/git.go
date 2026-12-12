@@ -11,6 +11,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/harness"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
@@ -59,9 +61,24 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 	if !decided {
 		return a, true, apiError(err)
 	}
+	if err != nil && ans.Commit == "" {
+		// Its rows are put back, as the files didn't take the change: the card waits again,
+		// as it was, and nothing that waits on it hears of an answer.
+		s.Log.Warn("settings: committing an answer", "approval", a.ID, "err", err)
+		if rerr := s.Store.ReopenApproval(ctx, a); rerr != nil {
+			s.Log.Warn("settings: reopening a card whose answer didn't stick", "approval", a.ID, "err", rerr)
+		}
+		if s.Bus != nil {
+			s.Bus.Publish(events.Event{Topic: events.TopicApprovals, EnvironmentID: env, ID: a.ID, SandboxID: a.SandboxID})
+		}
+		if errors.Is(err, configrepo.ErrRefused) {
+			return a, true, huma.Error422UnprocessableEntity("The answer wasn't taken into the settings repository, and the card still waits: " + err.Error())
+		}
+		return a, true, huma.Error500InternalServerError("The answer couldn't be committed to the settings repository, and the card still waits: " + err.Error())
+	}
 	if err != nil {
-		// Decided, and its rows put back: the files didn't take the change.
-		s.Log.Warn("settings: committing an allowed card", "approval", a.ID, "err", err)
+		// Committed; only what followed failed.
+		s.Log.Warn("settings: after committing an answer", "approval", a.ID, "err", err)
 	}
 	s.noteActivity(ctx, a, d, ans.Commit, false)
 	// Whatever holds an action for this approval hears of the answer here, whichever kind

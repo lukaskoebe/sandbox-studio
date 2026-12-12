@@ -871,6 +871,30 @@ func (s *Store) RecordDecided(ctx context.Context, a Approval, status, ruleID st
 	return err == nil, err
 }
 
+// ReopenApproval puts a decided approval back as it was before, a: pending, with its payload
+// and rule, and without the activity row its decision took. It is for a decision whose change
+// didn't stick (the environment's repository refused it), so the card still waits.
+func (s *Store) ReopenApproval(ctx context.Context, a Approval) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	t := now()
+	res, err := tx.ExecContext(ctx, `UPDATE approvals SET status = 'pending', payload = ?, rule_id = ?, once = ?, decided_at = NULL, updated_at = ?
+		WHERE environment_id = ? AND id = ? AND status <> 'pending'`, string(a.Payload), nullable(a.RuleID), a.Once, t, a.EnvironmentID, a.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM activity_pending WHERE approval_id = ?", a.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // RevertApproval marks a decided approval as reverted: its rule, if any, is deleted by the caller.
 // It returns ErrNotFound if the approval is not there or was reverted already.
 func (s *Store) RevertApproval(ctx context.Context, envID, id string) error {

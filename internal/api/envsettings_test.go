@@ -3,13 +3,22 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+
 	"github.com/lukaskoebe/sandbox-studio/internal/envrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
@@ -228,5 +237,100 @@ func TestMCPFileSecretNames(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "SHARED" {
 		t.Fatalf("an MCP file may name %v, want SHARED alone", got)
+	}
+}
+
+// fakeRuleKind is an integration whose cards, allowed, add a rule for the environment.
+type fakeRuleKind struct{ st *store.Store }
+
+func (fakeRuleKind) ID() string                    { return "fake-rule" }
+func (fakeRuleKind) Routes() []gateway.VirtualHost { return nil }
+func (fakeRuleKind) Tools() []integrations.Tool    { return nil }
+func (fakeRuleKind) Jobs() []integrations.Job      { return nil }
+func (k fakeRuleKind) ApprovalKinds() []integrations.ApprovalKind {
+	return []integrations.ApprovalKind{{Kind: "fake.rule", Decide: func(ctx context.Context, a store.Approval, d integrations.Decision) error {
+		if _, err := k.st.CreateRule(ctx, store.Rule{EnvironmentID: a.EnvironmentID, Host: a.Subject, Ports: []int{443}, Action: "allow", Origin: "approval"}); err != nil {
+			return err
+		}
+		return k.st.DecideApproval(ctx, a.EnvironmentID, a.ID, store.StatusApproved, "")
+	}}}
+}
+
+// An allowed card whose change the environment's repository doesn't take waits again: its
+// rows are put back, the card is pending, and the answer is an error.
+func TestDecideUncommittedWaits(t *testing.T) {
+	h, s := newTestServer(t)
+	ctx := context.Background()
+	s.Git = &gitreview.Service{Store: s.Store, Secrets: s.Vault, Bus: s.Bus, Dir: t.TempDir(), RepoDir: t.TempDir(), Log: s.Log}
+	s.EnvRepo = &envrepo.Service{Store: s.Store, Repos: s.Git, Files: EnvFiles{S: s}, Log: s.Log}
+	s.Integrations = integrations.Set{fakeRuleKind{st: s.Store}}
+	env := newEnvironment(t, s, "work")
+	base := testOrigin + "/api/environments/" + env.ID
+	if rec := do(h, "PUT", base+"/settings/storage", `{"storage":"repository"}`); rec.Code != http.StatusOK {
+		t.Fatalf("move: %d %s", rec.Code, rec.Body)
+	}
+	a, _, err := s.Store.RequestApproval(ctx, store.Approval{ID: store.NewID(), EnvironmentID: env.ID, Kind: "fake.rule", Subject: "api.example.com", Status: store.StatusPending})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The repository takes no new object: every commit fails.
+	objects := filepath.Join(s.Git.RepoDir, env.ID, "environment.git", "objects")
+	var dirs []string
+	_ = filepath.WalkDir(objects, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			dirs = append(dirs, p)
+		}
+		return nil
+	})
+	for _, d := range dirs {
+		_ = os.Chmod(d, 0o555)
+	}
+	t.Cleanup(func() {
+		for _, d := range dirs {
+			_ = os.Chmod(d, 0o755)
+		}
+	})
+	rec := do(h, "POST", base+"/approvals/"+a.ID+"/decide", `{"action":"allow"}`)
+	if rec.Code < 400 {
+		t.Fatalf("an answer the repository didn't take: %d %s", rec.Code, rec.Body)
+	}
+	if got, _ := s.Store.Approval(ctx, env.ID, a.ID); got.Status != store.StatusPending {
+		t.Errorf("the card is %s, want pending", got.Status)
+	}
+	rules, _ := s.Store.Rules(ctx, env.ID)
+	for _, r := range rules {
+		if r.Host == "api.example.com" {
+			t.Error("the answer's rule stayed")
+		}
+	}
+}
+
+// A route that holds the environment's lock, waiting on a server that never answers, is cut
+// off at envEditBound: other edits don't wait on it for ever.
+func TestEnvEditBounded(t *testing.T) {
+	_, s := newTestServer(t)
+	s.Git = &gitreview.Service{Store: s.Store, Secrets: s.Vault, Bus: s.Bus, Dir: t.TempDir(), RepoDir: t.TempDir(), Log: s.Log}
+	s.EnvRepo = &envrepo.Service{Store: s.Store, Repos: s.Git, Files: EnvFiles{S: s}, Log: s.Log}
+	env := newEnvironment(t, s, "work")
+	if _, err := s.EnvRepo.Move(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
+	was := envEditBound
+	envEditBound = 100 * time.Millisecond
+	t.Cleanup(func() { envEditBound = was })
+	r := httptest.NewRequest("POST", "/api/environments/"+env.ID+"/mcp", nil)
+	r.SetPathValue("env", env.ID)
+	w := httptest.NewRecorder()
+	hc := humago.NewContext(&huma.Operation{OperationID: "createMCPServer"}, r, w)
+	start := time.Now()
+	s.envEditMiddleware(nil)(hc, func(hc huma.Context) {
+		select {
+		case <-hc.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+		hc.SetStatus(http.StatusUnprocessableEntity)
+	})
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("the route held the lock %s", d)
 	}
 }
