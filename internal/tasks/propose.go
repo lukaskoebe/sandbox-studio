@@ -13,6 +13,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/cron"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
@@ -657,6 +658,12 @@ func Sentence(s store.TaskSchedule) string {
 			every = "hour"
 		}
 		fmt.Fprintf(&b, "Every %s, %02d:00–%02d:00", every, s.FromHour, s.ToHour)
+	case store.RepeatCron:
+		text := "at the times of " + s.Cron
+		if e, err := cron.Parse(s.Cron); err == nil {
+			text = e.Describe()
+		}
+		b.WriteString(strings.ToUpper(text[:1]) + text[1:])
 	}
 	if s.Until != "" {
 		b.WriteString(", until " + dayWords(s.Until))

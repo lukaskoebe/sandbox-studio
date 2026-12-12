@@ -320,6 +320,17 @@ const kinds: Record<string, ApprovalKind> = {
     icon: SparkleIcon,
     area: "chat",
   },
+  // A teammate proposes a change to its settings as a branch propose/<name> of its Studio
+  // repository, which Approve merges.
+  "studio.proposal": {
+    title: "Proposal",
+    summary: (a) => {
+      const p = a.repoProposal
+      return p ? `${p.teammateName} proposes: ${p.title}` : a.subject
+    },
+    icon: GitBranchIcon,
+    area: "chat",
+  },
   // A teammate proposes a schedule for one of its tasks, or taking one away.
   "task.schedule": {
     title: "Schedule",
@@ -684,6 +695,12 @@ export function approvalDecision(a: Approval): string {
     return "Dismissed"
   }
   if (a.kind === "mcp.limited") return "Limited"
+  if (a.kind === "studio.proposal") {
+    const p = a.repoProposal
+    if (a.status === "approved") return "Merged"
+    if (a.status === "denied") return "Declined"
+    return p?.state === "replaced" ? "Replaced by a newer one" : "Dismissed"
+  }
   if (a.kind === "task.schedule") {
     const p = a.taskSchedule
     if (a.status === "approved") return p?.schedule ? "Allowed" : "Taken away"

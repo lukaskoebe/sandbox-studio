@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/cron"
 )
 
 // Task states.
@@ -87,6 +89,8 @@ type TaskSchedule struct {
 	// time, nil for Studio's usual (both from a schedule file of a Studio repository).
 	Cron          string `json:"cron,omitempty" maxLength:"200" doc:"cron: the five fields (minute hour day month weekday), in Studio's time, as a schedule file in the teammate's Studio repository says"`
 	JitterMinutes *int   `json:"jitterMinutes,omitempty" minimum:"0" maximum:"60" doc:"The most a run moves from its set time, in minutes; absent for Studio's usual: up to 20 later for runs every few hours, up to 10 earlier for set times"`
+	// Text is a cron schedule in words, as Studio reads it: "at 07:30 on Monday to Friday".
+	Text string `json:"text,omitempty" readOnly:"true" doc:"cron: the schedule in words, as Studio reads the line; read-only"`
 }
 
 // Repeats reports whether the schedule runs more than once.
@@ -135,6 +139,11 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 		if err := json.Unmarshal([]byte(schedule), t.Schedule); err != nil {
 			return t, err
 		}
+		if t.Schedule.Repeat == RepeatCron {
+			if e, err := cron.Parse(t.Schedule.Cron); err == nil {
+				t.Schedule.Text = e.Describe()
+			}
+		}
 	}
 	if next.Valid {
 		at := time.Unix(next.Int64, 0)
@@ -149,7 +158,9 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 // scheduleArgs are a task's schedule, sandbox and next run as the columns keep them.
 func scheduleArgs(t Task) (schedule, sandbox, next any, err error) {
 	if t.Schedule != nil {
-		b, err := json.Marshal(t.Schedule)
+		stored := *t.Schedule
+		stored.Text = "" // said anew from the line as it is read
+		b, err := json.Marshal(stored)
 		if err != nil {
 			return nil, nil, nil, err
 		}

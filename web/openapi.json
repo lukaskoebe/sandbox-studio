@@ -19806,6 +19806,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "text": {
+            "description": "cron: the schedule in words, as Studio reads the line; read-only",
+            "readOnly": true,
+            "type": "string"
+          },
           "time": {
             "description": "once and days: the local time, HH:MM",
             "type": "string"

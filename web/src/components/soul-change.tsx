@@ -59,7 +59,7 @@ function diffWords(a: string, b: string): Run[] {
 }
 
 /** The change as one text, removed words struck through and added ones marked. */
-function SoulDiff({
+export function SoulDiff({
   from,
   to,
   label = "Changes",

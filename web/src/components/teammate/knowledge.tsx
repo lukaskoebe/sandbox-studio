@@ -844,8 +844,8 @@ export function TeammateRepository({
           <span className="block text-caption text-muted-foreground">
             An experiment: a git repository its computers clone at ~/studio for
             notes, reports and projects. Studio checks every push and says what
-            to fix. Its memory can move there too, from the Memory row; tasks
-            stay where they are.
+            to fix. Its memory can move there too, from the Memory row, and its
+            settings, below.
           </span>
         </span>
       </label>
@@ -856,7 +856,123 @@ export function TeammateRepository({
           </Button>
         </div>
       )}
+      {teammate.studioRepo && <SettingsStorage env={env} teammate={teammate} />}
     </>
+  )
+}
+
+const settingsStoragePath =
+  "/api/environments/{env}/teammates/{id}/settings/storage"
+
+/**
+ * Where the teammate's settings live: Studio's database, or files of its Studio repository
+ * (soul.md, teammate.yaml, tasks/, network/rules.yaml) that Studio applies as they change on
+ * main. There, an edit here is a commit by the user, and the teammate proposes a change as a
+ * branch the user merges. The way back flips it; the files stay.
+ */
+function SettingsStorage({
+  env,
+  teammate,
+}: {
+  env: string
+  teammate: Teammate
+}) {
+  const queryClient = useQueryClient()
+  const [back, setBack] = useState(false)
+  const inRepo = teammate.settingsStorage === "repository"
+  const move = $api.useMutation("put", settingsStoragePath, {
+    onSuccess: (t) =>
+      toast.success(
+        t.settingsStorage === "repository"
+          ? `${teammate.name}'s settings are files of its repository now`
+          : `${teammate.name}'s settings are back in the database`
+      ),
+    onError: (err) =>
+      toast.error("Could not move the settings", {
+        description: errorMessage(err),
+      }),
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["get", "/api/environments/{env}/teammates"],
+      }),
+  })
+  const to = (storage: "repository" | "database") =>
+    move.mutate({
+      params: { path: { env, id: teammate.id } },
+      body: { storage },
+    })
+  return (
+    <section
+      aria-label="Where its settings live"
+      className="grid gap-2 border-t pt-3 text-xs"
+    >
+      <h4 className="font-medium">Its settings</h4>
+      {inRepo ? (
+        <>
+          <p className="text-caption text-muted-foreground">
+            Files of its repository: <span className="font-mono">soul.md</span>,{" "}
+            <span className="font-mono">teammate.yaml</span>, its tasks and
+            schedules in <span className="font-mono">tasks/</span> and its rules
+            in <span className="font-mono">network/rules.yaml</span>. Studio
+            runs what main says; a change here is a commit by you, and{" "}
+            {teammate.name} proposes one as a branch you merge.
+          </p>
+          <div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={move.isPending}
+              onClick={() => setBack(true)}
+            >
+              Move back to the database…
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-caption text-muted-foreground">
+            In Studio&apos;s database. Moved into the repository, its
+            instructions, settings, tasks, schedules and rules become files it
+            reads with git and changes by proposals you merge. Its name, avatar,
+            harness and approvals stay here.
+          </p>
+          <div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={move.isPending}
+              onClick={() => to("repository")}
+            >
+              {move.isPending && <Spinner />}
+              Move settings into the repository
+            </Button>
+          </div>
+        </>
+      )}
+      <AlertDialog open={back} onOpenChange={setBack}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Move the settings back?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Studio keeps {teammate.name}'s settings as main&apos;s files say
+              them now, in its database again. The files stay in the repository
+              as notes, and a change to them no longer changes anything.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep them in the repository</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setBack(false)
+                to("database")
+              }}
+            >
+              Move them back
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
   )
 }
 

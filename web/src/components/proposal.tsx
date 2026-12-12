@@ -68,12 +68,20 @@ const marks: Record<PatchLine["op"], string> = {
 }
 
 /** A proposal's change as lines of the environment file, added and removed ones marked. */
-function PatchLines({ lines, id }: { lines: PatchLine[]; id: string }) {
+export function PatchLines({
+  lines,
+  id,
+  label = "The change in the environment file",
+}: {
+  lines: PatchLine[]
+  id?: string
+  label?: string
+}) {
   return (
     <div
       id={id}
       role="group"
-      aria-label="The change in the environment file"
+      aria-label={label}
       data-testid="proposal-patch"
       className="max-h-72 overflow-auto rounded-(--radius) border py-1 font-mono text-xs/relaxed"
     >

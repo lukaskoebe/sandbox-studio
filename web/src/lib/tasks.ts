@@ -104,6 +104,11 @@ export function scheduleSentence(s: TaskSchedule, around = false) {
       const every = s.everyHours === 1 ? "hour" : `${s.everyHours} hours`
       return `Every ${every}, ${hourLabel(s.fromHour ?? 0)}–${hourLabel(s.toHour ?? 24)}${around ? ", a few minutes past the hour" : ""}`
     }
+    case "cron": {
+      // A schedule file's cron line, in the words Studio reads it in.
+      const text = s.text || `at the times of ${s.cron}`
+      return text.charAt(0).toUpperCase() + text.slice(1)
+    }
   }
 }
 

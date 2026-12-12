@@ -47,7 +47,7 @@ const maxTitleChars = 200
 
 type Repeat = "off" | TaskSchedule["repeat"]
 
-const repeatLabels: Record<Repeat, string> = {
+const repeatLabels: Record<Exclude<Repeat, "cron">, string> = {
   off: "Off",
   once: "Once",
   days: "Days",
@@ -140,6 +140,9 @@ function TaskForm({
   const [due, setDue] = useState(task?.due ?? "")
   const [status, setStatus] = useState<Task["status"]>(task?.status ?? "open")
   const current = task?.schedule
+  // A schedule a teammate's Studio repository sets as a cron line: the file is where it
+  // changes, so the form shows it and leaves it as it is.
+  const cronLine = current?.repeat === "cron" ? current : undefined
   const [repeat, setRepeat] = useState<Repeat>(current?.repeat ?? "off")
   const [date, setDate] = useState(current?.date ?? tomorrow())
   const [time, setTime] = useState(current?.time ?? "09:00")
@@ -184,7 +187,7 @@ function TaskForm({
     model,
   }
   const schedule: TaskSchedule | undefined =
-    repeat === "off"
+    repeat === "off" || repeat === "cron"
       ? undefined
       : repeat === "once"
         ? { repeat, date, time, paused: paused || undefined, ...end }
@@ -258,7 +261,11 @@ function TaskForm({
       details: details.trim(),
       due,
       schedule,
-      sandboxId: schedule && sandboxId !== latest ? sandboxId : "",
+      sandboxId: cronLine
+        ? (task?.sandboxId ?? "")
+        : schedule && sandboxId !== latest
+          ? sandboxId
+          : "",
     }
     if (task)
       update.mutate({
@@ -266,7 +273,8 @@ function TaskForm({
         body: {
           ...body,
           status,
-          removeSchedule: !schedule && !!task.schedule ? true : undefined,
+          removeSchedule:
+            !schedule && !!task.schedule && !cronLine ? true : undefined,
         },
       })
     else create.mutate({ params: { path: { env, id: teammateId } }, body })
@@ -349,32 +357,56 @@ function TaskForm({
           </Field>
         )}
       </div>
-      <Field>
-        <FieldLabel htmlFor="task-schedule">Schedule</FieldLabel>
-        <Select
-          value={repeat}
-          onValueChange={(v) => {
-            if (v) setRepeat(v)
-          }}
-          items={repeatLabels}
-        >
-          <SelectTrigger id="task-schedule" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(Object.keys(repeatLabels) as Repeat[]).map((r) => (
-              <SelectItem key={r} value={r}>
-                {repeatLabels[r]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {repeat === "off" && (
+      {cronLine ? (
+        <Field data-testid="task-cron">
+          <FieldLabel>Schedule</FieldLabel>
+          <p className="text-sm">
+            {scheduleSentence(cronLine)}
+            {scheduleEnd(cronLine)}
+            {cronLine.paused && ", paused"}{" "}
+            <code className="rounded-sm bg-muted px-1 font-mono text-xs whitespace-nowrap text-muted-foreground">
+              {cronLine.cron}
+            </code>
+          </p>
           <FieldDescription>
-            Run the task in a chat of its own at set times.
+            Set by{" "}
+            <span className="font-mono">
+              tasks/{task?.repoName || "…"}/schedule
+            </span>{" "}
+            in the teammate&apos;s Studio repository: edit the file to change
+            it.
           </FieldDescription>
-        )}
-      </Field>
+        </Field>
+      ) : (
+        <Field>
+          <FieldLabel htmlFor="task-schedule">Schedule</FieldLabel>
+          <Select
+            value={repeat}
+            onValueChange={(v) => {
+              if (v) setRepeat(v)
+            }}
+            items={repeatLabels}
+          >
+            <SelectTrigger id="task-schedule" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(Object.keys(repeatLabels) as (keyof typeof repeatLabels)[]).map(
+                (r) => (
+                  <SelectItem key={r} value={r}>
+                    {repeatLabels[r]}
+                  </SelectItem>
+                )
+              )}
+            </SelectContent>
+          </Select>
+          {repeat === "off" && (
+            <FieldDescription>
+              Run the task in a chat of its own at set times.
+            </FieldDescription>
+          )}
+        </Field>
+      )}
       {repeat === "once" && (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>

@@ -12453,6 +12453,8 @@ export interface components {
              * @description How many runs it starts before it ends; 0 for no limit
              */
             runs?: number;
+            /** @description cron: the schedule in words, as Studio reads the line; read-only */
+            readonly text?: string;
             /** @description once and days: the local time, HH:MM */
             time?: string;
             /**
