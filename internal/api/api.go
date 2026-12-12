@@ -124,6 +124,8 @@ type Server struct {
 	// Notify tells the user elsewhere that something needs them (internal/notify); its
 	// endpoints answer 503 without it.
 	Notify *notify.Service
+	// artifactGrants are the addresses artifacts are served at for the viewer (artifacts.go).
+	artifactGrants artifactGrants
 	// deleting runs one environment delete at a time, so two can't both see a second
 	// environment and leave none.
 	deleting sync.Mutex
@@ -172,6 +174,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerMemoryDream(api)
 	s.registerTeammates(api)
 	s.registerStudioRepo(api, mux)
+	s.registerArtifacts(api, mux)
 	s.registerProviderModels(api)
 	s.registerTasks(api)
 	s.registerRoutines(api)

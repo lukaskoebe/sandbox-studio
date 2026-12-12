@@ -1,15 +1,20 @@
 package studiorepo
 
 import (
+	"bytes"
 	"fmt"
 	"net/url"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
+
+	nethtml "golang.org/x/net/html"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/artifacts"
 )
 
-// Links: every relative markdown link in a changed file resolves in the tree the push leaves,
+// Links: every relative link of a changed markdown file, HTML page or SVG resolves in the tree the push leaves,
 // and no file the push removes is still linked to. Links into live/ are checked for their
 // form only: live/ is never in history. A link whose title says "stale since …" is one Studio
 // marked (phase 1) and is a warning.
@@ -70,6 +75,96 @@ func links(md []byte) []mdLink {
 	return out
 }
 
+// htmlAttrs are the attributes of an HTML page or SVG that name a file it links to or loads.
+var htmlAttrs = map[string]bool{"href": true, "src": true, "xlink:href": true, "poster": true, "data": true}
+
+// htmlLinks reads the links of an HTML page or an SVG: the href, src, xlink:href, poster and
+// data attributes of its elements, outside scripts and styles. A value with a template in it
+// (${…}, {{…}}) is skipped, and so is <base>.
+func htmlLinks(page []byte) []mdLink {
+	var out []mdLink
+	z := nethtml.NewTokenizer(bytes.NewReader(page))
+	line := 1
+	for {
+		tt := z.Next()
+		if tt == nethtml.ErrorToken {
+			return out
+		}
+		at := line
+		line += bytes.Count(z.Raw(), []byte("\n"))
+		if tt != nethtml.StartTagToken && tt != nethtml.SelfClosingTagToken {
+			continue
+		}
+		name, more := z.TagName()
+		if string(name) == "base" {
+			continue
+		}
+		for more {
+			var key, val []byte
+			key, val, more = z.TagAttr()
+			v := strings.TrimSpace(string(val))
+			if !htmlAttrs[string(key)] || v == "" || strings.Contains(v, "${") || strings.Contains(v, "{{") {
+				continue
+			}
+			out = append(out, mdLink{line: at, target: v})
+		}
+	}
+}
+
+// fileLinks are the links of the file at p: a markdown file's, an HTML page's or an SVG's.
+func fileLinks(p string, b []byte) []mdLink {
+	if isMarkdown(p) {
+		return links(b)
+	}
+	return htmlLinks(b)
+}
+
+// linkable says whether the link check reads the file at p.
+func linkable(p string) bool { return isMarkdown(p) || isPage(p) }
+
+// isPage is an HTML page or an SVG.
+func isPage(p string) bool {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".html", ".htm", ".svg":
+		return true
+	}
+	return false
+}
+
+// markable says whether Studio marks a link of p to a removed file stale: in the teammate's own
+// markdown files only, as the marks are markdown link titles.
+func markable(p string) bool { return isMarkdown(p) && relinkable(p) }
+
+// BrokenLinks are the links of the file at p, with contents b, that don't resolve in t: what
+// the link check says of them, for the viewer.
+func BrokenLinks(t Tree, p string, b []byte) []Diagnostic {
+	if !linkable(p) || !text(b) {
+		return nil
+	}
+	var out []Diagnostic
+	left := 0
+	for _, l := range fileLinks(p, b) {
+		if len(out) >= maxLinkProblems {
+			left++
+			continue
+		}
+		if d, bad := checkLink(p, l, t); bad {
+			out = append(out, d)
+		}
+	}
+	return withLeft(out, p, left)
+}
+
+// withLeft adds to a file's link problems, when it has more than maxLinkProblems, one that says
+// how many more links weren't checked.
+func withLeft(ds []Diagnostic, p string, left int) []Diagnostic {
+	if left == 0 {
+		return ds
+	}
+	return append(ds, Diagnostic{Path: p, Severity: Warning, Code: CodeLink,
+		Message: fmt.Sprintf("%d more links weren't checked: Studio stops at %d problems a file", left, maxLinkProblems)})
+}
+
 func unangle(s string) string { return strings.TrimSuffix(strings.TrimPrefix(s, "<"), ">") }
 
 func unquote(s string) string {
@@ -102,6 +197,10 @@ func relative(from, target string) (p string, ok, escapes bool) {
 	return p, true, false
 }
 
+// maxLinkProblems is how many link problems Studio reports for one file; past it, one more says
+// how many were left.
+const maxLinkProblems = 200
+
 const (
 	maxReferrerFiles = 2000
 	maxReferrerBytes = 16 << 20
@@ -119,21 +218,28 @@ func checkLinks(final []Change, tip Tree, markStale bool) []Diagnostic {
 			removed[ch.Path] = true
 			continue
 		}
-		if !isMarkdown(ch.Path) || ch.Unread || !text(ch.New) {
+		if !linkable(ch.Path) || ch.Unread || !text(ch.New) {
 			continue
 		}
-		for _, l := range links(ch.New) {
+		found, left := 0, 0
+		for _, l := range fileLinks(ch.Path, ch.New) {
+			if found >= maxLinkProblems {
+				left++
+				continue
+			}
 			d, bad := checkLink(ch.Path, l, tip)
 			if p, ok, _ := relative(ch.Path, l.target); bad && ok && markStale && removed[p] && d.Severity == Error {
 				d.Message = staleMessage(ch.Path, p)
-				if relinkable(ch.Path) {
+				if markable(ch.Path) {
 					d.Severity = Warning
 				}
 			}
 			if bad {
+				found++
 				out = append(out, d)
 			}
 		}
+		out = withLeft(out, ch.Path, left)
 	}
 	if len(removed) == 0 {
 		return out
@@ -141,7 +247,7 @@ func checkLinks(final []Change, tip Tree, markStale bool) []Diagnostic {
 	// The files the push removes may be linked to from files it left alone.
 	read, bytesRead := 0, 0
 	for _, f := range tip.Files() {
-		if !isMarkdown(f) || changed[f] {
+		if !linkable(f) || changed[f] {
 			continue
 		}
 		if read >= maxReferrerFiles || bytesRead >= maxReferrerBytes {
@@ -155,13 +261,13 @@ func checkLinks(final []Change, tip Tree, markStale bool) []Diagnostic {
 		}
 		read++
 		bytesRead += len(b)
-		for _, l := range links(b) {
+		for _, l := range fileLinks(f, b) {
 			if p, ok, _ := relative(f, l.target); ok && removed[p] && !stale(l.title) {
 				d := Diagnostic{Path: f, Line: l.line, Severity: Error, Code: CodeLink,
 					Message: fmt.Sprintf("links to %s, which this push removes; change the link in the same push, or push with -o mark-stale", p)}
 				if markStale {
 					d.Message = staleMessage(f, p)
-					if relinkable(f) {
+					if markable(f) {
 						d.Severity = Warning
 					}
 				}
@@ -175,6 +281,9 @@ func checkLinks(final []Change, tip Tree, markStale bool) []Diagnostic {
 // staleMessage is what -o mark-stale says of a link in from to p, a file the push removes:
 // Studio marks it, unless from is a file Studio doesn't edit for the teammate.
 func staleMessage(from, p string) string {
+	if !isMarkdown(from) {
+		return fmt.Sprintf("links to %s, which this push removes; Studio marks links only in markdown files, so change this one first", p)
+	}
 	if !relinkable(from) {
 		return fmt.Sprintf("links to %s, which this push removes; Studio marks links only in your own files, so change this one first", p)
 	}
@@ -188,6 +297,21 @@ func stale(title string) bool { return strings.HasPrefix(title, "stale since") }
 // checkLink checks one link of file from.
 func checkLink(from string, l mdLink, tip Tree) (Diagnostic, bool) {
 	d := Diagnostic{Path: from, Line: l.line, Severity: Error, Code: CodeLink}
+	if isPage(from) && strings.HasPrefix(l.target, "/") && !strings.HasPrefix(l.target, "//") {
+		name, isStudio := strings.CutPrefix(l.target, artifacts.Prefix)
+		name, _, _ = strings.Cut(name, "#")
+		name, _, _ = strings.Cut(name, "?")
+		switch {
+		case isStudio && artifacts.Has(name):
+			return d, false
+		case isStudio:
+			d.Message = fmt.Sprintf("Studio serves no %s; it has %s", l.target, strings.Join(studioFiles(), ", "))
+		default:
+			d.Severity = Warning
+			d.Message = l.target + " is an absolute path, which doesn't resolve where Studio shows the page; write it relative"
+		}
+		return d, true
+	}
 	p, ok, escapes := relative(from, l.target)
 	switch {
 	case escapes:
@@ -210,23 +334,52 @@ func checkLink(from string, l mdLink, tip Tree) (Diagnostic, bool) {
 	return d, true
 }
 
-// nearest is the name in names closest to name, if one is close: a typo, a missing s.
+// studioFiles are the files of /_studio/ a link names: the stylesheets and the libraries.
+func studioFiles() []string {
+	out := []string{}
+	for _, s := range artifacts.Stylesheets {
+		out = append(out, artifacts.Prefix+s)
+	}
+	out = append(out, artifacts.Prefix+"charts.v1.js")
+	for _, l := range artifacts.Libraries {
+		out = append(out, artifacts.Prefix+l.File)
+	}
+	return out
+}
+
+// maxSuggestName is the longest name nearest suggests for, or suggests: a file's name is at most
+// 255 bytes on the file systems Studio runs on.
+const maxSuggestName = 255
+
+// nearest is the name in names closest to name, if one is close: a typo, a missing s. Only names
+// whose length is within reach are compared, each comparison stopping once it can't win.
 func nearest(name string, names []string) string {
-	best, bestD := "", 4
+	if len(name) > maxSuggestName {
+		return ""
+	}
+	best, bestD := "", min(4, max(1, len(name)/4)+1)
+	lower := strings.ToLower(name)
 	slices.Sort(names)
 	for _, n := range names {
-		if d := distance(strings.ToLower(name), strings.ToLower(n)); d < bestD {
+		if len(n) > maxSuggestName || abs(len(n)-len(name)) >= bestD {
+			continue
+		}
+		if d := distance(lower, strings.ToLower(n), bestD); d < bestD {
 			best, bestD = n, d
 		}
-	}
-	if bestD > max(1, len(name)/4) {
-		return ""
 	}
 	return best
 }
 
-// distance is the Levenshtein distance of a and b.
-func distance(a, b string) int {
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+// distance is the Levenshtein distance of a and b, or limit when it is limit or more.
+func distance(a, b string, limit int) int {
 	prev := make([]int, len(b)+1)
 	cur := make([]int, len(b)+1)
 	for j := range prev {
@@ -234,14 +387,19 @@ func distance(a, b string) int {
 	}
 	for i := 1; i <= len(a); i++ {
 		cur[0] = i
+		low := cur[0]
 		for j := 1; j <= len(b); j++ {
 			cost := 1
 			if a[i-1] == b[j-1] {
 				cost = 0
 			}
 			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+			low = min(low, cur[j])
+		}
+		if low >= limit {
+			return limit
 		}
 		prev, cur = cur, prev
 	}
-	return prev[len(b)]
+	return min(prev[len(b)], limit)
 }

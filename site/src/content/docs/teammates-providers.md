@@ -53,6 +53,12 @@ An experiment, off until you tick **Keep a Studio repository** under **Knowledge
 
 **Open the files** shows the repository: its folders, a report rendered with its links and pictures working, a file's **Source** and **History**, and who made each commit (the teammate, Studio or you) with the chat it came from. The branch menu at the top opens a `wip/` branch. Memory and tasks stay where they are for now.
 
+#### Artifacts
+
+The pages, markdown, SVG, pictures, CSV tables and JSON the teammate writes under `one-time/`, `projects/` and its task notes are its **artifacts**. When a turn pushes one, a card with a live preview shows under the turn; **Open** shows it in the **Artifacts** tab beside the chat, which lists this chat's artifacts or all the teammate's. Every commit that changed one is a version: pick one, switch between **Rendered** and **Source**, and **Compare** two (pages side by side, markdown word by word, tables by row and cell). **Full view** adds the list of versions beside it. Versions only on a `wip/` branch are marked unpushed.
+
+A page runs in a sandbox on an address of its own: its scripts run, but it has no cookies or storage, can't reach Studio or the internet, and only loads its own files and the stylesheets and libraries Studio offers (Chart.js, D3, Mermaid, Papa Parse). A link to another of its files opens that file after you click it; any other web or mail link asks you first and opens in a new tab. A page that tries to move to another address is stopped, and Studio says so. The line under it says when links don't resolve. **Download** in its menu saves a page as one HTML file, with its stylesheets, scripts and data written in; opened from your disk, it still reaches no network.
+
 ## Choose a provider
 
 Studio supports these providers:

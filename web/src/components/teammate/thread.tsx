@@ -20,6 +20,7 @@ export function TeammateThread({
   onBack,
   onShowChanges,
   onOpenFile,
+  onOpenArtifact,
   onTerminal,
 }: {
   env: string
@@ -28,6 +29,7 @@ export function TeammateThread({
   onBack: () => void
   onShowChanges: (turnId: string, file?: string) => void
   onOpenFile: (path: string) => void
+  onOpenArtifact: (path: string, version: string) => void
   /** Shows the terminal session the thread was handed to. */
   onTerminal: (session: string) => void
 }) {
@@ -82,6 +84,7 @@ export function TeammateThread({
             log={log}
             onShowChanges={onShowChanges}
             onOpenFile={onOpenFile}
+            onOpenArtifact={onOpenArtifact}
           />
         </div>
       )}

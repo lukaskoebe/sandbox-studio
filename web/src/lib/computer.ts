@@ -9,6 +9,7 @@ export const screenTabs = [
   "preview",
   "files",
   "changes",
+  "artifacts",
   "details",
 ] as const
 export type ScreenTab = (typeof screenTabs)[number]
@@ -28,6 +29,14 @@ export type ScreenSearch = {
   files?: string
   /** The file Files shows; its folder is the one Files goes back to. */
   file?: string
+  /** The artifact the Artifacts tab shows, by its path in the Studio repository. */
+  artifact?: string
+  /** The version of it shown, a commit; the newest when none. */
+  version?: string
+  /** The older version it is compared with, a commit. */
+  compare?: string
+  /** The Artifacts tab lists all the teammate's, not only the open chat's. */
+  artifacts?: "all"
 }
 
 const text = (value: unknown) =>
@@ -45,19 +54,24 @@ export function screenSearch(s: Record<string, unknown>): ScreenSearch {
   const panel = text(s.panel)
   const file = text(s.file)
   const files = file ? undefined : text(s.files)
+  const artifact = text(s.artifact)
+  const version = artifact ? text(s.version) : undefined
+  const compare = artifact ? text(s.compare) : undefined
   // The place in Files stays in the URL while another tab shows, so a tab named wins over it.
   const named = screenTabs.find((t) => t === s.tab)
   const tab =
     named ??
-    (review || change
-      ? "changes"
-      : panel === "files" || file || files
-        ? "files"
-        : panel === "browser"
-          ? "browser"
-          : term
-            ? "terminal"
-            : undefined)
+    (artifact
+      ? "artifacts"
+      : review || change
+        ? "changes"
+        : panel === "files" || file || files
+          ? "files"
+          : panel === "browser"
+            ? "browser"
+            : term
+              ? "terminal"
+              : undefined)
   return {
     ...(tab ? { tab } : {}),
     ...(term ? { term } : {}),
@@ -66,6 +80,10 @@ export function screenSearch(s: Record<string, unknown>): ScreenSearch {
     ...(change ? { change } : {}),
     ...(files ? { files } : {}),
     ...(file ? { file } : {}),
+    ...(artifact ? { artifact } : {}),
+    ...(version ? { version } : {}),
+    ...(compare ? { compare } : {}),
+    ...(s.artifacts === "all" ? { artifacts: "all" as const } : {}),
     ...(s.fold === true || s.fold === "1" || s.fold === 1
       ? { fold: true }
       : {}),

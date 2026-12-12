@@ -1,0 +1,295 @@
+/*
+ * Plain element styles on theme.v1.css's variables, for artifacts: /_studio/base.v1.css.
+ * Link theme.v1.css first. Everything here is a suggestion: override what you like.
+ * A few classes: .stats and .stat (number tiles), .callout (.good, .warning, .critical),
+ * .grid (columns that wrap), .muted, .num (aligned figures), .chart (a chart's box).
+ * This file never changes once shipped; new styles ship as base.v2.css.
+ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  padding: 2rem 1.5rem 3rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.6 var(--font-sans);
+  letter-spacing: 0.005em;
+}
+
+main,
+body > article {
+  max-width: 64rem;
+  margin: 0 auto;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-heading);
+  line-height: 1.25;
+  margin: 1.6em 0 0.5em;
+  font-weight: 650;
+}
+h1 {
+  font-size: 1.6rem;
+  margin-top: 0;
+}
+h2 {
+  font-size: 1.2rem;
+}
+h3 {
+  font-size: 1rem;
+}
+h1 + p,
+.subtitle {
+  color: var(--muted-fg);
+  margin-top: -0.25em;
+}
+
+p,
+ul,
+ol,
+dl,
+blockquote,
+table,
+pre,
+details,
+figure {
+  margin: 0 0 1em;
+}
+
+a {
+  color: var(--primary);
+  text-underline-offset: 3px;
+}
+a:hover {
+  text-decoration: none;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 2em 0;
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+}
+img {
+  height: auto;
+}
+
+blockquote {
+  margin-left: 0;
+  padding-left: 1em;
+  border-left: 3px solid var(--border);
+  color: var(--muted-fg);
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+code {
+  background: var(--muted);
+  padding: 0.1em 0.3em;
+  border-radius: var(--radius);
+}
+pre {
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75em 1em;
+  overflow: auto;
+  line-height: 1.5;
+}
+pre code {
+  background: none;
+  padding: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  text-align: left;
+  padding: 0.45em 0.75em;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+th {
+  font-weight: 600;
+  color: var(--muted-fg);
+  font-size: 0.85em;
+}
+td.num,
+th.num {
+  text-align: right;
+}
+tbody tr:hover {
+  background: var(--accent);
+}
+
+details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.5em 0.9em;
+  background: var(--card);
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+details[open] > summary {
+  margin-bottom: 0.5em;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button,
+input,
+select,
+textarea {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.3em 0.7em;
+}
+button {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.875em;
+}
+button:hover {
+  background: var(--accent);
+}
+button[aria-pressed="true"],
+button.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg);
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+label {
+  font-size: 0.9em;
+}
+
+/* Number tiles: <div class="stats"><div class="stat"><span>Used</span><b>33.8 GB</b><small>of 64 GB</small></div>…</div> */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem;
+  margin: 0 0 1.5em;
+}
+.stat {
+  display: grid;
+  gap: 0.15rem;
+  align-content: start;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.8rem 1rem;
+}
+.stat > span,
+.stat > .label {
+  color: var(--muted-fg);
+  font-size: 0.8rem;
+}
+.stat > b,
+.stat > strong,
+.stat > .value {
+  font-size: 1.5rem;
+  line-height: 1.2;
+  font-weight: 700;
+}
+.stat > small,
+.stat > .note {
+  color: var(--muted-fg);
+  font-size: 0.8rem;
+}
+
+/* A note that stands out: <p class="callout warning"><b>Warning:</b> …</p> */
+.callout {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--card);
+  padding: 0.7em 1em;
+}
+.callout.good {
+  border-left-color: var(--good);
+  background: var(--good-bg);
+}
+.callout.warning {
+  border-left-color: var(--warning);
+  background: var(--warning-bg);
+}
+.callout.critical {
+  border-left-color: var(--critical);
+  background: var(--critical-bg);
+}
+
+/* Columns that wrap on a narrow screen. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+}
+
+/* A chart's box: give a canvas a height to fill. */
+.chart {
+  position: relative;
+  height: 18rem;
+  margin: 0 0 1.5em;
+}
+
+.muted {
+  color: var(--muted-fg);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 1rem 2rem;
+    font-size: 14px;
+  }
+}
+
+@media print {
+  body {
+    background: none;
+    padding: 0;
+  }
+}

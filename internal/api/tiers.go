@@ -35,7 +35,8 @@ var tierLists = map[remote.Tier][]string{
 		"listPrivateHosts", "listHostPorts",
 		// chats, teammates, tasks and Lead
 		"listChats", "listSandboxChats", "getChat", "listTeammates", "getTeammate", "teammateTimeline",
-		"getTeammateRepository", "readTeammateRepositoryFile", "getTeammateRepositoryLog", "downloadTeammateRepositoryFile", "listHeartbeats", "listTeammateTasks",
+		"getTeammateRepository", "readTeammateRepositoryFile", "getTeammateRepositoryLog", "downloadTeammateRepositoryFile",
+		"listTeammateArtifacts", "getTeammateArtifact", "downloadTeammateArtifact", "listHeartbeats", "listTeammateTasks",
 		"listTeammateTaskRuns", "listTaskRuns", "listRoutines", "getTeammateTurns", "getLead", "getLeadDay", "getLeadPlan", "listLeadAsks", "listLeadOrders", "listLeadPlans",
 		// memory
 		"getMemoryIndex", "getMemoryPage", "listMemoryPages", "listMemoryFacts", "getMemoryFact", "listMemoryScopes", "searchMemory", "listMemorySessions",
@@ -172,8 +173,12 @@ var plainTiers = map[string]remote.Tier{
 	"GET /api/environments/{env}/teammates/{teammate}/browser/live":                    remote.Steer,
 	"GET /api/environments/{env}/teammates/{teammate}/browser/frame":                   remote.Read,
 	"GET /api/environments/{env}/teammates/{teammate}/browser/actions/{id}/screenshot": remote.Read,
-	"GET /api/live": remote.Read, // the web UI's socket
-	"/":             remote.Read, // the web UI's files
+	// An artifact's files: the token in the path is the grant (artifacts.go), and Studio's own
+	// files for artifacts are the same for everyone.
+	"GET /a/{token}/{path...}": remote.Read,
+	"GET /_studio/{name...}":   remote.Read,
+	"GET /api/live":            remote.Read, // the web UI's socket
+	"/":                        remote.Read, // the web UI's files
 }
 
 // TierOf returns the tier of an operation; one without a tier is local only.
