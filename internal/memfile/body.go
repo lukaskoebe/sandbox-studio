@@ -229,6 +229,30 @@ func (d *Doc) compiled() string {
 	return Links(d.Path, strings.TrimSpace(collapseBlank(strings.Join(out, "\n"))))
 }
 
+// Prose is the page's own text: its compiled truth without its facts, as the user's page
+// keeps it while facts come and go.
+func (d *Doc) Prose() string {
+	if d.Slug == "" {
+		return ""
+	}
+	fact := map[int]bool{}
+	for _, f := range d.Facts {
+		if !f.InTimeline {
+			for l := f.Line; l <= f.EndLine; l++ {
+				fact[l] = true
+			}
+		}
+	}
+	var out []string
+	for i := d.FrontLines + 1; i <= len(d.Lines); i++ {
+		if fact[i] || (d.TimelineLine != 0 && i >= d.TimelineLine && i <= d.TimelineEnd) {
+			continue
+		}
+		out = append(out, strings.TrimRight(d.Lines[i-1], " \t"))
+	}
+	return Links(d.Path, strings.TrimSpace(collapseBlank(strings.Join(out, "\n"))))
+}
+
 // collapseBlank leaves at most one blank line in a row.
 func collapseBlank(s string) string {
 	for strings.Contains(s, "\n\n\n") {

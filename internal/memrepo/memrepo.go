@@ -160,7 +160,9 @@ func (s *Service) commitOf(ctx context.Context, tm store.Teammate, c Committer) 
 	switch c.By {
 	case ByUser:
 		sig = studiorepo.User
-		if name, email := s.host(ctx); name != "" && email != "" && !tm.UseHostGitIdentity {
+		// The user's own identity, unless the teammate commits as it too: then the index
+		// couldn't tell the user's commits from the teammate's.
+		if name, email := s.host(ctx); name != "" && email != "" && !tm.UseHostGitIdentity && !strings.EqualFold(email, tm.GitEmail) {
 			sig = object.Signature{Name: name, Email: email}
 		}
 		if msg == "" {
@@ -331,22 +333,29 @@ func (s *Service) rebuildAt(ctx context.Context, tm store.Teammate, c *object.Co
 	return s.setIndexed(ctx, tm, c.Hash)
 }
 
-// options are how the index reads what commit c wrote: a fact without a source= mark is the
-// user's word in the user's commit, else inferred; the teammate's own commits name it as
-// their author.
+// options are how the index reads what commit c wrote. Studio's and Studio Memory's own
+// commits, written from memory's rows, and the user's are trusted: their marks are memory's
+// word, and a fact without a source= mark is the user's in the user's commit, else inferred.
+// Anything else is the teammate's: a commit of its push (whose author the push checks hold to
+// the teammate, and never to an address of Studio's or the user's), and Studio's merge of a
+// push, which brings the teammate's commits.
 func (s *Service) options(ctx context.Context, tm store.Teammate, c *object.Commit) memory.IndexOptions {
 	o := memory.IndexOptions{Tier: memory.TierInferred, At: c.Author.When, SessionRef: trailer(c.Message, "Session")}
 	email := strings.ToLower(c.Author.Email)
-	switch email {
-	case studiorepo.Studio.Email, studiorepo.Memory.Email:
+	teammate := tm.GitEmail != "" && email == strings.ToLower(tm.GitEmail) && !tm.UseHostGitIdentity
+	switch {
+	case len(c.ParentHashes) > 1, teammate:
+	case email == studiorepo.Studio.Email, email == studiorepo.Memory.Email:
+		o.Trusted = true
 		return o
-	case studiorepo.User.Email:
-		o.Tier = memory.TierUser
+	case email == studiorepo.User.Email:
+		o.Tier, o.Trusted = memory.TierUser, true
 		return o
-	}
-	if _, host := s.host(ctx); host != "" && email == strings.ToLower(host) && !tm.UseHostGitIdentity {
-		o.Tier = memory.TierUser
-		return o
+	default:
+		if _, host := s.host(ctx); host != "" && email == strings.ToLower(host) && !tm.UseHostGitIdentity {
+			o.Tier, o.Trusted = memory.TierUser, true
+			return o
+		}
 	}
 	o.Author = tm.ID
 	return o
@@ -390,6 +399,13 @@ func changedFiles(parent, c *object.Commit) ([]memory.IndexFile, error) {
 					return nil, err
 				}
 				f.Doc = memfile.Parse(p, []byte(b), memOptions)
+			}
+			if file, err := pt.File(p); err == nil {
+				b, err := file.Contents()
+				if err != nil {
+					return nil, err
+				}
+				f.Prev = memfile.Parse(p, []byte(b), memOptions)
 			}
 			out = append(out, f)
 		}

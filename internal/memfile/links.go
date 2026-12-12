@@ -3,7 +3,9 @@ package memfile
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 )
 
 // Links between pages. In the files a link is a relative markdown link, as git, grep and an
@@ -108,4 +110,46 @@ func Normalize(text string) string {
 	})
 	text = mdLink.ReplaceAllString(text, "$1$2")
 	return strings.Join(strings.Fields(strings.ToLower(text)), " ")
+}
+
+// Key is text as a claim is compared where trust depends on it: case and every link target
+// kept, links to pages in one form ([[slug|label]]), single spaces. Normalize matches a fact
+// across rewordings; Key says whether it still says the same thing, so a link's address or
+// a word's case changed in a fact the user stated is a change.
+func Key(text string) string {
+	text = wikiLink.ReplaceAllStringFunc(text, func(m string) string {
+		sub := wikiLink.FindStringSubmatch(m)
+		slug := strings.ToLower(strings.TrimSpace(sub[1]))
+		label := strings.TrimSpace(sub[2])
+		if label == "" {
+			label = strings.TrimSpace(sub[1])
+		}
+		return "[[" + slug + "|" + label + "]]"
+	})
+	return strings.Join(strings.Fields(text), " ")
+}
+
+// SameClaim says whether a and b, read from a file, state the same: the same Key and the same
+// mark, but for the day observed, which only says when it was last seen. A field a mark leaves
+// out is its default.
+func SameClaim(a, b Fact) bool {
+	if Key(a.Text) != Key(b.Text) {
+		return false
+	}
+	ma, mb := a.Mark, b.Mark
+	kind := func(m Mark) string {
+		if m.Has[KeyKind] {
+			return m.Kind
+		}
+		return "fact"
+	}
+	day := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.UTC().Format(time.DateOnly)
+	}
+	return kind(ma) == kind(mb) && ma.Source == mb.Source && day(ma.ValidFrom) == day(mb.ValidFrom) &&
+		day(ma.ValidUntil) == day(mb.ValidUntil) && ma.Context == mb.Context && ma.Attr == mb.Attr &&
+		slices.Equal(ma.Entities, mb.Entities)
 }

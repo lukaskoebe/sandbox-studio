@@ -238,7 +238,7 @@ func (s *Service) switchIn(ctx context.Context, tm store.Teammate, repo *git.Rep
 		files = append(files, memory.IndexFile{Path: d.Path, Doc: d})
 	}
 	if _, err = s.Mem.IndexFiles(ctx, env, memory.TeammateScope(tm.ID), files,
-		memory.IndexOptions{Tier: memory.TierInferred, At: tip.Author.When, Full: true, Carry: carry}); err != nil {
+		memory.IndexOptions{Tier: memory.TierInferred, At: tip.Author.When, Full: true, Carry: carry, Trusted: true}); err != nil {
 		return err
 	}
 	return s.setIndexed(ctx, tm, tip.Hash)
@@ -447,7 +447,7 @@ func (s *Service) evaluate(ctx context.Context, tm store.Teammate, docs map[stri
 		in = append(in, memory.IndexFile{Path: p, Doc: d})
 	}
 	sort.Slice(in, func(i, j int) bool { return in[i].Path < in[j].Path })
-	if _, err := files.IndexFiles(ctx, env.ID, scope, in, memory.IndexOptions{Tier: memory.TierInferred, Full: true, Carry: carry}); err != nil {
+	if _, err := files.IndexFiles(ctx, env.ID, scope, in, memory.IndexOptions{Tier: memory.TierInferred, Full: true, Carry: carry, Trusted: true}); err != nil {
 		return err
 	}
 	db := searcher(s.Mem)

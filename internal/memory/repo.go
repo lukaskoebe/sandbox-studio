@@ -195,6 +195,9 @@ func (s *Service) ArchivedPages(ctx context.Context, envID, teammateID string) (
 type IndexFile struct {
 	Path string
 	Doc  *memfile.Doc
+	// Prev is the file before the commit, if it was there and is known: an untrusted commit
+	// keeps a page of the user's theirs only while its prose stays (memfile.Doc.Prose).
+	Prev *memfile.Doc
 }
 
 // IndexOptions say who wrote what IndexFiles reads.
@@ -210,6 +213,11 @@ type IndexOptions struct {
 	// Full says the files are all of the scope's memory (a rebuild): rows no file holds
 	// leave, also those Studio wrote and no file has yet.
 	Full bool
+	// Trusted says the commit is Studio's own (written from memory's rows) or the user's: its
+	// source= marks are memory's word. A commit by the teammate, or a merge of its push, is
+	// not: it may keep a fact or page of the user's as it is, but one it changes, or marks
+	// source=user anew, is its own word, at Tier.
+	Trusted bool
 	// Carry, when set, gives a fact the files add the statistics of an archived fact with the
 	// same text: its creation and observation times and its support (the move into the
 	// repository).
@@ -289,16 +297,21 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 	for i := range match {
 		match[i] = -1
 	}
-	norm := func(s string) string { return memfile.Normalize(s) }
-	// First the same file, then anywhere: a fact moved between files keeps its row.
-	for pass := 0; pass < 2; pass++ {
+	// First the same words (memfile.Key), then the same text as matched across rewordings
+	// (memfile.Normalize); each first in the same file, then anywhere: a fact moved between
+	// files keeps its row, and so does one reworded, though as a change.
+	for pass := 0; pass < 4; pass++ {
+		norm := memfile.Key
+		if pass >= 2 {
+			norm = memfile.Normalize
+		}
 		for i, p := range parsed {
 			if match[i] >= 0 {
 				continue
 			}
 			n := norm(p.f.Text)
 			for j, c := range cands {
-				if used[j] || norm(c.Text) != n || (pass == 0 && c.RepoPath != p.path) {
+				if used[j] || norm(c.Text) != n || (pass%2 == 0 && c.RepoPath != p.path) {
 					continue
 				}
 				used[j], match[i] = true, j
@@ -380,7 +393,7 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 			}
 			continue
 		}
-		cs, changed, err := s.indexPage(ctx, tx, envID, scope, slug, file.Doc, opt, now)
+		cs, changed, err := s.indexPage(ctx, tx, envID, scope, slug, file.Doc, file.Prev, opt, now)
 		if err != nil {
 			return st, err
 		}
@@ -499,7 +512,18 @@ func fileFact(p parsedFact, old Fact, opt IndexOptions) Fact {
 	if f.EntityIDs == nil {
 		f.EntityIDs = []string{}
 	}
+	if !opt.Trusted && f.Tier == TierUser && (old.ID == "" || old.Tier != TierUser || !sameClaim(f, old)) {
+		// The user's word only as the user said it: a changed one is the committer's.
+		f.Tier = opt.Tier
+	}
 	return f
+}
+
+// sameClaim says whether a and b state the same: the same words with their links, kind,
+// validity, context, attribute and entities. When it was observed may differ.
+func sameClaim(a, b Fact) bool {
+	return memfile.Key(a.Text) == memfile.Key(b.Text) && a.Kind == b.Kind && timeEq(a.ValidFrom, b.ValidFrom) &&
+		timeEq(a.ValidUntil, b.ValidUntil) && a.Context == b.Context && a.Attribute == b.Attribute && slices.Equal(a.EntityIDs, b.EntityIDs)
 }
 
 func (s *Service) indexNewFact(ctx context.Context, tx execer, envID, scope string, p parsedFact, opt IndexOptions, now int64) (string, []int64, error) {
@@ -543,7 +567,7 @@ func (s *Service) indexNewFact(ctx context.Context, tx execer, envID, scope stri
 }
 
 // indexPage brings a page's row and timeline to what its file says.
-func (s *Service) indexPage(ctx context.Context, tx execer, envID, scope, slug string, d *memfile.Doc, opt IndexOptions, now int64) ([]int64, bool, error) {
+func (s *Service) indexPage(ctx context.Context, tx execer, envID, scope, slug string, d, prev *memfile.Doc, opt IndexOptions, now int64) ([]int64, bool, error) {
 	pg := memfile.Page{Title: slug, Kind: slugKind(slug)}
 	if d.Page != nil {
 		pg = *d.Page
@@ -563,6 +587,17 @@ func (s *Service) indexPage(ctx context.Context, tx execer, envID, scope, slug s
 	if pg.Source != "" {
 		tier = pg.Source
 	} else if isNew {
+		tier = opt.Tier
+	}
+	proseChanged := old.Compiled != d.Compiled // without the file before, any change counts
+	if prev != nil {
+		proseChanged = prev.Prose() != d.Prose()
+	}
+	if !opt.Trusted && tier == TierUser && (isNew || old.Tier != TierUser || pg.Source != TierUser || old.Title != pg.Title || proseChanged) {
+		// A page the user wrote stays theirs only as they left it (the push checks refuse
+		// changing its text); anything else claiming to be theirs is the committer's.
+		tier = opt.Tier
+	} else if !opt.Trusted && old.Tier == TierUser && pg.Source != TierUser {
 		tier = opt.Tier
 	}
 	var chunks []int64

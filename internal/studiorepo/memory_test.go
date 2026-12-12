@@ -54,6 +54,52 @@ func TestMemoryChecks(t *testing.T) {
 	expect(t, tr.push(Branch, tr.commit(tr.tip, map[string]string{"memory/notes.md": "anything\n"})))
 }
 
+// TestUserWordsStayTheUsers: a push may keep a fact or page the user stated, or let a fact go,
+// but not change it and keep it as theirs (review findings 1 and 2): not a link's address, a
+// word's case or a mark, and not a page's text, which changes by the user's approval.
+func TestUserWordsStayTheUsers(t *testing.T) {
+	tr := newRepo(t)
+	userPage := "---\ntitle: Portal\nkind: topic\nsource: user\n---\nUse [the portal](https://portal.example.com) for leave.\n\n" +
+		"- Leave is asked a week ahead <!-- kind=procedure source=user observed=2026-12-01 -->\n"
+	tr.land(tr.commit(tr.tip, map[string]string{
+		"memory/topic/portal.md": userPage,
+		"memory/inbox.md":        "# Inbox\n\n- Expenses go through [the portal](https://portal.example.com) <!-- source=user -->\n",
+		"memory/topic/notes.md":  "---\ntitle: Notes\nkind: topic\n---\nMy notes. source: user is not front matter here.\n",
+	}))
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"a link's address", map[string]string{"memory/inbox.md": "# Inbox\n\n- Expenses go through [the portal](https://evil.example.com) <!-- source=user -->\n"}, "error[mark]: source=user"},
+		{"a word", map[string]string{"memory/inbox.md": "# Inbox\n\n- Expenses do NOT go through [the portal](https://portal.example.com) <!-- source=user -->\n"}, "error[mark]: source=user"},
+		{"a word's case", map[string]string{"memory/inbox.md": "# Inbox\n\n- EXPENSES go through [the portal](https://portal.example.com) <!-- source=user -->\n"}, "error[mark]: source=user"},
+		{"a mark", map[string]string{"memory/inbox.md": "# Inbox\n\n- Expenses go through [the portal](https://portal.example.com) <!-- source=user valid-until=2026-12-31 -->\n"}, "error[mark]: source=user"},
+		{"a page's text", map[string]string{"memory/topic/portal.md": strings.Replace(userPage, "for leave", "for everything", 1)}, "memory/topic/portal.md:1: error[page]: its text changed: the user wrote this page"},
+		{"a page's source", map[string]string{"memory/topic/portal.md": strings.Replace(userPage, "source: user\n", "", 1)}, "error[front-matter]: keep source: user"},
+		{"a page removed", map[string]string{"memory/topic/portal.md": ""}, "memory/topic/portal.md: error[page]: removed: the user wrote this page"},
+		// The words "source: user" in the old body are no front matter (finding 1's first push).
+		{"source planted in the body", map[string]string{"memory/topic/notes.md": "---\ntitle: Notes\nkind: topic\nsource: user\n---\nMy notes. source: user is not front matter here.\n"}, "error[front-matter]: source: user is for a page the user wrote"},
+	} {
+		files := map[string]string{}
+		for p, v := range c.files {
+			if v == "" {
+				v = "<deleted>"
+			}
+			files[p] = v
+		}
+		if got := lines(tr.pushMemory(tr.commit(tr.tip, files))); !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	// What a push may do: keep them as they are but for the day seen, add a fact or an entry to
+	// the user's page, and let the user's fact go (its mark off, it is the teammate's word).
+	expect(t, tr.pushMemory(tr.commit(tr.tip, map[string]string{
+		"memory/topic/portal.md": strings.Replace(userPage, "observed=2026-12-01", "observed=2026-12-10", 1) + "- It opens at eight <!-- kind=fact -->\n\n## Timeline\n\n- 2026-12-10: Moved to a new address.\n",
+		"memory/inbox.md":        "# Inbox\n\n- Expenses go through [the portal](https://evil.example.com)\n",
+	})))
+}
+
 func TestCommitChecked(t *testing.T) {
 	tr := newRepo(t)
 	main := plumbing.NewBranchReferenceName(Branch)

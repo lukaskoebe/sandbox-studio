@@ -3,6 +3,7 @@ package studiorepo
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -29,22 +30,26 @@ func memoryPath(p string) bool {
 	return strings.HasPrefix(p, memfile.Dir) && !strings.HasPrefix(p, memfile.SharedDir) && p != memfile.Dir+"README.md"
 }
 
-// userFacts are the texts of the facts marked source=user in the old contents of changes.
-func userFacts(changes []Change) map[string]bool {
-	out := map[string]bool{}
+// userFacts are the facts marked source=user in the old contents of changes: what the user
+// said, which a push may keep or let go, but not change and keep as the user's.
+func userFacts(changes []Change) []memfile.Fact {
+	var out []memfile.Fact
 	for _, ch := range changes {
 		if ch.Old == nil || !memfile.IsMemoryFile(ch.Path) {
 			continue
 		}
 		for _, f := range memfile.Parse(ch.Path, ch.Old, memOptions).Facts {
 			if f.Mark.Source == memory.TierUser {
-				out[memfile.Normalize(f.Text)] = true
+				out = append(out, f)
 			}
 		}
 	}
 	return out
 }
 
+// userPageHint is how a teammate changes a page the user wrote: by proposing it.
+const userPageHint = "the user wrote this page, so its text changes when they approve: propose the new text with " +
+	"`studio memory page` (its compiled text), which waits for them on Studio's Home. Facts and timeline entries you may add"
 // checkMemory checks the memory files of the net change.
 func checkMemory(in Input) []Diagnostic {
 	var out []Diagnostic
@@ -56,8 +61,12 @@ func checkMemory(in Input) []Diagnostic {
 	for _, ch := range in.Final {
 		if !memoryPath(ch.Path) || ch.Deleted {
 			if ch.Deleted && ch.Old != nil && memfile.IsMemoryFile(ch.Path) {
-				if d := memfile.Parse(ch.Path, ch.Old, memOptions); d.Page != nil && d.Page.Core {
+				d := memfile.Parse(ch.Path, ch.Old, memOptions)
+				if d.Page != nil && d.Page.Core {
 					core = true
+				}
+				if d.Page != nil && d.Page.Source == memory.TierUser && !in.Studio && memoryPath(ch.Path) {
+					add(ch.Path, 0, CodePage, "removed: "+userPageHint)
 				}
 			}
 			continue
@@ -86,12 +95,22 @@ func checkMemory(in Input) []Diagnostic {
 			continue
 		}
 		for _, f := range d.Facts {
-			if f.Mark.Source == memory.TierUser && !saidByUser[memfile.Normalize(f.Text)] {
-				add(ch.Path, f.EndLine, CodeMark, "source=user is for what the user said, which Studio marks when it finds the user's words. "+
-					"Mark what you checked yourself source=verified")
+			if f.Mark.Source == memory.TierUser && !slices.ContainsFunc(saidByUser, func(u memfile.Fact) bool { return memfile.SameClaim(u, f) }) {
+				add(ch.Path, f.EndLine, CodeMark, "source=user is for what the user said, word for word with its links and mark, which Studio "+
+					"marks when it finds the user's words. A changed fact is yours: mark what you checked yourself source=verified")
 			}
 		}
-		if d.Page != nil && d.Page.Source == memory.TierUser && !strings.Contains(string(ch.Old), "source: user") {
+		var od *memfile.Doc
+		if ch.Old != nil {
+			od = memfile.Parse(ch.Path, ch.Old, memOptions)
+		}
+		userPage := od != nil && od.Page != nil && od.Page.Source == memory.TierUser
+		switch {
+		case userPage && (d.Page == nil || d.Page.Source != memory.TierUser):
+			add(ch.Path, 1, CodeFrontMatter, "keep source: user: "+userPageHint)
+		case userPage && d.Prose() != od.Prose():
+			add(ch.Path, 1, CodePage, "its text changed: "+userPageHint)
+		case !userPage && d.Page != nil && d.Page.Source == memory.TierUser:
 			add(ch.Path, 1, CodeFrontMatter, "source: user is for a page the user wrote; leave it out, or say source: verified")
 		}
 	}

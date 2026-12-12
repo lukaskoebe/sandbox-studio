@@ -34,7 +34,8 @@ type Want struct {
 }
 
 // Agrees says whether reading fact f gives memory what w has: a field the mark leaves out
-// counts as its default, and for the source and the day observed as whatever memory has.
+// counts as its default, and for the day observed and an inferred source as whatever memory
+// has.
 func Agrees(f Fact, w WantFact) bool {
 	if f.Text != w.Text {
 		return false
@@ -51,6 +52,10 @@ func Agrees(f Fact, w WantFact) bool {
 	case kind != w.Mark.Kind:
 		return false
 	case has(KeySource) && f.Mark.Source != w.Mark.Source:
+		return false
+	case !has(KeySource) && w.Mark.Source != "" && w.Mark.Source != "inferred":
+		// A fact memory holds as the user's or as checked says so in the file, which the push
+		// checks read.
 		return false
 	case has(KeyObserved) && !sameDay(f.Mark.Observed, w.Mark.Observed):
 		return false
@@ -174,7 +179,7 @@ func Reconcile(cur *Doc, want Want, toFile func(string) string) (out []byte, cha
 		}
 	}
 	frontChanged := want.Page != nil && (cur.Page == nil || cur.FrontLines == 0 || cur.Page.Title != want.Page.Title ||
-		cur.Page.Kind != want.Page.Kind || cur.Page.Core != want.Page.Core || (want.Page.Source != "" && cur.Page.Source != want.Page.Source))
+		cur.Page.Kind != want.Page.Kind || cur.Page.Core != want.Page.Core || cur.Page.Source != want.Page.Source)
 	proseChanged := want.Page != nil && strings.TrimSpace(want.Compiled) != cur.Compiled
 
 	if proseChanged {
