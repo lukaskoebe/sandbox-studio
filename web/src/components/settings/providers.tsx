@@ -35,6 +35,7 @@ import { Ident } from "@/components/ident"
 import { SettingsPage } from "@/components/settings/page"
 import { HostLoginOffers, type HostOffer } from "@/components/host-logins"
 import { ProviderDialog } from "@/components/provider-dialog"
+import { ModelPrices } from "@/components/settings/model-prices"
 import { $api, errorMessage, type Provider } from "@/lib/api/client"
 import { harnessLabels, isSubscription, kindLabels } from "@/lib/teammates"
 import { formatAge } from "@/lib/utils"
@@ -208,6 +209,7 @@ export function ProvidersSettings({
             OpenAI, or a model server of your own.
           </EmptyState>
         )}
+        <ModelPrices env={env} />
       </SettingsPage>
       <ProviderDialog
         env={env}
