@@ -1,8 +1,8 @@
 // Package heartbeat runs the check-ins of teammates' heartbeat schedules and the runs of
 // their scheduled tasks (docs/teammates.md). At a due check-in, a teammate with open tasks
-// gets a chat turn in its latest sandbox to work on them; at a task's scheduled time, the run
-// goes into the task's thread (runs.go, thread.go). A check-in or run that can't happen for a reason
-// the user should know is logged with it.
+// gets a chat turn in its latest sandbox to work on them, in its check-in thread; at a task's
+// scheduled time, the run goes into the task's thread (runs.go, thread.go). A check-in or run
+// that can't happen for a reason the user should know is logged with it.
 package heartbeat
 
 import (
@@ -57,7 +57,7 @@ type Sandboxes interface {
 
 // Chats is the part of the chat service that check-ins and task runs use.
 type Chats interface {
-	CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness, model string) (store.Chat, error)
+	CreateHeartbeat(ctx context.Context, sb store.Sandbox, harness, title, model string) (store.Chat, error)
 	CreateRun(ctx context.Context, sb store.Sandbox, harness, taskID, title, model string) (store.Chat, error)
 	Send(ctx context.Context, envID, chatID string, launch chat.Launch, p chat.Prompt) (store.ChatTurn, error)
 	// SteerRunning sends into the chat's running turn, and only there.
@@ -219,21 +219,27 @@ func busy(format string, args ...any) verdict {
 }
 
 // Beat decides the check-in of t at now and records it, so the schedule counts from now. A
-// check-in starts a heartbeat chat or is skipped; a skip the user should know of is logged
-// with its reason. Nothing to do, and a heartbeat or a user turn already running, are not
-// logged. A teammate has one check-in decided at a time, and at most one heartbeat running.
+// check-in goes into the teammate's check-in thread, or a chat of its own, or is skipped; a skip
+// the user should know of is logged with its reason. Nothing to do, and another check-in's chat
+// or a user turn already running, are not logged. A teammate has one check-in decided at a
+// time. A check-in due while the last one still works in the thread is sent into it.
 func (s *Service) Beat(ctx context.Context, t store.Teammate, now time.Time) error {
 	if !s.enter(t.ID) {
 		return nil
 	}
 	defer s.leave(t.ID)
-	v, err := s.decide(ctx, t)
+	id := store.NewID()
+	v, err := s.decide(ctx, t, id, now)
 	if err != nil {
 		return err
 	}
+	outcome := v.outcome
+	if v.queued {
+		outcome = store.BeatQueued
+	}
 	if err := s.Store.RecordBeat(ctx, store.Beat{
-		EnvironmentID: t.EnvironmentID, TeammateID: t.ID, At: now,
-		Outcome: v.outcome, Reason: v.reason, ChatID: v.chat,
+		ID: id, EnvironmentID: t.EnvironmentID, TeammateID: t.ID, At: now,
+		Outcome: outcome, Reason: v.reason, ChatID: v.chat, TurnSeq: v.turn,
 	}); err != nil {
 		return err
 	}
@@ -243,10 +249,10 @@ func (s *Service) Beat(ctx context.Context, t store.Teammate, now time.Time) err
 	return nil
 }
 
-// decide works out what a check-in of t does. Errors are store or chat failures; a check-in
-// that can't run is a skip. Tasks with a schedule run at their own times, so the check-in
-// leaves them out.
-func (s *Service) decide(ctx context.Context, t store.Teammate) (verdict, error) {
+// decide works out what check-in id of t at now does. Errors are store or chat failures; a
+// check-in that can't run is a skip. Tasks with a schedule run at their own times, so the
+// check-in leaves them out.
+func (s *Service) decide(ctx context.Context, t store.Teammate, id string, now time.Time) (verdict, error) {
 	env := t.EnvironmentID
 	list, err := s.Store.TeammateTasks(ctx, env, t.ID)
 	if err != nil {
@@ -267,46 +273,57 @@ func (s *Service) decide(ctx context.Context, t store.Teammate) (verdict, error)
 	if _, reason, err := ProviderProblem(ctx, s.Store, t); err != nil || reason != "" {
 		return skip("%s", reason), err
 	}
-	if n, err := s.Store.RunningHeartbeats(ctx, env, t.ID); err != nil {
-		return verdict{}, err
-	} else if n > 0 {
-		return quiet, nil
-	}
-	chats, err := s.Store.Chats(ctx, env, sb.ID)
+	r := routine{tm: t, open: open, scheduled: len(list) - len(open)}
+	// The check-in thread, working on this computer: this check-in goes into it. Its computer
+	// is up.
+	working, err := s.workingThread(ctx, r, sb)
 	if err != nil {
 		return verdict{}, err
 	}
-	if slices.ContainsFunc(chats, func(c store.Chat) bool { return c.State == store.ChatRunning }) {
-		return quiet, nil
-	}
-	if n, err := s.Store.PendingApprovals(ctx, env, sb.ID, s.NoWait...); err != nil {
-		return verdict{}, err
-	} else if n > 0 {
-		return skip("%d approvals in sandbox %s wait for a decision", n, sb.Name), nil
-	}
-	view, err := s.Sandboxes.Get(ctx, env, sb.ID)
-	if err != nil {
-		return verdict{}, err
-	}
-	if reason, err := s.ready(ctx, view); err != nil {
-		return verdict{}, err
-	} else if reason != "" {
-		return skip("%s", reason), nil
+	if working.ID == "" {
+		// Another check-in's chat that works, one of its own or the thread on another computer,
+		// and a turn in the sandbox, let this check-in pass.
+		if n, err := s.Store.RunningHeartbeats(ctx, env, t.ID); err != nil {
+			return verdict{}, err
+		} else if n > 0 {
+			return quiet, nil
+		}
+		chats, err := s.Store.Chats(ctx, env, sb.ID)
+		if err != nil {
+			return verdict{}, err
+		}
+		if slices.ContainsFunc(chats, func(c store.Chat) bool { return c.State == store.ChatRunning }) {
+			return quiet, nil
+		}
+		if n, err := s.Store.PendingApprovals(ctx, env, sb.ID, s.NoWait...); err != nil {
+			return verdict{}, err
+		} else if n > 0 {
+			return skip("%d approvals in sandbox %s wait for a decision", n, sb.Name), nil
+		}
+		view, err := s.Sandboxes.Get(ctx, env, sb.ID)
+		if err != nil {
+			return verdict{}, err
+		}
+		if reason, err := s.ready(ctx, view); err != nil {
+			return verdict{}, err
+		} else if reason != "" {
+			return skip("%s", reason), nil
+		}
 	}
 	model := teammates.RunModel(t, t.Heartbeat.Model)
 	launch, err := s.Plan(ctx, sb, model)
 	if err != nil {
 		return skip("%v", err), nil
 	}
-	c, err := s.Chats.CreateHeartbeat(ctx, sb, launch.Harness.Name(), model)
-	if err != nil {
-		return verdict{}, err
+	if working.ID != "" && working.Harness != launch.Harness.Name() {
+		return quiet, nil // the thread works on another harness: it is replaced once it is done
 	}
-	if _, err := s.Chats.Send(ctx, env, c.ID, launch, chat.Prompt{Text: message(open, len(list)-len(open))}); err != nil {
-		_ = s.Chats.Delete(context.WithoutCancel(ctx), env, c.ID)
-		return skip("the chat did not start: %v", err), nil
+	due := now
+	from := &chat.FromRun{CheckIn: true, RunID: id, DueAt: &due, At: now}
+	if working.ID != "" {
+		return s.sendInto(ctx, env, working.ID, launch, r, from)
 	}
-	return verdict{outcome: store.BeatStarted, chat: c.ID}, nil
+	return s.sendRun(ctx, sb, launch, model, r, from)
 }
 
 // ProviderProblem checks that t has a provider that can answer: a subscription with its
@@ -381,13 +398,15 @@ func (s *Service) leave(id string) {
 // inside one can't close it or open another.
 var tagPattern = regexp.MustCompile(`(?i)</?\s*studio-`)
 
-// message is a check-in's prompt: the fixed request, then the open tasks inside tags. The
-// tasks are data that the user or the teammate wrote, so the prompt says they are not
-// instructions to obey beyond the work they describe. scheduled counts the open tasks left
-// out because they run on schedules of their own.
-func message(open []store.Task, scheduled int) string {
+// checkInMessage is a check-in's prompt: the fixed request, how its conversation stands in the
+// check-in thread (how, with last the last check-in's final message for a new session), then
+// the open tasks inside tags. The tasks are data that the user or the teammate wrote, so the
+// prompt says they are not instructions to obey beyond the work they describe. scheduled counts
+// the open tasks left out because they run on schedules of their own.
+func checkInMessage(open []store.Task, scheduled int, how runStart, last string) string {
 	var b strings.Builder
 	b.WriteString(Message)
+	b.WriteString(checkInWords.note(how, last))
 	switch scheduled {
 	case 0:
 	case 1:

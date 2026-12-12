@@ -51,7 +51,7 @@ const maxRuns = 1000
 
 // ParseSchedule reads a schedule file at p: comments (#) and blank lines aside, a cron line and
 // an options line. checkIns reads the check-ins' file, whose cron line is every few hours in a
-// window and whose options are model= alone.
+// window and whose options are model=, thread= and quiet.
 func ParseSchedule(p string, b []byte, checkIns bool) (Schedule, []Diagnostic) {
 	var s Schedule
 	var out []Diagnostic
@@ -98,8 +98,8 @@ func ParseSchedule(p string, b []byte, checkIns bool) (Schedule, []Diagnostic) {
 // option reads one option of the options line, or says what is wrong with it.
 func (s *Schedule) option(opt string, checkIns bool) string {
 	key, value, hasValue := strings.Cut(opt, "=")
-	if checkIns && key != "model" {
-		return fmt.Sprintf("%q: the check-ins' options line takes model= alone", opt)
+	if checkIns && key != "model" && key != "thread" && key != "quiet" {
+		return fmt.Sprintf("%q: the check-ins' options line takes model=, thread=same|new and quiet", opt)
 	}
 	switch key {
 	case "until":
@@ -135,6 +135,9 @@ func (s *Schedule) option(opt string, checkIns bool) string {
 		case store.ThreadNew:
 			s.Thread = store.ThreadNew
 		default:
+			if checkIns {
+				return fmt.Sprintf("thread=%s: same, every check-in continues your check-in thread (the default), or new, every check-in opens a thread of its own", value)
+			}
 			return fmt.Sprintf("thread=%s: same, every run continues the task's one thread (the default), or new, every run opens a thread of its own", value)
 		}
 	case "model":
@@ -146,9 +149,6 @@ func (s *Schedule) option(opt string, checkIns bool) string {
 		}
 		s.Model = value
 	default:
-		if checkIns {
-			return fmt.Sprintf("%q: the check-ins' options line takes model= alone", opt)
-		}
 		return fmt.Sprintf("%q is not an option: until=<yyyy-mm-dd> runs=<n> jitter=<minutes>m thread=same|new quiet paused", opt)
 	}
 	return ""
@@ -172,7 +172,7 @@ func parseJitter(v string) (time.Duration, error) {
 func FormatSchedule(s Schedule, checkIns bool) []byte {
 	var b strings.Builder
 	if checkIns {
-		b.WriteString("# When your check-ins run, in Studio's time: every few hours within a window. Options: model=\n")
+		b.WriteString("# When your check-ins run, in Studio's time: every few hours within a window. Options: model= thread= quiet\n")
 	} else {
 		b.WriteString("# When the task runs, in Studio's time: minute hour day month weekday. Options: until= runs= jitter= thread= quiet paused\n")
 	}
@@ -380,7 +380,11 @@ func checkInWindow(e cron.Expr) (from, to, every int, ok bool) {
 // ScheduleOfCheckIns is a teammate's check-ins as tasks/check-ins/schedule has them.
 func ScheduleOfCheckIns(h store.Heartbeat) Schedule {
 	e, _ := cron.Parse("0 " + hourWindow(h.FromHour, h.ToHour, h.EveryHours) + " * * *")
-	return Schedule{Cron: e, Model: h.Model}
+	s := Schedule{Cron: e, Model: h.Model, Quiet: h.Quiet}
+	if h.NewThreads() {
+		s.Thread = store.ThreadNew
+	}
+	return s
 }
 
 // Heartbeat is s as Studio keeps check-ins; ok is false for a line that isn't a window.
@@ -389,7 +393,7 @@ func (s Schedule) Heartbeat() (store.Heartbeat, bool) {
 	if !ok {
 		return store.Heartbeat{}, false
 	}
-	return store.Heartbeat{EveryHours: every, FromHour: from, ToHour: to, Model: s.Model}, true
+	return store.Heartbeat{EveryHours: every, FromHour: from, ToHour: to, Model: s.Model, Thread: s.Thread, Quiet: s.Quiet}, true
 }
 
 // Describe says when s runs in a sentence: "at 07:00 on Monday to Friday, until 2027-01-31".

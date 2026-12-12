@@ -147,7 +147,8 @@ const tasksReadme = "## A task\n\n`tasks/morning-brief/task.md`:\n\n" +
 	"  thread for every run (by default every run continues the task's one thread and your conversation in it), `quiet`\n" +
 	"  tells the user only when a run changed something, `paused` keeps it and stops the runs.\n" +
 	"- `tasks/check-ins/schedule` is when your check-ins run: every few hours within a window, `0 9-17/2 * * *`, and\n" +
-	"  `model=` on the options line. No file, no check-ins.\n" +
+	"  `model=`, `thread=new` (a new thread for every check-in; by default they continue your check-in thread) and `quiet`\n" +
+	"  on the options line. No file, no check-ins.\n" +
 	"- A run's notes go in `tasks/<name>/notes/<yyyy-mm-dd>.md`. Link to other files with relative links; Studio checks\n" +
 	"  that they resolve.\n\n" +
 	"Once the user keeps your settings here, Studio runs what these files say: a push that adds or changes a task.md\n" +

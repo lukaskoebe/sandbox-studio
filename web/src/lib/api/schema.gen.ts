@@ -3794,7 +3794,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Turns the teammate's check-ins on, or changes their schedule: every everyHours hours while the local hour is in [fromHour, toHour). A check-in gives the teammate a chat turn in its latest sandbox when it has open tasks. */
+        /** @description Turns the teammate's check-ins on, or changes their schedule: every everyHours hours while the local hour is in [fromHour, toHour). A check-in gives the teammate a chat turn in its latest sandbox when it has open tasks: in its check-in thread (thread same, the default) or a chat of its own (thread new); quiet check-ins are news only when they changed something. */
         put: operations["setTeammateHeartbeat"];
         post?: never;
         /** @description Turns the teammate's check-ins off. The schedule's window is kept for the next time. */
@@ -3811,7 +3811,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The teammate's logged check-ins, newest first: the heartbeat chats they started, and the ones skipped with why. */
+        /** @description The teammate's logged check-ins, newest first: the ones that went into a chat (started or queued), and the ones skipped with why. */
         get: operations["listHeartbeats"];
         put?: never;
         post?: never;
@@ -5791,14 +5791,24 @@ export interface components {
         Beat: {
             /** Format: date-time */
             at: string;
-            /** @description The heartbeat chat it started */
+            /** @description The chat the check-in went into: the check-in thread, or a chat of its own */
             chatId?: string;
             id: string;
-            /** @enum {string} */
-            outcome: "started" | "skipped";
+            /**
+             * @description queued: the check-in waits in its thread's queue for the turn that runs there
+             * @enum {string}
+             */
+            outcome: "started" | "queued" | "skipped";
+            /** @description The check-in changed nothing: no card, write call, push or file change */
+            quiet?: boolean;
             /** @description Why the check-in was skipped */
             reason?: string;
             teammateId: string;
+            /**
+             * Format: int64
+             * @description The turn of its chat the check-in went into
+             */
+            turnSeq?: number;
         };
         Blocked: {
             /** @description The page's host */
@@ -6219,7 +6229,7 @@ export interface components {
             taskId?: string;
             teammateId: string;
             title: string;
-            /** @description The user named the chat; the agent's titles no longer replace it */
+            /** @description The user named the chat, or it is a teammate's check-in thread; the agent's titles no longer replace it */
             titleSet?: boolean;
             /** Format: date-time */
             updatedAt: string;
@@ -7913,6 +7923,8 @@ export interface components {
              * @description When the run started
              */
             at: string;
+            /** @description The run is a check-in of the teammate's, not a task's run */
+            checkIn?: boolean;
             /** @description Studio's /compact after the run, as the context was half full; no run of its own */
             compact?: boolean;
             /**
@@ -7927,6 +7939,7 @@ export interface components {
             runId: string;
             /** @description The run was due while the last one still worked, and was sent into it */
             steered?: boolean;
+            /** @description The task the run is of; empty for a check-in */
             taskId: string;
         };
         FromScan: {
@@ -8212,6 +8225,13 @@ export interface components {
             fromHour: number;
             /** @description The model the check-ins start on, one the teammate offers; empty for its default */
             model?: string;
+            /** @description A check-in that raised no card, made no write call, pushed nothing and changed no files is quiet: not news */
+            quiet?: boolean;
+            /**
+             * @description same (the default, also when absent): every check-in continues the teammate's check-in thread and the agent's conversation, compacted when it gets long; new: every check-in opens a chat of its own
+             * @enum {string}
+             */
+            thread?: "same" | "new";
             /**
              * Format: int64
              * @description The local hour the check-ins stop before
@@ -11575,10 +11595,10 @@ export interface components {
             at: string;
             chatId?: string;
             /**
-             * @description called: a watch's latest call
+             * @description queued: waiting in its thread's queue; called: a watch's latest call
              * @enum {string}
              */
-            outcome: "started" | "done" | "skipped" | "missed" | "called";
+            outcome: "started" | "queued" | "done" | "skipped" | "missed" | "called";
             quiet?: boolean;
             reason?: string;
         };

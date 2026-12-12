@@ -61,8 +61,8 @@ type UserBody struct {
 	// Scan is set on Studio's word about connections of the computer it refused as part of a
 	// network scan, which it writes into the running chat once per scan.
 	Scan *FromScan `json:"scan,omitempty"`
-	// Run is set on the message of a task's scheduled run, which Studio writes into the task's
-	// thread at its time.
+	// Run is set on the message of a task's scheduled run or a teammate's check-in, which Studio
+	// writes into the task's or the check-ins' thread.
 	Run *FromRun `json:"run,omitempty"`
 	// kept are the attached pictures Studio copied into its chat-images folder for the thread,
 	// recorded once the message is (Service.keepAttached).

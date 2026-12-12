@@ -241,11 +241,12 @@ func (s *Service) CreateTitled(ctx context.Context, sb store.Sandbox, harnessNam
 	return s.create(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harnessName, Title: title})
 }
 
-// CreateHeartbeat adds an idle chat that a heartbeat opens, which the chat list marks as one,
-// on model ("" for the teammate's default).
-func (s *Service) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harnessName, model string) (store.Chat, error) {
+// CreateHeartbeat adds an idle chat that a check-in opens, which the chat list marks as one,
+// on model ("" for the teammate's default). A title stays, as the check-in thread's does; with
+// none, the harness names the chat.
+func (s *Service) CreateHeartbeat(ctx context.Context, sb store.Sandbox, harnessName, title, model string) (store.Chat, error) {
 	return s.create(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: harnessName, Heartbeat: true,
-		Model: model})
+		Title: title, TitleSet: title != "", Model: model})
 }
 
 // CreateRun adds an idle chat for a scheduled run of a task, titled title, which the chat
@@ -471,7 +472,7 @@ type Prompt struct {
 	Suggestion *FromSuggestion
 	// Scan is set on Studio's word about a network scan of the computer's, which it refused.
 	Scan *FromScan
-	// Run is set on a scheduled run's message, which Studio sends into the task's thread.
+	// Run is set on a scheduled run's or a check-in's message, which Studio sends into its thread.
 	Run *FromRun
 	// First puts the prompt at the head of the chat's queue, where it waits: Studio's /compact
 	// right after a run.
@@ -956,8 +957,8 @@ type live struct {
 	// unattended is the agent of a scheduled run or a check-in that nobody sent a message
 	// since: once its turn ended, it is retired after runIdle, not idleTimeout, so it doesn't
 	// hold one of the sandbox's agent slots for long. prompted is set by the first message. A
-	// check-in's agent starts unattended; a scheduled run's message (UserBody.Run) makes the
-	// agent unattended, also in a task's thread that had other turns.
+	// scheduled run's or check-in's message (UserBody.Run) makes the agent unattended, also in a
+	// thread that had other turns; a message of the user's first leaves it a chat's.
 	unattended, prompted bool
 
 	mu     sync.Mutex
@@ -1043,7 +1044,7 @@ func (s *Service) startAgent(ctx context.Context, c store.Chat, launch Launch, r
 		return nil, nil, fmt.Errorf("starting %s's chat agent: %w", h.Name(), err)
 	}
 	l := &live{s: s, envID: c.EnvironmentID, chatID: c.ID, sandboxID: c.SandboxID, harness: h.Name(), textOnly: launch.NoImages, asks: map[string]*ask{}, used: time.Now(),
-		unattended: c.Heartbeat && c.ACPSessionID == ""} // a run's message says so itself (start)
+		unattended: false} // a run's or check-in's message says so itself (start)
 	if j, ok := h.(harness.PromptJoiner); ok {
 		l.joins = j.JoinsPrompts()
 	}
@@ -1798,7 +1799,7 @@ func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []
 	l.used = time.Now()
 	l.idle.Stop()
 	switch {
-	case user.Run != nil: // a scheduled run's own message, also in a thread that had others
+	case user.Run != nil: // a scheduled run's or check-in's own message, also in a thread that had others
 		l.unattended = true
 	case l.prompted: // a message after the run's own: someone works in the chat
 		l.unattended = false

@@ -41,8 +41,9 @@ var Recorded func(sandboxID string, x gateway.Exchange) bool
 // has (POST /api/e2e/chats/{id}/turns). Studio sets it.
 var SeedChat func(ctx context.Context, chatID string, count int) error
 
-// Due makes a task's next run (kind "task") or a pending reminder ("reminder") due now (POST
-// /api/e2e/environments/{env}/due/{kind}/{id}); Studio looks every second in the e2e build.
+// Due makes a task's next run (kind "task"), a pending reminder ("reminder") or a teammate's
+// check-in ("checkin", inside its window) due now (POST /api/e2e/environments/{env}/due/{kind}/{id});
+// Studio looks every second in the e2e build.
 // Studio sets it.
 var Due func(ctx context.Context, envID, kind, id string) error
 

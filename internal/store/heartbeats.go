@@ -17,11 +17,21 @@ type Heartbeat struct {
 	// Model is the model the check-ins' chats start on, one the teammate offers; empty for its
 	// default. A model it no longer offers runs on the default.
 	Model string `json:"model,omitempty" maxLength:"200" doc:"The model the check-ins start on, one the teammate offers; empty for its default"`
+	// Thread is where the check-ins go: ThreadSame (also "") continues the teammate's check-in
+	// thread, and the agent's conversation in it; ThreadNew opens a chat for each.
+	Thread string `json:"thread,omitempty" enum:"same,new" doc:"same (the default, also when absent): every check-in continues the teammate's check-in thread and the agent's conversation, compacted when it gets long; new: every check-in opens a chat of its own"`
+	// Quiet check-ins tell the user only when they changed something, as a quiet schedule's
+	// runs do.
+	Quiet bool `json:"quiet,omitempty" doc:"A check-in that raised no card, made no write call, pushed nothing and changed no files is quiet: not news"`
 }
+
+// NewThreads reports whether every check-in opens a chat of its own.
+func (h *Heartbeat) NewThreads() bool { return h != nil && h.Thread == ThreadNew }
 
 // Beat outcomes.
 const (
 	BeatStarted = "started"
+	BeatQueued  = "queued" // in its thread's queue, behind the turn that runs there
 	BeatSkipped = "skipped"
 )
 
@@ -31,25 +41,33 @@ type Beat struct {
 	EnvironmentID string    `json:"-"`
 	TeammateID    string    `json:"teammateId"`
 	At            time.Time `json:"at"`
-	Outcome       string    `json:"outcome" enum:"started,skipped"`
+	Outcome       string    `json:"outcome" enum:"started,queued,skipped" doc:"queued: the check-in waits in its thread's queue for the turn that runs there"`
 	Reason        string    `json:"reason,omitempty" doc:"Why the check-in was skipped"`
-	ChatID        string    `json:"chatId,omitempty" doc:"The heartbeat chat it started"`
+	ChatID        string    `json:"chatId,omitempty" doc:"The chat the check-in went into: the check-in thread, or a chat of its own"`
+	Quiet         bool      `json:"quiet,omitempty" doc:"The check-in changed nothing: no card, write call, push or file change"`
+	// TurnSeq is the turn of the chat the check-in went into: its own, or the running one it
+	// was sent into; 0 while it waits in the chat's queue.
+	TurnSeq int `json:"turnSeq,omitempty" doc:"The turn of its chat the check-in went into"`
 }
 
 // SetHeartbeat turns a teammate's check-in schedule on, or off with nil. Turning it off keeps
 // the window, so turning it on again restores it only when h gives it.
 func (s *Store) SetHeartbeat(ctx context.Context, envID, id string, h *Heartbeat) (Teammate, error) {
-	every, from, to, model := 0, 0, 0, ""
+	every, from, to, model, thread, quiet := 0, 0, 0, "", "", false
 	if h != nil {
-		every, from, to, model = h.EveryHours, h.FromHour, h.ToHour, h.Model
+		every, from, to, model, quiet = h.EveryHours, h.FromHour, h.ToHour, h.Model, h.Quiet
+		if h.NewThreads() {
+			thread = ThreadNew
+		}
 	}
 	var res sql.Result
 	var err error
 	if h == nil {
 		res, err = s.db.ExecContext(ctx, "UPDATE teammates SET heartbeat_every = 0, updated_at = ? WHERE environment_id = ? AND id = ?", now(), envID, id)
 	} else {
-		res, err = s.db.ExecContext(ctx, "UPDATE teammates SET heartbeat_every = ?, heartbeat_from = ?, heartbeat_to = ?, heartbeat_model = ?, updated_at = ? WHERE environment_id = ? AND id = ?",
-			every, from, to, model, now(), envID, id)
+		res, err = s.db.ExecContext(ctx, `UPDATE teammates SET heartbeat_every = ?, heartbeat_from = ?, heartbeat_to = ?, heartbeat_model = ?,
+			heartbeat_thread = ?, heartbeat_quiet = ?, updated_at = ? WHERE environment_id = ? AND id = ?`,
+			every, from, to, model, thread, quiet, now(), envID, id)
 	}
 	if err != nil {
 		return Teammate{}, err
@@ -61,8 +79,9 @@ func (s *Store) SetHeartbeat(ctx context.Context, envID, id string, h *Heartbeat
 }
 
 // RecordBeat notes a check-in of b's teammate at b.At, which the schedule counts from. A
-// check-in with an outcome is logged as well; one with none (nothing to do) only moves the
-// schedule.
+// check-in with an outcome is logged as well, with b.ID or a new ID; one with none (nothing to
+// do) only moves the schedule. A check-in is logged once its message went into its chat, and its
+// turn may have ended by then: it is as quiet as its message says (SetRunsQuiet).
 func (s *Store) RecordBeat(ctx context.Context, b Beat) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -77,8 +96,12 @@ func (s *Store) RecordBeat(ctx context.Context, b Beat) error {
 		return ErrNotFound
 	}
 	if b.Outcome != "" {
-		_, err = tx.ExecContext(ctx, `INSERT INTO teammate_heartbeats (id, environment_id, teammate_id, at, outcome, reason, chat_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, NewID(), b.EnvironmentID, b.TeammateID, b.At.Unix(), b.Outcome, b.Reason, nullable(b.ChatID))
+		if b.ID == "" {
+			b.ID = NewID()
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO teammate_heartbeats (id, environment_id, teammate_id, at, outcome, reason, chat_id, turn_seq, quiet)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, IFNULL(`+runMessageQuiet+`, 0))`, b.ID, b.EnvironmentID, b.TeammateID, b.At.Unix(), b.Outcome, b.Reason, nullable(b.ChatID),
+			turnSeq(b.TurnSeq), b.ChatID, b.ID)
 		if err != nil {
 			return err
 		}
@@ -91,7 +114,7 @@ func (s *Store) Beats(ctx context.Context, envID, teammateID string, limit int) 
 	if limit <= 0 || limit > 200 {
 		limit = 20
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, environment_id, teammate_id, at, outcome, reason, IFNULL(chat_id, '')
+	rows, err := s.db.QueryContext(ctx, `SELECT id, environment_id, teammate_id, at, outcome, reason, IFNULL(chat_id, ''), quiet, IFNULL(turn_seq, 0)
 		FROM teammate_heartbeats WHERE environment_id = ? AND teammate_id = ? ORDER BY at DESC, rowid DESC LIMIT ?`, envID, teammateID, limit)
 	if err != nil {
 		return nil, err
@@ -101,7 +124,7 @@ func (s *Store) Beats(ctx context.Context, envID, teammateID string, limit int) 
 	for rows.Next() {
 		var b Beat
 		var at int64
-		if err := rows.Scan(&b.ID, &b.EnvironmentID, &b.TeammateID, &at, &b.Outcome, &b.Reason, &b.ChatID); err != nil {
+		if err := rows.Scan(&b.ID, &b.EnvironmentID, &b.TeammateID, &at, &b.Outcome, &b.Reason, &b.ChatID, &b.Quiet, &b.TurnSeq); err != nil {
 			return nil, err
 		}
 		b.At = time.Unix(at, 0)
@@ -115,6 +138,12 @@ func (s *Store) PruneBeats(ctx context.Context, before time.Time, keep int) erro
 	_, err := s.db.ExecContext(ctx, `DELETE FROM teammate_heartbeats WHERE at < ? AND rowid NOT IN (SELECT rowid FROM
 		(SELECT rowid, ROW_NUMBER() OVER (PARTITION BY teammate_id ORDER BY at DESC, rowid DESC) AS n FROM teammate_heartbeats) WHERE n <= ?)`,
 		before.Unix(), keep)
+	return err
+}
+
+// SetHeartbeatChat records the thread a teammate's check-ins continue; "" forgets it.
+func (s *Store) SetHeartbeatChat(ctx context.Context, envID, teammateID, chatID string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE teammates SET heartbeat_chat_id = ? WHERE environment_id = ? AND id = ?", nullable(chatID), envID, teammateID)
 	return err
 }
 

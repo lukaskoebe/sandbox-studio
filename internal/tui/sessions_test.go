@@ -313,7 +313,7 @@ func TestSessionsLoadFromTheServer(t *testing.T) {
 }
 
 // A task's thread that works again, its next scheduled run, keeps the news of the run before:
-// the run may be quiet, and the user hasn't looked yet.
+// the run may be quiet, and the user hasn't looked yet. So does the check-in thread.
 func TestATasksNextRunKeepsItsNews(t *testing.T) {
 	m := withSessions(sampleApp())
 	m.sess.done["chat/c3"] = true
@@ -331,5 +331,12 @@ func TestATasksNextRunKeepsItsNews(t *testing.T) {
 	m.sessionsRead(sessionsLoaded{at: m.now, terms: m.sess.terms, chats: chats})
 	if m.sess.done["chat/c1"] {
 		t.Fatal("a chat working again is still done")
+	}
+	// The check-in thread is a thread of runs too: its next check-in may be quiet.
+	chats["sb1"][0].Heartbeat = true
+	m.sess.done["chat/c1"] = true
+	m.sessionsRead(sessionsLoaded{at: m.now, terms: m.sess.terms, chats: chats})
+	if !m.sess.done["chat/c1"] {
+		t.Fatal("the next check-in took the news of the last away")
 	}
 }

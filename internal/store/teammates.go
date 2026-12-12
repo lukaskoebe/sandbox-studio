@@ -351,23 +351,27 @@ type Teammate struct {
 	Heartbeat *Heartbeat `json:"heartbeat,omitempty"`
 	// HeartbeatAt is the last check-in of any outcome, which the schedule counts from.
 	HeartbeatAt time.Time `json:"-"`
+	// HeartbeatChatID is the thread the check-ins continue, for check-ins whose thread is same;
+	// empty until the first check-in opens it, and once the chat is deleted.
+	HeartbeatChatID string `json:"-"`
 }
 
 // teammateCols selects a teammate; provider_id reads as "" for a teammate without a provider.
-const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream, studio_repo, memory_storage, settings_storage"
+const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, heartbeat_thread, heartbeat_quiet, IFNULL(heartbeat_chat_id, ''), browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream, studio_repo, memory_storage, settings_storage"
 
 func scanTeammate(row interface{ Scan(...any) error }) (Teammate, error) {
 	var p Teammate
 	var created, updated, beat int64
 	var every, from, to int
-	var models, beatModel string
-	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo, &p.MemoryStorage, &p.SettingsStorage)
+	var models, beatModel, beatThread string
+	var beatQuiet bool
+	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &beatThread, &beatQuiet, &p.HeartbeatChatID, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo, &p.MemoryStorage, &p.SettingsStorage)
 	p.Models = []string{}
 	if err == nil {
 		err = json.Unmarshal([]byte(models), &p.Models)
 	}
 	if every > 0 {
-		p.Heartbeat = &Heartbeat{EveryHours: every, FromHour: from, ToHour: to, Model: beatModel}
+		p.Heartbeat = &Heartbeat{EveryHours: every, FromHour: from, ToHour: to, Model: beatModel, Thread: beatThread, Quiet: beatQuiet}
 	}
 	p.CreatedAt, p.UpdatedAt = time.Unix(created, 0), time.Unix(updated, 0)
 	p.HeartbeatAt = time.Unix(beat, 0)

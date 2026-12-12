@@ -446,7 +446,7 @@ func TestLand(t *testing.T) {
 	f.edit(map[string]string{
 		studiorepo.SoulFile:            "Be terse.\n",
 		studiorepo.SettingsFile:        string(studiorepo.FormatSettings(set)),
-		studiorepo.CheckInsFile:        "0 8-17/3 * * *\nmodel=model-b\n",
+		studiorepo.CheckInsFile:        "0 8-17/3 * * *\nmodel=model-b thread=new quiet\n",
 		studiorepo.RulesFile:           "rules:\n  - host: api.example.com\n    ports: [443]\n    note: new note\n  - host: new.example.com\n    action: deny\n",
 		"tasks/weekly-report/schedule": "30 7 * * 1-5\njitter=0 quiet\n",
 		"tasks/weekly-report/task.md":  "---\ntitle: Weekly report\nmodel: model-b\n---\nSum up the week.\n",
@@ -456,7 +456,7 @@ func TestLand(t *testing.T) {
 	if tm.Soul != "Be terse.\n" || tm.Role != "Writer" || len(tm.Models) != 1 || tm.Models[0] != "model-b" {
 		t.Errorf("teammate: soul %q role %q models %v", tm.Soul, tm.Role, tm.Models)
 	}
-	if tm.Heartbeat == nil || *tm.Heartbeat != (store.Heartbeat{EveryHours: 3, FromHour: 8, ToHour: 18, Model: "model-b"}) {
+	if tm.Heartbeat == nil || *tm.Heartbeat != (store.Heartbeat{EveryHours: 3, FromHour: 8, ToHour: 18, Model: "model-b", Thread: store.ThreadNew, Quiet: true}) {
 		t.Errorf("heartbeat %+v", tm.Heartbeat)
 	}
 	rules, _ := f.st.Rules(f.ctx, f.env)

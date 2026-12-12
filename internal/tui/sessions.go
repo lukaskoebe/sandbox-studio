@@ -218,9 +218,9 @@ func (m *app) sessionsRead(msg sessionsLoaded) {
 			x.kind == sessionAgent && x.term.State == sandboxes.TerminalWorking
 		if busy {
 			working[x.id()] = true
-			// A task's next run in its thread may be quiet: it doesn't take away news that
-			// wasn't seen.
-			if x.kind != sessionChat || x.chat.TaskID == "" {
+			// A task's next run, or the next check-in, in its thread may be quiet: it doesn't
+			// take away news that wasn't seen.
+			if x.kind != sessionChat || x.chat.TaskID == "" && !x.chat.Heartbeat {
 				delete(s.done, x.id())
 			}
 			continue

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The pre-018 schema with personas: everything a persona owned must survive the rename to
@@ -1026,5 +1027,49 @@ func TestMigrateTaskThreads(t *testing.T) {
 	}
 	if runs, _ = s.TaskRuns(ctx, "env", "task", 10); len(runs) != 3 || runs[0].Outcome != RunSkipped {
 		t.Fatalf("the pinned schedule's end: %+v", runs)
+	}
+}
+
+// Migration 111 lets check-ins continue a thread: an existing teammate's check-ins continue
+// one (thread same) and aren't quiet, its logged check-ins come through, and a check-in may be
+// queued.
+func TestMigrateCheckInThreads(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", "file::memory:?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	t.Cleanup(func() { s.Close() })
+	if err := s.migrateTo(ctx, 109); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO environments (id, name, created_at) VALUES ('env', 'Work', 1)`,
+		`INSERT INTO teammates (id, environment_id, name, role, soul, harness, model, git_name, git_email, created_at, updated_at, heartbeat_every, heartbeat_from, heartbeat_to)
+		 VALUES ('ada', 'env', 'Ada', '', '', 'claude', '', 'Ada', 'ada@agents.invalid', 1, 1, 4, 9, 18)`,
+		`INSERT INTO teammate_heartbeats (id, environment_id, teammate_id, at, outcome, reason) VALUES ('b1', 'env', 'ada', 5, 'skipped', 'no sandbox')`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := s.migrateTo(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	tm, err := s.Teammate(ctx, "env", "ada")
+	if err != nil || tm.Heartbeat == nil || tm.Heartbeat.NewThreads() || tm.Heartbeat.Quiet || tm.HeartbeatChatID != "" {
+		t.Fatalf("teammate: %+v %v", tm.Heartbeat, err)
+	}
+	beats, err := s.Beats(ctx, "env", "ada", 10)
+	if err != nil || len(beats) != 1 || beats[0].ID != "b1" || beats[0].Reason != "no sandbox" || beats[0].Quiet || beats[0].TurnSeq != 0 {
+		t.Fatalf("beats: %+v %v", beats, err)
+	}
+	if err := s.RecordBeat(ctx, Beat{ID: "b2", EnvironmentID: "env", TeammateID: "ada", At: time.Unix(7, 0), Outcome: BeatQueued}); err != nil {
+		t.Fatalf("a queued check-in: %v", err)
+	}
+	if runs, err := s.QueuedRuns(ctx); err != nil || len(runs) != 1 || runs[0].ID != "b2" {
+		t.Fatalf("queued: %+v %v", runs, err)
 	}
 }

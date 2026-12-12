@@ -1272,13 +1272,17 @@ func TestUnattendedAgentIsReleasedAfterItsTurn(t *testing.T) {
 	}})
 	f.wait(t, f.send(t, "Hello").ID)
 	ctx := context.Background()
-	beat, err := f.s.CreateHeartbeat(ctx, f.sb, "opencode", "")
+	beat, err := f.s.CreateHeartbeat(ctx, f.sb, "opencode", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	chat := f.chat
 	f.chat = beat
-	f.wait(t, f.send(t, "Check in").ID)
+	turn, err := f.s.Send(ctx, f.sb.EnvironmentID, beat.ID, f.launch(), Prompt{Text: "Check in", Run: &FromRun{CheckIn: true, RunID: "b1", At: time.Now()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t, turn.ID)
 	deadline := time.Now().Add(5 * time.Second)
 	for f.s.get(beat.ID) != nil {
 		if time.Now().After(deadline) {
@@ -1291,16 +1295,26 @@ func TestUnattendedAgentIsReleasedAfterItsTurn(t *testing.T) {
 	}
 }
 
-// In a task's thread, each run's message makes its agent unattended again, though the chat has
-// a session, and NewSession starts the next run's agent without it; a message of the user's lets
-// the agent rest as a chat's.
+// In a task's thread, or the check-in thread, each run's message makes its agent unattended
+// again, though the chat has a session, and NewSession starts the next run's agent without it; a
+// message of the user's lets the agent rest as a chat's.
 func TestThreadRunsReleaseTheirAgent(t *testing.T) {
+	t.Run("a task's thread", func(t *testing.T) { testThreadRunsReleaseTheirAgent(t, false) })
+	t.Run("the check-in thread", func(t *testing.T) { testThreadRunsReleaseTheirAgent(t, true) })
+}
+
+func testThreadRunsReleaseTheirAgent(t *testing.T, checkIn bool) {
 	defer func(d time.Duration) { runIdle = d }(runIdle)
 	runIdle = 50 * time.Millisecond
 	done := `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}`
 	f := newFixture(t, &acptest.Agent{SessionID: "ses_1", Turns: []acptest.Turn{{Steps: steps(done)}, {Steps: steps(done)}, {Steps: steps(done)}}})
 	ctx := context.Background()
 	thread, err := f.s.CreateRun(ctx, f.sb, "opencode", "task1", "Inbox", "")
+	from := FromRun{TaskID: "task1"}
+	if checkIn {
+		thread, err = f.s.CreateHeartbeat(ctx, f.sb, "opencode", "Check-ins", "")
+		from = FromRun{CheckIn: true}
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1318,7 +1332,9 @@ func TestThreadRunsReleaseTheirAgent(t *testing.T) {
 	}
 	run := func(id string) {
 		t.Helper()
-		turn, err := f.s.Send(ctx, f.sb.EnvironmentID, thread.ID, f.launch(), Prompt{Text: "Scheduled run", Run: &FromRun{TaskID: "task1", RunID: id, At: time.Now()}})
+		run := from
+		run.RunID, run.At = id, time.Now()
+		turn, err := f.s.Send(ctx, f.sb.EnvironmentID, thread.ID, f.launch(), Prompt{Text: "Scheduled run", Run: &run})
 		if err != nil {
 			t.Fatal(err)
 		}

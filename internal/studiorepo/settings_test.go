@@ -41,7 +41,7 @@ func TestSettingsChecks(t *testing.T) {
 	// On a propose/ branch, gated files are taken and their contents checked.
 	bad := tr.commit(base, map[string]string{
 		"tasks/brief/schedule":     "0 7 * * 1-5 *\nuntil=2027-13-01 often thread=some\n",
-		CheckInsFile:               "*/30 * * * *\nquiet\n",
+		CheckInsFile:               "*/30 * * * *\nquiet paused thread=old\n",
 		SettingsFile:               "model: deep\nsecurity: lax\ncolour: blue\n",
 		RulesFile:                  "rules:\n  - host: 'bad host'\n  - host: api.example.com\n    action: proxy\n",
 		"tasks/new/schedule":       "0 9 * * *\n",
@@ -53,7 +53,8 @@ func TestSettingsChecks(t *testing.T) {
 		`tasks/brief/schedule:2: error[cron]: "often" is not an option`,
 		"tasks/brief/schedule:2: error[cron]: thread=some: same, every run continues the task's one thread",
 		"tasks/check-ins/schedule:1: error[cron]: check-ins run every few hours within a window",
-		`tasks/check-ins/schedule:2: error[cron]: "quiet": the check-ins' options line takes model= alone`,
+		`tasks/check-ins/schedule:2: error[cron]: "paused": the check-ins' options line takes model=, thread=same|new and quiet`,
+		"tasks/check-ins/schedule:2: error[cron]: thread=old: same, every check-in continues your check-in thread",
 		"teammate.yaml:3: error[yaml]: field colour is not a setting",
 		"network/rules.yaml:2: error[yaml]: rule 1 (bad host)",
 		"network/rules.yaml:3: error[yaml]: rule 2 (api.example.com): action is allow or deny",
@@ -152,14 +153,22 @@ func TestScheduleRoundTrip(t *testing.T) {
 	if s.Cron.String() != "0 7 * * 1,0" {
 		t.Errorf("days: %s", s.Cron)
 	}
-	h := store.Heartbeat{EveryHours: 2, FromHour: 9, ToHour: 18, Model: "fast"}
-	file := FormatSchedule(ScheduleOfCheckIns(h), true)
-	if !strings.Contains(string(file), "\n0 9-17/2 * * *\nmodel=fast\n") {
-		t.Errorf("check-ins: %q", file)
+	// Check-ins take model=, thread= and quiet; thread=same is the default, also there.
+	for line, h := range map[string]store.Heartbeat{
+		"model=fast":                  {EveryHours: 2, FromHour: 9, ToHour: 18, Model: "fast"},
+		"thread=new quiet model=fast": {EveryHours: 2, FromHour: 9, ToHour: 18, Model: "fast", Thread: store.ThreadNew, Quiet: true},
+	} {
+		file := FormatSchedule(ScheduleOfCheckIns(h), true)
+		if !strings.Contains(string(file), "\n0 9-17/2 * * *\n"+line+"\n") {
+			t.Errorf("check-ins: %q", file)
+		}
+		back, ds := ParseSchedule(CheckInsFile, file, true)
+		if got, ok := back.Heartbeat(); len(ds) > 0 || !ok || got != h {
+			t.Errorf("check-ins back: %+v %v %s", got, ok, lines(ds))
+		}
 	}
-	back, ds := ParseSchedule(CheckInsFile, file, true)
-	if got, ok := back.Heartbeat(); len(ds) > 0 || !ok || got != h {
-		t.Errorf("check-ins back: %+v %v %s", got, ok, lines(ds))
+	if s, ds := ParseSchedule(CheckInsFile, []byte("0 9-17/2 * * *\nthread=same\n"), true); len(ds) > 0 || s.Thread != "" {
+		t.Errorf("check-ins thread=same: %+v %s", s, lines(ds))
 	}
 }
 

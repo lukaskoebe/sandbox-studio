@@ -45,8 +45,9 @@ type Chat struct {
 	// Model is the model the chat runs on, one its teammate offers; empty is the teammate's
 	// default.
 	Model string `json:"model,omitempty" doc:"The model the chat runs on from its next message; empty is the teammate's default"`
-	// TitleSet marks a title the user gave the chat, which the agent's titles don't replace.
-	TitleSet bool `json:"titleSet,omitempty" doc:"The user named the chat; the agent's titles no longer replace it"`
+	// TitleSet marks a title the user gave the chat, or Studio gave a teammate's check-in
+	// thread, which the agent's titles don't replace.
+	TitleSet bool `json:"titleSet,omitempty" doc:"The user named the chat, or it is a teammate's check-in thread; the agent's titles no longer replace it"`
 	// Quiet marks the chat of a scheduled run that changed nothing the user must see, of a
 	// schedule that only tells the user when something changed (scheduled-tasks.md).
 	Quiet bool `json:"quiet,omitempty" doc:"A quiet scheduled run: it raised no card, made no write call, pushed nothing and changed no files, so it isn't news"`
@@ -174,14 +175,15 @@ func (s *Store) inChatTx(ctx context.Context, chatID string, fn func(tx *sql.Tx,
 	return tx.Commit()
 }
 
-// CreateChat inserts c, an idle chat; the store picks its ID unless c has one.
+// CreateChat inserts c, an idle chat; the store picks its ID unless c has one. With TitleSet,
+// its title stays as the harness names the chat.
 func (s *Store) CreateChat(ctx context.Context, c Chat) (Chat, error) {
 	if c.ID == "" {
 		c.ID = NewID()
 	}
 	t := now()
-	_, err := s.db.ExecContext(ctx, "INSERT INTO chats (id, environment_id, sandbox_id, teammate_id, harness, title, state, rev, created_at, updated_at, heartbeat, task_id, model) VALUES (?, ?, ?, ?, ?, ?, 'idle', 1, ?, ?, ?, ?, ?)",
-		c.ID, c.EnvironmentID, c.SandboxID, c.TeammateID, c.Harness, c.Title, t, t, c.Heartbeat, c.TaskID, c.Model)
+	_, err := s.db.ExecContext(ctx, "INSERT INTO chats (id, environment_id, sandbox_id, teammate_id, harness, title, state, rev, created_at, updated_at, heartbeat, task_id, model, title_set) VALUES (?, ?, ?, ?, ?, ?, 'idle', 1, ?, ?, ?, ?, ?, ?)",
+		c.ID, c.EnvironmentID, c.SandboxID, c.TeammateID, c.Harness, c.Title, t, t, c.Heartbeat, c.TaskID, c.Model, c.TitleSet)
 	if err != nil {
 		return c, err
 	}

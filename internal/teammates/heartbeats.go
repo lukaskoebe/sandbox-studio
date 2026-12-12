@@ -19,6 +19,8 @@ func CheckHeartbeat(h store.Heartbeat) error {
 		return fmt.Errorf("%w: the window ends at an hour from 1 to 24", ErrInvalid)
 	case h.FromHour >= h.ToHour:
 		return fmt.Errorf("%w: the window must end after it starts", ErrInvalid)
+	case h.Thread != "" && h.Thread != store.ThreadSame && h.Thread != store.ThreadNew:
+		return fmt.Errorf("%w: thread is same or new", ErrInvalid)
 	}
 	return nil
 }

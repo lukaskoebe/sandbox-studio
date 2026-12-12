@@ -266,6 +266,8 @@ func registerControl(mux *http.ServeMux, st *store.Store, engine *policy.Engine,
 			return st.SetTaskNextRun(ctx, envID, id, &now)
 		case "reminder":
 			return st.SetReminderDue(ctx, envID, id, now)
+		case "checkin": // a teammate's check-ins, due once the last is a day back
+			return st.RecordBeat(ctx, store.Beat{EnvironmentID: envID, TeammateID: id, At: now.Add(-24 * time.Hour)})
 		}
 		return fmt.Errorf("nothing of kind %q comes due", kind)
 	}

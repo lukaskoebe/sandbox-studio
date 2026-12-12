@@ -11,18 +11,18 @@ import (
 
 // TurnEnded is told that a turn of a chat ended, before the chat is idle again
 // (chat.Service.OnTurnEnd); changed says whether it changed the sandbox's files, or may have.
-// It reports whether the turn is news the user is told of: a quiet run and Studio's own
-// /compact aren't.
+// It reports whether the turn is news the user is told of: a quiet run or check-in and Studio's
+// own /compact aren't.
 //
-// Quiet is judged per run: the turn a scheduled run of a quiet schedule started is quiet when
-// Studio's own records show it did nothing the user must see: it ended normally, raised no card,
-// called no MCP tool that doesn't only read, pushed nothing and changed no files. The agent's
-// word doesn't count. Its run, its message in the thread and the thread are marked quiet; a
-// thread is as quiet as its latest run. A later turn of the user's or the agent's own in the
-// thread ends the quiet. A run that left the context at least half full is followed by
-// Studio's /compact (thread.go).
+// Quiet is judged per run: the turn a scheduled run of a quiet schedule, or a check-in of quiet
+// check-ins, started is quiet when Studio's own records show it did nothing the user must see:
+// it ended normally, raised no card, called no MCP tool that doesn't only read, pushed nothing
+// and changed no files. The agent's word doesn't count. Its run, its message in the thread and
+// the thread are marked quiet; a thread is as quiet as its latest run. A later turn of the
+// user's or the agent's own in the thread ends the quiet. A run that left the context at least
+// half full is followed by Studio's /compact (thread.go).
 func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) bool {
-	if c.TaskID == "" {
+	if c.TaskID == "" && !c.Heartbeat {
 		return true
 	}
 	ctx := context.Background()
@@ -37,7 +37,7 @@ func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) bool {
 	if len(runs) == 0 {
 		// The user's turn, or the agent's own, in the thread: its latest run isn't quiet now.
 		if c.Quiet {
-			if last, err := s.Store.LastTaskRunOfChat(ctx, c.EnvironmentID, c.ID); err == nil {
+			if last, err := s.Store.LastRunOfChat(ctx, c.EnvironmentID, c.ID); err == nil {
 				s.markRuns(ctx, c, []string{last.ID}, false)
 			}
 		}
@@ -49,7 +49,7 @@ func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) bool {
 	ids := make([]string, len(runs))
 	for i, r := range runs {
 		ids[i] = r.RunID
-		if err := s.Store.SetTaskRunTurn(ctx, c.EnvironmentID, r.RunID, t.Seq); err != nil {
+		if err := s.Store.SetRunTurn(ctx, c.EnvironmentID, r.RunID, t.Seq); err != nil {
 			s.log().Warn("task runs: record a run's turn", "chat", c.ID, "err", err)
 		}
 	}
@@ -98,15 +98,15 @@ func (s *Service) turnRuns(ctx context.Context, c store.Chat, t store.ChatTurn) 
 
 func (s *Service) markRuns(ctx context.Context, c store.Chat, ids []string, quiet bool) {
 	if err := s.Chats.MarkRuns(ctx, c.EnvironmentID, c.ID, ids, quiet); err != nil {
-		s.log().Warn("task runs: mark runs quiet", "chat", c.ID, "quiet", quiet, "err", err)
+		s.log().Warn("runs: mark runs quiet", "chat", c.ID, "quiet", quiet, "err", err)
 		return
 	}
 	s.publish(c.EnvironmentID)
 }
 
 // quiet decides whether turn t of chat c, which runs started, was quiet: each is a scheduled
-// run of a quiet schedule (Run now is the user's ask, so it is news), and the turn did nothing
-// the user must see.
+// run of a quiet schedule, or a check-in of quiet check-ins (Run now is the user's ask, so it is
+// news), and the turn did nothing the user must see.
 func (s *Service) quiet(ctx context.Context, c store.Chat, t store.ChatTurn, changed bool, runs []chat.FromRun) (bool, error) {
 	if changed || t.StopReason != acp.StopEndTurn {
 		return false, nil
@@ -116,11 +116,7 @@ func (s *Service) quiet(ctx context.Context, c store.Chat, t store.ChatTurn, cha
 			return false, nil
 		}
 	}
-	task, err := s.Store.Task(ctx, c.EnvironmentID, runs[0].TaskID)
-	if errors.Is(err, store.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil || task.Schedule == nil || !task.Schedule.Quiet {
+	if quiet, err := s.quietRoutine(ctx, c, runs[0]); err != nil || !quiet {
 		return false, err
 	}
 	to := s.now()
@@ -129,4 +125,21 @@ func (s *Service) quiet(ctx context.Context, c store.Chat, t store.ChatTurn, cha
 	}
 	facts, err := s.Store.RunFacts(ctx, c.EnvironmentID, c.SandboxID, t.StartedAt, to)
 	return err == nil && !facts.Any(), err
+}
+
+// quietRoutine reports whether run's routine tells the user only when something changed: the
+// task's schedule, or the teammate's check-ins.
+func (s *Service) quietRoutine(ctx context.Context, c store.Chat, run chat.FromRun) (bool, error) {
+	if run.CheckIn {
+		tm, err := s.Store.Teammate(ctx, c.EnvironmentID, c.TeammateID)
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil && tm.Heartbeat != nil && tm.Heartbeat.Quiet, err
+	}
+	task, err := s.Store.Task(ctx, c.EnvironmentID, run.TaskID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && task.Schedule != nil && task.Schedule.Quiet, err
 }

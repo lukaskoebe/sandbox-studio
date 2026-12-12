@@ -137,7 +137,8 @@ func (s *Server) registerTasks(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "setTeammateHeartbeat", Method: http.MethodPut, Path: "/api/environments/{env}/teammates/{id}/heartbeat", Tags: []string{"teammates"},
 		Description: "Turns the teammate's check-ins on, or changes their schedule: every everyHours hours while the local hour is in " +
-			"[fromHour, toHour). A check-in gives the teammate a chat turn in its latest sandbox when it has open tasks.",
+			"[fromHour, toHour). A check-in gives the teammate a chat turn in its latest sandbox when it has open tasks: in its check-in " +
+			"thread (thread same, the default) or a chat of its own (thread new); quiet check-ins are news only when they changed something.",
 	}, func(ctx context.Context, in *heartbeatIn) (*struct{ Body store.Teammate }, error) {
 		if err := teammates.CheckHeartbeat(in.Body); err != nil {
 			return nil, apiError(err)
@@ -178,7 +179,7 @@ func (s *Server) registerTasks(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "listHeartbeats", Method: http.MethodGet, Path: "/api/environments/{env}/teammates/{id}/heartbeats", Tags: []string{"teammates"},
-		Description: "The teammate's logged check-ins, newest first: the heartbeat chats they started, and the ones skipped with why.",
+		Description: "The teammate's logged check-ins, newest first: the ones that went into a chat (started or queued), and the ones skipped with why.",
 	}, func(ctx context.Context, in *teammatePath) (*struct{ Body []store.Beat }, error) {
 		list, err := s.Store.Beats(ctx, in.Env, in.ID, 20)
 		return &struct{ Body []store.Beat }{list}, apiError(err)

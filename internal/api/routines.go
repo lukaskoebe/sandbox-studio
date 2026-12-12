@@ -56,7 +56,7 @@ type Routine struct {
 // RoutineRun is what a routine last did.
 type RoutineRun struct {
 	At      time.Time `json:"at"`
-	Outcome string    `json:"outcome" enum:"started,done,skipped,missed,called" doc:"called: a watch's latest call"`
+	Outcome string    `json:"outcome" enum:"started,queued,done,skipped,missed,called" doc:"queued: waiting in its thread's queue; called: a watch's latest call"`
 	Reason  string    `json:"reason,omitempty"`
 	ChatID  string    `json:"chatId,omitempty"`
 	Quiet   bool      `json:"quiet,omitempty"`
@@ -131,7 +131,7 @@ func (s *Server) routines(ctx context.Context, env, teammateID string) ([]Routin
 				return nil, err
 			} else if len(beats) > 0 {
 				b := beats[0]
-				r.Last = &RoutineRun{At: b.At, Outcome: b.Outcome, Reason: b.Reason, ChatID: b.ChatID}
+				r.Last = &RoutineRun{At: b.At, Outcome: b.Outcome, Reason: b.Reason, ChatID: b.ChatID, Quiet: b.Quiet}
 			}
 			out = append(out, r)
 		}

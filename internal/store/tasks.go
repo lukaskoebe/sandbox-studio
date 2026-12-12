@@ -407,7 +407,7 @@ func (s *Store) StartTask(ctx context.Context, envID, id string) error {
 }
 
 // AddTaskRun logs a run of a task. A run is logged once its message went into its chat, and
-// its turn may have ended by then: the run is as quiet as its message says (SetTaskRunsQuiet).
+// its turn may have ended by then: the run is as quiet as its message says (SetRunsQuiet).
 func (s *Store) AddTaskRun(ctx context.Context, r TaskRun) (TaskRun, error) {
 	if r.ID == "" {
 		r.ID = NewID()
@@ -479,84 +479,6 @@ func (s *Store) PruneTaskRuns(ctx context.Context, before time.Time, keep int) e
 		(SELECT rowid, ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY at DESC, rowid DESC) AS n FROM task_runs) WHERE n <= ?)`,
 		before.Unix(), max(keep, 1))
 	return err
-}
-
-// LastTaskRunOfChat returns the latest logged run that went into a chat.
-func (s *Store) LastTaskRunOfChat(ctx context.Context, envID, chatID string) (TaskRun, error) {
-	runs, err := s.taskRuns(ctx, "r.environment_id = ? AND r.chat_id = ? AND r.outcome IN (?, ?)", 1, envID, chatID, RunStarted, RunDone)
-	if err == nil && len(runs) == 0 {
-		err = ErrNotFound
-	}
-	if err != nil {
-		return TaskRun{}, err
-	}
-	return runs[0], nil
-}
-
-// SetTaskRunTurn records the turn of its chat a run went into; a queued run left the chat's
-// queue, and started.
-func (s *Store) SetTaskRunTurn(ctx context.Context, envID, runID string, seq int) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE task_runs SET turn_seq = ?, outcome = CASE WHEN outcome = ? THEN ? ELSE outcome END WHERE environment_id = ? AND id = ?",
-		turnSeq(seq), RunQueued, RunStarted, envID, runID)
-	return err
-}
-
-// QueuedTaskRuns lists the runs that wait in their thread's queue, in every environment.
-func (s *Store) QueuedTaskRuns(ctx context.Context) ([]TaskRun, error) {
-	return s.taskRuns(ctx, "r.outcome = ?", 1000, RunQueued)
-}
-
-// SkipQueuedTaskRun logs a run that waited in its thread's queue skipped, with why, unless it
-// left the queue meanwhile. It reports whether it did.
-func (s *Store) SkipQueuedTaskRun(ctx context.Context, envID, runID, reason string) (bool, error) {
-	res, err := s.db.ExecContext(ctx, "UPDATE task_runs SET outcome = ?, reason = ? WHERE environment_id = ? AND id = ? AND outcome = ?",
-		RunSkipped, reason, envID, runID, RunQueued)
-	if err != nil {
-		return false, err
-	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
-}
-
-// RunMessageTurn returns the seq of the turn of a chat that the message of run runID went into;
-// ErrNotFound while there is none.
-func (s *Store) RunMessageTurn(ctx context.Context, chatID, runID string) (int, error) {
-	var seq int
-	err := s.db.QueryRowContext(ctx, `SELECT t.seq FROM chat_items i JOIN chat_turns t ON t.id = i.turn_id WHERE i.chat_id = ? AND i.kind = 'user'
-		AND json_valid(CAST(i.body AS TEXT)) AND json_extract(CAST(i.body AS TEXT), '$.run.runId') = ? ORDER BY i.seq LIMIT 1`, chatID, runID).Scan(&seq)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
-	}
-	return seq, err
-}
-
-// SetTaskRunsQuiet marks runs that went into a chat quiet, or not, with the messages that
-// started them in the chat (their body's run.quiet) and the chat itself: a chat is as quiet as
-// the latest run that went into it. The chat's rev moves, so its followers see the change.
-func (s *Store) SetTaskRunsQuiet(ctx context.Context, envID, chatID string, runIDs []string, quiet bool) error {
-	return s.inChatTx(ctx, chatID, func(tx *sql.Tx, rev int64) error {
-		for _, id := range runIDs {
-			if _, err := tx.ExecContext(ctx, "UPDATE task_runs SET quiet = ? WHERE environment_id = ? AND chat_id = ? AND id = ?", quiet, envID, chatID, id); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE chat_items SET body = CAST(json_set(CAST(body AS TEXT), '$.run.quiet', json(?)) AS BLOB), rev = ?, updated_at = ?
-				WHERE chat_id = ? AND kind = 'user' AND json_extract(CAST(body AS TEXT), '$.run.runId') = ?`,
-				map[bool]string{true: "true", false: "false"}[quiet], rev, now(), chatID, id); err != nil {
-				return err
-			}
-		}
-		// A chat that turns quiet keeps the rev of the news before its quiet runs: the latest
-		// change of the turns before the first of them, the turn of its message (the run may
-		// not be logged yet).
-		_, err := tx.ExecContext(ctx, `UPDATE chats SET news_rev = CASE WHEN NOT ? THEN 0 WHEN quiet THEN news_rev ELSE IFNULL((
-				SELECT MAX(t.rev, IFNULL((SELECT MAX(i.rev) FROM chat_items i WHERE i.turn_id = t.id), 0)) FROM chat_turns t
-				WHERE t.chat_id = chats.id AND t.seq < (SELECT MIN(rt.seq) FROM chat_items ri JOIN chat_turns rt ON rt.id = ri.turn_id
-					WHERE ri.chat_id = chats.id AND ri.kind = 'user' AND json_valid(CAST(ri.body AS TEXT))
-					AND json_extract(CAST(ri.body AS TEXT), '$.run.runId') IN (SELECT value FROM json_each(?)))
-				ORDER BY 1 DESC LIMIT 1), 0) END,
-			quiet = ? WHERE environment_id = ? AND id = ?`, quiet, ids(runIDs), quiet, envID, chatID)
-		return err
-	})
 }
 
 // ids is a list of IDs as a JSON array, for json_each.
