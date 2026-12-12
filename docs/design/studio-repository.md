@@ -927,7 +927,7 @@ with the layout's hint. Strict YAML, each file with a header Studio writes:
 | `network/settings.yaml` | level, unknown (`ask`/`deny`), block-trackers, curated-off | |
 | `network/rules.yaml` | the environment's lasting allow and deny rules (`studiorepo.Kept(r, "")`) | timed rules, a computer's or a teammate's, proxy and Caddy rules, the reviewer's |
 | `network/private-hosts.yaml` | the local network list and the host ports | |
-| `mcp/<slug>.yaml` | title, source, target, `server` (the server.json), non-secret fields, the secret each secret field takes by name, placeholders, computers (`all` or names), off, scripting, limits, stop-idle, tools: policy, note, treat-as-read | companions and extras, sign-ins, a tool allowed for a time (exported as its lasting policy) |
+| `mcp/<slug>.yaml` | title, source, target, `server` (the server.json), non-secret fields, the secret each secret field takes by name (only the environment's secrets for everyone: not Studio's own, a computer's, a browser login or one only some teammates see), placeholders, computers (`all` or names), off, scripting, limits, stop-idle, tools: policy, note, treat-as-read | companions and extras, sign-ins, a tool allowed for a time (exported as its lasting policy) |
 | `forges.yaml` | name, kind, URL, user, auth, API kind and URL | tokens, keys, host keys |
 | `secrets.yaml` | names, hosts, teammates, kind, note; lasting teammate grants of credentials | values; Studio's own secrets, a computer's, browser logins; timed or per-computer grants |
 | `notify.yaml` | server slug, tool, arguments, what | |
@@ -943,7 +943,9 @@ through: a more open level, unknown back to ask, trackers off, a curated entry o
 allow or removed deny rule, a private host or port added, a new or changed forge, a secret's hosts
 or teammates widened, a new secret or grant, a notify target changed, a new server, its setup,
 fields or secrets changed, turned on, scripting on, limits raised, computers widened, a tool's
-policy opened or treated as a read. The user's push is answered with the plan, the Files view
+policy opened or treated as a read. A server's fields show by name with their values (a file
+holds no secret field's value), its secret fields by the secret they take, and a placeholder's
+hosts by name, a host more marked as letting more through. The user's push is answered with the plan, the Files view
 shows it before the commit (`planEnvironmentRepositoryFile`).
 
 Applying (`internal/envrepo`, the files' meaning in `api.EnvFiles`) is per file, from the version
@@ -968,39 +970,59 @@ is; a removed file deletes the server.
   private hosts and ports, MCP servers, assignments, tool policies and notes, forges, secrets,
   notify, revokes) through a middleware that holds the route's answer back until the commit is
   made. A commit the checks refuse, or one that fails, puts the rows back as main's files say and
-  answers 422 (or 500): nothing is reported done that the files don't hold. A lasting answer to a
-  card (network, MCP tool, credential) commits with `Approval: <id>`.
-- **The user, in the Files view**: `editEnvironmentRepositoryFile` (step-up on a paired device),
-  checked as a push, 409 on a stale base.
+  answers 422 (or 500); so does a write that fails, or a route that wrote and then answered an
+  error: nothing is reported done that the files don't hold. A route of `envEditOps` gets 90 s
+  under the lock (`envEditBound`), as setting up an MCP server connects to it first: a server that
+  hangs doesn't hold every other edit up. A lasting answer to a card (network, MCP tool,
+  credential) commits with `Approval: <id>`; one whose commit doesn't happen puts the card back
+  as it was, pending (`store.ReopenApproval`), and answers 422 or 500.
+- **The user, in the Files view**: `editEnvironmentRepositoryFile`, checked as a push, 409 on a
+  stale base. A file needs the tier of the routes that change what it holds (`envFileOps`):
+  `network/private-hosts.yaml` is local only, as `setPrivateHosts` and `setHostPorts` are; the
+  others step-up on a paired device (`setCurated` is step-up too now).
 - **The user's clone**: `GET /api/environments/{env}/settings/repository/remote` (local only)
-  gives `http://studio:<password>@<Studio's address>/git/environments/<env>/environment.git`, the
-  password an HMAC of the install key (`webauth.EnvironmentGitToken`). The route is on Studio's own
-  listener with no tier, so a paired device never reaches it; `gitreview.ServeEnvironmentGit`
-  serves upload-pack and takes pushes to main alone (no deletes, no push options): quarantined,
-  fast-forward or merged when the files don't overlap, checked with `Environment` and `Gated`,
-  Studio's and Memory's identities reserved, answered with the plan, landed, then applied
-  (`EnvLanded`) before the answer says what applied.
+  gives `http://<Studio's address>/git/environments/<env>/environment.git` and a `git clone` that
+  sets up Studio's credential helper (`studio git-credential <repos folder>`, with
+  `credential.useHttpPath`): the password is random, one per environment, kept in
+  `<repos>/<env>/clone-password` (0600), and never in the clone, so a clone a computer can read
+  gives it nothing to sign in with. `rotateEnvironmentRepositoryPassword` (local only) makes a new
+  one; clones with the helper take it by themselves. The UI says to clone outside the folders
+  shared with computers, since one that can write a clone's `.git/config` can change what git
+  runs; Studio doesn't see where the clone goes, so it can't refuse one there. The git route is on
+  Studio's own listener with no tier, so a paired device never reaches it;
+  `gitreview.ServeEnvironmentGit` serves upload-pack and takes pushes to main alone (no deletes,
+  no push options): quarantined, fast-forward or merged when the files don't overlap, checked
+  with `Environment` and `Gated`, Studio's and Memory's identities reserved, answered with the
+  plan, landed, then applied (`EnvLanded`) before the answer says what applied. The switch is
+  read again under the repository's lock, by the push, `Edit`, `EditFile`, `Proposal` and
+  `Landed`: what waited for the lock while the settings moved back applies nothing.
 - **Computers**: never. The virtual remote routes a computer only to its own teammate's
-  repository (`studio/teammate.git`), and a local forge whose folder is, is in, or holds Studio's
-  repositories is refused (`inStudioRepos`).
+  repository (`studio/teammate.git`), and a local forge's repository is opened where its
+  symlinks lead (`localRepo`): one that is, is in, or holds one of Studio's folders (its data,
+  repositories, staging and pictures, `Service.protected`) is refused, so a link a computer
+  writes into a shared forge folder leads nowhere.
 
 #### Copies and proposals
 
 A teammate with a Studio repository gets, committed by Studio with `From: <environment commit>`:
 `network/environment/rules.yaml` and `network/environment/settings.yaml` (generated: they apply
 to its computers), and `tools/mcp/<slug>.yaml` for each server one of its computers has, or all
-have. The local network list, forges, secrets and notify are the user's and aren't copied; shared
-memory stays memory's (`memory/shared/`). A copy starts with a header naming its source, and
+have: of a server's file its title and tools alone (`studiorepo.EnvMCPCopy`), never its setup,
+field values, secrets, placeholders or computers. The local network list, forges, secrets and
+notify are the user's and aren't copied; shared memory stays memory's (`memory/shared/`). A copy starts with a header naming its source, and
 keeps the comments the teammate signed in it (`# note (<name>, <date>): …`, `CarryComments`);
 other comments go with the next copy. Teammate layout 6.
 
 While the environment's switch is on, a `propose/` branch that changes `tools/mcp/<slug>.yaml` is
-a proposal (also for a teammate whose own settings are in the database), checked as the
-environment's file; one that mixes it with other files is kept but not made a proposal, and the
+a proposal (also for a teammate whose own settings are in the database) of its tools' policies,
+notes and treat-as-read: a key other than title and tools, a changed title, or a new copy (a new
+server) is refused at the push, and asking for a new server stays `studio mcp request`. One that
+mixes it with other files is kept but not made a proposal, and the
 push says to propose the environment's files on a branch of their own. Merging it doesn't merge the
-teammate's branch: the copy's settings, comments left out, are compared with the environment's
-file (stale: 409), committed there as the user with the card's `Approval:` trailer, applied, and
-copied back (`envrepo.Proposal`). The card's operation is `updateMCPServer`, step-up on a device.
+teammate's branch: the copy's title and tools are compared with the environment's file's (stale:
+409), the proposal's tools go into the environment's file, the rest of it as it is
+(`studiorepo.MergeEnvMCPCopy`), committed there as the user with the card's `Approval:` trailer,
+applied, and copied back (`envrepo.Proposal`). The card's operation is `updateMCPServer`, step-up on a device.
 `studio mcp request` stays the `mcp.connect` card; its answer is the user's commit of the server's
 computers.
 
@@ -1008,12 +1030,16 @@ Verified: formats, the secret refusals, the plan and comments (`TestEnvFormatsRo
 `TestEnvSecretValuesRefused`, `TestEnvPlan`, `TestCarryComments`, `TestEnvLayout`); the remote
 with real git (`TestEnvironmentRepositoryHostPush`: plan, apply, a secret's value, main alone,
 the switch off; `TestEnvironmentRepositoryNotForComputers`: five paths a computer might try,
-the local forge among them); `internal/envrepo` (`TestMove`, `TestEdit` with no commit back during
-a landing, `TestEditRefused`, `TestLandedPending`, `TestProposal`); the API
+the local forge among them; `TestLocalForgeSymlinkToStudioRepos`: links in a forge folder to
+Studio's repositories; `TestEnvironmentPushAfterMoveBack`; `TestGitCredential`); `internal/envrepo` (`TestMove`, `TestEdit` with no commit back during
+a landing, `TestEditRefused`, `TestEditWriteFails`, `TestLandedPending`, `TestLandedAfterMoveBack`,
+`TestProposal` with copies holding no field and a new server refused); `TestEnvMCPCopy` and
+`TestEnvPlanMCPDetail`; the API
 (`TestEnvironmentSettingsRepository`: move, a page's commit, a plan, an edit applying only what
-it changed, a stale base, a secret's value, a generated file, the clone route's password, the
-way back); e2e (`environment-repository.spec.ts`: the move, an edit with its plan, a teammate's
-proposal applied and copied back, the way back).
+it changed, a stale base, a secret's value, a generated file, the clone route's password and a
+new one, the way back; `TestEnvironmentFileTiers`, `TestMCPFileSecretNames`,
+`TestDecideUncommittedWaits`, `TestEnvEditBounded`); e2e (`environment-repository.spec.ts`: the move, an edit with its plan, a teammate's
+proposal applied and copied back, the clone command and a new password, the way back).
 
 ### Not built yet
 
