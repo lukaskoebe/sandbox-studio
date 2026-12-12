@@ -14,6 +14,8 @@
 - **Routines are spread out more, and set times come early.** A time on set days now starts up
   to ten minutes *before* the time you chose, so its result is there by then; every few hours
   and check-ins start up to twenty minutes after the hour (twice v0.41.0's spread).
+- **The forge name `studio` is reserved** for the Studio repository; a forge named so before
+  keeps working for teammates without the experiment.
 
 ## v0.41.0 — 2026-12-12
 
