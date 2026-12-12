@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Memory move check: fair, and it gives up honestly.** Before comparing, the check embeds the
+  teammate's memory that isn't embedded yet; if it can't in time, both sides are compared by
+  keywords and the result says why. Each query is embedded once for both sides, a check you leave
+  stops, and on a very busy machine it stops after 5 minutes and says so instead of showing
+  "Checking…" forever.
+- **Missing llama.cpp said once.** On a system without a prebuilt llama.cpp, Studio says once that
+  memory searches by keywords and how to fix it, instead of a warning on every memory write.
 - **Settings in the repository (experiment).** With a second switch, a teammate's `soul.md`,
   settings (`teammate.yaml`), tasks and schedules, and lasting network rules live in its Studio
   repository as files. When it wants to change one, the change arrives on Home as a proposal you
