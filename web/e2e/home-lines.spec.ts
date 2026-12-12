@@ -76,7 +76,7 @@ test("home draws each sandbox's sessions as branches off its line", async ({
 
   // The last half hour: the terminals' output was counted. The chat's question to the user
   // is Needs you's, not a note on the lines.
-  const half = lines.getByRole("button", { name: "30m" })
+  const half = lines.getByRole("button", { name: "30m", exact: true })
   await half.click()
   await expect(half).toHaveAttribute("aria-pressed", "true")
   await expect
