@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Settings in the repository (experiment).** With a second switch, a teammate's `soul.md`,
+  settings (`teammate.yaml`), tasks and schedules, and lasting network rules live in its Studio
+  repository as files. When it wants to change one, the change arrives on Home as a proposal you
+  merge or decline, shown as a schedule with its next runs, a word diff or the rules it changes;
+  your own edits in Studio are commits by you. Schedules take cron lines.
 - **Memory in the repository (experiment).** A teammate with a Studio repository can move its
   memory there, as markdown pages and an inbox it reads and edits with git. Studio first checks
   that search finds as much in the files as in the database, shows both numbers, and moves only
