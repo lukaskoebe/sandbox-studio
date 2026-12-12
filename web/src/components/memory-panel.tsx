@@ -1674,6 +1674,7 @@ function PageView({ ctx, id }: { ctx: PanelContext; id: string }) {
     .sort((a, b) => b.observedAt.localeCompare(a.observedAt))
   const live = onPage.filter(holds)
   const past = onPage.filter((f) => !holds(f))
+  const compiled = withoutFactLines(p.compiled, live)
   const byKind = factKinds
     .map((k) => ({ kind: k, n: live.filter((f) => f.kind === k).length }))
     .filter((k) => k.n > 0)
@@ -1758,9 +1759,9 @@ function PageView({ ctx, id }: { ctx: PanelContext; id: string }) {
             <Ident>{p.slug}</Ident> · {meta.join(" · ")}
           </p>
         </header>
-        {p.compiled.trim() ? (
-          <Markdown text={p.compiled} className="text-xs/relaxed" />
-        ) : (
+        {compiled.trim() ? (
+          <Markdown text={compiled} className="text-xs/relaxed" />
+        ) : p.compiled.trim() ? null : (
           <p className="text-muted-foreground">
             No compiled truth yet. Edit the page to write it, or let the next
             dream compile it from the page's facts.
@@ -1908,6 +1909,46 @@ function PageView({ ctx, id }: { ctx: PanelContext; id: string }) {
       </article>
     </WikiLinks.Provider>
   )
+}
+
+const oneLine = (s: string) => s.trim().replace(/\s+/g, " ")
+
+/**
+ * The page's compiled truth without the lines that are its listed facts: a page in the Studio
+ * repository holds its facts in its text, as list items or paragraphs, and the reader lists
+ * them under Facts, so each shows once. Other text stays as written.
+ */
+function withoutFactLines(compiled: string, facts: MemoryFact[]) {
+  if (facts.length === 0) return compiled
+  const texts = new Set(facts.map((f) => oneLine(f.text)))
+  const lines = compiled.split("\n")
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const item = /^\s{0,3}[-*+]\s+(.*)$/.exec(lines[i])
+    if (item) {
+      // A list item with its continuation lines, indented.
+      let j = i + 1
+      while (j < lines.length && /^\s{2,}\S/.test(lines[j])) j++
+      const text = oneLine([item[1], ...lines.slice(i + 1, j)].join(" "))
+      if (texts.has(text)) {
+        i = j - 1
+        continue
+      }
+    } else if (lines[i].trim() && (i === 0 || !lines[i - 1].trim())) {
+      // A paragraph: its lines up to the next blank one.
+      let j = i + 1
+      while (j < lines.length && lines[j].trim()) j++
+      if (texts.has(oneLine(lines.slice(i, j).join(" ")))) {
+        i = j - 1
+        continue
+      }
+    }
+    out.push(lines[i])
+  }
+  return out
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
 }
 
 const factKindLabels: Record<MemoryFact["kind"], string> = {
