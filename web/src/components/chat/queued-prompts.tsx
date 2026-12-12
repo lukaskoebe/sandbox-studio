@@ -69,10 +69,17 @@ export function QueuedPrompts({
             className="flex items-start gap-2 rounded-lg border border-dashed bg-muted/30 py-1.5 pr-1 pl-3 text-xs/relaxed"
           >
             <div className="min-w-0 flex-1 py-0.5">
-              {q.text && (
-                <p className="line-clamp-3 break-words whitespace-pre-wrap">
-                  {q.text}
+              {q.runId ? (
+                <p className="text-muted-foreground">
+                  The task&apos;s next scheduled run. Removed, it is logged
+                  skipped.
                 </p>
+              ) : (
+                q.text && (
+                  <p className="line-clamp-3 break-words whitespace-pre-wrap">
+                    {q.text}
+                  </p>
+                )
               )}
               {q.attachments?.length ? (
                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -86,8 +93,9 @@ export function QueuedPrompts({
                 </p>
               )}
             </div>
-            {/* Files can't go back into the composer, so only text-only messages are edited. */}
-            {!q.attachments?.length && (
+            {/* Files can't go back into the composer, so only text-only messages are edited; a
+                scheduled run is Studio's message, not the user's to edit. */}
+            {!q.attachments?.length && !q.runId && (
               <Button
                 variant="ghost"
                 size="icon-xs"

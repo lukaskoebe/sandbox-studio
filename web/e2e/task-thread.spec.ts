@@ -98,6 +98,10 @@ test("a task's runs continue one thread: each starts with a divider, and a quiet
     }
   ))!
   const runs = taskRuns(api, env, teammate, task.id)
+  // The first visit: threads that start after it are new until opened.
+  await page.goto(`/e/${env}/teammates/${teammate}`)
+  const row = page.locator("[data-inbox-row]").filter({ hasText: title })
+  const news = row.getByTitle("New since you last looked")
 
   // Two scheduled runs, both quiet, go into one thread named after the task.
   const thread = await runs.due(undefined, 1)
@@ -115,6 +119,12 @@ test("a task's runs continue one thread: each starts with a divider, and a quiet
   expect(log.items.filter((i) => i.kind === "user")[1].user?.text).toContain(
     "your earlier runs are above"
   )
+  // Quiet runs aren't news.
+  await page.reload()
+  await expect(row).toBeVisible()
+  await expect(news).toHaveCount(0)
+  // Away from the page, which would see the runs it follows as they work.
+  await page.goto("about:blank")
 
   // Run now is the user's ask: it is news, and isn't folded.
   await api.json(
@@ -124,15 +134,21 @@ test("a task's runs continue one thread: each starts with a divider, and a quiet
   await expect
     .poll(async () => (await runs.marks(thread))?.length, { timeout: 30_000 })
     .toBe(3)
+  // A quiet run after it doesn't hide that news, which nobody saw yet.
+  await runs.due(thread, 4)
+  await expect.poll(async () => (await runs.log(thread)).chat.quiet).toBe(true)
+  await page.goto(`/e/${env}/teammates/${teammate}`)
+  await expect(row).toBeVisible()
+  await expect(news).toHaveCount(1)
 
   await page.goto(`/e/${env}/chats/${thread}`)
   const main = page.getByRole("main")
   const starts = main.getByTestId("run-start")
-  await expect(starts).toHaveCount(3)
+  await expect(starts).toHaveCount(4)
   const folded = starts.getByRole("button", {
     name: /^Scheduled run · .* · quiet$/,
   })
-  await expect(folded).toHaveCount(2)
+  await expect(folded).toHaveCount(3)
   await expect(folded.first()).toHaveAttribute("aria-expanded", "false")
   await expect(starts.nth(2)).toContainText(/^Run now · /)
   // The quiet runs show their dividers alone; Run now's answer shows.
