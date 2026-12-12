@@ -235,7 +235,39 @@ each time. Now a schedule's `thread` is `same` (the default, for existing schedu
   its news before, which the web compares with what the viewer saw.
 - The agent is released a minute after the run's turn (`runIdle`), also in a thread that had
   earlier runs: a run's message makes it unattended again.
-- Not yet: check-ins still open a chat each.
+- Check-ins continue a thread of their own too ([below](#check-ins-continue-one-thread)).
+
+## Check-ins continue one thread
+
+Built 2026-12-12 (migration 111), the second step of the same change: a teammate's check-ins
+opened a heartbeat chat each, so a teammate checking in every two hours left five chats a day,
+each holding an agent. Now they go the way a task's runs go, by the same code: `thread.go`'s
+`routine` is a task's schedule or a teammate's check-ins, and `sendRun`, `sendInto`, the quiet
+judgment (`quiet.go`) and `compact` take either. The store's thread functions
+(`internal/store/threadruns.go`: `LastRunOfChat`, `SetRunTurn`, `QueuedRuns`, `SkipQueuedRun`,
+`SetRunsQuiet`) read and write both logs, `task_runs` and `teammate_heartbeats`, as a run's ID
+names it in one of them.
+
+- **The switch.** The check-ins' `thread` is `same` (the default, also for existing teammates:
+  `teammates.heartbeat_thread` is `''`) or `new`; `quiet` is new for check-ins (default off, so
+  they stay news as before). Both are in the check-ins' settings, the Routines row ("one thread
+  · quiet", "a thread per check-in"), the API's `Heartbeat`, and the options line of
+  `tasks/check-ins/schedule` (`thread=new quiet model=…`).
+- **The thread** is `teammates.heartbeat_chat_id`, a heartbeat chat titled "Check-ins"
+  (`title_set`, so the harness doesn't rename it), in the teammate's latest computer. A thread
+  deleted, moved to the terminal, without its session, or on another computer or harness is
+  replaced; the latest computer changing replaces it too, since check-ins go there.
+- **Each check-in** is logged with its ID before its message goes, which carries `run` with
+  `checkIn: true`; the chat shows "Check-in · Sat 09:00". `teammate_heartbeats` gains
+  `turn_seq`, `quiet` and the `queued` outcome (rebuilt for the check).
+- **Due while the last works.** Only the check-in thread counts as working: a check-in due while
+  the last one runs there is steered into its turn, or queued behind the user's turn and settled
+  as a queued run is. Another check-in chat still running (one of its own, or the thread on an
+  old computer) or a turn elsewhere in the computer lets the check-in pass quietly, as before.
+- **Compaction and new sessions** as for a task's runs; the last check-in's report goes in
+  `<studio-last-check-in>` tags, fenced. Check-ins have no notes path.
+- **Quiet** is judged per check-in for quiet check-ins, with the same records and the same
+  `news_rev` keeping earlier news. The web labels such a chat "Quiet check-in".
 
 ## Schedules agents propose
 

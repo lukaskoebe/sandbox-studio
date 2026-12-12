@@ -493,8 +493,9 @@ days, and past that a task's newest 100, what its list shows, so its last run st
 
 Off by default. A teammate has one check-in schedule: `PUT
 /api/environments/{env}/teammates/{id}/heartbeat` with `everyHours` (1 to 24), `fromHour` (0 to
-23) and `toHour` (1 to 24, after `fromHour`), in the Studio host's local time. `DELETE` turns
-the schedule off and keeps its window for the next time. `GET .../heartbeats` lists the log,
+23) and `toHour` (1 to 24, after `fromHour`), in the Studio host's local time, and optionally
+`model`, `thread` (`same`, the default, or `new`) and `quiet`. `DELETE` turns the schedule off
+and keeps its window, thread and quiet for the next time. `GET .../heartbeats` lists the log,
 which keeps 90 days, and past that a teammate's newest 200 check-ins, as many as it lists.
 The scheduler prunes both logs once an hour.
 
@@ -508,22 +509,62 @@ check-in:
 
 - does nothing when the teammate has no open tasks. Tasks with a schedule run at their own
   times, so a check-in leaves them out, and its message says how many it left out;
-- starts a heartbeat chat in the teammate's most recently created sandbox that isn't a build or
-  browser VM. The chat gets the fixed message "Heartbeat: review your open tasks and continue
-  the most important one; report what you did. If nothing needs doing, say so briefly." and the
-  open tasks, at most 16 KiB of them. The chat list marks it as a heartbeat. A stopped, crashed
-  or created sandbox is started, and a suspended one resumed, then the scheduler waits up to 90
-  seconds for the agent to connect. The sandbox keeps running after the turn;
+- goes into the teammate's check-in thread ([below](#the-check-in-thread)) in its most
+  recently created sandbox that isn't a build or browser VM, or, with `thread: new`, into a
+  heartbeat chat of its own there. Its message is the fixed "Heartbeat: review your open tasks
+  and continue the most important one; report what you did. If nothing needs doing, say so
+  briefly.", how the thread stands, and the open tasks, at most 16 KiB of them. The chat list
+  marks the chat as a check-in. A stopped, crashed or created sandbox is started, and a
+  suspended one resumed, then the scheduler waits up to 90 seconds for the agent to connect. The
+  sandbox keeps running after the turn;
+- goes into the last check-in's turn as a message when that still works in the thread on the
+  same computer and harness ("Your next check-in is due while you still work on the last one…",
+  marked `steered`); while the user's turn runs in the thread, or the agent takes no messages
+  mid-turn, it waits in the thread's queue with its whole message, logged `queued`, and is
+  settled each tick as a queued task run is: `started` once it went, `skipped` with why once it
+  is off the queue;
 - is skipped, and logged with the reason, when the teammate has no sandbox, has no provider or
   its provider has no key, approvals wait
   in its sandbox, its sandbox has no VM (it needs to be created), its sandbox is not ready
   (creating, failed or draining), or its chat can't be planned or doesn't take the prompt;
-- is skipped quietly when a heartbeat chat of the teammate is still running (at most one at a
-  time) or a turn is running in the sandbox, so a check-in never runs during a user's turn.
+- is skipped quietly when another check-in chat of the teammate is still running (one of its
+  own, or the thread on another computer) or a turn is running in the sandbox outside the
+  thread, so a check-in never runs during a user's turn elsewhere.
 
-Every due check-in moves the schedule, whatever its outcome. The log of started and skipped
-check-ins is listed under Activity in the teammate's tasks sheet. A check-in with nothing to do is
-not logged. Tests use fakes for the sandbox, the chat and the harness, so no model is called.
+Every due check-in moves the schedule, whatever its outcome. The log of started, queued and
+skipped check-ins is listed under Activity in the teammate's tasks sheet, quiet ones folded
+("2 quiet check-ins"). A check-in with nothing to do is not logged. Tests use fakes for the
+sandbox, the chat and the harness, so no model is called.
+
+### The check-in thread
+
+Check-ins continue one thread as a task's runs do ([the task's thread](#the-tasks-thread)), by
+the same code (`internal/heartbeat/thread.go`: a `routine` is a task's schedule or a teammate's
+check-ins), unless their `thread` is `new`. It is the default, also for teammates whose
+check-ins were set before (migration 111):
+
+- `teammates.heartbeat_chat_id` is the thread, a heartbeat chat titled "Check-ins" that the
+  harness doesn't rename, made by the first check-in. A thread that was deleted, moved to the
+  terminal, lost its session, or is on another computer (the teammate's latest changed) or
+  harness is replaced by a new one.
+- Each check-in's message carries `run` with `checkIn: true` and the check-in's log ID; the
+  chat shows a divider, "Check-in · Sat 09:00", with Studio's message folded under it.
+  `teammate_heartbeats.turn_seq` is the turn it went into.
+- The conversation is compacted at half, never in the user's conversation, or a new session
+  starts in the thread with the last check-in's final message in `<studio-last-check-in>` tags,
+  fenced and called data, as for a task's runs.
+- **Quiet** (`quiet: true`, "Only tell me when something changed") is judged per check-in as
+  for a quiet schedule's runs: from Studio's records, never the agent's word. A quiet check-in
+  is marked in its log (`teammate_heartbeats.quiet`), its message and the thread; the chat
+  folds it to its divider, it isn't news on the web, in the TUI or in notifications, and it
+  doesn't hide earlier news (`chats.news_rev`). A turn of the user's in the thread ends the
+  quiet. Check-ins aren't quiet unless set so.
+- The agent is released a minute after the check-in's turn, also in a thread with a session:
+  the check-in's message makes it unattended again.
+
+The check-ins' settings have the same **Continue in one thread** and **Only tell me when
+something changed** switches as a task's dialog; in the Studio repository they are
+`thread=new` and `quiet` on the options line of `tasks/check-ins/schedule`.
 
 ## Routines
 
@@ -536,8 +577,9 @@ the live watches of the teammate's computers. Without `teammateId` it lists ever
 Each row has its `kind` (`checkin`, `schedule`, `reminder`, `watch`) and the `id` its own
 endpoints take, a `state`, who set it (`setBy`), its schedule, next and last time, and where it
 writes. A schedule the teammate proposed is a card until the user allows it; then it is a row.
-A repeating task's row says "one thread" or "a thread per run" after its schedule; the task
-dialog's **Continue in one thread** switch sets it.
+A repeating task's row says "one thread" or "a thread per run" after its schedule, and the
+check-ins' row "one thread" or "a thread per check-in", with "quiet" for quiet ones; the task
+dialog's and the check-ins' **Continue in one thread** switches set it.
 
 A scheduled task whose latest run was skipped or missed has a `problem`: the run's time and
 reason, `retryUntil` while Studio still tries it, and the `fix` that would clear what holds the

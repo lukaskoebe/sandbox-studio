@@ -676,7 +676,7 @@ database, which `studiorepo` doesn't know: `internal/configrepo` does it for the
 |---|---|---|---|---|
 | `soul.md` | gated | `teammates.CheckSoul` (`page`) | `text`: a word diff | `updateTeammate` |
 | `teammate.yaml` | gated | strict YAML, every value as the settings page checks it (`yaml`) | `settings`: the changed settings | `updateTeammate` |
-| `tasks/check-ins/schedule` | gated | a window of hours, only `model=` (`cron`) | `schedule` | `setTeammateHeartbeat` |
+| `tasks/check-ins/schedule` | gated | a window of hours, options `model=`, `thread=` and `quiet` only (`cron`) | `schedule` | `setTeammateHeartbeat` |
 | `tasks/<name>/schedule` | gated | cron line and options (`cron`); a task.md beside it (`task`) | `schedule`: a sentence, the cron line, the next three runs | `task.schedule` |
 | `tasks/<name>/task.md` | free | front matter (`front-matter`); never removed (`task`); its model offered and only with a schedule | diff | `updateTeammateTask` |
 | `network/rules.yaml` | gated | strict YAML, each rule as the Rules page checks it, no duplicates (`yaml`) | `rules`: the list, added and removed marked | `createRule` |
@@ -690,7 +690,7 @@ database, which `studiorepo` doesn't know: `internal/configrepo` does it for the
 | `teammate.yaml` | `role`, `model`, `models`, `security`, `browser` (`stealth`, `share-pages`, `own-tab`, `own-localhost`), `memory` (`learn`, `dream`), `git` (`name`, `email`, `host-identity`) |
 | `tasks/<name>/task.md` | front matter `title`, `status` (open, in_progress, done), `due`, `model` (the scheduled runs' model), then the brief |
 | `tasks/<name>/schedule` | line 1 a cron line (minute hour day month weekday, names and ranges and steps; no `@daily`); line 2 options: `until=YYYY-MM-DD`, `runs=N` (1–1000), `jitter=Nm` (0–60), `thread=same` (the default: every run continues the task's one thread) or `thread=new` (every run opens its own), `quiet`, `paused`. `#` lines are comments |
-| `tasks/check-ins/schedule` | `0 <from>-<to>/<every> * * *` (or one hour), options `model=` only; absent: check-ins off |
+| `tasks/check-ins/schedule` | `0 <from>-<to>/<every> * * *` (or one hour); options `model=`, `thread=same` (the default: every check-in continues the check-in thread) or `thread=new` (every check-in opens its own), and `quiet`; absent: check-ins off |
 | `network/rules.yaml` | `rules:` each with `host`, `ports` (`[443]`, `8000-8100`), `action` (allow, the default, or deny), `method`, `path`, `browser-only`, `note` |
 
 What stays in the UI and the database: the name and avatar, the harness and provider, the
