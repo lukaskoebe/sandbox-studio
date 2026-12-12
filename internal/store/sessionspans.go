@@ -230,7 +230,7 @@ type ChatTurnSpan struct {
 	TeammateID string     `json:"teammateId"`
 	Title      string     `json:"title"`
 	State      string     `json:"state" doc:"The chat's state now"`
-	Scheduled  bool       `json:"scheduled,omitempty" doc:"The chat was opened by a heartbeat or a scheduled task, not by the user"`
+	Scheduled  bool       `json:"scheduled,omitempty" doc:"The turn was started by a check-in or a scheduled task, not by the user: a turn of a run's chat or a check-in's, not the user's in the check-in thread"`
 	Origin     string     `json:"origin" enum:"chat,terminal"`
 	StopReason string     `json:"stopReason,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`
@@ -244,7 +244,7 @@ const maxTurnSpans = 2000
 // since to until, oldest first; turns undone are left out.
 func (s *Store) EnvironmentTurns(ctx context.Context, envID string, since, until time.Time) ([]ChatTurnSpan, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT * FROM (SELECT t.chat_id, c.sandbox_id, c.teammate_id, c.title, c.state,
-			c.heartbeat = 1 OR c.task_id != '', t.origin, t.stop_reason, t.started_at, t.ended_at
+			`+scheduledTurn+`, t.origin, t.stop_reason, t.started_at, t.ended_at
 		FROM chat_turns t JOIN chats c ON c.id = t.chat_id
 		WHERE c.environment_id = ? AND t.started_at <= ? AND (t.ended_at IS NULL OR t.ended_at >= ?) AND t.undone_at IS NULL
 		ORDER BY t.started_at DESC LIMIT ?) ORDER BY started_at`, envID, until.Unix(), since.Unix(), maxTurnSpans)

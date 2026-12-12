@@ -569,3 +569,47 @@ func TestPlanStopsAtAStepItCantClaim(t *testing.T) {
 		t.Fatalf("plan %s, want it running for Studio's next start", v.State)
 	}
 }
+
+// The check-in thread is a conversation the user has too: the Lead sees it, and its teammate is
+// busy while the user's turn works in it, not while a check-in does.
+func TestRosterHasTheCheckInThread(t *testing.T) {
+	f, _ := planFixture(t)
+	ctx := context.Background()
+	thread, err := f.st.CreateChat(ctx, store.Chat{EnvironmentID: f.env, SandboxID: f.sb.ID, TeammateID: f.ada.ID, Harness: "claude", Heartbeat: true, Title: "Check-ins", TitleSet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy := func(body string) bool {
+		t.Helper()
+		tr, err := f.st.StartChatTurn(ctx, thread.ID, store.OriginChat, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.st.AddChatItem(ctx, store.ChatItem{ChatID: thread.ID, TurnID: tr.ID, Kind: "user", Body: []byte(body)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.st.SetChatState(ctx, f.env, thread.ID, store.ChatRunning, store.ChatIdle); err != nil {
+			t.Fatal(err)
+		}
+		r, err := f.svc.roster(ctx, f.env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Threads) != 2 || r.Threads[0].Title != "Check-ins" && r.Threads[1].Title != "Check-ins" {
+			t.Fatalf("threads = %+v", r.Threads)
+		}
+		if _, err := f.st.EndChatTurn(ctx, thread.ID, tr.ID, "end_turn", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.st.SetChatState(ctx, f.env, thread.ID, store.ChatIdle, store.ChatRunning); err != nil {
+			t.Fatal(err)
+		}
+		return r.Teammates[0].Busy
+	}
+	if busy(`{"text":"Heartbeat","run":{"taskId":"","checkIn":true,"runId":"b1","at":"2026-12-12T09:00:00Z"}}`) {
+		t.Error("busy with a check-in")
+	}
+	if !busy(`{"text":"What did you find?"}`) {
+		t.Error("not busy with the user's turn")
+	}
+}

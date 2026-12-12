@@ -207,11 +207,12 @@ func (s *Store) ChatsInState(ctx context.Context, state string) ([]Chat, error) 
 	return s.chats(ctx, "SELECT "+chatCols+" FROM chats WHERE state = ?", state)
 }
 
-// ChatsToRemember lists up to limit idle chats of teammates, heartbeats and scheduled runs aside, with items
+// ChatsToRemember lists up to limit idle chats of teammates, check-ins' and scheduled runs' aside
+// (a check-in thread is the user's chat too: Chat.CheckInThread), with items
 // after their memory cursor: the chats memory extraction hasn't read to the end. A chat counts
 // if it changed between since and idleBefore, and isn't put off past now; the oldest come first.
 func (s *Store) ChatsToRemember(ctx context.Context, since, idleBefore, now time.Time, limit int) ([]Chat, error) {
-	return s.chats(ctx, "SELECT "+chatCols+` FROM chats c WHERE state = ? AND heartbeat = 0 AND task_id = '' AND teammate_id != ''
+	return s.chats(ctx, "SELECT "+chatCols+` FROM chats c WHERE state = ? AND (heartbeat = 0 OR title_set = 1) AND task_id = '' AND teammate_id != ''
 		AND updated_at >= ? AND updated_at <= ? AND memory_retry_at <= ?
 		AND (SELECT IFNULL(MAX(seq), 0) FROM chat_items i WHERE i.chat_id = c.id) > memory_seq ORDER BY updated_at LIMIT ?`,
 		ChatIdle, since.Unix(), idleBefore.Unix(), now.Unix(), limit)
@@ -621,7 +622,7 @@ type TurnDigest struct {
 	ChatID     string
 	ChatTitle  string
 	SandboxID  string
-	Heartbeat  bool
+	Heartbeat  bool // a check-in's turn: not the user's in the check-in thread
 	TaskID     string
 	TurnID     string
 	Origin     string
@@ -644,7 +645,7 @@ type ToolDigest struct {
 // TeammateTurns digests the latest turns of a teammate's chats since since, newest first, at
 // most limit; turns undone are left out. Bodies are read only for the fields shown.
 func (s *Store) TeammateTurns(ctx context.Context, envID, teammateID string, since time.Time, limit int) ([]TurnDigest, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.chat_id, c.title, c.sandbox_id, c.heartbeat, c.task_id, t.origin, t.started_at, t.ended_at
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.chat_id, c.title, c.sandbox_id, c.heartbeat = 1 AND (c.title_set = 0 OR `+checkInTurn+`), c.task_id, t.origin, t.started_at, t.ended_at
 		FROM chat_turns t JOIN chats c ON c.id = t.chat_id
 		WHERE c.environment_id = ? AND c.teammate_id = ? AND t.started_at >= ? AND t.undone_at IS NULL
 		ORDER BY t.started_at DESC, t.seq DESC LIMIT ?`, envID, teammateID, since.Unix(), limit)

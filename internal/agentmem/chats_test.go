@@ -503,3 +503,67 @@ func TestChatTranscriptKeepsQuestionsWithTheirAnswers(t *testing.T) {
 		t.Fatalf("transcript\n%s\nwant\n%s", got, want)
 	}
 }
+
+// The check-in thread is learned from as a chat: the user's turns are read, the check-ins'
+// aren't. A check-in's chat of its own isn't read at all.
+func TestCheckInThreadExtraction(t *testing.T) {
+	f := newFixture(t)
+	thread, err := f.st.CreateChat(f.ctx, store.Chat{EnvironmentID: f.env, SandboxID: f.sbAda.ID, TeammateID: f.ada.ID, Harness: "claude", Heartbeat: true, Title: "Check-ins", TitleSet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetChatSession(f.ctx, thread.ID, "acp-1"); err != nil {
+		t.Fatal(err)
+	}
+	checkIn := func(c store.Chat, n int) {
+		t.Helper()
+		tr, err := f.st.StartChatTurn(f.ctx, c.ID, "chat", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(chat.UserBody{Text: strings.Repeat("Check in on the open pull requests and the failing nightly build. ", 5),
+			Run: &chat.FromRun{CheckIn: true, RunID: fmt.Sprint("b", n), At: time.Now()}})
+		if _, err := f.st.AddChatItem(f.ctx, store.ChatItem{ChatID: c.ID, TurnID: tr.ID, Kind: chat.KindUser, Body: b}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ = json.Marshal(chat.TextBody{Text: strings.Repeat("Nightly build still red on the flaky upload test. ", 5)})
+		if _, err := f.st.AddChatItem(f.ctx, store.ChatItem{ChatID: c.ID, TurnID: tr.ID, Kind: chat.KindAgent, Body: b}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.st.EndChatTurn(f.ctx, c.ID, tr.ID, "end_turn", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkIn(thread, 1)
+	f.turn(thread, chatUser, "Understood. I ran the linter and it passed; tagging stays on main.")
+	checkIn(thread, 2)
+	f.llm.reply = `{"facts": [], "summary": "Linting before commits."}`
+	if err := f.svc.extractChat(f.ctx, chatDue{env: f.env, chat: thread.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if f.llm.n() != 1 {
+		t.Fatalf("llm calls: %d", f.llm.n())
+	}
+	user := f.llm.calls[0].User
+	if !strings.Contains(user, "user: Please always run") || strings.Contains(user, "nightly") || strings.Contains(user, "Nightly") {
+		t.Fatalf("transcript:\n%s", user)
+	}
+	// Only check-ins after it: nothing to read, and the cursor moves past them.
+	checkIn(thread, 3)
+	if err := f.svc.extractChat(f.ctx, chatDue{env: f.env, chat: thread.ID}); err != nil || f.llm.n() != 1 {
+		t.Fatalf("check-ins read: %v, %d calls", err, f.llm.n())
+	}
+	if seq, err := f.st.ChatMemorySeq(f.ctx, thread.ID); err != nil || seq == 0 {
+		t.Fatalf("cursor %d (%v)", seq, err)
+	}
+	// A check-in's chat of its own stays unread.
+	own, err := f.st.CreateChat(f.ctx, store.Chat{EnvironmentID: f.env, SandboxID: f.sbAda.ID, TeammateID: f.ada.ID, Harness: "claude", Heartbeat: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkIn(own, 1)
+	f.turn(own, chatUser, "Understood.")
+	if err := f.svc.extractChat(f.ctx, chatDue{env: f.env, chat: own.ID}); err != nil || f.llm.n() != 1 {
+		t.Fatalf("own chat read: %v, %d calls", err, f.llm.n())
+	}
+}

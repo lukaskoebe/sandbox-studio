@@ -226,3 +226,93 @@ func TestTeammateSandboxAndPendingApprovals(t *testing.T) {
 		t.Fatalf("pending approvals but news: %d (%v)", n, err)
 	}
 }
+
+// checkInThread makes a check-in thread in sandbox with three ended turns, a check-in, the
+// user's and another check-in, and a check-in's chat of its own with the check-in's turn and
+// the user's.
+func checkInThread(t *testing.T, s *Store, env, teammate, sandbox string) (thread, own Chat, turns []ChatTurn) {
+	t.Helper()
+	ctx := context.Background()
+	var err error
+	if thread, err = s.CreateChat(ctx, Chat{EnvironmentID: env, SandboxID: sandbox, TeammateID: teammate, Harness: "claude", Heartbeat: true, Title: "Check-ins", TitleSet: true}); err != nil {
+		t.Fatal(err)
+	}
+	if own, err = s.CreateChat(ctx, Chat{EnvironmentID: env, SandboxID: sandbox, TeammateID: teammate, Harness: "claude", Heartbeat: true}); err != nil {
+		t.Fatal(err)
+	}
+	turn := func(c Chat, body string) ChatTurn {
+		tr, err := s.StartChatTurn(ctx, c.ID, OriginChat, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AddChatItem(ctx, ChatItem{ChatID: c.ID, TurnID: tr.ID, Kind: "user", Body: []byte(body)}); err != nil {
+			t.Fatal(err)
+		}
+		if tr, err = s.EndChatTurn(ctx, c.ID, tr.ID, "end_turn", nil); err != nil {
+			t.Fatal(err)
+		}
+		return tr
+	}
+	checkIn := `{"text":"Heartbeat","run":{"taskId":"","checkIn":true,"runId":"b1","at":"2026-12-12T09:00:00Z"}}`
+	turns = []ChatTurn{turn(thread, checkIn), turn(thread, `{"text":"What did you find?"}`), turn(thread, checkIn),
+		turn(own, `{"text":"Heartbeat"}`), turn(own, `{"text":"And then?"}`)}
+	return thread, own, turns
+}
+
+// In the check-in thread, the user's turns are a chat's, the check-ins' stay check-ins': for
+// activity spans, the timeline and memory. A check-in's chat of its own is all check-in.
+func TestUserTurnsInTheCheckInThread(t *testing.T) {
+	ctx := context.Background()
+	s, work, _ := openTeammateStore(t)
+	p, _ := s.CreateTeammate(ctx, Teammate{EnvironmentID: work.ID, Name: "Iris", Harness: "claude", GitName: "Iris", GitEmail: "iris@agents.invalid"})
+	sb, err := s.CreateSandbox(ctx, Sandbox{EnvironmentID: work.ID, Name: "dev", TeammateID: p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, own, turns := checkInThread(t, s, work.ID, p.ID, sb.ID)
+	if !thread.CheckInThread() || own.CheckInThread() {
+		t.Fatalf("thread %v, own %v", thread.CheckInThread(), own.CheckInThread())
+	}
+	want := map[string]bool{turns[0].ID: true, turns[1].ID: false, turns[2].ID: true, turns[3].ID: true, turns[4].ID: false}
+	for id, checkIn := range want {
+		chatID := thread.ID
+		if id == turns[3].ID || id == turns[4].ID {
+			chatID = own.ID
+		}
+		if got, err := s.CheckInTurn(ctx, chatID, id); err != nil || got != checkIn {
+			t.Errorf("turn %s: check-in %v (%v), want %v", id, got, err, checkIn)
+		}
+	}
+	if ids, err := s.CheckInTurns(ctx, thread.ID); err != nil || len(ids) != 2 || !ids[turns[0].ID] || !ids[turns[2].ID] {
+		t.Fatalf("check-in turns: %v %v", ids, err)
+	}
+	// Spans and the timeline: scheduled, a check-in's, are the check-ins' turns and every turn of
+	// a check-in's chat of its own.
+	spans, err := s.EnvironmentTurns(ctx, work.ID, time.Unix(0, 0), time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scheduled := map[string]int{}
+	for _, sp := range spans {
+		if sp.Scheduled {
+			scheduled[sp.ChatID]++
+		}
+	}
+	if scheduled[thread.ID] != 2 || scheduled[own.ID] != 2 {
+		t.Fatalf("scheduled turns: %v of %+v", scheduled, spans)
+	}
+	digests, err := s.TeammateTurns(ctx, work.ID, p.ID, time.Unix(0, 0), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range digests {
+		if d.Heartbeat != (want[d.TurnID] || d.ChatID == own.ID) {
+			t.Errorf("timeline turn %s: check-in %v", d.TurnID, d.Heartbeat)
+		}
+	}
+	// Memory reads the check-in thread, not a check-in's chat of its own.
+	chats, err := s.ChatsToRemember(ctx, time.Unix(0, 0), time.Now().Add(time.Hour), time.Now().Add(time.Hour), 10)
+	if err != nil || len(chats) != 1 || chats[0].ID != thread.ID {
+		t.Fatalf("chats to remember: %+v %v", chats, err)
+	}
+}

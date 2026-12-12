@@ -454,13 +454,19 @@ func (s *Service) approvalsChanged(ctx context.Context, env string) {
 }
 
 // TurnEnded tells that a chat's turn ended with the agent's answer, when the environment's
-// settings ask for finished work. Heartbeats' check-ins aren't told.
+// settings ask for finished work. Check-ins aren't told; the user's turns in the check-in thread
+// are, as a chat's.
 func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, _ bool) {
-	if t.StopReason != acp.StopEndTurn || c.Heartbeat {
+	if t.StopReason != acp.StopEndTurn || c.Heartbeat && !c.CheckInThread() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	if c.Heartbeat {
+		if checkIn, err := s.Store.CheckInTurn(ctx, c.ID, t.ID); err != nil || checkIn {
+			return
+		}
+	}
 	st, err := s.Settings(ctx, c.EnvironmentID)
 	if err != nil || !st.On() || !st.Tells(KindFinished) {
 		return

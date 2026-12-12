@@ -130,3 +130,47 @@ func (s *Store) SetRunsQuiet(ctx context.Context, envID, chatID string, runIDs [
 		return err
 	})
 }
+
+// CheckInThread reports whether c is a teammate's check-in thread: a check-in's chat that keeps
+// its title (CreateHeartbeat names the thread), a long-lived conversation the user works in
+// too. A check-in's chat of its own is no thread. The user's turns in a thread count as a chat's
+// for notifications, memory, the Lead and activity; its check-ins' turns stay check-ins'.
+func (c Chat) CheckInThread() bool { return c.Heartbeat && c.TitleSet }
+
+// checkInTurn is true for turn t (chat_turns t) of a check-in's chat that a check-in started: the
+// chat's first turn, or one whose own message carries run (a check-in's, or Studio's /compact).
+const checkInTurn = `(t.seq = 1 OR IFNULL((SELECT json_extract(CAST(i.body AS TEXT), '$.run') IS NOT NULL FROM chat_items i
+	WHERE i.turn_id = t.id AND i.kind = 'user' AND json_valid(CAST(i.body AS TEXT)) ORDER BY i.seq LIMIT 1), 0))`
+
+// scheduledTurn is true for turn t of chat c that no one started: a turn of a task's run chat or
+// thread, of a check-in's chat of its own, or a check-in's turn in the check-in thread.
+const scheduledTurn = `(c.task_id != '' OR c.heartbeat = 1 AND (c.title_set = 0 OR ` + checkInTurn + `))`
+
+// CheckInTurn reports whether turn turnID of a check-in's chat is a check-in's (checkInTurn),
+// not the user's.
+func (s *Store) CheckInTurn(ctx context.Context, chatID, turnID string) (bool, error) {
+	var ok bool
+	err := s.db.QueryRowContext(ctx, "SELECT "+checkInTurn+" FROM chat_turns t WHERE t.chat_id = ? AND t.id = ?", chatID, turnID).Scan(&ok)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	return ok, err
+}
+
+// CheckInTurns lists the IDs of the turns of a check-in's chat that check-ins started.
+func (s *Store) CheckInTurns(ctx context.Context, chatID string) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT t.id FROM chat_turns t WHERE t.chat_id = ? AND "+checkInTurn, chatID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}

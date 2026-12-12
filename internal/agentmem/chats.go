@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,7 +99,7 @@ func (s *Service) extractChat(ctx context.Context, d chatDue) error {
 	if err != nil {
 		return err
 	}
-	if c.State != store.ChatIdle || c.Heartbeat || c.TaskID != "" || c.TeammateID == "" {
+	if c.State != store.ChatIdle || c.Heartbeat && !c.CheckInThread() || c.TaskID != "" || c.TeammateID == "" {
 		return nil // a running chat is scheduled again when its turn ends
 	}
 	from, err := s.Store.ChatMemorySeq(ctx, c.ID)
@@ -109,8 +110,19 @@ func (s *Service) extractChat(ctx context.Context, d chatDue) error {
 	if err != nil || len(items) == 0 {
 		return err
 	}
-	transcript := chatTranscript(items)
 	last := items[len(items)-1].Seq
+	if c.Heartbeat {
+		// The check-in thread: the user's turns are learned from, the check-ins' aren't.
+		checkIns, err := s.Store.CheckInTurns(ctx, c.ID)
+		if err != nil {
+			return err
+		}
+		items = slices.DeleteFunc(items, func(it store.ChatItem) bool { return checkIns[it.TurnID] })
+		if len(items) == 0 {
+			return s.Store.SetChatMemorySeq(ctx, c.ID, last)
+		}
+	}
+	transcript := chatTranscript(items)
 	if len(strings.TrimSpace(transcript)) < minChatDelta {
 		if !hasUser(items) {
 			return s.Store.SetChatMemorySeq(ctx, c.ID, last) // nothing the user said: nothing to wait for

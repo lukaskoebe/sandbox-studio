@@ -289,3 +289,44 @@ func TestFinishedWorkIsToldWhenAsked(t *testing.T) {
 		t.Errorf("finished: %q", got)
 	}
 }
+
+// In the check-in thread the user's turns are told as a chat's; the check-ins' aren't.
+func TestFinishedWorkInTheCheckInThread(t *testing.T) {
+	s, f, env := newService(t)
+	ctx := context.Background()
+	st, _ := s.Settings(ctx, env)
+	st.What = WhatFinished
+	if err := s.SetSettings(ctx, env, st); err != nil {
+		t.Fatal(err)
+	}
+	sb, err := s.Store.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env, Name: "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := s.Store.CreateChat(ctx, store.Chat{EnvironmentID: env, SandboxID: sb.ID, Harness: "claude", Heartbeat: true, Title: "Check-ins", TitleSet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := func(body string) store.ChatTurn {
+		tr, err := s.Store.StartChatTurn(ctx, thread.ID, store.OriginChat, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Store.AddChatItem(ctx, store.ChatItem{ChatID: thread.ID, TurnID: tr.ID, Kind: "user", Body: []byte(body)}); err != nil {
+			t.Fatal(err)
+		}
+		tr.StopReason = acp.StopEndTurn
+		return tr
+	}
+	s.TurnEnded(thread, turn(`{"text":"Heartbeat","run":{"taskId":"","checkIn":true,"runId":"b1","at":"2026-12-12T09:00:00Z"}}`), false)
+	s.TurnEnded(thread, turn(`{"text":"Heartbeat","run":{"taskId":"","checkIn":true,"runId":"b2","at":"2026-12-12T13:00:00Z"}}`), false)
+	time.Sleep(150 * time.Millisecond)
+	if n := len(f.messages()); n != 0 {
+		t.Fatalf("check-ins told: %d", n)
+	}
+	s.TurnEnded(thread, turn(`{"text":"What did you find?"}`), false)
+	waitFor(t, "the message", func() bool { return len(f.messages()) == 1 })
+	if got := f.messages(); len(got) != 1 || !strings.Contains(got[0], "finished: “Check-ins”") {
+		t.Errorf("told: %q", got)
+	}
+}
