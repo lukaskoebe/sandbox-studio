@@ -5,6 +5,8 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -151,5 +153,86 @@ func TestLastingAnswerCommits(t *testing.T) {
 	}
 	if rec := do(h, "GET", teammate+"/activity?month=12-2026", ""); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("a bad month: %d", rec.Code)
+	}
+}
+
+// A lasting answer the teammate's file doesn't take is no answer: refused by the checks (a
+// secret in its note) or failing to commit, the card still waits, no rule stays, and the API
+// says so.
+func TestLastingAnswerNotTaken(t *testing.T) {
+	h, s := newTestServer(t)
+	ctx := context.Background()
+	s.Memory = memory.New(s.Store.DB(), nil, s.Log)
+	repoDir := t.TempDir()
+	s.Git = &gitreview.Service{Store: s.Store, Secrets: s.Vault, Bus: s.Bus, Dir: t.TempDir(), RepoDir: repoDir, Log: s.Log}
+	s.MemRepo = &memrepo.Service{Store: s.Store, Mem: s.Memory, Repos: s.Git, Log: s.Log}
+	s.Memory.SetRepoHook(s.MemRepo)
+	s.SettingsRepo = &configrepo.Service{Store: s.Store, Repos: s.Git, Tasks: s.tasks(), Sign: s.MemRepo.Signature, Settle: s.Policy.Settle, Log: s.Log}
+	s.Git.Signature = s.MemRepo.Signature
+	env := newEnvironment(t, s, "work")
+	tm, err := s.Store.CreateTeammate(ctx, store.Teammate{EnvironmentID: env.ID, Name: "Iris", Harness: "claude", GitName: "Iris", GitEmail: "iris@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := s.Store.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "iris-1", TeammateID: tm.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := testOrigin + "/api/environments/" + env.ID
+	teammate := base + "/teammates/" + tm.ID
+	if rec := do(h, "PUT", teammate+"/repository", `{"on":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("repository on: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(h, "PUT", teammate+"/settings/storage", `{"storage":"repository"}`); rec.Code != http.StatusOK {
+		t.Fatalf("move: %d %s", rec.Code, rec.Body)
+	}
+	ask := func(host string) store.Approval {
+		payload, _ := json.Marshal(map[string]any{"host": host, "port": 443, "sandboxName": sb.Name})
+		a, _, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: env.ID, SandboxID: sb.ID, Kind: "network", Subject: host + ":443", Payload: payload})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	waits := func(a store.Approval) {
+		t.Helper()
+		got, err := s.Store.Approval(ctx, env.ID, a.ID)
+		if err != nil || got.Status != store.StatusPending {
+			t.Fatalf("the card: %s %v", got.Status, err)
+		}
+		rules, _ := s.Store.Rules(ctx, env.ID)
+		if len(rules) != 0 {
+			t.Fatalf("rules left: %+v", rules)
+		}
+	}
+
+	// Refused: a credential in the note.
+	a := ask("api.example.com")
+	body := `{"action":"allow","scope":"teammate","note":"token ghp_` + strings.Repeat("aB3d", 9) + `"}`
+	if rec := do(h, "POST", base+"/approvals/"+a.ID+"/decide", body); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "still waits") {
+		t.Fatalf("a refused answer: %d %s", rec.Code, rec.Body)
+	}
+	waits(a)
+
+	// The commit fails: main can't move.
+	heads := filepath.Join(repoDir, env.ID, tm.ID+".git", "refs", "heads")
+	if err := os.Chmod(heads, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(heads, 0o700) })
+	if rec := do(h, "POST", base+"/approvals/"+a.ID+"/decide", `{"action":"deny","scope":"teammate"}`); rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "still waits") {
+		t.Fatalf("an answer whose commit failed: %d %s", rec.Code, rec.Body)
+	}
+	waits(a)
+
+	// Once main can move, the same answer goes through.
+	if err := os.Chmod(heads, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(h, "POST", base+"/approvals/"+a.ID+"/decide", `{"action":"deny","scope":"teammate"}`); rec.Code != http.StatusOK {
+		t.Fatalf("the answer again: %d %s", rec.Code, rec.Body)
+	}
+	if got, _ := s.Store.Approval(ctx, env.ID, a.ID); got.Status != store.StatusDenied {
+		t.Fatalf("the card: %s", got.Status)
 	}
 }

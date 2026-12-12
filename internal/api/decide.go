@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -13,6 +14,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
@@ -269,23 +272,64 @@ func (s *Server) registerDecide(api huma.API) {
 		}
 		verb := map[string]string{"allow": "Allow", "deny": "Deny"}[d.Action]
 		ans := &studiorepo.Answer{Approval: a.ID, Title: strings.TrimSpace(verb + " " + oneLine(a.Subject, 120))}
-		var decided store.Approval
 		resolved := false
+		var made []string // the rules Resolve made
 		err = s.settingsEdit(studiorepo.WithAnswer(ctx, ans), in.Env, whose, func(ctx context.Context) error {
-			var err error
-			decided, err = s.Policy.Resolve(ctx, in.Env, in.ID, pd)
-			resolved = err == nil
-			return err
+			before, err := s.Store.Rules(ctx, in.Env)
+			if err != nil {
+				return err
+			}
+			had := map[string]bool{}
+			for _, r := range before {
+				had[r.ID] = true
+			}
+			// The rule first, settled once it is sure to stay: the card is answered only if
+			// the teammate's file took it.
+			if _, err := s.Policy.Resolve(policy.DeferSettle(ctx), in.Env, in.ID, pd); err != nil {
+				return err
+			}
+			resolved = true
+			after, err := s.Store.Rules(ctx, in.Env)
+			if err != nil {
+				return err
+			}
+			for _, r := range after {
+				if !had[r.ID] {
+					made = append(made, r.ID)
+				}
+			}
+			return nil
 		})
 		if !resolved {
 			return nil, apiError(err)
 		}
-		if err != nil {
-			// Decided, and the rule put back as the file says: the commit didn't take it.
+		if err != nil && (len(whose) == 0 || ans.Commit == "") {
+			// The answer didn't stick: no rule stays that the file doesn't have, and the
+			// request still waits.
 			s.Log.Warn("settings: committing a lasting answer", "approval", a.ID, "err", err)
-			if decided, err = s.Store.Approval(ctx, in.Env, in.ID); err != nil {
-				return nil, apiError(err)
+			for _, id := range made {
+				if derr := s.Store.DeleteRule(ctx, in.Env, id); derr != nil && !errors.Is(derr, store.ErrNotFound) {
+					s.Log.Warn("settings: taking back a lasting answer's rule", "approval", a.ID, "rule", id, "err", derr)
+				}
 			}
+			if s.Bus != nil {
+				s.Bus.Publish(events.Event{Topic: events.TopicRules, EnvironmentID: in.Env})
+			}
+			if errors.Is(err, configrepo.ErrRefused) {
+				return nil, huma.Error422UnprocessableEntity("The answer wasn't taken into the teammate's network/rules.yaml, and the request still waits: " + err.Error())
+			}
+			return nil, huma.Error500InternalServerError("The answer couldn't be written to the teammate's network/rules.yaml, and the request still waits: " + err.Error())
+		}
+		if err != nil {
+			// Committed; only what followed failed.
+			s.Log.Warn("settings: after committing a lasting answer", "approval", a.ID, "err", err)
+		}
+		if err := s.Policy.Settle(ctx, in.Env); err != nil {
+			return nil, apiError(err)
+		}
+		decided, err := s.Store.Approval(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, apiError(err)
 		}
 		s.noteActivity(ctx, a, d, ans.Commit, true)
 		return &struct{ Body ApprovalView }{s.approvalView(ctx, decided)}, nil

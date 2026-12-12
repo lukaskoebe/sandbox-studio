@@ -647,6 +647,15 @@ func RuleNote(action string, req NetworkRequest, at time.Time) string {
 	return note
 }
 
+type deferSettleKey struct{}
+
+// DeferSettle has Resolve make an answer's rule without settling what it covers, the approval
+// itself included: the caller settles (Settle) once the rule is sure to stay, such as after the
+// teammate's network/rules.yaml took it, and deletes it otherwise.
+func DeferSettle(ctx context.Context) context.Context {
+	return context.WithValue(ctx, deferSettleKey{}, true)
+}
+
 // Resolve answers a pending network approval, creating a rule unless it is dismissed.
 // Other pending requests the new rule covers are settled with it.
 func (e *Engine) Resolve(ctx context.Context, envID, id string, d Decision) (store.Approval, error) {
@@ -761,6 +770,9 @@ func (e *Engine) Resolve(ctx context.Context, envID, id string, d Decision) (sto
 		if err := e.Store.SetApprovalPattern(ctx, envID, owner, level); err != nil {
 			return a, err
 		}
+	}
+	if deferred, _ := ctx.Value(deferSettleKey{}).(bool); deferred {
+		return a, nil
 	}
 	if err := e.Settle(ctx, envID); err != nil {
 		return a, err
