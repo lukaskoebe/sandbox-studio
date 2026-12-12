@@ -20,6 +20,7 @@ import {
   DotsThreeIcon,
   DownloadSimpleIcon,
   FileDashedIcon,
+  GitBranchIcon,
   LightbulbIcon,
   LinkBreakIcon,
   MagnifyingGlassIcon,
@@ -167,6 +168,7 @@ export function MemoryPanel({
   open,
   onOpen,
   summary,
+  files,
 }: {
   env: string
   scope: string
@@ -175,6 +177,11 @@ export function MemoryPanel({
   onOpen: (open: string | undefined) => void
   /** More lines under the scope's size, such as the environment's quality numbers. */
   summary?: ReactNode
+  /**
+   * Set when the memory lives in the teammate's Studio repository: what the reader shows is
+   * the index of its memory/ files, and onOpen opens one of them.
+   */
+  files?: { onOpen: (path: string) => void }
 }) {
   const [pageDialog, setPageDialog] = useState<{
     page?: MemoryPage
@@ -219,6 +226,7 @@ export function MemoryPanel({
     newFact: () => setFactDialog({}),
     confirm: setConfirm,
     resolve: setConflict,
+    files,
   }
   // Something is open: on a narrow screen the reader takes the place of the index.
   const reading = searching || view !== undefined
@@ -236,6 +244,23 @@ export function MemoryPanel({
   return (
     <div className="@container min-w-0 space-y-4">
       <PanelHeader ctx={ctx} empty={empty} />
+      {files && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-dashed px-3 py-2 text-caption text-muted-foreground">
+          <GitBranchIcon className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            {who ?? "This teammate"}'s memory lives in its Studio repository, in{" "}
+            <span className="font-mono">memory/</span>. What you change here is
+            a commit by you.
+          </span>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => files.onOpen("memory/inbox.md")}
+          >
+            Open the files
+          </Button>
+        </p>
+      )}
       {!empty && summary}
       {empty ? (
         <EmptyState
@@ -329,6 +354,8 @@ type PanelContext = {
   editFact: (fact: MemoryFact) => void
   confirm: (c: Confirm) => void
   resolve: (conflictId: string) => void
+  /** The memory lives in the teammate's Studio repository (MemoryPanel's files). */
+  files?: { onOpen: (path: string) => void }
 }
 
 /** What waits for the user: open conflicts and suggestions. */
@@ -1855,13 +1882,29 @@ function PageView({ ctx, id }: { ctx: PanelContext; id: string }) {
           </form>
         </section>
 
-        <p className="border-t pt-3 text-caption text-muted-foreground">
-          In {owner}:{" "}
-          <span className="font-mono">
-            {dir}/pages/{p.slug}.md
-          </span>
-          , listed in <span className="font-mono">{dir}/index.md</span>
-        </p>
+        {ctx.files && p.scope === ctx.scope ? (
+          <p className="flex flex-wrap items-center gap-x-2 border-t pt-3 text-caption text-muted-foreground">
+            <span>
+              In the Studio repository:{" "}
+              <span className="font-mono">memory/{p.slug}.md</span>
+            </span>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => ctx.files?.onOpen(`memory/${p.slug}.md`)}
+            >
+              Open the file
+            </Button>
+          </p>
+        ) : (
+          <p className="border-t pt-3 text-caption text-muted-foreground">
+            In {owner}:{" "}
+            <span className="font-mono">
+              {dir}/pages/{p.slug}.md
+            </span>
+            , listed in <span className="font-mono">{dir}/index.md</span>
+          </p>
+        )}
       </article>
     </WikiLinks.Provider>
   )

@@ -12,7 +12,10 @@ import {
   GitBranchIcon,
   LinkSimpleIcon,
   NotePencilIcon,
+  PencilSimpleIcon,
 } from "@phosphor-icons/react"
+import { useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 import {
   Markdown,
   Pictures,
@@ -20,6 +23,7 @@ import {
   RelativeLinks,
 } from "@/components/chat/markdown"
 import { CodeView } from "@/components/code-view"
+import { invalidateMemory } from "@/components/memory-dialogs"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Select,
@@ -29,6 +33,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
+import { Textarea } from "@/components/ui/textarea"
 import { $api, errorMessage } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
 import { ago } from "@/lib/time"
@@ -434,12 +439,17 @@ function FileView({
   onPath: (path: string) => void
   onChat: (chat: string) => void
 }) {
-  const [mode, setMode] = useState<"shown" | "source" | "history">("shown")
+  const [mode, setMode] = useState<"shown" | "source" | "history" | "edit">(
+    "shown"
+  )
   const [lastPath, setLastPath] = useState(path)
   if (lastPath !== path) {
     setLastPath(path)
     setMode("shown")
   }
+  // A memory page or the inbox: read as memory, and editable on main as a commit by you.
+  const memoryFile = memoryFilePath.test(path)
+  const editable = memoryFile && gitRef === ""
   const picture = pictureExt.test(path)
   const read = $api.useQuery(
     "get",
@@ -503,6 +513,17 @@ function FileView({
     body = (
       <History env={env} id={id} gitRef={gitRef} path={path} onChat={onChat} />
     )
+  else if (mode === "edit" && data)
+    body = (
+      <FileEditor
+        env={env}
+        id={id}
+        path={path}
+        text={data.text ?? ""}
+        base={data.blob}
+        onDone={() => setMode("shown")}
+      />
+    )
   else if (picture)
     body = (
       <img
@@ -531,6 +552,14 @@ function FileView({
           : "Not text, so it isn't shown here."}{" "}
         Download it to open it.
       </p>
+    )
+  else if (memoryFile && mode === "shown")
+    body = (
+      <PreviewSandbox.Provider value={null}>
+        <RelativeLinks.Provider value={links}>
+          <MemoryFileView path={path} text={data?.text ?? ""} />
+        </RelativeLinks.Provider>
+      </PreviewSandbox.Provider>
     )
   else if (markdown && mode === "shown")
     body = (
@@ -562,6 +591,16 @@ function FileView({
           {path}
         </h3>
         <div className="flex shrink-0 items-center gap-1">
+          {editable && data?.text !== undefined && (
+            <Button
+              variant={mode === "edit" ? "secondary" : "ghost"}
+              size="xs"
+              aria-pressed={mode === "edit"}
+              onClick={() => setMode(mode === "edit" ? "shown" : "edit")}
+            >
+              <PencilSimpleIcon /> Edit
+            </Button>
+          )}
           {markdown && (
             <Button
               variant={mode === "source" ? "secondary" : "ghost"}
@@ -594,9 +633,180 @@ function FileView({
   )
 }
 
+// memory/<slug>.md and memory/inbox.md, but for the shared copy and the README.
+const memoryFilePath =
+  /^memory\/(?!shared\/)(?!README\.md$)[a-z0-9][a-z0-9._/-]*\.md$/
+
+const frontMatter = /^---\n([\s\S]*?)\n---\n?/
+const markAtEnd = /\s*<!--\s*([a-z][a-z-]*=[^\n]*?)\s*-->\s*$/gm
+
+/** A mark's fields: kind=procedure source=verified context="the lab". */
+function markFields(mark: string) {
+  const out: Partial<Record<string, string>> = {}
+  for (const m of mark.matchAll(/([a-z][a-z-]*)=("(?:[^"\\]|\\.)*"|\S+)/g))
+    out[m[1]] = m[2].startsWith('"')
+      ? m[2].slice(1, -1).replace(/\\(.)/g, "$1")
+      : m[2]
+  return out
+}
+
+/**
+ * A memory file read as memory: its front matter as the page's title and tags, and each fact's
+ * mark as its kind and where it came from, after the fact; Source shows the file as it is.
+ */
+function MemoryFileView({ path, text }: { path: string; text: string }) {
+  const fm = frontMatter.exec(text)
+  const fields: Record<string, string> = {}
+  for (const line of (fm?.[1] ?? "").split("\n")) {
+    const m = /^([a-z]+):\s*(.*?)\s*(?:#.*)?$/.exec(line)
+    if (m) fields[m[1]] = m[2].replace(/^["']|["']$/g, "")
+  }
+  const body = (fm ? text.slice(fm[0].length) : text).replace(
+    markAtEnd,
+    (_, mark: string) => {
+      const f = markFields(mark)
+      const said = [
+        f.kind ?? "fact",
+        f.source,
+        f.context && `in ${f.context}`,
+        f["valid-until"] && `until ${f["valid-until"]}`,
+      ].filter(Boolean)
+      return ` *(${said.join(", ")})*`
+    }
+  )
+  const inbox = path === "memory/inbox.md"
+  return (
+    <article
+      aria-label={path.split("/").at(-1)}
+      className="grid gap-2 rounded-md border px-4 py-3 text-sm"
+    >
+      {!inbox && (
+        <header className="flex flex-wrap items-center gap-1.5">
+          <h4 className="mr-1 text-sm font-medium">
+            {fields.title || path.slice("memory/".length, -3)}
+          </h4>
+          {fields.kind && <MemoryTag>{fields.kind}</MemoryTag>}
+          {fields.core === "true" && <MemoryTag>always in prompts</MemoryTag>}
+          {fields.source && <MemoryTag>{fields.source}</MemoryTag>}
+        </header>
+      )}
+      <Markdown text={body} className="text-sm/relaxed" />
+    </article>
+  )
+}
+
+function MemoryTag({ children }: { children: ReactNode }) {
+  return (
+    <span className="rounded-sm bg-muted px-1 font-control text-meta text-muted-foreground">
+      {children}
+    </span>
+  )
+}
+
+/**
+ * Edits a memory file on main: saving commits it as you, through the checks a push gets, and
+ * memory reads it at once. The checks' findings say what to fix.
+ */
+function FileEditor({
+  env,
+  id,
+  path,
+  text,
+  base,
+  onDone,
+}: {
+  env: string
+  id: string
+  path: string
+  text: string
+  base: string
+  onDone: () => void
+}) {
+  const queryClient = useQueryClient()
+  const [draft, setDraft] = useState(text)
+  const save = $api.useMutation(
+    "put",
+    "/api/environments/{env}/teammates/{id}/repository/file",
+    {
+      onSuccess: async (d) => {
+        toast.success(d.commit ? "Committed" : "Nothing changed")
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: [
+              "get",
+              "/api/environments/{env}/teammates/{id}/repository",
+            ],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: [
+              "get",
+              "/api/environments/{env}/teammates/{id}/repository/file",
+            ],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: [
+              "get",
+              "/api/environments/{env}/teammates/{id}/repository/log",
+            ],
+          }),
+          invalidateMemory(queryClient),
+        ])
+        onDone()
+      },
+    }
+  )
+  return (
+    <form
+      className="grid gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save.mutate({
+          params: { path: { env, id } },
+          body: { path, text: draft, base },
+        })
+      }}
+    >
+      <Textarea
+        aria-label={`The text of ${path}`}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        spellCheck={false}
+        className="min-h-80 font-mono text-xs"
+      />
+      {save.error && (
+        <p
+          role="alert"
+          className="text-caption whitespace-pre-wrap text-destructive"
+        >
+          {errorMessage(save.error).replaceAll("; ", "\n")}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="submit"
+          size="sm"
+          disabled={save.isPending || draft === text}
+        >
+          {save.isPending && <Spinner />}
+          Commit
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+        <span className="text-caption text-muted-foreground">
+          A commit on main, by you. A fact is a list item, marked{" "}
+          <span className="font-mono">{"<!-- kind=… -->"}</span> on a page;
+          memory/README.md has the format.
+        </span>
+      </div>
+    </form>
+  )
+}
+
 const byLabels: Record<RepoCommit["by"], string> = {
   teammate: "Teammate",
   studio: "Studio",
+  memory: "Studio Memory",
   you: "You",
   other: "Other",
 }
@@ -731,7 +941,7 @@ function CommitRow({
         <span
           className={cn(
             "rounded-sm px-1 font-control text-meta",
-            c.by === "studio"
+            c.by === "studio" || c.by === "memory"
               ? "bg-primary/10 text-primary"
               : c.by === "you"
                 ? "bg-sky-500/10 text-sky-700 dark:text-sky-300"

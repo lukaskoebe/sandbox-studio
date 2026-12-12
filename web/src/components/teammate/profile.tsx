@@ -69,7 +69,13 @@ export function ProfileSettingsPage({
   /** Leaves the settings for where they were opened from, as Esc does. */
   onBack: () => void
   /** Opens the teammate's memory, tasks or repository, from the row of that name. */
-  onView: (view: "memory" | "tasks" | "repository") => void
+  onView: (
+    view: "memory" | "tasks" | "repository",
+    /** The page, group or file to open in it. */
+    section?: string,
+    /** The settings row its back button returns to; the view's own when none. */
+    row?: string
+  ) => void
 }) {
   const meta = sheets.settings
   return (
@@ -199,8 +205,13 @@ export function ProfileSheet({
                 <TeammateMemory
                   env={env}
                   id={teammate.id}
+                  inRepository={
+                    teammate.studioRepo &&
+                    teammate.memoryStorage === "repository"
+                  }
                   open={section}
                   onOpen={(s) => onOpen("memory", s)}
+                  onFile={(p) => onOpen("repository", p)}
                 />
               )}
             </ScrollArea>

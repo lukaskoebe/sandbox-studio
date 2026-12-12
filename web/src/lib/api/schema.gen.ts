@@ -3600,6 +3600,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{id}/memory/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where a teammate's memory lives
+         * @description In the database or in the teammate's Studio repository, and the latest check of a move into the repository.
+         */
+        get: operations["getTeammateMemoryStorage"];
+        /**
+         * Move a teammate's memory into its repository, or back
+         * @description repository runs the check again and, when recall holds, commits the memory as files (by Studio), sets the database rows aside as they are and reads the files into the index; 409 when it doesn't hold. database is the way back: the rows set aside are the memory again, as they were at the move, and the files stay in the repository.
+         */
+        put: operations["setTeammateMemoryStorage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/teammates/{id}/memory/storage/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a move of a teammate's memory into its repository
+         * @description Writes the teammate's memory as the files of its repository's memory/ in a scratch index, without committing, and runs the retrieval eval on the database and on the files: queries made from its own facts and pages. Recall holds when the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, and nothing else is in the way.
+         */
+        post: operations["checkTeammateMemoryStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{id}/repository": {
         parameters: {
             query?: never;
@@ -3633,7 +3677,11 @@ export interface paths {
          * @description Reads a file of the teammate's Studio repository at a branch or commit: its text when it is text of at most 1 MiB, else only its size.
          */
         get: operations["readTeammateRepositoryFile"];
-        put?: never;
+        /**
+         * Edit a file of a teammate's Studio repository
+         * @description Commits your edit of a file on main, by you, through the checks a push gets; a memory page or memory/inbox.md of a teammate whose memory lives in the repository is checked as memory and read into the index at once. 409 when the file changed since base; 422 with the checks' findings when they refuse it.
+         */
+        put: operations["editTeammateRepositoryFile"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5859,6 +5907,39 @@ export interface components {
             teammateId: string;
             title: string;
         };
+        CheckResult: {
+            /** Format: date-time */
+            checkedAt: string;
+            database: components["schemas"]["Score"];
+            /**
+             * Format: int64
+             * @description Facts the move writes into files
+             */
+            facts: number;
+            /** @description The memory files the move writes */
+            files: string[] | null;
+            /** @description Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, and nothing else is in the way */
+            holds: boolean;
+            inFiles: components["schemas"]["Score"];
+            /** @description Up to ten queries the files answer worse */
+            misses: components["schemas"]["Miss"][] | null;
+            /**
+             * Format: int64
+             * @description Pages the move writes into files
+             */
+            pages: number;
+            /** @description What keeps the move from happening besides recall */
+            problems: string[] | null;
+            /**
+             * Format: int64
+             * @description Queries of the eval, made from the teammate's own facts and pages
+             */
+            queries: number;
+            /** @description Files in memory/ the move removes: no page of the teammate's memory is there; git keeps them */
+            removes: string[] | null;
+            /** @description Both sides were searched with the embedding model too; otherwise by keywords */
+            vectors: boolean;
+        };
         Checkpoint: {
             /** @description Taken by the sandbox's checkpoint schedule, which deletes it again; renaming it keeps it */
             auto: boolean;
@@ -6794,6 +6875,18 @@ export interface components {
             /** @description ID of the teammate whose provider's utility model judged */
             teammate?: string;
         };
+        EditInBody: {
+            /** @description The blob the edit started from (RepoFile.blob); empty for a new file */
+            base: string;
+            /** @description The file's path in the repository */
+            path: string;
+            /** @description Its new contents */
+            text: string;
+        };
+        EditOut: {
+            /** @description The commit on main, empty when nothing changed */
+            commit: string;
+        };
         Element: {
             /** @description Its border box in CSS pixels of the viewport */
             box: components["schemas"]["ElementBox"];
@@ -6964,6 +7057,8 @@ export interface components {
             kind: "preference" | "decision" | "fact" | "procedure" | "event";
             /** Format: date-time */
             observedAt: string;
+            /** @description The file of the teammate's Studio repository the fact is in, when its memory lives there */
+            repoPath?: string;
             scope: string;
             sourceIds: string[] | null;
             /** @enum {string} */
@@ -9234,6 +9329,24 @@ export interface components {
             filename: string;
             markdown: string;
         };
+        MemoryStorage: {
+            /** @description The latest check of a move, if any */
+            lastCheck?: components["schemas"]["CheckResult"];
+            /**
+             * @description Where the memory lives
+             * @enum {string}
+             */
+            storage: "database" | "repository";
+            /** @description The teammate's Studio repository is on, which a move needs */
+            studioRepo: boolean;
+        };
+        MemoryStorageInBody: {
+            /**
+             * @description repository moves the memory into the repository when the check holds; database is the way back
+             * @enum {string}
+             */
+            storage: "database" | "repository";
+        };
         Mention: {
             /** @description Another chat of the environment: the agent gets its conversation, condensed */
             chat?: string;
@@ -9276,6 +9389,21 @@ export interface components {
         };
         MessageBody: {
             text: string;
+        };
+        Miss: {
+            /**
+             * Format: int64
+             * @description Rank in the database, 0 when not in the first ten
+             */
+            database: number;
+            /**
+             * Format: int64
+             * @description Rank in the files, 0 when not in the first ten
+             */
+            files: number;
+            query: string;
+            /** @description The fact's text or the page's title */
+            want: string;
         };
         ModelInBody: {
             /** @description One of the models the chat's teammate offers; empty for its default */
@@ -10485,10 +10613,10 @@ export interface components {
             authorName: string;
             body?: string;
             /**
-             * @description Who committed it: the teammate, Studio, you (the host's git identity) or someone else
+             * @description Who committed it: the teammate, Studio, Studio Memory (what sessions taught and tidying), you (the host's git identity, or Studio user) or someone else
              * @enum {string}
              */
-            by: "teammate" | "studio" | "you" | "other";
+            by: "teammate" | "studio" | "memory" | "you" | "other";
             chat?: string;
             hash: string;
             note?: string;
@@ -10501,6 +10629,8 @@ export interface components {
         RepoFile: {
             /** @description Not text: download it */
             binary: boolean;
+            /** @description The hash of its contents, which an edit names as its base */
+            blob: string;
             /** @description The commit it is read at */
             commit: string;
             path: string;
@@ -11245,6 +11375,18 @@ export interface components {
             /** Format: int64 */
             pages: number;
             scope: string;
+        };
+        Score: {
+            /**
+             * Format: double
+             * @description Mean reciprocal rank of the item, within the first ten hits
+             */
+            mrr: number;
+            /**
+             * Format: double
+             * @description Share of the queries whose item is among the first five hits
+             */
+            recallAt5: number;
         };
         ScriptWatch: {
             /** @description The card that asked for it, for a tool at Review */
@@ -12087,6 +12229,11 @@ export interface components {
             memoryDream: boolean;
             /** @description Facts are learned from the teammate's chats and sessions; off, its memory only grows by facts it saves itself or you add */
             memoryLearn: boolean;
+            /**
+             * @description Where the teammate's memory lives: the database, or the memory/ files of its Studio repository
+             * @enum {string}
+             */
+            memoryStorage: "database" | "repository";
             /** @description The default model: new chats, the terminal, check-ins and scheduled runs use it. Empty lets the harness pick */
             model: string;
             /** @description The models also offered in chats, besides the default */
@@ -21929,6 +22076,112 @@ export interface operations {
             };
         };
     };
+    getTeammateMemoryStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryStorage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTeammateMemoryStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryStorageInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryStorage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    checkTeammateMemoryStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     getTeammateRepository: {
         parameters: {
             query?: {
@@ -22030,6 +22283,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RepoFile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    editTeammateRepositoryFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditOut"];
                 };
             };
             /** @description Error */

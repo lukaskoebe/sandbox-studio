@@ -353,9 +353,9 @@ export function TeammatePage({
           fromSetup={search.from === "setup"}
           onOpen={profile}
           onBack={leaveSettings}
-          onView={(v) => {
-            setSettingsBack(v)
-            profile(v)
+          onView={(v, section, row) => {
+            setSettingsBack(row ?? v)
+            profile(v, section)
           }}
         />
         {sheet}

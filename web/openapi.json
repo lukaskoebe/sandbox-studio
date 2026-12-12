@@ -1956,6 +1956,99 @@
         ],
         "type": "object"
       },
+      "CheckResult": {
+        "additionalProperties": false,
+        "properties": {
+          "checkedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "database": {
+            "$ref": "#/components/schemas/Score"
+          },
+          "facts": {
+            "description": "Facts the move writes into files",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "description": "The memory files the move writes",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "holds": {
+            "description": "Recall holds: the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, and nothing else is in the way",
+            "type": "boolean"
+          },
+          "inFiles": {
+            "$ref": "#/components/schemas/Score"
+          },
+          "misses": {
+            "description": "Up to ten queries the files answer worse",
+            "items": {
+              "$ref": "#/components/schemas/Miss"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "pages": {
+            "description": "Pages the move writes into files",
+            "format": "int64",
+            "type": "integer"
+          },
+          "problems": {
+            "description": "What keeps the move from happening besides recall",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "queries": {
+            "description": "Queries of the eval, made from the teammate's own facts and pages",
+            "format": "int64",
+            "type": "integer"
+          },
+          "removes": {
+            "description": "Files in memory/ the move removes: no page of the teammate's memory is there; git keeps them",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "vectors": {
+            "description": "Both sides were searched with the embedding model too; otherwise by keywords",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "checkedAt",
+          "facts",
+          "pages",
+          "files",
+          "removes",
+          "queries",
+          "vectors",
+          "database",
+          "inFiles",
+          "misses",
+          "problems",
+          "holds"
+        ],
+        "type": "object"
+      },
       "Checkpoint": {
         "additionalProperties": false,
         "properties": {
@@ -4406,6 +4499,46 @@
         ],
         "type": "object"
       },
+      "EditInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "description": "The blob the edit started from (RepoFile.blob); empty for a new file",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "path": {
+            "description": "The file's path in the repository",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          },
+          "text": {
+            "description": "Its new contents",
+            "maxLength": 1048576,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "text",
+          "base"
+        ],
+        "type": "object"
+      },
+      "EditOut": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "description": "The commit on main, empty when nothing changed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit"
+        ],
+        "type": "object"
+      },
       "Element": {
         "additionalProperties": false,
         "properties": {
@@ -4864,6 +4997,10 @@
           },
           "observedAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "repoPath": {
+            "description": "The file of the teammate's Studio repository the fact is in, when its memory lives there",
             "type": "string"
           },
           "scope": {
@@ -11306,6 +11443,49 @@
         ],
         "type": "object"
       },
+      "MemoryStorage": {
+        "additionalProperties": false,
+        "properties": {
+          "lastCheck": {
+            "$ref": "#/components/schemas/CheckResult",
+            "description": "The latest check of a move, if any"
+          },
+          "storage": {
+            "description": "Where the memory lives",
+            "enum": [
+              "database",
+              "repository"
+            ],
+            "type": "string"
+          },
+          "studioRepo": {
+            "description": "The teammate's Studio repository is on, which a move needs",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "storage",
+          "studioRepo"
+        ],
+        "type": "object"
+      },
+      "MemoryStorageInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "storage": {
+            "description": "repository moves the memory into the repository when the check holds; database is the way back",
+            "enum": [
+              "database",
+              "repository"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "storage"
+        ],
+        "type": "object"
+      },
       "Mention": {
         "additionalProperties": false,
         "properties": {
@@ -11422,6 +11602,35 @@
         },
         "required": [
           "text"
+        ],
+        "type": "object"
+      },
+      "Miss": {
+        "additionalProperties": false,
+        "properties": {
+          "database": {
+            "description": "Rank in the database, 0 when not in the first ten",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Rank in the files, 0 when not in the first ten",
+            "format": "int64",
+            "type": "integer"
+          },
+          "query": {
+            "type": "string"
+          },
+          "want": {
+            "description": "The fact's text or the page's title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "want",
+          "database",
+          "files"
         ],
         "type": "object"
       },
@@ -14861,10 +15070,11 @@
             "type": "string"
           },
           "by": {
-            "description": "Who committed it: the teammate, Studio, you (the host's git identity) or someone else",
+            "description": "Who committed it: the teammate, Studio, Studio Memory (what sessions taught and tidying), you (the host's git identity, or Studio user) or someone else",
             "enum": [
               "teammate",
               "studio",
+              "memory",
               "you",
               "other"
             ],
@@ -14909,6 +15119,10 @@
             "description": "Not text: download it",
             "type": "boolean"
           },
+          "blob": {
+            "description": "The hash of its contents, which an edit names as its base",
+            "type": "string"
+          },
           "commit": {
             "description": "The commit it is read at",
             "type": "string"
@@ -14932,6 +15146,7 @@
         "required": [
           "path",
           "commit",
+          "blob",
           "size",
           "binary",
           "tooLarge"
@@ -16869,6 +17084,26 @@
           "pages",
           "coreChars",
           "coreBudget"
+        ],
+        "type": "object"
+      },
+      "Score": {
+        "additionalProperties": false,
+        "properties": {
+          "mrr": {
+            "description": "Mean reciprocal rank of the item, within the first ten hits",
+            "format": "double",
+            "type": "number"
+          },
+          "recallAt5": {
+            "description": "Share of the queries whose item is among the first five hits",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "recallAt5",
+          "mrr"
         ],
         "type": "object"
       },
@@ -19086,6 +19321,14 @@
             "description": "Facts are learned from the teammate's chats and sessions; off, its memory only grows by facts it saves itself or you add",
             "type": "boolean"
           },
+          "memoryStorage": {
+            "description": "Where the teammate's memory lives: the database, or the memory/ files of its Studio repository",
+            "enum": [
+              "database",
+              "repository"
+            ],
+            "type": "string"
+          },
           "model": {
             "description": "The default model: new chats, the terminal, check-ins and scheduled runs use it. Empty lets the harness pick",
             "type": "string"
@@ -19162,7 +19405,8 @@
           "browserOwnLocalhost",
           "memoryLearn",
           "memoryDream",
-          "studioRepo"
+          "studioRepo",
+          "memoryStorage"
         ],
         "type": "object"
       },
@@ -36161,6 +36405,179 @@
         "x-studio-tier": "step-up"
       }
     },
+    "/api/environments/{env}/teammates/{id}/memory/storage": {
+      "get": {
+        "description": "In the database or in the teammate's Studio repository, and the latest check of a move into the repository.",
+        "operationId": "getTeammateMemoryStorage",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryStorage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Where a teammate's memory lives",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "description": "repository runs the check again and, when recall holds, commits the memory as files (by Studio), sets the database rows aside as they are and reads the files into the index; 409 when it doesn't hold. database is the way back: the rows set aside are the memory again, as they were at the move, and the files stay in the repository.",
+        "operationId": "setTeammateMemoryStorage",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryStorageInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryStorage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move a teammate's memory into its repository, or back",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/memory/storage/check": {
+      "post": {
+        "description": "Writes the teammate's memory as the files of its repository's memory/ in a scratch index, without committing, and runs the retrieval eval on the database and on the files: queries made from its own facts and pages. Recall holds when the files' recall@5 is at most 1 point and their MRR at most 2 points under the database's, and nothing else is in the way.",
+        "operationId": "checkTeammateMemoryStorage",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check a move of a teammate's memory into its repository",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
     "/api/environments/{env}/teammates/{id}/repository": {
       "get": {
         "description": "Lists the files of the teammate's Studio repository at a branch or commit (main by default), and its branches. 404 for a teammate that never had one.",
@@ -36366,6 +36783,69 @@
           "teammates"
         ],
         "x-studio-tier": "read"
+      },
+      "put": {
+        "description": "Commits your edit of a file on main, by you, through the checks a push gets; a memory page or memory/inbox.md of a teammate whose memory lives in the repository is checked as memory and read into the index at once. 409 when the file changed since base; 422 with the checks' findings when they refuse it.",
+        "operationId": "editTeammateRepositoryFile",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Edit a file of a teammate's Studio repository",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{id}/repository/log": {

@@ -74,7 +74,13 @@ export function TeammateSettings({
   open?: string
   onOpen: (section: string | undefined) => void
   /** Turns the sheet into the teammate's memory or tasks. */
-  onView: (view: "memory" | "tasks" | "repository") => void
+  onView: (
+    view: "memory" | "tasks" | "repository",
+    /** The page, group or file to open in it. */
+    section?: string,
+    /** The settings row its back button returns to; the view's own when none. */
+    row?: string
+  ) => void
   /** Opened from the setup steps, which it links back to. */
   fromSetup?: boolean
 }) {
@@ -134,6 +140,7 @@ export function TeammateSettings({
               env={env}
               teammate={teammate}
               onMemory={() => onView("memory")}
+              onFiles={(path) => onView("repository", path, "memory")}
             />
           </DisclosureRow>
           <DisclosureRow
@@ -155,7 +162,11 @@ export function TeammateSettings({
               "repository",
               GitBranchIcon,
               "Studio repository",
-              teammate.studioRepo ? "On, at ~/studio" : "Off"
+              teammate.studioRepo
+                ? teammate.memoryStorage === "repository"
+                  ? "On, at ~/studio, with its memory"
+                  : "On, at ~/studio"
+                : "Off"
             )}
           >
             <TeammateRepository
