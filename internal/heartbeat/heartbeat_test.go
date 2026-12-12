@@ -89,6 +89,8 @@ type fakeChats struct {
 	steered   []string      // messages put into a running turn
 	queued    []queuedRun   // messages that wait for their chat
 	fresh     []string      // chats that started a new session
+	noSteer   bool          // running turns take no messages
+	busyAgent bool          // NewSession finds the agent at work
 }
 
 type queuedRun struct {
@@ -170,24 +172,44 @@ func (f *fakeChats) message(ctx context.Context, turn store.ChatTurn, p chat.Pro
 	return err
 }
 
-// Steer puts p into the chat's running turn, as an agent that takes messages mid-turn does.
-func (f *fakeChats) Steer(ctx context.Context, envID, chatID string, launch chat.Launch, p chat.Prompt, sent func()) (chat.Delivery, error) {
+// SteerRunning puts p into the chat's running turn, as an agent that takes messages mid-turn
+// does; with noSteer set, the turn takes none.
+func (f *fakeChats) SteerRunning(ctx context.Context, envID, chatID string, p chat.Prompt) (bool, error) {
 	c, err := f.st.Chat(ctx, envID, chatID)
 	if err != nil {
-		return chat.Delivery{}, err
+		return false, err
 	}
-	if c.State != store.ChatRunning {
-		q, _, err := f.Enqueue(ctx, envID, chatID, launch, p, sent)
-		return chat.Delivery{Queued: &q}, err
+	f.mu.Lock()
+	noSteer := f.noSteer
+	f.mu.Unlock()
+	if c.State != store.ChatRunning || noSteer {
+		return false, nil
 	}
 	turn, err := f.st.LastChatTurn(ctx, chatID)
 	if err != nil {
-		return chat.Delivery{}, err
+		return false, err
 	}
 	f.mu.Lock()
 	f.steered = append(f.steered, p.Text)
 	f.mu.Unlock()
-	return chat.Delivery{Steered: true}, f.message(ctx, turn, p)
+	return true, f.message(ctx, turn, p)
+}
+
+// Queued lists the prompts that wait for the chat.
+func (f *fakeChats) Queued(chatID string) []chat.QueuedPrompt {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []chat.QueuedPrompt
+	for _, q := range f.queued {
+		if q.chat == chatID {
+			v := chat.QueuedPrompt{Text: q.p.Text}
+			if q.p.Run != nil {
+				v.RunID = q.p.Run.RunID
+			}
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // Enqueue sends p, or keeps it for after the running turn (sendQueued).
@@ -198,7 +220,12 @@ func (f *fakeChats) Enqueue(ctx context.Context, envID, chatID string, launch ch
 	}
 	if c.State == store.ChatRunning {
 		f.mu.Lock()
-		f.queued = append(f.queued, queuedRun{env: envID, chat: chatID, p: p, sent: sent})
+		q := queuedRun{env: envID, chat: chatID, p: p, sent: sent}
+		if p.First {
+			f.queued = append([]queuedRun{q}, f.queued...)
+		} else {
+			f.queued = append(f.queued, q)
+		}
 		f.mu.Unlock()
 		return chat.QueuedPrompt{Text: p.Text}, true, nil
 	}
@@ -230,6 +257,10 @@ func (f *fakeChats) sendQueued(ctx context.Context) error {
 
 func (f *fakeChats) NewSession(ctx context.Context, envID, chatID string) error {
 	f.mu.Lock()
+	if f.busyAgent {
+		f.mu.Unlock()
+		return chat.ErrBusy
+	}
 	f.fresh = append(f.fresh, chatID)
 	f.mu.Unlock()
 	return f.st.SetChatSession(ctx, chatID, "")

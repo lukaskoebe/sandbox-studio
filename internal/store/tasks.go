@@ -115,6 +115,7 @@ func (s *TaskSchedule) Repeats() bool { return s != nil && s.Repeat != RepeatOnc
 // Task run outcomes.
 const (
 	RunStarted = "started"
+	RunQueued  = "queued" // in its thread's queue, behind the turn that runs there
 	RunDone    = "done"
 	RunSkipped = "skipped"
 	RunMissed  = "missed"
@@ -128,7 +129,7 @@ type TaskRun struct {
 	TaskID        string     `json:"taskId"`
 	DueAt         *time.Time `json:"dueAt,omitempty" doc:"The scheduled time; absent for a run started with Run now"`
 	At            time.Time  `json:"at"`
-	Outcome       string     `json:"outcome" enum:"started,done,skipped,missed" doc:"done: the teammate marked the run's work done"`
+	Outcome       string     `json:"outcome" enum:"started,queued,done,skipped,missed" doc:"done: the teammate marked the run's work done; queued: the run waits in its thread's queue for the turn that runs there"`
 	Reason        string     `json:"reason,omitempty" doc:"Why the run was skipped or missed"`
 	ChatID        string     `json:"chatId,omitempty" doc:"The chat the run started"`
 	Quiet         bool       `json:"quiet,omitempty" doc:"The run of a quiet schedule changed nothing: no card, write call, push or file change"`
@@ -495,10 +496,41 @@ func (s *Store) LastTaskRunOfChat(ctx context.Context, envID, chatID string) (Ta
 	return runs[0], nil
 }
 
-// SetTaskRunTurn records the turn of its chat a run went into, once it left the chat's queue.
+// SetTaskRunTurn records the turn of its chat a run went into; a queued run left the chat's
+// queue, and started.
 func (s *Store) SetTaskRunTurn(ctx context.Context, envID, runID string, seq int) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE task_runs SET turn_seq = ? WHERE environment_id = ? AND id = ?", turnSeq(seq), envID, runID)
+	_, err := s.db.ExecContext(ctx, "UPDATE task_runs SET turn_seq = ?, outcome = CASE WHEN outcome = ? THEN ? ELSE outcome END WHERE environment_id = ? AND id = ?",
+		turnSeq(seq), RunQueued, RunStarted, envID, runID)
 	return err
+}
+
+// QueuedTaskRuns lists the runs that wait in their thread's queue, in every environment.
+func (s *Store) QueuedTaskRuns(ctx context.Context) ([]TaskRun, error) {
+	return s.taskRuns(ctx, "r.outcome = ?", 1000, RunQueued)
+}
+
+// SkipQueuedTaskRun logs a run that waited in its thread's queue skipped, with why, unless it
+// left the queue meanwhile. It reports whether it did.
+func (s *Store) SkipQueuedTaskRun(ctx context.Context, envID, runID, reason string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE task_runs SET outcome = ?, reason = ? WHERE environment_id = ? AND id = ? AND outcome = ?",
+		RunSkipped, reason, envID, runID, RunQueued)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// RunMessageTurn returns the seq of the turn of a chat that the message of run runID went into;
+// ErrNotFound while there is none.
+func (s *Store) RunMessageTurn(ctx context.Context, chatID, runID string) (int, error) {
+	var seq int
+	err := s.db.QueryRowContext(ctx, `SELECT t.seq FROM chat_items i JOIN chat_turns t ON t.id = i.turn_id WHERE i.chat_id = ? AND i.kind = 'user'
+		AND json_valid(CAST(i.body AS TEXT)) AND json_extract(CAST(i.body AS TEXT), '$.run.runId') = ? ORDER BY i.seq LIMIT 1`, chatID, runID).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return seq, err
 }
 
 // SetTaskRunsQuiet marks runs that went into a chat quiet, or not, with the messages that
@@ -516,9 +548,21 @@ func (s *Store) SetTaskRunsQuiet(ctx context.Context, envID, chatID string, runI
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, "UPDATE chats SET quiet = ? WHERE environment_id = ? AND id = ?", quiet, envID, chatID)
+		// A chat that turns quiet keeps the rev of the news before its quiet runs: the latest
+		// change of the turns before the first of them.
+		_, err := tx.ExecContext(ctx, `UPDATE chats SET news_rev = CASE WHEN NOT ? THEN 0 WHEN quiet THEN news_rev ELSE IFNULL((
+				SELECT MAX(t.rev, IFNULL((SELECT MAX(i.rev) FROM chat_items i WHERE i.turn_id = t.id), 0)) FROM chat_turns t
+				WHERE t.chat_id = chats.id AND t.seq < (SELECT MIN(r.turn_seq) FROM task_runs r WHERE r.chat_id = chats.id AND r.id IN (SELECT value FROM json_each(?)))
+				ORDER BY 1 DESC LIMIT 1), 0) END,
+			quiet = ? WHERE environment_id = ? AND id = ?`, quiet, ids(runIDs), quiet, envID, chatID)
 		return err
 	})
+}
+
+// ids is a list of IDs as a JSON array, for json_each.
+func ids(list []string) string {
+	b, _ := json.Marshal(list)
+	return string(b)
 }
 
 // SetTaskRunChat records the thread a task's runs continue; "" forgets it.
@@ -566,17 +610,6 @@ func (s *Store) RunningTaskChats(ctx context.Context, envID, taskID string) (int
 	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM chats WHERE environment_id = ? AND task_id = ? AND state = ?",
 		envID, taskID, ChatRunning).Scan(&n)
 	return n, err
-}
-
-// RunningTaskChat returns the latest chat of a task's runs whose turn runs; "" for none.
-func (s *Store) RunningTaskChat(ctx context.Context, envID, taskID string) (string, error) {
-	var id string
-	err := s.db.QueryRowContext(ctx, "SELECT id FROM chats WHERE environment_id = ? AND task_id = ? AND state = ? ORDER BY updated_at DESC, rowid DESC LIMIT 1",
-		envID, taskID, ChatRunning).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return id, err
 }
 
 const taskRunCols = "r.id, r.environment_id, r.teammate_id, r.task_id, r.due_at, r.at, r.outcome, r.reason, IFNULL(r.chat_id, ''), r.quiet, IFNULL(r.turn_seq, 0)"

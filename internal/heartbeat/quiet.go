@@ -26,13 +26,13 @@ func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) bool {
 		return true
 	}
 	ctx := context.Background()
-	runIDs, first, compact, err := s.turnRuns(ctx, c, t)
+	runIDs, first, compact, user, err := s.turnRuns(ctx, c, t)
 	if err != nil {
 		s.log().Warn("task runs: the runs of a turn", "chat", c.ID, "err", err)
 		return true
 	}
-	if compact {
-		return false
+	if compact && !user {
+		return false // Studio's own, after the run
 	}
 	if len(runIDs) == 0 {
 		// The user's turn, or the agent's own, in the thread: its latest run isn't quiet now.
@@ -53,7 +53,7 @@ func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) bool {
 		return true
 	}
 	quiet := false
-	if first {
+	if first && !user { // a turn someone wrote in is theirs too
 		if quiet, err = s.quiet(ctx, c, t, changed, runs); err != nil {
 			s.log().Warn("task runs: was the run quiet", "chat", c.ID, "err", err)
 		}
@@ -70,11 +70,12 @@ func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn, changed bool) bool {
 }
 
 // turnRuns reads the runs whose messages went into turn t of chat c, from the messages: first
-// says the turn's own message is a run's, and compact that it is Studio's /compact.
-func (s *Service) turnRuns(ctx context.Context, c store.Chat, t store.ChatTurn) (ids []string, first, compact bool, err error) {
+// says the turn's own message is a run's, compact that it is Studio's /compact, and user that
+// a message in it is no run's: someone wrote in the turn.
+func (s *Service) turnRuns(ctx context.Context, c store.Chat, t store.ChatTurn) (ids []string, first, compact, user bool, err error) {
 	items, err := s.Store.ChatItems(ctx, c.ID, t.ID)
 	if err != nil {
-		return nil, false, false, err
+		return nil, false, false, false, err
 	}
 	seen := false
 	for _, it := range items {
@@ -85,18 +86,17 @@ func (s *Service) turnRuns(ctx context.Context, c store.Chat, t store.ChatTurn) 
 		own := !seen
 		seen = true
 		if u == nil || u.Run == nil {
+			user = true
 			continue
 		}
 		if u.Run.Compact {
-			if own {
-				return nil, false, true, nil
-			}
+			compact = compact || own
 			continue
 		}
 		first = first || own
 		ids = append(ids, u.Run.RunID)
 	}
-	return ids, first, false, nil
+	return ids, first, compact, user, nil
 }
 
 func (s *Service) markRuns(ctx context.Context, c store.Chat, ids []string, quiet bool) {

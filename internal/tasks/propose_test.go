@@ -397,3 +397,30 @@ func TestAllowCountsTheCapAsTheTaskIsThen(t *testing.T) {
 		t.Fatalf("the card: %s", a.Status)
 	}
 }
+
+// A proposal says nothing of the runs' thread: approving it keeps a schedule whose runs each
+// open a thread of their own so.
+func TestAProposalKeepsTheRunsThread(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	now := time.Date(2026, 10, 19, 8, 0, 0, 0, time.Local)
+	f.svc.Now = func() time.Time { return now }
+	own := &store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"mon", "tue", "wed", "thu", "fri"}, Time: "09:00", Thread: store.ThreadNew}
+	task, err := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByUser, TaskInput{Title: "Triage", Schedule: own})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.schedule(t, f.owned, `{"task_id":"`+task.ID+`","repeat":"days","days":["mon","wed"],"time":"07:30","until":"2026-12-31"}`); err != nil {
+		t.Fatal(err)
+	}
+	a, p := f.proposal(t, task.ID)
+	if p.Schedule == nil || p.Schedule.Thread != store.ThreadNew {
+		t.Fatalf("proposal: %+v", p.Schedule)
+	}
+	if err := f.decide(t, a, integrations.Allow, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.st.Task(ctx, f.env.ID, task.ID); got.Schedule == nil || got.Schedule.Time != "07:30" || got.Schedule.Thread != store.ThreadNew {
+		t.Fatalf("allowed: %+v", got.Schedule)
+	}
+}

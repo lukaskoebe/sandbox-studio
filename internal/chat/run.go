@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -28,7 +29,8 @@ type FromRun struct {
 
 // NewSession makes the chat's next message start a new session of the agent's, in the same
 // thread: Studio stops the chat's agent and forgets its session, so the agent starts without
-// the conversation before. The thread's items stay. Only an idle chat can.
+// the conversation before. The thread's items stay. Only an idle chat can, whose agent rests:
+// one that waits on an answer or still runs something in the background is ErrBusy.
 func (s *Service) NewSession(ctx context.Context, envID, chatID string) error {
 	c, err := s.Store.Chat(ctx, envID, chatID)
 	if err != nil {
@@ -38,6 +40,21 @@ func (s *Service) NewSession(ctx context.Context, envID, chatID string) error {
 		return stateConflict(c.State)
 	}
 	if l := s.get(chatID); l != nil {
+		// Held as retire holds it, so no turn starts while the agent stops.
+		if _, err := s.Store.SetChatState(ctx, envID, chatID, store.ChatRunning, store.ChatIdle); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				return ErrBusy
+			}
+			return err
+		}
+		defer func() {
+			if _, err := s.Store.SetChatState(context.WithoutCancel(ctx), envID, chatID, store.ChatIdle, store.ChatRunning); err == nil {
+				go s.sendQueued(chatID)
+			}
+		}()
+		if !l.resting() {
+			return ErrBusy
+		}
 		l.shutdown(ctx)
 	}
 	return s.Store.SetChatSession(ctx, chatID, "")

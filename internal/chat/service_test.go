@@ -1347,6 +1347,32 @@ func TestThreadRunsReleaseTheirAgent(t *testing.T) {
 	}
 }
 
+// NewSession leaves an agent that still runs something in the background: its session stays,
+// and the run goes on in it.
+func TestNewSessionLeavesABusyAgent(t *testing.T) {
+	done := `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}`
+	f := newFixture(t, &acptest.Agent{SessionID: "ses_1", Turns: []acptest.Turn{{Steps: steps(done)}}})
+	ctx := context.Background()
+	f.wait(t, f.send(t, "Start the long build").ID)
+	l := f.s.get(f.chat.ID)
+	if l == nil {
+		t.Fatal("no agent")
+	}
+	l.mu.Lock()
+	l.background = map[string]HarnessTask{"t1": {ID: "t1"}}
+	l.mu.Unlock()
+	if err := f.s.NewSession(ctx, f.sb.EnvironmentID, f.chat.ID); !errors.Is(err, ErrBusy) {
+		t.Fatalf("new session of a busy agent: %v", err)
+	}
+	c, _ := f.s.Store.Chat(ctx, f.sb.EnvironmentID, f.chat.ID)
+	if c.ACPSessionID == "" || c.State != store.ChatIdle || f.s.get(f.chat.ID) == nil {
+		t.Fatalf("after: %+v", c)
+	}
+	l.mu.Lock()
+	l.background = nil
+	l.mu.Unlock()
+}
+
 // A harness's background tasks are listed while its agent runs. One that ends between turns
 // leaves a line, and End background work shuts an idle agent down, ending the rest; it is
 // refused while a turn runs.

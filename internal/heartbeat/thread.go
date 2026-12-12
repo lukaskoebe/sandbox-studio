@@ -3,6 +3,7 @@ package heartbeat
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/harness"
@@ -70,15 +71,19 @@ func (s *Service) sendRun(ctx context.Context, sb store.Sandbox, launch chat.Lau
 	}
 	last := ""
 	if fresh {
-		if err := s.Chats.NewSession(ctx, env, c.ID); err != nil {
+		// An agent that still works in the background, on an earlier run's task or the user's,
+		// keeps its session: the run goes on in it.
+		switch err := s.Chats.NewSession(ctx, env, c.ID); {
+		case errors.Is(err, chat.ErrBusy):
+			fresh = false
+		case err != nil:
 			return skip("the thread could not start a new session: %v", err), nil
 		}
+	}
+	if fresh {
 		from.Fresh = true
-		if it, err := s.Store.LastChatItem(ctx, c.ID, chat.KindAgent); err == nil {
-			if v := chat.ItemView(it); v.Text != nil {
-				last = v.Text.Text
-			}
-		} else if !errors.Is(err, store.ErrNotFound) {
+		var err error
+		if last, err = s.lastRunMessage(ctx, env, c.ID); err != nil {
 			return verdict{}, err
 		}
 	}
@@ -101,8 +106,33 @@ func (s *Service) sendRun(ctx context.Context, sb store.Sandbox, launch chat.Lau
 	return verdict{outcome: store.BeatStarted, chat: c.ID, turn: turn.Seq}, nil
 }
 
-// sendInto sends run from into chat chatID of the task, whose last run still works: into its
-// turn, or, when that turn isn't a run's (the user works in the thread), as the next turn.
+// lastRunMessage returns the final message of the agent's in the turn of the last run that
+// went into a chat: what the run reported. "" for none.
+func (s *Service) lastRunMessage(ctx context.Context, env, chatID string) (string, error) {
+	run, err := s.Store.LastTaskRunOfChat(ctx, env, chatID)
+	if errors.Is(err, store.ErrNotFound) || err == nil && run.TurnSeq == 0 {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	it, err := s.Store.LastChatItemOfTurn(ctx, chatID, chat.KindAgent, run.TurnSeq)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if v := chat.ItemView(it); v.Text != nil {
+		return v.Text.Text, nil
+	}
+	return "", nil
+}
+
+// sendInto sends run from into chat chatID, the task's thread, where a turn runs: into the
+// turn of its last run, or, when that turn isn't a run's (the user works in the thread) or
+// doesn't take messages now, into the thread's queue, to go as the next turn with the whole
+// run's message. A queued run is logged queued until it goes (settleQueued).
 func (s *Service) sendInto(ctx context.Context, env, chatID string, launch chat.Launch, t store.Task, from *chat.FromRun) (verdict, error) {
 	running, err := s.Store.LastChatTurn(ctx, chatID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -112,38 +142,68 @@ func (s *Service) sendInto(ctx context.Context, env, chatID string, launch chat.
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return verdict{}, err
 	}
-	sent := func() {
-		if tr, err := s.Store.LastChatTurn(context.Background(), chatID); err == nil {
-			_ = s.Store.SetTaskRunTurn(context.Background(), env, from.RunID, tr.Seq)
-		}
-	}
 	if err == nil && running.Seq > 0 && last.TurnSeq == running.Seq {
-		from.Steered = true
-		d, err := s.Chats.Steer(ctx, env, chatID, launch, chat.Prompt{Text: SteerMessage, Run: from}, nil)
+		steered := *from
+		steered.Steered = true
+		ok, err := s.Chats.SteerRunning(ctx, env, chatID, chat.Prompt{Text: SteerMessage, Run: &steered})
 		if err != nil {
 			return skip("the run could not be sent into the last one: %v", err), nil
 		}
-		if d.Steered {
+		if ok {
+			*from = steered
 			return verdict{outcome: store.BeatStarted, chat: chatID, turn: running.Seq}, nil
 		}
-		// The turn ended meanwhile: the message waits for the chat, which it is now alone in.
-		return verdict{outcome: store.BeatStarted, chat: chatID}, nil
+		// The turn doesn't take messages now, or just ended: the run waits for the chat.
 	}
-	how := resumed
-	if t.Schedule.NewThreads() {
-		how = ownChat
-	}
-	_, queued, err := s.Chats.Enqueue(ctx, env, chatID, launch, chat.Prompt{Text: runMessage(t, how, ""), Run: from}, sent)
+	envID, runID := env, from.RunID
+	sent := func() { s.settleQueued(context.Background(), envID, chatID, runID) }
+	_, queued, err := s.Chats.Enqueue(ctx, env, chatID, launch, chat.Prompt{Text: runMessage(t, resumed, ""), Run: from}, sent)
 	if err != nil {
 		return skip("the run could not be sent into its thread: %v", err), nil
 	}
-	v := verdict{outcome: store.BeatStarted, chat: chatID}
+	v := verdict{outcome: store.BeatStarted, chat: chatID, queued: queued}
 	if !queued {
 		if tr, err := s.Store.LastChatTurn(ctx, chatID); err == nil {
 			v.turn = tr.Seq
 		}
 	}
 	return v, nil
+}
+
+// lostRun is why a run that waited in its thread's queue was skipped.
+const lostRun = "the run waited in its thread's queue and didn't go: it was taken off the queue, or Studio restarted"
+
+// settleQueued settles run runID, which waited in the queue of its thread chatID: started in
+// the turn its message went into, else, once it is in the queue no more, skipped.
+func (s *Service) settleQueued(ctx context.Context, env, chatID, runID string) {
+	seq, err := s.Store.RunMessageTurn(ctx, chatID, runID)
+	switch {
+	case err == nil:
+		err = s.Store.SetTaskRunTurn(ctx, env, runID, seq)
+	case errors.Is(err, store.ErrNotFound):
+		if slices.ContainsFunc(s.Chats.Queued(chatID), func(q chat.QueuedPrompt) bool { return q.RunID == runID }) {
+			return
+		}
+		_, err = s.Store.SkipQueuedTaskRun(ctx, env, runID, lostRun)
+	}
+	if err != nil {
+		s.log().Warn("task runs: settle a queued run", "chat", chatID, "run", runID, "err", err)
+		return
+	}
+	s.publish(env)
+}
+
+// settleQueuedRuns settles the runs logged queued: each tick, so a run taken off its thread's
+// queue, or lost as Studio stopped, is logged skipped with why.
+func (s *Service) settleQueuedRuns(ctx context.Context) {
+	runs, err := s.Store.QueuedTaskRuns(ctx)
+	if err != nil {
+		s.log().Warn("task runs: list queued runs", "err", err)
+		return
+	}
+	for _, r := range runs {
+		s.settleQueued(ctx, r.EnvironmentID, r.ChatID, r.ID)
+	}
 }
 
 // thread returns the task's thread when a run can go on in it: it exists, is on the run's
@@ -201,8 +261,16 @@ func (s *Service) compact(ctx context.Context, c store.Chat, t store.ChatTurn, r
 	if err != nil || launch.Harness == nil || launch.Harness.Name() != c.Harness || !harness.CompactsOnRequest(launch.Harness) {
 		return // the next run starts a new session
 	}
+	// Only right after the run: a message of the user's waiting, or a turn since, is the user's
+	// conversation, which a compaction would cut into. The next run starts a new session then.
+	if len(s.Chats.Queued(c.ID)) > 0 {
+		return
+	}
+	if last, err := s.Store.LastChatTurn(ctx, c.ID); err != nil || last.Seq != t.Seq {
+		return
+	}
 	from := &chat.FromRun{TaskID: task.ID, RunID: run.ID, DueAt: run.DueAt, At: s.now(), Compact: true}
-	if _, _, err := s.Chats.Enqueue(ctx, c.EnvironmentID, c.ID, launch, chat.Prompt{Text: CompactPrompt, Run: from}, nil); err != nil {
+	if _, _, err := s.Chats.Enqueue(ctx, c.EnvironmentID, c.ID, launch, chat.Prompt{Text: CompactPrompt, Run: from, First: true}, nil); err != nil {
 		s.log().Warn("task runs: compact the thread", "chat", c.ID, "err", err)
 	}
 }

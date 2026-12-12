@@ -2003,6 +2003,11 @@
             "description": "The model the chat runs on from its next message; empty is the teammate's default",
             "type": "string"
           },
+          "newsRev": {
+            "description": "While the chat is quiet: the rev of its last news before the quiet runs, which a viewer who saw an older rev hasn't seen; absent for none",
+            "format": "int64",
+            "type": "integer"
+          },
           "quiet": {
             "description": "A quiet scheduled run: it raised no card, made no write call, pushed nothing and changed no files, so it isn't news",
             "type": "boolean"
@@ -15065,6 +15070,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "runId": {
+            "description": "The scheduled run whose message it is",
+            "type": "string"
+          },
           "text": {
             "type": "string"
           }
@@ -19764,9 +19773,10 @@
             "type": "string"
           },
           "outcome": {
-            "description": "done: the teammate marked the run's work done",
+            "description": "done: the teammate marked the run's work done; queued: the run waits in its thread's queue for the turn that runs there",
             "enum": [
               "started",
+              "queued",
               "done",
               "skipped",
               "missed"

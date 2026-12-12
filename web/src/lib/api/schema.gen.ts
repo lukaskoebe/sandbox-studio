@@ -6022,6 +6022,11 @@ export interface components {
             id: string;
             /** @description The model the chat runs on from its next message; empty is the teammate's default */
             model?: string;
+            /**
+             * Format: int64
+             * @description While the chat is quiet: the rev of its last news before the quiet runs, which a viewer who saw an older rev hasn't seen; absent for none
+             */
+            newsRev?: number;
             /** @description A quiet scheduled run: it raised no card, made no write call, pushed nothing and changed no files, so it isn't news */
             quiet?: boolean;
             /**
@@ -10694,6 +10699,8 @@ export interface components {
             id: string;
             /** Format: date-time */
             queuedAt: string;
+            /** @description The scheduled run whose message it is */
+            runId?: string;
             text: string;
         };
         RebaseInBody: {
@@ -12456,10 +12463,10 @@ export interface components {
             dueAt?: string;
             id: string;
             /**
-             * @description done: the teammate marked the run's work done
+             * @description done: the teammate marked the run's work done; queued: the run waits in its thread's queue for the turn that runs there
              * @enum {string}
              */
-            outcome: "started" | "done" | "skipped" | "missed";
+            outcome: "started" | "queued" | "done" | "skipped" | "missed";
             /** @description The run of a quiet schedule changed nothing: no card, write call, push or file change */
             quiet?: boolean;
             /** @description Why the run was skipped or missed */

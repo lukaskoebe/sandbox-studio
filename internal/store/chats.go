@@ -50,6 +50,9 @@ type Chat struct {
 	// Quiet marks the chat of a scheduled run that changed nothing the user must see, of a
 	// schedule that only tells the user when something changed (scheduled-tasks.md).
 	Quiet bool `json:"quiet,omitempty" doc:"A quiet scheduled run: it raised no card, made no write call, pushed nothing and changed no files, so it isn't news"`
+	// NewsRev is, while the chat is quiet, the rev up to which it had news before its quiet
+	// runs, so a quiet run doesn't hide what the user hasn't seen; 0 for none.
+	NewsRev int64 `json:"newsRev,omitempty" doc:"While the chat is quiet: the rev of its last news before the quiet runs, which a viewer who saw an older rev hasn't seen; absent for none"`
 	// Background is no column: the API's chat lists count it, for the lists that mark a chat
 	// whose turn is over while something it started still runs.
 	Background int `json:"background,omitempty" doc:"The jobs and harness background tasks running for the chat now; only the chat lists say"`
@@ -87,12 +90,12 @@ type ChatItem struct {
 	Rev        int64           `json:"rev"`
 }
 
-const chatCols = "id, environment_id, sandbox_id, teammate_id, harness, acp_session_id, title, state, rev, created_at, updated_at, heartbeat, task_id, model, title_set, quiet"
+const chatCols = "id, environment_id, sandbox_id, teammate_id, harness, acp_session_id, title, state, rev, created_at, updated_at, heartbeat, task_id, model, title_set, quiet, news_rev"
 
 func scanChat(row interface{ Scan(...any) error }) (Chat, error) {
 	var c Chat
 	var created, updated int64
-	err := row.Scan(&c.ID, &c.EnvironmentID, &c.SandboxID, &c.TeammateID, &c.Harness, &c.ACPSessionID, &c.Title, &c.State, &c.Rev, &created, &updated, &c.Heartbeat, &c.TaskID, &c.Model, &c.TitleSet, &c.Quiet)
+	err := row.Scan(&c.ID, &c.EnvironmentID, &c.SandboxID, &c.TeammateID, &c.Harness, &c.ACPSessionID, &c.Title, &c.State, &c.Rev, &created, &updated, &c.Heartbeat, &c.TaskID, &c.Model, &c.TitleSet, &c.Quiet, &c.NewsRev)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -498,6 +501,12 @@ func (s *Store) ChatItem(ctx context.Context, chatID, id string) (ChatItem, erro
 // LastChatItem returns a chat's latest item of a kind, such as the agent's last message.
 func (s *Store) LastChatItem(ctx context.Context, chatID, kind string) (ChatItem, error) {
 	return scanChatItem(s.db.QueryRowContext(ctx, "SELECT "+chatItemCols+" FROM chat_items WHERE chat_id = ? AND kind = ? ORDER BY seq DESC LIMIT 1", chatID, kind))
+}
+
+// LastChatItemOfTurn returns the last item of a kind in turn seq of a chat.
+func (s *Store) LastChatItemOfTurn(ctx context.Context, chatID, kind string, seq int) (ChatItem, error) {
+	return scanChatItem(s.db.QueryRowContext(ctx, "SELECT "+chatItemCols+` FROM chat_items WHERE chat_id = ? AND kind = ?
+		AND turn_id = (SELECT id FROM chat_turns WHERE chat_id = ? AND seq = ?) ORDER BY seq DESC LIMIT 1`, chatID, kind, chatID, seq))
 }
 
 // LastChatTurnWithUsage returns a chat's latest turn whose usage names how full the context

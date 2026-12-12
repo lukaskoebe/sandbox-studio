@@ -345,6 +345,9 @@ func (s *Service) scheduleTask(ctx context.Context, sb store.Sandbox, taskID str
 	if err != nil {
 		return nil, err
 	}
+	if t.Schedule != nil {
+		sched.Thread = t.Schedule.Thread // the user's choice: a proposal doesn't say
+	}
 	if t.Schedule != nil && sameTimes(t.Schedule, &sched) && t.SandboxID == sb.ID {
 		return nil, userErrorf("that is the task's schedule as it is: propose only a change")
 	}
