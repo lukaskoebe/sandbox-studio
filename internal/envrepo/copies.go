@@ -174,6 +174,15 @@ func (s *Service) Proposal(ctx context.Context, tm store.Teammate, approval stri
 	}
 	var out plumbing.Hash
 	err = s.withRepo(ctx, env, func(ctx context.Context, repo *git.Repository, commit studiorepo.CommitFunc) error {
+		// Moved back while the answer waited for the lock.
+		now, err := s.Store.Environment(ctx, env.ID)
+		if err != nil {
+			return err
+		}
+		if !InRepository(now) {
+			return fmt.Errorf("%w: the environment's settings moved back to the database; decline it", ErrStale)
+		}
+		env = now
 		tree, err := mainTree(repo)
 		if err != nil {
 			return err

@@ -157,6 +157,11 @@ func (s *Service) ServeEnvironmentGit(w http.ResponseWriter, r *http.Request, en
 	}
 	unlock := s.lock(dir)
 	defer unlock()
+	// Moved back to the database while the request waited for the lock: no push lands.
+	if env, err = s.Store.Environment(r.Context(), envID); err != nil || env.SettingsStorage != store.SettingsInRepository {
+		refuse(w, http.StatusNotFound, "This environment's settings moved back to the database.")
+		return
+	}
 	repo, err := git.PlainOpen(dir)
 	if err != nil {
 		refuse(w, http.StatusInternalServerError, "Sandbox Studio could not open the environment's repository.")

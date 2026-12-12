@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	git "github.com/go-git/go-git/v5"
 
@@ -189,5 +190,52 @@ func TestLocalForgeSymlinkToStudioRepos(t *testing.T) {
 		if out, err := run(folder, "ls-remote", g.srv.URL+path); err == nil {
 			t.Errorf("a computer listed %s through a symlink:\n%s", path, out)
 		}
+	}
+}
+
+// A push that waited for the repository's lock while the settings moved back to the database
+// doesn't land: the switch is read again under the lock.
+func TestEnvironmentPushAfterMoveBack(t *testing.T) {
+	run := gitRunner(t)
+	h := newHarness(t)
+	studioGuest(t, h, true)
+	envOn(t, h, store.SettingsInRepository)
+	if err := h.svc.EnsureEnvRepo(h.env); err != nil {
+		t.Fatal(err)
+	}
+	landed := 0
+	h.svc.EnvLanded = func(context.Context, store.Environment, *git.Repository) (store.SettingsApplied, error) {
+		landed++
+		return store.SettingsApplied{Pending: []string{}}, nil
+	}
+	dir := h.svc.envRepoPath(h.env.ID)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.TrimPrefix(r.URL.Path, "/env.git/")
+		if r.Method != http.MethodPost || rest != "git-receive-pack" {
+			h.svc.ServeEnvironmentGit(w, r, h.env.ID, rest)
+			return
+		}
+		// The push passes the switch, then waits for the lock, which a move back holds.
+		unlock := h.svc.lock(dir)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			h.svc.ServeEnvironmentGit(w, r, h.env.ID, rest)
+		}()
+		time.Sleep(300 * time.Millisecond)
+		envOn(t, h, store.SettingsInDatabase)
+		unlock()
+		<-done
+	}))
+	t.Cleanup(srv.Close)
+	work := filepath.Join(t.TempDir(), "env")
+	c := &studioClone{t: t, run: run, work: work}
+	c.must(run(filepath.Dir(work), "clone", "-q", srv.URL+"/env.git", work))
+	c.commit("Allow the API", map[string]string{studiorepo.EnvRulesFile: "rules:\n  - host: api.example.com\n    ports: [443]\n"})
+	if out, err := c.git("push", "origin", "main"); err == nil {
+		t.Fatalf("a push landed after the move back:\n%s", out)
+	}
+	if landed != 0 {
+		t.Errorf("landed %d times", landed)
 	}
 }

@@ -312,6 +312,20 @@ func TestLandedPending(t *testing.T) {
 	}
 }
 
+// Landed reads the switch again under the lock: a push that landed after the settings moved
+// back, with the caller's older view of the environment, applies nothing.
+func TestLandedAfterMoveBack(t *testing.T) {
+	f := newFixture(t)
+	f.move()
+	if _, err := f.st.SetEnvironmentSettingsStorage(f.ctx, f.env.ID, store.SettingsInDatabase); err != nil {
+		t.Fatal(err)
+	}
+	f.push(map[string][]byte{studiorepo.EnvRulesFile: rules("docs.example.com")}) // f.env still says the repository
+	if got := f.files.take(); len(got) != 0 {
+		t.Fatalf("applied after the move back: %v", got)
+	}
+}
+
 // A teammate's approved proposal against its copy of a server's file is the user's commit in
 // the environment's repository, naming the card, its comments left out; one against a file that
 // changed since is stale.

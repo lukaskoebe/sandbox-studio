@@ -237,9 +237,11 @@ func (s *Service) Edit(ctx context.Context, envID string, answer *studiorepo.Ans
 	ctx = context.WithValue(ctx, editingKey{}, envID)
 	return s.withRepo(ctx, env, func(ctx context.Context, repo *git.Repository, commit studiorepo.CommitFunc) error {
 		// Moved back while the edit waited for the lock: the database is the truth again.
-		if now, err := s.Store.Environment(ctx, envID); err != nil || !InRepository(now) {
+		now, err := s.Store.Environment(ctx, envID)
+		if err != nil || !InRepository(now) {
 			return write(ctx)
 		}
+		env = now
 		if _, err := s.land(ctx, env, repo, studiorepo.Landing{By: studiorepo.ByStudio}); err != nil {
 			s.log().Warn("environment settings: applying main before an edit", "environment", env.ID, "err", err)
 		}
@@ -335,6 +337,15 @@ func (s *Service) EditFile(ctx context.Context, envID, p string, content []byte,
 	var applied store.SettingsApplied
 	ctx = context.WithValue(ctx, editingKey{}, envID)
 	err = s.withRepo(ctx, env, func(ctx context.Context, repo *git.Repository, commit studiorepo.CommitFunc) error {
+		// Moved back while the edit waited for the lock: no file is the truth now.
+		now, err := s.Store.Environment(ctx, envID)
+		if err != nil {
+			return err
+		}
+		if !InRepository(now) {
+			return ErrNotInRepository
+		}
+		env = now
 		tree, err := mainTree(repo)
 		if err != nil {
 			return err
@@ -382,6 +393,11 @@ var ErrNotInRepository = errors.New("the environment's settings live in the data
 // rows become what main's files say, and the teammates' copies follow. It returns what didn't
 // apply.
 func (s *Service) Landed(ctx context.Context, env store.Environment, repo *git.Repository) (store.SettingsApplied, error) {
+	// The caller read env before it took the lock; moved back since, nothing applies.
+	env, err := s.Store.Environment(ctx, env.ID)
+	if err != nil {
+		return store.SettingsApplied{}, err
+	}
 	if !InRepository(env) {
 		return store.SettingsApplied{Pending: []string{}}, nil
 	}
