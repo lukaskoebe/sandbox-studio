@@ -27,6 +27,11 @@ func TestTurnAt(t *testing.T) {
 			t.Errorf("at %v: %q, want %q", when, got, want)
 		}
 	}
+	// A commit's time has whole seconds; one in the second b started is b's.
+	turns[1].StartedAt = t0.Add(time.Hour + 300*time.Millisecond)
+	if got := turnAt(turns, t0.Add(time.Hour)); got != "b" {
+		t.Errorf("in the second b started: %q", got)
+	}
 	if turnAt(nil, t0) != "" {
 		t.Error("a turn without turns")
 	}

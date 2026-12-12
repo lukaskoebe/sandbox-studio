@@ -1,0 +1,299 @@
+import { readFile } from "node:fs/promises"
+import type { Page } from "@playwright/test"
+import { addTeammate, expect, test } from "./fixtures"
+
+const remote = "https://git.studio.internal/studio/teammate.git"
+const iris = { gitName: "Iris", gitEmail: "iris@sandbox.test" }
+const dir = "projects/build-times"
+
+// A page that links Studio's look and Chart.js, fetches its data beside it, draws a Mermaid
+// diagram, and says what its sandbox let it do.
+const page = (version: number) => `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Build times</title>
+<link rel="stylesheet" href="/_studio/theme.v1.css">
+<link rel="stylesheet" href="/_studio/base.v1.css">
+<script src="/_studio/lib/chart-4.6.3.min.js"></script>
+<script src="/_studio/lib/mermaid-12.4.1.tiny.js"></script>
+<script src="/_studio/charts.v1.js"></script>
+</head>
+<body>
+<h1>Build times</h1>
+<p class="muted">Version ${version}: minutes per CI job, from <a href="data.csv">the data</a>.</p>
+<div class="stats">
+  <div class="stat"><span>Slowest</span><b id="slowest">…</b></div>
+  <div class="stat"><span>Jobs</span><b id="jobs">…</b></div>
+</div>
+${version > 1 ? '<p class="callout warning"><b>Note:</b> e2e is new this week.</p>' : ""}
+<div class="chart"><canvas id="chart"></canvas></div>
+<pre class="mermaid">flowchart LR
+  lint --> test --> build${version > 1 ? " --> e2e" : ""}</pre>
+<p>See <a href="https://example.com/ci">the CI docs</a>${version > 1 ? ' and <a href="/old/report.html">last month</a>' : ""}.</p>
+<p id="probe">probing</p>
+<script>
+(async () => {
+  const out = []
+  try { document.cookie = "a=1"; out.push("cookie: " + (document.cookie ? "kept" : "none")) } catch (e) { out.push("cookie: blocked") }
+  try { localStorage.setItem("a", "1"); out.push("storage: open") } catch (e) { out.push("storage: blocked") }
+  try { await fetch("/api/environments"); out.push("api: open") } catch (e) { out.push("api: blocked") }
+  try { await fetch("https://example.com/"); out.push("internet: open") } catch (e) { out.push("internet: blocked") }
+  const rows = (await (await fetch("data.csv")).text()).trim().split("\\n").slice(1).map((l) => l.split(","))
+  document.getElementById("jobs").textContent = rows.length
+  document.getElementById("slowest").textContent = rows.slice().sort((a, b) => b[1] - a[1])[0][0]
+  new Chart(document.getElementById("chart"), {
+    type: "bar",
+    data: { labels: rows.map((r) => r[0]), datasets: [{ label: "minutes", data: rows.map((r) => +r[1]) }] },
+    options: { animation: false, maintainAspectRatio: false },
+  })
+  out.push("chart: " + (Chart.getChart("chart") ? "ok" : "none"))
+  await mermaid.run()
+  out.push("mermaid: " + (document.querySelector(".mermaid svg") ? "ok" : "none"))
+  document.getElementById("probe").textContent = out.join(", ")
+})()
+</script>
+</body>
+</html>
+`
+
+const data = (version: number) =>
+  version === 1
+    ? "job,minutes\nlint,3\ntest,14\nbuild,9\n"
+    : "job,minutes\nlint,3\ntest,11\nbuild,9\ne2e,22\n"
+
+// Screenshots at 1280 and 390, light and dark. A phone shows the screen over the chat when the
+// address names its tab, so each narrow one loads the page again; setup then redoes what the
+// address doesn't keep.
+async function shoot(p: Page, name: string, setup?: () => Promise<void>) {
+  const shots = process.env.STUDIO_E2E_SHOTS
+  if (!shots) return
+  for (const scheme of ["light", "dark"] as const)
+    for (const width of [1280, 390]) {
+      await p.emulateMedia({ colorScheme: scheme })
+      await p.setViewportSize({ width, height: 900 })
+      if (width === 390) await p.reload()
+      await setup?.()
+      // The frame loads again in the other theme.
+      await p.waitForTimeout(1500)
+      await p.screenshot({
+        path: `${shots}/artifacts-${name}-${width}-${scheme}.png`,
+      })
+    }
+  await p.emulateMedia({ colorScheme: "light" })
+  await p.setViewportSize({ width: 1280, height: 800 })
+  await p.reload()
+}
+
+// Artifacts (docs/design/studio-repository.md#artifacts): a chat's turns push a page and its
+// data; each turn shows a card with a live preview, Open shows the page in the Artifacts tab, in
+// a sandbox on an opaque origin, with its versions, Compare, links that ask first, and Download as
+// one file.
+test("a chat's artifacts show as cards, open in the Artifacts tab, and compare", async ({
+  page: p,
+  api,
+  env,
+}) => {
+  if (process.env.STUDIO_E2E_SHOTS) test.setTimeout(300_000)
+  const suffix = Math.random().toString(36).slice(2, 8)
+  const name = `Charts ${suffix}`
+  const tm = await addTeammate(api, env, name, iris)
+  const sb = await api.createSandbox(`charts-${suffix}`, tm)
+  await api.guestReady(sb)
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/quiet`, { on: true })
+  await api.json("PUT", `/api/environments/${env}/teammates/${tm}/repository`, {
+    on: true,
+  })
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${sb}/chats`
+  ))!.id
+
+  await p.goto(`/e/${env}/teammates/${tm}?thread=${chat}`)
+  const thread = p.getByRole("main")
+  const say = async (text: string, answers: number) => {
+    await thread.getByRole("textbox", { name: "Message" }).fill(text)
+    await thread.getByRole("button", { name: "Send" }).click()
+    await expect(
+      thread.getByText("Nothing new since the last run.")
+    ).toHaveCount(answers)
+  }
+  await say("Chart the build times", 1)
+  const first = await api.push(sb, {
+    url: remote,
+    file: `${dir}/index.html`,
+    content: page(1),
+    message: `Build times page\n\nChat: ${chat}`,
+    earlier: [
+      {
+        file: `${dir}/data.csv`,
+        content: data(1),
+        message: `Build times data\n\nChat: ${chat}`,
+      },
+    ],
+  })
+  expect(first.error, first.output).toBeUndefined()
+  // A commit's time has whole seconds, and one in the second a turn starts is that turn's: an
+  // agent pushes during its turn, where this test pushes between them.
+  await p.waitForTimeout(1100)
+  await say("Add the e2e job", 2)
+  const second = await api.push(sb, {
+    url: remote,
+    file: `${dir}/index.html`,
+    content: page(2),
+    message: `Build times with e2e\n\nChat: ${chat}`,
+    earlier: [
+      {
+        file: `${dir}/data.csv`,
+        content: data(2),
+        message: `e2e times\n\nChat: ${chat}`,
+      },
+    ],
+  })
+  expect(second.error, second.output).toBeUndefined()
+  // The absolute link is a warning: the push lands, and the viewer says so.
+  expect(second.output).toContain("/old/report.html is an absolute path")
+
+  // Each turn's card: new in the first, a second version in the second.
+  await p.reload()
+  const cards = thread.getByRole("article", { name: "Page: Build times" })
+  await expect(cards).toHaveCount(2)
+  await expect(cards.first()).toContainText("new")
+  await expect(cards.last()).toContainText(/v2 · \+\d+ −\d+/)
+  await expect(
+    thread.getByRole("article", { name: "Table: data.csv" })
+  ).toHaveCount(2)
+  // The preview is the page itself, scaled, in the same sandbox, not to be used.
+  const preview = cards.last().getByTestId("artifact-preview").locator("iframe")
+  await expect(preview).toHaveAttribute("sandbox", "allow-scripts")
+  await expect(
+    preview.contentFrame().getByText("Version 2: minutes per CI job")
+  ).toBeVisible()
+  await cards.last().scrollIntoViewIfNeeded()
+  await shoot(p, "cards", async () => {
+    await expect(cards.last().locator("iframe")).toBeAttached()
+    await cards.last().scrollIntoViewIfNeeded()
+  })
+
+  // Open: the Artifacts tab, the page in a sandboxed frame on an opaque origin.
+  await cards.last().getByRole("button", { name: "Open Build times" }).click()
+  await expect(p).toHaveURL(/tab=artifacts/)
+  await expect(p).toHaveURL(/artifact=projects%2Fbuild-times%2Findex\.html/)
+  const frame = p.locator('iframe[title="Build times"]')
+  await expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-popups")
+  const doc = frame.contentFrame()
+  await expect(doc.locator("#probe")).toHaveText(
+    "cookie: blocked, storage: blocked, api: blocked, internet: blocked, chart: ok, mermaid: ok",
+    { timeout: 20_000 }
+  )
+  await expect(doc.locator("#jobs")).toHaveText("4")
+  await expect(doc.locator("#slowest")).toHaveText("e2e")
+  await expect(p.getByText("sandboxed · no network")).toBeVisible()
+  await expect(
+    p.getByRole("button", { name: "1 link doesn't resolve" })
+  ).toBeVisible()
+  await shoot(p, "open")
+
+  // A link out asks first, showing where it goes.
+  await doc.getByRole("link", { name: "the CI docs" }).click()
+  const ask = p.getByRole("alertdialog", { name: "Open this link?" })
+  await expect(ask).toContainText("https://example.com/ci")
+  await ask.getByRole("button", { name: "Cancel" }).click()
+  await expect(ask).toBeHidden()
+  await shoot(p, "link", async () => {
+    if (await ask.isVisible()) return
+    await doc.getByRole("link", { name: "the CI docs" }).click()
+    await expect(ask).toBeVisible()
+  })
+  if (await ask.isVisible()) await p.keyboard.press("Escape")
+
+  // A link to a file of the same version opens it in the viewer: the table.
+  await doc.getByRole("link", { name: "the data" }).click()
+  await expect(p).toHaveURL(/artifact=projects%2Fbuild-times%2Fdata\.csv/)
+  await expect(p.getByRole("cell", { name: "22" })).toBeVisible()
+  // Its two versions by row and cell.
+  await p.getByRole("button", { name: "Compare" }).click()
+  const rows = p.getByRole("region", { name: "Table changes" })
+  await expect(rows).toContainText(
+    "2 rows changed: 1 added, 0 removed, 1 edited"
+  )
+  await expect(rows.locator('tr[data-change="+"]')).toContainText("e2e")
+  await expect(rows.locator('tr[data-change="~"] del')).toHaveText("14")
+  await shoot(p, "table-compare")
+  const screen = p.getByRole("region", { name: `charts-${suffix}'s screen` })
+  await p.getByRole("button", { name: "All artifacts" }).click()
+  await screen.getByRole("button", { name: /Build times/ }).click()
+  await expect(p).toHaveURL(/artifact=projects%2Fbuild-times%2Findex\.html/)
+
+  // The versions: v1 in the picker, then the two side by side, then their source.
+  await p.getByRole("combobox", { name: "Version" }).click()
+  await p.getByRole("option", { name: /^v1/ }).click()
+  await expect(
+    frame.contentFrame().getByText("Version 1: minutes per CI job")
+  ).toBeVisible()
+  // Beside the chat the two flip; the full view has them side by side, the versions beside.
+  await p.getByRole("button", { name: "Compare" }).click()
+  const v1 = p.getByRole("region", { name: "v1" })
+  const v2 = p.getByRole("region", { name: "v2" })
+  await expect(v2).toBeVisible()
+  await expect(v1).toBeHidden()
+  await p
+    .getByRole("group", { name: "Version shown" })
+    .getByRole("button", { name: /^v1/ })
+    .click()
+  await expect(v1).toBeVisible()
+  await shoot(p, "compare")
+  await p.getByRole("button", { name: "Full view" }).click()
+  await expect(v1).toBeVisible()
+  await expect(v2).toBeVisible()
+  await expect(
+    v2.locator("iframe").contentFrame().getByText("e2e is new this week")
+  ).toBeVisible()
+  const rail = p.getByRole("complementary", { name: "Versions" })
+  await expect(rail.getByRole("button")).toHaveCount(2)
+  await expect(rail).toContainText("Build times with e2e")
+  await shoot(p, "full")
+  await p.getByRole("button", { name: "Back beside the chat" }).click()
+  // The source diff.
+  await p.getByRole("button", { name: "Source", exact: true }).click()
+  await expect(p.getByText("e2e is new this week").first()).toBeVisible()
+  await p.getByRole("button", { name: "Rendered" }).click()
+  await p.getByRole("button", { name: "Compare" }).click()
+
+  // Download: one HTML file, Studio's files and the data written in.
+  const [download] = await Promise.all([
+    p.waitForEvent("download"),
+    (async () => {
+      await p.getByRole("button", { name: "More for this artifact" }).click()
+      await p.getByRole("menuitem", { name: /Download index\.html/ }).click()
+    })(),
+  ])
+  const saved = await readFile(await download.path(), "utf8")
+  expect(saved).toContain("<!-- projects/build-times/index.html, downloaded")
+  expect(saved).not.toContain('href="/_studio/')
+  expect(saved).toContain("--chart-1")
+  expect(saved).toContain('"projects/build-times/data.csv":{"t":"text/csv')
+
+  // The list: this chat's, and all the teammate's.
+  await p.getByRole("button", { name: "All artifacts" }).click()
+  const list = screen.getByRole("button", { name: /Build times/ })
+  await expect(list).toBeVisible()
+  await expect(screen.getByRole("button", { name: /data\.csv/ })).toBeVisible()
+  await p.getByRole("button", { name: `All of ${name}'s` }).click()
+  await expect(p).toHaveURL(/artifacts=all/)
+  await expect(list).toBeVisible()
+  await shoot(p, "list")
+
+  // The repository's file view shows a page the same way.
+  await p.goto(
+    `/e/${env}/teammates/${tm}?profile=repository&open=${encodeURIComponent(`${dir}/index.html`)}`
+  )
+  const sheet = p.getByRole("dialog", { name: /Studio repository/ })
+  await expect(
+    sheet
+      .locator('iframe[title="Build times"]')
+      .contentFrame()
+      .getByText("Version 2: minutes per CI job")
+  ).toBeVisible()
+  await shoot(p, "repository")
+})

@@ -51,7 +51,7 @@ type Artifact struct {
 	Title    string            `json:"title" doc:"The page's <title> or first heading, else the file's name"`
 	Wip      bool              `json:"wip" doc:"Only on a wip/ branch: saved at the end of a turn, not pushed to main"`
 	When     time.Time         `json:"when" doc:"Its newest version's time"`
-	Versions []ArtifactVersion `json:"versions" doc:"Newest first"`
+	Versions []ArtifactVersion `json:"versions" nullable:"false" doc:"Newest first"`
 }
 
 // ArtifactFile is one file of a version, ready for the viewer.
@@ -65,7 +65,7 @@ type ArtifactFile struct {
 	Base string `json:"base" doc:"Where this version's files are served for the viewer: /a/<token>/"`
 	Src  string `json:"src" doc:"This file under base"`
 	// Links are its relative links that don't resolve in this version.
-	Links []ArtifactLink `json:"links" doc:"Its links that don't resolve in this version, as the push's link check says"`
+	Links []ArtifactLink `json:"links" nullable:"false" doc:"Its links that don't resolve in this version, as the push's link check says"`
 }
 
 // ArtifactLink is a link that doesn't resolve.
@@ -83,7 +83,7 @@ func (s *Server) registerArtifacts(api huma.API, mux *http.ServeMux) {
 	}
 	type listOut struct {
 		Body struct {
-			Artifacts []Artifact `json:"artifacts" doc:"Newest first"`
+			Artifacts []Artifact `json:"artifacts" nullable:"false" doc:"Newest first"`
 			Truncated bool       `json:"truncated" doc:"main's history is longer than Studio reads for this; the oldest versions may be missing"`
 		}
 	}
@@ -216,7 +216,8 @@ func (s *Server) registerArtifacts(api huma.API, mux *http.ServeMux) {
 func turnAt(turns []store.ChatTurn, when time.Time) string {
 	id := ""
 	for _, t := range turns {
-		if t.StartedAt.After(when) {
+		// Git keeps whole seconds: a commit in the second a turn started is that turn's.
+		if t.StartedAt.Truncate(time.Second).After(when) {
 			break
 		}
 		id = t.ID

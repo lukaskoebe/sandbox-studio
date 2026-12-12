@@ -571,10 +571,7 @@
             "items": {
               "$ref": "#/components/schemas/ArtifactVersion"
             },
-            "type": [
-              "array",
-              "null"
-            ]
+            "type": "array"
           },
           "when": {
             "description": "Its newest version's time",
@@ -623,10 +620,7 @@
             "items": {
               "$ref": "#/components/schemas/ArtifactLink"
             },
-            "type": [
-              "array",
-              "null"
-            ]
+            "type": "array"
           },
           "path": {
             "type": "string"
@@ -9825,10 +9819,7 @@
             "items": {
               "$ref": "#/components/schemas/Artifact"
             },
-            "type": [
-              "array",
-              "null"
-            ]
+            "type": "array"
           },
           "truncated": {
             "description": "main's history is longer than Studio reads for this; the oldest versions may be missing",

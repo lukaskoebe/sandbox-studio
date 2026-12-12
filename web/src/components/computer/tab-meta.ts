@@ -4,6 +4,7 @@ import {
   GitDiffIcon,
   InfoIcon,
   MonitorIcon,
+  ShapesIcon,
   TerminalWindowIcon,
   type Icon,
 } from "@phosphor-icons/react"
@@ -16,5 +17,6 @@ export const tabMeta: Record<ScreenTab, { label: string; icon: Icon }> = {
   preview: { label: "Preview", icon: MonitorIcon },
   files: { label: "Files", icon: FolderIcon },
   changes: { label: "Changes", icon: GitDiffIcon },
+  artifacts: { label: "Artifacts", icon: ShapesIcon },
   details: { label: "Details", icon: InfoIcon },
 }

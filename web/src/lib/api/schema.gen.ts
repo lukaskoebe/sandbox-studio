@@ -5413,7 +5413,7 @@ export interface components {
             /** @description The page's <title> or first heading, else the file's name */
             title: string;
             /** @description Newest first */
-            versions: components["schemas"]["ArtifactVersion"][] | null;
+            versions: components["schemas"]["ArtifactVersion"][];
             /**
              * Format: date-time
              * @description Its newest version's time
@@ -5430,7 +5430,7 @@ export interface components {
             /** @enum {string} */
             kind: "html" | "markdown" | "svg" | "image" | "table" | "json";
             /** @description Its links that don't resolve in this version, as the push's link check says */
-            links: components["schemas"]["ArtifactLink"][] | null;
+            links: components["schemas"]["ArtifactLink"][];
             path: string;
             /** Format: int64 */
             size: number;
@@ -8741,7 +8741,7 @@ export interface components {
         };
         ListOutBody: {
             /** @description Newest first */
-            artifacts: components["schemas"]["Artifact"][] | null;
+            artifacts: components["schemas"]["Artifact"][];
             /** @description main's history is longer than Studio reads for this; the oldest versions may be missing */
             truncated: boolean;
         };

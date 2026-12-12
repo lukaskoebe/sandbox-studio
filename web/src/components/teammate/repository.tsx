@@ -19,6 +19,7 @@ import {
   PreviewSandbox,
   RelativeLinks,
 } from "@/components/chat/markdown"
+import { ArtifactView } from "@/components/artifacts/viewer"
 import { CodeView } from "@/components/code-view"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
@@ -31,6 +32,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { $api, errorMessage } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
+import { fileKind, framed } from "@/lib/artifacts"
 import { ago } from "@/lib/time"
 import { cn, formatBytes } from "@/lib/utils"
 
@@ -441,11 +443,14 @@ function FileView({
     setMode("shown")
   }
   const picture = pictureExt.test(path)
+  // Pages, SVG, tables and JSON show as the artifact viewer shows them, the page sandboxed.
+  const kind = fileKind(path)
+  const viewed = kind && kind !== "markdown" && kind !== "image"
   const read = $api.useQuery(
     "get",
     "/api/environments/{env}/teammates/{id}/repository/file",
     { params: { path: { env, id }, query: { ref: gitRef, path } } },
-    { enabled: !picture }
+    { enabled: !picture && !(viewed && mode === "shown") }
   )
   const markdown = markdownExt.test(path)
   const links = useMemo(
@@ -502,6 +507,20 @@ function FileView({
   if (mode === "history")
     body = (
       <History env={env} id={id} gitRef={gitRef} path={path} onChat={onChat} />
+    )
+  else if (viewed && mode === "shown")
+    body = (
+      <ArtifactView
+        env={env}
+        teammate={id}
+        path={path}
+        gitRef={gitRef}
+        onOpenFile={onPath}
+        className={cn(
+          "overflow-hidden rounded-md border",
+          framed(kind) && "h-[65vh]"
+        )}
+      />
     )
   else if (picture)
     body = (
@@ -562,7 +581,7 @@ function FileView({
           {path}
         </h3>
         <div className="flex shrink-0 items-center gap-1">
-          {markdown && (
+          {(markdown || viewed) && (
             <Button
               variant={mode === "source" ? "secondary" : "ghost"}
               size="xs"
