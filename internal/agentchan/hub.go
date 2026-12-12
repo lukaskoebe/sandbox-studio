@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -351,7 +352,7 @@ func (h *Hub) serveCall(ctx context.Context, id string, st net.Conn, br *bufio.R
 	if call.MCP != "" {
 		ctx = agentproto.WithCallerMCP(ctx, call.MCP)
 	}
-	result, err := h.OnCall(ctx, id, call.Method, call.Params)
+	result, err := h.handle(ctx, id, call)
 	var reply agentproto.CallReply
 	if err != nil {
 		reply.Error = err.Error()
@@ -360,6 +361,19 @@ func (h *Hub) serveCall(ctx context.Context, id string, st net.Conn, br *bufio.R
 	}
 	st.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	_ = agentproto.WriteJSONLine(st, reply)
+}
+
+// handle runs OnCall for call. A handler that panics is a bug in Studio, never the guest's
+// to trigger at will: it is logged with its stack and answered as a failed call, and Studio
+// keeps running.
+func (h *Hub) handle(ctx context.Context, id string, call agentproto.Call) (result any, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			h.log.Error("agent call panicked", "sandbox", id, "method", call.Method, "panic", p, "stack", string(debug.Stack()))
+			result, err = nil, errors.New("the call failed in Studio")
+		}
+	}()
+	return h.OnCall(ctx, id, call.Method, call.Params)
 }
 
 // serveForward connects a forwarded port of a browser VM and copies bytes both ways until

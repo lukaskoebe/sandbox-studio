@@ -25,6 +25,11 @@ func TestParseErrors(t *testing.T) {
 		"0,,5 * * * *":    "an empty item",
 		"0 9-17/x * * *":  `"x" is not a step`,
 		"0 7 30,31 2 mon": "", // a weekday reaches it
+		"1/9223372036854775807 * * * *": "a step is at most 59",
+		"*/60 * * * *":                  "a step is at most 59",
+		"0 0 1/32 * *":                  "a step is at most 31",
+		"0 9 * * 7/2":                   "names no weekday",
+		"0 9 * * */7":                   "", // Sunday
 	} {
 		_, err := Parse(line)
 		if want == "" {

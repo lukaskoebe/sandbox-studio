@@ -122,6 +122,9 @@ func parseField(f field, s string) (uint64, error) {
 			if err != nil || n < 1 {
 				return 0, fmt.Errorf("%q is not a step: a step is a whole number of 1 or more", stepText)
 			}
+			if n > f.max {
+				return 0, fmt.Errorf("%d is too big a step: a step is at most %d", n, f.max)
+			}
 			step = n
 		}
 		lo, hi := f.min, f.max
@@ -151,8 +154,13 @@ func parseField(f field, s string) (uint64, error) {
 				}
 			}
 		}
-		for v := lo; v <= hi; v += step {
+		// lo, hi and step are at most 59 here, so v stays far from overflowing and every
+		// shift is below 64.
+		for v := lo; v <= hi && v < 64; v += step {
 			set |= 1 << v
+		}
+		if lo > hi {
+			return 0, fmt.Errorf("%s names no %s", part, f.name)
 		}
 	}
 	return set, nil

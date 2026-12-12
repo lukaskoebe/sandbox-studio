@@ -301,6 +301,9 @@ func TestHubCalls(t *testing.T) {
 		if method == "fail" {
 			return nil, errors.New("nope")
 		}
+		if method == "panic" {
+			panic("a handler's bug")
+		}
 		return map[string]string{"ok": id}, nil
 	}
 	sock := filepath.Join(dir, "a.sock")
@@ -342,6 +345,15 @@ func TestHubCalls(t *testing.T) {
 	}
 	if r := call(agentproto.Call{Method: "fail"}); r.Error != "nope" {
 		t.Fatalf("error reply: %+v", r)
+	}
+	<-calls
+	// A handler that panics answers an error; Studio keeps running and answers the next call.
+	if r := call(agentproto.Call{Method: "panic"}); r.Error != "the call failed in Studio" {
+		t.Fatalf("panic reply: %+v", r)
+	}
+	<-calls
+	if r := call(agentproto.Call{Method: "hook"}); r.Error != "" {
+		t.Fatalf("after a panic: %+v", r)
 	}
 	<-calls
 	big := agentproto.Call{Method: "hook", Params: json.RawMessage(`"` + strings.Repeat("x", agentproto.MaxCallLine) + `"`)}
