@@ -317,11 +317,27 @@ func TestLandedPending(t *testing.T) {
 // changed since is stale.
 func TestProposal(t *testing.T) {
 	f := newFixture(t)
-	server := []byte("title: Tickets\ncomputers: all\ntools:\n  create:\n    policy: review\n")
+	server := []byte("title: Tickets\nfields:\n  PROJECT: internal-codename\ncomputers: all\ntools:\n  create:\n    policy: review\n")
 	f.files.set("mcp/tickets.yaml", server)
 	f.move()
-	copyOf := append([]byte(studiorepo.EnvCopyHeader("mcp/tickets.yaml")), server...)
-	proposed := []byte("title: Tickets\ncomputers: all\ntools:\n  create:\n    policy: allow # note (Iris, 2026-12-12): needed daily\n")
+	// The copy a teammate has: title and tools, no field value.
+	var copyOf []byte
+	err := f.git.ReadEnvRepo(f.env.ID, func(repo *git.Repository) error {
+		tree, err := mainTree(repo)
+		if err != nil {
+			return err
+		}
+		copies, err := f.svc.CopiesFor(f.tm, tree, map[string]bool{"tickets": true})
+		copyOf = copies["tools/mcp/tickets.yaml"]
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(copyOf), "policy: review") || strings.Contains(string(copyOf), "internal-codename") || strings.Contains(string(copyOf), "computers") {
+		t.Fatalf("the teammate's copy:\n%s", copyOf)
+	}
+	proposed := []byte("title: Tickets\ntools:\n  create:\n    policy: allow # note (Iris, 2026-12-12): needed daily\n")
 	commit, err := f.svc.Proposal(f.ctx, f.tm, "card-9", map[string][]byte{"mcp/tickets.yaml": proposed}, map[string][]byte{"mcp/tickets.yaml": copyOf})
 	if err != nil {
 		t.Fatal(err)
@@ -330,13 +346,40 @@ func TestProposal(t *testing.T) {
 	if tip.Hash.String() != commit || !strings.Contains(got, "policy: allow") || strings.Contains(got, "needed daily") || !strings.Contains(tip.Message, "Approval: card-9") {
 		t.Fatalf("main %s: %q, %q", tip.Hash, got, tip.Message)
 	}
+	// The rest of the server's file is the user's, as it was.
+	if !strings.Contains(got, "PROJECT: internal-codename") || !strings.Contains(got, "computers: all") {
+		t.Fatalf("the proposal replaced the server's setup:\n%s", got)
+	}
 	if applied := f.files.take(); len(applied) != 1 || !strings.HasPrefix(applied[0], "mcp/tickets.yaml") {
 		t.Errorf("applied %v", applied)
 	}
-	if _, err := f.svc.Proposal(f.ctx, f.tm, "card-10", map[string][]byte{"mcp/tickets.yaml": server}, map[string][]byte{"mcp/tickets.yaml": copyOf}); !errors.Is(err, ErrStale) {
+	if _, err := f.svc.Proposal(f.ctx, f.tm, "card-10", map[string][]byte{"mcp/tickets.yaml": proposed}, map[string][]byte{"mcp/tickets.yaml": copyOf}); !errors.Is(err, ErrStale) {
 		t.Errorf("a stale proposal: %v", err)
 	}
 	if _, err := f.svc.Proposal(f.ctx, f.tm, "card-11", map[string][]byte{studiorepo.EnvRulesFile: rules("evil.example.com")}, nil); !errors.Is(err, ErrRefused) {
 		t.Errorf("a proposal of the rules: %v", err)
+	}
+	// A new server is a request, not a file.
+	fresh := []byte("title: Other\nserver:\n  name: other\ntarget: remote:0\ncomputers: all\n")
+	if _, err := f.svc.Proposal(f.ctx, f.tm, "card-12", map[string][]byte{"mcp/other.yaml": fresh}, map[string][]byte{"mcp/other.yaml": nil}); !errors.Is(err, ErrRefused) {
+		t.Errorf("a new server: %v", err)
+	}
+	// A copy proposes tools only: a field is refused.
+	_, tip = f.main("mcp/tickets.yaml")
+	var now []byte
+	_ = f.git.ReadEnvRepo(f.env.ID, func(repo *git.Repository) error {
+		tree, err := mainTree(repo)
+		if err == nil {
+			copies, _ := f.svc.CopiesFor(f.tm, tree, map[string]bool{"tickets": true})
+			now = copies["tools/mcp/tickets.yaml"]
+		}
+		return err
+	})
+	withField := append(studiorepo.StripComments(now), []byte("fields:\n  PROJECT: other\n")...)
+	if _, err := f.svc.Proposal(f.ctx, f.tm, "card-13", map[string][]byte{"mcp/tickets.yaml": withField}, map[string][]byte{"mcp/tickets.yaml": now}); !errors.Is(err, ErrRefused) {
+		t.Errorf("a field: %v", err)
+	}
+	if _, after := f.main("mcp/tickets.yaml"); after.Hash != tip.Hash {
+		t.Error("a refused proposal reached main")
 	}
 }

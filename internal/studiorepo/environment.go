@@ -161,11 +161,12 @@ func EnvSource(p string) string {
 }
 
 // EnvCopyHeader opens a copy in a teammate's repository: where it comes from, and how to propose
-// a change. The copy below it is the environment's file as it is.
+// a change. The copy below it is the environment's file as it is; of an MCP server's, its title
+// and tools (EnvMCPCopy).
 func EnvCopyHeader(src string) string {
 	if EnvSource(EnvCopy(src)) != "" {
-		return "# Studio copies this file from the environment's " + src + ". Add a signed comment beside a tool\n" +
-			"# (# note (<your name>, <yyyy-mm-dd>): …), which stays yours; to change the server or a tool's\n" +
+		return "# Studio copies the title and tools of the environment's " + src + ". Add a signed comment\n" +
+			"# beside a tool (# note (<your name>, <yyyy-mm-dd>): …), which stays yours; to change a tool's\n" +
 			"# policy, commit the change on a branch propose/<name>, and the user decides.\n"
 	}
 	return "# Studio copies this file from the environment's " + src + ": it applies to your computers.\n"

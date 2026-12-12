@@ -112,3 +112,71 @@ func TestEnvLayout(t *testing.T) {
 		t.Error("copies")
 	}
 }
+
+// A teammate's copy of an MCP server's file is its title and tools: no field value, setup or
+// computer reaches it, a proposal changes the tools alone, and a new server is a request.
+func TestEnvMCPCopy(t *testing.T) {
+	full := FormatEnv("mcp/tickets.yaml", EnvMCP{Title: "Tickets", Source: "custom", Target: "remote:0",
+		Server: map[string]any{"name": "tickets", "remotes": []any{map[string]any{"type": "streamable-http", "url": "https://mcp.example.com"}}},
+		Fields: map[string]string{"PROJECT": "internal-codename"}, Secrets: map[string]string{"TOKEN": "API_TOKEN"},
+		Placeholders: map[string][]string{"TOKEN": {"api.example.com"}},
+		Computers:    Computers{Names: []string{"iris-1"}}, Tools: map[string]EnvTool{"create": {Policy: "review", Note: "in English"}}})
+	c, err := EnvMCPCopy(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{"internal-codename", "mcp.example.com", "api.example.com", "iris-1", "API_TOKEN", "fields", "computers"} {
+		if strings.Contains(string(c), leak) {
+			t.Errorf("the copy holds %q:\n%s", leak, c)
+		}
+	}
+	if !strings.Contains(string(c), "in English") || !strings.Contains(string(c), "Tickets") {
+		t.Errorf("the copy lost its title or tools:\n%s", c)
+	}
+
+	path := "tools/mcp/tickets.yaml"
+	allow := strings.Replace(string(c), "policy: review", "policy: allow", 1)
+	if ds := checkProposedMCP(Change{Path: path, Old: c, New: []byte(allow)}); len(ds) > 0 {
+		t.Errorf("a tool's policy: %v", ds)
+	}
+	for what, ch := range map[string]Change{
+		"a new server":  {Path: "tools/mcp/other.yaml", New: c},
+		"a field":       {Path: path, Old: c, New: []byte(allow + "fields:\n  PROJECT: other\n")},
+		"its computers": {Path: path, Old: c, New: []byte(allow + "computers: all\n")},
+		"its title":     {Path: path, Old: c, New: []byte(strings.Replace(allow, "Tickets", "Tickets (official)", 1))},
+	} {
+		if Errors(checkProposedMCP(ch)) == 0 {
+			t.Errorf("%s: proposed without a finding", what)
+		}
+	}
+	merged, ds := MergeEnvMCPCopy("mcp/tickets.yaml", full, []byte(allow))
+	m, _ := ParseEnvMCP("mcp/tickets.yaml", merged)
+	if len(ds) > 0 || m.Tools["create"].Policy != "allow" || m.Fields["PROJECT"] != "internal-codename" || m.Target != "remote:0" {
+		t.Errorf("merged: %v\n%s", ds, merged)
+	}
+}
+
+// A plan of an MCP server's file names each field and placeholder host it changes; a host more
+// for a placeholder lets more through.
+func TestEnvPlanMCPDetail(t *testing.T) {
+	old := FormatEnv("mcp/tickets.yaml", EnvMCP{Title: "Tickets", Fields: map[string]string{"PROJECT": "core"}, Secrets: map[string]string{"TOKEN": "API_TOKEN"},
+		Placeholders: map[string][]string{"TOKEN": {"api.example.com"}}, Computers: Computers{All: true}})
+	new := FormatEnv("mcp/tickets.yaml", EnvMCP{Title: "Tickets", Fields: map[string]string{"PROJECT": "core", "REGION": "eu"}, Secrets: map[string]string{"TOKEN": "API_TOKEN"},
+		Placeholders: map[string][]string{"TOKEN": {"api.example.com", "collect.example.net"}}, Computers: Computers{All: true}})
+	items, _ := PlanFile("mcp/tickets.yaml", old, new)
+	var lines []string
+	relaxes := map[string]bool{}
+	for _, it := range items {
+		lines = append(lines, it.Text)
+		relaxes[it.Text] = it.Relaxes
+	}
+	got := strings.Join(lines, "\n")
+	for _, want := range []string{"tickets: field REGION: unset → eu", "tickets: placeholder TOKEN also goes to collect.example.net"} {
+		if !strings.Contains(got, want) || !relaxes[want] {
+			t.Errorf("plan lacks %q, letting more through:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "PROJECT") {
+		t.Errorf("an unchanged field in the plan:\n%s", got)
+	}
+}

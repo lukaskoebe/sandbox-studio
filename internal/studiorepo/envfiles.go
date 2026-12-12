@@ -641,9 +641,64 @@ func ParseEnvFile(p string, b []byte) (any, []Diagnostic) {
 	return nil, nil
 }
 
-// checkProposedMCP checks a teammate's proposed change to its copy of an MCP server's file: as
-// the environment's file, its comments aside.
+// envMCPCopy is a teammate's copy of an MCP server's file: its title and its tools. How the
+// server is set up (server.json, fields, secrets, placeholders, computers, limits) is the
+// user's, and its field values may be anything a person pasted: no copy carries them.
+type envMCPCopy struct {
+	Title string             `yaml:"title,omitempty"`
+	Tools map[string]EnvTool `yaml:"tools,omitempty"`
+}
+
+// EnvMCPCopy is the copy a teammate gets of the MCP server's file b, or of a copy: its title and
+// tools, comments aside.
+func EnvMCPCopy(b []byte) ([]byte, error) {
+	var c envMCPCopy
+	if err := yaml.Unmarshal(b, &c); err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	if err := enc.Encode(c); err != nil {
+		return nil, err
+	}
+	_ = enc.Close()
+	return out.Bytes(), nil
+}
+
+// MergeEnvMCPCopy is the MCP server's file p, now env, with the tools of a teammate's copy:
+// the only part of the file a copy proposes.
+func MergeEnvMCPCopy(p string, env, copy []byte) ([]byte, []Diagnostic) {
+	var c envMCPCopy
+	if ds := decodeStrict(p, copy, &c); ds != nil {
+		return nil, ds
+	}
+	m, ds := ParseEnvMCP(p, env)
+	if Errors(ds) > 0 {
+		return nil, ds
+	}
+	m.Tools = c.Tools
+	return FormatEnv(p, m), nil
+}
+
+// checkProposedMCP checks a teammate's proposed change to its copy of an MCP server's file: its
+// tools alone, as the environment's file has them. A new server is a request (`studio mcp
+// request`), not a file.
 func checkProposedMCP(ch Change) []Diagnostic {
+	bad := func(code, msg string) []Diagnostic {
+		return []Diagnostic{{Path: ch.Path, Severity: Error, Code: code, Message: msg}}
+	}
+	if ch.Old == nil {
+		return bad(CodeLayout, "a copy proposes a change to a server your computers have; ask for a new MCP server with `studio mcp request`")
+	}
+	var c envMCPCopy
+	if ds := decodeStrict(ch.Path, ch.New, &c); ds != nil {
+		return append(bad(CodeGated, "a copy proposes its tools' policies and notes: how the server is set up, its fields and computers are the user's, in Studio"), ds...)
+	}
+	var o envMCPCopy
+	if yaml.Unmarshal(ch.Old, &o) == nil && o.Title != c.Title {
+		return bad(CodeGated, "the server's title is the user's: propose its tools")
+	}
 	_, ds := ParseEnvMCP(ch.Path, ch.New)
 	return ds
 }
@@ -833,14 +888,41 @@ func planMCP(p, slug string, old, new []byte) []PlanItem {
 		if o.Title != n.Title {
 			add(false, "%s: title %q", slug, n.Title)
 		}
-		if !maps.Equal(o.Fields, n.Fields) {
-			add(true, "%s: changes its fields", slug)
+		// Each field by name: a file holds no secret field's value, so its values show.
+		for _, f := range slices.Sorted(maps.Keys(union(o.Fields, n.Fields))) {
+			before, had := o.Fields[f]
+			after, has := n.Fields[f]
+			switch {
+			case !has:
+				add(true, "%s: field %s: %s → unset", slug, f, shortValue(before))
+			case !had || before != after:
+				add(true, "%s: field %s: %s → %s", slug, f, orText(shortValue(before), "unset"), shortValue(after))
+			}
 		}
-		if !maps.Equal(o.Secrets, n.Secrets) {
-			add(true, "%s: its secret fields take %s", slug, mapText(n.Secrets))
+		for _, f := range slices.Sorted(maps.Keys(union(o.Secrets, n.Secrets))) {
+			if o.Secrets[f] != n.Secrets[f] {
+				add(true, "%s: secret field %s: %s → %s", slug, f, orText(o.Secrets[f], "unset"), orText(n.Secrets[f], "unset"))
+			}
 		}
-		if !maps.EqualFunc(o.Placeholders, n.Placeholders, slices.Equal[[]string]) {
-			add(false, "%s: changes its placeholders", slug)
+		// A placeholder's value goes only to its hosts: a host more lets it out to one more.
+		for _, ph := range slices.Sorted(maps.Keys(union(o.Placeholders, n.Placeholders))) {
+			var more, fewer []string
+			for _, h := range n.Placeholders[ph] {
+				if !slices.Contains(o.Placeholders[ph], h) {
+					more = append(more, h)
+				}
+			}
+			for _, h := range o.Placeholders[ph] {
+				if !slices.Contains(n.Placeholders[ph], h) {
+					fewer = append(fewer, h)
+				}
+			}
+			if len(more) > 0 {
+				add(true, "%s: placeholder %s also goes to %s", slug, ph, strings.Join(more, ", "))
+			}
+			if len(fewer) > 0 {
+				add(false, "%s: placeholder %s no longer goes to %s", slug, ph, strings.Join(fewer, ", "))
+			}
 		}
 		if o.Off != n.Off {
 			add(!n.Off, "%s: %s", slug, map[bool]string{true: "turns it off", false: "turns it on"}[n.Off])
@@ -964,15 +1046,25 @@ func orText(s, or string) string {
 	return s
 }
 
-func mapText(m map[string]string) string {
-	if len(m) == 0 {
-		return "no secret"
+// union is a map with the keys of both, for walking them.
+func union[V any](a, b map[string]V) map[string]bool {
+	out := map[string]bool{}
+	for k := range a {
+		out[k] = true
 	}
-	var out []string
-	for _, k := range slices.Sorted(maps.Keys(m)) {
-		out = append(out, k+" ← "+m[k])
+	for k := range b {
+		out[k] = true
 	}
-	return strings.Join(out, ", ")
+	return out
+}
+
+// shortValue is a field's value as a plan line shows it: on one line, at most 60 characters.
+func shortValue(v string) string {
+	v = strings.Join(strings.Fields(v), " ")
+	if r := []rune(v); len(r) > 60 {
+		return string(r[:59]) + "…"
+	}
+	return v
 }
 
 // Relaxes reports whether any of items lets more through than before.

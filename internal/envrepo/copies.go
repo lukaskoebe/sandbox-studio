@@ -18,8 +18,9 @@ import (
 //   - network/rules.yaml and network/settings.yaml, as network/environment/: they apply to every
 //     computer, its own too.
 //   - mcp/<slug>.yaml, as tools/mcp/<slug>.yaml, for each server one of its computers has (or
-//     every computer has): its tools, their policies and the user's notes. A change to one is a
-//     proposal the user decides, applied here and copied back.
+//     every computer has): its title and tools, their policies and the user's notes, never how
+//     it is set up or its fields' values (studiorepo.EnvMCPCopy). A change to a copy's tools is
+//     a proposal the user decides, applied here and copied back.
 //
 // The local network list, forges, secrets and the notifications are the user's: no teammate
 // gets a copy. Shared memory is memory's (memory/shared/), not the environment's.
@@ -77,7 +78,13 @@ func (s *Service) CopiesFor(tm store.Teammate, tree *object.Tree, servers map[st
 		if err != nil {
 			return err
 		}
-		out[dst] = append([]byte(studiorepo.EnvCopyHeader(f.Name)), c...)
+		b := []byte(c)
+		if studiorepo.MCPSlugOf(f.Name) != "" {
+			if b, err = studiorepo.EnvMCPCopy(b); err != nil {
+				return fmt.Errorf("%s: %w", f.Name, err)
+			}
+		}
+		out[dst] = append([]byte(studiorepo.EnvCopyHeader(f.Name)), b...)
 		return nil
 	})
 	if err != nil {
@@ -177,19 +184,25 @@ func (s *Service) Proposal(ctx context.Context, tm store.Teammate, approval stri
 			if studiorepo.MCPSlugOf(src) == "" {
 				return fmt.Errorf("%w: %s is not an environment file a teammate may propose", ErrRefused, src)
 			}
-			// The header Studio puts on a copy is a comment: the copy's settings are the file's.
+			// A copy is the file's title and tools: those are what must not have changed since,
+			// and what the proposal changes. A new server is a request, never a file.
 			cur := read(tree, src)
-			if !same(studiorepo.StripComments(cur), studiorepo.StripComments(bases[src])) {
+			if cur == nil {
+				return fmt.Errorf("%w: %s is no server of the environment's; a teammate asks for a new one with `studio mcp request`", ErrRefused, src)
+			}
+			was, err1 := studiorepo.EnvMCPCopy(cur)
+			base, err2 := studiorepo.EnvMCPCopy(bases[src])
+			if err1 != nil || err2 != nil || bases[src] == nil || !same(was, base) {
 				return fmt.Errorf("%w: %s", ErrStale, src)
 			}
 			if files[src] == nil {
 				write[src] = nil
 			} else {
-				m, ds := studiorepo.ParseEnvMCP(src, studiorepo.StripComments(files[src]))
-				if studiorepo.Errors(ds) > 0 {
+				merged, ds := studiorepo.MergeEnvMCPCopy(src, cur, studiorepo.StripComments(files[src]))
+				if studiorepo.Errors(ds) > 0 || merged == nil {
 					return fmt.Errorf("%w: %s", ErrRefused, refusedText(&studiorepo.Refused{Diagnostics: ds}))
 				}
-				write[src] = studiorepo.FormatEnv(src, m)
+				write[src] = merged
 			}
 			paths = append(paths, src)
 		}
