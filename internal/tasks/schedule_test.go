@@ -133,3 +133,38 @@ func TestCheckSchedule(t *testing.T) {
 		t.Errorf("normalized: %+v", got)
 	}
 }
+
+func TestCronSchedule(t *testing.T) {
+	loc := time.FixedZone("here", 0)
+	s := store.TaskSchedule{Repeat: store.RepeatCron, Cron: "0 7 * * 1-5"}
+	if err := CheckSchedule(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckSchedule(store.TaskSchedule{Repeat: store.RepeatCron, Cron: "0 7 * *"}); err == nil {
+		t.Error("a line of four fields")
+	}
+	// Once a day: a run moves up to 10 minutes earlier, as set days do.
+	j := Jitter(s, "task")
+	if j > 0 || j < -10*time.Minute {
+		t.Errorf("jitter %s", j)
+	}
+	after := time.Date(2026, 12, 11, 8, 0, 0, 0, loc) // a Friday
+	if got := Next(s, "task", after); !got.Equal(time.Date(2026, 12, 14, 7, 0, 0, 0, loc).Add(j)) {
+		t.Errorf("next %s", got)
+	}
+	// Several times a day: later, by at most the schedule's own jitter.
+	five := 5
+	many := store.TaskSchedule{Repeat: store.RepeatCron, Cron: "*/30 9-17 * * *", JitterMinutes: &five}
+	if j := Jitter(many, "task"); j < 0 || j > 5*time.Minute {
+		t.Errorf("jitter %s", j)
+	}
+	zero := 0
+	if j := Jitter(store.TaskSchedule{Repeat: store.RepeatDays, Days: []string{"mon"}, Time: "07:00", JitterMinutes: &zero}, "task"); j != 0 {
+		t.Errorf("jitter=0 moved %s", j)
+	}
+	paused := s
+	paused.Paused = true
+	if !Next(paused, "task", after).IsZero() {
+		t.Error("paused runs")
+	}
+}

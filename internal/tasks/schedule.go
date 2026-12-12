@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/cron"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
@@ -65,8 +66,15 @@ func CheckSchedule(s store.TaskSchedule) error {
 		case s.FromHour >= s.ToHour:
 			return fmt.Errorf("%w: the window must end after it starts", teammates.ErrInvalid)
 		}
+	case store.RepeatCron:
+		if _, err := cron.Parse(s.Cron); err != nil {
+			return fmt.Errorf("%w: %v", teammates.ErrInvalid, err)
+		}
 	default:
 		return fmt.Errorf("%w: a schedule repeats once, on days or every few hours", teammates.ErrInvalid)
+	}
+	if s.JitterMinutes != nil && (*s.JitterMinutes < 0 || *s.JitterMinutes > 60) {
+		return fmt.Errorf("%w: a run moves at most 60 minutes from its set time", teammates.ErrInvalid)
 	}
 	if s.Until != "" {
 		if _, err := time.Parse(time.DateOnly, s.Until); err != nil || len(s.Until) != len(time.DateOnly) {
@@ -88,7 +96,8 @@ func Ends(s store.TaskSchedule) bool {
 // normalizeSchedule keeps only the fields s's repeat uses, and its days once each, in the
 // week's order.
 func normalizeSchedule(s store.TaskSchedule) store.TaskSchedule {
-	out := store.TaskSchedule{Repeat: s.Repeat, Paused: s.Paused, Until: strings.TrimSpace(s.Until), Runs: s.Runs, Quiet: s.Quiet, Model: strings.TrimSpace(s.Model)}
+	out := store.TaskSchedule{Repeat: s.Repeat, Paused: s.Paused, Until: strings.TrimSpace(s.Until), Runs: s.Runs, Quiet: s.Quiet, Model: strings.TrimSpace(s.Model),
+		JitterMinutes: s.JitterMinutes}
 	switch s.Repeat {
 	case store.RepeatOnce:
 		out.Date, out.Time = s.Date, s.Time
@@ -107,6 +116,8 @@ func normalizeSchedule(s store.TaskSchedule) store.TaskSchedule {
 		}
 	case store.RepeatHours:
 		out.EveryHours, out.FromHour, out.ToHour = s.EveryHours, s.FromHour, s.ToHour
+	case store.RepeatCron:
+		out.Cron = strings.Join(strings.Fields(s.Cron), " ")
 	}
 	return out
 }
@@ -143,13 +154,30 @@ const (
 
 // Jitter is how far from its set times the task id with schedule s runs, the same for the task
 // every time: 0 to 20 whole minutes later for every few hours, 0 to 10 earlier (negative) for set
-// days. A schedule that runs once runs at its time.
+// days. A schedule that runs once runs at its time. A cron line that runs more than once a day
+// moves later as every few hours does, any other earlier as set days do; a schedule's own
+// JitterMinutes replaces the most it moves.
 func Jitter(s store.TaskSchedule, id string) time.Duration {
+	most := func(usual time.Duration) time.Duration {
+		if s.JitterMinutes != nil {
+			return time.Duration(*s.JitterMinutes) * time.Minute
+		}
+		return usual
+	}
 	switch s.Repeat {
 	case store.RepeatHours:
-		return spread(id, hoursJitter)
+		return spread(id, most(hoursJitter))
 	case store.RepeatDays:
-		return -spread(id, daysJitter)
+		return -spread(id, most(daysJitter))
+	case store.RepeatCron:
+		e, err := cron.Parse(s.Cron)
+		if err != nil {
+			return 0
+		}
+		if e.RunsPerDay() > 1 {
+			return spread(id, most(hoursJitter))
+		}
+		return -spread(id, most(daysJitter))
 	}
 	return 0
 }
@@ -195,6 +223,12 @@ func next(s store.TaskSchedule, after time.Time) time.Time {
 				return at
 			}
 		}
+	case store.RepeatCron:
+		e, err := cron.Parse(s.Cron)
+		if err != nil {
+			return time.Time{}
+		}
+		return e.Next(after)
 	case store.RepeatHours:
 		if s.EveryHours < 1 {
 			return time.Time{}
