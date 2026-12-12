@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	git "github.com/go-git/go-git/v5"
@@ -56,6 +57,21 @@ type Service struct {
 
 	now    func() time.Time
 	shared sharedCache
+	moves  sync.Map // teammate ID → *sync.Mutex: one check, move or way back at a time
+}
+
+// moveLock holds the teammate's move lock until the returned func is called.
+func (s *Service) moveLock(teammateID string) func() {
+	m, _ := s.moves.LoadOrStore(teammateID, &sync.Mutex{})
+	mu := m.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+// current is tm as the store has it now: read under the repository's lock, it can't change
+// storage under the reader, as the move and the way back flip it under that lock.
+func (s *Service) current(ctx context.Context, tm store.Teammate) (store.Teammate, error) {
+	return s.Store.Teammate(ctx, tm.EnvironmentID, tm.ID)
 }
 
 func (s *Service) log() *slog.Logger {
@@ -120,6 +136,9 @@ func (s *Service) flush(ctx context.Context, envID, teammateID string, c Committ
 	}
 	sig, msg, trailers := s.commitOf(ctx, tm, c)
 	return s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, commit studiorepo.CommitFunc) error {
+		if tm, err = s.current(ctx, tm); err != nil || !InRepository(tm) {
+			return err // moved back while this waited: the rows are the memory again
+		}
 		if err := s.catchUp(ctx, tm, repo); err != nil {
 			return err
 		}
@@ -223,7 +242,8 @@ func (s *Service) host(ctx context.Context) (string, string) {
 // Landed is gitreview's: a push moved main of tm's repository, which the caller holds
 // locked. The index reads the memory files it changed.
 func (s *Service) Landed(ctx context.Context, tm store.Teammate, repo *git.Repository) {
-	if !InRepository(tm) {
+	tm, err := s.current(ctx, tm)
+	if err != nil || !InRepository(tm) {
 		return
 	}
 	if err := s.catchUp(ctx, tm, repo); err != nil {
@@ -444,6 +464,10 @@ func (s *Service) EditFile(ctx context.Context, tm store.Teammate, path string, 
 	var h plumbing.Hash
 	sig, _, _ := s.commitOf(ctx, tm, Committer{By: ByUser})
 	err := s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, commit studiorepo.CommitFunc) error {
+		var err error
+		if tm, err = s.current(ctx, tm); err != nil {
+			return err
+		}
 		tip, err := mainTip(repo)
 		if err != nil {
 			return err
@@ -460,7 +484,10 @@ func (s *Service) EditFile(ctx context.Context, tm store.Teammate, path string, 
 			return err
 		}
 		if InRepository(tm) {
-			return s.catchUp(ctx, tm, repo)
+			if err := s.catchUp(ctx, tm, repo); err != nil {
+				// The commit landed: the next write or push reads it into the index.
+				s.log().Warn("memory: indexing the user's edit", "teammate", tm.ID, "commit", h.String(), "err", err)
+			}
 		}
 		return nil
 	})

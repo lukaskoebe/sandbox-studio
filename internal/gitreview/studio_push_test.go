@@ -11,6 +11,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 )
 
@@ -320,6 +321,54 @@ func TestStudioPushReservedAuthor(t *testing.T) {
 	if out, err := c.git("push", "origin", "HEAD:main"); err == nil || !strings.Contains(out, "made as <user@studio.internal>") {
 		t.Fatalf("pushed with the user as committer: %v\n%s", err, out)
 	}
+}
+
+// TestStudioPushReadsStorageUnderLock: a push that waited for the repository's lock while the
+// teammate's memory moved into it is checked as memory (review finding 3): the teammate is
+// read again under the lock, not taken from before it.
+func TestStudioPushReadsStorageUnderLock(t *testing.T) {
+	h := newHarness(t)
+	run := gitRunner(t)
+	g, tm := studioGuest(t, h, true)
+	home := t.TempDir()
+	c := &studioClone{t: t, run: run, work: filepath.Join(home, "studio"), bare: h.svc.studioRepoPath(h.env.ID, tm.ID), url: g.srv.URL + "/studio/teammate.git"}
+	c.must(run(home, "clone", "-q", "--", c.url, "studio"))
+	c.commit("Notes", map[string]string{"memory/topic/x.md": "no front matter\n"})
+	// The client's pre-push hook runs between git's two requests: it says the refs were read,
+	// then waits while the test takes the lock, so the push itself is read as it was and waits.
+	signal := filepath.Join(home, "refs-read")
+	hook := filepath.Join(c.work, ".git", "hooks", "pre-push")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\ntouch "+signal+"\nsleep 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pushed := make(chan string, 1)
+	go func() {
+		out, _ := c.git("push", "origin", "HEAD:main")
+		pushed <- out
+	}()
+	for start := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(signal); err == nil {
+			break
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Fatal("the push never read the refs")
+		}
+	}
+	held, release := make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = h.svc.WriteStudioRepo(tm, func(*git.Repository, studiorepo.CommitFunc) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	time.Sleep(1500 * time.Millisecond) // the hook is done; the push waits for the lock
+	if _, err := h.st.SetTeammateMemoryStorage(h.ctx, h.env.ID, tm.ID, store.MemoryInRepository); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	wants(t, <-pushed, "remote: memory/topic/x.md:1: error[front-matter]")
 }
 
 // The guest's wip/ rescue: a commit of the working tree with the branch's last wip commit as a

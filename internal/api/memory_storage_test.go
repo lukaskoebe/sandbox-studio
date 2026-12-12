@@ -62,7 +62,8 @@ func TestMemoryStorageMove(t *testing.T) {
 	if rec.Code != http.StatusOK || decode[MemoryStorage](t, rec).Storage != store.MemoryInRepository {
 		t.Fatalf("move: %d %s", rec.Code, rec.Body)
 	}
-	if rec := do(h, "PUT", storage, `{"storage":"repository"}`); rec.Code != http.StatusConflict {
+	// Moving again changes nothing: another request may have moved it meanwhile.
+	if rec := do(h, "PUT", storage, `{"storage":"repository"}`); rec.Code != http.StatusOK || decode[MemoryStorage](t, rec).Storage != store.MemoryInRepository {
 		t.Fatalf("moving twice: %d %s", rec.Code, rec.Body)
 	}
 	// A fact the user adds is a commit by the user.

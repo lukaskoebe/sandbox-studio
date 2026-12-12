@@ -109,7 +109,7 @@ func (s *Server) registerMemoryStorage(api huma.API) {
 		Summary: "Move a teammate's memory into its repository, or back",
 		Description: "repository runs the check again and, when recall holds, commits the memory as files (by Studio), sets the database rows " +
 			"aside as they are and reads the files into the index; 409 when it doesn't hold. database is the way back: the rows set aside " +
-			"are the memory again, as they were at the move, and the files stay in the repository.",
+			"are the memory again, as they were at the move, and the files stay in the repository. Asking for where it is already changes nothing.",
 	}, func(ctx context.Context, in *memoryStorageIn) (*struct{ Body MemoryStorage }, error) {
 		tm, err := s.storageTeammate(ctx, in.Env, in.ID)
 		if err != nil {

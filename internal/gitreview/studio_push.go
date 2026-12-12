@@ -121,6 +121,11 @@ type studioUpdate struct {
 
 // receiveStudio takes a push into the repository at dir, under its lock.
 func (s *Service) receiveStudio(w http.ResponseWriter, r *http.Request, t target, dir string, repo *git.Repository) {
+	// The teammate as it is now, under the lock: a move of its memory may have flipped it
+	// while the push waited, and its memory checks follow where its memory is.
+	if tm, err := s.Store.Teammate(r.Context(), t.studio.EnvironmentID, t.studio.ID); err == nil {
+		t.studio = &tm
+	}
 	q, err := newQuarantine(dir)
 	if err != nil {
 		s.Log.Error("studio repository: quarantine", "teammate", t.studio.ID, "err", err)

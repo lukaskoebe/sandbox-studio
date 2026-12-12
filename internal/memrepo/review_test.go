@@ -2,6 +2,7 @@ package memrepo
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/memfile"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 )
 
@@ -148,5 +150,94 @@ func TestCommitTrust(t *testing.T) {
 	// And then the user's edits commit as Studio's user, never as that address.
 	if sig, _, _ := f.svc.commitOf(f.ctx, tm, Committer{By: ByUser}); sig.Email != studiorepo.User.Email {
 		t.Errorf("the user's commit for such a teammate: %s", sig.Email)
+	}
+}
+
+// TestConcurrentMoves: two moves at once end moved once (finding 3): the second finds the
+// first's work and changes nothing, so the rows set aside stay the database's and the way
+// back brings them.
+func TestConcurrentMoves(t *testing.T) {
+	for round := 0; round < 4; round++ {
+		f := newFixture(t)
+		old := f.fact(f.ctx, "fact", "Answers stay short and plain")
+		f.fact(f.ctx, "fact", "The staging port is eighty eighty")
+		tm := f.tm
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		for i := range errs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, errs[i] = f.svc.Move(f.ctx, tm)
+			}()
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Fatalf("round %d, move %d: %v", round, i, err)
+			}
+		}
+		if f.teammate().MemoryStorage != store.MemoryInRepository {
+			t.Fatalf("round %d: not moved", round)
+		}
+		archived, err := f.mem.ArchivedFacts(f.ctx, f.env, "iris")
+		if err != nil || len(archived) != 2 {
+			t.Fatalf("round %d: set aside %d rows (%v)", round, len(archived), err)
+		}
+		if len(f.live()) != 2 {
+			t.Fatalf("round %d: live %+v", round, f.live())
+		}
+		if err := f.svc.MoveBack(f.ctx, f.teammate()); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.live()["Answers stay short and plain"]; got.ID != old.ID {
+			t.Fatalf("round %d: after the way back %+v", round, f.live())
+		}
+		for range 2 {
+			select {
+			case <-f.repos.moved:
+			default:
+			}
+		}
+	}
+}
+
+// TestMoveBackWaitsForFlush: the way back takes the repository's lock, and a write that
+// waited for it finds the database memory back and leaves it be (finding 3): no index of the
+// files replaces the restored rows.
+func TestMoveBackWaitsForFlush(t *testing.T) {
+	f := newFixture(t)
+	old := f.fact(f.ctx, "fact", "Answers stay short and plain")
+	f.move()
+	// The teammate lets the fact go in the files; the database keeps it for the way back.
+	f.push(iris, "Tidy", map[string]string{memfile.Inbox: "# Inbox\n\n- Something else entirely\n"})
+	if _, ok := f.live()["Answers stay short and plain"]; ok {
+		t.Fatal("the push didn't take the fact out")
+	}
+	f.repos.mu.Lock() // a push holds the repository
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.mem.CreateFact(WithCommitter(f.ctx, Committer{By: ByUser}), f.env,
+			memory.FactInput{Scope: memory.TeammateScope("iris"), Kind: "fact", Text: "Written while the push held it"}, memory.UserOrigin)
+		done <- err
+	}()
+	back := make(chan error, 1)
+	time.Sleep(100 * time.Millisecond) // the write is waiting for the lock
+	go func() { back <- f.svc.MoveBack(f.ctx, f.teammate()) }()
+	time.Sleep(100 * time.Millisecond)
+	f.repos.mu.Unlock()
+	if err := <-back; err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	live := f.live()
+	if got, ok := live["Answers stay short and plain"]; !ok || got.ID != old.ID {
+		t.Fatalf("the restored row: %+v", live)
+	}
+	if _, ok := live["Something else entirely"]; ok {
+		t.Fatalf("the files' index came back after the way back: %+v", live)
+	}
+	if f.teammate().MemoryStorage != store.MemoryInDatabase {
+		t.Fatal("not back")
 	}
 }

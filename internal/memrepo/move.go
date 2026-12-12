@@ -64,6 +64,11 @@ var ErrDoesNotHold = errors.New("recall doesn't hold with the files")
 
 // Check runs the check of a move for tm and keeps its result.
 func (s *Service) Check(ctx context.Context, tm store.Teammate) (CheckResult, error) {
+	defer s.moveLock(tm.ID)()
+	tm, err := s.current(ctx, tm)
+	if err != nil {
+		return CheckResult{}, err
+	}
 	res, _, err := s.check(ctx, tm)
 	if err != nil {
 		return res, err
@@ -157,6 +162,19 @@ func (s *Service) openConflicts(ctx context.Context, tm store.Teammate) (int, er
 // Studio, the rows set aside as they are (the way back), the index read from the files with
 // the facts' statistics carried over, and the switch flipped.
 func (s *Service) Move(ctx context.Context, tm store.Teammate) (CheckResult, error) {
+	defer s.moveLock(tm.ID)()
+	tm, err := s.current(ctx, tm)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	if InRepository(tm) {
+		// Moved already, by another request meanwhile: that is the state asked for.
+		last, err := s.LastCheck(ctx, tm)
+		if err != nil || last == nil {
+			return CheckResult{}, err
+		}
+		return *last, nil
+	}
 	res, exp, err := s.check(ctx, tm)
 	if err != nil {
 		return res, err
@@ -170,6 +188,12 @@ func (s *Service) Move(ctx context.Context, tm store.Teammate) (CheckResult, err
 		return res, ErrDoesNotHold
 	}
 	err = s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, commit studiorepo.CommitFunc) error {
+		if tm, err = s.current(ctx, tm); err != nil {
+			return err
+		}
+		if !tm.StudioRepo || tm.MemoryStorage == store.MemoryInRepository {
+			return fmt.Errorf("%w: the teammate changed while its memory was checked; check again", memory.ErrExists)
+		}
 		// What changed since the check: the export again, under the lock.
 		exp, err = s.render(ctx, tm, repo, true)
 		if err != nil {
@@ -201,6 +225,14 @@ func (s *Service) Move(ctx context.Context, tm store.Teammate) (CheckResult, err
 // index from the files. A failure flips back.
 func (s *Service) switchIn(ctx context.Context, tm store.Teammate, repo *git.Repository) (err error) {
 	env := tm.EnvironmentID
+	// Rows set aside already (a move that didn't finish) stop it before anything changes.
+	if rows, err := s.Mem.ArchivedFacts(ctx, env, tm.ID); err != nil {
+		return err
+	} else if pages, err := s.Mem.ArchivedPages(ctx, env, tm.ID); err != nil {
+		return err
+	} else if len(rows)+len(pages) > 0 {
+		return fmt.Errorf("%w: the teammate's database memory is set aside already", memory.ErrExists)
+	}
 	if _, err := s.Store.SetTeammateMemoryStorage(ctx, env, tm.ID, store.MemoryInRepository); err != nil {
 		return err
 	}
@@ -275,18 +307,39 @@ func (s *Service) carry(ctx context.Context, tm store.Teammate) (map[string]memo
 // as they were then, and its files stay in the repository as notes. What it learned since
 // the move is in the files and their history, not in the database.
 func (s *Service) MoveBack(ctx context.Context, tm store.Teammate) error {
-	if tm.MemoryStorage != store.MemoryInRepository {
-		return fmt.Errorf("%w: the teammate's memory is in the database already", memory.ErrExists)
-	}
-	env := tm.EnvironmentID
-	if err := s.Mem.RestoreScope(ctx, env, tm.ID); err != nil {
+	defer s.moveLock(tm.ID)()
+	back := func(tm store.Teammate) error {
+		if tm.MemoryStorage != store.MemoryInRepository {
+			return nil // back already, by another request meanwhile
+		}
+		env := tm.EnvironmentID
+		// The switch first: a write that waited for the lock then finds the rows its own.
+		if _, err := s.Store.SetTeammateMemoryStorage(ctx, env, tm.ID, store.MemoryInDatabase); err != nil {
+			return err
+		}
+		if err := s.Mem.RestoreScope(ctx, env, tm.ID); err != nil {
+			_, _ = s.Store.SetTeammateMemoryStorage(ctx, env, tm.ID, store.MemoryInRepository)
+			return err
+		}
+		_, err := s.Store.DB().ExecContext(ctx, "DELETE FROM memory_repo_index WHERE environment_id = ? AND teammate_id = ?", env, tm.ID)
 		return err
 	}
-	if _, err := s.Store.DB().ExecContext(ctx, "DELETE FROM memory_repo_index WHERE environment_id = ? AND teammate_id = ?", env, tm.ID); err != nil {
+	cur, err := s.current(ctx, tm)
+	if err != nil {
 		return err
 	}
-	_, err := s.Store.SetTeammateMemoryStorage(ctx, env, tm.ID, store.MemoryInDatabase)
-	return err
+	if !cur.StudioRepo {
+		// The repository is off: nothing reads the files, so nothing races the way back.
+		return back(cur)
+	}
+	// Under the repository's lock, as a flush or a push's index reads the rows under it.
+	return s.Repos.WriteStudioRepo(cur, func(*git.Repository, studiorepo.CommitFunc) error {
+		cur, err := s.current(ctx, tm)
+		if err != nil {
+			return err
+		}
+		return back(cur)
+	})
 }
 
 // --- the eval -------------------------------------------------------------------------
