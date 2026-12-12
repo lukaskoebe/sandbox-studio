@@ -273,6 +273,9 @@ func (s *Service) ResolveConflict(ctx context.Context, envID, id string, r Confl
 	}
 	s.enqueue(append(chunks, c...)...)
 	s.tellWithdrawn(ctx, envID, approvals)
+	if err := s.touched(ctx, envID, a.Scope, b.Scope); err != nil {
+		return Conflict{}, err
+	}
 	return s.Conflict(ctx, envID, id)
 }
 

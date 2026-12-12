@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/memfile"
 )
 
 // Primitives for consolidation (the dream job in package agentmem): merging duplicates,
@@ -190,7 +192,10 @@ func (s *Service) MergeFacts(ctx context.Context, envID, keepID, dropID string) 
 			return false, err
 		}
 	}
-	return true, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, s.touched(ctx, envID, keep.Scope)
 }
 
 // Supersede marks old as replaced by new: old becomes superseded, valid until new was
@@ -252,7 +257,7 @@ func (s *Service) Supersede(ctx context.Context, envID, oldID, newID, reason str
 	}
 	s.enqueue(chunks...)
 	s.tellWithdrawn(ctx, envID, withdrawn)
-	return true, nil
+	return true, s.touched(ctx, envID, old.Scope, nf.Scope)
 }
 
 // FactsCreatedBetween lists the active and disputed facts of a scope created from from
@@ -294,7 +299,7 @@ func (s *Service) AttachContext(ctx context.Context, envID, factID, where string
 		return false, err
 	}
 	s.enqueue(chunks...)
-	return true, nil
+	return true, s.touched(ctx, envID, f.Scope)
 }
 
 // CountFactsSince counts the facts of a scope created after since (by the second).
@@ -393,6 +398,18 @@ func compiledBody(facts []Fact) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
+// WithoutCompiledBlock is compiled without the block a dream wrote (a block edited since stays
+// as plain text): in a repository the facts it listed are on the page themselves.
+func WithoutCompiledBlock(compiled string) string {
+	return strings.TrimSpace(compiledBlock.ReplaceAllStringFunc(compiled, func(m string) string {
+		sub := compiledBlock.FindStringSubmatch(m)
+		if sub[1] != shortHash(sub[2]) {
+			return sub[2]
+		}
+		return ""
+	}))
+}
+
 // mergeCompiled puts body into the compiled truth old, keeping the user's text.
 func mergeCompiled(old, body string) string {
 	block := fmt.Sprintf("<!-- studio:compiled sha=%s -->\n%s\n<!-- /studio:compiled -->", shortHash(body), body)
@@ -440,6 +457,9 @@ func (s *Service) CompileEntityPage(ctx context.Context, envID, scope, entity st
 	// The compiled truth reaches every session that loads the page, so facts that hold in a
 	// context only stay out of it.
 	facts = slices.DeleteFunc(facts, func(f Fact) bool { return f.Context != "" })
+	if s.backed(ctx, envID, scope) {
+		return s.compileInRepo(ctx, envID, scope, entity, facts)
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return CompileResult{}, err
@@ -504,6 +524,52 @@ func (s *Service) CompileEntityPage(ctx context.Context, envID, scope, entity st
 	}
 	s.enqueue(append(chunks, more...)...)
 	res.Changed = true
+	return res, nil
+}
+
+// compileInRepo is CompileEntityPage for a scope kept in a repository: there a page's facts
+// are on the page itself, so compiling files the entity's facts from the inbox onto its page
+// (created once there are two), rather than writing a generated block of them.
+func (s *Service) compileInRepo(ctx context.Context, envID, scope, entity string, facts []Fact) (CompileResult, error) {
+	slug := EntitySlug(entity)
+	var res CompileResult
+	p, err := scanPage(s.db.QueryRowContext(ctx, "SELECT "+pageCols+" FROM memory_pages WHERE environment_id = ? AND scope = ? AND slug = ?", envID, scope, slug))
+	switch {
+	case errors.Is(err, ErrNotFound):
+		if len(facts) < 2 {
+			return res, nil
+		}
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return res, err
+		}
+		defer tx.Rollback()
+		var chunks []int64
+		if p, chunks, err = s.entityPage(ctx, tx, envID, scope, entity); err != nil {
+			return res, err
+		}
+		if err := tx.Commit(); err != nil {
+			return res, err
+		}
+		s.enqueue(chunks...)
+		res.Created = true
+	case err != nil:
+		return res, err
+	}
+	res.PageID = p.ID
+	path := memfile.PagePath(slug)
+	for _, f := range facts {
+		if f.RepoPath == path || (f.RepoPath != "" && f.RepoPath != memfile.Inbox) || FactPageSlug(f) != slug {
+			continue
+		}
+		if err := s.PlaceFact(ctx, envID, f.ID, path); err != nil {
+			return res, err
+		}
+		res.Changed = true
+	}
+	if res.Created || res.Changed {
+		return res, s.touched(ctx, envID, scope)
+	}
 	return res, nil
 }
 

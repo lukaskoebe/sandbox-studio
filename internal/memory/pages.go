@@ -178,6 +178,9 @@ func (s *Service) CreatePageWith(ctx context.Context, envID string, in PageInput
 		return Page{}, err
 	}
 	s.enqueue(chunks...)
+	if err := s.touched(ctx, envID, in.Scope); err != nil {
+		return Page{}, err
+	}
 	return s.Page(ctx, envID, id)
 }
 
@@ -233,12 +236,24 @@ func (s *Service) UpdatePageWith(ctx context.Context, envID, id string, in PageI
 		return Page{}, err
 	}
 	s.enqueue(chunks...)
+	if err := s.touched(ctx, envID, old.Scope); err != nil {
+		return Page{}, err
+	}
 	return s.Page(ctx, envID, id)
 }
 
 // DeletePage removes a page and its timeline.
 func (s *Service) DeletePage(ctx context.Context, envID, id string) error {
-	return oneRow(s.db.ExecContext(ctx, "DELETE FROM memory_pages WHERE environment_id = ? AND id = ?", envID, id))
+	var scope string
+	if err := s.db.QueryRowContext(ctx, "SELECT scope FROM memory_pages WHERE environment_id = ? AND id = ?", envID, id).Scan(&scope); errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	if err := oneRow(s.db.ExecContext(ctx, "DELETE FROM memory_pages WHERE environment_id = ? AND id = ?", envID, id)); err != nil {
+		return err
+	}
+	return s.touched(ctx, envID, scope)
 }
 
 // Page returns a page with its timeline.
@@ -355,5 +370,5 @@ func (s *Service) AppendTimeline(ctx context.Context, envID, pageID string, in T
 		return TimelineEntry{}, err
 	}
 	s.enqueue(chunk)
-	return e, nil
+	return e, s.touched(ctx, envID, scope)
 }

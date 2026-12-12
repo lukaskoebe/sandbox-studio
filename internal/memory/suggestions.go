@@ -160,6 +160,9 @@ func (s *Service) AcceptCore(ctx context.Context, envID, id string) (Suggestion,
 	if err := tx.Commit(); err != nil {
 		return sg, err
 	}
+	if err := s.touched(ctx, envID, p.Scope); err != nil {
+		return sg, err
+	}
 	return s.Suggestion(ctx, envID, id)
 }
 

@@ -14,7 +14,7 @@ import (
 
 // SchemaVersion is the version of the layout and the file formats, kept in .studio/schema.yaml.
 // A release that changes a format raises it and commits the migration as Studio (Upgrade).
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // schemaNotes say what each layout version changed, as the message of the commit that brings
 // a repository to it.
@@ -22,6 +22,10 @@ var schemaNotes = map[int]string{
 	2: "one-time/ takes a folder per day (one-time/<yyyy-mm-dd>/), projects/ a folder per project,\n" +
 		"and a task's notes are tasks/<name>/notes/<yyyy-mm-dd>.md. The READMEs say what goes where,\n" +
 		"with an example, and how to push.",
+	3: "memory/ holds your memory as files once the user moves it here: a page per topic,\n" +
+		"memory/<slug>.md, in folders such as memory/project/, with front matter, facts marked\n" +
+		"<!-- kind=… -->, and a ## Timeline; memory/inbox.md for facts no page holds yet.\n" +
+		"memory/README.md has the format.",
 }
 
 // Class says who may change a file and how.
@@ -66,7 +70,7 @@ var Layout = []FileType{
 		Propose: "the user changes them in your settings"},
 	{Match: "memory/shared/**", Class: Generated, About: "a copy of the memory shared by every teammate",
 		Propose: "`studio memory share` proposes a fact for it"},
-	{Match: "memory/*.md", Class: Free, About: "your memory: one page per topic (front matter, what holds now, dated entries), and inbox.md for facts no page holds yet"},
+	{Match: "memory/**/*.md", Class: Free, About: "your memory: a page per topic, memory/<slug>.md (front matter, what holds now, dated entries), and inbox.md for facts no page holds yet"},
 	{Match: "tasks/<name>/schedule", Class: Gated, About: "when a task runs: one cron line, and an options line (until= runs= jitter=)",
 		Propose: "`studio task schedule` asks the user"},
 	{Match: "tasks/<name>/task.md", Class: Free, About: "a task: front matter (status, model, thread) and its brief"},

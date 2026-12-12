@@ -136,6 +136,14 @@ type Input struct {
 	// checked there only.
 	Final []Change
 	Tip   Tree
+	// Memory says the teammate's memory lives in the repository: its memory files are read as
+	// memory and checked (memory.go). Otherwise memory/ takes any markdown.
+	Memory bool
+	// Studio is a commit Studio makes (CommitChecked): the tiers it writes are its own
+	// decision, so source=user isn't the teammate's claim.
+	Studio bool
+	// Generated lets generated files change: Studio's own commits of them.
+	Generated bool
 }
 
 // Check runs the checks on a push or a working tree and returns what it found, errors first.
@@ -188,6 +196,11 @@ func Check(in Input) []Diagnostic {
 	}
 	if in.Tip != nil {
 		for _, d := range checkLinks(in.Final, in.Tip, in.MarkStale) {
+			add(d)
+		}
+	}
+	if in.Memory {
+		for _, d := range checkMemory(in) {
 			add(d)
 		}
 	}
@@ -253,6 +266,7 @@ func checkChange(in Input, ch Change, scan func(Change) []Diagnostic) []Diagnost
 		return []Diagnostic{e(CodeLayout, 0, "%s", layoutHint(ch.Path))}
 	case t.Class == Ignored:
 		return []Diagnostic{e(CodeLayout, 0, "live/ is written by Studio into your checkout and never committed; it is in .gitignore")}
+	case t.Class == Generated && in.Generated:
 	case t.Class == Generated:
 		return []Diagnostic{e(CodeGenerated, 0, "Studio writes this file (%s). %s", t.About, generatedHint(t))}
 	case t.Class == Gated && strings.EqualFold(in.Branch, Branch):

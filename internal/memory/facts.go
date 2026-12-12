@@ -43,6 +43,9 @@ type Fact struct {
 	SourceIDs      []string   `json:"sourceIds"`
 	CreatedAt      time.Time  `json:"createdAt"`
 	UpdatedAt      time.Time  `json:"updatedAt"`
+	// RepoPath is the file of the teammate's Studio repository the fact is in, for memory kept
+	// there (repo.go); empty otherwise, and for a fact not written there yet.
+	RepoPath string `json:"repoPath,omitempty" doc:"The file of the teammate's Studio repository the fact is in, when its memory lives there"`
 }
 
 // FactInput creates or edits a fact. Zero values take defaults: observedAt now, confidence 1.
@@ -125,7 +128,7 @@ func ValidateContext(context string) error {
 }
 
 const factCols = `id, scope, kind, entity_ids, attribute, text, observed_at, valid_from, valid_until, confidence, tier,
-	support_count, status, IFNULL(supersedes, ''), author_teammate, created_at, updated_at, context`
+	support_count, status, IFNULL(supersedes, ''), author_teammate, created_at, updated_at, context, IFNULL(repo_path, '')`
 
 func scanFact(row interface{ Scan(...any) error }) (Fact, error) {
 	var f Fact
@@ -133,7 +136,7 @@ func scanFact(row interface{ Scan(...any) error }) (Fact, error) {
 	var observed, created, updated int64
 	var from, until sql.NullInt64
 	err := row.Scan(&f.ID, &f.Scope, &f.Kind, &entities, &f.Attribute, &f.Text, &observed, &from, &until, &f.Confidence,
-		&f.Tier, &f.SupportCount, &f.Status, &f.Supersedes, &f.AuthorTeammate, &created, &updated, &f.Context)
+		&f.Tier, &f.SupportCount, &f.Status, &f.Supersedes, &f.AuthorTeammate, &created, &updated, &f.Context, &f.RepoPath)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, ErrNotFound
 	}
@@ -243,6 +246,9 @@ func (s *Service) CreateFactWith(ctx context.Context, envID string, in FactInput
 	}
 	s.enqueue(chunk)
 	s.tellWithdrawn(ctx, envID, withdrawn)
+	if err := s.touched(ctx, envID, in.Scope); err != nil {
+		return Fact{}, err
+	}
 	return s.Fact(ctx, envID, id)
 }
 
@@ -302,6 +308,9 @@ func (s *Service) UpdateFact(ctx context.Context, envID, id string, in FactInput
 		return Fact{}, err
 	}
 	s.enqueue(chunk)
+	if err := s.touched(ctx, envID, old.Scope); err != nil {
+		return Fact{}, err
+	}
 	return s.Fact(ctx, envID, id)
 }
 
@@ -331,7 +340,11 @@ func (s *Service) SetFactStatus(ctx context.Context, envID, id, status string) (
 		return Fact{}, err
 	}
 	s.tellWithdrawn(ctx, envID, approvals)
-	return s.Fact(ctx, envID, id)
+	f, err := s.Fact(ctx, envID, id)
+	if err != nil {
+		return f, err
+	}
+	return f, s.touched(ctx, envID, f.Scope)
 }
 
 // DeleteFact removes a fact, its chunks and vectors. Retracting keeps a record; deleting doesn't.
@@ -342,6 +355,12 @@ func (s *Service) DeleteFact(ctx context.Context, envID, id string) error {
 		return err
 	}
 	defer tx.Rollback()
+	var scope string
+	if err := tx.QueryRowContext(ctx, "SELECT scope FROM memory_facts WHERE environment_id = ? AND id = ?", envID, id).Scan(&scope); errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
 	approvals, err := withdrawConflicts(ctx, tx, id, "", s.unix())
 	if err != nil {
 		return err
@@ -353,7 +372,7 @@ func (s *Service) DeleteFact(ctx context.Context, envID, id string) error {
 		return err
 	}
 	s.tellWithdrawn(ctx, envID, approvals)
-	return nil
+	return s.touched(ctx, envID, scope)
 }
 
 // Fact returns one fact with its source IDs.

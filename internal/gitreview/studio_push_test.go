@@ -314,7 +314,7 @@ func TestStudioUpgradeAndRemove(t *testing.T) {
 	// A repository of an older layout: Studio upgrades it when it is next used.
 	studioCommit(t, c.bare, map[string]string{".studio/schema.yaml": "layout: 1\n", "one-time/README.md": "old\n"})
 	c.must(c.git("pull", "-q"))
-	if s := c.must(c.git("log", "-1", "--format=%an: %s")); strings.TrimSpace(s) != "Studio: Studio repository layout 2" {
+	if s := c.must(c.git("log", "-1", "--format=%an: %s")); strings.TrimSpace(s) != "Studio: Studio repository layout 3" {
 		t.Errorf("last commit: %s", s)
 	}
 	if b, _ := os.ReadFile(filepath.Join(c.work, "one-time", "README.md")); !strings.Contains(string(b), "one-time/<date>/**") {

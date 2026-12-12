@@ -78,7 +78,7 @@ func TestUpgrade(t *testing.T) {
 		t.Fatalf("upgrade: %v, %v", h, err)
 	}
 	c, _ := r.CommitObject(h)
-	if c.Author.Name != "Studio" || !strings.HasPrefix(c.Message, "Studio repository layout 2\n\nLayout 2: one-time/ takes a folder per day") {
+	if c.Author.Name != "Studio" || !strings.HasPrefix(c.Message, "Studio repository layout 3\n\nLayout 2: one-time/ takes a folder per day") || !strings.Contains(c.Message, "\n\nLayout 3: memory/") {
 		t.Errorf("upgrade commit by %s:\n%s", c.Author.Name, c.Message)
 	}
 	ref, _ := r.Reference(main, false)

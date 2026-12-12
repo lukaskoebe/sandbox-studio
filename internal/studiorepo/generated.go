@@ -116,13 +116,13 @@ func who(c Class) string {
 // dirIntro is what each folder's README says before its file types; dirMore what it says after.
 var (
 	dirIntro = map[string]string{
-		"memory":   "Your memory as files, one page per topic.",
+		"memory":   "Your memory as files: a page per topic, and an inbox for facts no page holds yet.",
 		"tasks":    "One folder per task: `tasks/<name>/`.",
 		"projects": "Long-lived work of your own: one folder per project, `projects/<name>/`, with whatever it needs: code, data, its own README.md.",
 		"one-time": "One-off reports and results, in a folder per day: `one-time/<yyyy-mm-dd>/`.",
 	}
 	dirMore = map[string]string{
-		"memory": "Studio doesn't read these files yet: your memory is still the memory tools and ~/memory.\n",
+		"memory": memoryReadme,
 		"tasks": "## Example\n\n`tasks/morning-brief/notes/2026-01-31.md`:\n\n" +
 			"```markdown\n# Morning brief, 2026-01-31\n\n" +
 			"- Three pull requests wait for review.\n" +
@@ -138,6 +138,31 @@ var (
 			"The user reads a markdown report in Studio rendered, its relative links and pictures working.\n",
 	}
 )
+
+// memoryReadme is the format of memory/ (internal/memfile), for memory/README.md.
+const memoryReadme = "Once the user moves your memory here (your settings, Knowledge), these files are your memory:\n" +
+	"Studio reads them after every push, search and your session's context come from them, and ~/memory\n" +
+	"points here. Until then they are notes of your own, and your memory is the memory tools.\n\n" +
+	"## A page\n\n`memory/project/shop-api.md`:\n\n" +
+	"```markdown\n---\ntitle: Shop API\nkind: project        # person, project, topic, procedure or teammate-self\ncore: true           # in every session; core pages share 4000 characters\n---\n" +
+	"The public API of the shop, in [the shop repository](../topic/shop-repo.md).\n\n" +
+	"- Deploy with make ship <!-- kind=procedure source=verified observed=2026-01-31 -->\n" +
+	"- The staging port is 8080 <!-- kind=fact context=staging -->\n\n" +
+	"## Timeline\n\n- 2026-01-31: Moved to the new cluster.\n```\n\n" +
+	"- The front matter has `title` and `kind`, and may have `core` and `source`.\n" +
+	"- What holds now comes first, any markdown. A list item or a paragraph that ends in a mark,\n" +
+	"  `<!-- key=value … -->`, is a fact. The keys: `kind` (preference, decision, fact, procedure, event),\n" +
+	"  `source` (verified when you checked it; user is Studio's to give), `observed`, `valid-from` and\n" +
+	"  `valid-until` (days), `context` (where it holds, quoted when it has a space), `entity`\n" +
+	"  (comma-separated) and `attr`. A value left out is the default: kind=fact, today.\n" +
+	"- `## Timeline` holds dated entries, `- 2026-01-31: what happened`, oldest first.\n" +
+	"- Link pages with relative links, `[deploys](../topic/deploys.md)`; `[[topic/deploys]]` works too.\n\n" +
+	"## The inbox\n\n`memory/inbox.md`: facts no page holds yet, one list item each, mark optional:\n\n" +
+	"```sh\necho '- The office closes at six <!-- kind=fact -->' >> memory/inbox.md\n```\n\n" +
+	"Removing a line forgets it; changing it corrects it; git keeps what it said. Studio Memory commits what\n" +
+	"your sessions taught and what tidying changed, and files the inbox's facts onto a page once it has one.\n" +
+	"`memory/shared/` is the memory every teammate shares, a copy Studio writes: `studio memory share` proposes\n" +
+	"a fact for it.\n"
 
 func dirReadme(dir string) string {
 	var b strings.Builder

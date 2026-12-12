@@ -130,6 +130,9 @@ type Service struct {
 
 	// withdrawn hears the approvals of conflicts closed because a fact left memory.
 	withdrawn func(ctx context.Context, envID string, approvalIDs []string)
+
+	// repo writes the changes of scopes kept in a Studio repository into its files (repo.go).
+	repo RepoHook
 }
 
 // OnConflictsWithdrawn sets fn to hear the approvals of open conflicts that close because
@@ -224,7 +227,7 @@ func (s *Service) Scopes(ctx context.Context, envID string) ([]Scope, error) {
 			SELECT scope, 1 AS facts, 0 AS pages, 0 AS core FROM memory_facts WHERE environment_id = ?
 			UNION ALL
 			SELECT scope, 0, 1, CASE WHEN always_load THEN length(compiled) ELSE 0 END FROM memory_pages WHERE environment_id = ?
-		) GROUP BY scope ORDER BY scope != 'shared', scope`, envID, envID)
+		) WHERE scope NOT LIKE 'archived:%' GROUP BY scope ORDER BY scope != 'shared', scope`, envID, envID)
 	if err != nil {
 		return nil, err
 	}
