@@ -292,8 +292,17 @@ list.
   it sends and keeps the rest.
 - A teammate's own sandboxes get five tools on the `studio` MCP server: `tasks_list` (the
   tasks not done, or all with `include_done`), `task_create`, `task_update_status`,
-  `task_add_note`, which appends to the details after a blank line and keeps them within 8 KiB,
-  and `task_schedule`. `task_create` and `task_schedule` propose a schedule
+  `task_add_note`, and `task_schedule`. The task tools take the task's ID as `task_id`, or `id`
+  or `taskId` as agents name it. `task_add_note` never touches the details, which are the
+  task's brief (`internal/tasks/notes.go`): a teammate with a Studio repository notes into
+  `tasks/<name>/notes/<yyyy-mm-dd>.md` there, appended under a `## HH:MM` heading and committed
+  as the teammate under the repository's lock (`configrepo.Service.AddTaskNote`, which names the
+  task's folder after its title when it has none, and refuses a day's file past 64 KiB); the
+  others' notes are the task's `notes` (migration 113), the newest 8 KiB, the oldest dropped to
+  make room, so noting never fails for lack of it. A note holds at most 4 KiB; a larger one is
+  refused with what to do (a summary here, the rest in a file whose path it notes). Notes
+  appended to the details before stay there. `tasks_list` shows a task's latest note, with its
+  `task_id` all of them; the task's dialog lists Studio's notes, newest first. `task_create` and `task_schedule` propose a schedule
   ([below](#schedules-the-teammate-proposes)).
 - Only check-ins start work on a task without a schedule, and they are off by default.
   `task_create` (without a schedule) and `tasks_list` answer with `pickup`: `checkIns` ("off",
@@ -388,8 +397,10 @@ A due run:
 - otherwise sends the run into the task's thread, or a new chat titled after the task and the
   time ("CI triage · Mon 20 Oct 09:00") for `thread: new`, with the fixed message "Scheduled
   run of your task below. Do it now, then report what you did in a short final message. Record
-  anything the next run should know with task_add_note.", a line on how the conversation
-  stands, and the task inside `<studio-tasks>` tags. The chat's `taskId` names the task: the
+  anything the next run should know with task_add_note: notes, not the task's brief.", a line
+  on how the conversation stands, and the task inside `<studio-tasks>` tags: its details, then
+  its latest notes (the newest 2 KiB, whole notes, at most three of Studio's, or the end of the
+  latest notes file), with where the rest are; a folder that doesn't exist is never named. The chat's `taskId` names the task: the
   chat list marks it as scheduled and its title stays. Memory leaves a run's chat of its own
   out, as it does a check-in's; the task's thread is the user's chat too
   ([below](#the-tasks-thread)). The run's message carries `run` (`chat.FromRun`: task, run, due time), which
@@ -426,9 +437,10 @@ the context small (`internal/heartbeat/thread.go`):
   runs something in the background isn't stopped: the run goes on in its session. That run's
   message carries the last run's final message, the agent's last message in that run's turn
   (up to 2 KB, cleaned as `internal/untrusted` cleans text from others, fenced so it can't
-  close Studio's tags, and called data, not instructions) in `<studio-last-run>` tags and, for
-  a task in the Studio repository, the path of its notes (`~/studio/tasks/<name>/notes/`); its
-  divider says "new session".
+  close Studio's tags, and called data, not instructions) in `<studio-last-run>` tags, besides
+  the task's latest notes every run has; its divider says "new session". A session that starts
+  in a task's thread (the guest's session-start hook names its chat) is told where the task's
+  latest notes are, or that it has none yet.
 
 The thread's runs are its turns: the chat loads a long thread in pages, as any chat.
 

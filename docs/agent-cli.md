@@ -413,7 +413,8 @@ service manager: none starts again after it exits, nor when the computer starts.
   the computer, name, command, directory, port, the chat and teammate that started it (the
   calling chat, as the guest reports it, when it is a chat of this computer), and its state:
   running, exited (with its code, or the signal that ended it), stopped (by the user or the
-  agent), or ended (its computer stopped, or its guest agent no longer knew it). Ended jobs are
+  agent), or ended (its computer stopped, it stopped unexpectedly, or its guest agent no longer
+  knew it). Ended jobs are
   kept a week. `studio job list` shows the running ones and the ones that ended in the last day.
 - **The news.** A job whose program exits by itself, or that its guest agent no longer knows,
   tells the chat that started it, as an MCP watch does (`internal/jobs`): a message framed as
@@ -441,7 +442,15 @@ service manager: none starts again after it exits, nor when the computer starts.
   background tasks don't survive: Studio's restart ends the chats' agents, and the tasks with
   them.
 - **The computer stops.** Its running jobs end as "its computer stopped" (no news, a line in
-  the chat). Studio notices on the computer's change, once a minute and at start.
+  the chat). Studio notices on the computer's change, once a minute and at start. A stop Studio
+  didn't make (`internal/sandboxes/stops.go`): the guest agent disconnected on its own
+  (`agentchan.Hub.OnDisconnect`) while no stop of Studio's (Stop, rebase, resize, a checkpoint
+  restore, moving disks: `Manager.haltVM` marks the VM, a mutation holds the sandbox) was under
+  way, and the VM was then found stopped, as when the host's out-of-memory killer ends it. It
+  is logged as a warning with the sandbox, and its jobs end as "its computer stopped
+  unexpectedly" (`endReason: unexpected`), as do the harness's background tasks that ended with
+  it; a stop of Studio's ends those as "its computer stopped". `studio doctor`'s `oom` check
+  warns about an earlyoom that would pick the VMs.
 - **The guest agent restarts** (an update, a crash). It kills the process groups of the jobs
   its earlier run left (their output had nowhere to go), and Studio ends their records as gone.
 - An older guest agent, from before jobs, answers that it doesn't know them: the command says

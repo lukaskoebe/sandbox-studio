@@ -67,9 +67,15 @@ that MCP doesn't list: pull requests and pushes (`studio pr`, `studio git`), `st
 and `studio soul propose` ([agent command](agent-cli.md)). When to use a memory or task tool is
 said here only; the tools' descriptions say what they do. Under "Your soul", after the
 soul or a line that there is none yet, it says how to propose a new one for the user to review
-([soul changes](teammates.md#soul-changes)). `TestInstructionsStayShort` caps the block at
-7750 bytes without a soul (its comment says what each raise was for): what changes per
-sandbox belongs behind a tool. Files the harness owns, like Claude Code's `~/.claude.json`, get
+([soul changes](teammates.md#soul-changes)). It says plainly that servers, listeners and long
+commands go to `studio job`, never the harness's background commands, which die with the agent.
+A teammate with a Studio repository gets a section "Your Studio repository": `~/studio` is its
+own place, `/workspace` the project's checkout, read `~/studio/README.md` at the start of new
+work, where lasting work, one-off results and task notes go, and what pushing does; one without
+hears nothing of `~/studio`. Its session-start hook also points at the README every session
+(`agentcall.studioReadme`). `TestInstructionsStayShort` caps the block at
+8150 bytes without a soul, 1200 more with the repository's section (its comment says what each
+raise was for): what changes per sandbox belongs behind a tool. Files the harness owns, like Claude Code's `~/.claude.json`, get
 only a few keys merged in; the rest of the file is kept. A guest agent older than Studio
 gets no such file, since it would replace the whole file.
 
