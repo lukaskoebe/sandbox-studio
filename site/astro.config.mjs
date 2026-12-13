@@ -90,7 +90,7 @@ export default defineConfig({
         },
         {
           label: 'Reference',
-          items: ['comparison', 'troubleshooting', 'developers'],
+          items: ['comparison', 'network-and-privacy', 'troubleshooting', 'developers'],
         },
       ],
     }),

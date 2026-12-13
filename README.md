@@ -66,6 +66,9 @@ unknown hosts wait for approval, and the browser runs in its own VM. The UI list
 loopback only and signs in with a one-time link. Report vulnerabilities privately as
 described in [SECURITY.md](SECURITY.md).
 
+Studio sends no telemetry. [Network and privacy](https://lukaskoebe.github.io/sandbox-studio/network-and-privacy/)
+lists every connection Studio itself makes, and which ones you can turn off.
+
 ## Building from source
 
 Requirements: Go 1.26, Node 22 with pnpm 11, a C toolchain (the microsandbox SDK needs CGO),

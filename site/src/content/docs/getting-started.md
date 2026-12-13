@@ -15,7 +15,7 @@ Studio runs local microVMs, so the host needs hardware virtualization:
 - **macOS:** Apple Silicon. Intel Macs are not supported.
 - **Windows:** Windows 11 on amd64 with Windows Hypervisor Platform enabled. Windows support is a preview.
 
-Keep at least 5 GB free for the runtime, images, and computers' disks. On first start Studio downloads the matching microsandbox runtime; it pulls the base image when the first computer needs it. The host needs internet access for these downloads.
+Keep at least 5 GB free for the runtime, images, and computers' disks. On first start Studio downloads the matching microsandbox runtime; it pulls the base image when the first computer needs it. The host needs internet access for these downloads. [Network and privacy](../network-and-privacy/) lists every connection Studio itself makes.
 
 ## Install
 
