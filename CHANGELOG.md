@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Alpha, said plainly.** The README, the site and a banner on the docs say Studio is an alpha
+  and what that means, and the app shows *alpha* next to its version.
+- **Network and privacy.** A new docs page lists every connection Studio makes by itself, what
+  goes to your AI provider, and how to turn each off. Studio sends no telemetry.
+
 ## v0.43.0 — 2026-12-13
 
 - **Check-ins continue one thread.** A teammate's check-ins now go into one chat, **Check-ins**,
