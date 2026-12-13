@@ -534,7 +534,7 @@ push that still waits.
 - **Line comments.** A line of the review's diff takes a comment from the button on its number
   while the pointer is over it, or from a click or tap on the number. A comment covers several
   lines when you drag over their numbers (or press the button and drag), or click one and
-  shift-click another; it shows under the last. Neither has a keyboard route yet (`PLAN.md`).
+  shift-click another; it shows under the last. Neither has a keyboard route yet.
   A pull request review's draft keeps comments on one line, as its fields have one.
   `web/src/components/review-feedback.tsx` numbers the lines from the hunk headers and folds
   the comments into the note, after the general note: one item per comment with the file, the

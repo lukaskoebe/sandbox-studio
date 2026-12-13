@@ -120,4 +120,4 @@ Why some of it is the way it is:
   the teammate's existing VM. The fallback, had agent-browser not run two profiles in one
   VM, was a throwaway browser VM per request.
 
-What is still open is listed in [PLAN.md](../PLAN.md).
+What comes next is in the [roadmap](../ROADMAP.md).
