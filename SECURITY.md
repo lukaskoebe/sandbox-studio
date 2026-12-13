@@ -35,6 +35,8 @@ These are by design, so they aren't vulnerabilities on their own:
   only loopback names.
 
 See [docs/api.md](docs/api.md#auth) for how Studio authenticates.
+[What Studio protects, and what it doesn't](https://lukaskoebe.github.io/sandbox-studio/threat-model/)
+lists the other limits, such as data leaving through hosts you allowed.
 
 ## Supported versions
 

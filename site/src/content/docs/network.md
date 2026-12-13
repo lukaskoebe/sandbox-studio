@@ -40,7 +40,7 @@ The **Network** page, under **Environment** in the sidebar, starts with the requ
 
 ## Names and lookups
 
-A lookup leaves Studio only for a name the computer may already connect to: one a rule covers, or that its security level allows. Any other name gets an address of Studio's, and connecting to it asks you as usual; until the name is allowed, `dig` shows that address. So a lookup can't carry data out to a domain nobody allowed.
+A lookup leaves Studio only for a name the computer may already connect to: one a rule covers, or that its security level allows. Any other name gets an address of Studio's, and connecting to it asks you as usual; until the name is allowed, `dig` shows that address. So a lookup carries data only to a domain the computer may connect to anyway: under a rule such as `*.example.com`, a lookup of any name below it reaches whoever runs `example.com`, as a connection would. At **Open**, every public name is looked up. See [What Studio protects, and what it doesn't](../threat-model/).
 
 - TXT, MX and SRV lookups come back empty, and Connections says so. A tool that needs those records, such as `mongodb+srv://`, needs a rule for the name first.
 - A name under no real top-level domain, such as `metadata.google.internal` or `nas.local`, fails at once, unless a rule or the [local network](#local-network) list covers it.
