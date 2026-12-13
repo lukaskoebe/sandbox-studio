@@ -278,6 +278,9 @@ test("on a new network Studio stops listening until that network is ticked", asy
     ).newPage()
     await pair(page, phone, origin, code, "Café iPhone")
     await phone.getByRole("button", { name: "Not now" }).click()
+    // The phone has to be in Studio before the laptop leaves: the offer's own page has a main
+    // too, and a page still loading when Studio goes away ends on the browser's error page.
+    await expect(phone).toHaveURL(new RegExp(`^${origin}/e/${env}`))
     await expect(phone.getByRole("main")).toBeVisible()
 
     // The laptop joins a café's Wi-Fi on the same interface: the phone loses Studio there.
