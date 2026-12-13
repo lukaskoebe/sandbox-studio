@@ -59,9 +59,9 @@ func TestRemotePasskeys(t *testing.T) {
 		}
 	}
 	for _, p := range []RemotePasskey{
-		{ID: []byte("key-a1"), DeviceID: "a", RPID: "studio.fritz.box", PublicKey: []byte{9}, Transports: []string{"internal", "hybrid"}, BackupEligible: true, CreatedAt: now},
-		{ID: []byte("key-a2"), DeviceID: "a", RPID: "studio.fritz.box", PublicKey: []byte{9}, CreatedAt: now.Add(time.Second)},
-		{ID: []byte("key-b1"), DeviceID: "b", RPID: "studio.fritz.box", PublicKey: []byte{9}, CreatedAt: now},
+		{ID: []byte("key-a1"), DeviceID: "a", RPID: "studio.lan", PublicKey: []byte{9}, Transports: []string{"internal", "hybrid"}, BackupEligible: true, CreatedAt: now},
+		{ID: []byte("key-a2"), DeviceID: "a", RPID: "studio.lan", PublicKey: []byte{9}, CreatedAt: now.Add(time.Second)},
+		{ID: []byte("key-b1"), DeviceID: "b", RPID: "studio.lan", PublicKey: []byte{9}, CreatedAt: now},
 	} {
 		if err := s.AddRemotePasskey(ctx, p); err != nil {
 			t.Fatal(err)
@@ -154,7 +154,7 @@ func TestRemoteCA(t *testing.T) {
 	if _, err := s.RemoteCA(ctx); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("no CA yet: err = %v, want ErrNotFound", err)
 	}
-	for _, suffix := range []string{"fritz.box", "lan"} {
+	for _, suffix := range []string{"home.example", "lan"} {
 		if err := s.SetRemoteCA(ctx, RemoteCA{Cert: []byte("c"), SealedKey: []byte("k"), Suffix: suffix, CreatedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}

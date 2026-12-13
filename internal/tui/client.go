@@ -123,7 +123,7 @@ func Connect(ctx context.Context, addr, control string) (*Client, error) {
 // Remote is a paired device's way to another computer's Studio, over its remote listener
 // (docs/design/remote-access.md, stage 3; internal/remoteclient pairs and keeps it).
 type Remote struct {
-	URL    string // the listener's origin, such as https://studio-host.fritz.box:7881
+	URL    string // the listener's origin, such as https://studio-host.lan:7881
 	Cookie string // the device cookie's value
 	// Transport trusts the Studio's pinned CA alone.
 	Transport http.RoundTripper

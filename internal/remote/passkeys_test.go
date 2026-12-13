@@ -331,7 +331,7 @@ func TestPasskeyRegisterAndStepUp(t *testing.T) {
 	}
 	var o softOptions
 	_ = json.Unmarshal(opts, &o)
-	if o.PublicKey.RP.ID != "testhost.fritz.box" || o.PublicKey.AuthenticatorSelection.UserVerification != "required" ||
+	if o.PublicKey.RP.ID != "testhost.lan" || o.PublicKey.AuthenticatorSelection.UserVerification != "required" ||
 		o.PublicKey.AuthenticatorSelection.ResidentKey != "preferred" || (o.PublicKey.Attestation != "none" && o.PublicKey.Attestation != "") {
 		t.Fatalf("creation options: %s", opts)
 	}
@@ -348,7 +348,7 @@ func TestPasskeyRegisterAndStepUp(t *testing.T) {
 	cookie = next(cookie, cookies)
 	var d Device
 	_ = json.Unmarshal(body, &d)
-	if len(d.Passkeys) != 1 || d.Passkeys[0].Name != "testhost.fritz.box" || d.StepUpUntil == nil || d.PasskeyWindowUntil != nil {
+	if len(d.Passkeys) != 1 || d.Passkeys[0].Name != "testhost.lan" || d.StepUpUntil == nil || d.PasskeyWindowUntil != nil {
 		t.Fatalf("the device after adding a passkey: %s", body)
 	}
 
@@ -362,7 +362,7 @@ func TestPasskeyRegisterAndStepUp(t *testing.T) {
 	code, body, _ = p.call("GET", "/api/auth/status", cookie, "")
 	var st statusView
 	_ = json.Unmarshal(body, &st)
-	if code != 200 || st.Tier != StepUp || st.PasskeyName != "testhost.fritz.box" || st.Device == nil || st.Device.StepUpUntil == nil {
+	if code != 200 || st.Tier != StepUp || st.PasskeyName != "testhost.lan" || st.Device == nil || st.Device.StepUpUntil == nil {
 		t.Fatalf("status: %d %s", code, body)
 	}
 
@@ -384,7 +384,7 @@ func TestPasskeyRegisterAndStepUp(t *testing.T) {
 		t.Fatalf("log kinds: %v", kinds)
 	}
 	stored, _ := p.st.RemotePasskeys(context.Background())
-	if len(stored) != 1 || stored[0].SignCount != 1 || stored[0].RPID != "testhost.fritz.box" || len(stored[0].Transports) != 2 {
+	if len(stored) != 1 || stored[0].SignCount != 1 || stored[0].RPID != "testhost.lan" || len(stored[0].Transports) != 2 {
 		t.Fatalf("stored passkeys: %+v", stored)
 	}
 }
@@ -489,7 +489,7 @@ func TestPasskeyChecksThatFail(t *testing.T) {
 		}
 	}
 	refused("an RP ID mismatch", func(opts []byte) string {
-		k.rpID = "evil.fritz.box"
+		k.rpID = "evil.lan"
 		defer func() { k.rpID = "" }()
 		return k.get(t, opts)
 	})
@@ -537,11 +537,11 @@ func TestPasskeyChecksThatFail(t *testing.T) {
 		return answer
 	})
 	refused("an answer to a challenge Studio never gave", func([]byte) string {
-		code, body, _ := p.finish(cookie, UseStepUp, k.get(t, []byte(`{"publicKey":{"challenge":"AAAAAAAAAAAAAAAAAAAAAA","rpId":"testhost.fritz.box"}}`)))
+		code, body, _ := p.finish(cookie, UseStepUp, k.get(t, []byte(`{"publicKey":{"challenge":"AAAAAAAAAAAAAAAAAAAAAA","rpId":"testhost.lan"}}`)))
 		if code != 400 {
 			t.Fatalf("an answer to a made-up challenge: %d %s", code, body)
 		}
-		return k.get(t, []byte(`{"publicKey":{"challenge":"AAAAAAAAAAAAAAAAAAAAAA","rpId":"testhost.fritz.box"}}`))
+		return k.get(t, []byte(`{"publicKey":{"challenge":"AAAAAAAAAAAAAAAAAAAAAA","rpId":"testhost.lan"}}`))
 	})
 	var failed int
 	log, _ := p.st.RemoteLog(context.Background(), 100)

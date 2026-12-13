@@ -1,0 +1,12 @@
+# Vulnerabilities scripts/govulncheck.sh lets through: one Go vulnerability ID per line, then why.
+# Add one only when no fixed version exists (or can't be taken yet) and the code isn't reached
+# from anything Studio parses, and remove it as soon as a fix lands. The script names entries
+# that no longer match, so the list doesn't outlive its reasons.
+#
+# go-jose/v3 v3.0.5 has no fixed v3 release. Caddy's PKI module links it (caddypki ->
+# smallstep/certificates -> go.step.sm/crypto/jose); Studio runs no Caddy PKI or ACME server,
+# so no JWS, JWE or JWK from outside reaches it. Drop these when Caddy's chain moves to v4.
+GO-2026-6810  go-jose/v3: DoS parsing JWKs with RSA keys
+GO-2026-6811  go-jose/v3: panic in CBC-HMAC
+GO-2026-6812  go-jose/v3: stack exhaustion on deeply nested JSON
+GO-2026-6813  go-jose/v3: panics in JSON parsing and CBC-HMAC

@@ -43,12 +43,12 @@ Remote access is off until you turn it on, and only the computer running Studio 
 2. Under **Listen on**, tick your Wi-Fi, and the VPN you use from outside if it has an interface on this computer (`wg0`, `tailscale0`). Docker's and VMs' bridges wait under **Show all**. Studio listens only on private addresses, never on all of them.
 
    A tick is for that network, such as `192.168.178.0/24`, not for the Wi-Fi card: when a laptop joins another network, Studio doesn't listen there, and **Listen on** shows it as a new network you can tick. A ticked network the computer isn't on stays ticked and says "not connected now". Leaving a network, or unticking it, closes the pages that came in over it.
-3. Check **Your network's DNS suffix**. Studio suggests the one your router hands out, such as `fritz.box`. Leave it empty if there is none.
+3. Check **Your network's DNS suffix**. Studio suggests the one your router hands out, such as `lan`. Leave it empty if there is none.
 4. Choose **Make the CA and turn on**.
 
 Studio makes a certificate authority of its own for remote access. It can only vouch for names ending in `.local`, `home.arpa` and your suffix, and for private addresses, so even if someone stole it, it couldn't stand in for your bank. The suffix is fixed once the CA is made: changing it later means **Make a new CA**, which every device installs again.
 
-The port is Studio's plus 3, so `7881` by default. The name is your router's name for the computer, such as `my-pc.fritz.box`, when it has one; otherwise `my-pc.local`. Use the same address on every device: a device that uses the IP at home and the name away has to pair twice.
+The port is Studio's plus 3, so `7881` by default. The name is your router's name for the computer, such as `my-pc.lan`, when it has one; otherwise `my-pc.local`. Use the same address on every device: a device that uses the IP at home and the name away has to pair twice.
 
 **Give the computer a fixed address in your router**, so the phone's bookmark keeps working. Studio follows a new address by itself, but the phone only finds it under the name.
 
@@ -79,7 +79,7 @@ Add one right after pairing, or later in **Settings → Remote access → Add a 
 
 Each passkey check gives the phone a new cookie, so a copy of its old cookie gets none of what the check allows. Removing another device's passkey, or one of several on the same phone, also takes a check.
 
-A passkey belongs to the name the phone opens Studio by, such as `my-pc.fritz.box`. A phone that opened Studio by its address, such as `192.168.178.20`, can't have one; open Studio by its name and pair there.
+A passkey belongs to the name the phone opens Studio by, such as `my-pc.lan`. A phone that opened Studio by its address, such as `192.168.178.20`, can't have one; open Studio by its name and pair there.
 
 **Where it lives:** the phone keeps it in its password manager. On an iPhone, iCloud Keychain syncs it to your other Apple devices; on Android, Google Password Manager syncs it to your other devices signed in to the same Google account; 1Password and Bitwarden sync theirs too. That's fine: a synced passkey only works together with this phone's pairing, so it does nothing on another device until that device is paired too, and then it gets a passkey of its own. **Settings → Remote access** shows what keeps each passkey, when the phone says, and whether it may sync.
 
@@ -115,7 +115,7 @@ To keep remote access off for one run, start Studio with `-remote=off`.
 A computer with Studio installed can pair its terminal with another computer's Studio, over remote access. Turn remote access on there first, as for a phone.
 
 ```sh
-studio pair https://my-pc.fritz.box:7881
+studio pair https://my-pc.lan:7881
 ```
 
 Use the address **Settings → Remote access** shows. Then:
@@ -140,7 +140,7 @@ Quitting doesn't sign the terminal out. `studio unpair my-pc` removes it from th
 
 ## Away from home, over WireGuard
 
-Over your router's VPN, the phone reaches the computer at the same name. A FRITZ!Box's WireGuard sends the phone to the box for names, so `my-pc.fritz.box` works away from home too. With Tailscale or a WireGuard server on the computer itself, tick its interface under **Listen on** as well.
+Over your router's VPN, the phone reaches the computer at the same name. A router's own WireGuard usually sends the phone to the router for names, so `my-pc.lan` works away from home too. With Tailscale or a WireGuard server on the computer itself, tick its interface under **Listen on** as well.
 
 Remote access is meant for your home network and your own VPN. Don't forward its port on your router to the internet.
 
@@ -160,7 +160,7 @@ Devices already trust a certificate from a public authority, such as the one `ta
 
 Studio says why if it can't use them: a file it can't read, a key that isn't the certificate's, an expired certificate, or a name that doesn't lead to an address remote access listens on. Once it takes them, it shows the names and the date the certificate ends. Devices that open one of those names get it; every other name and address keeps Studio's own certificate.
 
-The address Studio shows moves to the certificate's name, unless you set a **Name** yourself. A phone paired by another name, such as `my-pc.fritz.box`, pairs again by the new one and adds its passkey again there: pairings and passkeys belong to the name a device opens. Or it keeps using the old name.
+The address Studio shows moves to the certificate's name, unless you set a **Name** yourself. A phone paired by another name, such as `my-pc.lan`, pairs again by the new one and adds its passkey again there: pairings and passkeys belong to the name a device opens. Or it keeps using the old name.
 
 Tailscale's certificates last 90 days at most. Run `tailscale cert` again before then, such as from a weekly timer: Studio checks the files every 30 seconds and serves the new one. If the new files don't read, it keeps serving the old certificate until it ends, and says so in Settings and in `studio doctor`. **Stop using it** goes back to Studio's own certificate for every name.
 

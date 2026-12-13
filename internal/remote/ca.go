@@ -36,7 +36,7 @@ const (
 
 // FixedSuffixes are the DNS suffixes every remote CA may sign for: multicast DNS names and
 // the home network's own domain (RFC 8375). The user's suffix, such as the router's
-// fritz.box, comes on top.
+// lan, comes on top.
 var FixedSuffixes = []string{"local", "home.arpa"}
 
 // PrivateRanges are the address ranges the remote CA may sign for and the listener may bind:
@@ -61,7 +61,7 @@ func Private(a netip.Addr) bool {
 }
 
 // ValidSuffix checks the user's own DNS suffix: a domain of at least one label, such as
-// fritz.box or lan, lowercased, without a leading dot. Empty is valid: the CA then has the
+// home.example or lan, lowercased, without a leading dot. Empty is valid: the CA then has the
 // fixed suffixes only.
 func ValidSuffix(s string) error {
 	if s == "" {
@@ -73,13 +73,13 @@ func ValidSuffix(s string) error {
 	labels := strings.Split(s, ".")
 	for _, label := range labels {
 		if !validLabel(label) {
-			return fmt.Errorf("%q isn't a DNS suffix: use letters, digits and hyphens between dots, such as fritz.box", s)
+			return fmt.Errorf("%q isn't a DNS suffix: use letters, digits and hyphens between dots, such as lan", s)
 		}
 	}
 	// One label could be a public top-level domain, such as com, which would let the CA sign
 	// for anyone's site: only the ones routers use at home pass.
 	if len(labels) == 1 && !slices.Contains(homeLabels, s) {
-		return fmt.Errorf("%q could be a public domain: use your router's domain, such as fritz.box, or one of %s", s, strings.Join(homeLabels, ", "))
+		return fmt.Errorf("%q could be a public domain: use your router's domain, such as home.example, or one of %s", s, strings.Join(homeLabels, ", "))
 	}
 	return nil
 }

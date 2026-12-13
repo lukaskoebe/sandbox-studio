@@ -9,6 +9,7 @@ Before a release, check main on this machine: whoever cuts it, a person or an ag
 ```sh
 make check   # gofmt, golangci-lint, vet, the Go tests, the app module, API schema drift, web typecheck/lint/format, install.sh
 make e2e     # when the UI changed since the last release
+make vulncheck  # known Go vulnerabilities in the binaries, as ci's govulncheck job; allow-list in scripts/govulncheck-allow.txt
 ```
 
 and fixes what fails on main first. A push costs a ci run of six minutes or more, and a

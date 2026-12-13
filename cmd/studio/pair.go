@@ -45,7 +45,7 @@ func connectTarget(flagValue string, explicit bool, command string, getenv func(
 	case command == "":
 		return "", fmt.Errorf("-connect needs a command: studio -connect %s tui, or studio -connect %s ls", flagValue, flagValue)
 	case command == "pair":
-		return "", errors.New("give the Studio to pair with after the command: studio pair https://studio-host.fritz.box:7881")
+		return "", errors.New("give the Studio to pair with after the command: studio pair https://studio-host.lan:7881")
 	case !takesConnect(command) && command != "version":
 		return "", fmt.Errorf("studio %s works on this computer's Studio only; -connect is for tui and the sandbox commands. Do it on the computer running that Studio", command)
 	}

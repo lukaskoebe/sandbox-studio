@@ -215,7 +215,7 @@ func (s *Store) List() ([]Entry, error) {
 }
 
 // Resolve finds the origin -connect means: an address, as Origin takes it, or the first label
-// of a paired Studio's name, such as studio-host for https://studio-host.fritz.box:7881.
+// of a paired Studio's name, such as studio-host for https://studio-host.lan:7881.
 func (s *Store) Resolve(name string) (string, error) {
 	origin, err := Origin(name)
 	if err != nil {

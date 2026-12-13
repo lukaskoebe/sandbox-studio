@@ -391,7 +391,7 @@ function ListenSection({ v }: { v: RemoteAccess }) {
               id="remote-suffix"
               autoComplete="off"
               spellCheck={false}
-              placeholder="e.g. fritz.box"
+              placeholder="e.g. lan"
               value={suffix}
               onChange={(e) => setSuffix(e.target.value)}
             />
@@ -440,9 +440,9 @@ function ListenSection({ v }: { v: RemoteAccess }) {
       </form>
       <p className="max-w-3xl text-caption text-muted-foreground">
         Give this computer a fixed address in your router, so bookmarks keep
-        working. Over a FRITZ!Box WireGuard connection the phone asks the box
-        for names, so {v.routerName || "the router's name"} works away from home
-        too.
+        working. Over a router's own WireGuard connection the phone usually asks
+        the router for names, so {v.routerName || "the router's name"} works
+        away from home too.
       </p>
     </section>
   )
@@ -575,7 +575,7 @@ function CertificateSection({ v }: { v: RemoteAccess }) {
               id="remote-new-suffix"
               autoComplete="off"
               spellCheck={false}
-              placeholder="e.g. fritz.box"
+              placeholder="e.g. lan"
               value={suffix}
               onChange={(e) => setSuffix(e.target.value)}
             />

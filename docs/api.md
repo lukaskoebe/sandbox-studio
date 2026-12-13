@@ -46,6 +46,10 @@ adds a second listener with a chain of its own ([below](#remote-access)).
 - `Guard` rejects a Host that isn't a loopback name (DNS rebinding) and unsafe methods whose
   Origin is another site (e.g. a form on a preview page). A WebSocket upgrade's Origin has to
   match Studio's in scheme as well as host and port.
+- On Studio's own host (not a preview's or DevTools' name under `.localhost`), `Guard` also
+  sends `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`, so
+  no other site can frame Studio's pages to steer a click. Studio's UI frames only artifacts,
+  from its own origin (their own policy names it), and previews and DevTools on their own hosts.
 - The loopback chain refuses a request that carries a device cookie (`__Host-studio_device`),
   even beside a valid session: 403, and `/api/auth/status` says `tier: "local"`. A device's
   cookie means something only on the remote listener.
@@ -192,7 +196,7 @@ Off by default. The host's own browser or app turns it on in Settings → Remote
   it binds a new address, closes the old one, and re-issues the certificate.
 - **The certificate:** Studio's own CA, apart from the environments' CAs: ECDSA P-256, five
   years, its key sealed by the vault. Critical name constraints let it sign only names under
-  `.local`, `home.arpa` and the suffix the user gave when it was made (such as `fritz.box`), and
+  `.local`, `home.arpa` and the suffix the user gave when it was made (such as `lan`), and
   only `10/8`, `172.16/12`, `192.168/16` and `100.64/10`. The leaf lives in memory: 90 days,
   renewed with 30 left. Its names are the name devices use (the router's DNS name for the host
   when it resolves to a bound address, else `<hostname>.local`, or the user's own), then each

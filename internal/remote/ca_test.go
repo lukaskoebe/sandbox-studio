@@ -50,7 +50,7 @@ func verify(ca *CA, cert *x509.Certificate, name string) error {
 // TestNameConstraints checks the CA's constraints with Go's own verifier: a certificate the
 // CA's key signs for a public name or a public address fails, even though the key signed it.
 func TestNameConstraints(t *testing.T) {
-	ca, err := NewCA("studio-host", "fritz.box", time.Now())
+	ca, err := NewCA("studio-host", "lan", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestNameConstraints(t *testing.T) {
 	if years := c.NotAfter.Sub(c.NotBefore).Hours() / 24 / 365; years < 4.9 || years > 5.1 {
 		t.Fatalf("CA lifetime: %.1f years, want 5", years)
 	}
-	if !slices.Equal(c.PermittedDNSDomains, []string{"local", "home.arpa", "fritz.box"}) {
+	if !slices.Equal(c.PermittedDNSDomains, []string{"local", "home.arpa", "lan"}) {
 		t.Fatalf("DNS constraints: %v", c.PermittedDNSDomains)
 	}
 	var ranges []string
@@ -80,7 +80,7 @@ func TestNameConstraints(t *testing.T) {
 		ip   string
 		name string
 	}{
-		{dns: "studio-host.fritz.box", name: "studio-host.fritz.box"},
+		{dns: "studio-host.lan", name: "studio-host.lan"},
 		{dns: "studio-host.local", name: "studio-host.local"},
 		{dns: "studio.home.arpa", name: "studio.home.arpa"},
 		{ip: "192.168.178.20", name: "192.168.178.20"},
@@ -102,7 +102,7 @@ func TestNameConstraints(t *testing.T) {
 		name string
 	}{
 		{dns: "www.bank.com", name: "www.bank.com"},
-		{dns: "fritz.box.evil.com", name: "fritz.box.evil.com"},
+		{dns: "lan.evil.com", name: "lan.evil.com"},
 		{dns: "accounts.google.com", name: "accounts.google.com"},
 		{ip: "8.8.8.8", name: "8.8.8.8"},
 		{ip: "172.32.0.1", name: "172.32.0.1"},
@@ -123,17 +123,17 @@ func TestNameConstraints(t *testing.T) {
 
 func TestLeaf(t *testing.T) {
 	now := time.Now()
-	ca, err := NewCA("host", "fritz.box", now)
+	ca, err := NewCA("host", "lan", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := []string{"host.fritz.box", "host.local", "192.168.178.20"}
+	names := []string{"host.lan", "host.local", "192.168.178.20"}
 	leaf, err := ca.Leaf(names, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	l := leaf.Leaf
-	if l.Subject.CommonName != "host.fritz.box" || !slices.Equal(l.DNSNames, names[:2]) || len(l.IPAddresses) != 1 || !l.IPAddresses[0].Equal(net.ParseIP("192.168.178.20")) {
+	if l.Subject.CommonName != "host.lan" || !slices.Equal(l.DNSNames, names[:2]) || len(l.IPAddresses) != 1 || !l.IPAddresses[0].Equal(net.ParseIP("192.168.178.20")) {
 		t.Fatalf("leaf names: CN %q, DNS %v, IP %v", l.Subject.CommonName, l.DNSNames, l.IPAddresses)
 	}
 	if !slices.Equal(l.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}) || l.IsCA {
@@ -147,7 +147,7 @@ func TestLeaf(t *testing.T) {
 			t.Errorf("verify %s: %v", n, err)
 		}
 	}
-	for _, bad := range [][]string{{"www.bank.com"}, {"host.fritz.box", "8.8.8.8"}, {"127.0.0.1"}} {
+	for _, bad := range [][]string{{"www.bank.com"}, {"host.lan", "8.8.8.8"}, {"127.0.0.1"}} {
 		if _, err := ca.Leaf(bad, now); err == nil {
 			t.Errorf("Leaf(%v) succeeded", bad)
 		}
@@ -159,21 +159,21 @@ func TestLeaf(t *testing.T) {
 	if !needsLeaf(leaf, names, now.Add(61*24*time.Hour)) {
 		t.Error("a leaf with 29 days left doesn't need replacing")
 	}
-	if !needsLeaf(leaf, []string{"host.fritz.box", "host.local", "192.168.178.21"}, now) {
+	if !needsLeaf(leaf, []string{"host.lan", "host.local", "192.168.178.21"}, now) {
 		t.Error("a leaf for an old address doesn't need replacing")
 	}
-	if !needsLeaf(leaf, []string{"host.local", "host.fritz.box", "192.168.178.20"}, now) {
+	if !needsLeaf(leaf, []string{"host.local", "host.lan", "192.168.178.20"}, now) {
 		t.Error("a leaf whose first name changed doesn't need replacing")
 	}
 }
 
 func TestValidSuffix(t *testing.T) {
-	for _, ok := range []string{"", "fritz.box", "lan", "home", "my-net.example.org"} {
+	for _, ok := range []string{"", "lan", "home", "home.example", "my-net.example.org"} {
 		if err := ValidSuffix(ok); err != nil {
 			t.Errorf("ValidSuffix(%q) = %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"com", "box", "Fritz.Box", "-a.b", "a..b", "a b", strings.Repeat("a", 64) + ".b"} {
+	for _, bad := range []string{"com", "box", "Router.Lan", "-a.b", "a..b", "a b", strings.Repeat("a", 64) + ".b"} {
 		if err := ValidSuffix(bad); err == nil {
 			t.Errorf("ValidSuffix(%q) succeeded", bad)
 		}
@@ -269,25 +269,25 @@ func TestBindable(t *testing.T) {
 }
 
 func TestDomainDiscovery(t *testing.T) {
-	got := resolvConfDomains([]byte("# generated\nnameserver 127.0.0.53\noptions edns0\nsearch fritz.box\n"))
-	if !slices.Equal(got, []string{"fritz.box"}) {
+	got := resolvConfDomains([]byte("# generated\nnameserver 127.0.0.53\noptions edns0\nsearch lan\n"))
+	if !slices.Equal(got, []string{"lan"}) {
 		t.Errorf("resolv.conf: %v", got)
 	}
-	got = parseResolvectl([]byte("Global:\nLink 2 (enp3s0):\nLink 3 (wlp4s0): fritz.box\nLink 5 (docker0):\nLink 9 (wg0): ~.\n"))
-	if d := cleanDomains(got); !slices.Equal(d, []string{"fritz.box"}) {
+	got = parseResolvectl([]byte("Global:\nLink 2 (enp3s0):\nLink 3 (wlp4s0): lan\nLink 5 (docker0):\nLink 9 (wg0): ~.\n"))
+	if d := cleanDomains(got); !slices.Equal(d, []string{"lan"}) {
 		t.Errorf("resolvectl: %v", d)
 	}
-	got = parseScutil([]byte("DNS configuration\n\nresolver #1\n  search domain[0] : fritz.box\n  nameserver[0] : 192.168.178.1\n"))
-	if !slices.Equal(got, []string{"fritz.box"}) {
+	got = parseScutil([]byte("DNS configuration\n\nresolver #1\n  search domain[0] : lan\n  nameserver[0] : 192.168.178.1\n"))
+	if !slices.Equal(got, []string{"lan"}) {
 		t.Errorf("scutil: %v", got)
 	}
-	if d := cleanDomains([]string{"Fritz.Box.", "local", "home.arpa", "fritz.box", "com"}); !slices.Equal(d, []string{"fritz.box", "home.arpa"}) {
+	if d := cleanDomains([]string{"Lan.", "local", "home.arpa", "lan", "com"}); !slices.Equal(d, []string{"lan", "home.arpa"}) {
 		t.Errorf("cleanDomains: %v", d)
 	}
-	if s := suggestSuffix([]string{"home.arpa", "fritz.box"}); s != "fritz.box" {
+	if s := suggestSuffix([]string{"home.arpa", "lan"}); s != "lan" {
 		t.Errorf("suggestSuffix = %q", s)
 	}
-	if h := dnsLabel("Studio-Host.fritz.box"); h != "studio-host" {
+	if h := dnsLabel("Studio-Host.lan"); h != "studio-host" {
 		t.Errorf("dnsLabel = %q", h)
 	}
 }

@@ -41,12 +41,12 @@ type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
 // Origin turns what the owner typed for a remote Studio into the form pairings are kept by,
 // https://name:port. It takes the address Settings → Remote access shows
-// (https://studio-host.fritz.box:7881), the pairing page's (…/pair), name:port, or a bare name.
+// (https://studio-host.lan:7881), the pairing page's (…/pair), name:port, or a bare name.
 // The port is 7881 unless given; 443 is left out, as browsers leave it out of an origin.
 func Origin(s string) (string, error) {
 	typed := strings.TrimSpace(s)
 	if typed == "" {
-		return "", errors.New("give the remote Studio's address, such as https://studio-host.fritz.box:7881")
+		return "", errors.New("give the remote Studio's address, such as https://studio-host.lan:7881")
 	}
 	raw := typed
 	if !strings.Contains(raw, "://") {
@@ -54,7 +54,7 @@ func Origin(s string) (string, error) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" {
-		return "", fmt.Errorf("%q isn't an address, such as https://studio-host.fritz.box:7881", typed)
+		return "", fmt.Errorf("%q isn't an address, such as https://studio-host.lan:7881", typed)
 	}
 	if u.Scheme != "https" {
 		return "", fmt.Errorf("remote access is HTTPS only: use https://%s", u.Host)

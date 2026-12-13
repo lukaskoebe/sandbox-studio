@@ -64,9 +64,9 @@ func TestConnectTarget(t *testing.T) {
 
 func TestShortName(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://studio-host.fritz.box:7881": "studio-host",
-		"https://studio-host.local":          "studio-host",
-		"https://192.168.178.20:7881":        "https://192.168.178.20:7881",
+		"https://studio-host.lan:7881": "studio-host",
+		"https://studio-host.local":    "studio-host",
+		"https://192.168.178.20:7881":  "https://192.168.178.20:7881",
 	} {
 		if got := shortName(in); got != want {
 			t.Errorf("shortName(%q) = %q, want %q", in, got, want)
@@ -112,7 +112,7 @@ func testCA(t *testing.T) *x509.Certificate {
 		t.Fatal(err)
 	}
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test CA"}, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour),
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, PermittedDNSDomains: []string{"fritz.box"}}
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, PermittedDNSDomains: []string{"lan"}}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
@@ -136,14 +136,14 @@ func TestPairCommands(t *testing.T) {
 	if _, err := connectRemote(ctx, "studio-host"); err == nil || !strings.Contains(err.Error(), "studio pair https://studio-host:7881") {
 		t.Fatalf("-connect without a pairing: %v", err)
 	}
-	if status := runPair(ctx, strings.NewReader(""), &out, &errOut, []string{"http://studio-host.fritz.box"}); status != 2 {
+	if status := runPair(ctx, strings.NewReader(""), &out, &errOut, []string{"http://studio-host.lan"}); status != 2 {
 		t.Fatalf("pair over HTTP: %d", status)
 	}
 	if status := runPair(ctx, strings.NewReader(""), &out, &errOut, []string{"a", "b"}); status != 2 {
 		t.Fatalf("pair with two addresses: %d", status)
 	}
 
-	origin := "https://studio-host.fritz.box:7881"
+	origin := "https://studio-host.lan:7881"
 	if err := s.Save(remoteclient.Paired{Origin: origin, Name: "Sam's laptop", CA: testCA(t), Cookie: "id.secret"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}

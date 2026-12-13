@@ -173,7 +173,7 @@ For another computer's Studio, pair this computer with it once, then put `-conne
 command:
 
 ```sh
-studio pair https://my-pc.fritz.box:7881
+studio pair https://my-pc.lan:7881
 studio -connect my-pc ls
 ```
 

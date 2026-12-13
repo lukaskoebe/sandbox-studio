@@ -1,6 +1,6 @@
 module github.com/lukaskoebe/sandbox-studio/cmd/studio-app
 
-go 1.26.7
+go 1.26.12
 
 require github.com/wailsapp/wails/v3 v3.0.0
 

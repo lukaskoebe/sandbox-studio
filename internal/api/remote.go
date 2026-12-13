@@ -78,7 +78,7 @@ func (s *Server) registerRemote(api huma.API) {
 	type updateIn struct {
 		Body struct {
 			remote.Settings
-			Suffix *string `json:"suffix,omitempty" doc:"The DNS suffix of the CA made when remote access is first turned on, such as fritz.box; a CA that exists keeps its own"`
+			Suffix *string `json:"suffix,omitempty" doc:"The DNS suffix of the CA made when remote access is first turned on, such as lan; a CA that exists keeps its own"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -97,7 +97,7 @@ func (s *Server) registerRemote(api huma.API) {
 
 	type caIn struct {
 		Body struct {
-			Suffix string `json:"suffix" maxLength:"253" doc:"Your DNS suffix, such as fritz.box; empty allows .local and home.arpa only"`
+			Suffix string `json:"suffix" maxLength:"253" doc:"Your DNS suffix, such as lan; empty allows .local and home.arpa only"`
 		}
 	}
 	huma.Register(api, huma.Operation{

@@ -8,7 +8,7 @@ TAGS := nobadger,nomysql,nopgx
 # pipefail in the image recipes needs bash.
 SHELL := bash
 
-.PHONY: all web build app agent api test lint check e2e e2e-bin dev clean image image-browser
+.PHONY: all web build app agent api test lint check vulncheck e2e e2e-bin dev clean image image-browser
 
 all: web build
 
@@ -57,7 +57,13 @@ check: lint test
 	t=$$(mktemp -d) && cd web && pnpm exec openapi-typescript openapi.json -o "$$t/schema.gen.ts" >/dev/null && diff -u src/lib/api/schema.gen.ts "$$t/schema.gen.ts"; s=$$?; rm -rf "$$t"; exit $$s
 	cd web && node --test ../internal/harness/opencode-plugin.test.mjs
 	sh scripts/test-install.sh
-	if command -v shellcheck >/dev/null; then shellcheck install.sh scripts/test-install.sh scripts/macos-app.sh scripts/upgrade-test.sh; else echo "shellcheck isn't installed: ci runs it"; fi
+	if command -v shellcheck >/dev/null; then shellcheck install.sh scripts/test-install.sh scripts/macos-app.sh scripts/upgrade-test.sh scripts/govulncheck.sh; else echo "shellcheck isn't installed: ci runs it"; fi
+
+# Known vulnerabilities in the binaries, as ci's govulncheck job checks them; needs the network
+# and govulncheck (go install golang.org/x/vuln/cmd/govulncheck@v1.11.0). An unfixable one that
+# Studio doesn't reach goes in scripts/govulncheck-allow.txt, with why.
+vulncheck: build
+	scripts/govulncheck.sh bin/studio internal/agentbin/dist/studio-agent-linux-amd64 internal/agentbin/dist/studio-agent-linux-arm64
 
 # End-to-end tests: the web UI against Studio built with in-process fakes instead of VMs
 # (internal/e2e). Needs Chromium; see CONTRIBUTING.md.

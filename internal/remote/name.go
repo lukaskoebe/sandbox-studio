@@ -13,8 +13,8 @@ import (
 )
 
 // The listener's name. The default is the router's name for the host, such as
-// studio-host.fritz.box: a FRITZ!Box names every device so, and its WireGuard sends phones to
-// the box for DNS, so the name works at home and over the VPN alike. Studio finds the DNS
+// studio-host.lan: many home routers name every device so, and their WireGuard sends phones
+// to the router for DNS, so the name works at home and over the VPN alike. Studio finds the DNS
 // domain the network hands out, adds the hostname, and uses the name only if it resolves to
 // an address the listener binds. Otherwise <hostname>.local, which multicast DNS answers on
 // the local network only. One name everywhere: a device's cookie belongs to the name it
@@ -90,7 +90,7 @@ func resolvConfDomains(data []byte) []string {
 	return out
 }
 
-// resolvectlDomains reads `resolvectl domain`: "Link 3 (wlp4s0): fritz.box".
+// resolvectlDomains reads `resolvectl domain`: "Link 3 (wlp4s0): lan".
 func resolvectlDomains(ctx context.Context) []string {
 	out, err := command(ctx, "resolvectl", "domain")
 	if err != nil {
@@ -111,7 +111,7 @@ func parseResolvectl(out []byte) []string {
 	return found
 }
 
-// scutilDomains reads `scutil --dns`: "search domain[0] : fritz.box".
+// scutilDomains reads `scutil --dns`: "search domain[0] : lan".
 func scutilDomains(ctx context.Context) []string {
 	out, err := command(ctx, "scutil", "--dns")
 	if err != nil {

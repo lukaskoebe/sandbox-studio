@@ -87,7 +87,7 @@
             "$ref": "#/components/schemas/Settings"
           },
           "suggestedSuffix": {
-            "description": "The DNS suffix to put in a new CA: the network's domain, such as fritz.box",
+            "description": "The DNS suffix to put in a new CA: the network's domain, such as lan",
             "type": "string"
           },
           "url": {
@@ -1799,7 +1799,7 @@
         "additionalProperties": false,
         "properties": {
           "suffix": {
-            "description": "Your DNS suffix, such as fritz.box; empty allows .local and home.arpa only",
+            "description": "Your DNS suffix, such as lan; empty allows .local and home.arpa only",
             "maxLength": 253,
             "type": "string"
           }
@@ -21735,7 +21735,7 @@
             "type": "integer"
           },
           "suffix": {
-            "description": "The DNS suffix of the CA made when remote access is first turned on, such as fritz.box; a CA that exists keeps its own",
+            "description": "The DNS suffix of the CA made when remote access is first turned on, such as lan; a CA that exists keeps its own",
             "type": "string"
           }
         },

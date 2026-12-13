@@ -11,11 +11,21 @@ import (
 //
 //   - a Host other than a loopback name, which is how DNS-rebinding attacks arrive;
 //   - unsafe methods whose Origin is a different site, e.g. a form on a preview page.
+//
+// It also keeps other sites from framing Studio's own pages to steer a click, as the remote
+// listener's guard does: Studio's UI frames only previews and DevTools, on hosts of their own
+// under .localhost that keep their own framing rules, and artifacts, which it serves from its
+// own origin. A handler's own Content-Security-Policy replaces this one; X-Frame-Options stays.
 func Guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !localHost(r.Host) {
 			http.Error(w, "unknown host", http.StatusMisdirectedRequest)
 			return
+		}
+		if mainHost(r.Host) {
+			h := w.Header()
+			h.Set("Content-Security-Policy", "frame-ancestors 'self'")
+			h.Set("X-Frame-Options", "SAMEORIGIN")
 		}
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
@@ -40,6 +50,16 @@ func localHost(hostport string) bool {
 	}
 	ip := net.ParseIP(strings.Trim(host, "[]"))
 	return ip != nil && ip.IsLoopback()
+}
+
+// mainHost reports whether a loopback hostport is Studio's own, rather than a preview's or
+// DevTools', which are names under .localhost.
+func mainHost(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	return !strings.HasSuffix(strings.ToLower(strings.TrimSuffix(host, ".")), ".localhost")
 }
 
 func sameOrigin(origin string, r *http.Request) bool {
