@@ -28,6 +28,7 @@ func HostProbes() Probes {
 		Writable: writable,
 		DiskFree: diskspace.Free,
 		PortFree: portFree,
+		Memory:   hostMemory,
 	}
 	hostVirtualization(&p)
 	return p

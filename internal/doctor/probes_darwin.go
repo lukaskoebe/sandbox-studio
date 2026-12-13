@@ -15,3 +15,6 @@ func hostVirtualization(p *Probes) {
 		return v == 1, err
 	}
 }
+
+// hostMemory is the host's total memory, sysctl hw.memsize.
+func hostMemory() (uint64, error) { return unix.SysctlUint64("hw.memsize") }
