@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Backups before upgrades.** Before a new version upgrades Studio's database, it keeps a copy in
+  the data directory's `backups` folder: the newest copy from each of the last three versions
+  upgraded from, plus the oldest. A start that fails partway keeps the copy from before it. An
+  older Studio that refuses the upgraded database, at start or in `studio restart`, names the copy
+  and says how to go back. If the disk is too full for the copy, Studio doesn't upgrade and says
+  how much space it needs.
+- **`studio doctor` on a new machine.** Sandbox storage no longer warns before microsandbox is
+  installed, and a new Host memory check warns under 7 GiB.
+- **Install script.** When `~/.local/bin` isn't on your PATH, the next steps print the full path
+  to `studio`.
 - **Alpha, said plainly.** The README, the site and a banner on the docs say Studio is an alpha
   and what that means, and the app shows *alpha* next to its version.
 - **Network and privacy.** A new docs page lists every connection Studio makes by itself, what
