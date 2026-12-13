@@ -82,11 +82,11 @@ func (b *syncBuffer) waitFor(t *testing.T, text string) {
 }
 
 // remoteStudio is a test Studio with remote access on: its listener is on 127.0.0.1, standing
-// in for wlan0, under the name studio-host.fritz.box.
+// in for wlan0, under the name studio-host.lan.
 type remoteStudio struct {
 	*testStudio
 	Remote *remote.Server
-	Origin string                // https://studio-host.fritz.box:<port>
+	Origin string                // https://studio-host.lan:<port>
 	Dial   remoteclient.DialFunc // to the listener's loopback socket, whatever the name
 }
 
@@ -108,9 +108,9 @@ func startRemoteStudio(t *testing.T) *remoteStudio {
 		return []remote.Interface{{Name: "wlan0", Label: "Wi-Fi", Real: true, Addrs: []string{a}, Bindable: []string{a},
 			Networks: []remote.InterfaceNetwork{{Subnet: "127.0.0.0/8", Addrs: []string{a}, Bindable: true}}}}, nil
 	}
-	rs.Discover = func(context.Context) (string, []string) { return "studio-host", []string{"fritz.box"} }
+	rs.Discover = func(context.Context) (string, []string) { return "studio-host", []string{"lan"} }
 	rs.Lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
-		if host == "studio-host.fritz.box" {
+		if host == "studio-host.lan" {
 			return []netip.Addr{loop}, nil
 		}
 		return nil, nil
@@ -123,7 +123,7 @@ func startRemoteStudio(t *testing.T) *remoteStudio {
 	ts.Addr = strings.TrimPrefix(local.URL, "http://")
 
 	ctx, cancel := context.WithCancel(context.Background())
-	suffix := "fritz.box"
+	suffix := "lan"
 	if _, err := rs.Update(ctx, remote.Update{Settings: remote.Settings{Networks: []remote.Network{{Interface: "wlan0", Subnet: "127.0.0.0/8"}}}, Suffix: &suffix}); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func startRemoteStudio(t *testing.T) *remoteStudio {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	want := fmt.Sprintf("https://studio-host.fritz.box:%d", port)
+	want := fmt.Sprintf("https://studio-host.lan:%d", port)
 	if got := rs.URL(); got != want {
 		t.Fatalf("remote access's address is %q, want %q", got, want)
 	}
@@ -400,7 +400,7 @@ func TestRemoteSignOutAndNewCA(t *testing.T) {
 	}
 
 	p = pairTerminal(t, rs, "Terminal on test")
-	if _, err := rs.Remote.NewCA(ctx, "fritz.box"); err != nil {
+	if _, err := rs.Remote.NewCA(ctx, "lan"); err != nil {
 		t.Fatal(err)
 	}
 	transport, err = remoteclient.Transport(p.Origin, p.CA, rs.Dial)

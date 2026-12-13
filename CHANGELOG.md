@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Security fixes from Go 1.26.12.** Studio is built with Go 1.26.12, golang.org/x/net v0.64.0
+  and OpenTelemetry v1.47.0, which fix the known vulnerabilities in net/http, crypto/x509,
+  crypto/tls, html/template and mime/multipart that affected v0.43.0. ci now checks the binaries
+  with govulncheck.
+- **Studio's pages can't be framed by other sites.** The local UI sends `frame-ancestors 'self'`
+  and `X-Frame-Options: SAMEORIGIN`; previews, DevTools and artifacts work as before.
+- **SECURITY.md** describes sessions as they work now (logout, **Sign out everywhere**), with
+  response aims, where to report microsandbox bugs, and that Studio hasn't been independently
+  audited.
 - **Backups before upgrades.** Before a new version upgrades Studio's database, it keeps a copy in
   the data directory's `backups` folder: the newest copy from each of the last three versions
   upgraded from, plus the oldest. A start that fails partway keeps the copy from before it. An
