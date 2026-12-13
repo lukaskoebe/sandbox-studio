@@ -1,0 +1,88 @@
+name: Bug report
+description: Something in Studio doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. For a security problem, don't open an issue: report it privately as
+        [SECURITY.md](https://github.com/lukaskoebe/sandbox-studio/blob/main/SECURITY.md) describes.
+        Please remove anything private (names, hosts, paths, tokens) from what you paste below.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did and what Studio did. Error messages help, word for word.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a sandbox with …
+        2. Open …
+        3. …
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Studio version
+      description: The output of `studio version`.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and architecture
+      placeholder: e.g. Ubuntu 24.04 amd64, macOS 15.2 arm64, Windows 11 amd64
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How Studio was installed
+      options:
+        - The install script
+        - A release archive, by hand
+        - Built from source
+        - Other (say below)
+    validations:
+      required: true
+  - type: input
+    id: upgrade
+    attributes:
+      label: How it was upgraded, and from which version
+      description: In-app update, the install script again, a new archive, or not upgraded.
+      placeholder: e.g. in-app update from v0.42.0
+    validations:
+      required: false
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics report
+      description: |
+        Settings → Diagnostics → Create report. It has the versions, the host checks and the log's
+        last lines, with names, hosts, paths and addresses replaced. Read it before you paste it
+        here or attach it as a file.
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Log lines around the problem that the report doesn't have (Studio logs to stderr, which
+        a service manager keeps in its journal), or the browser console's errors for a problem
+        in the web UI.
+      render: text
+    validations:
+      required: false

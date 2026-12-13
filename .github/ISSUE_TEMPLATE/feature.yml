@@ -1,0 +1,31 @@
+name: Feature request
+description: Something Studio should do, or do differently.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Studio has one opinionated way to do each thing, so a new option or alternative needs a
+        good reason. Check the [roadmap](https://github.com/lukaskoebe/sandbox-studio/blob/main/ROADMAP.md)
+        and the open issues first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you'd like
+      description: How Studio could solve it. Sketches and examples are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and workarounds
+      description: What you tried or considered, and why it falls short.
+    validations:
+      required: false
