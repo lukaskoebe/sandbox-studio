@@ -2,8 +2,11 @@
 
 Issues and pull requests are welcome. For anything larger than a fix, open an issue first:
 Studio has one opinionated way to do each thing (see [principles](docs/architecture.md#principles)), so a new
-option or alternative needs a good reason. Report security problems privately, as described
-in [SECURITY.md](SECURITY.md).
+option or alternative needs a good reason. Feedback and questions go in
+[GitHub issues](https://github.com/lukaskoebe/sandbox-studio/issues) too; what comes next is in
+the [roadmap](ROADMAP.md). Report security problems privately, as described in
+[SECURITY.md](SECURITY.md). Everyone taking part follows the
+[code of conduct](CODE_OF_CONDUCT.md).
 
 ## Setup
 
