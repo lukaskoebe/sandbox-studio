@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.44.0 — 2026-12-13
 
 - **Third-party notices.** Every release archive now includes `THIRD_PARTY_NOTICES`, listing the
   licences of the Go modules, npm packages, fonts and libraries Studio ships.
