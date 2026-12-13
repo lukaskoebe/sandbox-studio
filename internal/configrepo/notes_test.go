@@ -95,3 +95,28 @@ func TestTaskNotesBesideSettings(t *testing.T) {
 		t.Fatal("no task.md beside the notes")
 	}
 }
+
+// A new task never takes a folder main already has, such as one of notes whose task is gone:
+// those notes stay where they are, not the new task's.
+func TestTaskNotesNeverJoinAnOldFolder(t *testing.T) {
+	for _, inRepo := range []bool{false, true} {
+		f := newFixture(t)
+		f.svc.Tasks.NoteFiles = f.svc
+		if inRepo {
+			f.move()
+		}
+		f.edit(map[string]string{"tasks/triage/notes/2026-12-01.md": "# Triage: notes of 2026-12-01\n\nAn old task's note.\n"})
+		task, err := f.svc.Tasks.Create(f.ctx, f.env, f.tm.ID, store.TaskByUser, tasks.TaskInput{Title: "Triage"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		noted, err := f.svc.Tasks.AddNote(f.ctx, f.env, f.tm.ID, task.ID, "New.")
+		if err != nil || !strings.HasPrefix(noted.File, "~/studio/tasks/triage-2/notes/") {
+			t.Fatalf("in the repository %v: noted %+v (%v)", inRepo, noted, err)
+		}
+		task, _ = f.st.Task(f.ctx, f.env, task.ID)
+		if recent, _ := f.svc.Tasks.RecentNotes(f.ctx, task); strings.Contains(recent.Text, "old task") {
+			t.Fatalf("in the repository %v: the new task reads the old notes: %+v", inRepo, recent)
+		}
+	}
+}

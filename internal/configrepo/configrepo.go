@@ -77,7 +77,10 @@ func InRepository(tm store.Teammate) bool { return studiorepo.SettingsInReposito
 // Export writes tm's settings as the files that keep them, by path; nil for a file that
 // shouldn't be there (the check-ins' schedule while they are off, a task's schedule it hasn't).
 // Tasks without a folder get one.
-func (s *Service) Export(ctx context.Context, tm store.Teammate) (map[string][]byte, error) {
+//
+// repo, when the caller holds it, is the teammate's repository: a task new to it never takes the
+// name of a folder main still has, such as a deleted task's, with its notes.
+func (s *Service) Export(ctx context.Context, tm store.Teammate, repo *git.Repository) (map[string][]byte, error) {
 	files := map[string][]byte{
 		studiorepo.SoulFile:     []byte(tm.Soul),
 		studiorepo.SettingsFile: studiorepo.FormatSettings(studiorepo.SettingsOf(tm)),
@@ -103,14 +106,14 @@ func (s *Service) Export(ctx context.Context, tm store.Teammate) (map[string][]b
 	}
 	// Oldest first, so that the older of two tasks with one title keeps the plain name.
 	sort.SliceStable(list, func(i, j int) bool { return list[i].CreatedAt.Before(list[j].CreatedAt) })
-	taken := map[string]bool{studiorepo.CheckInsName: true}
-	for _, t := range list {
-		if t.RepoName != "" {
-			taken[t.RepoName] = true
-		}
-	}
+	var taken map[string]bool
 	for _, t := range list {
 		if t.RepoName == "" {
+			if taken == nil {
+				if taken, err = takenNames(repo, list); err != nil {
+					return nil, err
+				}
+			}
 			name := freeName(slug(t.Title), taken)
 			if err := s.Store.SetTaskRepoName(ctx, t.EnvironmentID, t.ID, name); err != nil {
 				return nil, err
@@ -157,6 +160,41 @@ func slug(title string) string {
 		return "task"
 	}
 	return strings.TrimRight(b.String(), "-")
+}
+
+// takenNames are the task folder names a new task can't have: the other tasks', the check-ins',
+// and every folder under tasks/ on repo's main (when repo isn't nil), which may be a deleted
+// task's, its notes still in it.
+func takenNames(repo *git.Repository, list []store.Task) (map[string]bool, error) {
+	taken := map[string]bool{studiorepo.CheckInsName: true}
+	for _, t := range list {
+		if t.RepoName != "" {
+			taken[t.RepoName] = true
+		}
+	}
+	if repo == nil {
+		return taken, nil
+	}
+	tree, err := mainTree(repo)
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return taken, nil // an empty repository
+	}
+	if err != nil {
+		return nil, err
+	}
+	dir, err := tree.Tree("tasks")
+	if errors.Is(err, object.ErrDirectoryNotFound) {
+		return taken, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range dir.Entries {
+		if !e.Mode.IsFile() {
+			taken[e.Name] = true
+		}
+	}
+	return taken, nil
 }
 
 func freeName(base string, taken map[string]bool) string {
@@ -230,7 +268,7 @@ func (s *Service) EditMany(ctx context.Context, envID string, teammateIDs []stri
 			if err != nil {
 				return err
 			}
-			if before[i], err = s.Export(ctx, tm); err != nil {
+			if before[i], err = s.Export(ctx, tm, h.repo); err != nil {
 				return err
 			}
 			rules, err := s.Store.Rules(ctx, envID)
@@ -259,7 +297,7 @@ func (s *Service) commitEdit(ctx context.Context, envID string, h heldRepo, befo
 	if err != nil {
 		return err
 	}
-	after, err := s.Export(ctx, tm)
+	after, err := s.Export(ctx, tm, h.repo)
 	if err != nil {
 		return err
 	}
@@ -454,7 +492,7 @@ func (s *Service) Move(ctx context.Context, tm store.Teammate) (store.Teammate, 
 	}
 	var out store.Teammate
 	err := s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, commit studiorepo.CommitFunc) error {
-		files, err := s.Export(ctx, tm)
+		files, err := s.Export(ctx, tm, repo)
 		if err != nil {
 			return err
 		}

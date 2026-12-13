@@ -37,7 +37,7 @@ func (s *Service) AddTaskNote(ctx context.Context, tm store.Teammate, t store.Ta
 	}
 	var file string
 	err := s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, commit studiorepo.CommitFunc) error {
-		name, err := s.taskFolder(ctx, tm, t)
+		name, err := s.taskFolder(ctx, repo, tm, t)
 		if err != nil {
 			return err
 		}
@@ -80,8 +80,9 @@ func (s *Service) AddTaskNote(ctx context.Context, tm store.Teammate, t store.Ta
 }
 
 // taskFolder is t's folder in tm's repository, tasks/<name>/: the one it has, or a new one named
-// after its title, as Export names a task's folder. The caller holds the repository's lock.
-func (s *Service) taskFolder(ctx context.Context, tm store.Teammate, t store.Task) (string, error) {
+// after its title, as Export names a task's folder, which no folder on main has yet. The caller
+// holds the repository's lock.
+func (s *Service) taskFolder(ctx context.Context, repo *git.Repository, tm store.Teammate, t store.Task) (string, error) {
 	cur, err := s.Store.Task(ctx, t.EnvironmentID, t.ID)
 	if err != nil {
 		return "", err
@@ -93,11 +94,9 @@ func (s *Service) taskFolder(ctx context.Context, tm store.Teammate, t store.Tas
 	if err != nil {
 		return "", err
 	}
-	taken := map[string]bool{studiorepo.CheckInsName: true}
-	for _, x := range list {
-		if x.RepoName != "" {
-			taken[x.RepoName] = true
-		}
+	taken, err := takenNames(repo, list)
+	if err != nil {
+		return "", err
 	}
 	name := freeName(slug(cur.Title), taken)
 	if err := s.Store.SetTaskRepoName(ctx, cur.EnvironmentID, cur.ID, name); err != nil {
