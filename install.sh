@@ -290,10 +290,19 @@ main() {
 	if [ "$problems" = 1 ]; then
 		say "  Fix the problems above first."
 	fi
-	say "  studio doctor   # check this host in detail"
-	say "  studio          # start Studio; it prints a one-time login link for http://127.0.0.1:7878"
+	# Off the PATH, the commands name the binary in full.
+	studio=studio
+	case ":$PATH:" in
+	*":$dir:"*) ;;
+	*) studio="$dir/studio" ;;
+	esac
+	case $studio in
+	*" "*) studio="\"$studio\"" ;;
+	esac
+	say "  $studio doctor   # check this host in detail"
+	say "  $studio          # start Studio; it prints a one-time login link for http://127.0.0.1:7878"
 	if [ -f "$dir/studio-app" ] || [ -d "$dir/Sandbox Studio.app" ]; then
-		say "  studio app      # or open Studio in its own window; it starts Studio if it must"
+		say "  $studio app      # or open Studio in its own window; it starts Studio if it must"
 	fi
 }
 
