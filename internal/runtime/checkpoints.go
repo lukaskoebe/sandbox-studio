@@ -36,7 +36,8 @@ func upgradeError(err error) error {
 // CheckpointRestoreSupported reports whether a restored sandbox can keep its egress. SDK
 // v0.8.3 restores a disk snapshot with msb's default network: restore accepts policy rules,
 // vsock routes and (since v0.8) the gateway proxy but not the resolver, and inheriting
-// resources covers mounts only. Keep restore disabled until upstream issue #1736 is fixed:
+// resources covers mounts only. Upstream closed #1736 on 2026-12-02, but the fix needs a newer
+// microsandbox than 0.8.3: keep restore disabled until Studio moves to one.
 // https://github.com/superradcompany/microsandbox/issues/1736.
 func (*Runtime) CheckpointRestoreSupported() bool { return false }
 

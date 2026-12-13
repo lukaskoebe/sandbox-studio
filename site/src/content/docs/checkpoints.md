@@ -1,6 +1,6 @@
 ---
 title: Checkpoints
-description: Save snapshots of a computer's disks by hand or on a schedule, manage them, and understand the current restore limit.
+description: Save snapshots of a computer's disks by hand or on a schedule, and manage them. Restoring them comes in a later release.
 ---
 
 A checkpoint is a snapshot of a computer's disks: its root filesystem, `/workspace`, its home directory, and Docker data. It does not save running processes or terminal sessions.
@@ -40,6 +40,6 @@ Select a checkpoint on the computer's history line and choose **Rename**. Renami
 
 ## Restore is currently unavailable
 
-Restoring a checkpoint waits on a fix in microsandbox ([#1736](https://github.com/superradcompany/microsandbox/issues/1736)): the current version can't keep a restored computer's network routed through Studio. Until then the history shows **Restore** and **Fork from here** greyed out, and `studio restore` refuses. You can save, rename and delete checkpoints, but not roll a computer back.
+Saving works; restoring isn't available yet. It needs a newer microsandbox than the one Studio runs on: the current one can't keep a restored computer's network routed through Studio ([#1736](https://github.com/superradcompany/microsandbox/issues/1736)). It comes in a later release. Until then the history shows **Restore** and **Fork from here** greyed out, and `studio restore` refuses. You can save, rename and delete checkpoints, but not roll a computer back.
 
 For a portable copy of project files, use [Export](../sandboxes/#export-a-workspace). Export includes `/workspace` and the home directory, not the root filesystem or Docker data.

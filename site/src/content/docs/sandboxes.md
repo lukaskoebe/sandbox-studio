@@ -108,7 +108,7 @@ Each Studio release can bring a newer base image, with newer harnesses and chat 
 On the **Details** tab, **All checkpoints and history…** under **Checkpoints** opens *History and checkpoints*. It draws the computer's history as a line from left to right, in the order things happened.
 
 - Each generation of the computer is labelled with its template. A rebase shows as a change of template, a disk resize as *disks resized*, and a restore as a jump back to a checkpoint.
-- Checkpoints are the points on the line. Select one for its menu: **Restore** and **Fork from here**, which wait on a fix in microsandbox for now (see [Checkpoints](../checkpoints/#restore-is-currently-unavailable)), **Rename** and **Delete**.
+- Checkpoints are the points on the line. Select one for its menu: **Restore** and **Fork from here**, which come in a later release (see [Checkpoints](../checkpoints/#restore-is-currently-unavailable)), **Rename** and **Delete**.
 - Forks branch off to their child computers, and a forked computer shows the one it came from. A deleted computer stays in the history, marked as deleted.
 - The end of the line is the computer as it is now. **Save checkpoint** in the **Checkpoints** section below saves its current state.
 

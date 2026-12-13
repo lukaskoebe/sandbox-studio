@@ -451,6 +451,10 @@ either: #1888 (keep a sandbox's safe configuration in its snapshots) is a draft,
 and #1954 add DNS rebind protection and strict hostname mode to restore, not a proxy or
 resolver. So 0.7.11 alone doesn't unblock restore or copy-on-write forks.
 
+Upstream closed #1736 on 2026-12-02, but the fix needs a newer microsandbox than the 0.8.3
+Studio uses, so the gate stays closed until Studio moves to one. Until then the CLI hides
+`studio restore` from its help, and the UI says restoring comes in a later release.
+
 msb 0.8.3 (2026-11-26) restores with a proxy (`WithRestoreProxy`) but still refuses DNS
 settings in a restore's network policy, so restore stays off.
 
