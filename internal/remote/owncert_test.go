@@ -190,13 +190,13 @@ func TestOwnCertServedBySNI(t *testing.T) {
 		t.Fatal(err)
 	}
 	if v.URL != "https://"+tailName+":17881" || !v.URLTrusted || v.OwnCert == nil || !v.OwnCert.Serving || v.OwnCert.Issuer != "Test Encrypt T1" ||
-		v.OwnCert.Names[0] != tailName || v.Names[0] != tailName || v.Names[1] != "testhost.fritz.box" {
+		v.OwnCert.Names[0] != tailName || v.Names[0] != tailName || v.Names[1] != "testhost.lan" {
 		t.Fatalf("view: url %q trusted %v names %v own %+v", v.URL, v.URLTrusted, v.Names, v.OwnCert)
 	}
 	if got := ts.served(t, tailName); got.SerialNumber.Int64() != 10 {
 		t.Fatalf("served for %s: %v", tailName, got.Subject)
 	}
-	if got := ts.served(t, "testhost.fritz.box"); got.Issuer.CommonName == "T1" {
+	if got := ts.served(t, "testhost.lan"); got.Issuer.CommonName == "T1" {
 		t.Fatal("the own certificate was served for the router's name")
 	}
 	if got := ts.served(t, ""); got.Issuer.CommonName == "T1" {
@@ -224,7 +224,7 @@ func TestOwnCertServedBySNI(t *testing.T) {
 	if _, err := ts.Update(ctx, Update{Settings: Settings{Networks: home, Name: "nope.example.com"}}); err == nil {
 		t.Fatal("a name neither the CA nor the certificate covers was taken")
 	}
-	if v, err := ts.Update(ctx, Update{Settings: Settings{Networks: home, Name: "testhost.fritz.box"}}); err != nil || v.URL != testOrigin || v.URLTrusted {
+	if v, err := ts.Update(ctx, Update{Settings: Settings{Networks: home, Name: "testhost.lan"}}); err != nil || v.URL != testOrigin || v.URLTrusted {
 		t.Fatalf("the router's name first: %q %v %v", v.URL, v.URLTrusted, err)
 	}
 	if v, err := ts.Update(ctx, Update{Settings: Settings{Networks: home, Name: tailName}}); err != nil || !v.URLTrusted {

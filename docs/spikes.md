@@ -736,7 +736,7 @@ Studio, but not from each other.**
 
 - The IP is a site of its own. The name's device cookie never reached `IP:18444`. JS and
   `Set-Cookie` on the IP couldn't touch it: neither a `__Host-` cookie of the same name nor
-  `Domain=studio-host.fritz.box` did. A flood of 300 cookies on the IP left it alone too.
+  `Domain=studio-host.lan` did. A flood of 300 cookies on the IP left it alone too.
 - From the IP to the name, a fetch was `cross-site` and carried only SameSite=None cookies. A
   top-level navigation carried Lax and None cookies, never Strict ones.
 - Two ports of the IP are one site:
@@ -759,13 +759,13 @@ suffix.**
 
 - `3000-x.studio.example.com` and `studio.example.com` were `same-site`. A `Domain=example.com`
   cookie from the preview reached Studio, while a `__Host-` cookie with a Domain was refused.
-- The same held for `web-3000.fritz.box` beside `studio-host.fritz.box`, and for two names in
+- The same held for `web-3000.lan` beside `studio-host.lan`, and for two names in
   one tailnet. `ts.net` is on the Public Suffix List, so each tailnet is one site.
 - `home.arpa` is on the list too. `3000-x.home.arpa` and `studio-host.home.arpa` were
   `cross-site`, and `Domain=home.arpa` was refused. So flat `home.arpa` names would be sites of
   their own, and the CA's name constraints already permit `home.arpa`. Each name would come
   from a DNS server the owner runs, with a wildcard. They would reach over WireGuard if the VPN
-  hands out that server. A FRITZ!Box can't serve such a wildcard, and Studio can't publish the
+  hands out that server. A typical home router can't serve such a wildcard, and Studio can't publish the
   names.
 - A wildcard under the owner's public domain also needs an exception in the router's rebind
   protection, and a wildcard certificate made outside Studio. `tailscale cert` covers only the

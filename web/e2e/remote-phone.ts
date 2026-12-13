@@ -2,9 +2,9 @@ import { chromium, type Page } from "@playwright/test"
 import { expect } from "./fixtures"
 
 // The e2e build gives remote access a fake Wi-Fi, wlan0 at 127.0.0.2 on 127.0.0.0/24, and
-// names the computer studio-e2e.fritz.box (cmd/studio/remote_e2e.go). The "phone" is a
+// names the computer studio-e2e.lan (cmd/studio/remote_e2e.go). The "phone" is a
 // Chromium of its own that resolves that name to 127.0.0.2.
-export const remoteName = "studio-e2e.fritz.box"
+export const remoteName = "studio-e2e.lan"
 /** The computer's tailnet name, which a test has its own certificate for. */
 export const tailnetName = "studio-e2e.tail0e2e.ts.net"
 export const homeWifi = "Wi-Fi (wlan0) on 127.0.0.0/24"
@@ -38,7 +38,7 @@ export async function turnOn(page: Page, env: string, port: number) {
   const makeCA = page.getByRole("button", { name: "Make the CA and turn on" })
   if (await makeCA.isVisible()) {
     await expect(page.getByLabel("Your network's DNS suffix")).toHaveValue(
-      "fritz.box"
+      "lan"
     )
     await makeCA.click()
   } else {

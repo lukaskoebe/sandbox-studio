@@ -23,8 +23,8 @@ var (
 func moveE2EWifi(away bool) { e2eOut.Store(away) }
 
 // remoteHooks gives remote access a fake network: a Wi-Fi interface at 127.0.0.2, and a
-// Docker bridge with no private address, for Show all. The router's domain is fritz.box, and
-// studio-e2e.fritz.box resolves to 127.0.0.2, as Chromium is told with --host-resolver-rules.
+// Docker bridge with no private address, for Show all. The router's domain is lan, and
+// studio-e2e.lan resolves to 127.0.0.2, as Chromium is told with --host-resolver-rules.
 func remoteHooks(s *remote.Server) {
 	s.CanBind = func(a netip.Addr) bool { return a == e2eHome.Addr() || a == e2eAway.Addr() }
 	s.Interfaces = func(bindable func(netip.Addr) bool) ([]remote.Interface, error) {
@@ -43,12 +43,12 @@ func remoteHooks(s *remote.Server) {
 			Networks: []remote.InterfaceNetwork{{Subnet: "198.18.0.0/16", Addrs: []string{"198.18.0.1"}}}}
 		return []remote.Interface{bridge, lan}, nil
 	}
-	s.Discover = func(context.Context) (string, []string) { return "studio-e2e", []string{"fritz.box"} }
+	s.Discover = func(context.Context) (string, []string) { return "studio-e2e", []string{"lan"} }
 	// The router answers at home only. The tailnet's name, which the tests have a certificate
 	// for, leads to the fake Wi-Fi too.
 	s.Lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
 		switch {
-		case host == "studio-e2e.fritz.box" && !e2eOut.Load():
+		case host == "studio-e2e.lan" && !e2eOut.Load():
 			return []netip.Addr{e2eHome.Addr()}, nil
 		case host == "studio-e2e.tail0e2e.ts.net":
 			return []netip.Addr{e2eHome.Addr()}, nil

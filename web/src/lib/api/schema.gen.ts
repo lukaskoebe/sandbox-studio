@@ -5588,7 +5588,7 @@ export interface components {
             /** @description Why the router's name isn't used, when it isn't */
             routerNameNote?: string;
             settings: components["schemas"]["Settings"];
-            /** @description The DNS suffix to put in a new CA: the network's domain, such as fritz.box */
+            /** @description The DNS suffix to put in a new CA: the network's domain, such as lan */
             suggestedSuffix: string;
             /** @description The address devices open, by the name they should use */
             url?: string;
@@ -6205,7 +6205,7 @@ export interface components {
             words: string[] | null;
         };
         CaInBody: {
-            /** @description Your DNS suffix, such as fritz.box; empty allows .local and home.arpa only */
+            /** @description Your DNS suffix, such as lan; empty allows .local and home.arpa only */
             suffix: string;
         };
         CallPayload: {
@@ -13449,7 +13449,7 @@ export interface components {
              * @description The port; 0 is -addr's port + 3
              */
             port?: number;
-            /** @description The DNS suffix of the CA made when remote access is first turned on, such as fritz.box; a CA that exists keeps its own */
+            /** @description The DNS suffix of the CA made when remote access is first turned on, such as lan; a CA that exists keeps its own */
             suffix?: string;
         };
         UpdateModeInBody: {

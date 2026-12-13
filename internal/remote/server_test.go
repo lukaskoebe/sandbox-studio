@@ -105,7 +105,7 @@ type testServer struct {
 }
 
 // newTestServer runs remote access on a fake network: wlan0 at 10.1.2.3 on 10.1.2.0/24, a
-// Docker bridge, and a public address on eth9. Its name is testhost.fritz.box.
+// Docker bridge, and a public address on eth9. Its name is testhost.lan.
 func newTestServer(t *testing.T, app http.Handler, tier func(*http.Request) Tier) *testServer {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -119,9 +119,9 @@ func newTestServer(t *testing.T, app http.Handler, tier func(*http.Request) Tier
 	s.Reserved = []int{17878, 17879, 17880}
 	s.Interfaces = fn.interfaces
 	s.listenHook = fn.listen
-	s.Discover = func(context.Context) (string, []string) { return "TestHost", []string{"fritz.box"} }
+	s.Discover = func(context.Context) (string, []string) { return "TestHost", []string{"lan"} }
 	s.Lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
-		if host == "testhost.fritz.box" {
+		if host == "testhost.lan" {
 			fn.mu.Lock()
 			defer fn.mu.Unlock()
 			var out []netip.Addr
@@ -163,12 +163,12 @@ func newTestServer(t *testing.T, app http.Handler, tier func(*http.Request) Tier
 
 func (ts *testServer) turnOn(t *testing.T) Access {
 	t.Helper()
-	suffix := "fritz.box"
+	suffix := "lan"
 	v, err := ts.Update(context.Background(), Update{Settings: Settings{Networks: home}, Suffix: &suffix})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !v.On || v.URL != "https://testhost.fritz.box:17881" {
+	if !v.On || v.URL != "https://testhost.lan:17881" {
 		t.Fatalf("turned on: on %v, url %q, problems %v", v.On, v.URL, v.Problems)
 	}
 	return v
@@ -205,7 +205,7 @@ func (ts *testServer) clientAt(t *testing.T, addr string) *http.Client {
 	}
 }
 
-const testOrigin = "https://testhost.fritz.box:17881"
+const testOrigin = "https://testhost.lan:17881"
 
 func request(t *testing.T, c *http.Client, method, path, cookie, body string) *http.Response {
 	t.Helper()
@@ -586,7 +586,7 @@ func TestServerAddressChange(t *testing.T) {
 	if !slices.ContainsFunc(first.Leaf.IPAddresses, func(ip net.IP) bool { return ip.Equal(net.ParseIP("10.1.2.3")) }) {
 		t.Fatalf("leaf IPs %v, want 10.1.2.3", first.Leaf.IPAddresses)
 	}
-	if want := []string{"testhost.fritz.box", "testhost.local"}; !slices.Equal(first.Leaf.DNSNames, want) {
+	if want := []string{"testhost.lan", "testhost.local"}; !slices.Equal(first.Leaf.DNSNames, want) {
 		t.Fatalf("leaf names %v, want %v", first.Leaf.DNSNames, want)
 	}
 
@@ -641,7 +641,7 @@ func TestServerSettings(t *testing.T) {
 	ts := newTestServer(t, app, tier)
 	ctx := context.Background()
 	v, err := ts.View(ctx)
-	if err != nil || v.On || v.CA != nil || v.SuggestedSuffix != "fritz.box" || v.Hostname != "testhost" {
+	if err != nil || v.On || v.CA != nil || v.SuggestedSuffix != "lan" || v.Hostname != "testhost" {
 		t.Fatalf("off: %+v %v", v, err)
 	}
 	if v.Interfaces[0].Name != "wlan0" && v.Interfaces[0].Name != "eth9" {
@@ -666,7 +666,7 @@ func TestServerSettings(t *testing.T) {
 		t.Fatalf("pairing while off: %v, want ErrOff", err)
 	}
 	v = ts.turnOn(t)
-	if v.CA == nil || !slices.Contains(v.CA.Suffixes, "fritz.box") || len(v.CA.Words) != 6 || v.CAQR == "" {
+	if v.CA == nil || !slices.Contains(v.CA.Suffixes, "lan") || len(v.CA.Words) != 6 || v.CAQR == "" {
 		t.Fatalf("CA: %+v", v.CA)
 	}
 	// A name outside the CA's suffixes is refused; one inside goes first.
@@ -674,7 +674,7 @@ func TestServerSettings(t *testing.T) {
 		t.Fatalf("a name the CA can't sign: %v", err)
 	}
 	v, err = ts.Update(ctx, Update{Settings: Settings{Networks: home, Name: "studio.home.arpa"}})
-	if err != nil || v.URL != "https://studio.home.arpa:17881" || v.Names[1] != "testhost.fritz.box" {
+	if err != nil || v.URL != "https://studio.home.arpa:17881" || v.Names[1] != "testhost.lan" {
 		t.Fatalf("with a name: %v, %+v", err, v)
 	}
 	// The settings survive a restart: a new server on the same store reads them and the CA.

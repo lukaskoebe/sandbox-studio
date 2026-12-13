@@ -196,7 +196,7 @@ Off by default. The host's own browser or app turns it on in Settings → Remote
   it binds a new address, closes the old one, and re-issues the certificate.
 - **The certificate:** Studio's own CA, apart from the environments' CAs: ECDSA P-256, five
   years, its key sealed by the vault. Critical name constraints let it sign only names under
-  `.local`, `home.arpa` and the suffix the user gave when it was made (such as `fritz.box`), and
+  `.local`, `home.arpa` and the suffix the user gave when it was made (such as `lan`), and
   only `10/8`, `172.16/12`, `192.168/16` and `100.64/10`. The leaf lives in memory: 90 days,
   renewed with 30 left. Its names are the name devices use (the router's DNS name for the host
   when it resolves to a bound address, else `<hostname>.local`, or the user's own), then each

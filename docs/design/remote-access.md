@@ -114,11 +114,11 @@ Notes per option:
 - **(a)** needs a name for passkeys and a stable bookmark. `<hostname>.local` is published by
   macOS, Windows, and Linux with avahi. iOS resolves it, and Android 12+ probably does
   (**unverified**). But `.local` is multicast DNS: it stays on the local network, so a phone on
-  a VPN can't resolve it. The router's own name for the host works in both places. A FRITZ!Box
-  names every device `<name>.fritz.box`, and its WireGuard setups give the phone the box as DNS
-  server, so `studio-host.fritz.box` resolves to the host's address in both places. A bare
+  a VPN can't resolve it. The router's own name for the host works in both places. Many home
+  routers name every device `<name>.lan`, and their WireGuard setups give the phone the router
+  as DNS server, so `studio-host.lan` resolves to the host's address in both places. A bare
   IP works as well, with an IP SAN, but it can't carry a passkey. Public DNS names that point to a private IP, such as sslip.io or one's own
-  domain, are dropped by routers with rebind protection (a FRITZ!Box by default). A Studio CA
+  domain, are dropped by routers with rebind protection (many home routers by default). A Studio CA
   must not be the environments' interception CAs (`internal/store/ca.go`). Those sign for any
   host.
 - **(b)** works today for everything, because the laptop's browser sees loopback. The preview
@@ -178,7 +178,7 @@ keeps refusing their Host names.
 
 - **The remote CA:** ECDSA P-256, valid for 5 years. Its key is sealed by the vault like the
   environment CAs. It carries X.509 name constraints: DNS `.local`, `home.arpa` and the user's
-  own suffix, such as `fritz.box`; IP 10/8, 172.16/12, 192.168/16 and 100.64/10. The constraints
+  own suffix, such as `lan`; IP 10/8, 172.16/12, 192.168/16 and 100.64/10. The constraints
   are fixed when the CA is made: a suffix added later means installing a new CA on every device,
   so setup asks for it first and suggests the DNS domain the host's network hands out. A stolen key can then only spoof home
   names, not the phone's bank. Whether iOS and Android Chrome enforce name constraints on
@@ -387,10 +387,10 @@ Built on 2026-12-06 as above, with these differences:
   the remote one, and the terminal and live-view sockets compare the full origin on loopback.
   Finding 5 waits for stage 2 as planned.
 - **Tests:** the e2e build lets the remote listener bind 127.0.0.2 only, on a fake `wlan0`, and
-  names the computer `studio-e2e.fritz.box`; the phone is a second Chromium with
+  names the computer `studio-e2e.lan`; the phone is a second Chromium with
   `--host-resolver-rules` and `ignoreHTTPSErrors`, so the e2e run doesn't install the CA.
 - **Checked on a real phone (2026-12-06):** Chrome on Android installed the CA, accepted the
-  name-constrained root for the router's name (`<host>.fritz.box`), and paired over the home
+  name-constrained root for the router's name (`<host>.lan`), and paired over the home
   Wi-Fi. **Still unverified:** iOS (the `.mobileconfig` install and its name
   constraints), Safari's handling of the `__Host-` cookie, Origin and WebSockets over this TLS,
   and the router's name over WireGuard.
@@ -482,7 +482,7 @@ Built on 2026-12-06, with these choices and differences:
   Chromium's virtual authenticator over CDP, and `POST /api/e2e/remote/devices/{id}/age` ages a
   pairing in memory. Chromium allowed WebAuthn with Playwright's `ignoreHTTPSErrors`.
 - **Checked on a real phone (2026-12-06):** Chrome on Android added a passkey in Google Password
-  Manager (backup eligible) with the router's name (`<host>.fritz.box`) as the RP ID, against
+  Manager (backup eligible) with the router's name (`<host>.lan`) as the RP ID, against
   Studio's CA. **Still unverified:** a step-up check and a sign-in again with it, Safari on iOS
   and iCloud Keychain, and a synced passkey on a second device.
 
@@ -498,7 +498,7 @@ Built 2026-12-07: the terminal pairs and reaches a remote Studio. The desktop ap
 (spike S15).
 
 - **Command shape.** `studio pair [-name <name>] <address>` pairs once. The address is the one
-  Settings → Remote access shows, such as `https://studio-host.fritz.box:7881`. The port defaults
+  Settings → Remote access shows, such as `https://studio-host.lan:7881`. The port defaults
   to 7881, and `/pair` on the end is ignored. Then `studio -connect <name> tui` and
   `studio -connect <name> <command>` reach that Studio. `<name>` is the address or its first label
   (`studio-host`). `$STUDIO_CONNECT` does the same, and the flag wins. `studio pair` alone lists the
@@ -548,7 +548,7 @@ Built 2026-12-07: the terminal pairs and reaches a remote Studio. The desktop ap
   host, checkpoints and terminals work. `rm` and `restore` (step-up) fail with the passkey
   message. Host-only routes fail with the host-only one.
 - **Tests.** `internal/tui/remote_test.go` runs a test Studio's real remote listener on
-  127.0.0.1, standing in for wlan0, as `studio-host.fritz.box`. Over it, the tests cover:
+  127.0.0.1, standing in for wlan0, as `studio-host.lan`. Over it, the tests cover:
   pairing as `studio pair` does it (CA words, a wrong code, a lower-case code, match words, the
   host's Allow), reads, the event stream, stop, a terminal's WebSocket past the guards, the
   step-up and host-only messages, revoke (401, cookie dropped), sign-out, and a new CA. The
@@ -705,6 +705,6 @@ turns into the Allow/Deny prompt with the match words when a phone claims it.
 | Q6 | May a paired device pair others or change remote settings? | No. It may revoke devices, itself included. |
 | Q7 | Previews on the phone? | Not in stages 1–2. Spike S16 (stage 3) recommends previews on the listener's IP address, a port each, with Studio by name only; not built. |
 | Q8 | Studio's own CA, or a real certificate? | Studio's CA by default; your own certificate files (such as a tailnet cert) as an option in stage 3. |
-| Q9 | Port and name? | `-addr`'s port + 3 (7881). The name is the router's name for the host when there is one (`studio-host.fritz.box`), since it also resolves over the VPN; `<hostname>.local` otherwise. One name everywhere: cookies and passkeys belong to it, so a device that uses the IP at home and the name away pairs twice. |
+| Q9 | Port and name? | `-addr`'s port + 3 (7881). The name is the router's name for the host when there is one (`studio-host.lan`), since it also resolves over the VPN; `<hostname>.local` otherwise. One name everywhere: cookies and passkeys belong to it, so a device that uses the IP at home and the name away pairs twice. |
 | Q10 | New dependencies: a QR encoder and, in stage 2, a WebAuthn verifier? | A small QR encoder in Go that renders SVG; go-webauthn after the issue discussion. |
 | Q11 | `dev:lan` meanwhile? | Keep it for development, documented as trusted-LAN-only. Don't use it as the phone's daily path. |

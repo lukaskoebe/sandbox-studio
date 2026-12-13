@@ -53,7 +53,7 @@ status 1. It doesn't start Studio itself.
 Another computer's Studio, with remote access on there, is one pairing away:
 
 ```sh
-studio pair https://studio-host.fritz.box:7881   # once: compare the words, type the code, Allow
+studio pair https://studio-host.lan:7881   # once: compare the words, type the code, Allow
 studio -connect studio-host tui                   # then, as often as you like
 ```
 

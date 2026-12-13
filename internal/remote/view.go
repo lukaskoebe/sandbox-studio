@@ -36,7 +36,7 @@ type Access struct {
 	RouterName      string       `json:"routerName,omitempty" doc:"The router's name for this computer, when one resolves to an address the listener binds"`
 	RouterNameNotes string       `json:"routerNameNote,omitempty" doc:"Why the router's name isn't used, when it isn't"`
 	Domains         []string     `json:"domains" nullable:"false" doc:"The DNS domains this computer's network hands out"`
-	SuggestedSuffix string       `json:"suggestedSuffix" doc:"The DNS suffix to put in a new CA: the network's domain, such as fritz.box"`
+	SuggestedSuffix string       `json:"suggestedSuffix" doc:"The DNS suffix to put in a new CA: the network's domain, such as lan"`
 	CA              *CAView      `json:"ca,omitempty" doc:"The CA devices trust; absent before the first is made"`
 	LeafExpires     *time.Time   `json:"leafExpires,omitempty" doc:"When the listener's certificate ends; Studio renews it 30 days before"`
 	CAQR            string       `json:"caQr,omitempty" doc:"QR 1 as SVG: the address of the CA's page, for a phone's camera"`
