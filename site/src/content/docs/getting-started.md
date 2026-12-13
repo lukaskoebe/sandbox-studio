@@ -3,6 +3,10 @@ title: Getting started
 description: Install Sandbox Studio, sign in to its local UI, and prepare a coding agent.
 ---
 
+## Status
+
+Sandbox Studio is an alpha. Its author uses it every day, but you will find rough edges, and features still change. Until 1.0, any release can change how something works or drop it; [each release's notes](https://github.com/lukaskoebe/sandbox-studio/releases) say what changed. Back up Studio's data directory (see [Where Studio stores data](#where-studio-stores-data)) before you upgrade. Windows support is a preview: it gets less use than Linux and macOS. If something doesn't work, [open an issue](https://github.com/lukaskoebe/sandbox-studio/issues).
+
 ## Before you install
 
 Studio runs local microVMs, so the host needs hardware virtualization:

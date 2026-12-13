@@ -32,6 +32,8 @@ export default defineConfig({
         Hero: './src/components/Hero.astro',
         // A Docs link on the landing page, on phones too.
         Header: './src/components/Header.astro',
+        // The alpha note above every docs page.
+        Banner: './src/components/Banner.astro',
       },
       expressiveCode: {
         styleOverrides: {

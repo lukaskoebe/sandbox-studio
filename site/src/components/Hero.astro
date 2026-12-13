@@ -19,6 +19,7 @@ const video = {
 
 <div class="landing-hero not-content">
   <p class="hero-meta landing-eyebrow">
+    <a class="alpha-tag" href={`${base}getting-started/#status`} title="What alpha means here">Alpha</a>
     <a href="https://github.com/lukaskoebe/sandbox-studio/releases">Releases</a>
     <span aria-hidden="true">/</span>
     Apache-2.0
@@ -128,19 +129,26 @@ const video = {
   .hero-meta {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 0.35rem 0.6rem;
   }
   .hero-meta span {
     color: var(--ss-muted);
   }
-  .hero-meta a {
+  .hero-meta a:not(.alpha-tag) {
     color: inherit;
     text-decoration: underline;
     text-decoration-color: var(--ss-green-border);
     text-underline-offset: 3px;
   }
-  .hero-meta a:hover {
+  .hero-meta a:not(.alpha-tag):hover {
     text-decoration-color: currentColor;
+  }
+  .hero-meta .alpha-tag {
+    text-decoration: none;
+  }
+  .hero-meta .alpha-tag:hover {
+    border-color: var(--ss-muted);
   }
   h1 {
     margin-top: 1.25rem;

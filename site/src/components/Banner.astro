@@ -1,0 +1,52 @@
+---
+// Starlight's banner, on every docs page: the alpha note, linking to the Status section of
+// Getting started. A page's own `banner` in its frontmatter replaces it. The landing page has
+// the tag in its hero instead.
+const { entry } = Astro.locals.starlightRoute
+const { banner, hero } = entry.data
+const status = import.meta.env.BASE_URL.replace(/\/?$/, '/') + 'getting-started/#status'
+---
+
+{
+  banner ? (
+    <div class="sl-banner" data-pagefind-ignore set:html={banner.content} />
+  ) : (
+    !hero && (
+      <div class="sl-banner alpha-banner" data-pagefind-ignore>
+        <span class="alpha-tag">Alpha</span>
+        <span>
+          Expect rough edges and changes between releases. <a href={status}>What that means</a>
+        </span>
+      </div>
+    )
+  )
+}
+
+<style>
+  .sl-banner {
+    padding: 0.5rem var(--sl-nav-pad-x);
+    border-bottom: 1px solid var(--ss-line);
+    background: var(--ss-surface);
+    color: var(--ss-muted);
+    font-size: var(--sl-text-sm);
+    line-height: var(--sl-line-height-headings);
+    text-align: center;
+    text-wrap: balance;
+  }
+  .alpha-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem 0.6rem;
+  }
+  .sl-banner :global(a) {
+    color: var(--ss-fg);
+    text-decoration: underline;
+    text-decoration-color: var(--ss-green-border);
+    text-underline-offset: 3px;
+  }
+  .sl-banner :global(a:hover) {
+    text-decoration-color: currentColor;
+  }
+</style>

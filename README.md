@@ -1,5 +1,7 @@
 # Sandbox Studio
 
+![Status: alpha](https://img.shields.io/badge/status-alpha-orange)
+
 Sandbox Studio runs coding agents (OpenCode, Claude Code and Codex) as persistent teammates,
 each working in its own [microsandbox](https://docs.microsandbox.dev) microVM. The agents
 have root inside their sandbox, but everything that leaves it goes through Studio on the
@@ -8,8 +10,10 @@ approve those from a local web UI, a terminal UI or the command line.
 
 **📖 Documentation: [lukaskoebe.github.io/sandbox-studio](https://lukaskoebe.github.io/sandbox-studio/)**
 
-> **Status: early.** Expect rough edges and breaking changes between 0.x releases. Windows
-> support is a preview.
+> **Status: alpha.** Studio works every day for its author, but you will find rough edges,
+> and a 0.x release can change or break how things work. Back up Studio's data directory
+> before you upgrade. Windows support is a preview. See
+> [Status](https://lukaskoebe.github.io/sandbox-studio/getting-started/#status).
 
 ## Features
 

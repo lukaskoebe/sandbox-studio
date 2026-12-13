@@ -429,6 +429,28 @@ html[data-has-hero] .not-content kbd,
   color: var(--ss-fg);
   white-space: nowrap;
 }
+/* The alpha tag of the landing page's hero and the docs' banner: a mono label with an amber dot. */
+.alpha-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--ss-line);
+  border-radius: 999px;
+  background: var(--ss-surface);
+  color: var(--ss-fg);
+  font: 600 0.7rem / 1.2 var(--ss-font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.alpha-tag::before {
+  content: '';
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--t-warn);
+}
 .terminal-screen {
   margin: 0;
   border-radius: 8px;
