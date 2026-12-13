@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Third-party notices.** Every release archive now includes `THIRD_PARTY_NOTICES`, listing the
+  licences of the Go modules, npm packages, fonts and libraries Studio ships.
+- **Release notes.** Each GitHub release now starts with its changelog section.
+- **Contributing.** A roadmap (`ROADMAP.md`) replaces the internal plan, the design notes have an
+  index, and the repository has issue and pull request templates and a code of conduct.
 - **Security fixes from Go 1.26.12.** Studio is built with Go 1.26.12, golang.org/x/net v0.64.0
   and OpenTelemetry v1.47.0, which fix the known vulnerabilities in net/http, crypto/x509,
   crypto/tls, html/template and mime/multipart that affected v0.43.0. ci now checks the binaries
