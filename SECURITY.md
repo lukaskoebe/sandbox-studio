@@ -11,16 +11,25 @@ Report vulnerabilities privately through GitHub:
 Please don't open a public issue. Include the Studio version (`studio version`), the host OS,
 and steps to reproduce.
 
-The maintainer aims to reply within a week. Fixes are released as soon as they are ready, and the
-advisory is published with the release, crediting you unless you prefer otherwise.
+The maintainer aims to acknowledge a report within 7 days, and for a high or critical severity
+issue to release a fix, or agree a plan for one with you, within 30 days. These are aims, not
+promises. Fixes are released as soon as they are ready, and the advisory is published with the
+release, crediting you unless you prefer otherwise.
+
+Studio runs sandboxes on [microsandbox](https://github.com/superradcompany/microsandbox), which
+boots them with libkrun and its own guest kernel. If a bug lies there, such as a way out of
+the VM, report it to that project too, through its repository's
+[security page](https://github.com/superradcompany/microsandbox/security).
 
 ## Known limits
 
 These are by design, so they aren't vulnerabilities on their own:
 
-- A browser session can't be revoked before it expires. The `studio_session` cookie is
-  stateless and lasts 30 days, and the web app has no logout. Stealing it takes access to
-  the user's browser profile.
+- A browser session lasts 30 days unless it's ended. Each `studio_session` cookie names a row
+  in Studio's database, checked on every request: logging out deletes it, and Settings →
+  General lists the sessions and has Sign out everywhere, which ends them all. Until then, a
+  stolen cookie works against that computer's loopback address. Stealing it takes access to
+  the user's browser profile or files.
 - The one-time login ticket shows in `studio.log` (mode 0600) and in the arguments of the
   command that opens the browser. It works once, for ten minutes, on a server that answers
   only loopback names.
@@ -29,4 +38,11 @@ See [docs/api.md](docs/api.md#auth) for how Studio authenticates.
 
 ## Supported versions
 
-Studio is pre-1.0: only the latest release gets security fixes.
+Studio is an alpha: only the latest release gets security fixes. Upgrade before reporting
+when you can.
+
+## Audits
+
+Studio hasn't been independently audited. Treat it as alpha software: its isolation rests on
+the microVM boundary and on the policies described in [docs/](docs/), which have been tested
+but not reviewed by a third party.
