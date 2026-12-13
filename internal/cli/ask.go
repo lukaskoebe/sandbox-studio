@@ -34,7 +34,7 @@ func askFlags(fs *flag.FlagSet, c *call) {
 func (c *call) ask(rest []string) error {
 	o := c.extra.(*askOpts)
 	if len(rest) < 2 {
-		return usagef("ask needs a sandbox and a prompt, or - to read the prompt from stdin")
+		return usagef("ask needs a computer and a prompt, or - to read the prompt from stdin")
 	}
 	prompt := strings.Join(rest[1:], " ")
 	if prompt == "-" {

@@ -68,8 +68,10 @@ type command struct {
 	summary string
 	// offline commands need no Studio.
 	offline bool
-	flags   func(fs *flag.FlagSet, c *call)
-	run     func(c *call, args []string) error
+	// hidden commands run, but the help and completion leave them out.
+	hidden bool
+	flags  func(fs *flag.FlagSet, c *call)
+	run    func(c *call, args []string) error
 }
 
 // call is one run of a command: its options, its connection and the common flags.
@@ -278,8 +280,8 @@ func Help(w io.Writer, topic string, server []ServerCommand, global *flag.FlagSe
 		}
 		return false
 	}
-	fmt.Fprint(w, `Sandbox Studio runs coding agents in microVM sandboxes on this machine, with approvals for
-what they reach and a browser of their own.
+	fmt.Fprint(w, `Sandbox Studio runs coding agents on computers of their own, microVMs on this machine, with
+approvals for what they reach and a browser of their own.
 
 Usage:
   studio [flags]                       run Studio; open the login link it prints
@@ -293,9 +295,11 @@ Usage:
 		}
 		fmt.Fprintln(w)
 	}
-	fmt.Fprintln(w, "Sandboxes and approvals, in a running Studio:")
+	fmt.Fprintln(w, "Computers and approvals, in a running Studio:")
 	for _, c := range commands {
-		fmt.Fprintf(w, "  %-12s %s\n", c.name, c.summary)
+		if !c.hidden {
+			fmt.Fprintf(w, "  %-12s %s\n", c.name, c.summary)
+		}
 	}
 	if global != nil {
 		fmt.Fprintln(w, "\nFlags:")
@@ -305,8 +309,8 @@ Usage:
 		global.SetOutput(out)
 	}
 	fmt.Fprint(w, `
-The sandbox commands take --env (or $STUDIO_ENV) and --json, and name sandboxes by name or
-ID. studio's own flags go before the command: "studio -connect studio-host ls" asks another
+The commands for computers take --env (or $STUDIO_ENV) and --json, and name computers by name
+or ID. studio's own flags go before the command: "studio -connect studio-host ls" asks another
 computer's Studio this one paired with (studio pair). Run "studio help <command>" or
 "studio <command> -h" for a command's arguments and flags.
 Documentation: https://lukaskoebe.github.io/sandbox-studio/

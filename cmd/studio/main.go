@@ -99,25 +99,25 @@ var serverCommands = []cli.ServerCommand{
 	{Name: "tui", Summary: "Open the terminal UI of the running Studio.",
 		Detail: "It signs in as the local owner, like the web UI's login link. q quits. With -connect before\nthe command, it opens another computer's Studio this one paired with: studio -connect studio-host tui."},
 	{Name: "pair", Args: "[-name <name>] [<address>]", Summary: "Pair this computer with another computer's Studio, for -connect.",
-		Detail: "Give the address Settings → Remote access shows on that computer, such as\nhttps://studio-host.lan:7881. It shows the six words of that Studio's certificate to compare\nwith the ones Settings shows, asks for the code Add a device shows there, and waits for Allow.\nThe pairing is kept in the OS keychain. Then `studio -connect studio-host tui` and the sandbox\ncommands reach that Studio. A paired terminal follows, chats, approves and starts and stops\ncomputers; what needs a passkey or the host stays on that computer. Without an address it\nlists the pairings."},
+		Detail: "Give the address Settings → Remote access shows on that computer, such as\nhttps://studio-host.lan:7881. It shows the six words of that Studio's certificate to compare\nwith the ones Settings shows, asks for the code Add a device shows there, and waits for Allow.\nThe pairing is kept in the OS keychain. Then `studio -connect studio-host tui` and the computer\ncommands reach that Studio. A paired terminal follows, chats, approves and starts and stops\ncomputers; what needs a passkey or the host stays on that computer. Without an address it\nlists the pairings."},
 	{Name: "unpair", Args: "<address or name>", Summary: "End this computer's pairing with another computer's Studio.",
 		Detail: "It signs out at that Studio, which removes this computer from its devices, and forgets the\npairing here. When that Studio doesn't answer, remove the device under Settings → Remote access there."},
 	{Name: "quit", Summary: "Stop the running Studio, as Ctrl-C in its window does.",
-		Detail: "It waits until Studio has shut down. Sandboxes keep running, and their agents reconnect\nwhen Studio starts again."},
+		Detail: "It waits until Studio has shut down. Computers keep running, and their agents reconnect\nwhen Studio starts again."},
 	{Name: "restart", Summary: "Stop the running Studio and start this binary in its place.",
-		Detail: "It does nothing when Studio isn't running. Studio starts again as a service when it starts at\nlogin, and in the background otherwise, logging to logs/studio.log in its data directory.\nSandboxes keep running; chats in the middle of a turn stop. It refuses a database from a\nnewer Studio than this binary, which couldn't open it. The installer runs it, so that a new version takes over at once."},
-	{Name: "uninstall", Args: "[-keep-data] [-keep-microsandbox] [-yes]", Summary: "Remove Sandbox Studio from this computer, with its data and sandboxes.",
-		Detail: "It lists what goes, and asks you to type uninstall. It stops Studio and removes its programs,\nthe start at login entry, the SSH Include line, the data directory and Studio's VMs, and\nmicrosandbox too unless it has sandboxes that aren't Studio's. -keep-data keeps the data, the\nsandboxes, stopped, and microsandbox, so that installing Studio again brings them back.\n-keep-microsandbox keeps microsandbox and its images."},
+		Detail: "It does nothing when Studio isn't running. Studio starts again as a service when it starts at\nlogin, and in the background otherwise, logging to logs/studio.log in its data directory.\nComputers keep running; chats in the middle of a turn stop. It refuses a database from a\nnewer Studio than this binary, which couldn't open it. The installer runs it, so that a new version takes over at once."},
+	{Name: "uninstall", Args: "[-keep-data] [-keep-microsandbox] [-yes]", Summary: "Remove Sandbox Studio from this computer, with its data and computers.",
+		Detail: "It lists what goes, and asks you to type uninstall. It stops Studio and removes its programs,\nthe start at login entry, the SSH Include line, the data directory and Studio's VMs, and\nmicrosandbox too unless it has sandboxes that aren't Studio's. -keep-data keeps the data, the\ncomputers, stopped, and microsandbox, so that installing Studio again brings them back.\n-keep-microsandbox keeps microsandbox and its images."},
 	{Name: "doctor", Summary: "Check that this machine can run Studio, and say how to fix what can't.",
 		Detail: "It checks the microsandbox runtime, KVM or the hypervisor, the base image, the data\ndirectory, free disk space and the -addr ports. It exits 1 if a check fails."},
 	{Name: "autostart", Args: "enable|disable|status", Summary: "Start Studio when you log in, or stop doing so.",
 		Detail: "status is the default. It writes a systemd user unit on Linux, a LaunchAgent on macOS\nand a Run key value on Windows, which take effect at the next login."},
-	{Name: "ssh", Args: "enable|disable|status", Summary: "Reach the sandboxes from any SSH client, as <name>.studio.",
-		Detail: "status is the default. enable adds an Include line for Studio's SSH config, which names a\nhost per sandbox, at the top of ~/.ssh/config; disable removes it. Then `ssh my-app.studio`,\nscp, sftp, VS Code Remote-SSH, JetBrains Gateway and Zed reach sandbox my-app, and Studio\nstarts or resumes it first. Settings → General has the same switch."},
-	{Name: "ssh-proxy", Args: "<sandbox>.studio", Summary: "Serve one SSH connection to a sandbox over stdin and stdout.",
-		Detail: "It is the ProxyCommand of Studio's SSH config, which `studio ssh enable` includes; you don't\nrun it yourself. It asks the running Studio for the sandbox, by name or ID, and starts or\nresumes it if it doesn't run."},
+	{Name: "ssh", Args: "enable|disable|status", Summary: "Reach the computers from any SSH client, as <name>.studio.",
+		Detail: "status is the default. enable adds an Include line for Studio's SSH config, which names a\nhost per computer, at the top of ~/.ssh/config; disable removes it. Then `ssh my-app.studio`,\nscp, sftp, VS Code Remote-SSH, JetBrains Gateway and Zed reach computer my-app, and Studio\nstarts or resumes it first. Settings → General has the same switch."},
+	{Name: "ssh-proxy", Args: "<computer>.studio", Summary: "Serve one SSH connection to a computer over stdin and stdout.",
+		Detail: "It is the ProxyCommand of Studio's SSH config, which `studio ssh enable` includes; you don't\nrun it yourself. It asks the running Studio for the computer, by name or ID, and starts or\nresumes it if it doesn't run."},
 	{Name: "restore-msb-db", Args: "[-replace] [file]", Summary: "Rebuild microsandbox's database from one a repair moved aside.",
-		Detail: "When Studio finds microsandbox's database damaged, it moves it aside to\nmsb.db.broken-<time> and rebuilds it from the rows it can read. If it could read none,\nmicrosandbox starts empty and its sandboxes can't start. This rebuilds the database from\nfile, by default the newest one moved aside, and keeps the one in place aside in turn.\nQuit Studio first. It refuses while the database in place knows sandboxes, unless -replace."},
+		Detail: "When Studio finds microsandbox's database damaged, it moves it aside to\nmsb.db.broken-<time> and rebuilds it from the rows it can read. If it could read none,\nmicrosandbox starts empty and Studio's computers can't start. This rebuilds the database from\nfile, by default the newest one moved aside, and keeps the one in place aside in turn.\nQuit Studio first. It refuses while the database in place knows computers, unless -replace."},
 	{Name: "app", Summary: "Open Studio in its app window, or in the browser without the app.",
 		Detail: "It starts studio-app from next to studio, which starts Studio if it isn't running. Without\nthe app, or when it can't start, such as without WebKitGTK on Linux, Studio opens in the\nbrowser instead. The app's log is logs/studio-app.log in the data directory."},
 	{Name: "login-url", Summary: "Print a one-time login link for the running Studio."},
@@ -136,10 +136,10 @@ func main() {
 		os.Exit(memory.RunEmbedChild(os.Stdin, os.Stdout, os.Args[2:]))
 	}
 	addr := flag.String("addr", "127.0.0.1:7878", "listen address (loopback only)")
-	image := flag.String("image", defaultImage(), "base image for new sandboxes")
+	image := flag.String("image", defaultImage(), "base image for new computers")
 	noBrowser := flag.Bool("no-browser", false, "don't open the login link in the browser on start")
 	remoteMode := flag.String("remote", "on", "remote access: on follows Settings → Remote access; off keeps it closed for this run")
-	connectTo := flag.String("connect", "", "for tui and the sandbox commands: another computer's Studio this one paired with (studio pair), by address or name (default $STUDIO_CONNECT)")
+	connectTo := flag.String("connect", "", "for tui and the computer commands: another computer's Studio this one paired with (studio pair), by address or name (default $STUDIO_CONNECT)")
 	flag.Usage = func() { cli.Help(flag.CommandLine.Output(), "", serverCommands, flag.CommandLine) }
 	if len(os.Args) > 1 && cli.IsHelp(os.Args[1]) {
 		cli.Help(os.Stdout, "", serverCommands, flag.CommandLine)

@@ -79,10 +79,7 @@ leading:
 	partial := words[len(words)-1]
 	var out []string
 	if len(words) == 1 {
-		for _, cmd := range commands {
-			out = append(out, cmd.name)
-		}
-		out = append(out, "help")
+		out = append(commandNames(), "help")
 	} else {
 		out = candidates(ctx, opts, words[0], words[1:len(words)-1], partial)
 	}
@@ -208,7 +205,9 @@ func envOf(words []string) string {
 func commandNames() []string {
 	var out []string
 	for _, cmd := range commands {
-		out = append(out, cmd.name)
+		if !cmd.hidden {
+			out = append(out, cmd.name)
+		}
 	}
 	return out
 }

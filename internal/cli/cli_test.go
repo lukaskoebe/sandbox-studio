@@ -265,7 +265,7 @@ func TestListShowsTheSandboxesWithTheirTeammates(t *testing.T) {
 	}
 	// --env picks an environment by name, after the arguments too.
 	status, _, errOut = f.run(t, "", false, "ls", "--env", "other")
-	if status != ExitOK || !strings.Contains(errOut, "No sandboxes yet") {
+	if status != ExitOK || !strings.Contains(errOut, "No computers yet") {
 		t.Fatalf("ls --env other: %d %s", status, errOut)
 	}
 	if status, _, errOut = f.run(t, "", false, "ls", "--env", "nope"); status != ExitFailed || !strings.Contains(errOut, `no environment "nope"`) {
@@ -296,7 +296,7 @@ func TestLifecycleFindsTheSandboxByName(t *testing.T) {
 	if status != ExitOK || out != "finn is stopped\n" {
 		t.Fatalf("stop: %d %q %q", status, out, errOut)
 	}
-	if status, _, errOut = f.run(t, "", false, "stop", "nope"); status != ExitFailed || !strings.Contains(errOut, `no sandbox "nope"`) {
+	if status, _, errOut = f.run(t, "", false, "stop", "nope"); status != ExitFailed || !strings.Contains(errOut, `no computer "nope"`) {
 		t.Fatalf("stop nope: %d %s", status, errOut)
 	}
 	if status, _, _ = f.run(t, "", false, "stop"); status != ExitUsage {
@@ -559,6 +559,9 @@ func TestCompletion(t *testing.T) {
 	if _, out, _ := f.run(t, "", false, "__complete", "st"); out != "start\nstop\n" {
 		t.Fatalf("commands: %q", out)
 	}
+	if _, out, _ := f.run(t, "", false, "__complete", "re"); out != "resume\nrevoke\n" {
+		t.Fatalf("hidden restore: %q", out)
+	}
 	if _, out, _ := f.run(t, "", false, "__complete", "show", "f"); out != "finn\n" {
 		t.Fatalf("sandboxes: %q", out)
 	}
@@ -607,8 +610,16 @@ func TestHelpCoversEveryCommand(t *testing.T) {
 	if !Help(&b, "doctor", server, global) || !strings.Contains(b.String(), "Usage: studio doctor\n\nCheck the machine.\n\nIt checks KVM.") {
 		t.Errorf("doctor's help: %q", b.String())
 	}
+	// Restoring a checkpoint isn't available yet: the list leaves restore out, its own help stays.
+	if strings.Contains(b.String(), "restore ") {
+		t.Errorf("the help lists restore:\n%s", b.String())
+	}
 	b.Reset()
-	if !Help(&b, "fork", nil, nil) || !strings.Contains(b.String(), "Usage: studio fork <sandbox> <name>") {
+	if !Help(&b, "restore", nil, nil) || !strings.Contains(b.String(), "Not available yet") {
+		t.Errorf("restore's help: %q", b.String())
+	}
+	b.Reset()
+	if !Help(&b, "fork", nil, nil) || !strings.Contains(b.String(), "Usage: studio fork <computer> <name>") {
 		t.Errorf("fork's help: %q", b.String())
 	}
 	if Help(&b, "nope", server, global) {
@@ -668,7 +679,7 @@ func TestAllow(t *testing.T) {
 	f := &fakeStudio{}
 	const rules = "POST /api/environments/env1/rules"
 	status, out, errOut := f.run(t, "", false, "allow", "api.example.com")
-	if status != ExitOK || !strings.Contains(out, "allowed: api.example.com for every sandbox, until revoked (rule:r9)") ||
+	if status != ExitOK || !strings.Contains(out, "allowed: api.example.com for every computer, until revoked (rule:r9)") ||
 		!jsonEqual(f.bodies[rules], map[string]any{"host": "api.example.com", "action": "allow"}) {
 		t.Fatalf("allow: %d %q %s %v", status, out, errOut, f.bodies[rules])
 	}
@@ -679,7 +690,7 @@ func TestAllow(t *testing.T) {
 		t.Fatalf("allow for a sandbox and a time: %d %q %s %v", status, out, errOut, f.bodies[rules])
 	}
 	if status, out, errOut = f.run(t, "", false, "allow", "--teammate", "finn", "--browser", "cdn.example.com"); status != ExitOK ||
-		!strings.Contains(out, "for Finn's sandboxes") ||
+		!strings.Contains(out, "for Finn's computers") ||
 		!jsonEqual(f.bodies[rules], map[string]any{"host": "cdn.example.com", "action": "allow", "teammateId": "tm1", "browserOnly": true}) {
 		t.Fatalf("allow for a teammate: %d %q %s %v", status, out, errOut, f.bodies[rules])
 	}
@@ -694,7 +705,7 @@ func TestAllow(t *testing.T) {
 			t.Errorf("%v: %d %v", bad, status, f.bodies[rules])
 		}
 	}
-	if status, _, errOut := f.run(t, "", false, "allow", "--sandbox", "nobody", "api.example.com"); status == ExitOK || !strings.Contains(errOut, "no sandbox") {
+	if status, _, errOut := f.run(t, "", false, "allow", "--sandbox", "nobody", "api.example.com"); status == ExitOK || !strings.Contains(errOut, "no computer") {
 		t.Errorf("allow for a sandbox that isn't there: %d %s", status, errOut)
 	}
 }

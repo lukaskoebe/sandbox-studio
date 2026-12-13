@@ -28,17 +28,17 @@ var commands []*command
 
 func init() {
 	commands = []*command{
-		{name: "ls", args: "", summary: "List the sandboxes of the environment.", run: (*call).list},
-		{name: "show", args: "<sandbox>", summary: "Show a sandbox: status, teammate, template, resources.", run: (*call).show},
-		{name: "start", args: "<sandbox>", summary: "Start a stopped sandbox, or resume a suspended one. Waits until it runs.", run: lifecycle("start")},
-		{name: "stop", args: "<sandbox>", summary: "Stop a sandbox. Its disks stay; the next start boots it again.", run: lifecycle("stop")},
-		{name: "suspend", args: "<sandbox>", summary: "Suspend a sandbox: its memory is saved and it resumes where it was.", run: lifecycle("suspend")},
-		{name: "resume", args: "<sandbox>", summary: "Resume a suspended sandbox.", run: lifecycle("resume")},
-		{name: "create", args: "<name>", summary: "Create a sandbox and wait until it runs.", flags: createFlags, run: (*call).create},
-		{name: "fork", args: "<sandbox> <name>", summary: "Fork a sandbox into a new one with a copy of its disks, and wait until it runs.", flags: waitFlag, run: (*call).fork},
-		{name: "rm", args: "<sandbox>", summary: "Delete a sandbox and its disks. Asks first, unless --yes.", flags: yesFlag, run: (*call).remove},
-		{name: "shell", args: "<sandbox> [terminal]", summary: "Open the sandbox's main terminal, or the one named (such as an agent's), here. Ctrl-] detaches, or answers the sandbox's approval that waits; the terminal keeps running.", run: (*call).shell},
-		{name: "ask", args: "<sandbox> <prompt>|-", summary: "Ask the sandbox's teammate in a chat and print its answer as it comes.", flags: askFlags, run: (*call).ask},
+		{name: "ls", args: "", summary: "List the computers of the environment.", run: (*call).list},
+		{name: "show", args: "<computer>", summary: "Show a computer: status, teammate, template, resources.", run: (*call).show},
+		{name: "start", args: "<computer>", summary: "Start a stopped computer, or resume a suspended one. Waits until it runs.", run: lifecycle("start")},
+		{name: "stop", args: "<computer>", summary: "Stop a computer. Its disks stay; the next start boots it again.", run: lifecycle("stop")},
+		{name: "suspend", args: "<computer>", summary: "Suspend a computer: its memory is saved and it resumes where it was.", run: lifecycle("suspend")},
+		{name: "resume", args: "<computer>", summary: "Resume a suspended computer.", run: lifecycle("resume")},
+		{name: "create", args: "<name>", summary: "Create a computer and wait until it runs.", flags: createFlags, run: (*call).create},
+		{name: "fork", args: "<computer> <name>", summary: "Fork a computer into a new one with a copy of its disks, and wait until it runs.", flags: waitFlag, run: (*call).fork},
+		{name: "rm", args: "<computer>", summary: "Delete a computer and its disks. Asks first, unless --yes.", flags: yesFlag, run: (*call).remove},
+		{name: "shell", args: "<computer> [terminal]", summary: "Open the computer's main terminal, or the one named (such as an agent's), here. Ctrl-] detaches, or answers the computer's approval that waits; the terminal keeps running.", run: (*call).shell},
+		{name: "ask", args: "<computer> <prompt>|-", summary: "Ask the computer's teammate in a chat and print its answer as it comes.", flags: askFlags, run: (*call).ask},
 		{name: "approvals", args: "", summary: "List the approvals waiting for you, in every environment.", run: (*call).approvals},
 		{name: "approve", args: "<approval>", summary: "Allow a pending request. A network request gets a rule, for good or with --for 1h, unless --once.", flags: decideFlags, run: decide("allow")},
 		{name: "deny", args: "<approval>", summary: "Deny a pending request. A network request gets a rule, for good or with --for 1h, unless --once.", flags: decideFlags, run: decide("deny")},
@@ -46,9 +46,9 @@ func init() {
 		{name: "unknown", args: "[ask|deny]", summary: "Show or set what becomes of a request nothing has answered: ask holds it and asks you; deny fails it at once, for an environment nobody watches.", run: (*call).unknown},
 		{name: "answers", args: "", summary: "List the answers that stand in the environment: what is allowed or denied without asking, of every kind.", run: (*call).answers},
 		{name: "revoke", args: "<answer>", summary: "Remove a standing answer by its ID, so what it covered asks again.", run: (*call).revoke},
-		{name: "checkpoints", args: "<sandbox>", summary: "List a sandbox's checkpoints.", run: (*call).checkpoints},
-		{name: "checkpoint", args: "<sandbox> [name]", summary: "Save a checkpoint of a sandbox, named after the time unless a name is given.", run: (*call).checkpoint},
-		{name: "restore", args: "<sandbox> <checkpoint>", summary: "Put a sandbox back to a checkpoint. Asks first, unless --yes.", flags: yesFlag, run: (*call).restore},
+		{name: "checkpoints", args: "<computer>", summary: "List a computer's checkpoints.", run: (*call).checkpoints},
+		{name: "checkpoint", args: "<computer> [name]", summary: "Save a checkpoint of a computer, named after the time unless a name is given.", run: (*call).checkpoint},
+		{name: "restore", args: "<computer> <checkpoint>", summary: "Put a computer back to a checkpoint. Not available yet: Studio refuses it until a later release.", hidden: true, flags: yesFlag, run: (*call).restore},
 		{name: "envs", args: "", summary: "List the environments.", run: (*call).envs},
 		{name: "completion", args: "bash|zsh|fish", summary: "Print the shell completion script.", offline: true, run: (*call).completion},
 	}
@@ -125,7 +125,7 @@ func (c *call) sandbox(ref string) (sandboxes.View, error) {
 			return sb, nil
 		}
 	}
-	return sandboxes.View{}, fmt.Errorf("no sandbox %q in this environment; `studio ls` lists them", ref)
+	return sandboxes.View{}, fmt.Errorf("no computer %q in this environment; `studio ls` lists them", ref)
 }
 
 func (c *call) teammates() (map[string]store.Teammate, error) {
@@ -193,7 +193,7 @@ func (c *call) list(rest []string) error {
 		return c.printJSON(all)
 	}
 	if len(all) == 0 {
-		fmt.Fprintln(c.opts.Stderr, "No sandboxes yet. Create one with `studio create <name>`.")
+		fmt.Fprintln(c.opts.Stderr, "No computers yet. Create one with `studio create <name>`.")
 		return nil
 	}
 	team, err := c.teammates()
@@ -210,7 +210,7 @@ func (c *call) list(rest []string) error {
 }
 
 func (c *call) show(rest []string) error {
-	if err := args(rest, "sandbox"); err != nil {
+	if err := args(rest, "computer"); err != nil {
 		return err
 	}
 	sb, err := c.sandbox(rest[0])
@@ -242,7 +242,7 @@ func (c *call) show(rest []string) error {
 // lifecycle is start, stop, suspend or resume. Studio answers once the VM is in its new state.
 func lifecycle(action string) func(*call, []string) error {
 	return func(c *call, rest []string) error {
-		if err := args(rest, "sandbox"); err != nil {
+		if err := args(rest, "computer"); err != nil {
 			return err
 		}
 		sb, err := c.sandbox(rest[0])
@@ -277,7 +277,7 @@ type createOpts struct {
 func createFlags(fs *flag.FlagSet, c *call) {
 	o := &createOpts{}
 	c.extra = o
-	fs.StringVar(&o.teammate, "teammate", "", "the teammate that owns the sandbox, by name")
+	fs.StringVar(&o.teammate, "teammate", "", "the teammate that owns the computer, by name")
 	fs.StringVar(&o.template, "template", "", "the template to start from, by name (default: the base image)")
 	fs.IntVar(&o.cpus, "cpus", 0, "CPUs (default: Studio's)")
 	fs.IntVar(&o.memoryGiB, "memory", 0, "memory in GiB (default: Studio's)")
@@ -353,7 +353,7 @@ func (c *call) templateID(ref string) (string, error) {
 }
 
 func (c *call) fork(rest []string) error {
-	if err := args(rest, "sandbox", "name"); err != nil {
+	if err := args(rest, "computer", "name"); err != nil {
 		return err
 	}
 	sb, err := c.sandbox(rest[0])
@@ -409,7 +409,7 @@ func (c *call) settle(sb sandboxes.View, noWait bool) error {
 }
 
 func (c *call) remove(rest []string) error {
-	if err := args(rest, "sandbox"); err != nil {
+	if err := args(rest, "computer"); err != nil {
 		return err
 	}
 	sb, err := c.sandbox(rest[0])
@@ -438,7 +438,7 @@ func (c *call) shell(rest []string) error {
 	if len(rest) == 2 {
 		name, rest = rest[1], rest[:1]
 	}
-	if err := args(rest, "sandbox"); err != nil {
+	if err := args(rest, "computer"); err != nil {
 		return err
 	}
 	if !c.opts.Interactive {
@@ -499,11 +499,11 @@ func allowFlags(fs *flag.FlagSet, c *call) {
 	o := &allowOpts{}
 	c.extra = o
 	fs.StringVar(&o.lasting, "for", "", "how long the rule holds: a time such as 1h or 30m (default: until it is revoked)")
-	fs.StringVar(&o.sandbox, "sandbox", "", "only this sandbox, by name or ID")
-	fs.StringVar(&o.teammate, "teammate", "", "only this teammate's sandboxes, by name or ID")
+	fs.StringVar(&o.sandbox, "sandbox", "", "only this computer, by name or ID")
+	fs.StringVar(&o.teammate, "teammate", "", "only this teammate's computers, by name or ID")
 	fs.StringVar(&o.method, "method", "", "only requests of this method, such as GET, where Studio reads the requests")
 	fs.StringVar(&o.path, "path", "", "only paths with this prefix, such as /repos/*, where Studio reads the requests")
-	fs.BoolVar(&o.browser, "browser", false, "only the browsers' requests, not the sandboxes' own connections")
+	fs.BoolVar(&o.browser, "browser", false, "only the browsers' requests, not the computers' own connections")
 	fs.StringVar(&o.note, "note", "", "why, kept on the rule")
 }
 
@@ -541,7 +541,7 @@ func (c *call) allow(rest []string) error {
 		return usagef("--sandbox and --teammate exclude each other: a rule covers one of them, or everyone")
 	}
 	body := map[string]any{"host": host, "action": "allow"}
-	who := "every sandbox"
+	who := "every computer"
 	if len(ports) > 0 {
 		body["ports"] = ports
 	}
@@ -566,7 +566,7 @@ func (c *call) allow(rest []string) error {
 		if !ok {
 			return fmt.Errorf("no teammate %q in this environment", o.teammate)
 		}
-		body["teammateId"], who = tm.ID, tm.Name+"'s sandboxes"
+		body["teammateId"], who = tm.ID, tm.Name+"'s computers"
 	}
 	for key, v := range map[string]string{"lifetime": o.lasting, "method": strings.ToUpper(o.method), "pathPrefix": o.path, "note": o.note} {
 		if v != "" {
@@ -720,7 +720,7 @@ func decideFlags(fs *flag.FlagSet, c *call) {
 	fs.BoolVar(&o.once, "once", false, "answer this request only and keep nothing: a network request gets no rule")
 	fs.StringVar(&o.lasting, "for", "", "how long the answer holds: a time such as 1h or 30m, session, or always; `studio approvals --json` lists an approval's lifetimes")
 	fs.StringVar(&o.scope, "scope", "", "for a network rule: sandbox, teammate or environment (default: the teammate's usual scope)")
-	fs.BoolVar(&o.sandboxes, "sandboxes", false, "for a browser request: the rule also covers the sandboxes' own connections")
+	fs.BoolVar(&o.sandboxes, "sandboxes", false, "for a browser request: the rule also covers the computers' own connections")
 	fs.BoolVar(&c.yes, "yes", false, "for a push: allow it without showing its commits and asking first")
 	fs.BoolVar(&o.force, "force", false, "for a push that rewrites its branch: allow it to drop the commits it drops, with --yes")
 }
@@ -927,7 +927,7 @@ func browserScope(a *api.ApprovalView, o *decideOpts) string {
 // --- checkpoints ---
 
 func (c *call) checkpoints(rest []string) error {
-	if err := args(rest, "sandbox"); err != nil {
+	if err := args(rest, "computer"); err != nil {
 		return err
 	}
 	sb, err := c.sandbox(rest[0])
@@ -966,7 +966,7 @@ func (c *call) checkpoint(rest []string) error {
 	if len(rest) == 1 {
 		rest = append(rest, "")
 	}
-	if err := args(rest, "sandbox", "name"); err != nil {
+	if err := args(rest, "computer", "name"); err != nil {
 		return err
 	}
 	sb, err := c.sandbox(rest[0])
@@ -1012,7 +1012,7 @@ func suggestedCheckpointName(now time.Time, existing []store.Checkpoint) string 
 }
 
 func (c *call) restore(rest []string) error {
-	if err := args(rest, "sandbox", "checkpoint"); err != nil {
+	if err := args(rest, "computer", "checkpoint"); err != nil {
 		return err
 	}
 	sb, err := c.sandbox(rest[0])

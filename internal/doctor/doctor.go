@@ -256,7 +256,7 @@ func checkMSBDB(ctx context.Context, p Probes) Check {
 		c.Status, c.Message, c.Fix = Fail, problem, fix
 	case repaired != "":
 		c.Status, c.Message = Warn, repaired
-		c.Fix = "Sandboxes that msb no longer knows show as without a VM; their disks stay in ~/.microsandbox/sandboxes. " +
+		c.Fix = "Computers that msb no longer knows show as without a VM; their disks stay in ~/.microsandbox/sandboxes. " +
 			"The damaged file stays where the message says until you delete it."
 	}
 	return c
@@ -265,10 +265,10 @@ func checkMSBDB(ctx context.Context, p Probes) Check {
 // checkLostVMs reports the sandboxes msb's catalog has no VM for: they can't start. One whose
 // disks are kept is repaired from its page.
 func checkLostVMs(ctx context.Context, p Probes) Check {
-	c := Check{ID: "msb-vms", Name: "Sandbox VMs", Status: OK, Message: "microsandbox has every sandbox's VM"}
+	c := Check{ID: "msb-vms", Name: "Computer VMs", Status: OK, Message: "microsandbox has every computer's VM"}
 	lost, err := p.LostVMs(ctx)
 	if err != nil {
-		return c.with(Warn, "could not compare Studio's sandboxes with microsandbox's: "+err.Error(), "")
+		return c.with(Warn, "could not compare Studio's computers with microsandbox's: "+err.Error(), "")
 	}
 	if len(lost) == 0 {
 		return c
@@ -289,13 +289,13 @@ func checkLostVMs(ctx context.Context, p Probes) Check {
 		each = append(each, s+")")
 	}
 	msg := fmt.Sprintf("microsandbox has no record of the VM of %s, so %s can't start: %s",
-		plural(len(lost), "1 sandbox", fmt.Sprintf("%d sandboxes", len(lost))), plural(len(lost), "it", "they"), strings.Join(each, "; "))
+		plural(len(lost), "1 computer", fmt.Sprintf("%d computers", len(lost))), plural(len(lost), "it", "they"), strings.Join(each, "; "))
 	var fix string
 	switch {
 	case gone == 0:
 		fix = "Open " + plural(repairable, "it", "each") + " in Studio and choose Repair: Studio gives the VM a new record around its kept disks and starts it."
 	case repairable == 0:
-		fix = "Their disks aren't in microsandbox's home. If microsandbox's home moved, start Studio with MSB_HOME set to it; otherwise delete " + plural(gone, "the sandbox", "the sandboxes") + "."
+		fix = "Their disks aren't in microsandbox's home. If microsandbox's home moved, start Studio with MSB_HOME set to it; otherwise delete " + plural(gone, "the computer", "the computers") + "."
 	default:
 		fix = "Open the ones whose disks are kept in Studio and choose Repair. The others' disks aren't in microsandbox's home: if it moved, start Studio with MSB_HOME set to it."
 	}
@@ -306,10 +306,10 @@ func checkLostVMs(ctx context.Context, p Probes) Check {
 // take disk space, and one that seems to run can stop msb moving other disks: msb self repair
 // refuses with "cannot exclude a writer in sandbox …" while it can't rule it out.
 func checkLeftovers(ctx context.Context, p Probes) Check {
-	c := Check{ID: "msb-leftovers", Name: "Leftover VMs", Status: OK, Message: "every VM microsandbox keeps for Studio belongs to a sandbox"}
+	c := Check{ID: "msb-leftovers", Name: "Leftover VMs", Status: OK, Message: "every VM microsandbox keeps for Studio belongs to a computer"}
 	left, err := p.Leftovers(ctx)
 	if err != nil {
-		return c.with(Warn, "could not compare microsandbox's VMs with Studio's sandboxes: "+err.Error(), "")
+		return c.with(Warn, "could not compare microsandbox's VMs with Studio's computers: "+err.Error(), "")
 	}
 	if len(left) == 0 {
 		return c
@@ -324,7 +324,7 @@ func checkLeftovers(ctx context.Context, p Probes) Check {
 		}
 		each[n] = fmt.Sprintf("%s (%s)", l.VM, what)
 	}
-	msg := fmt.Sprintf("microsandbox keeps %s that no sandbox of Studio's uses, left over from creates, forks or rebases that failed: %s",
+	msg := fmt.Sprintf("microsandbox keeps %s that no computer of Studio's uses, left over from creates, forks or rebases that failed: %s",
 		plural(len(left), "1 VM", fmt.Sprintf("%d VMs", len(left))), strings.Join(each, ", "))
 	fix := "Studio doesn't need " + plural(len(left), "it", "them") + " unless its data was reset or restored from an older copy, and microsandbox may refuse to move other disks while " +
 		plural(len(left), "it seems", "they seem") + " to run. Remove " + plural(len(left), "it", "them") + " in a terminal with `" + msbCommand(p) + " remove --force " +
@@ -347,7 +347,7 @@ func msbCommand(p Probes) string {
 // runs as the older msb started it only needs a restart; on macOS Studio's Move disks, or msb
 // self repair, moves them.
 func checkStorage(ctx context.Context, p Probes) Check {
-	c := Check{ID: "msb-storage", Name: "Sandbox storage", Status: OK, Message: "microsandbox keeps every sandbox's disks in its current layout"}
+	c := Check{ID: "msb-storage", Name: "Computer storage", Status: OK, Message: "microsandbox keeps every computer's disks in its current layout"}
 	// Before Studio first starts there is no msb to ask, and no disks yet. An install without
 	// the msb Studio needs is asked all the same, and says what's wrong.
 	if p.MSBPath != nil {
@@ -357,7 +357,7 @@ func checkStorage(ctx context.Context, p Probes) Check {
 	}
 	issues, err := p.Storage(ctx)
 	if err != nil {
-		return c.with(Warn, "could not ask microsandbox how it keeps the sandboxes' disks: "+err.Error(), "")
+		return c.with(Warn, "could not ask microsandbox how it keeps the computers' disks: "+err.Error(), "")
 	}
 	msbCmd := msbCommand(p)
 	var restart, repair, waiting, leftovers []string
@@ -414,19 +414,19 @@ func checkStorage(ctx context.Context, p Probes) Check {
 		status = Fail
 		msgs = append(msgs, "microsandbox must move the disks of "+strings.Join(repair, "; ")+" to its new layout before "+plural(len(repair), "it starts", "they start"))
 		move := "Move disks, in the notice on Home and on Computers, stops " + plural(len(repair), "it", "them") + ", moves the disks, keeping the originals, " +
-			"and starts again what ran. Or stop the sandboxes and run " + repairCommands(msbCmd, repairVMs) + " in a terminal: it shows what it moves and asks before it changes anything."
+			"and starts again what ran. Or stop the computers and run " + repairCommands(msbCmd, repairVMs) + " in a terminal: it shows what it moves and asks before it changes anything."
 		if len(unprotected) > 0 {
 			// Moving them fails the same way until the folders are fixed, and so does a
 			// leftover's status, so neither is the first thing to do.
 			move = "Make " + strings.Join(unprotected, ", ") + " and the folders below " + plural(len(unprotected), "it", "them") +
 				" writable only by you: restart Studio, which does that when microsandbox's home is a link, or run `find " + strings.Join(unprotected, " ") +
-				" -path '*/runtime/rootfs' -prune -o -type d -perm /022 -exec chmod g-w,o-w {} +` in a terminal, which leaves out what the sandboxes see. " +
-				"Then microsandbox moves the disks as the sandboxes start. Where it still can't: " + move
+				" -path '*/runtime/rootfs' -prune -o -type d -perm /022 -exec chmod g-w,o-w {} +` in a terminal, which leaves out what the computers see. " +
+				"Then microsandbox moves the disks as the computers start. Where it still can't: " + move
 		}
 		fixes = append(fixes, move)
 	}
 	if len(leftovers) > 0 && (len(repair) > 0 || len(waiting) > 0) && len(unprotected) == 0 {
-		fixes = append([]string{"First remove " + strings.Join(leftovers, ", ") + ", as Leftover VMs says: no sandbox uses " + plural(len(leftovers), "it", "them") +
+		fixes = append([]string{"First remove " + strings.Join(leftovers, ", ") + ", as Leftover VMs says: no computer uses " + plural(len(leftovers), "it", "them") +
 			", and microsandbox won't move disks while " + plural(len(leftovers), "it seems", "one of them seems") + " to run."}, fixes...)
 	}
 	if status == OK {
@@ -580,7 +580,7 @@ func checkWHP(p Probes) Check {
 // detached, breaking away from Studio's job, and Windows refuses that with "Access is denied"
 // when the job doesn't allow it. CI runners and some service managers start programs in one.
 func checkJob(p Probes) Check {
-	c := Check{ID: "job", Name: "Detached sandboxes"}
+	c := Check{ID: "job", Name: "Detached computers"}
 	if p.JobBlocksBreakaway == nil {
 		return c.with(Warn, "Studio's job object was not checked.", "")
 	}
@@ -589,12 +589,12 @@ func checkJob(p Probes) Check {
 	case err != nil:
 		return c.with(Warn, "Studio's job object could not be checked: "+err.Error(), "")
 	case blocked:
-		return c.with(Fail, "Studio runs in a Windows job object that doesn't let sandboxes start detached from it; "+
+		return c.with(Fail, "Studio runs in a Windows job object that doesn't let computers start detached from it; "+
 			"creating or starting one fails with \"Access is denied\".",
 			"Start Studio from a normal terminal or the Start menu rather than from the program that started it now "+
 				"(a CI runner, a service manager or a tool that confines its children).")
 	}
-	return c.with(OK, "Sandboxes can start detached from Studio.", "")
+	return c.with(OK, "Computers can start detached from Studio.", "")
 }
 
 const whpFix = "Turn on \"Windows Hypervisor Platform\" in Windows Features (optionalfeatures.exe), or run " +
@@ -617,15 +617,15 @@ func checkImage(ctx context.Context, p Probes, ref string) Check {
 	}
 	if err := p.ImagePullable(ctx, ref); err != nil {
 		return c.with(Warn, ref+" is not cached and its registry did not answer: "+err.Error(),
-			"Check the network connection; the image is pulled when the first sandbox is created.")
+			"Check the network connection; the image is pulled when the first computer is created.")
 	}
 	// microsandbox pulls with a saved login when there is one, and an expired one fails
 	// the pull of this public image (runtime.StaleLoginError).
 	if host := savedLogin(p, ref); host != "" {
 		return c.with(Warn, ref+" is not cached yet. Docker has a saved login for "+host+", which the pull uses; if it has expired, the pull fails.",
-			"If creating a sandbox says "+host+" refused the login, run `docker logout "+host+"`.")
+			"If creating a computer says "+host+" refused the login, run `docker logout "+host+"`.")
 	}
-	return c.with(OK, ref+" is not cached yet; it is pulled when the first sandbox is created.", "")
+	return c.with(OK, ref+" is not cached yet; it is pulled when the first computer is created.", "")
 }
 
 // savedLogin returns ref's registry host if Docker's config has a login for it.
@@ -663,7 +663,7 @@ func checkData(p Probes, dir string) []Check {
 			out = append(out, c.with(Warn, "Free disk space is unknown: "+err.Error(), ""))
 		case free < LowDisk:
 			out = append(out, c.with(Warn, fmt.Sprintf("Only %s free under %s.", gib(free), dir),
-				"Sandboxes, images and checkpoints need several GB. Free some space, or move the data directory with SANDBOX_STUDIO_HOME."))
+				"Computers, images and checkpoints need several GB. Free some space, or move the data directory with SANDBOX_STUDIO_HOME."))
 		default:
 			out = append(out, c.with(OK, fmt.Sprintf("%s free.", gib(free)), ""))
 		}
