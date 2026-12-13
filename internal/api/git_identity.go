@@ -58,7 +58,7 @@ func (s *Server) sessionGitIdentity(ctx context.Context, p store.Teammate) (name
 // harnessTeammate is what the harness adapters get of p.
 func (s *Server) harnessTeammate(ctx context.Context, p store.Teammate) harness.Teammate {
 	name, email := s.sessionGitIdentity(ctx, p)
-	t := harness.Teammate{Name: p.Name, Role: p.Role, Soul: p.Soul, Model: p.Model, Models: p.Models, GitName: name, GitEmail: email}
+	t := harness.Teammate{Name: p.Name, Role: p.Role, Soul: p.Soul, Model: p.Model, Models: p.Models, GitName: name, GitEmail: email, StudioRepo: p.StudioRepo && s.Git != nil}
 	if p.UseHostGitIdentity && email != "" && email == s.hostGitIdentity(ctx).Email {
 		t.SigningKey = s.signingKey(ctx, p.EnvironmentID)
 	}

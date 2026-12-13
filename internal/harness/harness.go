@@ -36,6 +36,8 @@ type Teammate struct {
 	// SigningKey is the user's SSH key, as an authorized_keys line, that Studio signs this
 	// identity's commits with (gitreview's commit signing); empty when it signs none.
 	SigningKey string
+	// StudioRepo: the teammate has a Studio repository, cloned at ~/studio in its computers.
+	StudioRepo bool
 }
 
 // NoKey is the key a harness sends to a provider that takes none, such as a local model server:
@@ -358,6 +360,9 @@ func instructions(p Teammate, s Sandbox) GuestFile {
 	}
 	b.WriteString(whereInstructions(s))
 	b.WriteString(machineInstructions)
+	if p.StudioRepo {
+		b.WriteString(studioRepoInstructions)
+	}
 	b.WriteString("\n## Your soul\n\n")
 	if soul := strings.TrimSpace(p.Soul); soul != "" {
 		b.WriteString(soul + "\n\n")
@@ -401,7 +406,7 @@ const machineInstructions = `
 - **Tools:** you are the user ` + "`agent`" + `, with passwordless sudo and Docker. A path you can't write is probably root's, from sudo or a Docker bind mount: ` + "`sudo chown -R agent: <path>`" + `. Install a language or CLI with ` + "`mise use -g <tool>@<version>`" + `, or ` + "`mise use <tool>@<version>`" + ` in the project, which writes its ` + "`mise.toml`" + `. Prefer mise to apt or ` + "`curl | sh`" + `.
 - **Docker** has a disk of its own, ` + "`/var/lib/docker`" + `: keep its data-root there. When it's full, ` + "`docker system df`" + ` shows why, and ` + "`docker builder prune -f`" + ` and ` + "`docker image prune -af`" + ` free it. Ask before removing volumes. If that's not enough, tell the user.
 - **Network:** a connection to a host Studio hasn't been told about waits up to a minute while the user decides; a download through mise may too. Wait for it, and don't retry in a loop. A 403 with the header ` + "`X-Sandbox-Studio: refused`" + ` is Studio's network policy: tell the user which host you need instead of working around it. The user's computer is ` + "`host.studio.internal`" + `, not localhost or its LAN address: only ports the user opened in Settings → Ports and LAN answer, still by rule or approval. Ask the user to open one you need.
-- **Servers you start** are not reachable at localhost for the user. Give them the link ` + "`http://localhost:<port>/`" + `: Studio's chat turns it into a button that opens the port. ` + "`sandbox_info`" + ` lists the listening ports and the network rules. Start a dev server, a watcher or any command that may take over five minutes, builds and test runs too, as a job: ` + "`studio job start --name <name> --port <port> -- <command>`" + `. Your tool's background ends when your process is stopped, 30 minutes after your reply or sooner. The user sees it and can stop it, ` + "`studio job logs <name>`" + ` shows its output, and you hear here when it exits.
+- **Servers you start** are not reachable at localhost for the user. Give them the link ` + "`http://localhost:<port>/`" + `: Studio's chat turns it into a button that opens the port. ` + "`sandbox_info`" + ` lists the listening ports and the network rules. Start a server, a listener, a watcher or any command that may take over five minutes, builds and test runs too, as a job: ` + "`studio job start --name <name> --port <port> -- <command>`" + `. Never as your tool's background command: it dies with your process, 30 minutes after your reply or sooner, and keeps your agent busy. The user sees a job and can stop it, ` + "`studio job logs <name>`" + ` shows its output, and you hear here when it exits.
 - **Pictures:** show the user one, as a screenshot of a UI you changed, with ` + "`![what it shows](/absolute/path.png)`" + ` in your message: Studio's chat shows the file. PNG, JPEG, GIF or WebP, up to 8 MiB.
 - **` + "`git push`" + `** goes to Studio's review first: the user approves it before it reaches the forge, and you hear the outcome on your next fetch or in a message. Only branches can be pushed, no tags or deletes. To rewrite a branch after a rebase, push with ` + "`--force-with-lease`" + `; the user approves it as a force-push. The default branch takes only fast-forwards. A new push of a branch replaces one still waiting for review. Until you fetch, ` + "`origin/<branch>`" + ` shows your push, approved or not; ` + "`studio git pushes`" + ` shows its state and the reviewer's notes.
 
@@ -415,6 +420,20 @@ const machineInstructions = `
 - **Links:** ` + "`[text](studio:network/rule?host=…)`" + ` in a message points the user at a place in Studio; ` + "`studio links`" + ` lists them.
 - **Suggestions:** ` + "`studio suggest`" + ` offers the user a change to a setting of yours, such as a network rule; you don't wait for it.
 - **Reports:** when Studio or this machine misleads you or breaks these instructions, ` + "`studio report <title> --body-file -`" + ` offers the user a report for Studio's developers. Not for the user's code.
+`
+
+// studioRepoInstructions tells a teammate with a Studio repository that ~/studio is its own
+// place, beside the project in /workspace: without it, agents put their notes and reports in
+// /workspace and never read the repository's README (docs/design/studio-repository.md). The
+// layout named here is studiorepo.Layout's.
+const studioRepoInstructions = `
+## Your Studio repository
+
+` + "`~/studio`" + ` is your Studio repository: a git clone of your own, in every sandbox of yours, for your own work. ` + "`/workspace`" + ` is the project's checkout: its code goes there, your notes, reports and results don't. At the start of new work, read ` + "`~/studio/README.md`" + `: it says what goes where and how pushing works.
+
+- ` + "`projects/<name>/`" + ` holds lasting work of your own, ` + "`one-time/<yyyy-mm-dd>/`" + ` a one-off report or result, ` + "`tasks/<name>/notes/<yyyy-mm-dd>.md`" + ` a task's notes, which ` + "`task_add_note`" + ` writes for you.
+- Commit and push to keep something: ` + "`git add -A && git commit -m \"…\" && git push`" + `. What a turn leaves unpushed is saved to a branch ` + "`wip/<chat>`" + `, never to main. A file the user approves, such as a schedule, changes through a proposal: push it to a branch ` + "`propose/<name>`" + `.
+- Facts to remember still go to memory (` + "`remember`" + `, ` + "`memory_page`" + `); the repository holds files.
 `
 
 // soulInstructions tells the agent how its soul may change: through a proposal the user

@@ -354,6 +354,50 @@ func TestInstructionsNameTheSandboxes(t *testing.T) {
 	}
 }
 
+// A teammate with a Studio repository hears, from every harness, that ~/studio is its own place
+// and to read its README; one without hears nothing of it.
+func TestInstructionsStudioRepository(t *testing.T) {
+	with := teammate
+	with.StudioRepo = true
+	for _, name := range []string{teammates.HarnessClaude, teammates.HarnessCodex, teammates.HarnessOpenCode} {
+		h, _ := Lookup(name)
+		for _, p := range []Teammate{teammate, with} {
+			files, err := h.Render(p, Sandbox{Name: "api"}, providers[teammates.KindOpenAIAPI])
+			if name == teammates.HarnessClaude {
+				files, err = h.Render(p, Sandbox{Name: "api"}, providers[teammates.KindAnthropicAPI])
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(files, func(f GuestFile) bool { return f.Block })
+			if i < 0 {
+				t.Fatalf("%s: no instructions file", name)
+			}
+			got := files[i].Content
+			wants := []string{"## Your Studio repository", "`~/studio/README.md`", "`projects/<name>/`", "`one-time/<yyyy-mm-dd>/`",
+				"`tasks/<name>/notes/<yyyy-mm-dd>.md`", "`wip/<chat>`", "`propose/<name>`", "`/workspace` is the project's checkout"}
+			for _, want := range wants {
+				if strings.Contains(got, want) != p.StudioRepo {
+					t.Errorf("%s, repository %v: %q present %v", name, p.StudioRepo, want, !p.StudioRepo)
+				}
+			}
+			if !p.StudioRepo && strings.Contains(got, "~/studio") {
+				t.Errorf("%s: mentions ~/studio without a repository", name)
+			}
+		}
+	}
+}
+
+// Servers and listeners go to jobs: the agent hears plainly that its tool's background dies with it.
+func TestInstructionsServersAreJobs(t *testing.T) {
+	got := instructions(teammate, Sandbox{Name: "api"}).Content
+	for _, want := range []string{"Start a server, a listener, a watcher", "studio job start", "Never as your tool's background command: it dies with your process"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
 // TestInstructionsStayShort caps the managed block without a soul: every session reads it, so
 // details that change belong behind a tool. Raise the cap only on purpose: 5300 since the
 // Docker disk's line, as agents moved Docker's data-root to /workspace when that disk filled;
@@ -372,12 +416,18 @@ func TestInstructionsNameTheSandboxes(t *testing.T) {
 // computer and never learnt a closed port is the user's to open; 8050 since long builds go to
 // jobs, as an agent ran a two-hour build in its tool's background and lost it when it was stopped;
 // 8150 since what picks a task up, as agents left work in tasks that nothing would ever start.
+// The Studio repository's section, for teammates that have one, may add up to 1200: agents with
+// a repository put everything in /workspace and never read it unless told where things go.
 func TestInstructionsStayShort(t *testing.T) {
-	const max = 8150
+	const max, repo = 8150, 1200
 	p := teammate
 	p.Soul = ""
 	if n := len(instructions(p, Sandbox{Name: "api"}).Content); n > max {
 		t.Errorf("the instructions block is %d bytes, more than %d", n, max)
+	}
+	p.StudioRepo = true
+	if n := len(instructions(p, Sandbox{Name: "api"}).Content); n > max+repo {
+		t.Errorf("with a Studio repository the instructions block is %d bytes, more than %d", n, max+repo)
 	}
 }
 
