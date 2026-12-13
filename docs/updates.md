@@ -101,3 +101,30 @@ is rolled back as soon as it exits, so the wait only bounds one that hangs.
 `store.Open` refuses a database with a newer schema than the binary knows, which is why a
 rollback restores the backup instead of running the old binary on the migrated database.
 The outcome, installed or rolled back with the reason, shows under Updates.
+
+## Backups before migrations
+
+Every start, however Studio was updated (in the app, by `install.sh`, which runs
+`studio restart`, or by hand), opens the database with `store.OpenBackedUp`. When the
+database exists and an older Studio left it at a lower schema (`PRAGMA user_version` below
+the number of migrations), it first writes a copy with `VACUUM INTO` to
+`<data>/backups/studio-before-schema-<from>-to-<to>-<time>.db`, owner-only, logs it, and
+keeps the newest three (`store.BackupsKept`). A new database (no file, or `user_version` 0)
+and one already at this binary's schema get no copy, so tests and the e2e Studio, which open
+fresh databases, pay one `PRAGMA` read.
+
+- **Space.** The copy needs about the database's used pages plus 64 MiB for the migrations
+  that follow. Without that much free in `<data>/backups`, Studio refuses to start and says
+  how much it needs: migrating without a copy could leave a database no older Studio can
+  open, and a disk that full would likely fail the migrations too. An in-app update in place
+  rolls back on that error like on any other before serving.
+- **The updater's copy.** An in-app install has just written `<data>/updates/<tag>/studio-<old>.db`
+  (`Resume.Backup`). When that copy has the database's schema, it is hard-linked into
+  `<data>/backups` instead of copied again, which costs no time or space; the updater's
+  cleanup of earlier installs later removes only its own name. A failed link (another file
+  system) falls back to `VACUUM INTO`.
+- **Errors.** A migration that fails, and an older binary refusing a newer schema
+  (`ErrNewerSchema`), name the copy to go back to: the newest one made from a schema the
+  binary knows, preferring one made from exactly its own. The way back is to stop Studio,
+  copy that file over `studio.db`, delete `studio.db-wal` and `studio.db-shm`, and start the
+  older Studio; changes made since the copy are lost.

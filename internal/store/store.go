@@ -46,6 +46,10 @@ type Store struct {
 
 // Open opens (and migrates) the database at path. Use ":memory:" in tests.
 func Open(ctx context.Context, path string) (*Store, error) {
+	return open(ctx, path, nil)
+}
+
+func open(ctx context.Context, path string, b *Backups) (*Store, error) {
 	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
 	if path == ":memory:" {
 		dsn = "file::memory:?_pragma=foreign_keys(1)"
@@ -56,7 +60,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
-	if err := s.migrateTo(ctx, 0); err != nil {
+	if err := s.migrate(ctx, path, b); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -106,6 +110,50 @@ func (s *Store) Backup(ctx context.Context, path string) error {
 // Close closes the database without releasing an outstanding build worker lease.
 func (s *Store) Close() error { return s.db.Close() }
 
+// migrate applies the pending migrations. With b, it copies a database an older Studio made
+// first, and the errors about the schema name the copy to go back to.
+func (s *Store) migrate(ctx context.Context, path string, b *Backups) error {
+	if b == nil || path == ":memory:" {
+		return s.migrateTo(ctx, 0)
+	}
+	var current int
+	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
+		return err
+	}
+	known, err := migrationCount()
+	if err != nil {
+		return err
+	}
+	if current > known {
+		err := newerSchema(current, known)
+		if backup := backupFor(b.Dir, known); backup != "" {
+			err = fmt.Errorf("%w. %s", err, restoreHint(backup, path))
+		}
+		return err
+	}
+	// A new database has nothing to keep.
+	var backup string
+	if current > 0 && current < known {
+		if backup, err = s.backUp(ctx, b, current, known); err != nil {
+			return fmt.Errorf("back up the database before upgrading it: %w", err)
+		}
+		if b.Log != nil {
+			b.Log.Info("backed up the database before upgrading it", "copy", backup, "schema", current, "to", known)
+		}
+	}
+	if err := s.migrateTo(ctx, 0); err != nil {
+		if backup != "" {
+			err = fmt.Errorf("%w. %s", err, restoreHint(backup, path))
+		}
+		return err
+	}
+	return nil
+}
+
+func newerSchema(current, known int) error {
+	return fmt.Errorf("%w (schema %d; this one knows %d): run that version, or restore a backup of the database from before it", ErrNewerSchema, current, known)
+}
+
 // migrateTo applies the migrations up to version last, or all of them if last is 0. Each
 // runs in its own transaction with foreign keys off, as SQLite's ALTER TABLE procedure
 // asks, so a table can be rebuilt without cascading deletes; the keys are checked before
@@ -126,7 +174,7 @@ func (s *Store) migrateTo(ctx context.Context, last int) error {
 	}
 	sort.Strings(names)
 	if current > len(names) {
-		return fmt.Errorf("%w (schema %d; this one knows %d): run that version, or restore a backup of the database from before it", ErrNewerSchema, current, len(names))
+		return newerSchema(current, len(names))
 	}
 	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
 		return err
