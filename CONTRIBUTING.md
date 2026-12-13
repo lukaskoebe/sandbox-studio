@@ -36,7 +36,7 @@ The `nobadger,nomysql,nopgx` build tags leave out the storage backends of Caddy'
 which Studio doesn't use; release builds use them too. Tests use fakes and never start VMs.
 Real VMs are booted by the smoke workflow (`.github/workflows/smoke.yml`), nightly and on
 demand: it builds Studio on Linux, macOS and Windows, starts it, and creates and deletes a
-sandbox with the `studio` commands. On Linux it then runs the Playwright tests in
+sandbox with the `studio` commands. Each host that boots VMs then runs the Playwright tests in
 `web/e2e-live` against that Studio. On a microsandbox-capable host, the same by hand:
 
 ```sh

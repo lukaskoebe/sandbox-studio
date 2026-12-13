@@ -13,8 +13,8 @@ import (
 
 // dnsHooks shape how a sandbox's resolver answers. A name that a deny rule refuses gets NXDOMAIN,
 // so tools fail at once instead of waiting on a held connection. A name on the environment's
-// private hosts list gets virtual addresses, which the gateway maps back to the name: microsandbox
-// drops private answers before they reach the sandbox, so the sandbox can't use the real ones.
+// private hosts list gets virtual addresses, which the gateway maps back to the name: a sandbox's
+// network reaches only public addresses, so it couldn't use the real, private ones.
 // A lookup reaches the host's resolvers only for a name the sandbox may already connect to. Any
 // other name would reach whoever runs its domain before anyone had a say, carrying what the
 // sandbox put in it, so it stays here and gets a virtual address: a connection to that is held and
