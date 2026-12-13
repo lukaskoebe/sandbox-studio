@@ -322,6 +322,7 @@ function TaskForm({
           <FieldDescription>Markdown, up to 8 KiB.</FieldDescription>
         )}
       </Field>
+      {task?.notes?.length ? <TaskNotes notes={task.notes} /> : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor="task-due">Due</FieldLabel>
@@ -661,5 +662,37 @@ function TaskForm({
         </Button>
       </DialogFooter>
     </form>
+  )
+}
+
+/** The notes the teammate left on the task with task_add_note, newest first: read-only, apart
+ * from the details. A teammate with a Studio repository keeps them as files there instead. */
+function TaskNotes({ notes }: { notes: NonNullable<Task["notes"]> }) {
+  return (
+    <Field>
+      <FieldLabel id="task-notes-label">Notes</FieldLabel>
+      <ol
+        aria-labelledby="task-notes-label"
+        className="grid max-h-48 gap-3 overflow-y-auto rounded-md border bg-muted/40 p-3 text-xs/relaxed"
+      >
+        {[...notes].reverse().map((n, i) => (
+          <li key={notes.length - i}>
+            <time
+              dateTime={n.at}
+              className="block font-medium text-muted-foreground"
+            >
+              {new Date(n.at).toLocaleString()}
+            </time>
+            <p className="font-mono break-words whitespace-pre-wrap">
+              {n.text}
+            </p>
+          </li>
+        ))}
+      </ol>
+      <FieldDescription>
+        What the teammate noted for its next runs. Studio keeps the newest 8
+        KiB.
+      </FieldDescription>
+    </Field>
   )
 }

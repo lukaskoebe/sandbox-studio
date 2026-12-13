@@ -1,4 +1,4 @@
-import { addTeammate, expect, sandboxName, test } from "./fixtures"
+import { addTeammate, expect, sandboxName, shoot, test } from "./fixtures"
 
 test("a task is added in the profile's tasks and marked done, and the server keeps it", async ({
   page,
@@ -229,4 +229,49 @@ test("a schedule and the check-ins pick the model their runs start on, and Routi
           path: `${shots}/checkin-model-${width}-${scheme}.png`,
         })
       }
+})
+
+test("a teammate's notes stay apart from the task's details and show in its dialog, newest first", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = sandboxName("Noter")
+  const id = await addTeammate(api, env, name)
+  const sb = await api.createSandbox(sandboxName("notes"), id)
+  await api.guestReady(sb)
+  const title = `Watch the queue ${name}`
+  const task = await api.agentCall<{ id: string }>(sb, "task_create", {
+    title,
+    details: "Check the queue and close duplicates.",
+  })
+  // Agents name the task's ID as they like.
+  await api.agentCall(sb, "task_add_note", {
+    id: task.id,
+    note: "Closed two duplicates.",
+  })
+  await api.agentCall(sb, "task_add_note", {
+    taskId: task.id,
+    note: "Queue empty.",
+  })
+
+  await page.goto(`/e/${env}/teammates/${id}?profile=tasks`)
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: title })
+    .getByRole("button", { name: title })
+    .click()
+  const dialog = page.getByRole("dialog", { name: "Edit task" })
+  await expect(dialog.getByLabel("Details")).toHaveValue(
+    "Check the queue and close duplicates."
+  )
+  const notes = dialog.getByRole("list", { name: "Notes" })
+  await expect(notes.getByRole("listitem")).toHaveCount(2)
+  await expect(notes.getByRole("listitem").first()).toContainText(
+    "Queue empty."
+  )
+  await expect(notes.getByRole("listitem").last()).toContainText(
+    "Closed two duplicates."
+  )
+  await shoot(page, "task-notes", () => notes.scrollIntoViewIfNeeded())
 })
