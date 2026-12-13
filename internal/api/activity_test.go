@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -253,6 +254,9 @@ func TestLastingAnswerNotTaken(t *testing.T) {
 	waits(a)
 
 	// The commit fails: main can't move.
+	if runtime.GOOS == "windows" {
+		t.Skip("folder modes")
+	}
 	heads := filepath.Join(repoDir, env.ID, tm.ID+".git", "refs", "heads")
 	if err := os.Chmod(heads, 0o500); err != nil {
 		t.Fatal(err)

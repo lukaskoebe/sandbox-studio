@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -489,6 +490,9 @@ func TestProposalPushLimit(t *testing.T) {
 
 // A push Studio couldn't store raises no proposal.
 func TestProposalNotRaisedWhenNotStored(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("folder modes")
+	}
 	p := newProposalClone(t)
 	objects := filepath.Join(p.bare, "objects")
 	setMode := func(mode os.FileMode) {
