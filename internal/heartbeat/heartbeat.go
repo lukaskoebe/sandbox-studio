@@ -25,6 +25,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
+	"github.com/lukaskoebe/sandbox-studio/internal/untrusted"
 )
 
 // Tick is how often the schedules are checked.
@@ -440,7 +441,7 @@ func checkInMessage(open []store.Task, scheduled int, how runStart, last string)
 // details, at most detailBytes of them.
 func taskEntry(t store.Task, detailBytes int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "- %s [id %s]", fence(t.Title), t.ID)
+	fmt.Fprintf(&b, "- %s [id %s]", fence(cleaned(t.Title)), t.ID)
 	if t.Status == store.TaskInProgress {
 		b.WriteString(" (in progress)")
 	}
@@ -449,11 +450,19 @@ func taskEntry(t store.Task, detailBytes int) string {
 	}
 	b.WriteString("\n")
 	if t.Details != "" {
-		for line := range strings.SplitSeq(fence(clip(t.Details, detailBytes)), "\n") {
+		for line := range strings.SplitSeq(fence(clip(cleaned(t.Details), detailBytes)), "\n") {
 			b.WriteString("  " + line + "\n")
 		}
 	}
 	return b.String()
+}
+
+// cleaned is text the user or a teammate wrote without what a person reading it can't see
+// (untrusted.Text): fence matches ASCII tags only, so a zero-width character or an HTML comment
+// would otherwise carry words past it unseen.
+func cleaned(s string) string {
+	s, _ = untrusted.Text(s)
+	return s
 }
 
 // fence keeps text from opening or closing Studio's tags.

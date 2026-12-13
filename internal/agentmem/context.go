@@ -13,6 +13,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
+	"github.com/lukaskoebe/sandbox-studio/internal/untrusted"
 )
 
 // Context budgets, in characters (about four per token).
@@ -315,7 +316,7 @@ func (s *Service) taskNotes(ctx context.Context, c caller, chatID string) string
 		s.Log.Warn("session start: reading a task's notes", "task", t.ID, "err", err)
 		return ""
 	}
-	head := fmt.Sprintf("This chat is the thread of your task %q (id %s). ", t.Title, t.ID)
+	head := fmt.Sprintf("This chat is the thread of your task %q (id %s). ", plainTitle(t.Title), t.ID)
 	switch {
 	case recent.File != "":
 		return head + "Your latest notes on it are in " + recent.File + "; task_add_note adds to them."
@@ -323,6 +324,17 @@ func (s *Service) taskNotes(ctx context.Context, c caller, chatID string) string
 		return head + "tasks_list with task_id " + t.ID + " has your notes on it; task_add_note adds to them."
 	}
 	return head + "It has no notes yet: task_add_note keeps what the next run should know."
+}
+
+// plainTitle is a task's title fit for a line inside Studio's tags: cleaned of what a reader
+// can't see, without a "<" that could close the tag (%q leaves those as they are), and short.
+func plainTitle(title string) string {
+	title, _ = untrusted.Text(title)
+	title = strings.ReplaceAll(title, "<", "‹")
+	if r := []rune(title); len(r) > 120 {
+		title = string(r[:120]) + "…"
+	}
+	return title
 }
 
 // indexSection lists the pages that aren't core by slug and title, so the teammate knows
