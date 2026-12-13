@@ -190,7 +190,7 @@ func (m *app) askRestore() {
 	case cp.State != "ready":
 		m.setNotice("That checkpoint is still being saved.", false)
 	case !sb.CheckpointRestoreSupported:
-		m.setNotice("Restoring needs a newer runtime.", true)
+		m.setNotice("Restoring isn't available yet: it comes in a later release.", true)
 	case sb.Status != "stopped":
 		m.setNotice("Stop "+sb.Name+" to restore a checkpoint.", true)
 	default:

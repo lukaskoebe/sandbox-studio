@@ -84,7 +84,7 @@ func TestSaveCheckpointThroughTheServer(t *testing.T) {
 
 	// The runtime of the tests can't restore.
 	m = press(m, "r")
-	if m.notice.text != "Restoring needs a newer runtime." || m.checkpoints.restoring != nil {
+	if m.notice.text != "Restoring isn't available yet: it comes in a later release." || m.checkpoints.restoring != nil {
 		t.Fatalf("restore: %+v", m.notice)
 	}
 }

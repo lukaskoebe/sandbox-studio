@@ -93,7 +93,7 @@ export function CheckpointsSection({
   const canRestoreSandbox =
     sandbox.checkpointRestoreSupported && sandbox.status === "stopped"
   const hint = !sandbox.checkpointRestoreSupported
-    ? "Restoring needs a newer runtime."
+    ? "Restoring one isn't available yet: it comes in a later release."
     : sandbox.status !== "stopped" && list.length > 0
       ? "Stop the computer to restore one."
       : undefined

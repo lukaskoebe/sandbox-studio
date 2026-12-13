@@ -538,7 +538,7 @@ function CheckpointMenu({
           blocked={
             restoreSupported
               ? "Not available yet"
-              : "Waiting on microsandbox #1736"
+              : "Not available yet: it comes in a later release"
           }
         >
           <GitForkIcon />
@@ -603,7 +603,8 @@ function restoreBlock(
   restoreSupported: boolean,
   status?: string
 ): string | undefined {
-  if (!restoreSupported) return "Restore waits on microsandbox #1736"
+  if (!restoreSupported)
+    return "Restoring isn't available yet: it comes in a later release"
   if (checkpoint.state === "deleting") return "This checkpoint is being deleted"
   if (!checkpoint.restoreAllowed)
     return "Restore is available once this checkpoint is ready"
