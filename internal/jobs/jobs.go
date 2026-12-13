@@ -88,6 +88,7 @@ type Service struct {
 	starting  map[string]bool   // the jobs a start is under way for, which the guest may not list yet
 	stopping  map[string]string // the jobs a stop is under way for, and who stops them
 	sending   map[string]bool   // the jobs whose news goes now
+	checking  map[string]int    // the computers checkLater checks, and the checks asked meanwhile
 	home      sync.Mutex        // the Home cards' payloads
 	wg        sync.WaitGroup
 }
@@ -178,7 +179,7 @@ func (s *Service) follow(ctx context.Context) {
 					break
 				}
 				if e.Topic == events.TopicSandboxes && e.ID != "" {
-					s.checkComputer(ctx, e.EnvironmentID, e.ID)
+					s.checkLater(ctx, e.EnvironmentID, e.ID)
 				}
 			}
 		}
@@ -193,14 +194,46 @@ func (s *Service) sweep(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// At once: each may wait to hear why its computer stopped.
+	var wg sync.WaitGroup
 	seen := map[string]bool{}
 	for _, j := range running {
 		if !seen[j.SandboxID] {
 			seen[j.SandboxID] = true
-			s.checkComputer(ctx, j.EnvironmentID, j.SandboxID)
+			wg.Go(func() { s.checkComputer(ctx, j.EnvironmentID, j.SandboxID) })
 		}
 	}
+	wg.Wait()
 	return nil
+}
+
+// checkLater runs checkComputer for follow in a goroutine, one at a time for a computer, again
+// when it was asked again meanwhile: waiting to hear why one computer stopped holds up neither
+// the events nor the other computers.
+func (s *Service) checkLater(ctx context.Context, envID, id string) {
+	s.mu.Lock()
+	if s.checking == nil {
+		s.checking = map[string]int{}
+	}
+	s.checking[id]++
+	again := s.checking[id] > 1
+	s.mu.Unlock()
+	if again {
+		return
+	}
+	s.wg.Go(func() {
+		for {
+			s.checkComputer(ctx, envID, id)
+			s.mu.Lock()
+			if s.checking[id] == 1 || ctx.Err() != nil {
+				delete(s.checking, id)
+				s.mu.Unlock()
+				return
+			}
+			s.checking[id] = 1
+			s.mu.Unlock()
+		}
+	})
 }
 
 // checkComputer ends the running jobs of a computer that stopped, or was deleted.

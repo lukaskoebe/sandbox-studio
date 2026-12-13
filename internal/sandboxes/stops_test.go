@@ -105,3 +105,15 @@ func TestWhyAskedBeforeTheGuestIsGone(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A computer that stopped while Studio was down has nothing looking into it: asking why waits
+// out the grace, not the whole wait.
+func TestWhyWithNothingWatching(t *testing.T) {
+	shortWatch(t)
+	f := newCheckpointFixture(t)
+	f.runtime.setStatus(VMName(f.sandbox), runtime.StatusStopped)
+	start := time.Now()
+	if got := f.manager.StopCause(f.ctx, f.sandbox.ID, 5*time.Second); got != "" || time.Since(start) > time.Second {
+		t.Fatalf("%q after %s", got, time.Since(start))
+	}
+}

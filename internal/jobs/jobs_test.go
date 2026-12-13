@@ -573,3 +573,42 @@ func TestChatWork(t *testing.T) {
 type tasks []chat.HarnessTask
 
 func (t tasks) BackgroundTasks(string) []chat.HarnessTask { return t }
+
+// Waiting to hear why one computer stopped holds up neither the others nor the events: at
+// start-up as each stops.
+func TestStopCausesDontQueue(t *testing.T) {
+	f := newFixture(t)
+	release := make(chan struct{})
+	f.s.StopCause = func(ctx context.Context, id string, _ time.Duration) string {
+		if id == f.sb.ID {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+		}
+		return ""
+	}
+	f.s.Connected(f.sb.ID)
+	slow, _ := f.start(t, agentproto.JobStartParams{Name: "slow", Command: []string{"serve"}})
+	ctx := context.Background()
+	other, err := f.s.Store.CreateSandbox(ctx, store.Sandbox{EnvironmentID: f.sb.EnvironmentID, Name: "other", CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quick := store.Job{ID: "quick1", EnvironmentID: other.EnvironmentID, SandboxID: other.ID, Name: "quick", Command: []string{"serve"},
+		State: store.JobRunning, Quiet: true, StartedAt: time.Now()}
+	if err := f.s.Store.CreateJob(ctx, quick); err != nil {
+		t.Fatal(err)
+	}
+	f.smu.Lock()
+	f.stopped[f.sb.ID], f.stopped[other.ID] = true, true
+	f.smu.Unlock()
+	f.s.Bus.Publish(events.Event{Topic: events.TopicSandboxes, EnvironmentID: f.sb.EnvironmentID, ID: f.sb.ID})
+	f.s.Bus.Publish(events.Event{Topic: events.TopicSandboxes, EnvironmentID: other.EnvironmentID, ID: other.ID})
+	eventually(t, "the other computer's job's end", func() bool { return f.job(t, quick.ID).State == store.JobEnded })
+	if f.job(t, slow.ID).State == store.JobEnded {
+		t.Fatal("the slow computer's job ended before it heard why")
+	}
+	close(release)
+	eventually(t, "the slow computer's job's end", func() bool { return f.job(t, slow.ID).State == store.JobEnded })
+}

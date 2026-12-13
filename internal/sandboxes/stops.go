@@ -135,9 +135,10 @@ var (
 )
 
 // StopCause says why sandbox id's computer stopped, waiting up to wait for GuestDisconnected
-// to know: StopByStudio, StopUnexpected, or "" when nothing is known by then, or its guest
-// agent is still connected once the session of a guest that went has had disconnectGrace to
-// end (what ended with the computer may hear first) and nothing looks into a guest's going.
+// to know: StopByStudio, StopUnexpected, or "" when nothing is known by then. It gives a guest
+// that went disconnectGrace for its session to end and GuestDisconnected to begin (what ended
+// with the computer may ask first), and waits no longer when nothing looks into a guest's
+// going then: a computer that stopped while Studio was down, or an agent that ended alone.
 func (m *Manager) StopCause(ctx context.Context, id string, wait time.Duration) string {
 	sb, err := m.Store.LookupSandbox(ctx, id)
 	if err != nil {
@@ -146,15 +147,14 @@ func (m *Manager) StopCause(ctx context.Context, id string, wait time.Duration) 
 	start := time.Now()
 	deadline := start.Add(wait)
 	for {
+		_, watching := m.stops.watching.Load(id) // before lost, which a watch sets before it ends
 		if _, ok := m.stops.lost.Load(id); ok {
 			return StopUnexpected
 		}
 		if m.stopRequested(sb) {
 			return StopByStudio
 		}
-		_, watching := m.stops.watching.Load(id)
-		_, connected := m.Hub.Connected(id)
-		if connected && !watching && time.Since(start) >= disconnectGrace || time.Now().After(deadline) {
+		if !watching && time.Since(start) >= disconnectGrace || time.Now().After(deadline) {
 			return ""
 		}
 		select {
