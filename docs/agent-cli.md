@@ -1,9 +1,8 @@
 # Agent command
 
 `studio` in a sandbox runs the tools of the `studio` MCP server as commands, so an agent can
-script, pipe and loop over them in its shell, and the user can run them over SSH. The concept
-is in the [data as files artifact](https://claude.ai/artifact/ReJo1R59jU3s6QLKpUL1DS); this
-page is what was built.
+script, pipe and loop over them in its shell, and the user can run them over SSH. This page
+is what was built.
 
 The MCP server keeps the tools an agent uses in most sessions: memory, tasks and their
 schedules, `sandbox_info`, `approval_status`, `report_issue` and `request_mcp`; `studio` runs
