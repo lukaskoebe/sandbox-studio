@@ -420,3 +420,52 @@ func TestStorageNamesFoldersOtherAccountsCouldChange(t *testing.T) {
 		t.Errorf("unprotectedDir of another reason = %q", got)
 	}
 }
+
+// Under 8 GiB a computer and a browser leave the host little: a warning; otherwise the
+// amount, for the record.
+func TestMemory(t *testing.T) {
+	p := healthy()
+	p.Memory = func() (uint64, error) { return 6 << 30, nil }
+	if c := find(t, Run(context.Background(), p, opts), "memory"); c.Status != Warn ||
+		!strings.Contains(c.Message, "6.0 GB") || !strings.Contains(c.Message, "4.0 GB by default") || c.Fix == "" {
+		t.Fatalf("6 GiB: %+v", c)
+	}
+	p.Memory = func() (uint64, error) { return 16 << 30, nil }
+	if c := find(t, Run(context.Background(), p, opts), "memory"); c.Status != OK || c.Message != "16.0 GB of memory." {
+		t.Fatalf("16 GiB: %+v", c)
+	}
+	// A machine sold with 8 GB reports a little less.
+	p.Memory = func() (uint64, error) { return 7800 << 20, nil }
+	if c := find(t, Run(context.Background(), p, opts), "memory"); c.Status != OK || c.Message != "7.6 GB of memory." {
+		t.Fatalf("8 GB machine: %+v", c)
+	}
+	p.Memory = func() (uint64, error) { return 0, errors.New("no sysctl") }
+	if c := find(t, Run(context.Background(), p, opts), "memory"); c.Status != Warn || !strings.Contains(c.Message, "no sysctl") {
+		t.Fatalf("unknown: %+v", c)
+	}
+	if total, err := HostProbes().Memory(); err == nil && total == 0 {
+		t.Fatal("this host reports no memory")
+	}
+}
+
+// Before Studio's first start msb isn't installed: the storage check doesn't ask it, and
+// isn't a warning.
+func TestStorageBeforeMSBIsInstalled(t *testing.T) {
+	p := healthy()
+	p.MSBPath = func() (string, error) { return "", fs.ErrNotExist }
+	p.Storage = func(context.Context) ([]StorageIssue, error) {
+		t.Fatal("asked microsandbox")
+		return nil, nil
+	}
+	c := find(t, Run(context.Background(), p, opts), "msb-storage")
+	if c.Status != OK || !strings.Contains(c.Message, "isn't installed yet") {
+		t.Fatalf("storage: %+v", c)
+	}
+	// An install without the msb Studio needs is asked, and the row says what went wrong.
+	p.MSBPath = func() (string, error) { return "", errors.New("runtime not installed: msb 0.8.3") }
+	p.Storage = func(context.Context) ([]StorageIssue, error) { return nil, errors.New("io error") }
+	c = find(t, Run(context.Background(), p, opts), "msb-storage")
+	if c.Status != Warn || !strings.Contains(c.Message, "io error") {
+		t.Fatalf("storage with another msb: %+v", c)
+	}
+}

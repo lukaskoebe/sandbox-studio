@@ -40,3 +40,12 @@ func kvmGroup() (member, active bool, err error) {
 	}
 	return member, slices.Contains(groups, gid) || os.Getegid() == gid, nil
 }
+
+// hostMemory is the host's total memory, MemTotal in /proc/meminfo.
+func hostMemory() (uint64, error) {
+	var info unix.Sysinfo_t
+	if err := unix.Sysinfo(&info); err != nil {
+		return 0, err
+	}
+	return uint64(info.Totalram) * uint64(info.Unit), nil
+}

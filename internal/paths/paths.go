@@ -44,6 +44,9 @@ func Default() (Paths, error) {
 // DB is the SQLite catalog.
 func (p Paths) DB() string { return filepath.Join(p.Data, "studio.db") }
 
+// Backups holds the copies of the catalog made before migrations (store.Backups).
+func (p Paths) Backups() string { return filepath.Join(p.Data, "backups") }
+
 // Guest is the directory mounted read-only at /opt/studio in every sandbox.
 func (p Paths) Guest() string { return filepath.Join(p.Data, "guest") }
 

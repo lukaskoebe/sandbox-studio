@@ -166,6 +166,15 @@ func ResumeInstall(dir, version string, log *slog.Logger) (Resume, error) {
 // Waiting reports whether this binary is a new one that hasn't served yet.
 func (r Resume) Waiting() bool { return r.waiting != nil }
 
+// Backup is the database's backup the install of this binary made before it, while it
+// hasn't served yet; "" otherwise.
+func (r Resume) Backup() string {
+	if r.waiting == nil {
+		return ""
+	}
+	return r.waiting.Backup
+}
+
 // Served marks this binary's install as done, once it serves requests.
 func (r Resume) Served(log *slog.Logger) *InstallProgress {
 	if r.waiting == nil {

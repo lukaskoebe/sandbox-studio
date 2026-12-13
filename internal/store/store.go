@@ -26,6 +26,9 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
+// migrationFS is the migrations Open applies; tests replace it with a few small ones.
+var migrationFS fs.FS = migrations
+
 // ErrNotFound is returned when a row does not exist in the given environment.
 var ErrNotFound = errors.New("not found")
 
@@ -46,7 +49,15 @@ type Store struct {
 
 // Open opens (and migrates) the database at path. Use ":memory:" in tests.
 func Open(ctx context.Context, path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	return open(ctx, path, nil)
+}
+
+// testPragmas are added to a file database's connection; the tests of the copies turn off
+// syncing with them, which a busy disk makes slow.
+var testPragmas string
+
+func open(ctx context.Context, path string, b *Backups) (*Store, error) {
+	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)" + testPragmas
 	if path == ":memory:" {
 		dsn = "file::memory:?_pragma=foreign_keys(1)"
 	}
@@ -56,7 +67,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
-	if err := s.migrateTo(ctx, 0); err != nil {
+	if err := s.migrate(ctx, path, b); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -69,9 +80,9 @@ func Open(ctx context.Context, path string) (*Store, error) {
 }
 
 // SchemaFits reports whether this binary can open the database at path, reading it only: an
-// error wrapping ErrNewerSchema means a newer Studio migrated it. A database that doesn't
-// exist yet fits.
-func SchemaFits(ctx context.Context, path string) error {
+// error wrapping ErrNewerSchema means a newer Studio migrated it, and names the copy in the
+// folder backups (Backups.Dir) to go back to. A database that doesn't exist yet fits.
+func SchemaFits(ctx context.Context, path, backups string) error {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -84,12 +95,12 @@ func SchemaFits(ctx context.Context, path string) error {
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
 		return err
 	}
-	names, err := fs.Glob(migrations, "migrations/*.sql")
+	names, err := fs.Glob(migrationFS, "migrations/*.sql")
 	if err != nil {
 		return err
 	}
 	if current > len(names) {
-		return fmt.Errorf("%w (schema %d; this one knows %d)", ErrNewerSchema, current, len(names))
+		return newerSchema(current, len(names), backups, path)
 	}
 	return nil
 }
@@ -106,6 +117,59 @@ func (s *Store) Backup(ctx context.Context, path string) error {
 // Close closes the database without releasing an outstanding build worker lease.
 func (s *Store) Close() error { return s.db.Close() }
 
+// migrate applies the pending migrations. With b, it copies a database an older Studio made
+// first, and the errors about the schema name the copy to go back to.
+func (s *Store) migrate(ctx context.Context, path string, b *Backups) error {
+	if b == nil || path == ":memory:" {
+		return s.migrateTo(ctx, 0)
+	}
+	var current int
+	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
+		return err
+	}
+	known, err := migrationCount()
+	if err != nil {
+		return err
+	}
+	if current > known {
+		return newerSchema(current, known, b.Dir, path)
+	}
+	// A new database has nothing to keep. One that an earlier start left partly migrated, as
+	// each migration commits on its own, keeps the copy from before that start (upgradeMarker):
+	// a copy of it now would be at a schema no released Studio knows.
+	var backup string
+	if current > 0 && current < known {
+		if backup = earlierBackup(b.Dir, current, known); backup != "" {
+			if b.Log != nil {
+				b.Log.Info("the database was partly upgraded before; keeping the copy from before that", "copy", backup, "schema", current, "to", known)
+			}
+		} else if backup, err = s.backUp(ctx, b, current, known); err != nil {
+			return fmt.Errorf("back up the database before upgrading it: %w", err)
+		} else if b.Log != nil {
+			b.Log.Info("backed up the database before upgrading it", "copy", backup, "schema", current, "to", known)
+		}
+	}
+	if backup == "" {
+		return s.migrateTo(ctx, 0)
+	}
+	markUpgrading(b.Dir, backup)
+	if err := s.migrateTo(ctx, 0); err != nil {
+		return fmt.Errorf("%w. %s", err, restoreHint(backup, path))
+	}
+	markUpgrading(b.Dir, "")
+	return nil
+}
+
+// newerSchema is the error for a database at schema current, which a binary knowing schema
+// known can't open; it names the copy in dir to go back to, if there is one.
+func newerSchema(current, known int, dir, path string) error {
+	err := fmt.Errorf("%w (schema %d; this one knows %d): run that version, or restore a backup of the database from before it", ErrNewerSchema, current, known)
+	if backup := backupFor(dir, known); backup != "" {
+		err = fmt.Errorf("%w. %s", err, restoreHint(backup, path))
+	}
+	return err
+}
+
 // migrateTo applies the migrations up to version last, or all of them if last is 0. Each
 // runs in its own transaction with foreign keys off, as SQLite's ALTER TABLE procedure
 // asks, so a table can be rebuilt without cascading deletes; the keys are checked before
@@ -120,13 +184,13 @@ func (s *Store) migrateTo(ctx context.Context, last int) error {
 	if err := conn.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
 		return err
 	}
-	names, err := fs.Glob(migrations, "migrations/*.sql")
+	names, err := fs.Glob(migrationFS, "migrations/*.sql")
 	if err != nil {
 		return err
 	}
 	sort.Strings(names)
 	if current > len(names) {
-		return fmt.Errorf("%w (schema %d; this one knows %d): run that version, or restore a backup of the database from before it", ErrNewerSchema, current, len(names))
+		return newerSchema(current, len(names), "", "")
 	}
 	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
 		return err
@@ -143,7 +207,7 @@ func applyMigrations(ctx context.Context, conn *sql.Conn, names []string, curren
 		if version <= current || (last > 0 && version > last) {
 			continue
 		}
-		body, err := migrations.ReadFile(name)
+		body, err := fs.ReadFile(migrationFS, name)
 		if err != nil {
 			return err
 		}

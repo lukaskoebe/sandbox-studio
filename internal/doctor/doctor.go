@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/resources"
 )
 
 // Status is the outcome of a check.
@@ -118,6 +120,8 @@ type Probes struct {
 	DiskFree func(dir string) (uint64, error)
 	// PortFree checks that a TCP address can be listened on.
 	PortFree func(addr string) error
+	// Memory returns the host's total memory in bytes.
+	Memory func() (uint64, error)
 
 	// SSHAgent reports how many keys the host's SSH agent holds, or why Studio can't reach
 	// it and how to fix that.
@@ -178,6 +182,12 @@ type Options struct {
 // LowDisk is the free-space threshold below which the disk check warns.
 const LowDisk = 5 << 30
 
+// LowMemory is the host memory below which the memory check warns: a computer takes
+// resources.DefaultMemoryMiB by default, and a teammate's browser takes more besides. A
+// machine sold with 8 GB reports about 7.6 GiB, the firmware and graphics keeping the rest,
+// and passes.
+const LowMemory = 7 << 30
+
 // Run performs every check and returns the report.
 func Run(ctx context.Context, p Probes, o Options) Report {
 	var checks []Check
@@ -199,6 +209,9 @@ func Run(ctx context.Context, p Probes, o Options) Report {
 		checks = append(checks, checkImage(ctx, p, o.Image))
 	}
 	checks = append(checks, checkData(p, o.DataDir)...)
+	if p.Memory != nil {
+		checks = append(checks, checkMemory(p))
+	}
 	for _, addr := range o.Ports {
 		checks = append(checks, checkPort(p, addr, o.Owned[addr]))
 	}
@@ -335,6 +348,13 @@ func msbCommand(p Probes) string {
 // self repair, moves them.
 func checkStorage(ctx context.Context, p Probes) Check {
 	c := Check{ID: "msb-storage", Name: "Sandbox storage", Status: OK, Message: "microsandbox keeps every sandbox's disks in its current layout"}
+	// Before Studio first starts there is no msb to ask, and no disks yet. An install without
+	// the msb Studio needs is asked all the same, and says what's wrong.
+	if p.MSBPath != nil {
+		if _, err := p.MSBPath(); errors.Is(err, fs.ErrNotExist) {
+			return c.with(OK, "not checked: microsandbox isn't installed yet; Studio installs it on first start", "")
+		}
+	}
 	issues, err := p.Storage(ctx)
 	if err != nil {
 		return c.with(Warn, "could not ask microsandbox how it keeps the sandboxes' disks: "+err.Error(), "")
@@ -649,6 +669,22 @@ func checkData(p Probes, dir string) []Check {
 		}
 	}
 	return out
+}
+
+// checkMemory reports the host's memory: under LowMemory, a computer and a browser leave the
+// host little.
+func checkMemory(p Probes) Check {
+	c := Check{ID: "memory", Name: "Host memory"}
+	total, err := p.Memory()
+	switch {
+	case err != nil:
+		return c.with(Warn, "The host's memory is unknown: "+err.Error(), "")
+	case total < LowMemory:
+		return c.with(Warn, fmt.Sprintf("This machine has %s of memory. Each computer takes %s by default, plus the browser's.",
+			gib(total), gib(resources.DefaultMemoryMiB<<20)),
+			"Run one computer at a time and close other programs, or give computers less memory in their settings.")
+	}
+	return c.with(OK, gib(total)+" of memory.", "")
 }
 
 func checkPort(p Probes, addr string, owned bool) Check {

@@ -136,7 +136,7 @@ func newInstall(t *testing.T, r *release) *installFixture {
 			busy--
 			return busy < 0, "a chat is running", nil
 		},
-		Backup:   func(_ context.Context, path string) error { return os.WriteFile(path, []byte("old schema"), 0o600) },
+		Backup:   func(_ context.Context, path string) error { return os.WriteFile(path, []byte("old schema"), 0o644) },
 		Restart:  func() { f.restarts <- struct{}{} },
 		IdlePoll: 5 * time.Millisecond,
 	}
@@ -190,6 +190,9 @@ func TestInstallSwapsInAVerifiedRelease(t *testing.T) {
 	p, ok, err := readPending(f.in.Dir)
 	if err != nil || !ok || p.State != StateSwapped || p.From != "v1.0.0" || p.To != "v1.1.0" || read(t, p.Backup) != "old schema" {
 		t.Fatalf("record %+v %v %v", p, ok, err)
+	}
+	if fi, err := os.Stat(p.Backup); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Errorf("the backup isn't owner-only: %v %v", fi.Mode(), err)
 	}
 	f.in.Start(Release{Tag: "v1.1.0", Assets: r.assets()})
 	if len(f.restarts) != 0 {

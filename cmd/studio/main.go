@@ -446,7 +446,9 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	} else if err != nil {
 		return err
 	}
-	st, err := store.Open(ctx, p.DB())
+	// A database an older Studio made is copied before its migrations run, so that the older
+	// Studio can run again on the copy.
+	st, err := store.OpenBackedUp(ctx, p.DB(), store.Backups{Dir: p.Backups(), Reuse: resume.Backup(), Log: log})
 	if err != nil {
 		return err
 	}

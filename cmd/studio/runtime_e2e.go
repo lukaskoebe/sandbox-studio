@@ -85,6 +85,9 @@ func hostProbes() doctor.Probes {
 	p := doctor.HostProbes()
 	p.ImageCached = func(context.Context, string) (bool, error) { return true, nil }
 	p.ImagePullable = nil
+	// The e2e Studio runs no VMs, so the host's memory doesn't matter: a small CI runner's
+	// warning would change what the pages show.
+	p.Memory = func() (uint64, error) { return 16 << 30, nil }
 	return p
 }
 

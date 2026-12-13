@@ -100,6 +100,25 @@ When a computer's disk is nearly full, the strip above its screen or chat says s
 
 Studio keeps the key to your secrets in the OS keychain. On Linux the keychain usually unlocks when you log in on the desktop, so after a restart of the machine with only SSH logins it stays locked. Studio then waits instead of starting, and its page says **Unlock your keychain**. Log in on the machine's desktop, or unlock the keychain another way, and Studio starts by itself; the page goes on with your session. **Retry** asks the keychain again at most every 15 seconds, which may show its password prompt on the desktop, and five times in all while it stays locked; after that, unlock it on the desktop. A Studio that waits like this right after an update isn't undone for waiting: the 15 minutes an update has to start count from when the keychain unlocks.
 
+## Go back to an older version of Studio
+
+Before a new version of Studio upgrades its database, it keeps a copy of the database as it was, in the `backups` folder of the [data directory](../getting-started/#where-studio-stores-data), named like `studio-before-schema-98-to-112-20261213T101500Z.db`. The first number is the schema of the database in the copy, which is the schema of the version you upgraded from. Studio keeps the newest copy from each of the last three schemas it upgraded from, and the copy from the oldest schema. If Studio can't make the copy because the disk is too full, it doesn't start and says how much space it needs: free some space and start it again.
+
+An older Studio refuses a database that a newer one upgraded. To go back:
+
+1. Stop Studio, for example with `studio quit`.
+2. Install the older version. With the install script, name the version:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/lukaskoebe/sandbox-studio/main/install.sh | SANDBOX_STUDIO_VERSION=v0.42.0 SANDBOX_STUDIO_ALLOW_DOWNGRADE=1 sh
+   ```
+
+3. Start it. It stops with "the database is from a newer version of Studio (schema 112; this one knows 98)". The number after "this one knows" is its schema: use the newest copy in `backups` whose name starts with `studio-before-schema-98-`. Versions after 0.43 name that file in the message. Without a copy from that schema, the newest from a lower schema works too, and holds fewer of your changes.
+4. Stop Studio if it keeps trying to start, copy that file over `studio.db` in the data directory, and delete `studio.db-wal` and `studio.db-shm` there if they exist.
+5. Start the older Studio again.
+
+Changes made in Studio since the copy, such as new chats and settings, are lost. An update from **Settings → Updates** that doesn't start goes back by itself.
+
 ## Move the data directory
 
 Set `SANDBOX_STUDIO_HOME` before starting Studio. Moving the data directory also means moving the key material needed to decrypt the vault; keep the directory and its OS keychain entry together. Do not copy only the catalog database.
