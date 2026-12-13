@@ -183,8 +183,10 @@ type Options struct {
 const LowDisk = 5 << 30
 
 // LowMemory is the host memory below which the memory check warns: a computer takes
-// resources.DefaultMemoryMiB by default, and a teammate's browser takes more besides.
-const LowMemory = 8 << 30
+// resources.DefaultMemoryMiB by default, and a teammate's browser takes more besides. A
+// machine sold with 8 GB reports about 7.6 GiB, the firmware and graphics keeping the rest,
+// and passes.
+const LowMemory = 7 << 30
 
 // Run performs every check and returns the report.
 func Run(ctx context.Context, p Probes, o Options) Report {
@@ -346,9 +348,10 @@ func msbCommand(p Probes) string {
 // self repair, moves them.
 func checkStorage(ctx context.Context, p Probes) Check {
 	c := Check{ID: "msb-storage", Name: "Sandbox storage", Status: OK, Message: "microsandbox keeps every sandbox's disks in its current layout"}
-	// Before Studio first starts there is no msb to ask, and no disks yet.
+	// Before Studio first starts there is no msb to ask, and no disks yet. An install without
+	// the msb Studio needs is asked all the same, and says what's wrong.
 	if p.MSBPath != nil {
-		if _, err := p.MSBPath(); err != nil {
+		if _, err := p.MSBPath(); errors.Is(err, fs.ErrNotExist) {
 			return c.with(OK, "not checked: microsandbox isn't installed yet; Studio installs it on first start", "")
 		}
 	}

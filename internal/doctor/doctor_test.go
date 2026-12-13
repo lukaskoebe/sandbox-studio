@@ -434,6 +434,11 @@ func TestMemory(t *testing.T) {
 	if c := find(t, Run(context.Background(), p, opts), "memory"); c.Status != OK || c.Message != "16.0 GB of memory." {
 		t.Fatalf("16 GiB: %+v", c)
 	}
+	// A machine sold with 8 GB reports a little less.
+	p.Memory = func() (uint64, error) { return 7800 << 20, nil }
+	if c := find(t, Run(context.Background(), p, opts), "memory"); c.Status != OK || c.Message != "7.6 GB of memory." {
+		t.Fatalf("8 GB machine: %+v", c)
+	}
 	p.Memory = func() (uint64, error) { return 0, errors.New("no sysctl") }
 	if c := find(t, Run(context.Background(), p, opts), "memory"); c.Status != Warn || !strings.Contains(c.Message, "no sysctl") {
 		t.Fatalf("unknown: %+v", c)
@@ -455,5 +460,12 @@ func TestStorageBeforeMSBIsInstalled(t *testing.T) {
 	c := find(t, Run(context.Background(), p, opts), "msb-storage")
 	if c.Status != OK || !strings.Contains(c.Message, "isn't installed yet") {
 		t.Fatalf("storage: %+v", c)
+	}
+	// An install without the msb Studio needs is asked, and the row says what went wrong.
+	p.MSBPath = func() (string, error) { return "", errors.New("runtime not installed: msb 0.8.3") }
+	p.Storage = func(context.Context) ([]StorageIssue, error) { return nil, errors.New("io error") }
+	c = find(t, Run(context.Background(), p, opts), "msb-storage")
+	if c.Status != Warn || !strings.Contains(c.Message, "io error") {
+		t.Fatalf("storage with another msb: %+v", c)
 	}
 }
