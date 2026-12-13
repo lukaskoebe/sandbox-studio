@@ -138,10 +138,9 @@ none on its own.
 
 ## The memory panel
 
-The panel shows the same structure ([feedback plan](feedback-v0.8.md#one-memory-panel)):
+The panel shows the same structure:
 pages render as markdown with their links clickable, **Linked from** under each page, the
 index as the Pages list, and lint findings under **Needs you**.
-Mockups H and I in the "Studio feedback mockups" artifact show both.
 
 ## Phases
 
@@ -155,7 +154,7 @@ Each phase adds cases to the retrieval eval ([memory](../memory.md#retrieval-eva
 adds cases where the answer is on a page linked from the hit. Phase 3 adds a scripted session
 that should update two pages and link them.
 
-**Built** on `feedback-v0.8`, all five phases ([memory](../memory.md#links)), with these
+**Built** in v0.9.0, all five phases ([memory](../memory.md#links)), with these
 changes from the plan:
 
 - **No links table.** Links are read from the text whenever a page, a list, the lint or a

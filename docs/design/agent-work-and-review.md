@@ -1,7 +1,7 @@
 # Agents' own schedules, background work, readable reviews and suggestions (plan)
 
-Status: plan, approved to build on 2026-12-08 after a review by Fable, whose findings are folded
-in below. The small items of the same feedback round are fixed directly; this covers the larger
+Status: plan, approved to build on 2026-12-08 after a review, whose findings are folded in
+below. Smaller feedback items of the same time were fixed directly; this covers the larger
 ones, each as one general mechanism rather than a fix per server, harness or page.
 
 | # | Feedback | Section |
@@ -14,7 +14,7 @@ ones, each as one general mechanism rather than a fix per server, harness or pag
 | 6 | Agents linking to places in Studio | [Links](#6-links-into-studio) |
 | 7 | Configuration changes through the agent, marked as suggestions | [Suggested changes](#7-suggested-changes) |
 | 8 | The Teammate desk is hard to read with a card per thread | [The desk](#8-the-desk-as-one-list) |
-| 9 | What's left for dots | [Dots](#9-dots-whats-left) |
+| 9 | What's left for an always-on agent | [Always-on](#9-always-on-agents-whats-left) |
 
 The sections are in build order.
 
@@ -262,7 +262,7 @@ schedule waits in a `task.schedule` card until the user approves.
   watch and job messages, and Claude Code's own unprompted turns, 48 a day by default. Past it,
   they wait for a card "Atlas has used its 48 turns of the day" with Allow 24 more. The budget is
   a step-up setting.
-- "Schedule without asking" is left for dots stage 1's rules, where it is one of the outcomes.
+- "Schedule without asking" is left for the rules of section 9, where it is one of the outcomes.
 
 **Effort:** part 1 small, part 2 small, part 3 medium.
 
@@ -394,13 +394,14 @@ open on its last lines with Open thread and Stop. Differences from the mockup:
   `home.tsx`), section 2's and 5's badges in a row's `badges` (`RowBadge` in `inbox.tsx`), and
   a thread whose jobs run can move to Working in `deskGroup` (`lib/threads.ts`).
 
-## 9. Dots, what's left
+## 9. Always-on agents, what's left
 
-Built: MCP scripting and watches, remote access with passkeys, the phone. Left, from
-[dots-comparison.md](dots-comparison.md): stage 1's rules in plain words and one reviewer for
-browser actions, MCP calls, messages and pushes, Lead dispatching within the rules, and event
-triggers (section 5 gives it reminders, proposed schedules and a budget); stage 2's read-only
-runs; stage 3's laptop as a computer; stage 4's notifications, channels, voice and always-on.
+An agent that works towards the user's goals around the clock, within rules the user writes.
+Built: MCP scripting and watches, remote access with passkeys, the phone. Left: rules in plain
+words and one reviewer for browser actions, MCP calls, messages and pushes, Lead dispatching
+within the rules, and event triggers (section 5 gives it reminders, proposed schedules and a
+budget); read-only runs; the user's laptop as a computer; notifications, channels, voice and
+always-on.
 
 ## Cut
 

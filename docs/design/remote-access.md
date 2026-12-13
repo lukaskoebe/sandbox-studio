@@ -5,9 +5,8 @@ Status: stages 0, 1 and 2 built, 2026-12-06; where the build differs from this p
 terminal client, revocable browser sessions and own certificate are built too
 ([As built (stage 3, clients)](#as-built-stage-3-clients),
 [As built (stage 3, server)](#as-built-stage-3-server)); the desktop app and previews on a device
-are still proposals. It comes from the user's request of 2026-12-05:
-"create a plan for securely remote controlling sandbox-studio via the network. (should also work on
-my local home network)". Line numbers are from `main` at 2a859f4a. **Unverified** marks what nobody
+are still proposals. It comes from a feature request of 2026-12-05: control Studio securely over
+the network, the home network included. Line numbers are from `main` at 2a859f4a. **Unverified** marks what nobody
 has run, or read in a primary source, yet.
 
 ## Goal

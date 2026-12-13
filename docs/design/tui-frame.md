@@ -5,8 +5,8 @@ the computer's Terminal, Files, Changes, Browser and Details tabs, comments on t
 a diff, Search Studio, and `/` commands and `@` files in the composer. [tui.md](../tui.md#the-frame)
 describes it as it is.
 It replaces Home as a sidebar and a pane ([tui-home-panes.md](tui-home-panes.md)) and the
-sessions on Home ([tui-sessions.md](tui-sessions.md)). It is mock A of the TUI revamp, with
-mock B's inbox as its Home. Every phase of the plan is built.
+sessions on Home ([tui-sessions.md](tui-sessions.md)). It is the first of the revamp's layout mockups (A),
+with the second's (B) inbox as its Home. Every phase of the plan is built.
 
 Where the build differs from the text below:
 

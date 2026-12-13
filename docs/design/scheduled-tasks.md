@@ -307,8 +307,8 @@ has, and with `--remove` proposes taking it away.
   `awaiting approval` and the approval ID.
 - The user editing the times of a teammate's schedule makes it the user's; pausing it or making
   it quiet keeps it the teammate's.
-- "Schedule without asking" is not built; it is one of the outcomes of the rules of dots stage
-  1 ([agent-work-and-review.md](agent-work-and-review.md#9-dots-whats-left)).
+- "Schedule without asking" is not built; it is one of the outcomes of the rules for an
+  always-on agent ([agent-work-and-review.md](agent-work-and-review.md#9-always-on-agents-whats-left)).
 
 ## Turn budget
 

@@ -1,6 +1,6 @@
 # Design: GitHub, HTTPS and SSH git remotes
 
-Status: built (stages 1 to 3, 2026-10-11); the acceptance checks in §5 need the user.
+Status: built (stages 1 to 3, 2026-10-11); the acceptance checks in §5 need real forge accounts and are still to be run.
 Extends [git review](../git-review.md). Deviations: the migration is
 `019_git_remotes.sql` (018 went to teammates) and also adds `public_key` and
 `host_key_offered`; re-pinning is `PUT …/forges/{id}/host-key`. The v0 spike passed: v0

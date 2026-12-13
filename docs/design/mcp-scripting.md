@@ -1,7 +1,7 @@
 # MCP scripting, limits and watches (design)
 
-Status: built 2026-12-07, released in v0.37.0. The owner approved the design on 2026-12-07 and then
-allowed one new Go dependency for the watches' conditions (gojq, see
+Status: built 2026-12-07, released in v0.37.0. The design was approved on 2026-12-07, along with
+one new Go dependency for the watches' conditions (gojq, see
 [Conditions](#conditions)). Package `internal/mcp` (`limits.go`, `script.go`, `watch.go`,
 `watchjq.go`), the command in `internal/agentcall` (`mcpscript.go`, `mcpwatch.go`). The user
 guide is `site/src/content/docs/mcp-servers.md`; the reference is [mcp.md](../mcp.md) and
@@ -17,8 +17,8 @@ harness's MCP client, and can have Studio watch a tool for them:
   browser` (the A/B run in [agent-cli.md](../agent-cli.md#browser) found loops 3.5× cheaper).
 - **Watches.** `studio mcp watch` has Studio call a read tool every so often, on the host, and
   wake the agent's chat when the answer changes: no agent polls in a loop, and a computer can
-  be off meanwhile. It's the first piece of the "wake-ups and events" of stage 1 in
-  [dots-comparison.md](dots-comparison.md#stage-1-a-primary-agent-within-your-rules).
+  be off meanwhile. It's the first piece of the wake-ups and events an always-on agent
+  needs ([agent-work-and-review.md](agent-work-and-review.md#9-always-on-agents-whats-left)).
 - **Limits.** Every path to a server, scripts included, is held by rate limits, so a loop
   gone wrong can't flood a tracker or burn its quota.
 
@@ -211,7 +211,7 @@ JQ] [--note TEXT] [--wait]` (`mcp_watch`). Studio makes the calls, on the host, 
 ## Conditions
 
 The condition is jq, through [gojq](https://github.com/itchyny/gojq) (pure Go, MIT, v0.12.20),
-the one new dependency, which the owner allowed for this on 2026-12-07. It brings one module of
+the one new dependency, allowed for this on 2026-12-07. It brings one module of
 its own, `itchyny/timefmt-go` (MIT), for `strftime` and friends. A dotted path and a regular
 expression were the first plan; jq covers both (`.messages[0].id`, `test("deployed")`) and
 whatever an agent needs past them, with one syntax agents already know.

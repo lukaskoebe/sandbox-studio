@@ -1,8 +1,6 @@
 # A teammate and their computer (design)
 
-Status: building (2026-10-24), on branch `h-teammate-computer`. Chosen from the hierarchy mockups
-(round 3, mock H, `bin/hierarchy-ui/h-computer.html`; write-up in
-`bin/hierarchy-ui/notes/round3-h.md`).
+Status: built (2026-10-24), chosen from several layout mockups ("H" below).
 
 The teammate's page had five tabs (Conversation, Tasks, Memory, Browser, Settings) and a rail, and
 each of the teammate's sandboxes had a page of its own with chats, terminals and reviews as tabs,
@@ -19,7 +17,7 @@ that opens from the name. A plain sandbox is the same screen at full width.
 There are two: **teammate (or plain computer) → thread**. Everything else is a state of the same
 page, kept in the URL as search params so Back, Forward and links work.
 
-On a wide screen the page has three states (mocks J2 and J3 of the 2026-11-14 hierarchy round):
+On a wide screen the page has three states (reworked on 2026-11-14):
 
 - **Home**: no thread and no tab. The home takes the page: the Now card on top (what waits for
   you, what it works on), then the threads, newest first, with the teammate's

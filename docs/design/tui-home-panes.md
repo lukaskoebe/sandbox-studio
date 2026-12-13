@@ -5,8 +5,8 @@ What follows is the design as it was.
 
 Status: built (2026-10-18), the banner reworked the same day, and replaced on 2026-11-18; the
 pane is now [the computer](../tui.md#the-computer). It follows
-[tui-sessions.md](tui-sessions.md), which put every session one key away, and is mock A2 of the
-layout proposals: a sidebar of sandboxes with their sessions, and beside it the selected
+[tui-sessions.md](tui-sessions.md), which put every session one key away, and is the second variant of the first
+layout proposal (A2): a sidebar of sandboxes with their sessions, and beside it the selected
 session as it runs, as herdr shows its agents.
 
 ## 1. Why

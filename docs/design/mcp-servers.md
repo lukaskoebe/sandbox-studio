@@ -1,7 +1,7 @@
 # MCP servers that Studio owns (design)
 
-Status: proposal, 2026-12-05. Nothing is built. It's queued after v0.34.0, from the user's request of
-2026-12-05. The user's answers of 2026-12-05 are in: D1 as recommended (asked for a recommendation), D5
+Status: proposal, 2026-12-05. Nothing is built. It's queued after v0.34.0, from a feature request of
+2026-12-05. The decisions of 2026-12-05 are in: D1 as recommended, D5
 changed to "listed, calls at Review", D10 changed to "upgrade OpenCode first", D11 "not yet". Spike S-M4
 is done (go-sdk), and S14 (docs/spikes.md) ran S-M1 and S-M2 on the host. Stage 1's server side is built
 (docs/mcp.md); its UI is not. The research is in `mcp-research.md` next to this file. Line numbers are from `main` at
@@ -674,21 +674,21 @@ broker](#companion-programs-in-the-broker) and [mcp.md](../mcp.md#companion-prog
 | A companion download that changes under its address | Its SHA-256 is pinned at the first install, or given; a reinstall that finds another hash fails |
 | A companion's terminal showing a login code | Only on the server's page, at the login window's step-up tier; never a shell, and never to an agent |
 
-## Decisions for the user
+## Decisions
 
 Each one has a recommended answer.
 
 - **D1. Studio terminates MCP and is the client for remote servers,** instead of a proxy that adds the
-  header. *Yes:* tokens never leave Studio, the protocol eras get translated, and there's one gate. The
-  user asked for a recommendation; S-M4 makes this cheaper than feared, since go-sdk does both sides.
+  header. *Yes:* tokens never leave Studio, the protocol eras get translated, and there's one gate.
+  S-M4 makes this cheaper than feared, since go-sdk does both sides.
 - **D2. One broker VM per stdio server,** shared by its computers, with a process per computer.
   *Yes*, rather than one broker per environment.
-- **D3. stdio secrets: the value in the broker by default** (your order), with a placeholder switch per
+- **D3. stdio secrets: the value in the broker by default** (as requested), with a placeholder switch per
   server that's on for tested templates. Write-gating comes later. *Yes.*
 - **D4. A review holds the call for 30 s, then queues it,** and the result comes through
   `studio wait`. *Yes.* Always-sync runs into timeouts, and always-async slows down quick yeses.
-- **D5. New or changed tools are listed at once, at Review,** with a diff card. *Decided 2026-12-05:*
-  the user chose this over keeping them hidden until accepted.
+- **D5. New or changed tools are listed at once, at Review,** with a diff card. *Decided 2026-12-05,*
+  over keeping them hidden until accepted.
 - **D6. Brokers ask for every host no rule covers, whatever the level.** No curated list, and no AI
   reviewer for broker hosts or `mcp.call`. *Yes.*
 - **D7. Tools only at first.** Resources, prompts and elicitation (as cards) come later; sampling isn't

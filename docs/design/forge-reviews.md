@@ -7,7 +7,6 @@ they approve. The forge's token stays on the host, as it does for pushes and pul
 
 Forgejo (and Gitea, which shares its API) comes first. GitHub follows with the same tools.
 GitLab's merge requests work differently and come last.
-The card and the review page are mockup E in the "Studio feedback mockups" artifact.
 
 ## Decisions
 
@@ -115,7 +114,7 @@ who will merge it. Changing that is a separate decision.
    a local Studio can't be reached from the forge. M.
 5. GitLab. M.
 
-**Built** on `feedback-v0.8` ([pull request reviews](../git-review.md#pull-request-reviews)):
+**Built** in v0.9.0 ([pull request reviews](../git-review.md#pull-request-reviews)):
 phases 1 and 3, and the attribution line of phase 2, off by default and remembered per
 teammate in the browser. The mirror needs nothing: `git fetch origin pull/<n>/head` already
 goes to the forge. The review also asks the forge whether the pull request moved since the

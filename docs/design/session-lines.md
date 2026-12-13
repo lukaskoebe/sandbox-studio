@@ -39,7 +39,7 @@ afternoon took the inner lane and every later terminal crossed it twice.
 
 ## Pulse: how busy, and what is worth a word
 
-A branch widens either side of its lane with how busy its session was (mock L4, "Pulse"):
+A branch widens either side of its lane with how busy its session was ("Pulse"):
 
 | Branch | Counts | Errors (red ticks) |
 |---|---|---|

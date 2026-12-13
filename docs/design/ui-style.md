@@ -86,7 +86,7 @@ and 2.7:1). The word carries those states, so the dots stay as they are.
   address of its own that can be linked. A git review is not one of them: Review opens it on
   its computer's Changes tab.
 - **Approvals.** Every kind is the same row (`NeedsYouRow` in `components/needs-you.tsx`;
-  2026-11-20 round, item 7, mock A1), on Home, a teammate's home, Network and in the top bar:
+  since 2026-11-20), on Home, a teammate's home, Network and in the top bar:
   a first line of the kind (its icon in the label's grey at the letters' size, then the kind
   word in small capitals, `KindLabel`), the owner's avatar and name, then source,
   environment and age in muted text, and for a held connection the time left at its right;
@@ -99,7 +99,7 @@ and 2.7:1). The word carries those states, so the dots stay as they are.
   in place with every choice the old card had, and Show less folds it. Hue stays off rows.
 - **Approvals in the top bar.** The breadcrumb row ends with "N need you", a small outline
   button with the count chip (`WaitingCount`) and a caret, on every page and at every width
-  (`ApprovalsButton` in `approval-stack.tsx`; 2026-11-20 round, mock 6 A). It replaced a pill
+  (`ApprovalsButton` in `approval-stack.tsx`; since 2026-11-20). It replaced a pill
   that floated bottom right, which covered a terminal's last lines, table rows and a composer's
   Send, and whose open cards covered half the page. Click opens a compact list under the bar,
   as menus do, and a click outside or Escape closes it. It lists the same rows as Home
