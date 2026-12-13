@@ -155,8 +155,13 @@ Each run of the workflow:
    notarized and stapled when the signing secrets are set, else unsigned with a warning on the
    run), `LICENSE`, `THIRD_PARTY_NOTICES` and `README.md`, and on Windows also `studiow.exe`,
    the tray launcher. It writes `checksums.txt`, adds build provenance
-   attestations, and creates the GitHub release with generated notes. Only a tag's run does
-   this; a release branch's run keeps the archives as workflow artifacts.
+   attestations, and creates the GitHub release. Its notes start with the tag's section of
+   `CHANGELOG.md` (from `## vX.Y.Z — date` to the next `## `; a missing section is a warning
+   on the run), then the install line, the image digests and how to verify the downloads,
+   then GitHub's generated notes. A release is never marked as a pre-release unless its tag
+   has a `-` (`v0.44.0-rc.1`), since `install.sh` and the updater take the latest release.
+   Only a tag's run does this; a release branch's run keeps the archives as workflow
+   artifacts.
 
 [`install.sh`](../install.sh) depends on those names: it downloads
 `sandbox-studio_<tag>_<os>_<arch>.tar.gz` and `checksums.txt` from the release, so keep them
