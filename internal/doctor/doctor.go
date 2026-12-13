@@ -122,6 +122,10 @@ type Probes struct {
 	PortFree func(addr string) error
 	// Memory returns the host's total memory in bytes.
 	Memory func() (uint64, error)
+	// OOMKillers lists the out-of-memory killers running in user space (Linux).
+	OOMKillers func() ([]OOMKiller, error)
+	// MemInfo reads the host's memory and swap (Linux).
+	MemInfo func() (MemInfo, error)
 
 	// SSHAgent reports how many keys the host's SSH agent holds, or why Studio can't reach
 	// it and how to fix that.
@@ -211,6 +215,9 @@ func Run(ctx context.Context, p Probes, o Options) Report {
 	checks = append(checks, checkData(p, o.DataDir)...)
 	if p.Memory != nil {
 		checks = append(checks, checkMemory(p))
+	}
+	if p.OOMKillers != nil {
+		checks = append(checks, checkOOM(p))
 	}
 	for _, addr := range o.Ports {
 		checks = append(checks, checkPort(p, addr, o.Owned[addr]))
