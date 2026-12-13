@@ -7,7 +7,7 @@ Studio answers only on the computer it runs on. There are three ways to use it f
 
 - **From a laptop:** an SSH tunnel gives you all of Studio, previews and DevTools included. Nothing to turn on.
 - **From a phone or tablet:** turn on remote access, and pair the device. It follows your teammates, chats and approves, in its own browser, on your home Wi-Fi or over your router's VPN.
-- **From another computer's terminal:** with remote access on, [pair the terminal](#from-another-computers-terminal) once, then run `studio tui` and the sandbox commands against that Studio.
+- **From another computer's terminal:** with remote access on, [pair the terminal](#from-another-computers-terminal) once, then run `studio tui` and the CLI's commands against that Studio.
 
 ## From a laptop, through SSH
 

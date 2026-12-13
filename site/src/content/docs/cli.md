@@ -25,29 +25,30 @@ The session cookie is set after the first navigation in fixtures.ts, so a fast p
 | Command | Does |
 |---|---|
 | `studio ls` | Lists the computers. |
-| `studio show <sandbox>` | Shows one computer: status, teammate, template, resources. |
-| `studio start <sandbox>` | Starts a computer, or resumes it when it is suspended. |
-| `studio stop <sandbox>` | Stops a computer. Its disks stay. |
-| `studio suspend <sandbox>`, `studio resume <sandbox>` | Suspends a computer with its memory, and resumes it where it was. |
+| `studio show <computer>` | Shows one computer: status, teammate, template, resources. |
+| `studio start <computer>` | Starts a computer, or resumes it when it is suspended. |
+| `studio stop <computer>` | Stops a computer. Its disks stay. |
+| `studio suspend <computer>`, `studio resume <computer>` | Suspends a computer with its memory, and resumes it where it was. |
 | `studio create <name>` | Creates a computer and waits until it runs. `--teammate Finn` gives it an owner, `--template node@3` starts from a template, `--cpus` and `--memory` (in GiB) size it, and `--no-wait` returns once Studio has accepted it. A template sets the resources, so `--cpus` and `--memory` don't go with `--template`. |
-| `studio fork <sandbox> <name>` | Forks a computer into a new one with a copy of its disks, and waits until it runs, unless `--no-wait`. |
-| `studio rm <sandbox>` | Deletes a computer and its disks. Asks for its name first. |
-| `studio shell <sandbox> [terminal]` | Opens the computer's main terminal in yours, or the one you name, such as an agent's (`claude`). `Ctrl-]` detaches; the terminal keeps running. When an approval of the computer arrives, the title says so and the bell rings, and `Ctrl-]` asks about it instead: for a network request, `o` allows it once, `y` allows it and `n` denies it; other requests are answered in `studio tui` or the browser. `enter` returns to the terminal, and `q` detaches. |
-| `studio ask <sandbox> <prompt>` | Asks the computer's teammate and prints the answer as it comes. `--quiet` prints only the answer, without the tool calls on standard error. |
+| `studio fork <computer> <name>` | Forks a computer into a new one with a copy of its disks, and waits until it runs, unless `--no-wait`. |
+| `studio rm <computer>` | Deletes a computer and its disks. Asks for its name first. |
+| `studio shell <computer> [terminal]` | Opens the computer's main terminal in yours, or the one you name, such as an agent's (`claude`). `Ctrl-]` detaches; the terminal keeps running. When an approval of the computer arrives, the title says so and the bell rings, and `Ctrl-]` asks about it instead: for a network request, `o` allows it once, `y` allows it and `n` denies it; other requests are answered in `studio tui` or the browser. `enter` returns to the terminal, and `q` detaches. |
+| `studio ask <computer> <prompt>` | Asks the computer's teammate and prints the answer as it comes. `--quiet` prints only the answer, without the tool calls on standard error. |
 | `studio approvals` | Lists what is waiting for you, in every environment. |
 | `studio allow <host>` | Allows a host ahead of any request, with a rule: for good, or `--for 1h` for a time. `<host>:443,8443` names its ports. `--sandbox` or `--teammate` limits whom it covers; `--method`, `--path` and `--browser` limit what; `--note` keeps a note on the rule. |
 | `studio unknown [ask\|deny]` | Shows or sets what happens to a request nothing has answered: `ask` holds it and asks you, `deny` fails it at once, for an environment nobody watches. |
 | `studio answers` | Lists the standing answers of the environment: what is allowed or denied without asking, whom it covers and until when. |
 | `studio revoke <id>` | Removes a standing answer, so what it covered asks again. |
 | `studio approve <id>`, `studio deny <id>` | Decides an approval. `--once` answers a network request without a rule, `--for 1h` makes a rule that ends after that time, or allows a browser action, an MCP tool or credentials for that long, `--scope sandbox`, `teammate` or `environment` sets the rule's scope, and `--sandboxes` lets a browser request's rule cover the computers too. A computer's write to a host of the curated list gets a rule for writes like it, such as `POST /repos/*`, as on its card. A git push shows its branch, commits and file counts and asks before it pushes; `--yes` skips the question, and a push that rewrites its branch also needs `--force`. |
-| `studio checkpoints <sandbox>` | Lists a computer's checkpoints. |
-| `studio checkpoint <sandbox> [name]` | Saves a checkpoint. Without a name, it is named after the time. |
-| `studio restore <sandbox> <checkpoint>` | Puts a computer back to a checkpoint. Asks first. Studio refuses it for now, because the current runtime cannot restore checkpoints. |
+| `studio checkpoints <computer>` | Lists a computer's checkpoints. |
+| `studio checkpoint <computer> [name]` | Saves a checkpoint. Without a name, it is named after the time. |
 | `studio envs` | Lists the environments. |
 
 `studio help` (or `studio -h`, `studio --help`) lists every command, Studio's own included,
 and its flags. `studio help <command>` or `studio <command> -h` shows a command's arguments
-and flags. `<sandbox>` is a computer's name or ID.
+and flags. `<computer>` is a computer's name or ID.
+
+The CLI still says sandbox in places, where scripts depend on it: flags such as `--sandbox`, `--sandboxes` and `--scope sandbox`, and the JSON that `--json` prints. A sandbox there is a computer. `studio restore` is left out of the help until [restoring checkpoints](../checkpoints/#restore-is-currently-unavailable) comes, in a later release.
 
 ## Studio's own commands
 
@@ -56,7 +57,7 @@ Unlike the commands above, these work without a running Studio, except `login-ur
 | Command | Does |
 |---|---|
 | `studio` | Starts Studio, prints a one-time login link and, in a terminal, opens it in the browser; `-no-browser` leaves it printed. If Studio already runs with the same data directory, it opens that one instead and exits. |
-| `studio doctor` | Checks that this machine can run Studio and says how to fix what can't: virtualization (KVM, Hypervisor.framework or Windows Hypervisor Platform), the microsandbox runtime, the base image, the data directory, free disk space, the host's memory (a warning under 7 GiB, so a machine sold with 8 GB passes), the port, the SSH agent, the memory model, microsandbox's database, the sandbox VMs, leftover VMs and the sandboxes' storage. Exits 1 if a check fails. **Settings → Runtime** shows the same checks. |
+| `studio doctor` | Checks that this machine can run Studio and says how to fix what can't: virtualization (KVM, Hypervisor.framework or Windows Hypervisor Platform), the microsandbox runtime, the base image, the data directory, free disk space, the host's memory (a warning under 7 GiB, so a machine sold with 8 GB passes), the port, the SSH agent, the memory model, microsandbox's database, the computers' VMs, leftover VMs and the computers' storage. Exits 1 if a check fails. **Settings → Runtime** shows the same checks. |
 | `studio login-url` | Prints a fresh one-time login link for the running Studio. |
 | `studio tui` | Opens the [terminal UI](../tui/). |
 | `studio pair [-name <name>] [<address>]` | Pairs this computer with another computer's Studio, so `studio -connect <name> tui` and the commands above reach it. Without an address it lists the pairings. See [Remote access](../remote-access/#from-another-computers-terminal). |

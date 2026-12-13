@@ -17,13 +17,27 @@ If creating a computer or signing in says that `ghcr.io` refused the login saved
 
 **Settings → Diagnostics** runs the host checks and creates a report to paste into an issue: Studio's and microsandbox's versions, the system, the checks, how many computers, chats, teammates and MCP servers you have, and the last 500 lines of Studio's log. Before you see it, Studio replaces names, hosts, paths, addresses and emails, each value with the same stand-in everywhere, such as `<host-1>`. **Copy** or **Save…** it; Studio sends it nowhere. Read it before you share it: the replacing is a best effort. The report can only be created on the computer Studio runs on.
 
+## Find Studio's log
+
+Where Studio's log goes depends on how it was started:
+
+| Studio started | Its log |
+| --- | --- |
+| At login on Linux (**Start at login**, or `studio autostart enable`) | The systemd user journal: `journalctl --user -u sandbox-studio` |
+| At login on macOS | `~/Library/Logs/Sandbox Studio.log` |
+| In the background on Linux or macOS, by the Studio app, `studio app` or `studio restart`, when it doesn't start at login | `logs/studio.log` in the [data directory](../getting-started/#where-studio-stores-data) |
+| With `studio` in a terminal on Linux or macOS | That terminal |
+| On Windows, however it started | `%LOCALAPPDATA%\Sandbox Studio\logs\studio.log`; a console window shows only warnings and errors |
+
+The [Studio app](../getting-started/#studio-in-a-window-of-its-own) keeps its own log, `logs/studio-app.log` in the data directory. On Windows, **Logs** in the tray icon's menu shows `studio.log` in Explorer, and a start moves a `studio.log` over 10 MB to `studio.log.1`. The report under **Settings → Diagnostics** holds the last 500 lines of the log, whichever way Studio started.
+
 ## Studio stops answering on Windows
 
 A double-clicked `studio.exe` or `studiow.exe` runs Studio in the background, with the Studio app or the tray icon. Started from a terminal, or without the app and `studiow.exe` next to it, Studio runs in that console window, which must stay open: closing it stops Studio. Studio turns off the console's selection mode (QuickEdit), which used to freeze it after a click in the window. A page that lost Studio connects again by itself once Studio runs. The log is `%LOCALAPPDATA%\Sandbox Studio\logs\studio.log`.
 
 ## A computer says microsandbox lost its VM
 
-microsandbox keeps the record of each computer's VM in its own database, `~/.microsandbox/db/msb.db`. When Studio starts and finds that database damaged, it moves it aside as `msb.db.broken-<time>`, keeping it, and rebuilds it from the rows it can still read, even when the file's first page, which SQLite needs to read it at all, is lost ("file is not a database"). If it could read none, microsandbox starts with an empty list, and the computers it lost can't start, although their disks are kept. Each one's screen says so and offers **Repair**, which gives the VM a new record around the disks it kept, and `studio doctor`'s **Sandbox VMs** check names them. Studio also keeps backups of the database, as `msb.db.backup-<time>`.
+microsandbox keeps the record of each computer's VM in its own database, `~/.microsandbox/db/msb.db`. When Studio starts and finds that database damaged, it moves it aside as `msb.db.broken-<time>`, keeping it, and rebuilds it from the rows it can still read, even when the file's first page, which SQLite needs to read it at all, is lost ("file is not a database"). If it could read none, microsandbox starts with an empty list, and the computers it lost can't start, although their disks are kept. Each one's screen says so and offers **Repair**, which gives the VM a new record around the disks it kept, and `studio doctor`'s **Computer VMs** check names them. Studio also keeps backups of the database, as `msb.db.backup-<time>`.
 
 Studio doesn't repair the database while another process has it open, such as a computer's VM that kept running after Studio quit, or a second Studio: moving it aside under them damages the new one. Settings and `studio doctor` then name those processes; stop them, for example with `kill <pid>`, and start Studio again. Only one Studio runs on a microsandbox home: a second one, even with its own data directory, stops with an error. Give it a home of its own with `MSB_HOME`. Keep `~/.microsandbox/db` out of sync and backup tools that replace files while they are open.
 
@@ -78,7 +92,7 @@ A push waits on Home and in the computer's **Changes** tab under **Needs you**, 
 
 ## A checkpoint cannot be restored
 
-Restore waits on a fix in microsandbox ([#1736](https://github.com/superradcompany/microsandbox/issues/1736)). Checkpoints can be saved, renamed and deleted, but not restored yet. For a portable copy, [export](../sandboxes/#export-a-workspace) the computer: the file holds `/workspace` and the home, not Docker data or the environment's secrets.
+Saving works; restoring isn't available yet. It needs a newer microsandbox than the one Studio runs on, and comes in a later release (see [Checkpoints](../checkpoints/#restore-is-currently-unavailable)). Checkpoints can be saved, renamed and deleted, but not restored yet. For a portable copy, [export](../sandboxes/#export-a-workspace) the computer: the file holds `/workspace` and the home, not Docker data or the environment's secrets.
 
 ## A preview does not open
 
@@ -86,11 +100,11 @@ Confirm the computer is running, the server is listening on the port you selecte
 
 ## Checkpoints, forks or disk resizes fail after an upgrade
 
-A computer that was running while Studio upgraded microsandbox still runs as the version before, so checkpoints, forks and disk resizes fail until it restarts. Stop it and start it again; `studio doctor`'s **Sandbox storage** check names such computers.
+A computer that was running while Studio upgraded microsandbox still runs as the version before, so checkpoints, forks and disk resizes fail until it restarts. Stop it and start it again; `studio doctor`'s **Computer storage** check names such computers.
 
 ## Studio says a computer's disks must move
 
-microsandbox keeps computers' disks in a newer layout, and moves a computer's disks there as it starts. Where it can't do that by itself, mostly on macOS, `studio doctor`'s **Sandbox storage** check and a notice on Home and on **Computers** say so. **Move disks** in the notice stops those computers, moves their disks, keeping the originals, and starts again what ran. Remove any VMs that `studio doctor` lists under **Leftover VMs** first: microsandbox won't move disks while one seems to run. If it says microsandbox's folders can be written by other accounts, run the `chmod` command it prints, or restart Studio where microsandbox's home is a link.
+microsandbox keeps computers' disks in a newer layout, and moves a computer's disks there as it starts. Where it can't do that by itself, mostly on macOS, `studio doctor`'s **Computer storage** check and a notice on Home and on **Computers** say so. **Move disks** in the notice stops those computers, moves their disks, keeping the originals, and starts again what ran. Remove any VMs that `studio doctor` lists under **Leftover VMs** first: microsandbox won't move disks while one seems to run. If it says microsandbox's folders can be written by other accounts, run the `chmod` command it prints, or restart Studio where microsandbox's home is a link.
 
 ## A disk is full
 
@@ -99,6 +113,26 @@ When a computer's disk is nearly full, the strip above its screen or chat says s
 ## Studio asks you to unlock your keychain
 
 Studio keeps the key to your secrets in the OS keychain. On Linux the keychain usually unlocks when you log in on the desktop, so after a restart of the machine with only SSH logins it stays locked. Studio then waits instead of starting, and its page says **Unlock your keychain**. Log in on the machine's desktop, or unlock the keychain another way, and Studio starts by itself; the page goes on with your session. **Retry** asks the keychain again at most every 15 seconds, which may show its password prompt on the desktop, and five times in all while it stays locked; after that, unlock it on the desktop. A Studio that waits like this right after an update isn't undone for waiting: the 15 minutes an update has to start count from when the keychain unlocks.
+
+## Back up and restore Studio
+
+Studio keeps what you made in two places, and needs one key besides:
+
+- **Studio's [data directory](../getting-started/#where-studio-stores-data).** It holds the database `studio.db`, with your environments, teammates, rules, chats, memory and sealed secrets, and the folders beside it: pushes waiting for review, teammates' own repositories, templates, the copies of the database in `backups`, and the logs.
+- **The key that unseals your secrets.** Where the OS has a keychain, it is an entry there named `Sandbox Studio`, with the account `master-key-` and a number for this install: in Keychain Access on macOS, in Credential Manager on Windows, and in the Secret Service keyring, such as GNOME Keyring, on Linux. Without a keychain, it is the file `vault.key` in the data directory. Studio won't start with a database whose key it can't find.
+- **The computers' disks.** microsandbox keeps them in its own home, `~/.microsandbox` (`%USERPROFILE%\.microsandbox` on Windows, or `MSB_HOME` when it is set): the disks and checkpoints under `sandboxes`, and its record of each VM in `db/msb.db`. They are separate from Studio's data directory, and usually much larger.
+
+To back up:
+
+1. Stop the computers you want a copy of, then quit Studio with `studio quit`. Computers keep running after Studio quits, and a copy of a disk in use, or of a database Studio is writing, can be broken.
+2. Copy the whole data directory. A copy of `studio.db` alone misses the rest.
+3. If you want the computers too, copy microsandbox's home with a tool that keeps sparse files, such as `rsync -aS`: a disk file is as big as its size, but takes only the room it uses.
+
+The keychain entry stays where it is. That covers a restore on the same machine and account; for another machine, see below.
+
+To restore, quit Studio, put the data directory back in place of the one there, and, if you copied it, microsandbox's home too, with no computer running. Then start Studio and run `studio doctor`. With only the data directory restored, the computers made since the backup stay in microsandbox, which **Leftover VMs** lists, and the ones deleted since have no disks any more, which **Computer VMs** lists: delete those in Studio.
+
+To move to another machine, export and import instead: the keychain entry doesn't move with the files. Export each environment and each computer on the old machine, and import them on the new one. See [Export and import an environment](../environments/#export-and-import-an-environment) and [Export a workspace](../sandboxes/#export-a-workspace).
 
 ## Go back to an older version of Studio
 

@@ -23,7 +23,7 @@ The web UI loads nothing from the internet: its scripts, styles and fonts are pa
 
 Once a day, Studio asks GitHub's API for the latest release of Sandbox Studio. The request carries Studio's version in its `User-Agent`, such as `sandbox-studio/v0.43.0`, and nothing else of yours; GitHub sees your IP address, as with any request. **Check for updates** asks right away. A build that isn't a release, such as one from source, never checks.
 
-To stop it, set **Settings → Updates** to **Off**. See [Getting started](../getting-started/#start-studio) for the other modes.
+To stop it, set **Settings → Updates** to **Off**. See [Update Studio](../getting-started/#update-studio) for the other modes.
 
 ### Updates
 

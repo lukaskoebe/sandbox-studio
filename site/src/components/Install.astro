@@ -24,7 +24,8 @@ const base = import.meta.env.BASE_URL.replace(/\/?$/, '/')
             Turn on the Windows Hypervisor Platform and reboot. Then download the Windows archive
             from <a href="https://github.com/lukaskoebe/sandbox-studio/releases">Releases</a>,
             check it against <code>checksums.txt</code>, and put <code>studio.exe</code> on your
-            <code>PATH</code>.
+            <code>PATH</code>. The build isn't signed yet: if SmartScreen stops it, choose
+            <strong>More info</strong>, then <strong>Run anyway</strong>.
           </p>
         </TabItem>
       </Tabs>
@@ -42,8 +43,11 @@ const base = import.meta.env.BASE_URL.replace(/\/?$/, '/')
     </li>
   </ol>
   <p class="install-note">
-    Needs Linux with KVM, macOS on Apple Silicon, or Windows 11 (preview), and about 5 GB of free
-    disk. <a href={`${base}getting-started/`}>Getting started</a> has the details.
+    Needs Linux with KVM, macOS on Apple silicon, or Windows 11 with Windows Hypervisor Platform
+    (preview), 8 GB of memory (16 GB recommended) and 15 GB of free disk. The first downloads
+    come to about 2.3 GB, so the first computer takes a few minutes longer to start. <a
+      href={`${base}getting-started/#before-you-install`}>Getting started</a
+    > has the details.
   </p>
 </div>
 
