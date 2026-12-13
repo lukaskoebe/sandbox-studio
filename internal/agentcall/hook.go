@@ -122,6 +122,9 @@ func hook(ctx context.Context, h agenthook.Format, event string, stdin io.Reader
 		if event == agenthook.SessionStart && ev.Cwd != "" {
 			ev.GitRemote = agenthook.NormalizeRemote(o.GitRemote(ctx, ev.Cwd))
 		}
+		if event == agenthook.SessionStart {
+			ev.Chat = o.Chat // a task's thread hears where the task's notes are
+		}
 		// ~/studio is pulled while Studio answers; what the agent should know of it is added.
 		var studio chan string
 		if event == agenthook.SessionStart {

@@ -57,6 +57,12 @@ func (s *Service) hook(ctx context.Context, c caller, ev agenthook.Event) (agent
 	switch ev.Event {
 	case agenthook.SessionStart:
 		res.Context, err = s.sessionStart(ctx, c, se, remote, ev.Source, ev.Harness)
+		if err == nil {
+			if line := s.taskNotes(ctx, c, ev.Chat); line != "" {
+				// Tagged as the pack is, so it isn't extracted as memory.
+				res.Context = strings.TrimSpace(res.Context + "\n\n" + openTag + "\n" + line + "\n" + closeTag)
+			}
+		}
 	case agenthook.UserPrompt:
 		res.Context, err = s.recall(ctx, c, se, ev.Prompt)
 	default:
@@ -287,6 +293,36 @@ func (s *Service) unpickedTasks(ctx context.Context, c caller) (string, error) {
 		return "", nil
 	}
 	return fmt.Sprintf("## Your tasks\n\n%d of your tasks have no schedule and aren't done (tasks_list). %s\n\n", n, tasks.NoPickup), nil
+}
+
+// taskNotes says, in a task's thread, where the task's latest notes are: the file in ~/studio, or
+// tasks_list for the notes Studio keeps. Empty in any other chat, or when the chat isn't the
+// caller's sandbox's.
+func (s *Service) taskNotes(ctx context.Context, c caller, chatID string) string {
+	if chatID == "" || s.TaskNotes == nil {
+		return ""
+	}
+	ch, err := s.Store.Chat(ctx, c.env, chatID)
+	if err != nil || ch.SandboxID != c.sandbox.ID || ch.TaskID == "" {
+		return ""
+	}
+	t, err := s.Store.Task(ctx, c.env, ch.TaskID)
+	if err != nil || t.TeammateID != c.teammate.ID {
+		return ""
+	}
+	recent, err := s.TaskNotes.RecentNotes(ctx, t)
+	if err != nil {
+		s.Log.Warn("session start: reading a task's notes", "task", t.ID, "err", err)
+		return ""
+	}
+	head := fmt.Sprintf("This chat is the thread of your task %q (id %s). ", t.Title, t.ID)
+	switch {
+	case recent.File != "":
+		return head + "Your latest notes on it are in " + recent.File + "; task_add_note adds to them."
+	case recent.Text != "":
+		return head + "tasks_list with task_id " + t.ID + " has your notes on it; task_add_note adds to them."
+	}
+	return head + "It has no notes yet: task_add_note keeps what the next run should know."
 }
 
 // indexSection lists the pages that aren't core by slug and title, so the teammate knows

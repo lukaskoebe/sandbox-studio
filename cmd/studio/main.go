@@ -711,6 +711,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	}
 	tsk.Repo, tsk.Proposer = settingsRepo, gitRemote
 	tsk.NoteFiles = settingsRepo // task notes as files in the teammates' Studio repositories
+	agentMem.TaskNotes = tsk     // a task's thread hears at session start where its notes are
 	memRepo.SettingsLanded = settingsRepo.Landed
 	// What landed but wasn't applied (a crash between, a file that didn't take) is applied now.
 	go settingsRepo.CatchUp(ctx)

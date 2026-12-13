@@ -14,6 +14,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 )
 
 type fixture struct {
@@ -767,5 +768,36 @@ func TestPruneKeepsWhatContextNames(t *testing.T) {
 	}
 	if got := ids("SELECT pair_hash FROM memory_judgments") + "/" + ids("SELECT pair_hash FROM memory_judge_rejections"); got != "recent/recent" {
 		t.Errorf("judgments/rejections %q", got)
+	}
+}
+
+// A session start in a task's thread says where the task's latest notes are; in another chat, or
+// one of another sandbox, it says nothing of them.
+func TestSessionStartNamesTheTaskNotes(t *testing.T) {
+	f := newFixture(t)
+	f.svc.TaskNotes = &tasks.Service{Store: f.st}
+	task, err := f.st.CreateTask(f.ctx, store.Task{EnvironmentID: f.env, TeammateID: f.ada.ID, Title: "Inbox", Status: store.TaskOpen, CreatedBy: store.TaskByUser})
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := f.st.CreateChat(f.ctx, store.Chat{EnvironmentID: f.env, SandboxID: f.sbAda.ID, TeammateID: f.ada.ID, Harness: "claude", TaskID: task.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func(sb, chat string) string {
+		return f.hook(sb, map[string]any{"event": agenthook.SessionStart, "sessionId": "s-" + chat + sb, "source": "startup", "chat": chat}).Context
+	}
+	if got := start(f.sbAda.ID, thread.ID); !strings.Contains(got, `thread of your task "Inbox"`) || !strings.Contains(got, "no notes yet") {
+		t.Fatalf("no notes: %s", got)
+	}
+	if _, _, err := f.st.AddTaskNote(f.ctx, f.env, f.ada.ID, task.ID, store.TaskNote{At: f.now, Text: "Labelled."}, 1<<10); err != nil {
+		t.Fatal(err)
+	}
+	if got := start(f.sbAda.ID, thread.ID); !strings.Contains(got, "tasks_list with task_id "+task.ID+" has your notes") ||
+		!strings.HasSuffix(got, "</studio-memory>") {
+		t.Fatalf("notes: %s", got)
+	}
+	if got := start(f.sbBob.ID, thread.ID); strings.Contains(got, "Inbox") {
+		t.Fatalf("another sandbox's chat: %s", got)
 	}
 }

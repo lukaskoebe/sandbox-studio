@@ -24,6 +24,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 )
 
 // ApprovalKind is the approval a teammate's share request creates.
@@ -55,6 +56,11 @@ type Service struct {
 	// Repo keeps the memory of the teammates whose memory lives in their repository; nil: none
 	// does.
 	Repo *memrepo.Service
+	// TaskNotes reads a task's latest notes, for a session start in its thread (tasks.Service);
+	// nil: none is said.
+	TaskNotes interface {
+		RecentNotes(ctx context.Context, t store.Task) (tasks.RecentNotes, error)
+	}
 
 	db   *sql.DB
 	jobs chan extractJob

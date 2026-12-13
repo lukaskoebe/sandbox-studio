@@ -82,6 +82,9 @@ type Event struct {
 	Cwd    string `json:"cwd,omitempty"`
 	// GitRemote is the normalized origin of the repository in Cwd, set by the guest agent.
 	GitRemote string `json:"gitRemote,omitempty"`
+	// Chat is the Studio chat the session runs for ($STUDIO_CHAT), set by the guest agent at
+	// session start; empty for a session started by hand. Studio checks it is the sandbox's.
+	Chat string `json:"chat,omitempty"`
 	// TranscriptPath is where the harness keeps the session's transcript. The guest agent
 	// reads it and sends only the part since the last extraction as Transcript; the path
 	// never leaves the guest.

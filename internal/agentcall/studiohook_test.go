@@ -176,11 +176,11 @@ func TestStudioSessionStart(t *testing.T) {
 	if s.git(s.work(), "rev-parse", "HEAD") == s.git(s.bare, "rev-parse", "main") {
 		t.Error("a clone with changes was pulled")
 	}
-	// Clean, it is pulled, quietly.
+	// Clean, it is pulled, and only the README is pointed at.
 	if err := os.Remove(filepath.Join(s.work(), "memory", "x.md")); err != nil {
 		t.Fatal(err)
 	}
-	if note := studioSessionStart(ctx, o); note != "" {
+	if note := studioSessionStart(ctx, o); note != studioReadme {
 		t.Errorf("note: %q", note)
 	}
 	if s.git(s.work(), "rev-parse", "HEAD") != s.git(s.bare, "rev-parse", "main") {
@@ -190,7 +190,7 @@ func TestStudioSessionStart(t *testing.T) {
 	s.write("memory/y.md", "y\n")
 	s.git(s.work(), "add", "-A")
 	s.git(s.work(), "commit", "-q", "-m", "Mine")
-	if note := studioSessionStart(ctx, o); note != "~/studio has 1 commit you haven't pushed: `git push`." {
+	if note := studioSessionStart(ctx, o); note != studioReadme+"\n\n~/studio has 1 commit you haven't pushed: `git push`." {
 		t.Errorf("note: %q", note)
 	}
 }
@@ -208,8 +208,14 @@ func TestHooksKeepStudioRepository(t *testing.T) {
 	if err := RunHook(context.Background(), h, agenthook.SessionStart, strings.NewReader(in), &out, HookOptions{Caller: fc, Home: s.home, Chat: "c-9"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), `From Studio.\n\n~/studio (your Studio repository) has 1 changed file`) {
+	if !strings.Contains(out.String(), `From Studio.\n\n~/studio is your Studio repository, for your own work: read ~/studio/README.md`) ||
+		!strings.Contains(out.String(), `\n\n~/studio (your Studio repository) has 1 changed file`) {
 		t.Errorf("session start: %s", out.String())
+	}
+	// Studio hears the chat, for the notes of a task's thread.
+	var ev agenthook.Event
+	if len(fc.calls) != 1 || json.Unmarshal(fc.calls[0].Params, &ev) != nil || ev.Chat != "c-9" {
+		t.Errorf("session start's call: %+v", fc.calls)
 	}
 	out.Reset()
 	in = `{"session_id":"s-9","hook_event_name":"Stop","cwd":"/workspace"}`

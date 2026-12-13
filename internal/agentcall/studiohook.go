@@ -67,8 +67,12 @@ func studioClone(ctx context.Context, o HookOptions) (string, bool) {
 	return dir, err == nil && url == agentproto.StudioRemote
 }
 
-// studioSessionStart pulls a clean ~/studio and says what the agent should know of it: also
-// that the last turn's rescue failed.
+// studioReadme points the agent at its repository's README at every session start: agents with
+// a repository otherwise put everything in /workspace and never read it.
+const studioReadme = "~/studio is your Studio repository, for your own work: read ~/studio/README.md before you start new work there; it says what goes where."
+
+// studioSessionStart pulls a clean ~/studio and says what the agent should know of it: where
+// its README is, and that the last turn's rescue failed.
 func studioSessionStart(ctx context.Context, o HookOptions) string {
 	dir, ok := studioClone(ctx, o)
 	if !ok {
@@ -76,7 +80,7 @@ func studioSessionStart(ctx context.Context, o HookOptions) string {
 	}
 	failed := rescueFailed(ctx, dir)
 	note := studioPull(ctx, dir)
-	return strings.TrimSpace(failed + "\n\n" + note)
+	return strings.TrimSpace(studioReadme + "\n\n" + strings.TrimSpace(failed+"\n\n"+note))
 }
 
 // studioPull is studioSessionStart's pull, and what the agent should know of the clone.
