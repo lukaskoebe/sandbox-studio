@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.43.0 — 2026-12-13
 
 - **Check-ins continue one thread.** A teammate's check-ins now go into one chat, **Check-ins**,
   and the teammate keeps the conversation from one check-in to the next, each starting with a
