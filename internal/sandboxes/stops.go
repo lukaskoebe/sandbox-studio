@@ -26,8 +26,9 @@ const (
 // stopMarks are the VMs Studio stopped since they last started, by VM name, and the sandboxes
 // whose computer stopped unexpectedly since, by ID.
 type stopMarks struct {
-	byVM sync.Map // VM name → time.Time of Studio's stop
-	lost sync.Map // sandbox ID → time.Time the stop was found
+	byVM     sync.Map // VM name → time.Time of Studio's stop
+	lost     sync.Map // sandbox ID → time.Time the stop was found
+	watching sync.Map // sandbox ID → int, GuestDisconnected's looking into its guest's going
 }
 
 // started forgets the marks of rec's VM, which runs again.
@@ -42,18 +43,24 @@ func (m *Manager) haltVM(ctx context.Context, name string) error {
 	return m.Runtime.Stop(ctx, name)
 }
 
+// watch counts a GuestDisconnected of sandbox id begun (1) or done (-1).
+func (m *Manager) watch(id string, d int) { count(&m.stops.watching, id, d) }
+
 // hold counts a mutation of sandbox id taken (1) or let go (-1).
-func (m *Manager) hold(id string, d int) {
+func (m *Manager) hold(id string, d int) { count(&m.held, id, d) }
+
+// count adds d to counts[id], which goes when it reaches 0.
+func count(counts *sync.Map, id string, d int) {
 	for {
-		v, _ := m.held.LoadOrStore(id, 0)
+		v, _ := counts.LoadOrStore(id, 0)
 		n := v.(int) + d
 		if n <= 0 {
-			if m.held.CompareAndDelete(id, v) {
+			if counts.CompareAndDelete(id, v) {
 				return
 			}
 			continue
 		}
-		if m.held.CompareAndSwap(id, v, n) {
+		if counts.CompareAndSwap(id, v, n) {
 			return
 		}
 	}
@@ -81,6 +88,8 @@ func (m *Manager) GuestConnected(ctx context.Context, id string) {
 // stopped unexpectedly, which it logs as a warning and remembers until the computer starts
 // again. A guest that comes back, or a VM that keeps running, is no stop.
 func (m *Manager) GuestDisconnected(id string) {
+	m.watch(id, 1)
+	defer m.watch(id, -1)
 	ctx, cancel := context.WithTimeout(context.Background(), disconnectWatch+5*time.Second)
 	defer cancel()
 	sb, err := m.Store.LookupSandbox(ctx, id)
@@ -117,22 +126,25 @@ func (m *Manager) GuestDisconnected(id string) {
 	}
 }
 
-// How long GuestDisconnected looks for a VM that stopped, and how often it and StopCause look
-// again; tests shorten them.
+// How long GuestDisconnected looks for a VM that stopped, how often it and StopCause look
+// again, and how long StopCause gives a guest's session to end; tests shorten them.
 var (
 	disconnectWatch = 30 * time.Second
 	disconnectPoll  = time.Second
+	disconnectGrace = time.Second
 )
 
 // StopCause says why sandbox id's computer stopped, waiting up to wait for GuestDisconnected
-// to know: StopByStudio, StopUnexpected, or "" while its guest agent is connected or nothing
-// is known yet.
+// to know: StopByStudio, StopUnexpected, or "" when nothing is known by then, or its guest
+// agent is still connected once the session of a guest that went has had disconnectGrace to
+// end (what ended with the computer may hear first) and nothing looks into a guest's going.
 func (m *Manager) StopCause(ctx context.Context, id string, wait time.Duration) string {
 	sb, err := m.Store.LookupSandbox(ctx, id)
 	if err != nil {
 		return ""
 	}
-	deadline := time.Now().Add(wait)
+	start := time.Now()
+	deadline := start.Add(wait)
 	for {
 		if _, ok := m.stops.lost.Load(id); ok {
 			return StopUnexpected
@@ -140,7 +152,9 @@ func (m *Manager) StopCause(ctx context.Context, id string, wait time.Duration) 
 		if m.stopRequested(sb) {
 			return StopByStudio
 		}
-		if _, ok := m.Hub.Connected(id); ok || time.Now().After(deadline) {
+		_, watching := m.stops.watching.Load(id)
+		_, connected := m.Hub.Connected(id)
+		if connected && !watching && time.Since(start) >= disconnectGrace || time.Now().After(deadline) {
 			return ""
 		}
 		select {

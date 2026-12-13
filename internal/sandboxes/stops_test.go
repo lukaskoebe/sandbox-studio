@@ -2,6 +2,8 @@ package sandboxes
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,9 +15,7 @@ import (
 // while nothing stops it, and whose VM is found stopped, went with an unexpected stop, which is
 // logged as a warning until the computer runs again. A VM that keeps running is no stop.
 func TestWhyAComputerStopped(t *testing.T) {
-	watch, poll := disconnectWatch, disconnectPoll
-	disconnectWatch, disconnectPoll = 200*time.Millisecond, 10*time.Millisecond
-	t.Cleanup(func() { disconnectWatch, disconnectPoll = watch, poll })
+	shortWatch(t)
 	f := newCheckpointFixture(t)
 	m, sb, ctx := f.manager, f.sandbox, f.ctx
 	var logs syncBuffer
@@ -63,5 +63,45 @@ func TestWhyAComputerStopped(t *testing.T) {
 	m.GuestDisconnected(sb.ID)
 	if got := m.StopCause(ctx, sb.ID, 0); got != "" {
 		t.Fatalf("a VM that runs on: %q", got)
+	}
+}
+
+func shortWatch(t *testing.T) {
+	watch, poll, grace := disconnectWatch, disconnectPoll, disconnectGrace
+	disconnectWatch, disconnectPoll, disconnectGrace = 500*time.Millisecond, 10*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { disconnectWatch, disconnectPoll, disconnectGrace = watch, poll, grace })
+}
+
+// What ends with a computer may ask why before the guest's session is gone from the hub: the
+// stop is still found unexpected, not taken for a guest that is connected.
+func TestWhyAskedBeforeTheGuestIsGone(t *testing.T) {
+	shortWatch(t)
+	f := newCheckpointFixture(t)
+	m, sb, ctx := f.manager, f.sandbox, f.ctx
+	m.Hub.OnDisconnect = m.GuestDisconnected
+	dir, err := os.MkdirTemp("", "sw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "s")
+	if err := m.Hub.Listen(sb.ID, socket); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { m.Hub.Disconnect(sb.ID) })
+	guest, err := connectGuest(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Hub.WaitConnected(ctx, sb.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.runtime.setStatus(VMName(sb), runtime.StatusStopped)
+	why := make(chan string, 1)
+	go func() { why <- m.StopCause(ctx, sb.ID, 3*time.Second) }()
+	time.Sleep(20 * time.Millisecond) // asked while the session still stands
+	guest.Close()
+	if got := <-why; got != StopUnexpected {
+		t.Fatalf("got %q", got)
 	}
 }
