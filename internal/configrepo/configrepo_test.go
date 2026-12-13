@@ -41,6 +41,10 @@ func (f *fakeRepos) WriteStudioRepo(tm store.Teammate, write func(*git.Repositor
 	})
 }
 
+func (f *fakeRepos) ReadStudioRepo(tm store.Teammate, read func(*git.Repository) error) error {
+	return f.WriteStudioRepo(tm, func(repo *git.Repository, _ studiorepo.CommitFunc) error { return read(repo) })
+}
+
 type fixture struct {
 	t   *testing.T
 	ctx context.Context

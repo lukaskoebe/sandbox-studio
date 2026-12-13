@@ -12806,7 +12806,9 @@ export interface components {
              * @description When the schedule runs the task next; absent while it is paused or has no time left
              */
             nextRunAt?: string;
-            /** @description The task's folder in the teammate's Studio repository, tasks/<name>/, while its settings live there */
+            /** @description The teammate's notes on the task, oldest first; the oldest go once they pass 8 KiB */
+            notes?: components["schemas"]["TaskNote"][] | null;
+            /** @description The task's folder in the teammate's Studio repository, tasks/<name>/, once its settings or notes live there */
             repoName?: string;
             /** @description The chat the task's runs continue, for a schedule whose thread is same; absent until the first run opens it */
             runChatId?: string;
@@ -12844,6 +12846,11 @@ export interface components {
             /** @enum {string} */
             status?: "open" | "in_progress" | "done";
             title: string;
+        };
+        TaskNote: {
+            /** Format: date-time */
+            at: string;
+            text: string;
         };
         TaskRun: {
             /** Format: date-time */

@@ -134,7 +134,8 @@ func TestAGoneThreadIsReplaced(t *testing.T) {
 }
 
 // A run that finds the context half full, or not said, starts a new session in the thread, with
-// the last run's final message and the path of the task's notes.
+// the last run's final message; it has the task's latest notes, as every run does, and no
+// notes folder that isn't there.
 func TestAFullThreadStartsANewSession(t *testing.T) {
 	for name, u := range map[string]*chat.TurnUsage{"half full": usage(100_000), "unknown": nil} {
 		t.Run(name, func(t *testing.T) {
@@ -143,6 +144,9 @@ func TestAFullThreadStartsANewSession(t *testing.T) {
 			ctx := context.Background()
 			task := f.due(f.scheduled("Inbox", daily, f.now))
 			if err := f.st.SetTaskRepoName(ctx, f.env.ID, task.ID, "inbox"); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := f.st.AddTaskNote(ctx, f.env.ID, task.TeammateID, task.ID, store.TaskNote{At: f.now, Text: "Label new issues first."}, 1<<10); err != nil {
 				t.Fatal(err)
 			}
 			thread := task.RunChatID
@@ -158,7 +162,8 @@ func TestAFullThreadStartsANewSession(t *testing.T) {
 			}
 			p := f.prompts()[1]
 			if !strings.Contains(p, "<studio-last-run>\nThree new issues, all triaged.\n</studio-last-run>") ||
-				!strings.Contains(p, "~/studio/tasks/inbox/notes/") {
+				!strings.Contains(p, "  Your notes on it:\n  - ") || !strings.Contains(p, ": Label new issues first.\n</studio-tasks>") ||
+				strings.Contains(p, "~/studio/tasks/inbox/notes/") {
 				t.Fatalf("prompt: %q", p)
 			}
 			if marks := f.userRuns(thread); !marks[1].Fresh {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -164,11 +165,14 @@ func TestTaskToolsActForTheSandboxOwnerOnly(t *testing.T) {
 		t.Fatalf("sibling list: %+v", list)
 	}
 
-	if _, err := f.call(t, f.owned, "task_add_note", `{"task_id":"`+task.ID+`","note":"Reproduced on the runner."}`); err != nil {
+	// A note goes to the task's notes, never into its details, and takes the ID by the names
+	// agents give it from habit.
+	if _, err := f.call(t, f.owned, "task_add_note", `{"id":"`+task.ID+`","note":"Reproduced on the runner."}`); err != nil {
 		t.Fatal(err)
 	}
-	updated, err := f.call(t, f.owned, "task_update_status", `{"task_id":"`+task.ID+`","status":"in_progress"}`)
-	if err != nil || updated.(StatusResult).Status != store.TaskInProgress || !strings.Contains(updated.(StatusResult).Details, "Reproduced") {
+	updated, err := f.call(t, f.owned, "task_update_status", `{"taskId":"`+task.ID+`","status":"in_progress"}`)
+	if err != nil || updated.(StatusResult).Status != store.TaskInProgress || strings.Contains(updated.(StatusResult).Details, "Reproduced") ||
+		len(updated.(StatusResult).Notes) != 1 || updated.(StatusResult).Notes[0].Text != "Reproduced on the runner." {
 		t.Fatalf("status and note: %+v (%v)", updated, err)
 	}
 
@@ -240,21 +244,61 @@ func TestTaskToolsRefuseWhatTheAgentCannotDo(t *testing.T) {
 	}
 }
 
-func TestNoteStaysWithinTheDetailsLimit(t *testing.T) {
+// Notes keep apart from the brief: past their limit the oldest go, so noting never fails for
+// lack of room; a note too large for one says what to do instead.
+func TestNotesRollOver(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	task, err := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByUser, TaskInput{Title: "Long"})
+	task, err := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByUser, TaskInput{Title: "Long", Details: "The brief."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.AddNote(ctx, f.env.ID, f.iris.ID, task.ID, strings.Repeat("n", teammates.MaxTaskDetailsSize)); err != nil {
-		t.Fatalf("a note at the limit: %v", err)
+	for i := range 5 {
+		noted, err := f.svc.AddNote(ctx, f.env.ID, f.iris.ID, task.ID, fmt.Sprintf("run %d ", i)+strings.Repeat("n", 2<<10))
+		if err != nil || noted.File != "" {
+			t.Fatalf("note %d: %+v (%v)", i, noted, err)
+		}
+		if i == 4 && !strings.Contains(noted.Message, "oldest note went") {
+			t.Fatalf("rollover not said: %q", noted.Message)
+		}
 	}
-	if _, err := f.svc.AddNote(ctx, f.env.ID, f.iris.ID, task.ID, "one more"); !errors.Is(err, teammates.ErrInvalid) {
-		t.Fatalf("a note past the limit: %v", err)
+	got, _ := f.st.Task(ctx, f.env.ID, task.ID)
+	if got.Details != "The brief." || len(got.Notes) != 3 || !strings.HasPrefix(got.Notes[0].Text, "run 2") {
+		t.Fatalf("details %q, %d notes", got.Details, len(got.Notes))
 	}
-	if got, _ := f.st.Task(ctx, f.env.ID, task.ID); len(got.Details) != teammates.MaxTaskDetailsSize {
-		t.Fatalf("details are %d bytes", len(got.Details))
+	_, err = f.call(t, f.owned, "task_add_note", `{"task_id":"`+task.ID+`","note":"`+strings.Repeat("x", teammates.MaxTaskNoteSize+1)+`"}`)
+	if err == nil || !strings.Contains(err.Error(), "note a summary, and put the full text in a file") {
+		t.Fatalf("a note too large: %v", err)
+	}
+	// The latest notes for a run: the newest three, with a pointer to the rest.
+	recent, err := f.svc.RecentNotes(ctx, got)
+	if err != nil || recent.File != "" || !recent.More || !strings.Contains(recent.Text, "run 4") || len(recent.Text) > recentNotesBytes+64 {
+		t.Fatalf("recent: %+v (%v)", recent, err)
+	}
+	if sec := recent.Section(task.ID); !strings.Contains(sec, "tasks_list with task_id "+task.ID+" has them all") {
+		t.Fatalf("section: %q", sec)
+	}
+}
+
+// tasks_list shows a task's latest note only; with its task_id, all of them.
+func TestListedNotes(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	task, _ := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByUser, TaskInput{Title: "Watch"})
+	for _, n := range []string{"first", "second"} {
+		if _, err := f.svc.AddNote(ctx, f.env.ID, f.iris.ID, task.ID, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, _ := f.call(t, f.owned, "tasks_list", `{}`)
+	got := asJSON(t, list)
+	notes := got["tasks"].([]any)[0].(map[string]any)["notes"].([]any)
+	if len(notes) != 1 || notes[0].(map[string]any)["text"] != "second" || !strings.Contains(got["note"].(string), "latest note") {
+		t.Fatalf("listed: %v", got)
+	}
+	one, _ := f.call(t, f.owned, "tasks_list", `{"task_id":"`+task.ID+`"}`)
+	if n := asJSON(t, one)["tasks"].([]any)[0].(map[string]any)["notes"].([]any); len(n) != 2 {
+		t.Fatalf("one task: %v", n)
 	}
 }
 

@@ -289,7 +289,7 @@ func (s *Service) createScheduled(ctx context.Context, sb store.Sandbox, in Task
 // none, which waits for the user's approval. Taking away a schedule the teammate set doesn't.
 func (s *Service) scheduleTool(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
 	var in struct {
-		TaskID string `json:"task_id"`
+		TaskID string `json:"task_id" also:"id,taskId,taskID"`
 		Remove bool   `json:"remove"`
 		Reason string `json:"reason"`
 		scheduleParams

@@ -52,11 +52,21 @@ type Task struct {
 	// card the user allowed, which pins it to the proposing computer (SandboxID).
 	ScheduleBy string `json:"scheduleBy,omitempty" enum:"user,teammate" doc:"Who set the schedule: teammate for one the user allowed on its card, pinned to the computer that proposed it"`
 	// RepoName is the task's folder in its teammate's Studio repository, tasks/<name>/, once
-	// the teammate's settings live there.
-	RepoName string `json:"repoName,omitempty" doc:"The task's folder in the teammate's Studio repository, tasks/<name>/, while its settings live there"`
+	// the teammate's settings live there or the task has notes there.
+	RepoName string `json:"repoName,omitempty" doc:"The task's folder in the teammate's Studio repository, tasks/<name>/, once its settings or notes live there"`
+	// Notes are what the teammate noted with task_add_note, oldest first, for a teammate whose
+	// notes aren't files in its Studio repository (tasks/<name>/notes/). Apart from Details,
+	// the brief: the oldest go once they pass their limit (AddTaskNote).
+	Notes []TaskNote `json:"notes,omitempty" doc:"The teammate's notes on the task, oldest first; the oldest go once they pass 8 KiB"`
 	// RunChatID is the thread the task's runs continue, for a schedule whose thread is "same";
 	// empty until its first run, and once the chat is deleted.
 	RunChatID string `json:"runChatId,omitempty" doc:"The chat the task's runs continue, for a schedule whose thread is same; absent until the first run opens it"`
+}
+
+// TaskNote is a note on a task: what the teammate did or found.
+type TaskNote struct {
+	At   time.Time `json:"at"`
+	Text string    `json:"text"`
 }
 
 // Schedule repeats.
@@ -137,15 +147,16 @@ type TaskRun struct {
 	TurnSeq int `json:"turnSeq,omitempty" doc:"The turn of its chat the run went into"`
 }
 
-const taskCols = "id, environment_id, teammate_id, title, details, status, due, created_by, created_at, updated_at, IFNULL(schedule, ''), IFNULL(sandbox_id, ''), next_run_at, schedule_runs, schedule_by, repo_name, IFNULL(run_chat_id, '')"
+const taskCols = "id, environment_id, teammate_id, title, details, status, due, created_by, created_at, updated_at, IFNULL(schedule, ''), IFNULL(sandbox_id, ''), next_run_at, schedule_runs, schedule_by, repo_name, IFNULL(run_chat_id, ''), notes"
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var created, updated int64
 	var schedule string
 	var next sql.NullInt64
+	var notes string
 	err := row.Scan(&t.ID, &t.EnvironmentID, &t.TeammateID, &t.Title, &t.Details, &t.Status, &t.Due, &t.CreatedBy, &created, &updated,
-		&schedule, &t.SandboxID, &next, &t.ScheduleRuns, &t.ScheduleBy, &t.RepoName, &t.RunChatID)
+		&schedule, &t.SandboxID, &next, &t.ScheduleRuns, &t.ScheduleBy, &t.RepoName, &t.RunChatID, &notes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -167,6 +178,11 @@ func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	if next.Valid {
 		at := time.Unix(next.Int64, 0)
 		t.NextRunAt = &at
+	}
+	if notes != "" {
+		if err := json.Unmarshal([]byte(notes), &t.Notes); err != nil {
+			return t, err
+		}
 	}
 	if t.Schedule == nil {
 		t.ScheduleBy = ""
@@ -323,38 +339,55 @@ func (s *Store) SetTaskRepoName(ctx context.Context, envID, id, name string) err
 	return nil
 }
 
-// AppendTaskNote adds note to the details of a task of its teammate, after a blank line. The
-// details may not grow past limit bytes: ErrTooLarge.
-func (s *Store) AppendTaskNote(ctx context.Context, envID, teammateID, id, note string, limit int) (Task, error) {
+// AddTaskNote adds a note to the notes of a task of its teammate, newest last. The notes keep
+// within limit bytes of text: the oldest go to make room, and dropped says how many did. A note
+// alone larger than limit is ErrTooLarge.
+func (s *Store) AddTaskNote(ctx context.Context, envID, teammateID, id string, note TaskNote, limit int) (t Task, dropped int, err error) {
+	if len(note.Text) > limit {
+		return Task{}, 0, ErrTooLarge
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return Task{}, err
+		return Task{}, 0, err
 	}
 	defer tx.Rollback()
-	var details string
-	err = tx.QueryRowContext(ctx, "SELECT details FROM teammate_tasks WHERE environment_id = ? AND teammate_id = ? AND id = ?",
-		envID, teammateID, id).Scan(&details)
+	var raw string
+	err = tx.QueryRowContext(ctx, "SELECT notes FROM teammate_tasks WHERE environment_id = ? AND teammate_id = ? AND id = ?",
+		envID, teammateID, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Task{}, ErrNotFound
+		return Task{}, 0, ErrNotFound
 	}
 	if err != nil {
-		return Task{}, err
+		return Task{}, 0, err
 	}
-	next := note
-	if details != "" {
-		next = details + "\n\n" + note
+	var notes []TaskNote
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), &notes); err != nil {
+			return Task{}, 0, err
+		}
 	}
-	if len(next) > limit {
-		return Task{}, ErrTooLarge
+	notes = append(notes, TaskNote{At: note.At.UTC().Truncate(time.Second), Text: note.Text})
+	size := 0
+	for _, n := range notes {
+		size += len(n.Text)
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE teammate_tasks SET details = ?, updated_at = ? WHERE environment_id = ? AND id = ?",
-		next, now(), envID, id); err != nil {
-		return Task{}, err
+	for size > limit {
+		size -= len(notes[dropped].Text)
+		dropped++
+	}
+	b, err := json.Marshal(notes[dropped:])
+	if err != nil {
+		return Task{}, 0, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE teammate_tasks SET notes = ?, updated_at = ? WHERE environment_id = ? AND id = ?",
+		string(b), now(), envID, id); err != nil {
+		return Task{}, 0, err
 	}
 	if err := tx.Commit(); err != nil {
-		return Task{}, err
+		return Task{}, 0, err
 	}
-	return s.Task(ctx, envID, id)
+	t, err = s.Task(ctx, envID, id)
+	return t, dropped, err
 }
 
 // SetTaskNextRun moves a task's schedule to its next run, or to none with nil.

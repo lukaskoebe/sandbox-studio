@@ -20018,8 +20018,18 @@
             "format": "date-time",
             "type": "string"
           },
+          "notes": {
+            "description": "The teammate's notes on the task, oldest first; the oldest go once they pass 8 KiB",
+            "items": {
+              "$ref": "#/components/schemas/TaskNote"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "repoName": {
-            "description": "The task's folder in the teammate's Studio repository, tasks/\u003cname\u003e/, while its settings live there",
+            "description": "The task's folder in the teammate's Studio repository, tasks/\u003cname\u003e/, once its settings or notes live there",
             "type": "string"
           },
           "runChatId": {
@@ -20117,6 +20127,23 @@
         },
         "required": [
           "title"
+        ],
+        "type": "object"
+      },
+      "TaskNote": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "text"
         ],
         "type": "object"
       },

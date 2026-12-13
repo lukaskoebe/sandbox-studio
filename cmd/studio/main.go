@@ -710,6 +710,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		settingsRepo.Landed(ctx, tm, repo)
 	}
 	tsk.Repo, tsk.Proposer = settingsRepo, gitRemote
+	tsk.NoteFiles = settingsRepo // task notes as files in the teammates' Studio repositories
 	memRepo.SettingsLanded = settingsRepo.Landed
 	// What landed but wasn't applied (a crash between, a file that didn't take) is applied now.
 	go settingsRepo.CatchUp(ctx)
@@ -758,7 +759,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// end interrupted before anything new starts.
 	// Heartbeats mark the quiet runs of scheduled tasks as their turns end (TurnEnded uses only the
 	// store, bus and log); the rest of the service is set up below.
-	beats := &heartbeat.Service{Store: st, Bus: bus, Log: log, Budget: turns, Every: heartbeatEvery}
+	beats := &heartbeat.Service{Store: st, Bus: bus, Log: log, Budget: turns, Every: heartbeatEvery, Notes: tsk}
 	// Studio tells the user elsewhere what needs them, through an MCP server's tool they picked
 	// (docs/notifications.md#also-tell-me-in); it is told of finished turns as they end, and the
 	// rest is set up with the API below.

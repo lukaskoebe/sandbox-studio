@@ -19,7 +19,7 @@ import (
 // from run to run: a run resumes its session. A run whose context ended at least half full is
 // followed by Studio's /compact, where the harness compacts on request; a run that still finds
 // the context that full, or doesn't know how full it is, starts a new session in the same
-// thread, with the last run's final message (and the path of a task's notes).
+// thread, with the last run's final message (and a task's latest notes, as every run of it).
 
 // routine is what a thread's runs belong to: a scheduled task, or a teammate's check-ins. Their
 // runs go into its thread the same way (sendRun, sendInto), and are judged quiet and compacted
@@ -31,10 +31,25 @@ type routine struct {
 	// on schedules of their own.
 	open      []store.Task
 	scheduled int
+	// notes are a task's latest notes as its run's prompt carries them, read when it is sent.
+	notes func() string
 }
 
-func taskRoutine(t store.Task) routine {
-	return routine{tm: store.Teammate{ID: t.TeammateID, EnvironmentID: t.EnvironmentID}, task: &t}
+// taskRoutine is t's routine, whose prompt carries its latest notes.
+func (s *Service) taskRoutine(ctx context.Context, t store.Task) routine {
+	r := routine{tm: store.Teammate{ID: t.TeammateID, EnvironmentID: t.EnvironmentID}, task: &t}
+	r.notes = func() string {
+		if s.Notes == nil {
+			return ""
+		}
+		recent, err := s.Notes.RecentNotes(ctx, t)
+		if err != nil {
+			s.log().Warn("task runs: reading the task's notes", "task", t.ID, "err", err)
+			return ""
+		}
+		return recent.Section(t.ID)
+	}
+	return r
 }
 
 // newThreads reports whether each run opens a chat of its own.
@@ -66,7 +81,11 @@ func (r routine) owns(c store.Chat) bool {
 // final message, for a run that starts a new session in the thread.
 func (r routine) message(how runStart, last string) string {
 	if r.task != nil {
-		return runMessage(*r.task, how, last)
+		notes := ""
+		if r.notes != nil {
+			notes = r.notes()
+		}
+		return runMessage(*r.task, how, last, notes)
 	}
 	return checkInMessage(r.open, r.scheduled, how, last)
 }
@@ -402,7 +421,7 @@ func (s *Service) routineOf(ctx context.Context, c store.Chat) (routine, bool, e
 		if err != nil {
 			return r, false, err
 		}
-		r = taskRoutine(t)
+		r = s.taskRoutine(ctx, t)
 	case c.Heartbeat:
 		tm, err := s.Store.Teammate(ctx, c.EnvironmentID, c.TeammateID)
 		if errors.Is(err, store.ErrNotFound) || err == nil && tm.Heartbeat == nil {

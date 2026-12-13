@@ -139,10 +139,10 @@ var Tools = []Tool{
 			"task_id": str("A task ID from tasks_list"),
 			"status":  str("open, in_progress or done", "enum", []string{"open", "in_progress", "done"}),
 		})},
-	{agentproto.MethodTaskAddNote, "Append a note to one of your tasks' details, such as what you did or found.",
+	{agentproto.MethodTaskAddNote, "Note what you did or found on one of your tasks, for its next run. Notes stay apart from the task's details (its brief).",
 		obj([]string{"task_id", "note"}, map[string]any{
 			"task_id": str("A task ID from tasks_list"),
-			"note":    str("Markdown, added after the details", "maxLength", 8192),
+			"note":    str("Markdown, up to 4 KiB; put a longer result in a file and note its path", "maxLength", 4096),
 		})},
 }
 

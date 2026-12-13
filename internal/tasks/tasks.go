@@ -104,6 +104,9 @@ type Service struct {
 	// Proposer makes a teammate's schedule a proposal on its Studio repository when its
 	// settings live there (gitreview.Service); nil: none do.
 	Proposer studiorepo.Proposer
+	// NoteFiles keeps the notes of the tasks of teammates with a Studio repository there, as
+	// tasks/<name>/notes/<yyyy-mm-dd>.md (configrepo.Service); nil: Studio keeps every note.
+	NoteFiles NoteFiles
 }
 
 // edit runs write, which changes the teammate's tasks, and commits them into its repository,
@@ -337,32 +340,6 @@ func sameRules(a, b *store.TaskSchedule) bool {
 	return sameTimes(&x, &y)
 }
 
-// AddNote appends a note to the details of a task of a teammate, after a blank line. The
-// details stay within the size limit.
-func (s *Service) AddNote(ctx context.Context, envID, teammateID, id, note string) (store.Task, error) {
-	note = strings.TrimSpace(note)
-	if note == "" {
-		return store.Task{}, fmt.Errorf("%w: the note is empty", teammates.ErrInvalid)
-	}
-	if err := teammates.CheckTaskDetails(note); err != nil {
-		return store.Task{}, err
-	}
-	var t store.Task
-	err := s.edit(ctx, envID, teammateID, func(ctx context.Context) error {
-		var err error
-		t, err = s.Store.AppendTaskNote(ctx, envID, teammateID, id, note, teammates.MaxTaskDetailsSize)
-		if errors.Is(err, store.ErrTooLarge) {
-			return fmt.Errorf("%w: the details would be larger than %d KiB", teammates.ErrInvalid, teammates.MaxTaskDetailsSize>>10)
-		}
-		return err
-	})
-	if err != nil {
-		return t, err
-	}
-	s.changed(envID)
-	return t, nil
-}
-
 // task returns a task of a teammate; another teammate's task is not found.
 func (s *Service) task(ctx context.Context, envID, teammateID, id string) (store.Task, error) {
 	t, err := s.Store.Task(ctx, envID, id)
@@ -450,6 +427,8 @@ const (
 	// maxListedDetails is the most of a task's details the list holds: enough to say what the
 	// task is; tasks_list with its task_id has them whole.
 	maxListedDetails = 1 << 10
+	// maxListedNote is the most of a task's latest note the list holds.
+	maxListedNote = 512
 )
 
 // listed is tasks_list's answer: the tasks not done, and the done ones with includeDone, at most
@@ -473,14 +452,29 @@ func listed(list []store.Task, includeDone bool) map[string]any {
 		done = done[len(done)-keep:]
 	}
 	out := make([]store.Task, 0, len(open)+len(done))
+	notes := false
 	for _, t := range append(open, done...) {
 		t.Details = agentproto.ClipText(t.Details, maxListedDetails, "tasks_list with task_id "+t.ID+" shows them whole")
+		if len(t.Notes) > 1 {
+			// The latest note only: the rest are for the task's own listing.
+			t.Notes, notes = t.Notes[len(t.Notes)-1:], true
+		}
+		for i := range t.Notes {
+			t.Notes[i].Text = agentproto.ClipText(t.Notes[i].Text, maxListedNote, "tasks_list with task_id "+t.ID+" shows it whole")
+		}
 		out = append(out, t)
 	}
 	res := map[string]any{"tasks": out}
+	var says []string
 	if n := all - len(out); n > 0 {
 		res["notListed"] = n
-		res["note"] = fmt.Sprintf("%d more tasks aren't listed: the list holds at most %d, the ones not done first, then the newest done ones.", n, maxListedTasks)
+		says = append(says, fmt.Sprintf("%d more tasks aren't listed: the list holds at most %d, the ones not done first, then the newest done ones.", n, maxListedTasks))
+	}
+	if notes {
+		says = append(says, "Each task shows its latest note; tasks_list with its task_id shows them all.")
+	}
+	if len(says) > 0 {
+		res["note"] = strings.Join(says, " ")
 	}
 	return res
 }
@@ -490,7 +484,7 @@ func (s *Service) call(ctx context.Context, sb store.Sandbox, method string, par
 	case agentproto.MethodTasksList:
 		var in struct {
 			IncludeDone bool   `json:"include_done"`
-			TaskID      string `json:"task_id"`
+			TaskID      string `json:"task_id" also:"id,taskId,taskID"`
 		}
 		if err := decode(params, &in); err != nil {
 			return nil, err
@@ -534,7 +528,7 @@ func (s *Service) call(ctx context.Context, sb store.Sandbox, method string, par
 		return created{Task: t, Pickup: p}, nil
 	case agentproto.MethodTaskUpdateStatus:
 		var in struct {
-			TaskID string `json:"task_id"`
+			TaskID string `json:"task_id" also:"id,taskId,taskID"`
 			Status string `json:"status"`
 		}
 		if err := decode(params, &in); err != nil {
@@ -543,7 +537,7 @@ func (s *Service) call(ctx context.Context, sb store.Sandbox, method string, par
 		return s.SetStatus(ctx, sb.EnvironmentID, sb.TeammateID, in.TaskID, in.Status)
 	case agentproto.MethodTaskAddNote:
 		var in struct {
-			TaskID string `json:"task_id"`
+			TaskID string `json:"task_id" also:"id,taskId,taskID"`
 			Note   string `json:"note" also:"content,text"`
 		}
 		if err := decode(params, &in); err != nil {

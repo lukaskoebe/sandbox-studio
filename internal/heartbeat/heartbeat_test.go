@@ -18,6 +18,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
 )
 
 // fakeHarness only has a name: a check-in never runs a harness in tests.
@@ -324,6 +325,7 @@ func newFixture(t *testing.T) *fixture {
 		Now: func() time.Time { return f.now },
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
+	f.svc.Notes = &tasks.Service{Store: st}
 	sec := &store.Secret{ID: "sec-anthropic", EnvironmentID: env.ID, Name: "PROVIDER_ANTHROPIC_KEY", Sealed: []byte("sealed"),
 		Hosts: []string{"api.anthropic.com"}, Placeholder: "studio-sec-anthropic"}
 	for _, p := range []store.Provider{

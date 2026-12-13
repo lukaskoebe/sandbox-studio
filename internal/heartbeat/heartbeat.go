@@ -89,6 +89,10 @@ type Service struct {
 	// (internal/budget); nil counts none. Run now and check-ins, which the user starts or set,
 	// don't count.
 	Budget budget.Spender
+	// Notes reads a task's latest notes for its runs' prompts (tasks.Service); nil: none.
+	Notes interface {
+		RecentNotes(ctx context.Context, t store.Task) (tasks.RecentNotes, error)
+	}
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// Every is how often Run ticks; 0 is Tick.

@@ -35,6 +35,8 @@ import (
 type Repos interface {
 	// WriteStudioRepo runs write on the teammate's repository under its lock.
 	WriteStudioRepo(tm store.Teammate, write func(*git.Repository, studiorepo.CommitFunc) error) error
+	// ReadStudioRepo runs read on the teammate's repository under its lock.
+	ReadStudioRepo(tm store.Teammate, read func(*git.Repository) error) error
 }
 
 // Service keeps teammates' settings in their repositories.

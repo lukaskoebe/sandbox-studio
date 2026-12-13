@@ -11,6 +11,11 @@ import (
 const (
 	MaxTaskTitleLen    = 200
 	MaxTaskDetailsSize = 8 << 10
+	// MaxTaskNoteSize bounds one note (task_add_note): a summary, with a longer result in a file.
+	MaxTaskNoteSize = 4 << 10
+	// MaxTaskNotesSize bounds the notes Studio keeps of a task for a teammate without a Studio
+	// repository: the oldest go to make room (store.AddTaskNote).
+	MaxTaskNotesSize = 8 << 10
 )
 
 // CheckTaskTitle validates a task's title: one line of text.

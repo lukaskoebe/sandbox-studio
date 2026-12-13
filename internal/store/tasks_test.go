@@ -50,28 +50,45 @@ func TestTeammateTasks(t *testing.T) {
 	}
 }
 
-func TestAppendTaskNote(t *testing.T) {
+// Notes are kept apart from the details, newest last; the oldest go to keep them within the limit.
+func TestAddTaskNote(t *testing.T) {
 	ctx := context.Background()
 	s, work, _ := openTeammateStore(t)
 	p, _ := s.CreateTeammate(ctx, Teammate{EnvironmentID: work.ID, Name: "Iris", Harness: "claude", GitName: "Iris", GitEmail: "iris@agents.invalid"})
-	task, _ := s.CreateTask(ctx, Task{EnvironmentID: work.ID, TeammateID: p.ID, Title: "Investigate", Status: TaskOpen, CreatedBy: TaskByUser})
+	task, _ := s.CreateTask(ctx, Task{EnvironmentID: work.ID, TeammateID: p.ID, Title: "Investigate", Details: "The brief.", Status: TaskOpen, CreatedBy: TaskByUser})
+	at := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 
-	got, err := s.AppendTaskNote(ctx, work.ID, p.ID, task.ID, "Found the cause.", 64)
-	if err != nil || got.Details != "Found the cause." {
-		t.Fatalf("first note: %q (%v)", got.Details, err)
+	texts := func(t Task) []string {
+		var out []string
+		for _, n := range t.Notes {
+			out = append(out, n.Text)
+		}
+		return out
 	}
-	got, err = s.AppendTaskNote(ctx, work.ID, p.ID, task.ID, "Fixed it.", 64)
-	if err != nil || got.Details != "Found the cause.\n\nFixed it." {
-		t.Fatalf("second note: %q (%v)", got.Details, err)
+	got, dropped, err := s.AddTaskNote(ctx, work.ID, p.ID, task.ID, TaskNote{At: at, Text: "Found the cause."}, 32)
+	if err != nil || dropped != 0 || !slices.Equal(texts(got), []string{"Found the cause."}) || !got.Notes[0].At.Equal(at) || got.Details != "The brief." {
+		t.Fatalf("first note: %+v %d (%v)", got, dropped, err)
 	}
-	// A note that would pass the limit is refused, and the details stay as they were.
-	if _, err := s.AppendTaskNote(ctx, work.ID, p.ID, task.ID, "This note is far too long for the limit.", 64); !errors.Is(err, ErrTooLarge) {
+	got, _, _ = s.AddTaskNote(ctx, work.ID, p.ID, task.ID, TaskNote{At: at.Add(time.Hour), Text: "Fixed it."}, 32)
+	if !slices.Equal(texts(got), []string{"Found the cause.", "Fixed it."}) {
+		t.Fatalf("second note: %q", texts(got))
+	}
+	// Past the limit, the oldest go.
+	got, dropped, err = s.AddTaskNote(ctx, work.ID, p.ID, task.ID, TaskNote{At: at.Add(2 * time.Hour), Text: "Shipped the fix today."}, 32)
+	if err != nil || dropped != 1 || !slices.Equal(texts(got), []string{"Fixed it.", "Shipped the fix today."}) {
+		t.Fatalf("rollover: %q %d (%v)", texts(got), dropped, err)
+	}
+	if list, _ := s.TeammateTasks(ctx, work.ID, p.ID); len(list) != 1 || len(list[0].Notes) != 2 {
+		t.Fatalf("listed: %+v", list)
+	}
+	// A note alone larger than the limit is refused, and the notes stay as they were.
+	if _, _, err := s.AddTaskNote(ctx, work.ID, p.ID, task.ID, TaskNote{At: at, Text: "This note is far too long for the limit."}, 32); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("too large: %v", err)
 	}
-	if after, _ := s.Task(ctx, work.ID, task.ID); after.Details != "Found the cause.\n\nFixed it." {
-		t.Fatalf("a refused note changed the details: %q", after.Details)
+	if after, _ := s.Task(ctx, work.ID, task.ID); len(after.Notes) != 2 {
+		t.Fatalf("a refused note changed the notes: %q", texts(after))
 	}
-	if _, err := s.AppendTaskNote(ctx, work.ID, "someone-else", task.ID, "x", 64); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.AddTaskNote(ctx, work.ID, "someone-else", task.ID, TaskNote{At: at, Text: "x"}, 32); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("note through another teammate: %v", err)
 	}
 }
