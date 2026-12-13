@@ -43,6 +43,7 @@ import { Ident } from "@/components/ident"
 import { inApp } from "@/lib/desktop"
 import { useSSHAccess } from "@/components/ssh-dialog"
 import { SettingRow, SettingsGroup } from "@/components/setting-row"
+import { Alpha } from "@/components/studio-menu"
 import {
   Select,
   SelectContent,
@@ -1004,7 +1005,7 @@ function UpdatesSection() {
       {st && (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
           <span>
-            Running <span className="font-mono">{st.current}</span>
+            Running <span className="font-mono">{st.current}</span> <Alpha />
             {st.checkedAt && <> · checked {formatAge(st.checkedAt)}</>}
           </span>
           <Button

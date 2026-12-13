@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test"
-import { expect, sandboxName, test, type Api } from "./fixtures"
+import { expect, sandboxName, shoot, test, type Api } from "./fixtures"
 
 /** The heading row of a domain with several rules: its name, then how many sit under it. */
 function groupRow(page: Page, domain: string, count: number) {
@@ -426,6 +426,32 @@ test("the Studio menu checks for updates, restarts and quits Studio, asking firs
   await dialog.getByRole("button", { name: "Quit" }).click()
   await expect(page.getByText("Studio has stopped")).toBeVisible()
   expect(asked.shutdown).toBe(1)
+})
+
+// Every 0.x release is an alpha, and the version says so wherever it shows.
+test("the version says Studio is an alpha", async ({ page, env }) => {
+  const menu = page.getByRole("button", { name: /^Sandbox Studio .*alpha$/ })
+  const open = async () => {
+    await page.goto(`/e/${env}`)
+    if ((page.viewportSize()?.width ?? 1280) < 768)
+      await page.getByRole("button", { name: "Toggle Sidebar" }).first().click()
+    await menu.click()
+    await expect(page.getByRole("menu")).toContainText(/Sandbox Studio .*alpha/)
+  }
+  await open()
+  await expect(menu).toContainText("alpha")
+  await shoot(page, "version-pixel", open)
+  await page.evaluate(() => localStorage.setItem("studio.style", "quiet"))
+  await shoot(page, "version-quiet", open)
+  await page.evaluate(() => localStorage.removeItem("studio.style"))
+
+  await page.goto(`/e/${env}/settings/updates`)
+  const running = page.getByText(/^Running \S+ alpha/)
+  await expect(running).toBeVisible()
+  await shoot(page, "version-updates", async () => {
+    await page.goto(`/e/${env}/settings/updates`)
+    await running.scrollIntoViewIfNeeded()
+  })
 })
 
 test("Check for updates asks now and says what it found", async ({

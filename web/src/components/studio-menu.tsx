@@ -28,6 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Ident } from "@/components/ident"
+import { cn } from "@/lib/utils"
 import { $api, errorMessage, fetchClient } from "@/lib/api/client"
 import { hostOnlyShort, useOnDevice } from "@/lib/remote"
 import {
@@ -45,6 +46,14 @@ function releaseNotes(version?: string) {
   return version && /^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(version)
     ? `${releases}/tag/${version}`
     : releases
+}
+
+/**
+ * Says that Studio is an alpha, after its version: every 0.x release is one
+ * (site/src/content/docs/getting-started.md#status).
+ */
+export function Alpha({ className }: { className?: string }) {
+  return <span className={cn("font-mono text-primary", className)}>alpha</span>
 }
 
 /** When the Studio that answers started, or undefined while none does. */
@@ -114,7 +123,9 @@ export function StudioMenu({ version }: { version?: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Sandbox Studio ${version ?? ""}`.trim()}
+        aria-label={
+          version ? `Sandbox Studio ${version} alpha` : "Sandbox Studio alpha"
+        }
         render={
           <Button
             variant="ghost"
@@ -130,6 +141,8 @@ export function StudioMenu({ version }: { version?: string }) {
           <span className="hidden @[15rem]:inline">Sandbox Studio </span>
           <span className="font-mono">{version}</span>
         </span>
+        {/* Past a long version, such as a development build's, which truncates. */}
+        <Alpha className="shrink-0" />
         <CaretUpIcon className="size-3 shrink-0" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -140,7 +153,7 @@ export function StudioMenu({ version }: { version?: string }) {
         <DropdownMenuGroup>
           <DropdownMenuLabel>
             Sandbox Studio{" "}
-            <span className="font-mono break-all">{version}</span>
+            <span className="font-mono break-all">{version}</span> <Alpha />
           </DropdownMenuLabel>
           <DropdownMenuItem
             closeOnClick={false}
