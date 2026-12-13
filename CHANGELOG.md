@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.44.0 — 2026-12-13
 
 - **Security fixes from Go 1.26.12.** Studio is built with Go 1.26.12, golang.org/x/net v0.64.0
   and OpenTelemetry v1.47.0, which fix the known vulnerabilities in net/http, crypto/x509,
