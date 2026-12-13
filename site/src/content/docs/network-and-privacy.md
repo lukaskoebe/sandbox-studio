@@ -15,7 +15,7 @@ Studio sends no telemetry. It has no analytics, no usage statistics and no crash
 | [Images](#images) | `ghcr.io`, or the registry a template names | When a computer or browser first needs one | No switch: computers need them |
 | [Embedding model](#memory-embeddings) | `github.com`, `huggingface.co` | The first time something is stored in memory | Keep memory empty |
 | [Harness versions](#harness-versions) | `registry.npmjs.org` | When you look for a harness update | Don't look |
-| [MCP catalog](#mcp-catalog) | `registry.modelcontextprotocol.io`, `registry.npmjs.org`, `pypi.org`, `github.com` | When you search the catalog or add a server by its link | Don't use it |
+| [MCP catalog](#mcp-catalog) | `registry.modelcontextprotocol.io`, `registry.npmjs.org`, `pypi.org`, `github.com`, `raw.githubusercontent.com` | When you search the catalog or add a server by its link | Don't use it |
 
 The web UI loads nothing from the internet: its scripts, styles and fonts are part of Studio. Links to these docs and to GitHub open only when you choose them.
 
