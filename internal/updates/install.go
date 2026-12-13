@@ -345,6 +345,10 @@ func (in *Installer) install(ctx context.Context, rel Release, hurry <-chan stru
 		if err := in.Backup(ctx, backup); err != nil {
 			return fmt.Errorf("back up the database: %w", err)
 		}
+		// Only this account reads it, as Studio's data directory.
+		if err := os.Chmod(backup, 0o600); err != nil {
+			return fmt.Errorf("back up the database: %w", err)
+		}
 		// A big database takes a while to back up, and something may have started meanwhile.
 		idle, err := in.stillIdle(ctx, hurry)
 		if err != nil {

@@ -45,7 +45,7 @@ func runRestart(ctx context.Context, w io.Writer, addr string) int {
 		return 1
 	}
 	// This binary would refuse a database a newer Studio migrated, and leave none running.
-	if err := store.SchemaFits(ctx, p.DB()); errors.Is(err, store.ErrNewerSchema) {
+	if err := store.SchemaFits(ctx, p.DB(), p.Backups()); errors.Is(err, store.ErrNewerSchema) {
 		fmt.Fprintf(w, "This Studio is older than the running one: %v. The running Studio keeps running; install a newer Studio.\n", err)
 		return 1
 	}

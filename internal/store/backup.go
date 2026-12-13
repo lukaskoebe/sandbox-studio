@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/diskspace"
@@ -28,7 +29,8 @@ type Backups struct {
 	Log   *slog.Logger
 }
 
-// BackupsKept is how many of the copies made before a migration stay in Backups.Dir.
+// BackupsKept is how many of the copies made before a migration stay in Backups.Dir, besides
+// the one from the oldest schema: the newest of each schema they were made from.
 const BackupsKept = 3
 
 // backupSlack is the room a copy leaves on the disk besides its own size: the migrations that
@@ -39,7 +41,7 @@ const backupSlack = 64 << 20
 var freeSpace = diskspace.Free
 
 // backupName matches the copies' names: the schema before and after the migration, and when
-// it was made, which orders them.
+// it was made, which orders them. A copy is written as name.tmp and renamed when complete.
 var backupName = regexp.MustCompile(`^studio-before-schema-(\d+)-to-(\d+)-(\d{8}T\d{6}Z)(?:-(\d+))?\.db$`)
 
 // OpenBackedUp is Open for Studio's own database: one that an older Studio made is copied
@@ -50,8 +52,8 @@ func OpenBackedUp(ctx context.Context, path string, b Backups) (*Store, error) {
 }
 
 // backUp copies the database at path, now at schema from, into b.Dir before the migrations to
-// schema to, keeps the newest BackupsKept copies and returns the new one. It refuses when the
-// disk hasn't room for the copy, rather than migrating without one.
+// schema to, prunes the older copies and returns the new one. It refuses when the disk hasn't
+// room for the copy, rather than migrating without one.
 func (s *Store) backUp(ctx context.Context, b *Backups, from, to int) (string, error) {
 	if err := os.MkdirAll(b.Dir, 0o700); err != nil {
 		return "", err
@@ -62,6 +64,10 @@ func (s *Store) backUp(ctx context.Context, b *Backups, from, to int) (string, e
 		name = filepath.Join(b.Dir, fmt.Sprintf("studio-before-schema-%d-to-%d-%s-%d.db", from, to, stamp, i))
 	}
 	if b.Reuse != "" && schemaOf(ctx, b.Reuse) == from && os.Link(b.Reuse, name) == nil {
+		if err := os.Chmod(name, 0o600); err != nil {
+			return "", err
+		}
+		syncDir(b.Dir)
 		pruneBackups(b.Dir)
 		return name, nil
 	}
@@ -74,25 +80,83 @@ func (s *Store) backUp(ctx context.Context, b *Backups, from, to int) (string, e
 		return "", fmt.Errorf("%s has %s free and the copy needs about %s. Free some space and start Studio again; the database is left as it was",
 			b.Dir, megabytes(avail), megabytes(need))
 	}
-	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", name); err != nil {
-		os.Remove(name)
+	// A crash leaves at most a .tmp, which isn't taken for a copy and goes with the next prune.
+	tmp := name + ".tmp"
+	os.Remove(tmp)
+	if err := s.writeCopy(ctx, tmp); err != nil {
+		os.Remove(tmp)
 		return "", err
 	}
-	if err := os.Chmod(name, 0o600); err != nil {
+	if err := os.Rename(tmp, name); err != nil {
+		os.Remove(tmp)
 		return "", err
 	}
+	syncDir(b.Dir)
 	pruneBackups(b.Dir)
 	return name, nil
 }
 
-// pruneBackups removes all but the newest BackupsKept copies in dir.
-func pruneBackups(dir string) {
-	copies := listBackups(dir)
-	if len(copies) <= BackupsKept {
-		return
+// writeCopy writes the database to path with VACUUM INTO, owner-only, and flushes it to disk.
+func (s *Store) writeCopy(ctx context.Context, path string) error {
+	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
+		return err
 	}
-	for _, c := range copies[:len(copies)-BackupsKept] {
-		os.Remove(filepath.Join(dir, c.name))
+	if err := os.Chmod(path, 0o600); err != nil {
+		return err
+	}
+	if testPragmas != "" {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	err = f.Sync()
+	return errors.Join(err, f.Close())
+}
+
+// syncDir flushes dir's entries, so a rename in it survives a crash. Windows can't sync a
+// directory, and needn't.
+func syncDir(dir string) {
+	if f, err := os.Open(dir); err == nil {
+		_ = f.Sync()
+		f.Close()
+	}
+}
+
+// pruneBackups removes the copies dir no longer needs, and any partial one. Of each schema the
+// copies were made from only the newest stays, as it holds the latest changes; of those the
+// newest BackupsKept stay, and the one from the oldest schema, so that a few quick upgrades
+// still leave a copy that the Studio from before them opens.
+func pruneBackups(dir string) {
+	if tmps, err := filepath.Glob(filepath.Join(dir, "studio-before-schema-*.tmp")); err == nil {
+		for _, t := range tmps {
+			os.Remove(t)
+		}
+	}
+	copies := listBackups(dir)
+	newest := map[int]string{}
+	for _, c := range copies {
+		newest[c.from] = c.name
+	}
+	var perSchema []backupFile
+	for _, c := range copies {
+		if newest[c.from] == c.name {
+			perSchema = append(perSchema, c)
+		}
+	}
+	keep := map[string]bool{}
+	for _, c := range perSchema[max(0, len(perSchema)-BackupsKept):] {
+		keep[c.name] = true
+	}
+	if len(perSchema) > 0 {
+		oldest := slices.MinFunc(perSchema, func(a, b backupFile) int { return a.from - b.from })
+		keep[oldest.name] = true
+	}
+	for _, c := range copies {
+		if !keep[c.name] {
+			os.Remove(filepath.Join(dir, c.name))
+		}
 	}
 }
 
@@ -102,8 +166,11 @@ type backupFile struct {
 	order    string
 }
 
-// listBackups returns the copies in dir, oldest first.
+// listBackups returns the complete copies in dir, oldest first.
 func listBackups(dir string) []backupFile {
+	if dir == "" {
+		return nil
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -119,20 +186,13 @@ func listBackups(dir string) []backupFile {
 		n, _ := strconv.Atoi(m[4])
 		out = append(out, backupFile{e.Name(), from, to, fmt.Sprintf("%s-%06d", m[3], n)})
 	}
-	slices.SortStableFunc(out, func(a, b backupFile) int {
-		if a.order < b.order {
-			return -1
-		}
-		if a.order > b.order {
-			return 1
-		}
-		return 0
-	})
+	slices.SortStableFunc(out, func(a, b backupFile) int { return strings.Compare(a.order, b.order) })
 	return out
 }
 
-// backupFor returns the newest copy in dir that a binary knowing schema known can open, the
-// one made before a migration from known itself first; "" without one.
+// backupFor returns the copy in dir to go back to for a binary that knows schema known: the
+// newest made from known itself, else the newest from the highest schema below it, which
+// loses the fewest changes; "" without one.
 func backupFor(dir string, known int) string {
 	best, bestFrom := "", -1
 	for _, c := range listBackups(dir) {
@@ -141,6 +201,37 @@ func backupFor(dir string, known int) string {
 		}
 	}
 	return best
+}
+
+// upgradeMarker, in the backups folder, names the copy made before migrations that haven't
+// all run yet. It goes once they have; a start that finds it, on a database between that
+// copy's schema and its target, finds one an earlier start left partly upgraded.
+const upgradeMarker = "upgrading"
+
+// earlierBackup returns the copy an earlier start made before it began migrating to schema to
+// and stopped at current, or "" without one.
+func earlierBackup(dir string, current, to int) string {
+	name, err := os.ReadFile(filepath.Join(dir, upgradeMarker))
+	if err != nil {
+		return ""
+	}
+	for _, c := range listBackups(dir) {
+		if c.name == strings.TrimSpace(string(name)) && c.to == to && c.from < current {
+			return filepath.Join(dir, c.name)
+		}
+	}
+	return ""
+}
+
+// markUpgrading records that the migrations after the copy backup are under way, or with ""
+// that they are done.
+func markUpgrading(dir, backup string) {
+	path := filepath.Join(dir, upgradeMarker)
+	if backup == "" {
+		os.Remove(path)
+		return
+	}
+	_ = os.WriteFile(path, []byte(filepath.Base(backup)+"\n"), 0o600)
 }
 
 // restoreHint tells how to go back to the copy backup of the database at path.
@@ -164,7 +255,7 @@ func schemaOf(ctx context.Context, path string) int {
 }
 
 func migrationCount() (int, error) {
-	names, err := fs.Glob(migrations, "migrations/*.sql")
+	names, err := fs.Glob(migrationFS, "migrations/*.sql")
 	return len(names), err
 }
 
