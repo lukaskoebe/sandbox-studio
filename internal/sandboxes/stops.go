@@ -1,0 +1,152 @@
+package sandboxes
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// Why a computer stopped. Studio's own stops (the user's Stop, a rebase, a resize, a checkpoint
+// restore, moving disks, a copy's VM) go through haltVM, which marks the VM, and most hold the
+// sandbox's mutation while they run. A guest agent that disconnects while its VM is marked, or
+// while a mutation holds the sandbox, went with a stop Studio made. One that disconnects
+// otherwise, and whose VM is then found stopped, stopped unexpectedly: the VM exited by itself,
+// crashed, or was killed, as by the host's out-of-memory killer. That is logged as a warning,
+// and what ended with it says so (StopCause): a job, a harness's background task.
+
+// Causes of a computer's stop, as StopCause says them.
+const (
+	StopByStudio   = "studio"     // the user or Studio stopped it
+	StopUnexpected = "unexpected" // it stopped without a stop from Studio
+)
+
+// stopMarks are the VMs Studio stopped since they last started, by VM name, and the sandboxes
+// whose computer stopped unexpectedly since, by ID.
+type stopMarks struct {
+	byVM sync.Map // VM name → time.Time of Studio's stop
+	lost sync.Map // sandbox ID → time.Time the stop was found
+}
+
+// started forgets the marks of rec's VM, which runs again.
+func (s *stopMarks) started(rec store.Sandbox) {
+	s.byVM.Delete(VMName(rec))
+	s.lost.Delete(rec.ID)
+}
+
+// haltVM stops the VM name, marked as Studio's stop.
+func (m *Manager) haltVM(ctx context.Context, name string) error {
+	m.stops.byVM.Store(name, time.Now())
+	return m.Runtime.Stop(ctx, name)
+}
+
+// hold counts a mutation of sandbox id taken (1) or let go (-1).
+func (m *Manager) hold(id string, d int) {
+	for {
+		v, _ := m.held.LoadOrStore(id, 0)
+		n := v.(int) + d
+		if n <= 0 {
+			if m.held.CompareAndDelete(id, v) {
+				return
+			}
+			continue
+		}
+		if m.held.CompareAndSwap(id, v, n) {
+			return
+		}
+	}
+}
+
+// stopRequested reports whether Studio stopped sb's VM since it last started, or is changing
+// the sandbox now.
+func (m *Manager) stopRequested(sb store.Sandbox) bool {
+	if _, ok := m.stops.byVM.Load(VMName(sb)); ok {
+		return true
+	}
+	_, ok := m.held.Load(sb.ID)
+	return ok
+}
+
+// GuestConnected forgets why sandbox id's computer last stopped: it runs again.
+func (m *Manager) GuestConnected(ctx context.Context, id string) {
+	if sb, err := m.Store.LookupSandbox(ctx, id); err == nil {
+		m.stops.started(sb)
+	}
+}
+
+// GuestDisconnected looks into a guest agent that disconnected on its own (agentchan.Hub's
+// OnDisconnect): when no stop of Studio's explains it and its VM is found stopped, the computer
+// stopped unexpectedly, which it logs as a warning and remembers until the computer starts
+// again. A guest that comes back, or a VM that keeps running, is no stop.
+func (m *Manager) GuestDisconnected(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), disconnectWatch+5*time.Second)
+	defer cancel()
+	sb, err := m.Store.LookupSandbox(ctx, id)
+	if err != nil || sb.BuildJobID != "" {
+		return
+	}
+	deadline := time.Now().Add(disconnectWatch)
+	for {
+		if m.stopRequested(sb) {
+			return
+		}
+		if _, ok := m.Hub.Connected(id); ok {
+			return
+		}
+		status, err := m.Runtime.Status(ctx, VMName(sb))
+		if err == nil && !status.IsRunning() && status != runtime.StatusDraining && status != runtime.StatusSuspended {
+			if m.stopRequested(sb) {
+				return
+			}
+			m.stops.lost.Store(id, time.Now())
+			m.Log.Warn("computer stopped unexpectedly: its guest agent disconnected without a stop from Studio",
+				"sandbox", id, "name", sb.Name, "status", status)
+			return
+		}
+		if time.Now().After(deadline) {
+			m.Log.Info("guest agent disconnected while its computer runs", "sandbox", id)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(disconnectPoll):
+		}
+	}
+}
+
+// How long GuestDisconnected looks for a VM that stopped, and how often it and StopCause look
+// again; tests shorten them.
+var (
+	disconnectWatch = 30 * time.Second
+	disconnectPoll  = time.Second
+)
+
+// StopCause says why sandbox id's computer stopped, waiting up to wait for GuestDisconnected
+// to know: StopByStudio, StopUnexpected, or "" while its guest agent is connected or nothing
+// is known yet.
+func (m *Manager) StopCause(ctx context.Context, id string, wait time.Duration) string {
+	sb, err := m.Store.LookupSandbox(ctx, id)
+	if err != nil {
+		return ""
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		if _, ok := m.stops.lost.Load(id); ok {
+			return StopUnexpected
+		}
+		if m.stopRequested(sb) {
+			return StopByStudio
+		}
+		if _, ok := m.Hub.Connected(id); ok || time.Now().After(deadline) {
+			return ""
+		}
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-time.After(disconnectPoll):
+		}
+	}
+}

@@ -329,8 +329,11 @@ func jobEnd(j jobView) string {
 		}
 		return "was stopped"
 	}
-	if j.EndReason == "computer" {
+	switch j.EndReason {
+	case "computer":
 		return "ended as the computer stopped"
+	case "unexpected":
+		return "ended because the computer stopped unexpectedly"
 	}
 	return "ended: the computer's agent no longer knew it"
 }

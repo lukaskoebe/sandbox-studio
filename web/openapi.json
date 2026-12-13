@@ -8271,9 +8271,10 @@
             "type": "integer"
           },
           "endReason": {
-            "description": "Why it ended: its computer stopped, its guest agent no longer knew it, or (a harness's task) its agent stopped",
+            "description": "Why it ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), its guest agent no longer knew it, or (a harness's task) its agent stopped",
             "enum": [
               "computer",
+              "unexpected",
               "gone",
               "agent"
             ],
@@ -8347,9 +8348,10 @@
             "type": "string"
           },
           "endReason": {
-            "description": "Why an ended job ended: its computer stopped, or its guest agent no longer knew it",
+            "description": "Why an ended job ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), or its guest agent no longer knew it",
             "enum": [
               "computer",
+              "unexpected",
               "gone"
             ],
             "type": "string"

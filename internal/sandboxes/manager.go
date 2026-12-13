@@ -111,6 +111,8 @@ type Manager struct {
 	mutating sync.Map
 	// mutations counts the mutations held now, for Busy.
 	mutations atomic.Int64
+	held      sync.Map // sandbox ID → int of its mutations held now, see stopRequested
+	stops     stopMarks
 
 	terminals  terminalWatch // see WatchTerminals
 	activity   activityLog   // see CountPreview and noteOutput
@@ -730,7 +732,7 @@ func (m *Manager) Stop(ctx context.Context, envID, id string) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	if err := m.Runtime.Stop(ctx, VMName(rec)); err != nil {
+	if err := m.haltVM(ctx, VMName(rec)); err != nil {
 		return View{}, err
 	}
 	return m.view(ctx, rec)
@@ -923,6 +925,7 @@ func (m *Manager) view(ctx context.Context, rec store.Sandbox) (View, error) {
 // markStarted records that rec's VM has just started, and returns rec with that time. A
 // failed write is logged: the VM runs either way, and only its uptime is lost.
 func (m *Manager) markStarted(ctx context.Context, rec store.Sandbox) store.Sandbox {
+	m.stops.started(rec)
 	now := time.Now()
 	if err := m.Store.MarkSandboxStarted(ctx, rec.EnvironmentID, rec.ID, now); err != nil {
 		m.Log.Warn("record sandbox start", "sandbox", rec.ID, "err", err)

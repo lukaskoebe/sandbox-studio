@@ -133,6 +133,10 @@ type Service struct {
 	// OnTaskDone, when set, is told that a turn ended that changed the sandbox's files, or may
 	// have. A checkpoint schedule that runs after every task takes one then.
 	OnTaskDone func(sandboxID string)
+	// StopCause says why a sandbox's computer stopped, waiting up to wait to know
+	// (sandboxes.Manager): "studio", "unexpected", or "" while it runs or nothing is known. The
+	// end of a harness's background tasks says it. Nil: they end with their agent.
+	StopCause func(ctx context.Context, sandboxID string, wait time.Duration) string
 	// OnTurnEnd, when set, is told that a turn of a chat ended, before the chat is idle again,
 	// and whether it changed the sandbox's files or may have. A quiet scheduled run is marked
 	// then (heartbeat.Service.TurnEnded).
@@ -1086,12 +1090,17 @@ func (s *Service) startAgent(ctx context.Context, c store.Chat, launch Launch, r
 		<-l.conn.Done()
 		l.mu.Lock()
 		l.idle.Stop()
-		// The harness's own background tasks ended with its agent.
+		// The harness's own background tasks ended with its agent, or with its computer.
 		tasks := l.background
 		l.background = nil
 		l.mu.Unlock()
-		for _, t := range tasks {
-			s.taskEnded(l, t, EndAgent)
+		if len(tasks) > 0 {
+			go func() {
+				why := s.agentEnd(l.sandboxID)
+				for _, t := range tasks {
+					s.taskEnded(l, t, why)
+				}
+			}()
 		}
 		s.forgetLive(l)
 		s.mu.Lock()
@@ -1234,6 +1243,27 @@ type HarnessTask struct {
 // EndAgent is why a harness's task ended when its agent stopped.
 const EndAgent = "agent"
 
+// stopCauseWait bounds how long the end of an agent whose computer went waits to hear why.
+const stopCauseWait = 5 * time.Second
+
+// agentEnd is why the agent of a chat in sandboxID ended, for its harness's tasks: its computer
+// stopped, by Studio (store.JobEndComputer) or unexpectedly (store.JobEndUnexpected), or the
+// agent alone (EndAgent).
+func (s *Service) agentEnd(sandboxID string) string {
+	if s.StopCause == nil {
+		return EndAgent
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), stopCauseWait+time.Second)
+	defer cancel()
+	switch s.StopCause(ctx, sandboxID, stopCauseWait) {
+	case "studio":
+		return store.JobEndComputer
+	case "unexpected":
+		return store.JobEndUnexpected
+	}
+	return EndAgent
+}
+
 // BackgroundTasks lists the background tasks the chat's harness runs, oldest first.
 func (s *Service) BackgroundTasks(chatID string) []HarnessTask {
 	out := []HarnessTask{}
@@ -1290,8 +1320,13 @@ func (m JobMarker) Text() string {
 	ran := agentcall.Spell(time.Duration(m.Seconds) * time.Second)
 	if m.Harness != "" {
 		who := cmp.Or(harnessTitles[m.Harness], m.Harness)
-		if m.EndReason == EndAgent {
+		switch m.EndReason {
+		case EndAgent:
 			return fmt.Sprintf("%s's task %q ended with the agent, after %s", who, m.Name, ran)
+		case store.JobEndComputer:
+			return fmt.Sprintf("%s's task %q ended as its computer stopped, after %s", who, m.Name, ran)
+		case store.JobEndUnexpected:
+			return fmt.Sprintf("%s's task %q ended because its computer stopped unexpectedly, after %s", who, m.Name, ran)
 		}
 		return fmt.Sprintf("%s's task %q ended, after %s", who, m.Name, ran)
 	}
@@ -1308,8 +1343,11 @@ func (m JobMarker) Text() string {
 		}
 		return fmt.Sprintf("Job %s stopped by %s, after %s", m.Name, who, ran)
 	}
-	if m.EndReason == store.JobEndComputer {
+	switch m.EndReason {
+	case store.JobEndComputer:
 		return fmt.Sprintf("Job %s ended as its computer stopped, after %s", m.Name, ran)
+	case store.JobEndUnexpected:
+		return fmt.Sprintf("Job %s ended because its computer stopped unexpectedly, after %s", m.Name, ran)
 	}
 	return fmt.Sprintf("Job %s ended: the computer's agent no longer knew it, after %s", m.Name, ran)
 }

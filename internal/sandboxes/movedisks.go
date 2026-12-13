@@ -297,7 +297,7 @@ func (m *Manager) MoveDisks(ctx context.Context, writersStopped bool) ([]MovedDi
 		}
 		ran[sb.ID] = status.IsRunning() && Public(sb)
 		m.Log.Info("stopping a sandbox to move its disks", "sandbox", sb.ID, "vm", VMName(sb))
-		if err := m.Runtime.Stop(ctx, VMName(sb)); err != nil {
+		if err := m.haltVM(ctx, VMName(sb)); err != nil {
 			out[n].Error = "it did not stop: " + err.Error()
 		}
 	}

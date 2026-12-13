@@ -476,6 +476,27 @@ func TestComputerStops(t *testing.T) {
 	}
 }
 
+// A computer that stopped without a stop from Studio ends its jobs saying so.
+func TestComputerStopsUnexpectedly(t *testing.T) {
+	f := newFixture(t)
+	f.s.StopCause = func(_ context.Context, id string, _ time.Duration) string {
+		if id == f.sb.ID {
+			return "unexpected"
+		}
+		return ""
+	}
+	f.s.Connected(f.sb.ID)
+	j, _ := f.start(t, agentproto.JobStartParams{Name: "listener", Command: []string{"serve"}})
+	f.smu.Lock()
+	f.stopped[f.sb.ID] = true
+	f.smu.Unlock()
+	f.s.Bus.Publish(events.Event{Topic: events.TopicSandboxes, EnvironmentID: f.sb.EnvironmentID, ID: f.sb.ID})
+	eventually(t, "the job's end", func() bool { return f.job(t, j.ID).State == store.JobEnded })
+	if row := f.job(t, j.ID); row.EndReason != store.JobEndUnexpected {
+		t.Fatalf("row %+v", row)
+	}
+}
+
 func TestNewsOnHome(t *testing.T) {
 	f := newFixture(t)
 	f.s.Connected(f.sb.ID)

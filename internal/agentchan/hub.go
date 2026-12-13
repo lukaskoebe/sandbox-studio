@@ -34,6 +34,10 @@ type Hub struct {
 	// OnConnect, if set before the first Listen, runs (in its own goroutine) whenever a
 	// guest agent connects.
 	OnConnect func(id string)
+	// OnDisconnect, if set before the first Listen, runs (in its own goroutine) whenever a
+	// guest agent's session ends without Studio closing it (Close, Disconnect): its computer
+	// stopped, or the guest agent went.
+	OnDisconnect func(id string)
 	// OnCall, if set before the first Listen, answers the calls a guest makes on its own
 	// (agentproto.KindCall): memory hooks and tools. id is the sandbox whose socket the
 	// call came in on, the only identity Studio trusts; ctx carries the chat the guest says
@@ -192,11 +196,16 @@ func (h *Hub) serve(id string, nc net.Conn, helloDone func()) {
 
 	h.acceptCalls(id, sess)
 	h.mu.Lock()
-	if h.sessions[id] == c {
+	// Still the sandbox's session: the guest went, not Studio's Close or Disconnect.
+	dropped := h.sessions[id] == c
+	if dropped {
 		delete(h.sessions, id)
 	}
 	h.mu.Unlock()
 	h.log.Info("guest agent disconnected", "sandbox", id)
+	if dropped && h.OnDisconnect != nil {
+		go h.OnDisconnect(id)
+	}
 }
 
 // awaitHello reads the hello a new connection must open with, within helloTimeout and

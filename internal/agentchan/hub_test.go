@@ -160,6 +160,8 @@ func TestHub(t *testing.T) {
 	h := NewHub(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	connected := make(chan string, 1)
 	h.OnConnect = func(id string) { connected <- id }
+	dropped := make(chan string, 1)
+	h.OnDisconnect = func(id string) { dropped <- id }
 	if err := h.Listen("sb1", path); err != nil {
 		t.Fatal(err)
 	}
@@ -237,6 +239,15 @@ func TestHub(t *testing.T) {
 	}
 
 	g.Close()
+	// The guest went on its own: OnDisconnect hears it.
+	select {
+	case id := <-dropped:
+		if id != "sb1" {
+			t.Fatalf("OnDisconnect(%q)", id)
+		}
+	case <-ctx.Done():
+		t.Fatal("OnDisconnect not called")
+	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, ok := h.Connected("sb1"); !ok {
@@ -257,6 +268,8 @@ func TestHubDisconnect(t *testing.T) {
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "s.sock")
 	h := NewHub(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	dropped := make(chan string, 1)
+	h.OnDisconnect = func(id string) { dropped <- id }
 	if err := h.Listen("sb1", path); err != nil {
 		t.Fatal(err)
 	}
@@ -285,6 +298,12 @@ func TestHubDisconnect(t *testing.T) {
 	}
 	if _, err := h.Sessions(ctx, "sb1"); err != nil {
 		t.Fatalf("sessions after reconnect: %v", err)
+	}
+	// Studio dropped that session itself: no OnDisconnect.
+	select {
+	case id := <-dropped:
+		t.Fatalf("OnDisconnect(%q) after Studio's Disconnect", id)
+	default:
 	}
 }
 

@@ -79,7 +79,7 @@ func (m *Manager) StopSystem(ctx context.Context, envID, kind, name string) erro
 		return err
 	}
 	defer unlock()
-	return m.Runtime.Stop(ctx, VMName(rec))
+	return m.haltVM(ctx, VMName(rec))
 }
 
 // RemoveSystem deletes the system VM of kind and name and its row. A missing VM is not an error.

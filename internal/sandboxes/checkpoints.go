@@ -221,7 +221,7 @@ func (m *Manager) RestoreCheckpoint(ctx context.Context, envID, id, checkpointID
 		return View{}, m.rollbackRestore(ctx, sb, op, candidateName, err)
 	}
 	if candidateStatus != runtime.StatusStopped {
-		if err := m.Runtime.Stop(ctx, candidateName); err != nil {
+		if err := m.haltVM(ctx, candidateName); err != nil {
 			return View{}, m.rollbackRestore(ctx, sb, op, candidateName, err)
 		}
 		candidateStatus, err = m.Runtime.Status(ctx, candidateName)
@@ -281,7 +281,9 @@ func (m *Manager) tryMutation(id string) (func(), error) {
 		return nil, ErrBusy
 	}
 	m.mutations.Add(1)
+	m.hold(id, 1)
 	return func() {
+		m.hold(id, -1)
 		m.mutations.Add(-1)
 		mu.Unlock()
 	}, nil

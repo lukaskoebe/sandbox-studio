@@ -205,7 +205,7 @@ func (m *Manager) stopVM(ctx context.Context, rec store.Sandbox) error {
 		return err
 	}
 	defer unlock()
-	return m.Runtime.Stop(ctx, VMName(rec))
+	return m.haltVM(ctx, VMName(rec))
 }
 
 // RemoveBrowser deletes the teammate's browser VM, its profile (cookies, logins) and its

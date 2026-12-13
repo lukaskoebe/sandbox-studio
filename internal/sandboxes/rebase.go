@@ -241,7 +241,7 @@ func (m *Manager) rebaseInto(ctx context.Context, rt transferRuntime, sb, target
 	}
 	clock.done("new VM")
 	m.advance(sb.ID, StepPrepare)
-	if err := m.Runtime.Stop(ctx, VMName(sb)); err != nil {
+	if err := m.haltVM(ctx, VMName(sb)); err != nil {
 		return true, err
 	}
 	clock.done("stop")
@@ -258,7 +258,7 @@ func (m *Manager) rebaseInto(ctx context.Context, rt transferRuntime, sb, target
 		m.advance(sb.ID, StepCopy)
 	}
 	if len(disks.handOver) > 0 {
-		if err := m.Runtime.Stop(ctx, VMName(target)); err != nil {
+		if err := m.haltVM(ctx, VMName(target)); err != nil {
 			return true, err
 		}
 		clock.done("stop the new VM")
@@ -278,7 +278,7 @@ func (m *Manager) rebaseInto(ctx context.Context, rt transferRuntime, sb, target
 		clock.done("boot")
 		return true, err
 	}
-	err = m.Runtime.Stop(ctx, VMName(target))
+	err = m.haltVM(ctx, VMName(target))
 	clock.done("stop the new VM")
 	return true, err
 }
@@ -314,7 +314,7 @@ func (m *Manager) copyInto(ctx context.Context, rt transferRuntime, sb, target s
 		}
 	}
 	clock.done("copy")
-	if err := m.Runtime.Stop(ctx, VMName(sb)); err != nil {
+	if err := m.haltVM(ctx, VMName(sb)); err != nil {
 		return err
 	}
 	clock.done("stop after the copy")
@@ -344,7 +344,7 @@ func (m *Manager) rollbackRebase(ctx context.Context, sb store.Sandbox, op store
 	if err := m.removeRebaseTarget(cleanupCtx, sb, op); err != nil {
 		return errors.Join(cause, fmt.Errorf("target cleanup failed; rebase recovery retained: %w", err))
 	}
-	if err := m.Runtime.Stop(cleanupCtx, vmNameAtGeneration(sb, op.FromGeneration)); err != nil {
+	if err := m.haltVM(cleanupCtx, vmNameAtGeneration(sb, op.FromGeneration)); err != nil {
 		return errors.Join(cause, fmt.Errorf("source stop failed; rebase recovery retained: %w", err))
 	}
 	current, err := m.Store.Sandbox(cleanupCtx, sb.EnvironmentID, sb.ID)
@@ -397,7 +397,7 @@ func (m *Manager) recoverRebase(ctx context.Context, sb store.Sandbox, op store.
 		if err := m.removeRebaseTarget(cleanupCtx, sb, op); err != nil {
 			return err
 		}
-		if err := m.Runtime.Stop(cleanupCtx, vmNameAtGeneration(sb, op.FromGeneration)); err != nil {
+		if err := m.haltVM(cleanupCtx, vmNameAtGeneration(sb, op.FromGeneration)); err != nil {
 			return err
 		}
 	case op.ToGeneration:

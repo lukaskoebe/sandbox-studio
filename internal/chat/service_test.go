@@ -1507,3 +1507,26 @@ func TestEndBackground(t *testing.T) {
 	// And the chat goes on with a new agent.
 	f.wait(t, f.send(t, "again").ID)
 }
+
+// A harness's tasks that end with their agent say whether its computer stopped, and how; so do
+// jobs.
+func TestEndsWithTheComputer(t *testing.T) {
+	for cause, want := range map[string]string{"studio": store.JobEndComputer, "unexpected": store.JobEndUnexpected, "": EndAgent} {
+		s := &Service{StopCause: func(context.Context, string, time.Duration) string { return cause }}
+		if got := s.agentEnd("sb1"); got != want {
+			t.Errorf("cause %q: %q, want %q", cause, got, want)
+		}
+	}
+	if got := (&Service{}).agentEnd("sb1"); got != EndAgent {
+		t.Errorf("no StopCause: %q", got)
+	}
+	for m, want := range map[JobMarker]string{
+		{Name: "npm run dev", Harness: "claude", State: "ended", EndReason: store.JobEndUnexpected, Seconds: 60}: `Claude Code's task "npm run dev" ended because its computer stopped unexpectedly, after 1 min`,
+		{Name: "npm run dev", Harness: "claude", State: "ended", EndReason: store.JobEndComputer, Seconds: 60}:   `Claude Code's task "npm run dev" ended as its computer stopped, after 1 min`,
+		{Name: "web", State: store.JobEnded, EndReason: store.JobEndUnexpected, Seconds: 60}:                     "Job web ended because its computer stopped unexpectedly, after 1 min",
+	} {
+		if got := m.Text(); got != want {
+			t.Errorf("%+v: %q", m, got)
+		}
+	}
+}

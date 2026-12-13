@@ -25,8 +25,11 @@ const (
 
 // Why a job ended.
 const (
-	JobEndComputer = "computer" // its computer stopped
-	JobEndGone     = "gone"     // its guest agent no longer knew it: it or the computer restarted
+	JobEndComputer = "computer" // its computer stopped: the user or Studio stopped it
+	// JobEndUnexpected: its computer stopped without a stop from Studio, as when the host's
+	// out-of-memory killer ends the VM (sandboxes.StopUnexpected).
+	JobEndUnexpected = "unexpected"
+	JobEndGone       = "gone" // its guest agent no longer knew it: it or the computer restarted
 )
 
 // Where the news of a job's end went.
@@ -53,7 +56,7 @@ type Job struct {
 	ExitCode      int       `json:"exitCode" doc:"An exited job's exit code; -1 when a signal ended it"`
 	Signal        string    `json:"signal,omitempty" doc:"The signal that ended it, such as SIGKILL"`
 	StoppedBy     string    `json:"stoppedBy,omitempty" enum:"user,agent"`
-	EndReason     string    `json:"endReason,omitempty" enum:"computer,gone" doc:"Why an ended job ended: its computer stopped, or its guest agent no longer knew it"`
+	EndReason     string    `json:"endReason,omitempty" enum:"computer,unexpected,gone" doc:"Why an ended job ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), or its guest agent no longer knew it"`
 	News          string    `json:"news,omitempty" enum:"chat,home,none" doc:"Where the news of its end went"`
 	StartedAt     time.Time `json:"startedAt"`
 	EndedAt       time.Time `json:"endedAt,omitzero"`

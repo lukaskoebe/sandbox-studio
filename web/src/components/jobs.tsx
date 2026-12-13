@@ -89,7 +89,12 @@ export function JobStatus({ job: j }: { job: Job }) {
   } else if (j.state === "stopped") {
     label = j.stoppedBy === "agent" ? "Stopped by the agent" : "Stopped by you"
   } else {
-    label = j.endReason === "computer" ? "Computer stopped" : "Gone"
+    label =
+      j.endReason === "computer"
+        ? "Computer stopped"
+        : j.endReason === "unexpected"
+          ? "Computer stopped unexpectedly"
+          : "Gone"
   }
   return <StatusDot status={status} label={label} />
 }
@@ -108,9 +113,13 @@ export function jobWhen(j: Job): string {
     case "stopped":
       return `stopped by ${j.stoppedBy === "agent" ? "the agent" : "you"}${at}${after}`
   }
-  return j.endReason === "computer"
-    ? `ended as its computer stopped${at}${after}`
-    : `ended: the computer's agent no longer knew it${at}${after}`
+  switch (j.endReason) {
+    case "computer":
+      return `ended as its computer stopped${at}${after}`
+    case "unexpected":
+      return `ended because its computer stopped unexpectedly${at}${after}`
+  }
+  return `ended: the computer's agent no longer knew it${at}${after}`
 }
 
 /** Stops a running job: its process group gets SIGTERM, then SIGKILL. */

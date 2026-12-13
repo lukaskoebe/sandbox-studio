@@ -669,7 +669,12 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	jobSvc := &jobs.Service{Store: st, Guest: hub, Bus: bus, Log: log, Stopped: sandboxStopped(mgr)}
 	integs = append(integs, jobSvc) // serves the job tools and settles job.ended cards
 	gitRemote.Studio = hub
+	// A guest that goes without a stop from Studio is looked into: a computer that stopped
+	// unexpectedly, as by the host's out-of-memory killer, is logged and its jobs say so.
+	hub.OnDisconnect = mgr.GuestDisconnected
+	jobSvc.StopCause = mgr.StopCause
 	hub.OnConnect = func(id string) {
+		mgr.GuestConnected(ctx, id)
 		mgr.Configure(id)
 		jobSvc.Connected(id)
 		gitRemote.StudioConnected(id) // ~/studio, once git trusts the CA Configure sent
@@ -765,7 +770,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// (docs/notifications.md#also-tell-me-in); it is told of finished turns as they end, and the
 	// rest is set up with the API below.
 	notifier := &notify.Service{Store: st, Bus: bus, Log: log.With("component", "notify")}
-	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, Waiters: waits, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled,
+	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, Waiters: waits, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled, StopCause: mgr.StopCause,
 		OnTaskDone: mgr.TaskDone, OnAgent: mcpServers.ChatAgent,
 		OnTurnEnd: func(c store.Chat, t store.ChatTurn, changed bool) {
 			// A quiet scheduled run, and Studio's /compact in a task's thread, aren't news.

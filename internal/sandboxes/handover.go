@@ -83,10 +83,10 @@ func (m *Manager) undoHandOver(ctx context.Context, src, dst string) error {
 	if !ok || !h.HandedOver(dst) {
 		return nil
 	}
-	if err := m.Runtime.Stop(ctx, dst); err != nil {
+	if err := m.haltVM(ctx, dst); err != nil {
 		return err
 	}
-	if err := m.Runtime.Stop(ctx, src); err != nil {
+	if err := m.haltVM(ctx, src); err != nil {
 		return err
 	}
 	return h.UndoHandOver(dst)

@@ -45,6 +45,8 @@ const (
 	tailLines = 30
 	// sweepEvery is how often running jobs are checked against their computers.
 	sweepEvery = time.Minute
+	// stopCauseWait bounds how long ending a stopped computer's jobs waits to hear why it stopped.
+	stopCauseWait = 5 * time.Second
 )
 
 // Guest runs jobs in computers (agentchan.Hub).
@@ -75,6 +77,9 @@ type Service struct {
 	Chats Markers
 	// Stopped says whether a computer is stopped, so that its running jobs ended.
 	Stopped func(ctx context.Context, envID, id string) (bool, error)
+	// StopCause says why a computer stopped, waiting up to wait to know (sandboxes.Manager):
+	// "unexpected" for a stop Studio didn't make, which the jobs' end says. Nil: never.
+	StopCause func(ctx context.Context, id string, wait time.Duration) string
 
 	mu        sync.Mutex
 	ctx       context.Context
@@ -214,8 +219,12 @@ func (s *Service) checkComputer(ctx context.Context, envID, sandboxID string) {
 	if err != nil || !stopped {
 		return
 	}
+	why := store.JobEndComputer
+	if s.StopCause != nil && s.StopCause(ctx, sandboxID, stopCauseWait) == "unexpected" {
+		why = store.JobEndUnexpected
+	}
 	for _, j := range running {
-		s.finish(ctx, j, store.JobEnd{State: store.JobEnded, EndReason: store.JobEndComputer, News: store.JobNewsNone, At: time.Now()})
+		s.finish(ctx, j, store.JobEnd{State: store.JobEnded, EndReason: why, News: store.JobNewsNone, At: time.Now()})
 	}
 }
 

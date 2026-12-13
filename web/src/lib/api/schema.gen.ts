@@ -8565,10 +8565,10 @@ export interface components {
              */
             code: number;
             /**
-             * @description Why it ended: its computer stopped, its guest agent no longer knew it, or (a harness's task) its agent stopped
+             * @description Why it ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), its guest agent no longer knew it, or (a harness's task) its agent stopped
              * @enum {string}
              */
-            endReason?: "computer" | "gone" | "agent";
+            endReason?: "computer" | "unexpected" | "gone" | "agent";
             harness?: string;
             id?: string;
             /** @description The job's name, or the harness's description of its task */
@@ -8594,10 +8594,10 @@ export interface components {
             /** @description The directory it started in */
             dir?: string;
             /**
-             * @description Why an ended job ended: its computer stopped, or its guest agent no longer knew it
+             * @description Why an ended job ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), or its guest agent no longer knew it
              * @enum {string}
              */
-            endReason?: "computer" | "gone";
+            endReason?: "computer" | "unexpected" | "gone";
             /** Format: date-time */
             endedAt?: string;
             environmentId: string;

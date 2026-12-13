@@ -1,0 +1,67 @@
+package sandboxes
+
+import (
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
+)
+
+// A guest agent that goes while Studio stops its computer went with Studio's stop; one that goes
+// while nothing stops it, and whose VM is found stopped, went with an unexpected stop, which is
+// logged as a warning until the computer runs again. A VM that keeps running is no stop.
+func TestWhyAComputerStopped(t *testing.T) {
+	watch, poll := disconnectWatch, disconnectPoll
+	disconnectWatch, disconnectPoll = 200*time.Millisecond, 10*time.Millisecond
+	t.Cleanup(func() { disconnectWatch, disconnectPoll = watch, poll })
+	f := newCheckpointFixture(t)
+	m, sb, ctx := f.manager, f.sandbox, f.ctx
+	var logs syncBuffer
+	m.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	vm := VMName(sb)
+
+	// Studio's stop.
+	f.runtime.setStatus(vm, runtime.StatusRunning)
+	if err := m.haltVM(ctx, vm); err != nil {
+		t.Fatal(err)
+	}
+	m.GuestDisconnected(sb.ID)
+	if got := m.StopCause(ctx, sb.ID, 0); got != StopByStudio || strings.Contains(logs.String(), "unexpectedly") {
+		t.Fatalf("Studio's stop: %q, log %s", got, logs.String())
+	}
+
+	// It runs again, then its VM goes by itself.
+	m.GuestConnected(ctx, sb.ID)
+	f.runtime.setStatus(vm, runtime.StatusRunning)
+	if got := m.StopCause(ctx, sb.ID, 0); got != "" {
+		t.Fatalf("running again: %q", got)
+	}
+	f.runtime.setStatus(vm, runtime.StatusStopped)
+	m.GuestDisconnected(sb.ID)
+	if got := m.StopCause(ctx, sb.ID, 0); got != StopUnexpected {
+		t.Fatalf("an unexpected stop: %q", got)
+	}
+	if l := logs.String(); !strings.Contains(l, "level=WARN") || !strings.Contains(l, "computer stopped unexpectedly") || !strings.Contains(l, "sandbox="+sb.ID) {
+		t.Fatalf("log: %s", l)
+	}
+
+	// While a mutation holds the sandbox, its stop is Studio's.
+	m.GuestConnected(ctx, sb.ID)
+	unlock, err := m.tryMutation(sb.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.StopCause(ctx, sb.ID, 0); got != StopByStudio {
+		t.Fatalf("during a mutation: %q", got)
+	}
+	unlock()
+
+	// A guest agent that goes while its VM runs on is no stop.
+	f.runtime.setStatus(vm, runtime.StatusRunning)
+	m.GuestDisconnected(sb.ID)
+	if got := m.StopCause(ctx, sb.ID, 0); got != "" {
+		t.Fatalf("a VM that runs on: %q", got)
+	}
+}

@@ -116,7 +116,7 @@ func (m *Manager) Resize(ctx context.Context, envID, id string, req ResizeReques
 	rec.CPUs, rec.MemoryMiB, rec.MaxMemoryMiB = cpus, memory, maxMemoryMiB
 	rec.LiveCPUs, rec.LiveMemoryMiB = size.LiveCPUs, size.LiveMemoryMiB
 	if req.Restart && status == runtime.StatusRunning && (rec.LiveCPUs != 0 || rec.LiveMemoryMiB != 0) {
-		if err := m.Runtime.Stop(ctx, VMName(rec)); err != nil {
+		if err := m.haltVM(ctx, VMName(rec)); err != nil {
 			return Resized{}, fmt.Errorf("restart: %w", err)
 		}
 		if rec, err = m.startVM(ctx, rec); err != nil {

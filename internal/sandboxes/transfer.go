@@ -468,7 +468,7 @@ func (m *Manager) recoverCopyStarts(ctx context.Context, all []store.Sandbox, re
 		if ok && !rebase && parseErr == nil && (sb.StartedAt == nil || sb.StartedAt.Unix() <= at) {
 			status, err := m.Runtime.Status(ctx, VMName(sb))
 			if err == nil && status == runtime.StatusRunning {
-				if err = m.Runtime.Stop(ctx, VMName(sb)); err == nil {
+				if err = m.haltVM(ctx, VMName(sb)); err == nil {
 					m.Log.Info("stopped a sandbox that a fork or export had started for its copy", "sandbox", sb.ID)
 				}
 			}
@@ -486,7 +486,7 @@ func (m *Manager) recoverCopyStarts(ctx context.Context, all []store.Sandbox, re
 func (m *Manager) stopQuietly(ctx context.Context, name string) error {
 	stopCtx, cancel := cleanupContext(ctx)
 	defer cancel()
-	return m.Runtime.Stop(stopCtx, name)
+	return m.haltVM(stopCtx, name)
 }
 
 func (m *Manager) removeFailedFork(ctx context.Context, rec store.Sandbox, cause error) error {
