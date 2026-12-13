@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **What Studio protects, and what it doesn't.** A new docs page says what Studio enforces, where
+  data can still leave (hosts you allowed, the curated list's fetch-on-behalf services such as the
+  Go module proxy, lookups under wildcard rules, ports you open), and what Studio trusts.
+- **System requirements and first downloads.** The README, Getting started and the landing page
+  name 8 GB of memory (16 GB recommended), 15 GB of free disk, and the about 2.3 GB of first
+  downloads.
+- **Unsigned builds, explained.** Getting started says how to open the unsigned macOS and Windows
+  builds and how to verify a download with `checksums.txt` and `gh attestation verify`.
+- **Back up and restore Studio; find its log.** Troubleshooting lists what to copy (the data
+  directory, the keychain entry or `vault.key`, microsandbox's home) and where the log is on each
+  system.
+- **Updates from v0.20.0.** Direct updates are supported from v0.20.0; older installs export,
+  install fresh and import.
+- **Computer, not sandbox.** `studio --help`, CLI messages and `studio doctor`'s rows (**Computer
+  VMs**, **Computer storage**) say computer. Command and flag names stay.
+- **Checkpoints: saving works, restoring comes later.** `studio restore` is left out of the help,
+  and the UI says restoring comes in a later release.
 - **Third-party notices.** Every release archive now includes `THIRD_PARTY_NOTICES`, listing the
   licences of the Go modules, npm packages, fonts and libraries Studio ships.
 - **Release notes.** Each GitHub release now starts with its changelog section.
