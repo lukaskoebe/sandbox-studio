@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -307,6 +308,9 @@ func TestDecideUncommittedWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The repository takes no new object: every commit fails.
+	if runtime.GOOS == "windows" {
+		t.Skip("folder modes")
+	}
 	objects := filepath.Join(s.Git.RepoDir, env.ID, "environment.git", "objects")
 	var dirs []string
 	_ = filepath.WalkDir(objects, func(p string, d fs.DirEntry, err error) error {

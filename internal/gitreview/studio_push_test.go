@@ -338,7 +338,7 @@ func TestStudioPushReadsStorageUnderLock(t *testing.T) {
 	// then waits while the test takes the lock, so the push itself is read as it was and waits.
 	signal := filepath.Join(home, "refs-read")
 	hook := filepath.Join(c.work, ".git", "hooks", "pre-push")
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\ntouch "+signal+"\nsleep 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\ntouch '"+filepath.ToSlash(signal)+"'\nsleep 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	pushed := make(chan string, 1)
