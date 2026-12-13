@@ -81,4 +81,5 @@ CI runs the suite on every push.
 - Commit messages are a single line.
 - User-facing behaviour is documented in `site/src/content/docs/`, implementation notes in
   `docs/`; update them with the change.
-- No new dependencies without a discussion in the issue.
+- No new dependencies without a discussion in the issue. A change to a Go module or to the web
+  app's npm dependencies also updates `THIRD_PARTY_NOTICES`: run `make notices` and commit it.

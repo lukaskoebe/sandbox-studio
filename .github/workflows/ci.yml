@@ -123,6 +123,27 @@ jobs:
       - run: pnpm check
       - run: pnpm build
 
+  # THIRD_PARTY_NOTICES lists the licences of what the release archives embed; a dependency
+  # change has to update it (make notices).
+  notices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: web/node_modules
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+      - name: THIRD_PARTY_NOTICES is up to date (make notices)
+        run: go run ./scripts/notices -check
+
   e2e:
     runs-on: ubuntu-latest
     steps:

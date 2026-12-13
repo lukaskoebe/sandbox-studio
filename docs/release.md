@@ -153,8 +153,8 @@ Each run of the workflow:
    `sandbox-studio_<tag>_<os>_<arch>`, each holding a directory of the same name with
    `studio`, `studio-app` (the [Studio app](app.md); on macOS `Sandbox Studio.app`, signed,
    notarized and stapled when the signing secrets are set, else unsigned with a warning on the
-   run), `LICENSE` and `README.md`, and on Windows also `studiow.exe`, the
-   tray launcher. It writes `checksums.txt`, adds build provenance
+   run), `LICENSE`, `THIRD_PARTY_NOTICES` and `README.md`, and on Windows also `studiow.exe`,
+   the tray launcher. It writes `checksums.txt`, adds build provenance
    attestations, and creates the GitHub release with generated notes. Only a tag's run does
    this; a release branch's run keeps the archives as workflow artifacts.
 
@@ -168,6 +168,15 @@ their data, unless `SANDBOX_STUDIO_ALLOW_ROOT=1`. `sh scripts/test-install.sh` t
 against a fake release.
 
 Locally, `make build BASE_IMAGE=ghcr.io/…@sha256:…` sets the same ldflag.
+
+`THIRD_PARTY_NOTICES` lists the licences of what the archives embed: the Go modules of
+`studio`, `studiow`, both guest agents and `studio-app` for every release target, the web
+app's npm packages (`web/package.json`'s dependencies and theirs), and the fonts and
+libraries of artifact pages. [`scripts/notices`](../scripts/notices/main.go) writes it from
+`go list -deps` per target and `web/node_modules`, with each distinct licence text once and
+the Apache License 2.0's terms once at the end. It is committed rather than written during the
+release, so a dependency change shows its licences in review: ci's `notices` job fails when
+the file is out of date, and `make notices` updates it.
 
 Once a tag's run succeeds, [`screenshots.yml`](../.github/workflows/screenshots.yml) takes the
 docs screenshots with that release's Linux binary on a KVM runner (`site/scripts/screenshots.mjs`,

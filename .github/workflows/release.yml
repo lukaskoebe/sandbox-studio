@@ -214,7 +214,7 @@ jobs:
           if [ "${{ matrix.goos }}" = darwin ]; then
             scripts/macos-app.sh "$RUNNER_TEMP/studio-app" "dist/$NAME" "$VERSION"
           fi
-          cp LICENSE README.md "dist/$NAME/"
+          cp LICENSE THIRD_PARTY_NOTICES README.md "dist/$NAME/"
           "dist/$NAME/$EXE" openapi > /dev/null
 
       # Says so on the run's summary when a build that users must trust ships unsigned, as

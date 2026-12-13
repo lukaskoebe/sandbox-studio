@@ -8,7 +8,7 @@ TAGS := nobadger,nomysql,nopgx
 # pipefail in the image recipes needs bash.
 SHELL := bash
 
-.PHONY: all web build app agent api test lint check vulncheck e2e e2e-bin dev clean image image-browser
+.PHONY: all web build app agent api notices test lint check vulncheck e2e e2e-bin dev clean image image-browser
 
 all: web build
 
@@ -34,6 +34,12 @@ api:
 	go run ./cmd/studio openapi > web/openapi.json
 	cd web && pnpm exec openapi-typescript openapi.json -o src/lib/api/schema.gen.ts
 
+# THIRD_PARTY_NOTICES, the licences of what the release archives embed: the Go modules of every
+# release target and the web app's npm packages (needs web/node_modules). ci fails when it is
+# out of date, so run this after changing a dependency and commit the file.
+notices:
+	go run ./scripts/notices
+
 test:
 	go vet -tags "$(TAGS)" ./...
 	go test -tags "$(TAGS)" ./...
@@ -54,6 +60,7 @@ check: lint test
 	cd cmd/studio-app && go vet -tags "$(APP_TAGS)" . && go test -tags "$(APP_TAGS)" .
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/studio-agent
 	go run ./cmd/studio openapi | diff -u web/openapi.json -
+	go run ./scripts/notices -check
 	t=$$(mktemp -d) && cd web && pnpm exec openapi-typescript openapi.json -o "$$t/schema.gen.ts" >/dev/null && diff -u src/lib/api/schema.gen.ts "$$t/schema.gen.ts"; s=$$?; rm -rf "$$t"; exit $$s
 	cd web && node --test ../internal/harness/opencode-plugin.test.mjs
 	sh scripts/test-install.sh
