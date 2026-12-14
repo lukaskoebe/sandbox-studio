@@ -127,27 +127,40 @@ var signInPage = regexp.MustCompile(`https://(claude\.ai|claude\.com|platform\.c
 // urlChars is a line that can continue an address Claude Code broke over lines.
 var urlChars = regexp.MustCompile(`^[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+$`)
 
+// completeState is a sign-in page's address that ends in its state parameter, which Claude Code
+// puts last: nothing after it belongs to the address.
+var completeState = regexp.MustCompile(`[?&]state=[A-Za-z0-9_-]{32,}$`)
+
 // SignInURL returns the Claude sign-in page that terminal text shows, with the lines Claude
-// Code broke it over joined, or "".
+// Code broke it over joined, or "". Claude Code breaks it at the terminal's width, so every line
+// of it but the last is as long as the first: a shorter line is the last, and a blank line, a
+// line with a space or an address that already ends in its state ends it too. What the user
+// typed after it, such as the code, is never taken for part of it.
 func SignInURL(text string) string {
 	loc := signInPage.FindStringIndex(text)
 	if loc == nil {
 		return ""
 	}
+	start := strings.LastIndex(text[:loc[0]], "\n") + 1
 	out := text[loc[0]:loc[1]]
 	rest := text[loc[1]:]
+	width := len(strings.TrimRight(text[start:loc[1]], " "))
 	for {
 		line, after, found := strings.Cut(rest, "\n")
-		if strings.TrimSpace(line) != "" || !found {
+		if strings.TrimSpace(line) != "" || !found || completeState.MatchString(out) {
 			break
 		}
 		next, _, _ := strings.Cut(after, "\n")
-		next = strings.TrimSpace(next)
-		if !urlChars.MatchString(next) || strings.HasPrefix(next, "http") {
+		next = strings.TrimRight(next, " \r")
+		trimmed := strings.TrimSpace(next)
+		if !urlChars.MatchString(trimmed) || strings.HasPrefix(trimmed, "http") || len(next) > width {
 			break
 		}
-		out += next
-		rest = after[strings.Index(after, next)+len(next):]
+		out += trimmed
+		rest = after[len(next):]
+		if len(next) < width {
+			break // a shorter line is the address's last
+		}
 	}
 	return strings.TrimRight(out, ".,;:)")
 }

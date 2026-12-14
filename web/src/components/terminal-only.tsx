@@ -124,8 +124,9 @@ export function TerminalOnlyBadge({ className }: { className?: string }) {
 }
 
 /**
- * Claude Code's sign-in in a running computer, as Studio asks Claude Code for it: often while
- * it isn't signed in, so the strip finds the sign-in page and goes once it is, rarely after.
+ * Claude Code's sign-in in a running computer, as Studio asks Claude Code for it: every 15
+ * seconds while it isn't signed in, so the strip finds the sign-in page and goes once it is,
+ * every five minutes after; only while the page is in view, and again when it comes back.
  */
 export function useClaudeSignIn(env: string, sandbox?: Sandbox) {
   const running = sandbox?.status === "running"
@@ -136,7 +137,9 @@ export function useClaudeSignIn(env: string, sandbox?: Sandbox) {
     {
       enabled: !!sandbox && running,
       retry: false,
-      refetchInterval: (q) => (q.state.data?.signedIn ? 60_000 : 4_000),
+      refetchInterval: (q) => (q.state.data?.signedIn ? 300_000 : 15_000),
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: true,
     }
   )
 }
