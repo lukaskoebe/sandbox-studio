@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Teammates use their Studio repository.** A teammate with one is told that `~/studio` is its
+  own place, what goes where and how pushing works, and every session points it at the
+  repository's README. In a task's thread it hears where the task's notes are.
+- **Task notes stay out of the brief.** A teammate's task notes no longer fill up the task's
+  details. With a Studio repository they are a file a day in `tasks/<name>/notes/`; otherwise
+  Studio keeps the newest 8 KiB, shown under **Notes** in the task's dialog. Each run gets the
+  latest notes, cleaned like any text an agent wrote, and where the rest are. Task tools take the
+  task's ID as agents name it (`id`, `taskId`).
+- **Your tasks change only with your approval.** A teammate whose settings live in its Studio
+  repository proposes changes to the title or brief of a task you made. **Always approve**, on the
+  card or under **Tasks** in its settings, lets such changes land, each still shown in Activity.
+- **Unexpected computer stops are told apart.** A computer whose VM ended without a stop from you
+  or Studio, as when the machine ran out of memory, is logged as a warning, and its jobs and
+  background tasks say they ended because their computer stopped unexpectedly.
+- **`studio doctor` warns about earlyoom** on Linux when it would end a computer first, gives the
+  `--ignore` pattern that spares the VMs, and warns when swap is mostly in use.
+- **Servers go to jobs.** Agents are told plainly to start servers and listeners with
+  `studio job`, not as background commands that die with them.
 - **What Studio protects, and what it doesn't.** A new docs page says what Studio enforces, where
   data can still leave (hosts you allowed, the curated list's fetch-on-behalf services such as the
   Go module proxy, lookups under wildcard rules, ports you open), and what Studio trusts.
