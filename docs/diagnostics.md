@@ -40,6 +40,24 @@ it before sharing it.
 
 The route is local only: it reads the host's log, so a paired device can't create one.
 
+## The archive
+
+`studio diagnostics` saves a gzipped tar for a bug report (`diagnostics.Archive`):
+`README.txt`, which says what it holds and what was left out; `report.txt`, the report above
+with every VM Studio keeps (kind, status, CPUs, memory, disks) and the catalog's schema version
+besides; and the last 2 MiB of `logs/studio.log`, `logs/studio-app.log`, the macOS LaunchAgent
+log and the `.1` of each, and of the crash files of runs that crashed. One `reports.Replacer`
+goes through every file, so a value reads the same stand-in in each, and the names it replaces
+include the vault's values of 8 characters or more (`secretValues`).
+
+With a Studio running it comes from `POST /api/system/diagnostics/archive`
+(`createDiagnosticsArchive`, local only, a plain handler as huma would buffer an answer that
+isn't JSON anyway), which the command reaches signed in as the local owner (`tui.Connect`,
+`Client.Raw`). Without one the command builds it: the host checks as `studio doctor` runs
+them, the catalog opened read-only (`store.OpenReadOnly`, which refuses another schema: names
+are then replaced by their patterns only, and a note says so), and whether msb runs each VM
+from the process list.
+
 ## Crashes
 
 A Studio that holds its data directory makes `logs/crash-<UTC time>.log` and points
@@ -70,5 +88,6 @@ and `.3` first; three are kept. The journal is left to journald's limits.
 
 `internal/diagnostics` (no name, host, path, address or email survives; the same value is the
 same stand-in; the log is its last 500 lines), `internal/reports` (`Replacer`),
-`internal/logring`, `internal/logfiles` (rotation, crash files), `TestDiagnosticsReport` in `internal/api`, and
+`internal/logring`, `internal/logfiles` (rotation, crash files), `TestDiagnosticsReport` and
+`TestDiagnosticsArchive` in `internal/api`, `TestOpenReadOnly` in `internal/store`, and
 `web/e2e/diagnostics.spec.ts`.

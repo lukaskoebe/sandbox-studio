@@ -558,6 +558,14 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 	return err
 }
 
+// Raw makes one API call whose answer isn't JSON, such as an archive, and returns its body,
+// of at most limit bytes.
+func (c *Client) Raw(ctx context.Context, method, path string, limit int64) ([]byte, error) {
+	var out []byte
+	_, err := c.sendUpTo(ctx, limit, method, path, nil, nil, &out)
+	return out, err
+}
+
 // Subscribe opens the change notifications (/api/events). The channel closes when the stream
 // ends for any reason, and the caller then reconnects and refetches what it shows.
 func (c *Client) Subscribe(ctx context.Context) (<-chan events.Event, error) {

@@ -1,9 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"mime"
 	"net/http"
-	"net/url"
 	goruntime "runtime"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/diagnostics"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/version"
 )
 
@@ -25,7 +27,24 @@ type DiagnosticsReport struct {
 
 // registerDiagnostics adds the diagnostics report. It is never sent anywhere: the user reads,
 // copies or saves it.
-func (s *Server) registerDiagnostics(api huma.API) {
+func (s *Server) registerDiagnostics(api huma.API, mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/system/diagnostics/archive", s.diagnosticsArchive)
+	api.OpenAPI().AddOperation(&huma.Operation{
+		OperationID: "createDiagnosticsArchive", Method: http.MethodPost, Path: "/api/system/diagnostics/archive", Tags: []string{"system"},
+		Summary: "Create a diagnostics archive",
+		Description: "What `studio diagnostics` saves: a gzipped tar of the report createDiagnosticsReport writes, with every VM Studio keeps and the catalog's " +
+			"schema version besides, the last 2 MiB of each of Studio's and the Studio app's logs and of the crash files, and a README.txt of what it holds " +
+			"and what was left out. One replacer anonymizes every file, the vault's values too. Studio sends it nowhere.",
+		Responses: map[string]*huma.Response{
+			"200": {Description: "The archive", Content: map[string]*huma.MediaType{
+				"application/gzip": {Schema: &huma.Schema{Type: "string", Format: "binary"}},
+			}},
+			"default": {Description: "Error", Content: map[string]*huma.MediaType{
+				"application/problem+json": {Schema: &huma.Schema{Ref: "#/components/schemas/ErrorModel"}},
+			}},
+		},
+	})
+
 	huma.Register(api, huma.Operation{
 		OperationID: "createDiagnosticsReport", Method: http.MethodPost, Path: "/api/system/diagnostics/report", Tags: []string{"system"},
 		Summary: "Create a diagnostics report",
@@ -45,7 +64,7 @@ func (s *Server) registerDiagnostics(api huma.API) {
 // diagnosticsInput gathers what a report says, and the names that identify the user in every
 // environment.
 func (s *Server) diagnosticsInput(ctx context.Context) (diagnostics.Input, error) {
-	in := diagnostics.Input{Studio: version.Version, MSB: s.System.MSBVersion, OS: goruntime.GOOS, Arch: goruntime.GOARCH, At: time.Now()}
+	in := diagnostics.Input{Studio: version.Version, MSB: s.System.MSBVersion, OS: goruntime.GOOS, Arch: goruntime.GOARCH, At: time.Now(), Live: true}
 	if s.System.Doctor != nil {
 		in.Doctor = s.System.Doctor(ctx)
 	} else {
@@ -54,73 +73,87 @@ func (s *Server) diagnosticsInput(ctx context.Context) (diagnostics.Input, error
 	if s.System.Log != nil {
 		in.Log = s.System.Log(diagnostics.LogLines)
 	}
-	add := func(label string, texts ...string) {
-		for _, t := range texts {
-			if t = strings.TrimSpace(t); t != "" {
-				in.Names = append(in.Names, reports.Name{Text: t, Label: label})
-			}
-		}
-	}
-	envs, err := s.Store.Environments(ctx)
-	if err != nil {
+	if err := diagnostics.Gather(ctx, s.Store, &in); err != nil {
 		return in, err
 	}
-	in.Counts.Environments = len(envs)
-	for _, e := range envs {
-		add("environment", e.Name)
-		sbs, err := s.Store.Sandboxes(ctx, e.ID)
-		if err != nil {
-			return in, err
-		}
-		in.Counts.Computers += len(sbs)
-		for _, sb := range sbs {
-			add("computer", sb.Name)
-		}
-		chats, err := s.Store.Chats(ctx, e.ID, "")
-		if err != nil {
-			return in, err
-		}
-		in.Counts.Chats += len(chats)
-		tms, err := s.Store.Teammates(ctx, e.ID)
-		if err != nil {
-			return in, err
-		}
-		in.Counts.Teammates += len(tms)
-		for _, t := range tms {
-			add("teammate", t.Name, t.GitName)
-			add("email", t.GitEmail)
-		}
-		servers, err := s.Store.MCPServers(ctx, e.ID)
-		if err != nil {
-			return in, err
-		}
-		in.Counts.MCPServers += len(servers)
-		for _, m := range servers {
-			add("mcp", m.Title, m.Slug)
-		}
-		forges, err := s.Store.Forges(ctx, e.ID)
-		if err != nil {
-			return in, err
-		}
-		for _, f := range forges {
-			add("forge", f.Name, f.Username)
-			if u, err := url.Parse(f.BaseURL); err == nil && u.Hostname() != "" {
-				add("host", u.Hostname())
-			}
-		}
-		hosts, err := s.Store.PrivateHosts(ctx, e.ID)
-		if err != nil {
-			return in, err
-		}
-		for _, h := range hosts {
-			add("host", strings.TrimPrefix(h.Host, "*."))
-		}
+	if current, known, err := s.Store.SchemaVersion(ctx); err == nil {
+		in.Schema, in.KnownSchema = current, known
 	}
-	add("path", s.System.DataDir)
+	if s.Sandboxes != nil {
+		vms, err := s.Sandboxes.AllVMs(ctx)
+		if err != nil {
+			in.Notes = append(in.Notes, "The VMs' status is unknown: "+err.Error())
+		}
+		status := map[string]string{}
+		var sbs []store.Sandbox
+		for _, vm := range vms {
+			sbs = append(sbs, vm.Sandbox)
+			status[vm.ID] = string(vm.Status)
+		}
+		in.Computers = diagnostics.Computers(sbs, func(sb store.Sandbox) string { return status[sb.ID] })
+	}
+	in.Names = append(in.Names, s.secretValues(ctx)...)
+	if s.System.DataDir != "" {
+		in.Names = append(in.Names, reports.Name{Text: s.System.DataDir, Label: "path"})
+	}
 	names := s.System.HostNames
 	if names == nil {
 		names = reports.SystemNames
 	}
 	in.Names = append(in.Names, names()...)
 	return in, nil
+}
+
+// minSecretValue is the shortest secret value a report replaces wherever it appears: a
+// shorter one, such as a PIN, would take every number like it in the log with it.
+const minSecretValue = 8
+
+// secretValues are the vault's values, which a report replaces besides what looks like a key:
+// a password or a token of an unusual shape that reached the log.
+func (s *Server) secretValues(ctx context.Context) []reports.Name {
+	if s.Vault == nil {
+		return nil
+	}
+	envs, err := s.Store.Environments(ctx)
+	if err != nil {
+		return nil
+	}
+	var out []reports.Name
+	for _, e := range envs {
+		secs, err := s.Vault.List(ctx, e.ID)
+		if err != nil {
+			continue
+		}
+		for _, sec := range secs {
+			v, err := s.Vault.Value(ctx, e.ID, sec.ID)
+			if v = strings.TrimSpace(v); err == nil && len(v) >= minSecretValue {
+				out = append(out, reports.Name{Text: v, Label: "secret"})
+			}
+		}
+	}
+	return out
+}
+
+// diagnosticsArchive answers createDiagnosticsArchive.
+func (s *Server) diagnosticsArchive(w http.ResponseWriter, r *http.Request) {
+	in, err := s.diagnosticsInput(r.Context())
+	if err != nil {
+		s.writeProblem(w, "create diagnostics archive", apiError(err))
+		return
+	}
+	var files []diagnostics.File
+	if s.System.ArchiveFiles != nil {
+		files = s.System.ArchiveFiles()
+	}
+	var buf bytes.Buffer
+	if _, err := diagnostics.Archive(&buf, in, files); err != nil {
+		s.writeProblem(w, "create diagnostics archive", err)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/gzip")
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": diagnostics.ArchiveName(in.At)}))
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(buf.Bytes())
 }

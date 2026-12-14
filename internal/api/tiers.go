@@ -146,7 +146,7 @@ var tierLists = map[remote.Tier][]string{
 		// the environment's settings repository: moving them, and the clone's password
 		"setEnvironmentSettingsStorage", "getEnvironmentRepositoryRemote", "rotateEnvironmentRepositoryPassword",
 		// the Studio process, its log, and its own browser sessions
-		"createDiagnosticsReport", "setAutostart", "restart", "shutdown", "listWebSessions", "signOutEverywhere",
+		"createDiagnosticsReport", "createDiagnosticsArchive", "setAutostart", "restart", "shutdown", "listWebSessions", "signOutEverywhere",
 		// DevTools and keyed preview hosts
 		"openBrowserDevTools", "openPreview",
 		// remote access itself

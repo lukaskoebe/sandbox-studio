@@ -67,12 +67,13 @@ body:
   - type: textarea
     id: diagnostics
     attributes:
-      label: Diagnostics report
+      label: Diagnostics
       description: |
-        Settings → Diagnostics → Create report. It has the versions, the host checks and the log's
-        last lines, with names, hosts, paths and addresses replaced. Read it before you paste it
-        here or attach it as a file.
-      render: text
+        Run `studio diagnostics` and attach the archive it saves (drag it into this box), after
+        looking at it: it has the versions, the host checks, your computers and the end of
+        Studio's logs and crash files, with names, hosts, paths, addresses and secrets replaced,
+        and its README.txt says what was left out. It works while Studio runs and when it doesn't
+        start. Or paste the report from Settings → Diagnostics → Create report.
     validations:
       required: false
   - type: textarea

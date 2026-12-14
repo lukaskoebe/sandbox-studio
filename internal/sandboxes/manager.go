@@ -647,6 +647,34 @@ func (m *Manager) List(ctx context.Context, envID string) ([]View, error) {
 	return out, nil
 }
 
+// VMState is one of Studio's VMs, of any kind, and its runtime status.
+type VMState struct {
+	store.Sandbox
+	Status runtime.Status
+}
+
+// AllVMs lists every VM Studio keeps, in every environment and of every kind (teammates'
+// browsers, MCP brokers, builds), with its status.
+func (m *Manager) AllVMs(ctx context.Context) ([]VMState, error) {
+	recs, err := m.Store.AllSandboxes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	statuses, err := m.Runtime.Statuses(ctx, VMPrefix)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VMState, 0, len(recs))
+	for _, rec := range recs {
+		st, ok := statuses[VMName(rec)]
+		if !ok {
+			st = runtime.StatusAbsent
+		}
+		out = append(out, VMState{Sandbox: rec, Status: st})
+	}
+	return out, nil
+}
+
 // LostVM is why a sandbox whose VM microsandbox no longer knows can't start, and what to do.
 const LostVM = "microsandbox has no record of this sandbox's VM, so it can't start; its disks are kept. " +
 	"Repair it from its page: Studio gives the VM a new record around its disks"

@@ -53,6 +53,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/cli"
 	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/credentials"
+	"github.com/lukaskoebe/sandbox-studio/internal/diagnostics"
 	"github.com/lukaskoebe/sandbox-studio/internal/dnsproxy"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/envrepo"
@@ -111,6 +112,8 @@ var serverCommands = []cli.ServerCommand{
 		Detail: "It lists what goes, and asks you to type uninstall. It stops Studio and removes its programs,\nthe start at login entry, the SSH Include line, the data directory and Studio's VMs, and\nmicrosandbox too unless it has sandboxes that aren't Studio's. -keep-data keeps the data, the\ncomputers, stopped, and microsandbox, so that installing Studio again brings them back.\n-keep-microsandbox keeps microsandbox and its images."},
 	{Name: "doctor", Summary: "Check that this machine can run Studio, and say how to fix what can't.",
 		Detail: "It checks the microsandbox runtime, KVM or the hypervisor, the base image, the data\ndirectory, free disk space and the -addr ports. It exits 1 if a check fails."},
+	{Name: "diagnostics", Args: "[-o <file>]", Summary: "Save an archive of Studio's diagnostics to attach to a bug report.",
+		Detail: "It holds the versions, the host checks, every computer with its status, the database's schema\nversion, and the end of Studio's logs and crash files, with names, hosts, paths, addresses\nand secrets replaced; README.txt in it says what was left out. It asks the Studio running on\n-addr, or reads the data directory when none runs. Look through it before you share it."},
 	{Name: "autostart", Args: "enable|disable|status", Summary: "Start Studio when you log in, or stop doing so.",
 		Detail: "status is the default. It writes a systemd user unit on Linux, a LaunchAgent on macOS\nand a Run key value on Windows, which take effect at the next login."},
 	{Name: "ssh", Args: "enable|disable|status", Summary: "Reach the computers from any SSH client, as <name>.studio.",
@@ -183,6 +186,8 @@ func main() {
 		return
 	case "doctor":
 		os.Exit(runDoctor(os.Stdout, *addr, *image))
+	case "diagnostics":
+		os.Exit(runDiagnostics(context.Background(), os.Stdout, *addr, *image, flag.Args()[1:]))
 	case "quit":
 		os.Exit(runQuit(context.Background(), os.Stdout, *addr))
 	case "restart":
@@ -847,7 +852,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Restart in the Studio menu: run ends, and main starts Studio again.
 	var restartAgain atomic.Bool
 	system := api.System{Shutdown: quit, Restart: func() { restartAgain.Store(true); stop() }, Updates: checker,
-		MSBVersion: runtime.MSBVersion(), Log: logLines.Lines, DataDir: p.Data, Doctor: func(ctx context.Context) doctor.Report {
+		MSBVersion: runtime.MSBVersion(), Log: logLines.Lines, DataDir: p.Data,
+		ArchiveFiles: func() []diagnostics.File { return archiveFiles(p.Data) }, Doctor: func(ctx context.Context) doctor.Report {
 			agentForges, err := st.AgentForges(ctx)
 			if err != nil {
 				log.Warn("doctor: count SSH agent forges", "err", err)

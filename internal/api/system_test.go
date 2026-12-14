@@ -1,18 +1,24 @@
 package api
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/autostart"
+	"github.com/lukaskoebe/sandbox-studio/internal/diagnostics"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/sshconfig"
@@ -236,5 +242,75 @@ func TestDiagnosticsReport(t *testing.T) {
 	}
 	if r.Replaced == 0 {
 		t.Error("nothing replaced")
+	}
+}
+
+func TestDiagnosticsArchive(t *testing.T) {
+	h, s := newTestServer(t)
+	ctx := context.Background()
+	env, err := s.Store.CreateEnvironment(ctx, "Acme Rocket")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Vault.Create(ctx, store.Secret{EnvironmentID: env.ID, Name: "DB_PASSWORD", Hosts: []string{"db.example.com"}}, "plain words pass 42"); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "studio.log")
+	if err := os.WriteFile(logPath, []byte("level=WARN msg=\"login failed\" env=\"Acme Rocket\" password=\"plain words pass 42\" host=lab.corp.internal\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.System = System{
+		Doctor:     func(context.Context) doctor.Report { return doctor.Report{Status: doctor.OK} },
+		MSBVersion: "0.8.3", DataDir: dir,
+		Log:       func(int) []string { return []string{`level=INFO msg=started host=lab.corp.internal`} },
+		HostNames: func() []reports.Name { return nil },
+		ArchiveFiles: func() []diagnostics.File {
+			return []diagnostics.File{{Name: "logs/studio.log", Path: logPath}, {Name: "logs/studio.log.1", Path: logPath + ".1"}}
+		},
+	}
+	rec := do(h, "POST", "http://localhost:7878/api/system/diagnostics/archive", "")
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/gzip" {
+		t.Fatalf("archive: %d %s %s", rec.Code, rec.Header(), rec.Body)
+	}
+	gz, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(tr)
+		files[hdr.Name] = string(b)
+	}
+	for _, name := range []string{"studio-diagnostics/README.txt", "studio-diagnostics/report.txt", "studio-diagnostics/logs/studio.log"} {
+		if _, ok := files[name]; !ok {
+			t.Errorf("no %s in %v", name, slices.Collect(maps.Keys(files)))
+		}
+	}
+	if _, ok := files["studio-diagnostics/logs/studio.log.1"]; ok {
+		t.Error("a log that doesn't exist is in the archive")
+	}
+	for name, body := range files {
+		for _, leak := range []string{"plain words pass 42", "Acme Rocket", "lab.corp.internal", dir} {
+			if strings.Contains(body, leak) {
+				t.Errorf("%q survives in %s:\n%s", leak, name, body)
+			}
+		}
+	}
+	// One replacer for the whole archive: the host reads the same stand-in in the report and the log file.
+	if !strings.Contains(files["studio-diagnostics/report.txt"], "host=<host-1>") || !strings.Contains(files["studio-diagnostics/logs/studio.log"], "host=<host-1>") ||
+		!strings.Contains(files["studio-diagnostics/logs/studio.log"], `password="<secret-1>"`) {
+		t.Errorf("stand-ins differ:\n%s\n%s", files["studio-diagnostics/report.txt"], files["studio-diagnostics/logs/studio.log"])
+	}
+	if !strings.Contains(files["studio-diagnostics/README.txt"], "What was left out") {
+		t.Errorf("README:\n%s", files["studio-diagnostics/README.txt"])
 	}
 }

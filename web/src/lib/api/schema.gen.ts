@@ -5284,6 +5284,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/diagnostics/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a diagnostics archive
+         * @description What `studio diagnostics` saves: a gzipped tar of the report createDiagnosticsReport writes, with every VM Studio keeps and the catalog's schema version besides, the last 2 MiB of each of Studio's and the Studio app's logs and of the crash files, and a README.txt of what it holds and what was left out. One replacer anonymizes every file, the vault's values too. Studio sends it nowhere.
+         */
+        post: operations["createDiagnosticsArchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/diagnostics/report": {
         parameters: {
             query?: never;
@@ -26932,6 +26952,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatStepsSetting"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createDiagnosticsArchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The archive */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/gzip": string;
                 };
             };
             /** @description Error */

@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/autostart"
+	"github.com/lukaskoebe/sandbox-studio/internal/diagnostics"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
@@ -37,6 +38,8 @@ type System struct {
 	Log        func(n int) []string
 	DataDir    string
 	HostNames  func() []reports.Name
+	// ArchiveFiles are the logs and crash files a diagnostics archive holds the end of.
+	ArchiveFiles func() []diagnostics.File
 }
 
 // The API's names for the system types, so that the generated schemas say what they are.

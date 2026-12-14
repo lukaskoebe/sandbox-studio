@@ -44074,6 +44074,41 @@
         "x-studio-tier": "steer"
       }
     },
+    "/api/system/diagnostics/archive": {
+      "post": {
+        "description": "What `studio diagnostics` saves: a gzipped tar of the report createDiagnosticsReport writes, with every VM Studio keeps and the catalog's schema version besides, the last 2 MiB of each of Studio's and the Studio app's logs and of the crash files, and a README.txt of what it holds and what was left out. One replacer anonymizes every file, the vault's values too. Studio sends it nowhere.",
+        "operationId": "createDiagnosticsArchive",
+        "responses": {
+          "200": {
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The archive"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Create a diagnostics archive",
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
     "/api/system/diagnostics/report": {
       "post": {
         "description": "Runs the host checks and writes a text report of Studio's and msb's versions, the system, the checks, how many environments, computers, chats, teammates and MCP servers there are, and the last 500 lines of Studio's log. Names, hosts, paths, addresses, emails and secrets are replaced before it is returned, the same value by the same stand-in. Studio sends it nowhere.",

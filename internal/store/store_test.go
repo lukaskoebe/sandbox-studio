@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -94,5 +96,33 @@ func TestRenameEnvironment(t *testing.T) {
 	}
 	if _, err := s.RenameEnvironment(ctx, "nope", "x"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a missing environment: %v", err)
+	}
+}
+
+func TestOpenReadOnly(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "studio.db")
+	st, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateEnvironment(ctx, "work"); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	ro, err := OpenReadOnly(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	envs, err := ro.Environments(ctx)
+	if err != nil || len(envs) != 1 {
+		t.Fatalf("environments %v, %v", envs, err)
+	}
+	if _, err := ro.CreateEnvironment(ctx, "other"); err == nil {
+		t.Error("a read-only catalog took a write")
+	}
+	if _, err := OpenReadOnly(ctx, filepath.Join(t.TempDir(), "missing.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a missing catalog: %v", err)
 	}
 }

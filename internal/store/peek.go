@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"os"
 )
 
 // PeekSetting reads one setting from the catalog at path without migrating it or writing to
@@ -55,4 +57,41 @@ func peekStrings(ctx context.Context, path, query string) ([]string, error) {
 		names = append(names, name)
 	}
 	return names, rows.Err()
+}
+
+// ErrOtherSchema is returned by OpenReadOnly for a catalog another version of Studio
+// migrated: this binary's queries would misread it.
+var ErrOtherSchema = errors.New("the database is from another version of Studio")
+
+// OpenReadOnly opens the catalog at path without migrating it or writing to it, for a command
+// that looks at the data of a Studio that isn't running, such as `studio diagnostics`. Every
+// write fails. It refuses a catalog at another schema than this binary's (ErrOtherSchema).
+func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	current, known, err := s.SchemaVersion(ctx)
+	if err == nil && current != known {
+		err = fmt.Errorf("%w: schema %d, this Studio knows %d", ErrOtherSchema, current, known)
+	}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// SchemaVersion is the catalog's schema version and the newest this binary knows.
+func (s *Store) SchemaVersion(ctx context.Context) (current, known int, err error) {
+	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
+		return 0, 0, err
+	}
+	known, err = migrationCount()
+	return current, known, err
 }
