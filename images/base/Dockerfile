@@ -49,8 +49,8 @@ RUN set -eu; \
 # Node LTS from the official tarball, checked against its published sha256, and the agent
 # harnesses pinned to exact versions (docs/harnesses.md). They live in /usr/local, owned by
 # root, so they don't update themselves; a new version is a new image. Claude Code isn't here:
-# its licence doesn't let the image pass it on, so a computer whose teammate runs it installs it
-# on its first start with Anthropic's native installer, into the home
+# it is Anthropic's software under Anthropic's terms, so a computer whose teammate runs it
+# installs it on its first start with Anthropic's own installer, into the home
 # (agentproto.ClaudeCodeVersion, docs/harnesses.md#installing-claude-code).
 ARG NODE_VERSION=24.21.0
 ARG NODE_SHA256_AMD64=fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
