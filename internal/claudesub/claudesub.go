@@ -14,11 +14,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
@@ -34,12 +34,8 @@ const (
 	KindSignIn = "claude.signin"
 )
 
-// tokenShape matches Claude Code's OAuth access and refresh tokens. Only the shape is known:
-// Studio never sees a real one to compare with.
-var tokenShape = regexp.MustCompile(`sk-ant-o(?:at|rt)\d{2}-[A-Za-z0-9_-]{20,}`)
-
 // HasToken reports whether text holds something shaped like Claude Code's sign-in.
-func HasToken(text string) bool { return tokenShape.MatchString(text) }
+func HasToken(text string) bool { return agentproto.HasClaudeToken(text) }
 
 // bodyPeek is how much of a request's body the guard reads; the rest goes on unread.
 const bodyPeek = 1 << 20
@@ -67,7 +63,7 @@ func (s *Service) Guard(r *http.Request, sb store.Sandbox, host string) string {
 	if where == "" {
 		return ""
 	}
-	return s.Hold(r.Context(), sb, host, r.Method, r.URL.Path, where)
+	return s.Hold(r.Context(), sb, host, r.Method, agentproto.MaskClaudeTokens(r.URL.Path), where)
 }
 
 // Anthropic reports whether host is one of Anthropic's, where a sign-in may go.

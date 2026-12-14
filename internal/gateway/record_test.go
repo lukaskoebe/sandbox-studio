@@ -171,3 +171,33 @@ func header(list []Header, name string) string {
 	}
 	return ""
 }
+
+// A recording never keeps anything shaped like Claude Code's sign-in: in the address, the
+// headers or the body, it is masked as a secret's value is.
+func TestRecordingMasksClaudeSignIns(t *testing.T) {
+	h := newInterceptHarness(t)
+	h.gw.Records = &Recorder{}
+	c := h.client(t, h.envCA)
+	h.gw.Records.Start("sb1", RecordFor)
+	const token = "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	req, _ := http.NewRequest("POST", "https://example.com/up?t="+token, strings.NewReader(`{"t":"`+token+`"}`))
+	req.Header.Set("X-Sign-In", token)
+	do(t, c, req)
+	list := h.gw.Records.List("sb1")
+	for deadline := time.Now().Add(2 * time.Second); len(list) == 1 && list[0].ReqBody.Size == 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		list = h.gw.Records.List("sb1")
+	}
+	if len(list) != 1 {
+		t.Fatalf("recorded %+v", list)
+	}
+	x := list[0]
+	for _, s := range []string{x.URL, x.ReqBody.Text, x.RespBody.Text, fmt.Sprint(x.Request), fmt.Sprint(x.Response)} {
+		if strings.Contains(s, "sk-ant-oat01-") {
+			t.Errorf("the recording keeps a sign-in: %q", s)
+		}
+	}
+	if !strings.Contains(x.URL, "t="+strings.Repeat("*", len(token))) || header(x.Request, "X-Sign-In") != strings.Repeat("*", len(token)) {
+		t.Errorf("masked as: %q %v", x.URL, x.Request)
+	}
+}

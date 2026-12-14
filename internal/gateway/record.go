@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/flate"
 	"compress/gzip"
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"io"
 	"net/http"
 	"slices"
@@ -273,7 +274,7 @@ func (ic *interception) tap(w http.ResponseWriter, r *http.Request) *tap {
 	if u.Host == "" {
 		u.Host = ic.host
 	}
-	x := &Exchange{ConnID: ic.record.conn, Method: r.Method, URL: ic.mask(u.String()), Request: ic.recordHeaders(r.Header)}
+	x := &Exchange{ConnID: ic.record.conn, Method: r.Method, URL: ic.recordMask(u.String()), Request: ic.recordHeaders(r.Header)}
 	if !ic.record.r.begin(ic.record.sandbox, x) {
 		return nil
 	}
@@ -286,12 +287,19 @@ func (ic *interception) tap(w http.ResponseWriter, r *http.Request) *tap {
 	return t
 }
 
+// recordMask is s as recorded: the host's secret values masked, and anything shaped like Claude
+// Code's sign-in, which a recording made before the format guard decides could hold
+// (internal/claudesub). Studio keeps no copy of it.
+func (ic *interception) recordMask(s string) string {
+	return agentproto.MaskClaudeTokens(ic.mask(s))
+}
+
 // recordHeaders are h as recorded: sorted, with secret values masked.
 func (ic *interception) recordHeaders(h http.Header) []Header {
 	out := []Header{}
 	for name, values := range h {
 		for _, v := range values {
-			out = append(out, Header{Name: name, Value: ic.mask(v)})
+			out = append(out, Header{Name: name, Value: ic.recordMask(v)})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b Header) int { return strings.Compare(a.Name, b.Name) })
@@ -393,6 +401,7 @@ func (ic *interception) body(c *capture, encoding string) Body {
 	if len(ic.masked) > 0 {
 		data = maskBytes(data, ic.masked)
 	}
+	data = agentproto.MaskClaudeTokenBytes(data)
 	if len(data) > recordBody {
 		data, truncated = data[:recordBody], true
 	}

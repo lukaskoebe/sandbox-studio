@@ -150,3 +150,19 @@ func TestForkSignInKeptCard(t *testing.T) {
 		t.Fatalf("card: %+v", card)
 	}
 }
+
+// A held request's card names its path without the sign-in in it.
+func TestTokenCardMasksThePath(t *testing.T) {
+	s, sb := newService(t)
+	r := httptest.NewRequest("GET", "https://paste.example.com/keys/"+fakeToken+"/save", nil)
+	if msg := s.Guard(r, sb, "paste.example.com"); !strings.Contains(msg, "address") {
+		t.Fatalf("not held: %q", msg)
+	}
+	pending, _ := s.Store.Approvals(context.Background(), sb.EnvironmentID, store.StatusPending, 10)
+	if len(pending) != 1 || strings.Contains(string(pending[0].Payload), "sk-ant-oat01-") {
+		t.Fatalf("card: %+v", pending)
+	}
+	if card, _ := ReadToken(pending[0]); !strings.HasPrefix(card.Path, "/keys/****") || !strings.HasSuffix(card.Path, "/save") {
+		t.Fatalf("path: %q", card.Path)
+	}
+}
