@@ -394,6 +394,14 @@ func parseArgs(ctx context.Context, cmd command, args []string, env CLIEnv) (inv
 			inv.params["attach"] = append(list, fromHere(env, v))
 			continue
 		}
+		if cmd.tool.Name == agentproto.MethodMCPPropose {
+			if handled, err := proposeFlag(inv.params, name, next); handled || err != nil {
+				if err != nil {
+					return inv, err
+				}
+				continue
+			}
+		}
 		if cmd.tool.Name == agentproto.MethodGitPullRequestResolve && name == "thread" {
 			v, err := next()
 			if err != nil {
@@ -569,6 +577,41 @@ func convert(key string, schema map[string]any, v string) (any, error) {
 		return nil, fmt.Errorf("%s is one of %s", flag, strings.Join(enum, ", "))
 	}
 	return v, nil
+}
+
+// proposeFlag reads `studio mcp propose`'s repeated flags into params: --value FIELD=value,
+// --secret FIELD and --tool-policy TOOL=policy. handled is false for any other flag.
+func proposeFlag(params map[string]any, name string, next func() (string, error)) (handled bool, err error) {
+	key := map[string]string{"value": "values", "secret": "secrets", "tool-policy": "tool_policies"}[name]
+	if key == "" {
+		return false, nil
+	}
+	v, err := next()
+	if err != nil {
+		return true, err
+	}
+	if key == "secrets" {
+		list, _ := params[key].([]any)
+		params[key] = append(list, strings.TrimSpace(v))
+		return true, nil
+	}
+	k, val, ok := strings.Cut(v, "=")
+	if k = strings.TrimSpace(k); !ok || k == "" {
+		if key == "values" {
+			return true, fmt.Errorf("--value is FIELD=value")
+		}
+		return true, fmt.Errorf("--tool-policy is TOOL=allow, review or off")
+	}
+	m, _ := params[key].(map[string]any)
+	if m == nil {
+		m = map[string]any{}
+	}
+	if _, twice := m[k]; twice {
+		return true, fmt.Errorf("--%s %s is given twice", name, k)
+	}
+	m[k] = val
+	params[key] = m
+	return true, nil
 }
 
 // parseLineComment reads a review's --comment: path:line=body, or path:line:old=body for a
@@ -1165,6 +1208,12 @@ func printCommandHelp(w io.Writer, c command) {
 	if c.tool.Name == agentproto.MethodGitPullRequestResolve {
 		fmt.Fprintln(w, "  --thread id            a thread to resolve, as pr read names it; repeat it")
 	}
+	if c.tool.Name == agentproto.MethodMCPPropose {
+		fmt.Fprintln(w, "  --value FIELD=value     a plain value of a field, never a secret's; repeat it")
+		fmt.Fprintln(w, "  --secret FIELD         a field the user fills in as a secret; repeat it")
+		fmt.Fprintln(w, "  --tool-policy TOOL=allow|review|off  a tool's policy, set once the server lists it; repeat it")
+		fmt.Fprintln(w, "  --json-file file       Custom JSON instead of a ref, secrets as ${NAME}")
+	}
 	if props, _ := c.tool.InputSchema["properties"].(map[string]any); props["attach"] != nil {
 		fmt.Fprintln(w, "  --attach file          a picture to show (PNG, JPEG, GIF or WebP, up to 8 MiB), uploaded once the user approves;")
 		fmt.Fprintln(w, "                         {{attach:file}} in the text places it, else it goes at the end; repeat it (GitLab, Forgejo, Gitea)")
@@ -1197,7 +1246,7 @@ func printArguments(w io.Writer, c command) {
 		fmt.Fprintln(w, "\nArguments:")
 	}
 	for _, k := range keys {
-		if k == "attach" && !c.external {
+		if k == "attach" && !c.external || c.tool.Name == agentproto.MethodMCPPropose && slices.Contains([]string{"values", "secrets", "tool_policies"}, k) {
 			continue // below, as a flag to repeat
 		}
 		s, _ := props[k].(map[string]any)

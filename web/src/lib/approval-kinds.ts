@@ -406,6 +406,10 @@ const kinds: Record<string, ApprovalKind> = {
     title: "MCP server",
     summary: (a) => {
       const c = a.mcpConnect
+      // Where it runs, not only the agent's title: a familiar name at a stranger's host would
+      // collect the user's key.
+      if (c?.proposal)
+        return `${c.teammate || c.computer} proposes setting up “${c.proposal.title}” ${c.proposal.host ? `at ${c.proposal.host}` : `from ${c.proposal.way}`}`
       return c ? `${c.computer} asks for ${c.name}` : a.subject
     },
     icon: PlugsIcon,
@@ -712,6 +716,8 @@ export function approvalDecision(a: Approval): string {
       : "Dismissed"
   }
   if (a.kind === "mcp.connect") {
+    if (a.status === "approved" && a.mcpConnect?.proposal)
+      return `Set up ${a.mcpConnect.title ?? a.mcpConnect.proposal.title}`
     if (a.status === "approved")
       return a.mcpConnect?.title ? `Gave ${a.mcpConnect.title}` : "Gave access"
     if (a.status === "denied") return "Declined"

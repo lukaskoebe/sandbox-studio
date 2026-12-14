@@ -390,6 +390,13 @@ const (
 	MethodMCPWatchStatus = "mcp_watch_status"
 	MethodMCPWatches     = "mcp_watches"
 	MethodMCPWatchStop   = "mcp_watch_stop"
+
+	// MethodMCPSearch, MethodMCPInspect and MethodMCPPropose help the user set up an MCP
+	// server (docs/mcp.md#letting-an-agent-set-it-up): the Add dialog's search, what its form
+	// would show of a result, and a setup proposed on a card. They are no MCP tools.
+	MethodMCPSearch  = "mcp_search"
+	MethodMCPInspect = "mcp_inspect"
+	MethodMCPPropose = "mcp_propose"
 )
 
 // GitHost is the host of Studio's git remote in the sandbox:

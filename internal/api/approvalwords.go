@@ -113,6 +113,15 @@ func ApprovalSummary(a ApprovalView) string {
 			return firstOf(c.Teammate, c.Computer) + " drafted a call of " + c.Tool + " on " + c.Title
 		}
 		return "Call " + c.Tool + " on " + c.Title
+	case a.MCPConnect != nil && a.MCPConnect.Proposal != nil:
+		// Where it runs, not only the title the agent gave it: a familiar name at a stranger's host
+		// would collect the user's key.
+		pr := a.MCPConnect.Proposal
+		where := " at " + pr.Host
+		if pr.Host == "" {
+			where = ", " + pr.Way
+		}
+		return firstOf(a.MCPConnect.Teammate, a.MCPConnect.Computer, "An agent") + " proposes setting up “" + oneLineOf(pr.Title) + "”" + oneLineOf(where)
 	case a.MCPConnect != nil:
 		return firstOf(a.MCPConnect.Teammate, a.MCPConnect.Computer, "An agent") + " asks for an MCP server: " + oneLineOf(a.MCPConnect.Name)
 	case a.MCPLogin != nil:

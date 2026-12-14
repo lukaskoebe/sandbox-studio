@@ -63,8 +63,8 @@ export function McpFieldInput({
   secrets: Secret[]
   /** The secret the field uses now, on a server already set up: empty keeps it. */
   current?: string
-  /** Where a secret's value goes, when it isn't only to a remote server. */
-  kept?: string
+  /** Where a secret's value goes: a package's process, or the remote's host. */
+  kept?: ReactNode
   /** Switches the field between a value and a secret. */
   onSecret?: (secret: boolean) => void
   /** A note under the field, such as why it might rather be a value. */

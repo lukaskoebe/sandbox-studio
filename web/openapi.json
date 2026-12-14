@@ -3345,6 +3345,9 @@
       "ConnectPayload": {
         "additionalProperties": false,
         "properties": {
+          "chatId": {
+            "type": "string"
+          },
           "computer": {
             "description": "The computer whose agent asked",
             "type": "string"
@@ -3374,6 +3377,10 @@
           "note": {
             "description": "The user's note on declining it",
             "type": "string"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/SetupProposal",
+            "description": "A setup the agent proposes: what the Add form opens with, secret fields empty for the user"
           },
           "reason": {
             "description": "Why, in the agent's words",
@@ -15853,6 +15860,22 @@
         ],
         "type": "object"
       },
+      "RegistryVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "description": "Empty is the latest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "RejectedPayload": {
         "additionalProperties": false,
         "properties": {
@@ -19456,6 +19479,137 @@
           "required",
           "secret"
         ],
+        "type": "object"
+      },
+      "SetupProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "computers": {
+            "description": "Whom it is for: the computer that proposed it, its teammate's computers, or every computer",
+            "enum": [
+              "this",
+              "teammate",
+              "all"
+            ],
+            "type": "string"
+          },
+          "host": {
+            "description": "The remote's host, which its secret fields are sent to; empty for a package",
+            "type": "string"
+          },
+          "package": {
+            "description": "Which of the packages, instead of a remote",
+            "format": "int64",
+            "type": "integer"
+          },
+          "policies": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The tool policies the user kept",
+            "type": "object"
+          },
+          "ref": {
+            "description": "What the agent proposed it from, as studio mcp search named it",
+            "type": "string"
+          },
+          "remote": {
+            "description": "Which of the remotes, without package",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sandboxIds": {
+            "description": "The computers it is for, unless all",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "secretFields": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Fields the agent switched to secret (createMCPServer's secretFields)",
+            "type": "object"
+          },
+          "secrets": {
+            "description": "Secret fields, left for the user",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "slug": {
+            "description": "The server's name the agent proposes",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SetupSource",
+            "description": "What the Add form reads: custom JSON, a template or a registry entry"
+          },
+          "title": {
+            "type": "string"
+          },
+          "toolPolicies": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Policies for tools by name: allow, review or off. Studio sets the ones the user keeps once the server lists the tool",
+            "type": "object"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Plain values the agent filled in, by field; never a secret's",
+            "type": "object"
+          },
+          "waiting": {
+            "description": "Tools of policies the server hadn't listed when it was added: Studio sets them once it lists its tools",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "way": {
+            "description": "How Studio reaches or runs it: the remote's URL, or the package and its exact version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "way",
+          "slug",
+          "title",
+          "computers"
+        ],
+        "type": "object"
+      },
+      "SetupSource": {
+        "additionalProperties": false,
+        "properties": {
+          "json": {
+            "description": "Custom JSON: a server.json, a Claude-style mcpServers entry, or a link",
+            "type": "string"
+          },
+          "registry": {
+            "$ref": "#/components/schemas/RegistryVersion",
+            "description": "An entry of the MCP Registry"
+          },
+          "template": {
+            "description": "One of Studio's templates, by its ID",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SetupSteps": {

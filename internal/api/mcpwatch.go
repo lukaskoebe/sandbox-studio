@@ -25,6 +25,11 @@ func (m watchMessenger) SendDeniedNote(ctx context.Context, env, chatID, note, a
 	return suggestSettings(m.lead).SendNote(ctx, env, chatID, note, chat.FromSuggestion{ID: approval, Title: title, Call: true})
 }
 
+// SendDeclinedNote writes the user's note on a declined proposal as a declined suggestion's.
+func (m watchMessenger) SendDeclinedNote(ctx context.Context, env, chatID, note, approval, title string) error {
+	return suggestSettings(m.lead).SendNote(ctx, env, chatID, note, chat.FromSuggestion{ID: approval, Title: title})
+}
+
 func (m watchMessenger) SendWatchNews(ctx context.Context, env, chatID, text string, from mcp.WatchFrom) error {
 	chats, err := m.lead.s.chats()
 	if err != nil {

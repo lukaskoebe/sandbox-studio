@@ -521,7 +521,9 @@ func (s *Service) afterLogin(ctx context.Context, m store.MCPServer) {
 			for i := range tools {
 				tools[i].MCPID = m.ID
 			}
-			err = s.Store.PutMCPTools(ctx, tools)
+			if err = s.Store.PutMCPTools(ctx, tools); err == nil {
+				s.proposedPolicies(ctx, m)
+			}
 		}
 	} else if err == nil {
 		_, err = s.Sync(ctx, m, listed)

@@ -64,7 +64,9 @@ to a minute for the user, and a 403 with `X-Sandbox-Studio: refused` is the poli
 are reached through Studio's Previews, not localhost; `git push` goes to [git
 review](git-review.md)) and points to the memory and task tools and to the `studio` commands
 that MCP doesn't list: pull requests and pushes (`studio pr`, `studio git`), `studio remind`
-and `studio soul propose` ([agent command](agent-cli.md)). When to use a memory or task tool is
+and `studio soul propose` ([agent command](agent-cli.md)), and `studio mcp search`, `inspect`
+and `propose`, which help the user set up an MCP server, with the rule never to ask the user to
+paste a key or token into the chat ([mcp.md](mcp.md#letting-an-agent-set-it-up)). When to use a memory or task tool is
 said here only; the tools' descriptions say what they do. Under "Your soul", after the
 soul or a line that there is none yet, it says how to propose a new one for the user to review
 ([soul changes](teammates.md#soul-changes)). It says plainly that servers, listeners and long

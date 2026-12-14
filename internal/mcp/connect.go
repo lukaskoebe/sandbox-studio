@@ -53,6 +53,11 @@ type ConnectPayload struct {
 	Slug          string         `json:"mcp,omitempty" doc:"Its name in the harnesses"`
 	Title         string         `json:"title,omitempty"`
 	Note          string         `json:"note,omitempty" doc:"The user's note on declining it"`
+	// Proposal is set when the agent proposed a setup (`studio mcp propose`) rather than
+	// asking for a server by its name.
+	Proposal *SetupProposal `json:"proposal,omitempty" doc:"A setup the agent proposes: what the Add form opens with, secret fields empty for the user"`
+	// ChatID is the chat the agent proposed it in, where the user's note on declining goes.
+	ChatID string `json:"chatId,omitempty"`
 }
 
 // ConnectMatch is a server, template or registry entry that fits a request.
@@ -246,6 +251,9 @@ func (s *Service) requestMCP(ctx context.Context, sb store.Sandbox, params json.
 func connectAnswer(a store.Approval) ConnectAnswer {
 	var p ConnectPayload
 	_ = json.Unmarshal(a.Payload, &p)
+	if p.Proposal != nil {
+		return proposalAnswer(a, p)
+	}
 	switch a.Status {
 	case store.StatusApproved:
 		return ConnectAnswer{Status: ConnectConnected, Approval: a.ID, MCP: p.Slug, Title: p.Title, URL: URL(p.Slug),
@@ -260,6 +268,28 @@ func connectAnswer(a store.Approval) ConnectAnswer {
 	}
 	return ConnectAnswer{Status: ConnectDismissed, Approval: a.ID,
 		Message: "The user closed the request without an answer. Ask again only if you still need the server, with a clearer reason."}
+}
+
+// proposalAnswer is what a decided proposal tells the agent.
+func proposalAnswer(a store.Approval, p ConnectPayload) ConnectAnswer {
+	switch a.Status {
+	case store.StatusApproved:
+		msg := fmt.Sprintf("The user set up %s from your proposal, maybe with changes, as the MCP server `%s`, and gave it to this computer. "+
+			"Agents read their MCP servers when they start, so you see its tools after a restart: ask the user to click Restart to apply on this computer's screen, "+
+			"or go on without it until then. `studio mcp %s` lists its tools now.", p.Title, p.Slug, p.Slug)
+		if len(p.Proposal.Waiting) > 0 {
+			msg += fmt.Sprintf(" It hasn't listed its tools yet (an install or a sign-in); Studio sets the policies for %s once it does.", strings.Join(p.Proposal.Waiting, ", "))
+		}
+		return ConnectAnswer{Status: ConnectConnected, Approval: a.ID, MCP: p.Slug, Title: p.Title, URL: URL(p.Slug), Message: msg}
+	case store.StatusDenied:
+		msg := fmt.Sprintf("The user declined your proposal to set up %s.", p.Proposal.Title)
+		if p.Note != "" {
+			msg += " Their note: " + p.Note
+		}
+		return ConnectAnswer{Status: ConnectDeclined, Approval: a.ID, Note: p.Note, Message: msg}
+	}
+	return ConnectAnswer{Status: ConnectDismissed, Approval: a.ID,
+		Message: "The user closed your proposal without an answer. Propose again only if you still need the server, with a clearer note."}
 }
 
 // connectResult is what approval_status and `studio wait` say of a decided request.
@@ -286,6 +316,8 @@ func (s *Service) connectResult(_ context.Context, a store.Approval) (map[string
 type ConnectOptions struct {
 	// MCPID is the MCP server to give the computer, which allow names.
 	MCPID string `json:"mcpId,omitempty" maxLength:"64" doc:"The MCP server to give the computer. Studio assigns it, and turns it on if it was off"`
+	// Policies are a proposal's tool policies the user kept.
+	Policies map[string]string `json:"policies,omitempty" doc:"For a proposal: the tool policies the user kept, by tool (allow, review or off). Studio sets them for the tools the server lists, and the rest once it lists them"`
 }
 
 func (s *Service) decideConnect(ctx context.Context, a store.Approval, d Decision) error {
@@ -311,8 +343,18 @@ func (s *Service) decideConnect(ctx context.Context, a store.Approval, d Decisio
 		if err != nil {
 			return fmt.Errorf("the computer that asked: %w", err)
 		}
+		if err := checkPolicies(o.Policies); err != nil {
+			return err
+		}
 		if err := s.give(ctx, m, sb); err != nil {
 			return err
+		}
+		if p.Proposal != nil {
+			if err := s.applyProposalPolicies(ctx, m, p.Proposal, o.Policies); err != nil {
+				return err
+			}
+		} else if len(o.Policies) > 0 {
+			return fmt.Errorf("%w: policies are for a proposal's card", ErrAction)
 		}
 		status, p.State, p.MCPID, p.Slug, p.Title = store.StatusApproved, ConnectConnected, m.ID, m.Slug, m.Title
 	case Deny:
@@ -331,7 +373,26 @@ func (s *Service) decideConnect(ctx context.Context, a store.Approval, d Decisio
 	}
 	s.publishApproval(a.EnvironmentID, a.ID, a.SandboxID)
 	s.waits().Changed(a.ID)
+	if d.Action == Deny && p.Proposal != nil && p.Note != "" {
+		s.sendDeclinedNote(a, p)
+	}
 	return nil
+}
+
+// sendDeclinedNote writes the user's note declining a proposal into the chat it came from, in
+// the background, as a declined suggestion's goes: approval_status has the note too.
+func (s *Service) sendDeclinedNote(a store.Approval, p ConnectPayload) {
+	m := s.messenger()
+	if m == nil || p.ChatID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := m.SendDeclinedNote(ctx, a.EnvironmentID, p.ChatID, p.Note, a.ID, "Set up the MCP server "+p.Proposal.Title); err != nil {
+			s.log().Warn("sending a declined proposal's note", "approval", a.ID, "chat", p.ChatID, "err", err)
+		}
+	}()
 }
 
 // give assigns a server to a computer, and turns it on if it was off. The computer's config

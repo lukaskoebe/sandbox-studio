@@ -60,33 +60,13 @@ type MCPToolCounts struct {
 	Changed int `json:"changed" doc:"New or changed tools whose mcp.tools card the user hasn't answered"`
 }
 
-// MCPParsed is custom JSON as Studio reads it, for the setup form.
-type MCPParsed struct {
-	Slug        string       `json:"slug" doc:"The name Studio suggests"`
-	Title       string       `json:"title"`
-	Description string       `json:"description,omitempty"`
-	Remotes     []MCPRemote  `json:"remotes"`
-	Packages    []MCPPackage `json:"packages" doc:"Packages Studio can install and run in a broker VM of the server's own"`
-}
-
-// MCPPackage is a package of a server.json, or the one a Claude-style stdio entry names.
-type MCPPackage struct {
-	Registry string           `json:"registry" doc:"npm, pypi, or another registry Studio doesn't install from"`
-	Package  string           `json:"package"`
-	Version  string           `json:"version" doc:"The exact version Studio installs"`
-	Fields   []mcp.SetupField `json:"fields" doc:"Secret fields can be in placeholder mode: see createMCPServer's placeholders"`
-	Given    []string         `json:"given" doc:"Fields whose value the JSON held, such as a Claude-style entry's literal env value of a secret's name (MAIL_PASSWORD) or shape: they need no value in createMCPServer"`
-	Command  *mcp.Command     `json:"command,omitempty" doc:"What Studio will install and run, fields as {name}; absent for a package it can't use"`
-	Unusable string           `json:"unusable,omitempty" doc:"Why Studio can't use the package, such as an OCI image"`
-}
-
-// MCPRemote is one way to reach a server, of a server.json's remotes.
-type MCPRemote struct {
-	Transport string           `json:"transport" enum:"streamable-http,sse"`
-	URL       string           `json:"url" doc:"The URL, {field} parts filled in from fields"`
-	Fields    []mcp.SetupField `json:"fields"`
-	Given     []string         `json:"given" doc:"Fields whose value the JSON held, such as a Claude-style entry's literal Authorization header: they need no value in createMCPServer"`
-}
+// MCPParsed is custom JSON as Studio reads it, for the setup form; MCPPackage and MCPRemote
+// are its packages and remotes (mcp.FormView).
+type (
+	MCPParsed  = mcp.MCPParsed
+	MCPPackage = mcp.MCPPackage
+	MCPRemote  = mcp.MCPRemote
+)
 
 // SandboxMCP is what a computer has of the MCP servers Studio owns.
 type SandboxMCP struct {
@@ -267,38 +247,7 @@ func (s *Server) registerMCP(api huma.API) {
 		if err := svc.Suggest(ctx, in.Env, &p); err != nil {
 			return nil, apiError(err)
 		}
-		out := MCPParsed{Slug: p.Slug, Title: p.Title, Description: p.Server.Description, Remotes: []MCPRemote{}}
-		for _, r := range p.Server.Remotes {
-			mr := MCPRemote{Transport: r.Type, URL: r.URL, Fields: r.Fields(), Given: []string{}}
-			if mr.Fields == nil {
-				mr.Fields = []mcp.SetupField{}
-			}
-			for _, f := range mr.Fields {
-				if _, ok := p.Values[f.Name]; ok {
-					mr.Given = append(mr.Given, f.Name)
-				}
-			}
-			out.Remotes = append(out.Remotes, mr)
-		}
-		out.Packages = []MCPPackage{}
-		for i, pkg := range p.Server.Packages {
-			mp := MCPPackage{Registry: pkg.RegistryType, Package: pkg.Identifier, Version: pkg.Version, Fields: pkg.Fields(), Given: []string{}}
-			if i < len(p.Unusable) && p.Unusable[i] != "" {
-				mp.Unusable = p.Unusable[i]
-			} else {
-				c := mcp.ParsedCommand(p, i)
-				mp.Command = &c
-			}
-			if mp.Fields == nil {
-				mp.Fields = []mcp.SetupField{}
-			}
-			for _, f := range mp.Fields {
-				if _, ok := p.Values[f.Name]; ok {
-					mp.Given = append(mp.Given, f.Name)
-				}
-			}
-			out.Packages = append(out.Packages, mp)
-		}
+		out := mcp.FormView(p)
 		return &struct{ Body MCPParsed }{out}, nil
 	})
 

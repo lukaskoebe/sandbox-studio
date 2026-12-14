@@ -28,6 +28,8 @@ export type McpPackageHit = components["schemas"]["PackageHit"]
 /** An agent asking for an MCP server its computer doesn't have (mcp.connect). */
 export type ConnectPayload = NonNullable<Approval["mcpConnect"]>
 export type ConnectMatch = NonNullable<ConnectPayload["matches"]>[number]
+/** A setup an agent proposes (studio mcp propose): what the Add form opens with. */
+export type SetupProposal = NonNullable<ConnectPayload["proposal"]>
 /** A server's rate limits, per computer (docs/design/mcp-scripting.md). */
 export type McpLimits = components["schemas"]["Limits"]
 /** A read tool Studio calls every so often for an agent, until its answer changes. */

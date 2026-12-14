@@ -133,6 +133,9 @@ type Messenger interface {
 	// SendDeniedNote writes the user's note on a call they denied into the chat whose agent
 	// made it, as their own message: approval is the call's card, title its tool and server.
 	SendDeniedNote(ctx context.Context, env, chatID, note, approval, title string) error
+	// SendDeclinedNote writes the user's note on a proposal they declined (an MCP server's
+	// setup) into the chat it came from, as a declined suggestion's: title is what it proposed.
+	SendDeclinedNote(ctx context.Context, env, chatID, note, approval, title string) error
 }
 
 // SetMessenger gives the service what writes into chats, once the API server is up.
