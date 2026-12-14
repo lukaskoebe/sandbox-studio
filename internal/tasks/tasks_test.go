@@ -275,7 +275,7 @@ func TestNotesRollOver(t *testing.T) {
 	if err != nil || recent.File != "" || !recent.More || !strings.Contains(recent.Text, "run 4") || len(recent.Text) > recentNotesBytes+64 {
 		t.Fatalf("recent: %+v (%v)", recent, err)
 	}
-	if sec := recent.Section(task.ID); !strings.Contains(sec, "tasks_list with task_id "+task.ID+" has them all") {
+	if sec := recent.Section(task.ID); !strings.Contains(sec, "tasks_list with task_id "+task.ID+" has the rest") {
 		t.Fatalf("section: %q", sec)
 	}
 }
@@ -525,5 +525,59 @@ func TestScheduleModel(t *testing.T) {
 	if _, err := f.call(t, f.owned, "task_create", `{"title":"y","repeat":"once","date":"2026-10-20","time":"09:00","model":"huge"}`); !isUserError(err) ||
 		!strings.Contains(err.Error(), "doesn't offer the model") {
 		t.Fatalf("a proposal on a model Iris doesn't offer: %v", err)
+	}
+}
+
+// brokenFiles is a Studio repository in trouble: it can't take a note, and has one file of
+// notes from before.
+type brokenFiles struct{ err error }
+
+func (b brokenFiles) AddTaskNote(context.Context, store.Teammate, store.Task, string, time.Time) (string, error) {
+	return "", b.err
+}
+
+func (b brokenFiles) LatestTaskNotes(context.Context, store.Teammate, store.Task) (string, []byte, int, error) {
+	return "tasks/long/notes/2026-12-13.md", []byte("# Long: notes of 2026-12-13\n\n## 09:00\n\nFrom the file.\n"), 1, nil
+}
+
+// A repository that can't take a note leaves it to Studio, which keeps it; a note the checks
+// refuse goes back to the agent, whose to change it is. A run then gets the notes of both,
+// newest last, and where each kind is.
+func TestNotesFallBackAndMerge(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	if _, err := f.st.SetTeammateStudioRepo(ctx, f.env.ID, f.iris.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Now = func() time.Time { return time.Date(2026, 12, 14, 8, 0, 0, 0, time.Local) }
+	task, _ := f.svc.Create(ctx, f.env.ID, f.iris.ID, store.TaskByUser, TaskInput{Title: "Long"})
+	if err := f.st.SetTaskRepoName(ctx, f.env.ID, task.ID, "long"); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.NoteFiles = brokenFiles{err: errors.New("disk full")}
+	noted, err := f.svc.AddNote(ctx, f.env.ID, f.iris.ID, task.ID, "From Studio.")
+	if err != nil || noted.File != "" {
+		t.Fatalf("a broken repository: %+v (%v)", noted, err)
+	}
+	f.svc.NoteFiles = brokenFiles{err: fmt.Errorf("%w: a link doesn't resolve", teammates.ErrInvalid)}
+	if _, err := f.svc.AddNote(ctx, f.env.ID, f.iris.ID, task.ID, "Refused."); !errors.Is(err, teammates.ErrInvalid) {
+		t.Fatalf("a refused note: %v", err)
+	}
+	got, _ := f.st.Task(ctx, f.env.ID, task.ID)
+	recent, err := f.svc.RecentNotes(ctx, got)
+	if err != nil || recent.File != "~/studio/tasks/long/notes/2026-12-13.md" || !recent.Kept ||
+		!strings.Contains(recent.Text, "- 2026-12-13 09:00: From the file.\n- 2026-12-14 08:00: From Studio.") {
+		t.Fatalf("recent: %+v (%v)", recent, err)
+	}
+	if sec := recent.Section(task.ID); !strings.HasPrefix(sec, "Your notes on it:\n") {
+		t.Fatalf("section: %q", sec)
+	}
+	// With the repository off, its notes still reach the run, but no clone's path does.
+	if _, err := f.st.SetTeammateStudioRepo(ctx, f.env.ID, f.iris.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	recent, _ = f.svc.RecentNotes(ctx, got)
+	if recent.File != "" || !strings.Contains(recent.Text, "From the file.") || strings.Contains(recent.Section(task.ID), "~/studio") {
+		t.Fatalf("repository off: %+v", recent)
 	}
 }

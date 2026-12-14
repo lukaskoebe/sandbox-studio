@@ -80,10 +80,11 @@ func (s *Service) AddNote(ctx context.Context, envID, teammateID, id, note strin
 			s.changed(envID)
 			return Noted{TaskID: t.ID, File: "~/" + agentproto.StudioDir + "/" + p,
 				Message: "Noted in ~/" + agentproto.StudioDir + "/" + p + ", on main of your Studio repository: `git pull` in ~/studio brings it."}, nil
-		case !errors.Is(err, ErrNoNoteFiles):
-			return Noted{}, err
+		case errors.Is(err, teammates.ErrInvalid) || ctx.Err() != nil:
+			return Noted{}, err // the note's to change: the error says how
 		}
-		s.log().Warn("task notes: the Studio repository can't take the note; Studio keeps it", "teammate", tm.ID, "task", t.ID)
+		// The repository's own trouble isn't the agent's to solve: Studio keeps the note.
+		s.log().Warn("task notes: the Studio repository can't take the note; Studio keeps it", "teammate", tm.ID, "task", t.ID, "err", err)
 	}
 	_, dropped, err := s.Store.AddTaskNote(ctx, envID, teammateID, t.ID, store.TaskNote{At: s.now(), Text: note}, teammates.MaxTaskNotesSize)
 	if err != nil {
@@ -122,43 +123,62 @@ func plural(n int, one, many string) string {
 
 // RecentNotes are the latest notes on a task, for a run's prompt.
 type RecentNotes struct {
-	// File is the latest notes file, in the teammate's clone; empty for notes Studio keeps.
+	// File is the latest notes file, in the teammate's clone; empty for none, or when the
+	// teammate's repository is off, so that no clone has it.
 	File string
-	// Text is the latest notes, at most recentNotesBytes of them; empty for none.
+	// Text is the latest notes, newest last, at most recentNotes of them in recentNotesBytes;
+	// empty for none.
 	Text string
 	// More says there are notes Text leaves out.
 	More bool
+	// Kept says Studio keeps notes on the task (tasks_list shows them), beside any files.
+	Kept bool
 }
 
-// RecentNotes reads the latest notes on t: from its notes files when its teammate has them,
-// else from the notes Studio keeps.
+// note is one note on a task, from a notes file or the notes Studio keeps.
+type note struct {
+	at   time.Time
+	text string
+}
+
+// RecentNotes reads the latest notes on t, newest first: of its latest notes file, which a
+// repository turned off still has, and of the notes Studio keeps, which a teammate without a
+// repository writes, and one with it when its repository couldn't take a note.
 func (s *Service) RecentNotes(ctx context.Context, t store.Task) (RecentNotes, error) {
+	var out RecentNotes
+	var all []note
+	files := 0
 	if s.NoteFiles != nil && t.RepoName != "" {
 		tm, err := s.Store.Teammate(ctx, t.EnvironmentID, t.TeammateID)
 		if err != nil {
 			return RecentNotes{}, err
 		}
-		if tm.StudioRepo {
-			p, content, n, err := s.NoteFiles.LatestTaskNotes(ctx, tm, t)
-			if err != nil && !errors.Is(err, ErrNoNoteFiles) {
-				return RecentNotes{}, err
-			}
-			if p != "" {
-				text, cut := tail(string(content), recentNotesBytes)
-				return RecentNotes{File: "~/" + agentproto.StudioDir + "/" + p, Text: text, More: cut || n > 1}, nil
+		p, content, n, err := s.NoteFiles.LatestTaskNotes(ctx, tm, t)
+		switch {
+		case err != nil && !errors.Is(err, ErrNoNoteFiles):
+			s.log().Warn("task notes: reading the latest notes file", "task", t.ID, "err", err)
+		case p != "":
+			all, files = fileNotes(p, string(content)), n
+			if tm.StudioRepo {
+				out.File = "~/" + agentproto.StudioDir + "/" + p
 			}
 		}
 	}
+	for _, n := range t.Notes {
+		all = append(all, note{at: n.At, text: n.Text})
+	}
+	out.Kept = len(t.Notes) > 0
+	slices.SortStableFunc(all, func(a, b note) int { return a.at.Compare(b.at) })
 	// The newest whole notes that fit, at most recentNotes; the newest alone, clipped, when
 	// none does.
 	var parts []string
 	size := 0
-	for i := len(t.Notes) - 1; i >= 0 && len(parts) < recentNotes; i-- {
-		n := t.Notes[i]
-		line := "- " + n.At.Local().Format("2006-01-02 15:04") + ": " + n.Text
+	clipped := false
+	for i := len(all) - 1; i >= 0 && len(parts) < recentNotes; i-- {
+		line := "- " + all[i].at.Local().Format("2006-01-02 15:04") + ": " + all[i].text
 		if size+len(line) > recentNotesBytes {
 			if len(parts) == 0 {
-				parts = append(parts, agentproto.ClipText(line, recentNotesBytes, ""))
+				parts, clipped = append(parts, agentproto.ClipText(line, recentNotesBytes, "")), true
 			}
 			break
 		}
@@ -166,25 +186,43 @@ func (s *Service) RecentNotes(ctx context.Context, t store.Task) (RecentNotes, e
 		size += len(line) + 1
 	}
 	slices.Reverse(parts)
-	return RecentNotes{Text: strings.Join(parts, "\n"), More: len(parts) < len(t.Notes) || size == 0 && len(parts) > 0}, nil
+	out.Text = strings.Join(parts, "\n")
+	out.More = len(parts) < len(all) || clipped || files > 1
+	return out, nil
 }
 
-// tail is the end of text, at most n bytes of it, from the start of a line where there is one,
-// and whether it left something out.
-func tail(text string, n int) (string, bool) {
-	text = strings.TrimSpace(text)
-	if len(text) <= n {
-		return text, false
+// fileNotes are the notes in a notes file at path, tasks/<name>/notes/<yyyy-mm-dd>.md: each
+// "## HH:MM" heading starts one (AddTaskNote's), and text before the first, past the file's
+// title, is one of the day's start; a file without headings, as a teammate may write, is one
+// note.
+func fileNotes(path, content string) []note {
+	day, err := time.ParseInLocation(time.DateOnly, strings.TrimSuffix(path[strings.LastIndexByte(path, '/')+1:], ".md"), time.Local)
+	if err != nil {
+		day = time.Time{}
 	}
-	cut := len(text) - n
-	if i := strings.IndexByte(text[cut:], '\n'); i >= 0 && i < n/2 {
-		cut += i + 1
-	} else {
-		for cut < len(text) && text[cut]&0xc0 == 0x80 {
-			cut++
+	var out []note
+	at, cur := day, []string{}
+	flush := func() {
+		if text := strings.TrimSpace(strings.Join(cur, "\n")); text != "" {
+			out = append(out, note{at: at, text: text})
 		}
+		cur = cur[:0]
 	}
-	return "…\n" + text[cut:], true
+	for i, line := range strings.Split(content, "\n") {
+		if i == 0 && strings.HasPrefix(line, "# ") {
+			continue // the file's title
+		}
+		if hm, ok := strings.CutPrefix(line, "## "); ok {
+			if t, err := time.Parse("15:04", strings.TrimSpace(hm)); err == nil {
+				flush()
+				at = day.Add(time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute)
+				continue
+			}
+		}
+		cur = append(cur, line)
+	}
+	flush()
+	return out
 }
 
 // Section is the notes as a run's prompt carries them, under the task: what they say, and
@@ -193,16 +231,23 @@ func (r RecentNotes) Section(taskID string) string {
 	if r.Text == "" {
 		return ""
 	}
-	var head string
+	var where []string
+	if r.File != "" {
+		where = append(where, "the files in "+r.File[:strings.LastIndexByte(r.File, '/')+1])
+	}
+	if r.Kept {
+		where = append(where, "tasks_list with task_id "+taskID)
+	}
+	head := "Your notes on it:"
 	switch {
-	case r.File != "" && r.More:
-		head = "Your latest notes on it, the end of " + r.File + " (that folder has them all):"
-	case r.File != "":
-		head = "Your notes on it, " + r.File + ":"
+	case r.More && len(where) == 2:
+		head = "Your latest notes on it (" + where[0] + " and " + where[1] + " have the rest):"
+	case r.More && len(where) == 1:
+		head = "Your latest notes on it (" + where[0] + " has the rest):"
 	case r.More:
-		head = "Your latest notes on it (tasks_list with task_id " + taskID + " has them all):"
-	default:
-		head = "Your notes on it:"
+		head = "Your latest notes on it:"
+	case r.File != "" && !r.Kept:
+		head = "Your notes on it, from " + r.File + ":"
 	}
 	return head + "\n" + r.Text + "\n"
 }

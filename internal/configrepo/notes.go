@@ -106,9 +106,9 @@ func (s *Service) taskFolder(ctx context.Context, repo *git.Repository, tm store
 }
 
 // LatestTaskNotes is the task's latest notes file on main, what it says, and how many the task
-// has: tasks.NoteFiles.
+// has: tasks.NoteFiles. A repository turned off still has them.
 func (s *Service) LatestTaskNotes(ctx context.Context, tm store.Teammate, t store.Task) (string, []byte, int, error) {
-	if s.Repos == nil || !tm.StudioRepo || t.RepoName == "" {
+	if s.Repos == nil || t.RepoName == "" {
 		return "", nil, 0, nil
 	}
 	var file string
