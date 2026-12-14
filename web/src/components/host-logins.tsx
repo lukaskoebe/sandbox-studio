@@ -49,12 +49,13 @@ export function HostLoginOffers({
   const has = (kind: ProviderKind) => providers.some((p) => p.kind === kind)
   const rows = [
     found?.claude &&
-      !has("claude_subscription") && {
+      !has("claude_subscription") &&
+      !has("claude_terminal") && {
         key: "claude",
         title: "Claude Code",
-        text: "is set up on this machine. Use your Claude plan: Studio makes a token of its own, and this machine stays signed in.",
+        text: "is set up on this machine. Use your Claude plan: each computer signs in to Claude Code on its own, and this machine stays signed in.",
         action: "Use Claude subscription",
-        onClick: () => onUse({ kind: "claude_subscription", name: "Claude" }),
+        onClick: () => onUse({ kind: "claude_terminal", name: "Claude" }),
       },
     found?.codex &&
       !has("chatgpt_subscription") && {
@@ -240,7 +241,7 @@ function OpencodeKeys({
           const oauthKind: ProviderKind | undefined =
             k.type === "oauth"
               ? k.provider === "anthropic"
-                ? "claude_subscription"
+                ? "claude_terminal"
                 : k.provider === "openai"
                   ? "chatgpt_subscription"
                   : undefined
@@ -286,9 +287,7 @@ function OpencodeKeys({
                     onUse({
                       kind: oauthKind,
                       name:
-                        oauthKind === "claude_subscription"
-                          ? "Claude"
-                          : "ChatGPT",
+                        oauthKind === "claude_terminal" ? "Claude" : "ChatGPT",
                     })
                   }
                 >

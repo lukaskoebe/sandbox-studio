@@ -16,6 +16,7 @@ import {
   MagnifyingGlassIcon,
   PlusIcon,
   TerminalIcon,
+  TerminalWindowIcon,
   TrayIcon,
   UsersThreeIcon,
   WarningIcon,
@@ -98,6 +99,7 @@ import {
 import { chatTitle, type Chat } from "@/lib/chats"
 import { lastComputer, screenComputer } from "@/lib/computer"
 import { newThreadWith } from "@/lib/new-thread"
+import { isTerminalOnly } from "@/lib/teammates"
 import { programName } from "@/lib/terminals"
 import {
   agentTerminals,
@@ -154,6 +156,11 @@ export function AppSidebar({
   const providers = $api.useQuery("get", "/api/environments/{env}/providers", {
     params: { path: { env } },
   })
+  const terminalOnly = new Set(
+    (providers.data ?? [])
+      .filter((p) => isTerminalOnly(p.kind))
+      .map((p) => p.id)
+  )
   const chats = $api.useQuery(
     "get",
     "/api/environments/{env}/chats",
@@ -278,6 +285,7 @@ export function AppSidebar({
                       key={p.id}
                       env={env}
                       teammate={p}
+                      terminalOnly={terminalOnly.has(p.providerId)}
                       computers={computers}
                       chats={chats.data ?? []}
                       pending={pending}
@@ -497,6 +505,7 @@ function TeammateRow({
   chats,
   pending,
   terminals,
+  terminalOnly,
 }: {
   env: string
   teammate: Teammate
@@ -505,6 +514,8 @@ function TeammateRow({
   pending: Approval[]
   /** Its agents in terminals of its computers, with no chat behind them. */
   terminals: AgentTerminal[]
+  /** Works in its terminal only, with no threads to start (components/terminal-only.tsx). */
+  terminalOnly?: boolean
 }) {
   const matchRoute = useMatchRoute()
   const navigate = useNavigate()
@@ -582,7 +593,15 @@ function TeammateRow({
             avatar={teammate.avatar}
             className="size-5 text-[0.5625rem]"
           />
-          <span className="min-w-0 flex-1 truncate">{teammate.name}</span>
+          <span className="min-w-0 flex-1 truncate">
+            {teammate.name}
+            {terminalOnly && (
+              <TerminalWindowIcon
+                aria-label="Terminal only"
+                className="ml-1.5 inline size-3 align-[-1px] text-muted-foreground"
+              />
+            )}
+          </span>
           <span className="flex min-w-0 items-center md:group-focus-within/menu-item:opacity-0 md:group-hover/menu-item:opacity-0">
             {waiting > 0 ? (
               <WaitingCount count={waiting} />
@@ -621,16 +640,18 @@ function TeammateRow({
               <TerminalIcon />
             </Link>
           )}
-          <Link
-            to="/e/$env/teammates/$id"
-            params={{ env, id: teammate.id }}
-            aria-label={`New thread with ${teammate.name}`}
-            title={`New thread with ${teammate.name}`}
-            className={action}
-            onClick={() => newThreadWith(teammate.id)}
-          >
-            <PlusIcon />
-          </Link>
+          {!terminalOnly && (
+            <Link
+              to="/e/$env/teammates/$id"
+              params={{ env, id: teammate.id }}
+              aria-label={`New thread with ${teammate.name}`}
+              title={`New thread with ${teammate.name}`}
+              className={action}
+              onClick={() => newThreadWith(teammate.id)}
+            >
+              <PlusIcon />
+            </Link>
+          )}
         </span>
       </SidebarMenuItem>
       {(listed.length > 0 || terminals.length > 0) && (

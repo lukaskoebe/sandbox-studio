@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 export function knownModels(kind?: string, harness?: string): string[] {
   switch (kind) {
     case "claude_subscription":
+    case "claude_terminal":
     case "anthropic_api": {
       const ids = [
         "claude-sonnet-5-5",

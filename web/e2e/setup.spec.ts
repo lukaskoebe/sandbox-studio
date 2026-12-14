@@ -28,9 +28,17 @@ test("the guided setup walks its steps, with skips, to a first sandbox", async (
     if ((await row("Host check").getAttribute("aria-expanded")) === "true")
       await page.getByRole("button", { name: "Skip", exact: true }).click()
 
-    // AI provider: an API key. The fake key is never sent anywhere in the e2e build.
+    // AI provider: a Claude subscription comes first, then an API key, which this takes. The
+    // fake key is never sent anywhere in the e2e build.
     await open("AI provider")
-    await page.getByRole("button", { name: "Add provider" }).click()
+    await expect(
+      page.getByRole("radio", { name: /^Claude subscription/ })
+    ).toBeChecked()
+    await expect(
+      page.getByRole("button", { name: "Use my Claude subscription" })
+    ).toBeVisible()
+    await page.getByRole("radio", { name: /^Anthropic API key/ }).check()
+    await page.getByRole("button", { name: "Add an API key…" }).click()
     const provider = page.getByRole("dialog", { name: "Add provider" })
     await provider.getByLabel("Name", { exact: true }).fill("Anthropic")
     await provider

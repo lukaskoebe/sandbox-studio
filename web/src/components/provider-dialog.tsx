@@ -32,6 +32,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { HostCodexAccount, type HostOffer } from "@/components/host-logins"
 import { ProviderLogin } from "@/components/provider-login"
 import { StepCount } from "@/components/step-count"
+import { TerminalOnlyNote } from "@/components/terminal-only"
 import {
   errorMessage,
   fetchClient,
@@ -43,7 +44,12 @@ import {
   useProviderModels,
   type EndpointPlace,
 } from "@/lib/provider-models"
-import { isSubscription, kindLabels, providerKinds } from "@/lib/teammates"
+import {
+  isSubscription,
+  isTerminalOnly,
+  kindLabels,
+  providerKinds,
+} from "@/lib/teammates"
 import { cn } from "@/lib/utils"
 
 // What each kind asks for, so an API key and a subscription sign-in don't look alike.
@@ -55,7 +61,8 @@ const kindHints: Record<ProviderKind, string> = {
   openai_compatible:
     "Any server that speaks the OpenAI API, with its URL and model, and a key if it takes one: a hosted service, or one on this machine or the local network.",
   claude_subscription:
-    "Use your Claude Pro or Max plan. You sign in with your Claude account in the browser; there is no key to paste.",
+    "A Claude plan whose sign-in Studio holds. New providers sign in on the computer instead.",
+  claude_terminal: "Use your Claude Pro, Max or Team plan.",
   chatgpt_subscription:
     "Use your ChatGPT Plus or Pro plan. You sign in with your ChatGPT account in the browser; there is no key to paste.",
 }
@@ -63,9 +70,9 @@ const kindHints: Record<ProviderKind, string> = {
 // A teammate's first step offers the kinds as cards, subscriptions first, each in a line.
 const stepKinds: { kind: ProviderKind; name: string; hint: string }[] = [
   {
-    kind: "claude_subscription",
+    kind: "claude_terminal",
     name: "Claude",
-    hint: "Sign in with your Claude account. No key needed.",
+    hint: "Runs Claude Code in the computer's terminal; you sign in there. Terminal only.",
   },
   {
     kind: "anthropic_api",
@@ -158,7 +165,7 @@ export function ProviderForm({
   const [kind, setKind] = useState<ProviderKind>(
     provider?.kind ??
       offer?.kind ??
-      (step ? "claude_subscription" : "anthropic_api")
+      (step ? "claude_terminal" : "anthropic_api")
   )
   const name = step
     ? (stepKinds.find((k) => k.kind === kind)?.name ?? kindLabels[kind])
@@ -179,6 +186,8 @@ export function ProviderForm({
   const current = provider ?? added
 
   const subscription = isSubscription(kind)
+  // Signs in inside the computer: nothing to type, nothing for Studio to keep.
+  const terminal = isTerminalOnly(kind)
   const compatible = kind === "openai_compatible"
   // A provider that was imported without its key needs one before it can be used.
   const keyMissing = provider?.state === "key_required"
@@ -205,7 +214,7 @@ export function ProviderForm({
   const canSave = provider
     ? !subscription && (!keyMissing || apiKey !== "")
     : name.trim() !== "" &&
-      (subscription || compatible || apiKey !== "") &&
+      (subscription || terminal || compatible || apiKey !== "") &&
       (!compatible || (baseUrl.trim() !== "" && model.trim() !== ""))
 
   const save = async () => {
@@ -231,7 +240,10 @@ export function ProviderForm({
             body: {
               name: name.trim(),
               kind,
-              apiKey: subscription || keyless ? undefined : apiKey || undefined,
+              apiKey:
+                subscription || terminal || keyless
+                  ? undefined
+                  : apiKey || undefined,
               baseUrl: compatible ? baseUrl.trim() : undefined,
               model: compatible ? model.trim() : undefined,
               images: compatible ? images : undefined,
@@ -286,8 +298,9 @@ export function ProviderForm({
             <StepCount>{step.count}</StepCount>
           </DialogTitle>
           <DialogDescription>
-            First, which AI runs it? Studio keeps the key or sign-in for every
-            teammate in this environment.
+            First, which AI runs it? Studio keeps an API key for every teammate
+            in this environment; a Claude subscription signs in on each computer
+            instead.
           </DialogDescription>
         </DialogHeader>
       ) : (
@@ -300,8 +313,9 @@ export function ProviderForm({
                 : "Add provider"}
           </DialogTitle>
           <DialogDescription>
-            How teammates reach a model. API keys and subscription logins are
-            stored as secrets, so computers only ever see a placeholder.
+            {terminal
+              ? "How teammates reach a model. A Claude subscription signs in on each computer, and Studio keeps nothing for it."
+              : "How teammates reach a model. API keys and subscription logins are stored as secrets, so computers only ever see a placeholder."}
           </DialogDescription>
         </DialogHeader>
       )}
@@ -382,7 +396,9 @@ export function ProviderForm({
           {!current && <FieldDescription>{kindHints[kind]}</FieldDescription>}
         </Field>
       </div>
-      {subscription ? (
+      {terminal ? (
+        <TerminalOnlyNote />
+      ) : subscription ? (
         current ? (
           <ProviderLogin env={env} provider={current} />
         ) : (

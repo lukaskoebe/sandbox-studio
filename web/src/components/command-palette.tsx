@@ -48,11 +48,13 @@ import {
 import { loadVisits, type Visit } from "@/lib/places"
 import { describeVisit } from "@/components/continue-places"
 import {
+  $api,
   errorMessage,
   type Approval,
   type Sandbox,
   type Teammate,
 } from "@/lib/api/client"
+import { isTerminalOnly } from "@/lib/teammates"
 import { chatTitle, type Chat } from "@/lib/chats"
 import {
   lastComputer,
@@ -270,6 +272,17 @@ export function CommandPalette({
   const style = useStyleName()
   const previews = usePreviewSetting().enabled
   const startNewChat = useStartNewChat(env)
+  // A terminal-only teammate has no threads to start (components/terminal-only.tsx).
+  const providers = $api.useQuery("get", "/api/environments/{env}/providers", {
+    params: { path: { env } },
+  }).data
+  const terminalProviders = useMemo(
+    () =>
+      new Set(
+        (providers ?? []).filter((p) => isTerminalOnly(p.kind)).map((p) => p.id)
+      ),
+    [providers]
+  )
   const [query, setQuery] = useState("")
   const [sel, setSel] = useState(0)
   const [recent, setRecent] = useState(loadRecent)
@@ -535,7 +548,9 @@ export function CommandPalette({
         startNewChat,
         <PlusIcon />
       )
-    for (const t of teammates)
+    for (const t of teammates.filter(
+      (m) => !terminalProviders.has(m.providerId)
+    ))
       act(
         `new-thread:${t.id}`,
         `New thread with ${t.name}`,
@@ -614,6 +629,7 @@ export function CommandPalette({
     toggleSidebar,
     previews,
     startNewChat,
+    terminalProviders,
   ])
 
   const waiting = useMemo(

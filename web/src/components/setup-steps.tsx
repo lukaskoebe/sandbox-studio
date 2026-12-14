@@ -29,6 +29,7 @@ import { DeleteSandboxButton } from "@/components/sandbox-options-menu"
 import { SandboxProgress } from "@/components/sandbox-progress"
 import { HostLoginOffers, type HostOffer } from "@/components/host-logins"
 import { ProviderDialog } from "@/components/provider-dialog"
+import { ExceptionNote, TerminalOnlyChips } from "@/components/terminal-only"
 import { StatusBadge } from "@/components/status-badge"
 import {
   ModelChoice,
@@ -135,9 +136,15 @@ function ProviderStep({ env }: { env: string }) {
     <Column>
       <Hint>
         Teammates reach a model through a provider: an API key, or a
-        subscription login. Keys are sealed on arrival, and computers only ever
-        see a placeholder.
+        subscription. Keys are sealed on arrival, and computers only ever see a
+        placeholder.
       </Hint>
+      {!list.length && providers.data && (
+        <FirstProviderChoice
+          env={env}
+          onOther={(offer) => setAdding({ offer })}
+        />
+      )}
       {list.length ? (
         <ul className="divide-y rounded-md ring-1 ring-foreground/10">
           {list.map((p) => (
@@ -159,20 +166,20 @@ function ProviderStep({ env }: { env: string }) {
             </li>
           ))}
         </ul>
-      ) : (
-        <p className="text-xs text-muted-foreground">No provider yet.</p>
-      )}
+      ) : null}
       <HostLoginOffers
         env={env}
         providers={list}
         onUse={(offer) => setAdding({ offer })}
       />
-      <div>
-        <Button size="sm" variant="outline" onClick={() => setAdding({})}>
-          <PlusIcon />
-          Add provider
-        </Button>
-      </div>
+      {list.length > 0 && (
+        <div>
+          <Button size="sm" variant="outline" onClick={() => setAdding({})}>
+            <PlusIcon />
+            Add provider
+          </Button>
+        </div>
+      )}
       <ProviderDialog
         env={env}
         offer={adding?.offer}
@@ -186,6 +193,119 @@ function ProviderStep({ env }: { env: string }) {
         onOpenChange={(open) => !open && setSigningIn(undefined)}
       />
     </Column>
+  )
+}
+
+/**
+ * The first provider's choice (mock A of the Claude subscription plan): a Claude subscription,
+ * which runs Claude Code in the computer's terminal and signs in there, an Anthropic API key,
+ * or another provider. The subscription is added at once, as it has nothing to type; the others
+ * open the provider dialog.
+ */
+function FirstProviderChoice({
+  env,
+  onOther,
+}: {
+  env: string
+  onOther: (offer?: HostOffer) => void
+}) {
+  const queryClient = useQueryClient()
+  const actions = useContext(SetupActions)
+  const [choice, setChoice] = useState<"claude" | "key" | "other">("claude")
+  const add = $api.useMutation("post", "/api/environments/{env}/providers", {
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["get", "/api/environments/{env}/providers"],
+      })
+      queryClient.invalidateQueries({ queryKey: ["get", "/api/setup"] })
+    },
+    onError: (err) =>
+      toast.error("Could not add the provider", {
+        description: errorMessage(err),
+      }),
+  })
+  const options = [
+    {
+      key: "claude" as const,
+      title: "Claude subscription",
+      plans: "Pro, Max, Team",
+      hint: "Runs Claude Code in the computer's terminal. You sign in there, in Claude Code itself; nothing to paste here.",
+    },
+    {
+      key: "key" as const,
+      title: "Anthropic API key",
+      hint: "Chats and terminal. The key stays on this machine; computers see a placeholder.",
+    },
+    {
+      key: "other" as const,
+      title: "Another provider",
+      hint: "OpenAI key, ChatGPT subscription, or an OpenAI-compatible endpoint such as a local model.",
+    },
+  ]
+  const button = (
+    <Button
+      size={actions ? "default" : "sm"}
+      disabled={add.isPending}
+      onClick={() => {
+        if (choice === "claude")
+          add.mutate({
+            params: { path: { env } },
+            body: { name: "Claude", kind: "claude_terminal" },
+          })
+        else if (choice === "key")
+          onOther({ kind: "anthropic_api", name: "Anthropic" })
+        else onOther()
+      }}
+    >
+      {add.isPending && <Spinner />}
+      {choice === "claude"
+        ? "Use my Claude subscription"
+        : choice === "key"
+          ? "Add an API key…"
+          : "Choose a provider…"}
+    </Button>
+  )
+  return (
+    <div className="grid gap-2">
+      <p className="text-xs">Which AI runs your first teammate?</p>
+      <div
+        role="radiogroup"
+        aria-label="Which AI runs your first teammate"
+        className="grid gap-1.5"
+      >
+        {options.map((o) => (
+          <label
+            key={o.key}
+            className="grid cursor-pointer grid-cols-[auto_1fr] gap-x-2.5 gap-y-1 rounded-(--radius) border bg-muted/30 px-3 py-2 text-xs has-checked:border-primary has-checked:bg-card has-focus-visible:ring-2 has-focus-visible:ring-ring/30"
+          >
+            <input
+              type="radio"
+              name="first-provider"
+              className="mt-0.5 accent-primary"
+              checked={choice === o.key}
+              onChange={() => setChoice(o.key)}
+            />
+            <span className="font-heading font-semibold">
+              {o.title}
+              {o.plans && (
+                <span className="font-normal text-muted-foreground">
+                  {" · "}
+                  {o.plans}
+                </span>
+              )}
+            </span>
+            <span className="col-start-2 text-muted-foreground">{o.hint}</span>
+            {o.key === "claude" && (
+              <span className="col-start-2">
+                <TerminalOnlyChips />
+              </span>
+            )}
+          </label>
+        ))}
+      </div>
+      {choice === "claude" && <ExceptionNote />}
+      {actions ? createPortal(button, actions) : <div>{button}</div>}
+    </div>
   )
 }
 

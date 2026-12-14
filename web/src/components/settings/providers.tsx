@@ -37,7 +37,12 @@ import { HostLoginOffers, type HostOffer } from "@/components/host-logins"
 import { ProviderDialog } from "@/components/provider-dialog"
 import { ModelPrices } from "@/components/settings/model-prices"
 import { $api, errorMessage, type Provider } from "@/lib/api/client"
-import { harnessLabels, isSubscription, kindLabels } from "@/lib/teammates"
+import {
+  harnessLabels,
+  isSubscription,
+  isTerminalOnly,
+  kindLabels,
+} from "@/lib/teammates"
 import { formatAge } from "@/lib/utils"
 
 const explanation =
@@ -167,7 +172,9 @@ export function ProvidersSettings({
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center justify-end gap-0.5">
-                        {isSubscription(p.kind) ? (
+                        {isTerminalOnly(p.kind) ? null : isSubscription(
+                            p.kind
+                          ) ? (
                           <Button
                             variant={p.state === "ready" ? "ghost" : "outline"}
                             size="sm"

@@ -37,6 +37,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ModelInput, knownModels } from "@/components/model-input"
 import { ModelsInput } from "@/components/models-input"
 import { ModelSuggestions, ProviderDialog } from "@/components/provider-dialog"
+import { TerminalOnlyModel } from "@/components/terminal-only"
 import { TeammateAvatar } from "@/components/teammate-avatar"
 import { spriteFor, spriteLabel, spriteNames } from "@/lib/sprites"
 import {
@@ -53,6 +54,7 @@ import {
   approvalScopes,
   harnessLabels,
   isSubscription,
+  isTerminalOnly,
   kindLabels,
 } from "@/lib/teammates"
 import { cn } from "@/lib/utils"
@@ -181,6 +183,18 @@ export function TeammateForm({
   // The provider dialog, opened from here to sign in to the chosen provider, add its key or add
   // a first provider, without leaving the form.
   const [providerDialog, setProviderDialog] = useState(false)
+  // A terminal-only teammate's way to chats: an Anthropic API key, added here if there is none.
+  const [keyDialog, setKeyDialog] = useState(false)
+  const terminal = isTerminalOnly(provider?.kind)
+  const keyProvider = providers.find((p) => p.kind === "anthropic_api")
+  const computers = $api
+    .useQuery(
+      "get",
+      "/api/environments/{env}/sandboxes",
+      { params: { path: { env } } },
+      { enabled: terminal && !!teammate }
+    )
+    .data?.filter((s) => s.teammateId === teammate?.id)
   // An OpenAI-compatible endpoint's own models, listed with the provider's stored key.
   const compatible =
     provider?.kind === "openai_compatible" && provider.state === "ready"
@@ -235,6 +249,7 @@ export function TeammateForm({
   const needsModel =
     provider !== undefined &&
     !isSubscription(provider.kind) &&
+    !isTerminalOnly(provider.kind) &&
     provider.kind !== "openai_compatible"
   const valid =
     name.trim() !== "" &&
@@ -494,7 +509,20 @@ export function TeammateForm({
               onOpen={() => setProviderDialog(true)}
             />
           </Field>
-          <Field>
+          {terminal && teammate && provider.id === teammate.providerId && (
+            <TerminalOnlyModel
+              env={env}
+              teammate={teammate}
+              computers={computers ?? []}
+              onUseKey={() => {
+                if (!keyProvider) return setKeyDialog(true)
+                setProviderId(keyProvider.id)
+                if (!model.trim()) setModel("claude-sonnet-5-5")
+                setFormError(undefined)
+              }}
+            />
+          )}
+          <Field className={cn(terminal && "hidden")}>
             <FieldLabel>Agent</FieldLabel>
             <ToggleGroup
               aria-label="Agent"
@@ -533,7 +561,7 @@ export function TeammateForm({
             />
             {compatible && <ModelSuggestions {...suggestions} />}
           </Field>
-          <Field>
+          <Field className={cn(terminal && "hidden")}>
             <FieldLabel htmlFor="teammate-offered">
               Also offered in chats
             </FieldLabel>
@@ -652,6 +680,12 @@ export function TeammateForm({
         provider={providers.length ? provider : undefined}
         open={providerDialog}
         onOpenChange={setProviderDialog}
+      />
+      <ProviderDialog
+        env={env}
+        offer={{ kind: "anthropic_api", name: "Anthropic" }}
+        open={keyDialog}
+        onOpenChange={setKeyDialog}
       />
     </FormSections.Provider>
   )

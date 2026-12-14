@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { useRouter } from "@tanstack/react-router"
 import { MonitorIcon, PlusIcon } from "@phosphor-icons/react"
 import { ComputerScreen, type ScreenChange } from "@/components/computer/screen"
@@ -11,7 +11,19 @@ import {
 } from "@/components/resize-handle"
 import { useWideScreen } from "@/components/side-panel"
 import { InTopBar } from "@/components/top-bar-slot"
-import { TeammateHome, teammateApprovals } from "@/components/teammate/home"
+import {
+  TeammateHome,
+  Waiting,
+  teammateApprovals,
+} from "@/components/teammate/home"
+import {
+  SignInStrip,
+  TerminalOnlyBadge,
+  TerminalRail,
+  useClaudeSession,
+  useClaudeSignIn,
+  useTerminalOnly,
+} from "@/components/terminal-only"
 import {
   LayoutSwitch,
   type PageLayout,
@@ -26,7 +38,12 @@ import {
   usePendingApprovals,
   usePendingSuggestions,
 } from "@/hooks/use-pending-approvals"
-import { $api, type Teammate } from "@/lib/api/client"
+import {
+  $api,
+  type Approval,
+  type Sandbox,
+  type Teammate,
+} from "@/lib/api/client"
 import { ClaimsHidden } from "@/lib/approval-claims"
 import { useChat, type Chat } from "@/lib/chats"
 import {
@@ -103,6 +120,8 @@ export function TeammatePage({
     if (picked) rememberComputer(env, id, picked)
   }, [env, id, picked])
 
+  // A Claude subscription signed in on the computer: the page is its terminal and a rail.
+  const { terminalOnly } = useTerminalOnly(env, teammate)
   const pending = usePendingApprovals()
   const ownedIds = new Set(owned.map((s) => s.id))
   const waiting = teammateApprovals(pending.data ?? [], env, id, ownedIds)
@@ -362,6 +381,31 @@ export function TeammatePage({
       </div>
     )
 
+  if (terminalOnly)
+    return (
+      <TerminalOnlyPage
+        env={env}
+        teammate={teammate}
+        computer={computer}
+        waiting={waiting}
+        wide={wide}
+        search={search}
+        onScreen={(change) => {
+          const { fold: _fold, full: _full, push, ...rest } = change
+          if (Object.keys(rest).length === 0) return
+          onSearch(
+            {
+              ...(rest.computer ? leaving(rest.computer) : {}),
+              ...rest,
+            },
+            push && "quiet"
+          )
+        }}
+        onSettings={(section) => profile("settings", section)}
+        sheet={sheet}
+      />
+    )
+
   return (
     <div ref={box} className="relative flex min-h-0 flex-1">
       {computer && (
@@ -523,6 +567,112 @@ export function TeammatePage({
           <NoComputer env={env} teammate={teammate} hidden={!wide} />
         )
       )}
+      {sheet}
+    </div>
+  )
+}
+
+/**
+ * A terminal-only teammate's page (docs/teammates.md, terminal only): its computer's terminal
+ * first, with Claude Code started in it, the sign-in strip above it while Claude Code isn't
+ * signed in, and a rail of what needs you and what Studio still does. There is no thread, no
+ * home and no composer: the terminal is the input.
+ */
+function TerminalOnlyPage({
+  env,
+  teammate,
+  computer,
+  waiting,
+  wide,
+  search,
+  onScreen,
+  onSettings,
+  sheet,
+}: {
+  env: string
+  teammate: Teammate
+  computer?: Sandbox
+  waiting: Approval[]
+  wide: boolean
+  search: TeammateSearch
+  onScreen: (change: ScreenChange) => void
+  onSettings: (section?: string) => void
+  sheet: ReactNode
+}) {
+  const signIn = useClaudeSignIn(env, computer)
+  const session = useClaudeSession(env, computer)
+  const signedOut =
+    computer?.status === "running" && signIn.data && !signIn.data.signedIn
+  const rail = (
+    <TerminalRail
+      env={env}
+      teammate={teammate}
+      computer={computer}
+      onSettings={onSettings}
+      needsYou={
+        waiting.length > 0 && (
+          <Waiting
+            group={{ key: "waiting", label: "Needs you", approvals: waiting }}
+            onReview={(a) =>
+              onScreen({ tab: "changes", review: a.id, computer: a.sandboxId })
+            }
+          />
+        )
+      }
+    />
+  )
+  return (
+    <div
+      className={cn(
+        "relative flex min-h-0 flex-1",
+        !wide && "flex-col overflow-y-auto"
+      )}
+    >
+      <InTopBar>
+        <TerminalOnlyBadge />
+      </InTopBar>
+      <div
+        className={cn(
+          "flex min-w-0 flex-col",
+          wide ? "min-h-0 flex-1" : "h-[70dvh] shrink-0"
+        )}
+      >
+        {computer ? (
+          <>
+            {session.error && (
+              <p
+                role="alert"
+                className="border-b px-3 py-2 text-xs text-destructive"
+              >
+                Claude Code didn&apos;t start: {session.error}
+              </p>
+            )}
+            <ComputerScreen
+              key={computer.id}
+              env={env}
+              sandbox={computer}
+              owner={teammate}
+              search={{
+                ...search,
+                tab: search.tab ?? "terminal",
+                term: search.term ?? session.term,
+                fold: false,
+                full: false,
+              }}
+              onChange={onScreen}
+              solo
+              terminalTop={
+                signedOut ? (
+                  <SignInStrip url={signIn.data.signInUrl} />
+                ) : undefined
+              }
+            />
+          </>
+        ) : (
+          <NoComputer env={env} teammate={teammate} hidden={false} />
+        )}
+      </div>
+      {rail}
       {sheet}
     </div>
   )

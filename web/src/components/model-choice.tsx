@@ -9,7 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import type { Harness, Provider } from "@/lib/api/client"
-import { harnessLabels, isSubscription } from "@/lib/teammates"
+import { harnessLabels, isSubscription, isTerminalOnly } from "@/lib/teammates"
 
 /** What a teammate runs on: a provider, the agent there, and its model ("" for the provider's own). */
 export type ModelPick = { providerId: string; harness: Harness; model: string }
@@ -23,7 +23,9 @@ function modelsFor(p: Provider, h: Harness): string[] {
   if (p.kind === "openai_compatible") return [""]
   // Claude Code's family names (sonnet, opus) follow the ids; the settings take them.
   const known = knownModels(p.kind, h).filter((m) => m.includes("-"))
-  return isSubscription(p.kind) ? ["", ...known] : known
+  return isSubscription(p.kind) || isTerminalOnly(p.kind)
+    ? ["", ...known]
+    : known
 }
 
 function modelLabel(p: Provider, model: string) {

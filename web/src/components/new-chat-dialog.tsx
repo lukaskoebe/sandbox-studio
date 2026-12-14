@@ -12,6 +12,7 @@ import {
 import { $api } from "@/lib/api/client"
 import { lastUsedFirst, setNewChatOpen, useNewChatOpen } from "@/lib/new-chat"
 import { newThreadWith } from "@/lib/new-thread"
+import { isTerminalOnly } from "@/lib/teammates"
 
 /**
  * "Who should do it?": New chat picks the teammate first, the one used last on top. Picking
@@ -34,9 +35,21 @@ export function NewChatDialog({
   })
   // The order waits for the chats too: a list that reordered under the focus would leave
   // Enter on someone other than the last used.
+  // A terminal-only teammate has no threads to start.
+  const providers = $api.useQuery("get", "/api/environments/{env}/providers", {
+    params: { path: { env } },
+  })
+  const terminal = new Set(
+    (providers.data ?? [])
+      .filter((p) => isTerminalOnly(p.kind))
+      .map((p) => p.id)
+  )
   const list =
     teammates.data && chats.data
-      ? lastUsedFirst(teammates.data, chats.data)
+      ? lastUsedFirst(
+          teammates.data.filter((t) => !terminal.has(t.providerId)),
+          chats.data
+        )
       : []
   const used = new Set(chats.data?.map((c) => c.teammateId))
   const pick = (id: string) => {

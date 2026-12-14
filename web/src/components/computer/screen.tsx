@@ -75,6 +75,7 @@ export function ComputerScreen({
   lead,
   thread,
   chatComputer,
+  terminalTop,
 }: {
   env: string
   sandbox: Sandbox
@@ -100,6 +101,8 @@ export function ComputerScreen({
    * screen says so, and its Show goes back to following the thread.
    */
   chatComputer?: Sandbox
+  /** Shown above the terminals while the Terminal tab is open, such as the sign-in strip. */
+  terminalTop?: ReactNode
 }) {
   const p = phase(sb)
   const previewSetting = usePreviewSetting()
@@ -365,6 +368,7 @@ export function ComputerScreen({
             <Off env={env} sandbox={sb} />
           ) : (
             <>
+              {tab === "terminal" && on && terminalTop}
               {/* Terminals stay mounted while another tab shows. */}
               {on && (
                 <ErrorBoundary

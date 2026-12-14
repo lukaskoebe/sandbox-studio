@@ -191,7 +191,7 @@ function useTimeline(env: string, id: string, running: boolean) {
  * changes the teammate suggested (section 7 of docs/design/agent-work-and-review.md), which
  * neither notify nor hold it up.
  */
-type CardGroup = {
+export type CardGroup = {
   key: string
   label: string
   approvals: Approval[]
@@ -1049,7 +1049,7 @@ function Learned({
  * and anything else answers in its row or opens there with all its choices. A row from a thread
  * names it.
  */
-function Waiting({
+export function Waiting({
   group,
   onReview,
 }: {

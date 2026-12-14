@@ -18,6 +18,7 @@ import { SectionHeader } from "@/components/section-header"
 import { useGitStatus } from "@/components/computer/git-changes"
 import { usePendingApprovals } from "@/hooks/use-pending-approvals"
 import { $api, isReady, type Sandbox } from "@/lib/api/client"
+import { useTerminalOnly } from "@/components/terminal-only"
 import { saveDraft } from "@/lib/drafts"
 import { newThreadWith } from "@/lib/new-thread"
 import {
@@ -173,8 +174,10 @@ function FirstTask({ env }: { env: string }) {
     shown: false,
   })
   const [picked, setPicked] = useState(0)
-  if (!sb) return null
-  const owner = teammates.data?.find((t) => t.id === sb.teammateId)
+  const owner = teammates.data?.find((t) => t.id === sb?.teammateId)
+  // A terminal-only teammate takes its first task in its terminal, with no thread to start.
+  const { terminalOnly } = useTerminalOnly(env, owner)
+  if (!sb || terminalOnly) return null
   const who = owner?.name ?? "your teammate"
   const tasks = starters(repoName(git.data?.repos?.at(0)?.path))
   const start = () => {

@@ -55,6 +55,7 @@ import {
 } from "@/components/teammate/knowledge"
 import { $api, errorMessage, type Teammate } from "@/lib/api/client"
 import { heartbeatSentence } from "@/lib/tasks"
+import { isTerminalOnly } from "@/lib/teammates"
 
 /**
  * A teammate's settings as rows in the profile card's look, each with its current value, that
@@ -110,6 +111,10 @@ export function TeammateSettings({
 
   const teammate = teammates.data?.find((p) => p.id === id)
   if (!teammate || !providers.data) return null
+  // A terminal-only teammate gets no turns from Studio (components/terminal-only.tsx).
+  const terminal = isTerminalOnly(
+    providers.data.find((p) => p.id === teammate.providerId)?.kind
+  )
 
   return (
     // Closing the sheet leaves the settings as going to another page does.
@@ -211,21 +216,35 @@ export function TeammateSettings({
               "checkins",
               ClockIcon,
               "Check-ins",
-              teammate.heartbeat ? heartbeatSentence(teammate.heartbeat) : "Off"
+              terminal
+                ? "Not with terminal only"
+                : teammate.heartbeat
+                  ? heartbeatSentence(teammate.heartbeat)
+                  : "Off"
             )}
           >
-            <TeammateHeartbeat env={env} teammate={teammate} />
-          </DisclosureRow>
-          <DisclosureRow
-            {...row(
-              "turns",
-              HourglassMediumIcon,
-              "Turns of the day",
-              <TurnsSummary env={env} id={id} />
+            {terminal ? (
+              <p className="text-xs/relaxed text-muted-foreground">
+                {teammate.name} signs in inside its computer, so Studio
+                can&apos;t start its turns: no check-ins, scheduled tasks or
+                reminders. An Anthropic API key under Model brings them back.
+              </p>
+            ) : (
+              <TeammateHeartbeat env={env} teammate={teammate} />
             )}
-          >
-            <TeammateTurns env={env} teammate={teammate} />
           </DisclosureRow>
+          {!terminal && (
+            <DisclosureRow
+              {...row(
+                "turns",
+                HourglassMediumIcon,
+                "Turns of the day",
+                <TurnsSummary env={env} id={id} />
+              )}
+            >
+              <TeammateTurns env={env} teammate={teammate} />
+            </DisclosureRow>
+          )}
           <DisclosureRow
             {...row(
               "browser",

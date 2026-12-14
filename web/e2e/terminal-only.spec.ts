@@ -1,0 +1,206 @@
+import type { Page } from "@playwright/test"
+import {
+  addTeammate,
+  expect,
+  sandboxName,
+  shoot,
+  test,
+  type Api,
+} from "./fixtures"
+
+/** Screenshots in both styles: Pixel, then Quiet, set on the page as the style switch does. */
+async function shootStyles(page: Page, name: string, at: () => Promise<void>) {
+  await shoot(page, name, at)
+  if (!process.env.STUDIO_E2E_SHOTS) return
+  const style = (quiet: boolean) =>
+    page.evaluate((q) => {
+      if (q) document.documentElement.dataset.style = "quiet"
+      else delete document.documentElement.dataset.style
+    }, quiet)
+  await style(true)
+  await shoot(page, `${name}-quiet`, at)
+  await style(false)
+}
+
+/** A teammate on a Claude subscription that signs in on its computer, and that computer. */
+async function terminalTeammate(api: Api, env: string) {
+  const suffix = Math.random().toString(36).slice(2, 8)
+  const provider = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/providers`,
+    { name: `Claude ${suffix}`, kind: "claude_terminal" }
+  ))!
+  const name = `Ada ${suffix}`
+  const id = await addTeammate(api, env, name, {
+    providerId: provider.id,
+    harness: "claude",
+    model: "",
+  })
+  const computer = sandboxName("shop")
+  const sb = await api.createSandbox(computer, id)
+  await api.guestReady(sb)
+  return { name, id, sb, computer, provider: provider.id }
+}
+
+test("a terminal-only teammate's page is its terminal, with the sign-in beside it", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { name, id, sb, computer } = await terminalTeammate(api, env)
+
+  // Studio can't start its turns: a chat is refused with the reason.
+  const chat = await api.request.post(
+    `/api/environments/${env}/sandboxes/${sb}/chats`
+  )
+  expect(chat.status()).toBe(409)
+  expect(await chat.text()).toContain("is terminal only")
+
+  await page.goto(`/e/${env}/teammates/${id}`)
+  await expect(page.getByText("Terminal only").first()).toBeVisible()
+  const screen = page.getByRole("region", { name: `${computer}'s screen` })
+  await expect(screen.getByRole("tab", { name: /Terminal/ })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  )
+  // No thread and no composer: the terminal is the input.
+  await expect(page.getByPlaceholder(`Message ${name}…`)).toHaveCount(0)
+
+  // Claude Code starts in the terminal, signed out: the strip finds its sign-in page.
+  const strip = page.getByRole("region", { name: "Sign in to Claude" })
+  await expect(
+    strip.getByRole("link", { name: "Open sign-in page" })
+  ).toHaveAttribute("href", /^https:\/\/claude\.com\/cai\/oauth\/authorize/)
+  await expect(strip).toContainText("Studio doesn't see or keep the sign-in.")
+  const rail = page.getByRole("complementary", { name: `${name}'s rail` })
+  await expect(rail).toContainText(`Not signed in on ${computer}`)
+  await expect(
+    rail
+      .getByRole("listitem")
+      .filter({ hasText: "Chats, check-ins, schedules" })
+  ).toContainText("off")
+  await expect(
+    rail.getByRole("button", { name: `Use an API key for ${name}` })
+  ).toBeVisible()
+  await shootStyles(page, "terminal-only-signed-out", async () => {
+    await expect(strip).toBeVisible()
+  })
+
+  // The sidebar marks it, with no new thread to start.
+  const row = page
+    .locator('[data-sidebar="sidebar"]')
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: new RegExp(name) }) })
+    .first()
+  await expect(row.getByLabel("Terminal only")).toBeVisible()
+  await expect(
+    page.getByRole("link", { name: `New thread with ${name}` })
+  ).toHaveCount(0)
+
+  // Signed in, the strip goes and the rail says so, with a way out.
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/claude-auth`, {
+    signedIn: true,
+    ends: "2027-02-12",
+  })
+  await expect(strip).toBeHidden({ timeout: 15_000 })
+  await expect(rail).toContainText(`Signed in on ${computer}`)
+  await expect(rail).toContainText(/Ends .*Feb/)
+  await shootStyles(page, "terminal-only-signed-in", async () => {
+    await expect(rail).toContainText(`Signed in on ${computer}`)
+  })
+  await rail.getByRole("button", { name: "Sign out" }).click()
+  await expect
+    .poll(
+      async () =>
+        (await api.json<{ logouts: number }>(
+          "GET",
+          `/api/e2e/sandboxes/${sb}/claude-auth`
+        ))!.logouts
+    )
+    .toBe(1)
+})
+
+test("a terminal-only teammate's settings sign out its computers and have no check-ins", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { name, id, sb, computer } = await terminalTeammate(api, env)
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/claude-auth`, {
+    signedIn: true,
+    ends: "",
+  })
+
+  await page.goto(`/e/${env}/teammates/${id}?profile=settings`)
+  const settings = page.getByRole("region", { name: `${name}'s settings` })
+  await expect(
+    settings.getByRole("button", { name: /^Check-ins/ })
+  ).toContainText("Not with terminal only")
+  await expect(
+    settings.getByRole("button", { name: /^Turns of the day/ })
+  ).toHaveCount(0)
+
+  await settings.getByRole("button", { name: /^Model/ }).click()
+  const signIns = settings.getByRole("list", { name: "Sign-in by computer" })
+  await expect(signIns).toContainText(`${computer}signed in`)
+  await expect(settings.getByLabel("Also offered in chats")).toBeHidden()
+  await shootStyles(page, "terminal-only-settings", async () => {
+    await expect(signIns).toBeVisible()
+  })
+  await settings
+    .getByRole("button", { name: "Sign out on its computers" })
+    .click()
+  await expect(page.getByText(`Signed out on ${computer}`)).toBeVisible()
+  expect(
+    (await api.json<{ logouts: number }>(
+      "GET",
+      `/api/e2e/sandboxes/${sb}/claude-auth`
+    ))!.logouts
+  ).toBe(1)
+
+  // Its scheduled turns can't run, and say why.
+  const routines = await api.json<{ problem?: { fix: string } }[]>(
+    "GET",
+    `/api/environments/${env}/routines?teammateId=${id}`
+  )
+  for (const r of routines ?? []) expect(r.problem?.fix).toBe("terminal-only")
+})
+
+test("adding a Claude subscription asks for nothing to paste", async ({
+  page,
+  api,
+  env,
+}) => {
+  await page.goto(`/e/${env}/settings/providers`)
+  await page.getByRole("button", { name: "Add provider" }).first().click()
+  const dialog = page.getByRole("dialog", { name: "Add provider" })
+  const suffix = Math.random().toString(36).slice(2, 8)
+  await dialog.getByLabel("Name", { exact: true }).fill(`Plan ${suffix}`)
+  await dialog.getByLabel("Kind").click()
+  await page
+    .getByRole("option", { name: "Claude subscription", exact: true })
+    .click()
+  await expect(
+    dialog.getByText(/sign in there, in Claude Code itself/)
+  ).toBeVisible()
+  await expect(
+    dialog.getByRole("complementary", { name: "The one exception" })
+  ).toBeVisible()
+  await expect(dialog.getByLabel("API key")).toHaveCount(0)
+  await shootStyles(page, "terminal-only-add-provider", async () => {
+    await expect(dialog).toBeVisible()
+  })
+  await dialog.getByRole("button", { name: "Add provider" }).click()
+  await expect(dialog).toBeHidden()
+  const row = page.getByRole("row").filter({ hasText: `Plan ${suffix}` })
+  await expect(row).toContainText("Claude subscription")
+  await expect(row.getByRole("button", { name: /Sign in/ })).toHaveCount(0)
+
+  const providers = await api.json<{ id: string; name: string }[]>(
+    "GET",
+    `/api/environments/${env}/providers`
+  )
+  const added = providers?.find((p) => p.name === `Plan ${suffix}`)
+  if (added)
+    await api.request.delete(`/api/environments/${env}/providers/${added.id}`)
+})
