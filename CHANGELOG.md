@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Claude subscriptions sign in on the computer.** A new **Claude subscription** provider runs
+  Claude Code in the computer's terminal, and you sign in there, in Claude Code itself: Studio never
+  sees, stores or forwards the sign-in. Its teammates are terminal only, without chats, check-ins
+  or schedules; an Anthropic API key gives them those. Claude Code's connections to
+  api.anthropic.com and claude.ai need two network rules, which the teammate form offers to add:
+  Studio can't look inside them. Forks start signed out, exports leave the sign-in out, and
+  Studio won't read it from the computer. A request carrying something shaped like the sign-in
+  to any other host waits for **Allow once**, and a sign-in about to end shows on Home.
+- **Claude subscriptions Studio holds keep working, behind a notice.** **Switch** moves one onto
+  the computers. New ones can't be added: the API and environment files refuse them.
+- **Studio's own model** in **Settings → AI providers**: automatic, a provider, or off. A Claude
+  subscription is never it.
+- **Claude Code is no longer in the base image.** It installs from Anthropic on a computer's first
+  start, checked against pinned checksums, and so does its ACP adapter.
 - **Teammates use their Studio repository.** A teammate with one is told that `~/studio` is its
   own place, what goes where and how pushing works, and every session points it at the
   repository's README. In a task's thread it hears where the task's notes are.
