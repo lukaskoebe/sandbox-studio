@@ -100,6 +100,11 @@ type Gateway struct {
 	// Broker, if set, describes the MCP broker VM sb (internal/mcp): the name its cards show,
 	// and the registry hosts it reaches without asking while its install runs, else none.
 	Broker func(ctx context.Context, sb store.Sandbox) (name string, install []string)
+	// ClaudeCode, if set, says whether computer sb's owner teammate runs Claude Code, and whether
+	// it is terminal only (teammates.TerminalOnly): such a computer reaches Claude Code's hosts
+	// without asking, and a terminal-only one tunnels Anthropic's sign-in hosts unopened
+	// (policy.ClaudeCodeHosts).
+	ClaudeCode func(ctx context.Context, sb store.Sandbox) (runs, terminal bool)
 	// Login, if set, returns the sites of the MCP login window whose browser VM sb is, or nil
 	// when sb serves no window that is open (internal/mcp, login.go here).
 	Login func(sb store.Sandbox) *LoginSites
@@ -312,6 +317,12 @@ func (g *Gateway) handle(c net.Conn) {
 		turn = g.Turns(sb) // before the decider: a change in between ends the connection early, never late
 	}
 	decider := g.decider(sb)
+	terminal := g.terminalOnly(sb)
+	if terminal && policy.ClaudeRefused(host) {
+		verdict, problem = VerdictDenied, "claude.ai connectors are off for terminal-only teammates"
+		g.refuse(c, br, sb.EnvironmentID, host, proto, fmt.Sprintf("Sandbox Studio keeps claude.ai's connectors off in this computer: they would reach your account's services past Studio. Add MCP servers in Studio instead (%s).", host))
+		return
+	}
 	// A browser VM's HTTPS is always terminated, whatever rule allows it: the browser trusts the
 	// environment's CA, and its requests are checked one by one (docs/network.md).
 	browserTLS := sb.Kind == store.SandboxKindBrowser && proto == "tls"
@@ -320,8 +331,9 @@ func (g *Gateway) handle(c net.Conn) {
 		Browser: sb.Kind == store.SandboxKindBrowser, Deferred: browserTLS,
 		// A system VM reaches only the hosts its kind needs, and nobody is asked (store/system.go).
 		Allowed: policy.SystemHosts(sb.Kind),
-		// A template build's VM reaches what its own steps download without asking.
-		Preapproved: policy.BuildHosts(sb),
+		// A template build's VM reaches what its own steps download without asking, and so
+		// does a computer Claude Code's install and sign-in.
+		Preapproved: g.preapproved(sb, terminal),
 	}))
 	ruleID = rule.ID
 	// Without a rule, a browser VM's HTTPS is not held here: its requests are decided one by one
@@ -390,7 +402,10 @@ func (g *Gateway) handle(c net.Conn) {
 	checked := rule.Action == store.ActionAllow && g.Policy.Terminates(context.Background(), policy.Request{
 		EnvironmentID: decider.EnvironmentID, SandboxID: decider.ID, Host: host, Port: port, Browser: sb.Kind == store.SandboxKindBrowser, Curated: curated,
 	})
-	if bound, _ := boundTo(all, host); handled || checked || len(bound) > 0 && web {
+	// A terminal-only teammate's sign-in travels to Anthropic's hosts: those connections are
+	// spliced, whatever would terminate them, so the gateway never sees it (policy.ClaudeTunnelled).
+	tunnel := terminal && policy.ClaudeTunnelled(host) && rule.Action != store.ActionDeny
+	if bound, _ := boundTo(all, host); !tunnel && (handled || checked || len(bound) > 0 && web) {
 		if !web {
 			problem = rule.Action + " rules only handle HTTP and TLS connections"
 			if checked {
@@ -467,6 +482,30 @@ func (g *Gateway) browserAuth(sb, decider store.Sandbox, host string) *browserAu
 		auth.logins = logins
 	}
 	return auth
+}
+
+// terminalOnly reports whether computer sb's teammate is terminal only (ClaudeCode).
+func (g *Gateway) terminalOnly(sb store.Sandbox) bool {
+	if g.ClaudeCode == nil || sb.Kind != "" {
+		return false
+	}
+	_, terminal := g.ClaudeCode(context.Background(), sb)
+	return terminal
+}
+
+// preapproved are the hosts sb reaches on ports 80 and 443 without asking: a template build's
+// downloads, or Claude Code's install, and for a terminal-only teammate its sign-in hosts.
+func (g *Gateway) preapproved(sb store.Sandbox, terminal bool) []string {
+	if hosts := policy.BuildHosts(sb); hosts != nil {
+		return hosts
+	}
+	if g.ClaudeCode == nil || sb.Kind != "" {
+		return nil
+	}
+	if runs, _ := g.ClaudeCode(context.Background(), sb); !runs && !terminal {
+		return nil
+	}
+	return policy.ClaudeCodeHosts(terminal)
 }
 
 // brokerRequest adds to req what an MCP broker VM's connections are decided with: no security

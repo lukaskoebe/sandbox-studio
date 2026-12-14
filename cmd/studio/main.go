@@ -598,6 +598,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	defer gl.Close()
 	gw.Driver = brw.Driver // a browser VM's connections follow the rules of the agent driving it
 	gw.Turns = brw.Turns
+	// Claude Code's install and a terminal-only teammate's sign-in (docs/network.md, Claude Code).
+	gw.ClaudeCode = (&sandboxes.ClaudeKinds{Store: st}).Of
 	// A teammate's browser logins go to the pages asking for Basic credentials.
 	gw.BrowserLogins, gw.SignIn = vault.BrowserLogins, brw.SignInSeen
 	// An MCP login window reaches only the sites of its sign-in (docs/mcp.md#the-login-window).

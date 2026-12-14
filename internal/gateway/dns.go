@@ -63,7 +63,7 @@ func (g *Gateway) resolvable(sb store.Sandbox, name string) bool {
 	ok, err := g.Policy.Resolvable(context.Background(), g.brokerRequest(sb, policy.Request{
 		EnvironmentID: decider.EnvironmentID, SandboxID: decider.ID, Host: name,
 		Browser: sb.Kind == store.SandboxKindBrowser,
-		Allowed: policy.SystemHosts(sb.Kind), Preapproved: policy.BuildHosts(sb),
+		Allowed: policy.SystemHosts(sb.Kind), Preapproved: g.preapproved(sb, g.terminalOnly(sb)),
 	}))
 	if err != nil {
 		g.Log.Error("network policy", "sandbox", sb.ID, "host", name, "err", err)
