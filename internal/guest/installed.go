@@ -49,7 +49,7 @@ func (a *Agent) replyTools(st net.Conn) error {
 }
 
 func (a *Agent) installedTools(ctx context.Context) agentproto.Tools {
-	t := agentproto.Tools{Harnesses: harnessVersions(harnessModules, harnessVersionFiles), Mise: []agentproto.MiseTool{}}
+	t := agentproto.Tools{Harnesses: withHomeClaude(harnessVersions(harnessModules, harnessVersionFiles)), Mise: []agentproto.MiseTool{}}
 	out, err := a.miseList(ctx)
 	if err == nil {
 		t.Mise, err = parseMiseList(out)
@@ -209,6 +209,15 @@ func (a *Agent) updateHarness(st net.Conn, br *bufio.Reader) error {
 	defer harnessUpdating.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), updateTimeout)
 	defer cancel()
+	if req.Harness == "claude" && claudeNative() {
+		// An image without Claude Code: the native installer puts it in the home.
+		if err := a.installClaude(ctx, req.Version); err != nil {
+			return replyError(st, err)
+		}
+		tctx, tcancel := context.WithTimeout(context.Background(), toolsTimeout)
+		defer tcancel()
+		return agentproto.WriteJSONLine(st, a.installedTools(tctx))
+	}
 	if err := npmInstall(ctx, spec); err != nil {
 		return replyError(st, err)
 	}

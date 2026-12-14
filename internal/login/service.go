@@ -452,6 +452,11 @@ func (s *Service) run(ctx context.Context, a *attempt) {
 		return
 	}
 	a.set(func(a *attempt) { a.sandboxID = sb.ID })
+	if err := s.ensureClaude(ctx, p, sb.ID); err != nil {
+		s.Log.Warn("installing Claude Code for a sign-in", "provider", p.ID, "err", err)
+		s.abort(ctx, a, "Claude Code didn't install in the login VM. Try again.")
+		return
+	}
 	cmd := []string{"tmux", "new-session", "-d", "-s", sessionName, "-x", fmt.Sprint(termCols), "-y", fmt.Sprint(termRows), cliCommand(p)}
 	res, err := s.Guest.Run(ctx, sb.ID, agentproto.RunRequest{Args: cmd, TimeoutSec: 60})
 	if err == nil && res.ExitCode == 0 {

@@ -228,6 +228,10 @@ func Supervise(ctx context.Context, log *slog.Logger, self string, lock *os.File
 	if err := prepareHome(); err != nil {
 		log.Warn("seeding the home disk", "err", err)
 	}
+	// A rebase's new root disk doesn't point at the home's Claude Code yet.
+	if err := linkClaude(); err != nil {
+		log.Warn("linking Claude Code", "err", err)
+	}
 	// Nothing else runs the services while the lock is held, so a pid file left by an
 	// unclean shutdown is stale.
 	os.Remove("/var/run/docker.pid")

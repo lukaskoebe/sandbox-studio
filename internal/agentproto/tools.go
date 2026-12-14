@@ -27,6 +27,12 @@ var HarnessPackages = map[string]string{
 	"opencode": "opencode-ai",
 }
 
+// ClaudeCodeVersion is the Claude Code a computer installs on its first start, when its teammate
+// runs it and the image has none: the version Claude's chat adapter in the base image is made
+// for (images/base/Dockerfile). The guest installs it with Anthropic's native installer, in the
+// home (KindHarnessUpdate).
+const ClaudeCodeVersion = "2.1.325"
+
 // UpdatableHarnesses are the harnesses KindHarnessUpdate installs. Codex and OpenCode stay as
 // the base image has them: their chat adapters are pinned to them (docs/harnesses.md).
 var UpdatableHarnesses = []string{"claude"}

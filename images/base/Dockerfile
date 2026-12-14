@@ -48,11 +48,13 @@ RUN set -eu; \
 
 # Node LTS from the official tarball, checked against its published sha256, and the agent
 # harnesses pinned to exact versions (docs/harnesses.md). They live in /usr/local, owned by
-# root, so they don't update themselves; a new version is a new image.
+# root, so they don't update themselves; a new version is a new image. Claude Code isn't here:
+# its licence doesn't let the image pass it on, so a computer whose teammate runs it installs it
+# on its first start with Anthropic's native installer, into the home
+# (agentproto.ClaudeCodeVersion, docs/harnesses.md#installing-claude-code).
 ARG NODE_VERSION=24.21.0
 ARG NODE_SHA256_AMD64=fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
 ARG NODE_SHA256_ARM64=6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
-ARG CLAUDE_CODE_VERSION=2.1.325
 ARG CODEX_VERSION=0.162.1
 RUN set -eu; \
     case "$(dpkg --print-architecture)" in \
@@ -67,7 +69,6 @@ RUN set -eu; \
         --exclude=CHANGELOG.md --exclude=LICENSE --exclude=README.md --exclude=include; \
     rm "/tmp/$tarball"; \
     npm install -g --no-fund --no-audit --no-update-notifier \
-        "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
         "@openai/codex@${CODEX_VERSION}"; \
     npm cache clean --force; \
     rm -rf /root/.npm
@@ -96,9 +97,9 @@ RUN set -eu; \
 
 # The ACP adapters chats run (docs/design/chat-mode.md). --omit=optional skips their own
 # copies of the Claude Code and Codex binaries: CLAUDE_CODE_EXECUTABLE and CODEX_PATH point
-# them at the pinned ones above. --before makes their caret-range dependencies resolve
-# the same way on every build. Claude's adapter is the one whose Agent SDK matches the
-# Claude Code version above (SDK 0.3.325 for 2.1.325).
+# them at the one the computer installs and the pinned one above. --before makes their
+# caret-range dependencies resolve the same way on every build. Claude's adapter is the one
+# whose Agent SDK matches agentproto.ClaudeCodeVersion (SDK 0.3.325 for 2.1.325).
 ARG CLAUDE_AGENT_ACP_VERSION=0.107.3
 ARG CODEX_ACP_VERSION=2.1.1
 RUN npm install -g --no-fund --no-audit --no-update-notifier --omit=optional \

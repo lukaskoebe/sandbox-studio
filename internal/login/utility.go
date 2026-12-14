@@ -109,6 +109,9 @@ func (s *Service) complete(ctx context.Context, p store.Provider, model string, 
 			return agentmem.Response{}, fmt.Errorf("writing the login's auth file: %w", err)
 		}
 	}
+	if err := s.ensureClaude(ctx, p, sb.ID); err != nil {
+		return agentmem.Response{}, err
+	}
 	args, env := cliCall(p, model)
 	res, err := s.Guest.Run(ctx, sb.ID, agentproto.RunRequest{
 		Args: args, Env: env, Stdin: r.System + "\n\n" + r.User, TimeoutSec: int(utilityTimeout / time.Second),
@@ -282,4 +285,33 @@ func (s *Service) stopIdleUtility(ctx context.Context) {
 			s.Log.Warn("stopping an idle utility VM", "name", u.name, "err", err)
 		}
 	}
+}
+
+// claudeInstaller is a Guest that can install Claude Code (agentchan.Hub).
+type claudeInstaller interface {
+	Tools(ctx context.Context, id string) (agentproto.Tools, error)
+	UpdateHarness(ctx context.Context, id string, req agentproto.HarnessUpdate) (agentproto.Tools, error)
+}
+
+// ensureClaude installs Claude Code in a Claude login or utility VM whose image has none: the
+// base image no longer carries it (docs/harnesses.md#installing-claude-code). Its VM reaches
+// downloads.claude.ai for that (policy.SystemHosts).
+func (s *Service) ensureClaude(ctx context.Context, p store.Provider, id string) error {
+	in, ok := s.Guest.(claudeInstaller)
+	if !ok || p.Kind != teammates.KindClaudeSubscription {
+		return nil
+	}
+	t, err := in.Tools(ctx, id)
+	if err != nil {
+		return nil // an older guest answers no tools stream, and its image has Claude Code
+	}
+	for _, h := range t.Harnesses {
+		if h.Harness == teammates.HarnessClaude {
+			return nil
+		}
+	}
+	if _, err := in.UpdateHarness(ctx, id, agentproto.HarnessUpdate{Harness: teammates.HarnessClaude, Version: agentproto.ClaudeCodeVersion}); err != nil {
+		return fmt.Errorf("installing Claude Code in the VM: %w", err)
+	}
+	return nil
 }

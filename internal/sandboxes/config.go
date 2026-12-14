@@ -91,6 +91,9 @@ func (m *Manager) configure(ctx context.Context, envID, sandboxID string) error 
 	if err == nil {
 		err = m.Hub.Configure(ctx, sandboxID, cfg)
 	}
+	if err == nil {
+		m.claudeCodeSoon(ctx, sb)
+	}
 	return err
 }
 
