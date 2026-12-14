@@ -74,7 +74,7 @@ its sandboxes when an agent session starts and when the sandbox's guest connects
   stored, `expired` once a ChatGPT login has lapsed and could not be refreshed, and `ready`
   otherwise.
 
-A `claude_terminal` provider holds no secret (a CHECK in migration 113) and its teammates are
+A `claude_terminal` provider holds no secret (a CHECK in migration 115) and its teammates are
 terminal only: no chats, check-ins, scheduled runs or reminders, and no model of Studio's own.
 
 ### Studio's own model
