@@ -558,7 +558,15 @@ func capResult(res *sdk.CallToolResult, secrets [][]byte, server, tool string) (
 	if err != nil {
 		return nil, err
 	}
-	masked := mask(cleaned, secrets)
+	// A strong secret is masked wherever it appears; one that breaks the JSON drops the
+	// result. A weak one is masked only where it stands alone, which keeps the JSON whole.
+	masked := maskStrong(cleaned, secrets)
+	if !bytes.Equal(masked, cleaned) && !json.Valid(masked) {
+		return errorResult("The result of " + tool + " held a secret of Studio's, so it was dropped."), nil
+	}
+	if masked, err = maskWeakJSON(masked, secrets); err != nil {
+		return nil, err
+	}
 	if bytes.Equal(masked, raw) {
 		return withSource(res, server, tool, removed), nil
 	}
@@ -572,12 +580,56 @@ func capResult(res *sdk.CallToolResult, secrets [][]byte, server, tool string) (
 	return withSource(&out, server, tool, removed), nil
 }
 
-// mask replaces each secret value in b with asterisks of the same length, as it appears raw
-// and as JSON escapes it. A value too weak to tell from ordinary text is left out (weakSecret).
+// How Studio masks a secret value (secretKind).
+const (
+	// maskNever is a value no mask could tell from ordinary text: shorter than 4 characters,
+	// or true, false or null.
+	maskNever = iota
+	// maskAlone is a weak value, shorter than minMasked or a number: masked only where it
+	// stands alone (maskTokens, maskWeakJSON), as masking it inside words or JSON would hide
+	// "workflow" for work and break the JSON of results for 993.
+	maskAlone
+	// maskEverywhere is a strong value, masked wherever it appears (maskStrong).
+	maskEverywhere
+)
+
+// minMasked is the shortest secret value Studio masks wherever it appears, as a diagnostics
+// archive replaces values of at least 8 characters (diagnostics.minSecretValue).
+const minMasked = 8
+
+// secretKind says how a secret value is masked.
+func secretKind(v []byte) int {
+	switch s := string(v); {
+	case len(s) < 4, s == "true", s == "false", s == "null":
+		return maskNever
+	case len(s) < minMasked:
+		return maskAlone
+	}
+	if _, err := strconv.ParseFloat(string(v), 64); err == nil {
+		return maskAlone
+	}
+	return maskEverywhere
+}
+
+// mask replaces secret values in text, such as an error, with asterisks of the same length:
+// a strong one wherever it appears, raw and as JSON escapes it, and a weak one where it stands
+// alone (secretKind).
 func mask(b []byte, secrets [][]byte) []byte {
+	out := maskStrong(b, secrets)
+	for _, v := range secrets {
+		if secretKind(v) == maskAlone {
+			out = maskTokens(out, v)
+		}
+	}
+	return out
+}
+
+// maskStrong replaces each strong secret value in b with asterisks of the same length, as it
+// appears raw and as JSON escapes it.
+func maskStrong(b []byte, secrets [][]byte) []byte {
 	out := b
 	for _, v := range secrets {
-		if weakSecret(v) {
+		if secretKind(v) != maskEverywhere {
 			continue
 		}
 		forms := [][]byte{v}
@@ -593,36 +645,112 @@ func mask(b []byte, secrets [][]byte) []byte {
 	return out
 }
 
-// minMasked is the shortest secret value Studio masks in what a server returns, as a
-// diagnostics archive replaces values of at least 8 characters (diagnostics.minSecretValue).
-const minMasked = 8
-
-// weakSecret tells whether a secret value is too short or too common to mask: shorter than
-// minMasked, or a number or a boolean. Masking true, 993 or work wherever it appears would
-// break the JSON of results, which are then dropped whole, and hide nothing worth hiding.
-func weakSecret(v []byte) bool {
-	t := bytes.TrimSpace(v)
-	if len(t) < minMasked {
-		return true
+// maskTokens replaces each whole-token v in b, one bounded by the text's ends or by
+// characters other than letters and digits, with asterisks: 993 in "port 993," but not in
+// "port 9930".
+func maskTokens(b, v []byte) []byte {
+	alnum := func(c byte) bool {
+		return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
 	}
-	if _, err := strconv.ParseFloat(string(t), 64); err == nil {
-		return true
+	var out []byte
+	for i := 0; ; {
+		j := bytes.Index(b[i:], v)
+		if j < 0 {
+			break
+		}
+		at, end := i+j, i+j+len(v)
+		if (at == 0 || !alnum(b[at-1])) && (end == len(b) || !alnum(b[end])) {
+			if out == nil {
+				out = bytes.Clone(b) // b stays as it was
+			}
+			copy(out[at:end], bytes.Repeat([]byte("*"), len(v)))
+			i = end
+			continue
+		}
+		i = at + 1
 	}
-	_, err := strconv.ParseBool(string(t))
-	return err == nil
+	if out == nil {
+		return b
+	}
+	return out
 }
 
-// warnWeak logs, once per server and field, that a secret field's value is too weak to mask
-// (weakSecret): results that hold it reach agents as they are.
+// maskWeakJSON masks the weak secret values in a result's JSON without breaking it: in the
+// structured content, a leaf whose whole value is one, a string or a number, becomes the mask;
+// in any other "text", each whole-token one is masked (maskTokens).
+func maskWeakJSON(b []byte, secrets [][]byte) ([]byte, error) {
+	var weak [][]byte
+	for _, v := range secrets {
+		if secretKind(v) == maskAlone && bytes.Contains(b, v) {
+			weak = append(weak, v)
+		}
+	}
+	if len(weak) == 0 {
+		return b, nil
+	}
+	var doc any
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if err := dec.Decode(&doc); err != nil {
+		return nil, err
+	}
+	stars := func(v []byte) string { return strings.Repeat("*", len(v)) }
+	var walk func(x any, structured, text bool) any
+	walk = func(x any, structured, text bool) any {
+		switch x := x.(type) {
+		case map[string]any:
+			for k, c := range x {
+				x[k] = walk(c, structured || k == "structuredContent", !structured && k == "text")
+			}
+		case []any:
+			for i, c := range x {
+				x[i] = walk(c, structured, false)
+			}
+		case string:
+			for _, v := range weak {
+				switch {
+				case structured && x == string(v):
+					return stars(v)
+				case text:
+					x = string(maskTokens([]byte(x), v))
+				}
+			}
+			return x
+		case json.Number:
+			for _, v := range weak {
+				if structured && string(x) == string(v) {
+					return stars(v)
+				}
+			}
+		}
+		return x
+	}
+	doc = walk(doc, false, false)
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	if bytes.Equal(out, b) {
+		return b, nil
+	}
+	return out, nil
+}
+
+// warnWeak logs, once per server and field, that a secret field's value is too short or
+// common to mask wherever it appears (secretKind).
 func (s *Service) warnWeak(m store.MCPServer, field string, v []byte) {
-	if !weakSecret(v) {
+	kind := secretKind(v)
+	if kind == maskEverywhere {
 		return
 	}
 	if _, seen := s.weakWarned.LoadOrStore(m.ID+"\x00"+field, true); seen {
 		return
 	}
-	s.log().Warn("an MCP server's secret value is too short or common to mask in its results: switch the field to Value, or give a longer secret",
-		"mcp", m.Slug, "field", field, "minLength", minMasked)
+	msg := "an MCP server's secret value is too short or common to mask everywhere: Studio masks it only where it stands alone; switch the field to Value, or give a longer secret"
+	if kind == maskNever {
+		msg = "an MCP server's secret value is too short or common to mask at all: switch the field to Value, or give a longer secret"
+	}
+	s.log().Warn(msg, "mcp", m.Slug, "field", field, "minLength", minMasked)
 }
 
 // maskErr masks secret values in an error's message.

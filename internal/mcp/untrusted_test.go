@@ -117,14 +117,18 @@ func TestCapResultCleansThenMasks(t *testing.T) {
 	}
 }
 
-// A secret value too weak to tell from ordinary text, such as true, 993 or work, is left
-// unmasked rather than breaking the result's JSON, which would drop it whole; a real one is
-// still masked, in text and in structured content.
-func TestWeakSecretsDontDropResults(t *testing.T) {
-	secrets := [][]byte{[]byte("true"), []byte("993"), []byte("work"), []byte("12345678"), []byte("pw-value-12345")}
+// A weak secret value, short or a number, is masked only where it stands alone: a whole leaf
+// of the structured content, or a whole word of the text, never inside a word or in a way that
+// breaks the JSON, so the result is never dropped for it; true, false, null and values under 4
+// characters aren't masked at all. A strong value is still masked inside words, and one that
+// breaks the JSON still drops the result.
+func TestWeakSecretsMaskAlone(t *testing.T) {
+	secrets := [][]byte{[]byte("true"), []byte("993"), []byte("4993"), []byte("work"), []byte("12345678"), []byte("hunter2"), []byte("pw-value-12345")}
 	res, err := capResult(&sdk.CallToolResult{
-		Content:           []sdk.Content{&sdk.TextContent{Text: "work inbox on port 993, ssl true, password pw-value-12345"}},
-		StructuredContent: map[string]any{"port": 993, "ssl": true, "account": "work", "uid": 12345678, "echo": "pw-value-12345"},
+		Content: []sdk.Content{&sdk.TextContent{Text: "work inbox on port 4993 (993 is too short to mask), ssl true, uid 12345678, password hunter2; " +
+			"workflow on port 49930, uid 123456789, key xpw-value-12345x"}},
+		StructuredContent: map[string]any{"port": 4993, "short": 993, "ssl": true, "account": "work", "uid": 12345678, "pin": "12345678",
+			"other": 49930, "note": "workflow", "echo": "pw-value-12345"},
 	}, secrets, "Mail", "list_mailboxes")
 	if err != nil {
 		t.Fatal(err)
@@ -132,22 +136,26 @@ func TestWeakSecretsDontDropResults(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("dropped: %v", text(res))
 	}
-	if got := res.Content[0].(*sdk.TextContent).Text; got != "work inbox on port 993, ssl true, password **************" {
-		t.Fatalf("text %q", got)
+	want := "**** inbox on port **** (993 is too short to mask), ssl true, uid ********, password *******; workflow on port 49930, uid 123456789, key x**************x"
+	if got := res.Content[0].(*sdk.TextContent).Text; got != want {
+		t.Fatalf("text %q\nwant %q", got, want)
 	}
 	sc, _ := json.Marshal(res.StructuredContent)
-	if !strings.Contains(string(sc), `"ssl":true`) || !strings.Contains(string(sc), `"echo":"**************"`) || strings.Contains(string(sc), "pw-value") {
-		t.Fatalf("structured %s", sc)
-	}
-	for _, v := range []string{"true", "false", "993", "1234567", "12345678", "1e10", "work"} {
-		if !weakSecret([]byte(v)) {
-			t.Errorf("%q isn't weak", v)
+	for _, part := range []string{`"port":"****"`, `"short":993`, `"ssl":true`, `"account":"****"`, `"uid":"********"`, `"pin":"********"`, `"other":49930`,
+		`"note":"workflow"`, `"echo":"**************"`} {
+		if !strings.Contains(string(sc), part) {
+			t.Errorf("structured %s lacks %s", sc, part)
 		}
 	}
-	for _, v := range []string{"pw-value-12345", "hunter2!x", "imap.example.com"} {
-		if weakSecret([]byte(v)) {
-			t.Errorf("%q is weak", v)
+	for v, want := range map[string]int{"true": maskNever, "null": maskNever, "993": maskNever, "work": maskAlone, "hunter2": maskAlone,
+		"48291375": maskAlone, "1e10": maskAlone, "pw-value-12345": maskEverywhere, "imap.example.com": maskEverywhere} {
+		if got := secretKind([]byte(v)); got != want {
+			t.Errorf("secretKind(%q) = %d, want %d", v, got, want)
 		}
+	}
+	// In an error's text, alone as well.
+	if got := string(mask([]byte("login 48291375 failed for workflow 482913750"), [][]byte{[]byte("48291375")})); got != "login ******** failed for workflow 482913750" {
+		t.Errorf("error %q", got)
 	}
 	// A strong secret that breaks the JSON when masked still drops the result.
 	res, err = capResult(&sdk.CallToolResult{StructuredContent: map[string]any{"pw-value-12345": 1}, Content: []sdk.Content{&sdk.TextContent{Text: "x"}}},

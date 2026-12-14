@@ -276,11 +276,14 @@ Towards the server:
   addresses only, as the gateway does for a computer, and follows a redirect only to the same
   origin.
 - A connection gets 30 seconds, a call 4 minutes. A result over 256 KiB is dropped, and the
-  agent gets an error asking for less. Secret values are masked in results and errors, also as JSON
-  escapes them, except one too weak to tell from ordinary text (`weakSecret`): shorter than 8
-  characters, a number or a boolean. Masking `true` or `993` would break a result's JSON, which
-  is then dropped whole, so Studio leaves such a value as it is and logs once per server and
-  field that it can't mask it.
+  agent gets an error asking for less. Secret values are masked in results and errors by
+  their strength (`secretKind`). A strong one, 8 characters or more and not a number, is masked wherever it
+  appears, also as JSON escapes it, and a result whose JSON the mask breaks is dropped. A weak
+  one, shorter or a number, is masked only where it stands alone: a whole leaf of the structured
+  content, a string or a number, and a whole word of a text (`maskTokens`), so `4993` is masked
+  in "port 4993" but not in "port 49930", and the result is never dropped for it. Values under 4
+  characters and `true`, `false` and `null` aren't masked at all. Studio logs once per server and
+  field that its secret is weak.
 
 ## Signing in
 
