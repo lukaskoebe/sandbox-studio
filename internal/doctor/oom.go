@@ -9,7 +9,8 @@ import (
 // Out-of-memory killers. A host short of memory may run one in user space, earlyoom or
 // systemd-oomd, which ends a process before the kernel has to. A computer's VM is among the
 // largest processes on the host, so it is the one that goes, with every chat, job and server in
-// it, unless the killer is told to spare it. Studio sees that as a computer that stopped
+// it, unless the killer is told to leave it alone: earlyoom's --ignore (1.8 and later) does;
+// its --avoid only makes it less likely, by lowering the process's score. Studio sees that as a computer that stopped
 // unexpectedly (internal/sandboxes); this check says why before it happens. It changes nothing.
 
 // VMProcess is the process name of a computer's VM, as /proc/<pid>/comm and earlyoom's
@@ -42,10 +43,13 @@ func checkOOM(p Probes) Check {
 	for _, k := range killers {
 		switch k.Name {
 		case "earlyoom":
-			msg, fix := earlyoomVerdict(k.Args)
+			msg, fix, warn := earlyoomVerdict(k.Args)
 			msgs = append(msgs, msg)
 			if fix != "" {
-				status, fixes = Warn, append(fixes, fix)
+				fixes = append(fixes, fix)
+			}
+			if warn {
+				status = Warn
 			}
 		case "systemd-oomd":
 			msgs = append(msgs, "systemd-oomd runs: under long memory pressure it ends a whole group of processes, which can be Studio and its computers. `journalctl -u systemd-oomd` lists what it ended.")
@@ -67,24 +71,31 @@ func checkOOM(p Probes) Check {
 	return c.with(status, strings.Join(msgs, " "), strings.Join(fixes, " "))
 }
 
-// earlyoomVerdict says whether earlyoom, run with args, spares the computers' VMs, and how to
-// make it, by its --avoid and --prefer patterns, which it matches against process names.
-func earlyoomVerdict(args []string) (msg, fix string) {
-	avoid, prefer := flagValue(args, "--avoid"), flagValue(args, "--prefer")
+// earlyoomVerdict says whether earlyoom, run with args, leaves the computers' VMs alone, and
+// how to make it, by its --ignore, --avoid and --prefer patterns, which it matches against
+// process names. --ignore spares a process; --avoid only lowers its score, so the largest
+// process may still go. warn says it would end them first.
+func earlyoomVerdict(args []string) (msg, fix string, warn bool) {
+	ignore, avoid, prefer := flagValue(args, "--ignore"), flagValue(args, "--avoid"), flagValue(args, "--prefer")
+	if ignore != "" && matches(ignore, VMProcess) {
+		return "earlyoom runs and never ends the computers' VMs: its --ignore pattern names them.", "", false
+	}
+	fix = "Add the VMs to earlyoom's --ignore pattern: --ignore '" + withVMs(ignore) + "'" + earlyoomWhere +
+		" An earlyoom older than 1.8 has no --ignore: there, --avoid '" + withVMs(avoid) + "' makes it less likely to end them."
 	if prefer != "" && matches(prefer, VMProcess) {
 		return fmt.Sprintf("earlyoom runs and prefers to end the computers' VMs (%q processes): its --prefer pattern %q names them.", VMProcess, prefer),
-			"Take them out of earlyoom's --prefer pattern and add them to --avoid: --avoid '" + withVMs(avoid) + "'" + earlyoomWhere
+			"Take them out of earlyoom's --prefer pattern. " + fix, true
 	}
 	if avoid != "" && matches(avoid, VMProcess) {
-		return "earlyoom runs and spares the computers' VMs: its --avoid pattern names them.", ""
+		return "earlyoom runs and is less likely to end the computers' VMs: its --avoid pattern names them, which lowers their score, " +
+			"but as the largest processes they may still go first.", fix, false
 	}
-	why := "has no --avoid pattern"
-	if avoid != "" {
-		why = fmt.Sprintf("its --avoid pattern %q doesn't name them", avoid)
+	why := "has no --ignore or --avoid pattern that names them"
+	if ignore != "" || avoid != "" {
+		why = "its --ignore and --avoid patterns don't name them"
 	}
-	return fmt.Sprintf("earlyoom runs and would end a computer first when memory runs low: its VMs (%q processes) are the largest processes, and %s.", VMProcess, why),
-		"Add the VMs to earlyoom's --avoid pattern: --avoid '" + withVMs(avoid) + "'" + earlyoomWhere +
-			" A lower oom_score_adj for the VMs spares them too."
+	return fmt.Sprintf("earlyoom runs and would end a computer first when memory runs low: its VMs (%q processes) are the largest processes, and it %s.", VMProcess, why),
+		fix + " A lower oom_score_adj for the VMs makes it less likely too.", true
 }
 
 // earlyoomWhere says where earlyoom's arguments are set, and how they take effect.
@@ -112,14 +123,14 @@ func matches(pattern, name string) bool {
 	return err == nil && re.MatchString(name)
 }
 
-// withVMs is the avoid pattern with the VMs' process name added: inside the usual
+// withVMs is a pattern with the VMs' process name added: inside the usual
 // ^(a|b)$ group, or as an alternative of its own.
-func withVMs(avoid string) string {
+func withVMs(pattern string) string {
 	switch {
-	case avoid == "":
+	case pattern == "":
 		return "^(" + VMProcess + ")$"
-	case strings.HasPrefix(avoid, "^(") && strings.HasSuffix(avoid, ")$") && strings.Count(avoid, "(") == 1:
-		return strings.TrimSuffix(avoid, ")$") + "|" + VMProcess + ")$"
+	case strings.HasPrefix(pattern, "^(") && strings.HasSuffix(pattern, ")$") && strings.Count(pattern, "(") == 1:
+		return strings.TrimSuffix(pattern, ")$") + "|" + VMProcess + ")$"
 	}
-	return "(" + avoid + ")|^" + VMProcess + "$"
+	return "(" + pattern + ")|^" + VMProcess + "$"
 }
