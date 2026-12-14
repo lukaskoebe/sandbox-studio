@@ -204,3 +204,35 @@ test("adding a Claude subscription asks for nothing to paste", async ({
   if (added)
     await api.request.delete(`/api/environments/${env}/providers/${added.id}`)
 })
+
+test("Studio's own model is chosen in AI providers, never the Claude subscription", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { name, id } = await terminalTeammate(api, env)
+  await page.goto(`/e/${env}/settings/providers`)
+  const section = page.getByRole("region", { name: "Studio's own model" })
+  const select = section.getByRole("combobox", { name: "Studio's own model" })
+  await expect(select).toContainText("Automatic")
+  await select.click()
+  await expect(
+    page.getByRole("option", { name: /Claude subscription$/ })
+  ).toHaveCount(0)
+  await page.getByRole("option", { name: "Off", exact: true }).click()
+  await expect(section).toContainText("Off: memory recalls but doesn't learn")
+  await shootStyles(page, "studio-model-off", async () => {
+    await expect(section).toBeVisible()
+  })
+
+  // The terminal-only teammate's rail says its memory doesn't learn, and links here.
+  await page.goto(`/e/${env}/teammates/${id}`)
+  const rail = page.getByRole("complementary", { name: `${name}'s rail` })
+  await expect(rail).toContainText("learning needs a")
+  await rail.getByRole("link", { name: "model for Studio" }).click()
+  await expect(page).toHaveURL(/\/settings\/providers#studio-model$/)
+
+  await api.json("PUT", `/api/environments/${env}/studio-model`, {
+    choice: "auto",
+  })
+})

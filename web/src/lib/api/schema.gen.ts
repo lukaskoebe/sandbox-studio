@@ -3703,6 +3703,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/studio-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Studio's own model
+         * @description The provider whose small model does Studio's own work in the environment: memory's learning and tidying, the Assisted network reviewer, the Lead's day summary and MCP tools' sentences. A Claude subscription that signs in inside its computer can't be it.
+         */
+        get: operations["getStudioModel"];
+        /**
+         * Choose Studio's own model
+         * @description auto, off, or the ID of a provider billed by token (an API key or an OpenAI-compatible endpoint), or a subscription Studio signs in.
+         */
+        put: operations["setStudioModel"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates": {
         parameters: {
             query?: never;
@@ -12764,6 +12788,21 @@ export interface components {
              * @enum {string}
              */
             storage: "database" | "repository";
+        };
+        StudioModel: {
+            /** @description auto takes the provider of the oldest teammate whose provider has a small model; off turns Studio's own work that needs a model off; else a provider's ID */
+            choice: string;
+            /** @description The provider and model Studio's own work runs on now; absent while none does */
+            using?: components["schemas"]["StudioModelUse"];
+        };
+        StudioModelBody: {
+            /** @description auto, off or a provider's ID */
+            choice: string;
+        };
+        StudioModelUse: {
+            model: string;
+            providerId: string;
+            providerName: string;
         };
         SubmitInBody: {
             /** @description Template specification in YAML */
@@ -22994,6 +23033,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Environment"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getStudioModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioModel"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setStudioModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudioModelBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioModel"];
                 };
             };
             /** @description Error */

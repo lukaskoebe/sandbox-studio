@@ -93,7 +93,7 @@ function ReviewerLine({ env }: { env: string }) {
     <p className="text-muted-foreground @xl:col-span-2">
       {reviewer.data.available
         ? `Reviewer: ${reviewer.data.model} on ${reviewer.data.provider}. Its decisions show in Activity, where you can revert them.`
-        : "No provider has a utility model yet, so it asks like Guarded."}
+        : "Studio's own model is off, so it asks like Guarded. Settings → AI providers sets one."}
     </p>
   )
 }

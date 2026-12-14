@@ -19694,6 +19694,58 @@
         ],
         "type": "object"
       },
+      "StudioModel": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "description": "auto takes the provider of the oldest teammate whose provider has a small model; off turns Studio's own work that needs a model off; else a provider's ID",
+            "type": "string"
+          },
+          "using": {
+            "$ref": "#/components/schemas/StudioModelUse",
+            "description": "The provider and model Studio's own work runs on now; absent while none does"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "type": "object"
+      },
+      "StudioModelBody": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "description": "auto, off or a provider's ID",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "type": "object"
+      },
+      "StudioModelUse": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "string"
+          },
+          "providerName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "providerId",
+          "providerName",
+          "model"
+        ],
+        "type": "object"
+      },
       "SubmitInBody": {
         "additionalProperties": false,
         "properties": {
@@ -37732,6 +37784,104 @@
           "environments"
         ],
         "x-studio-tier": "local"
+      }
+    },
+    "/api/environments/{env}/studio-model": {
+      "get": {
+        "description": "The provider whose small model does Studio's own work in the environment: memory's learning and tidying, the Assisted network reviewer, the Lead's day summary and MCP tools' sentences. A Claude subscription that signs in inside its computer can't be it.",
+        "operationId": "getStudioModel",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioModel"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Studio's own model",
+        "tags": [
+          "providers"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "description": "auto, off, or the ID of a provider billed by token (an API key or an OpenAI-compatible endpoint), or a subscription Studio signs in.",
+        "operationId": "setStudioModel",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioModelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioModel"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Choose Studio's own model",
+        "tags": [
+          "providers"
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates": {

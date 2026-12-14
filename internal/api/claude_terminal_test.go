@@ -75,3 +75,28 @@ func TestClaudeTerminalRefusesChats(t *testing.T) {
 		t.Fatalf("chat: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// Studio's own model is automatic until chosen; Off and a provider billed by token can be
+// chosen, a Claude subscription that signs in on its computer can't.
+func TestStudioModelSetting(t *testing.T) {
+	h, s := newTestServer(t)
+	env := newEnvironment(t, s, "work")
+	term := createProvider(t, h, env, `{"name":"Claude","kind":"claude_terminal"}`)
+	path := testOrigin + "/api/environments/" + env.ID + "/studio-model"
+	got := decode[StudioModel](t, do(h, "GET", path, ""))
+	if got.Choice != "auto" || got.Using != nil {
+		t.Fatalf("with only a Claude subscription: %+v", got)
+	}
+	if rec := do(h, "PUT", path, `{"choice":"`+term.ID+`"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("choosing a terminal-only subscription: %d %s", rec.Code, rec.Body)
+	}
+	key := createProvider(t, h, env, `{"name":"Anthropic","kind":"anthropic_api","apiKey":"sk-ant-test"}`)
+	got = decode[StudioModel](t, do(h, "PUT", path, `{"choice":"`+key.ID+`"}`))
+	if got.Choice != key.ID || got.Using == nil || got.Using.ProviderID != key.ID {
+		t.Fatalf("chosen: %+v", got)
+	}
+	got = decode[StudioModel](t, do(h, "PUT", path, `{"choice":"off"}`))
+	if got.Choice != "off" || got.Using != nil {
+		t.Fatalf("off: %+v", got)
+	}
+}

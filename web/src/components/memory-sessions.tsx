@@ -74,8 +74,10 @@ export function MemoryUsage({ env, shared }: { env: string; shared: boolean }) {
       {shared && (
         <p className="text-xs text-muted-foreground">
           {sharedJudge
-            ? `Consolidated with ${sharedJudge.teammateName}'s model (${sharedJudge.model}), the teammate that has had a utility model the longest.`
-            : "No teammate has a utility model, so consolidation only merges duplicates and compiles pages."}
+            ? sharedJudge.teammateName
+              ? `Consolidated with ${sharedJudge.teammateName}'s model (${sharedJudge.model}), Studio's own model.`
+              : `Consolidated with ${sharedJudge.model}, Studio's own model.`
+            : "Studio's own model is off, so consolidation only merges duplicates and compiles pages. Settings → AI providers sets one."}
         </p>
       )}
     </>

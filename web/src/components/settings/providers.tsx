@@ -36,6 +36,7 @@ import { SettingsPage } from "@/components/settings/page"
 import { HostLoginOffers, type HostOffer } from "@/components/host-logins"
 import { ProviderDialog } from "@/components/provider-dialog"
 import { ModelPrices } from "@/components/settings/model-prices"
+import { StudioModelSetting } from "@/components/settings/studio-model"
 import { $api, errorMessage, type Provider } from "@/lib/api/client"
 import {
   harnessLabels,
@@ -216,6 +217,7 @@ export function ProvidersSettings({
             OpenAI, or a model server of your own.
           </EmptyState>
         )}
+        {providers.data && <StudioModelSetting env={env} providers={list} />}
         <ModelPrices env={env} />
       </SettingsPage>
       <ProviderDialog

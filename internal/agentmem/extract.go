@@ -14,6 +14,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agenthook"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
 // Extraction limits.
@@ -152,6 +153,16 @@ func (s *Service) extract(ctx context.Context, j extractJob) error {
 	p, err := s.Store.Provider(ctx, c.env, c.teammate.ProviderID)
 	if err != nil {
 		return fmt.Errorf("provider: %w", err)
+	}
+	if teammates.TerminalOnly(p.Kind) {
+		// Studio can't call a subscription that signs in inside the computer: Studio's own
+		// model learns for the teammate, if the environment has one (studiomodel.go).
+		var ok bool
+		if p, ok, err = EnvironmentUtility(ctx, s.Store, c.env); err != nil {
+			return err
+		} else if !ok {
+			return skip("Studio's own model is off: a terminal-only teammate learns with it")
+		}
 	}
 	model, ok := UtilityFor(p)
 	if !ok {

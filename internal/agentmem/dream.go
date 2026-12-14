@@ -17,6 +17,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
 // Consolidation ("dream", docs/memory.md): per scope, merge near-duplicates, let the utility
@@ -726,19 +727,32 @@ func EnvironmentUtility(ctx context.Context, st *store.Store, env string) (prov 
 	return prov, ok, err
 }
 
-// judgeOf is sharedJudge without the service.
+// judgeOf is sharedJudge without the service. A provider chosen as Studio's own model
+// (studiomodel.go) comes first, with the oldest teammate on it, if any; Off is none.
 func judgeOf(ctx context.Context, st *store.Store, env string) (p store.Teammate, prov store.Provider, ok bool, err error) {
-	teammates, err := st.Teammates(ctx, env)
+	chosen, ok, auto, err := chosenUtility(ctx, st, env)
+	if err != nil || !auto && !ok {
+		return p, prov, false, err
+	}
+	all, err := st.Teammates(ctx, env)
 	if err != nil {
 		return p, prov, false, err
 	}
-	slices.SortFunc(teammates, func(a, b store.Teammate) int {
+	slices.SortFunc(all, func(a, b store.Teammate) int {
 		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
 			return c
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	for _, p = range teammates {
+	if !auto {
+		for _, p = range all {
+			if p.ProviderID == chosen.ID {
+				return p, chosen, true, nil
+			}
+		}
+		return store.Teammate{}, chosen, true, nil
+	}
+	for _, p = range all {
 		if prov, err = st.Provider(ctx, env, p.ProviderID); errors.Is(err, store.ErrNotFound) {
 			continue
 		} else if err != nil {
@@ -780,8 +794,17 @@ func (d *dreamer) setupJudge(ctx context.Context) {
 			return
 		}
 		if m, ok := UtilityFor(prov); !ok {
-			d.noJudge = m.Note
-			return
+			// A terminal-only teammate's subscription can't be called: Studio's own model
+			// learns for it, if the environment has one (studiomodel.go).
+			if !teammates.TerminalOnly(prov.Kind) {
+				d.noJudge = m.Note
+				return
+			}
+			var err error
+			if _, prov, ok, err = s.sharedJudge(ctx, d.env); err != nil || !ok {
+				d.noJudge = "Studio's own model is off: a terminal-only teammate learns with it"
+				return
+			}
 		}
 	} else {
 		var ok bool
@@ -790,7 +813,7 @@ func (d *dreamer) setupJudge(ctx context.Context) {
 			d.noJudge = "listing teammates failed"
 			return
 		} else if !ok {
-			d.noJudge = "no teammate with a utility model (a subscription needs its sign-in first)"
+			d.noJudge = "Studio's own model is off, or no teammate's provider has a utility model (a subscription needs its sign-in first)"
 			return
 		}
 	}

@@ -214,8 +214,8 @@ function Settings({ env, v }: { env: string; v: LeadView }) {
           title="The model it calls"
           description={
             m
-              ? `The utility model of ${m.provider ? `the ${m.provider} provider` : "a teammate's provider"}, as memory uses. It writes a short note on each teammate after their turns and the day's sentences from those notes.`
-              : "None of this environment's teammates has a provider with a utility model, so the day has its facts and links but no sentences. Settings → Providers sets one."
+              ? `Studio's own model, on ${m.provider ? `the ${m.provider} provider` : "a teammate's provider"}, as memory uses. It writes a short note on each teammate after their turns and the day's sentences from those notes.`
+              : "Studio's own model is off, so the day has its facts and links but no sentences. Settings → AI providers sets one."
           }
           control={
             m && (

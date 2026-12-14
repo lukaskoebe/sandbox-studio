@@ -24,6 +24,7 @@ import {
   useClaudeSignIn,
   useTerminalOnly,
 } from "@/components/terminal-only"
+import { useStudioModel } from "@/components/settings/studio-model"
 import {
   LayoutSwitch,
   type PageLayout,
@@ -601,6 +602,7 @@ function TerminalOnlyPage({
 }) {
   const signIn = useClaudeSignIn(env, computer)
   const session = useClaudeSession(env, computer)
+  const studioModel = useStudioModel(env)
   const signedOut =
     computer?.status === "running" && signIn.data && !signIn.data.signedIn
   const rail = (
@@ -608,6 +610,7 @@ function TerminalOnlyPage({
       env={env}
       teammate={teammate}
       computer={computer}
+      learning={!!studioModel.data?.using}
       onSettings={onSettings}
       needsYou={
         waiting.length > 0 && (
