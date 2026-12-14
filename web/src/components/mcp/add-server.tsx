@@ -69,7 +69,16 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { errorMessage, fetchClient } from "@/lib/api/client"
-import type { McpField, McpParsed, McpSource, McpTemplate } from "@/lib/mcp"
+import {
+  policyHints,
+  policyLabels,
+  type McpField,
+  type McpParsed,
+  type McpPolicy,
+  type McpSource,
+  type McpTemplate,
+  type SetupProposal,
+} from "@/lib/mcp"
 
 const example = `https://mcp.example.com/mcp
 
@@ -102,7 +111,15 @@ export type AddServerStart = {
   approvalId?: string
   /** Who asked and why, in a line above the form. */
   request?: string
+  /**
+   * A setup an agent proposed on the card (studio mcp propose): the form opens with its
+   * choices, secret fields empty for you, and its tool policies to keep or drop.
+   */
+  proposal?: SetupProposal
 }
+
+/** A policy kept from a proposal, or default for the one Studio starts the tool at. */
+type KeptPolicy = McpPolicy | "default"
 
 export function AddServerDialog({
   env,
@@ -190,6 +207,10 @@ function AddServerForm({
     start?.sandboxId
       ? { all: false, ids: [start.sandboxId] }
       : { all: true, ids: [] }
+  )
+  // The tool policies an agent proposed, which you keep, change or drop.
+  const [policies, setPolicies] = useState<Record<string, KeptPolicy>>(
+    (start?.proposal?.toolPolicies ?? {}) as Record<string, KeptPolicy>
   )
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -310,7 +331,7 @@ function AddServerForm({
     setPicking(undefined)
     if (!data) {
       setError(errorMessage(err))
-      return
+      return false
     }
     setSource(from)
     setParsed(data)
@@ -323,6 +344,22 @@ function AddServerForm({
     setValues({})
     setSecretIds({})
     setSecretSwitch({})
+    return true
+  }
+
+  // An agent's proposal fills the form in as it chose: how Studio runs it, the name, the
+  // plain values, the fields it made secret and the computers. Secret fields stay empty.
+  const prefill = (p: SetupProposal) => {
+    setWay(p.package != null ? `p${p.package}` : `r${p.remote ?? 0}`)
+    setTitle(p.title)
+    setSlug(p.slug)
+    setValues(p.values ?? {})
+    setSecretSwitch(p.secretFields ?? {})
+    setAssignment(
+      p.computers === "all"
+        ? { all: true, ids: [] }
+        : { all: false, ids: p.sandboxIds ?? [] }
+    )
   }
 
   // A card's Set up starts at the template's or entry's form, once. Until that read ends the
@@ -332,7 +369,12 @@ function AddServerForm({
   useEffect(() => {
     if (started.current || !start?.source) return
     started.current = true
-    void read(start.source).finally(() => setStarting(false))
+    const proposal = start.proposal
+    void read(start.source)
+      .then((ok) => {
+        if (ok && proposal) prefill(proposal)
+      })
+      .finally(() => setStarting(false))
   }, [])
 
   const create = async () => {
@@ -398,7 +440,18 @@ function AddServerForm({
       const answered = await fetchClient
         .POST("/api/environments/{env}/approvals/{id}/decide", {
           params: { path: { env, id: start.approvalId } },
-          body: { action: "allow", scope: "environment", mcpId: data.id },
+          body: {
+            action: "allow",
+            scope: "environment",
+            mcpId: data.id,
+            options: Object.values(policies).some((v) => v !== "default")
+              ? {
+                  policies: Object.fromEntries(
+                    Object.entries(policies).filter(([, v]) => v !== "default")
+                  ),
+                }
+              : undefined,
+          },
         })
         .catch((e: unknown) => ({ data: undefined, error: e }))
       refreshDecisions(queryClient)
@@ -689,6 +742,9 @@ function AddServerForm({
             : givenSecret > 0 && " Studio keeps the secret ones in its vault."}
         </p>
       )}
+      {Object.keys(policies).length > 0 && (
+        <ProposedPolicies policies={policies} onChange={setPolicies} />
+      )}
       <Field>
         <FieldTitle>Computers</FieldTitle>
         <AssignmentPicker
@@ -755,6 +811,77 @@ function AddServerForm({
         </Button>
       </DialogFooter>
     </form>
+  )
+}
+
+const keptLabels: Record<KeptPolicy, string> = {
+  ...policyLabels,
+  default: "As Studio sets it",
+}
+
+/**
+ * The tool policies an agent proposed with a setup: each one kept, changed, or dropped for the
+ * one Studio starts the tool at (read-only tools allowed, the rest at review). Studio sets
+ * them once the server lists the tools.
+ */
+function ProposedPolicies({
+  policies,
+  onChange,
+}: {
+  policies: Record<string, KeptPolicy>
+  onChange: (next: Record<string, KeptPolicy>) => void
+}) {
+  return (
+    <Field>
+      <FieldTitle>Tool policies the agent proposes</FieldTitle>
+      <ul
+        aria-label="Proposed tool policies"
+        className="grid min-w-0 divide-y rounded-lg text-xs ring-1 ring-foreground/10"
+      >
+        {Object.entries(policies).map(([tool, policy]) => (
+          <li
+            key={tool}
+            aria-label={tool}
+            className="flex min-w-0 items-center justify-between gap-2 px-2.5 py-1.5"
+          >
+            <span className="min-w-0 font-mono break-all">{tool}</span>
+            <Select
+              value={policy}
+              onValueChange={(v) =>
+                onChange({
+                  ...policies,
+                  [tool]: v ?? "default",
+                })
+              }
+              items={keptLabels}
+            >
+              <SelectTrigger
+                size="sm"
+                aria-label={`Policy of ${tool}`}
+                className="w-40 shrink-0"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(["allow", "review", "off", "default"] as const).map((v) => (
+                  <SelectItem
+                    key={v}
+                    value={v}
+                    title={v === "default" ? undefined : policyHints[v]}
+                  >
+                    {keptLabels[v]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </li>
+        ))}
+      </ul>
+      <FieldDescription>
+        Studio sets them once the server lists its tools. A tool it doesn't list
+        keeps none.
+      </FieldDescription>
+    </Field>
   )
 }
 
