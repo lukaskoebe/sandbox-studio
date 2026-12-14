@@ -29,7 +29,7 @@ For the terminal UI, you don't need a tunnel: `ssh -t you@studio-computer studio
 
 ### Browser sessions
 
-Each login link gives that browser a session for 30 days. **Settings → General → Browser sessions** lists them, on the computer running Studio. **Sign out everywhere** ends every one, the browser you're in too: each needs a new login link then, from `studio login-url` or the Studio app. Paired phones stay paired; revoke them in **Settings → Remote access**.
+Each login link gives that browser a session for 30 days; opening another one in the same browser replaces its session rather than adding one. **Settings → General → Browser sessions** lists them, on the computer running Studio: this browser's first, marked **This browser**, then the others by when they were last used, with the ones unused for a week folded under **Older**. Programs that aren't browsers, such as the terminal UI, the `studio` command or `curl`, show as **Command line**. **Sign out** on a row ends that one session; **Sign out everywhere** ends every one, the browser you're in too: each needs a new login link then, from `studio login-url` or the Studio app. Paired phones stay paired; revoke them in **Settings → Remote access**.
 
 When a browser's session ends, its page says **Your login ended** and why: it ran out, it was signed out, or an update of Studio ended it. In the Studio app, choose **Log in again**; in a browser, run `studio login-url` on the computer running Studio and open the link. A phone whose pairing ended says so too, and pairs again.
 

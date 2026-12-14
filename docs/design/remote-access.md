@@ -580,7 +580,13 @@ Built on 2026-12-07, beside the client half above.
   the login screen with "You signed out everywhere", and needs a new login link. Paired
   devices aren't touched; they have Revoke all. **Settings → General → Browser sessions**
   lists the rows (`GET /api/system/sessions`, local only): the browser and platform from the
-  User-Agent, when it signed in, and "This one".
+  User-Agent (anything else as "Command line"), when it signed in and was last used, the
+  asking one first as "This browser", then by last use, the ones unused for 7 days folded
+  under "Older". Each row but the asking one has Sign out (`POST
+  /api/system/sessions/{id}/sign-out`, local only). Added 2026-12-14: an exchange from a
+  browser whose cookie names a good session for the host ends that session (the new one
+  replaces it), and `last_used_at` (migration 117) is written at most every 10 minutes per
+  session, from the requests the middleware tracks.
 - **Cookies from before the upgrade are refused,** not turned into rows. Taking one once would
   mean trusting a cookie that can't be revoked, possibly a copy (finding 1's sniffed
   `dev:lan` cookie), and giving it a revocable row with a fresh 30 days. Refusing costs one

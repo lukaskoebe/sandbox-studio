@@ -18,9 +18,10 @@ import (
 
 // memSessions is a SessionStore in memory; fail makes its writes fail.
 type memSessions struct {
-	mu   sync.Mutex
-	rows []store.WebSession
-	fail bool
+	mu      sync.Mutex
+	rows    []store.WebSession
+	fail    bool
+	touches int
 }
 
 func (m *memSessions) WebSessions(_ context.Context, now time.Time) ([]store.WebSession, error) {
@@ -59,6 +60,18 @@ func (m *memSessions) DeleteExpiredWebSessions(_ context.Context, now time.Time)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.rows = slices.DeleteFunc(m.rows, func(w store.WebSession) bool { return !w.ExpiresAt.After(now) })
+	return nil
+}
+
+func (m *memSessions) TouchWebSession(_ context.Context, id string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.touches++
+	for i := range m.rows {
+		if m.rows[i].ID == id {
+			m.rows[i].LastUsedAt = at
+		}
+	}
 	return nil
 }
 
@@ -325,5 +338,80 @@ func TestEndedSaysWhyALoginEnded(t *testing.T) {
 	id, _, _ := strings.Cut(expiring.Value, ".")
 	if _, got := ask("/api/auth/status", &http.Cookie{Name: SessionCookie, Value: id + ".AAAA"}); got != EndedSignedOut {
 		t.Errorf("an expired session's ID with a wrong secret: ended = %q", got)
+	}
+}
+
+// A login link opened in a browser that has a session for the host already ends that one: the
+// new session takes its place instead of adding to the list.
+func TestALoginLinkReplacesTheBrowsersSession(t *testing.T) {
+	a := testAuth(t)
+	st := &memSessions{}
+	if err := a.UseSessions(t.Context(), st); err != nil {
+		t.Fatal(err)
+	}
+	old, other := login(t, a), login(t, a)
+	headers := make(http.Header)
+	headers.Set("Content-Type", "application/json")
+	headers.Set("Cookie", old.String())
+	rec := request(a, http.MethodPost, "http://localhost:7878/api/auth/exchange", "localhost:7878", headers, `{"token":"`+a.IssueLogin()+`"}`, downstream())
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("exchange = %d", rec.Code)
+	}
+	renewed := rec.Result().Cookies()[0]
+	if got := statusOf(t, a, old); got != http.StatusUnauthorized {
+		t.Fatalf("the replaced session = %d, want 401", got)
+	}
+	for _, c := range []*http.Cookie{renewed, other} {
+		if got := statusOf(t, a, c); got != http.StatusNoContent {
+			t.Fatalf("a session after the replace = %d", got)
+		}
+	}
+	if st.count() != 2 || len(a.Sessions("")) != 2 {
+		t.Fatalf("sessions: store %d, memory %d, want 2", st.count(), len(a.Sessions("")))
+	}
+}
+
+// A session's last use is written at most every 10 minutes; the list puts the asking one first,
+// then the others by their last use. EndSession ends one, and only it.
+func TestSessionsLastUseAndEndOne(t *testing.T) {
+	a := testAuth(t)
+	now := a.now()
+	a.now = func() time.Time { return now }
+	st := &memSessions{}
+	if err := a.UseSessions(t.Context(), st); err != nil {
+		t.Fatal(err)
+	}
+	first := login(t, a)
+	now = now.Add(time.Minute)
+	second := login(t, a)
+	idOf := func(c *http.Cookie) string { id, _, _ := strings.Cut(c.Value, "."); return id }
+	now = now.Add(time.Minute)
+	for range 3 {
+		statusOf(t, a, first)
+	}
+	if st.touches != 0 {
+		t.Fatalf("touched %d times within 10 minutes of the login", st.touches)
+	}
+	now = now.Add(15 * time.Minute)
+	statusOf(t, a, first)
+	statusOf(t, a, first)
+	if st.touches != 1 {
+		t.Fatalf("touched %d times, want 1", st.touches)
+	}
+	list := a.Sessions(idOf(second))
+	if len(list) != 2 || list[0].ID != idOf(second) || !list[0].Current || list[1].ID != idOf(first) || !list[1].LastUsedAt.Equal(now) {
+		t.Fatalf("Sessions = %+v", list)
+	}
+	if list := a.Sessions(""); list[0].ID != idOf(first) {
+		t.Fatalf("by last use: %+v", list)
+	}
+	if ended, err := a.EndSession(t.Context(), idOf(first)); err != nil || !ended {
+		t.Fatalf("EndSession = %v, %v", ended, err)
+	}
+	if ended, _ := a.EndSession(t.Context(), idOf(first)); ended {
+		t.Fatal("EndSession ended a session twice")
+	}
+	if statusOf(t, a, first) != http.StatusUnauthorized || statusOf(t, a, second) != http.StatusNoContent || st.count() != 1 {
+		t.Fatal("EndSession ended the wrong sessions")
 	}
 }

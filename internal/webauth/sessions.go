@@ -28,6 +28,9 @@ const (
 	maxSessions     = 512
 	maxSessionValue = 256
 	maxUserAgent    = 200
+	// touchEvery is how often a session's last use is written: Settings shows it to the
+	// minute it needs, without a write per request.
+	touchEvery = 10 * time.Minute
 )
 
 // SessionStore keeps the sessions across restarts: Studio's database.
@@ -36,6 +39,7 @@ type SessionStore interface {
 	AddWebSession(ctx context.Context, w store.WebSession) error
 	DeleteWebSessions(ctx context.Context, ids ...string) error
 	DeleteExpiredWebSessions(ctx context.Context, now time.Time) error
+	TouchWebSession(ctx context.Context, id string, at time.Time) error
 }
 
 type session struct {
@@ -51,7 +55,9 @@ type WebSession struct {
 	UserAgent string    `json:"userAgent" doc:"The browser or program that signed in, as it named itself"`
 	CreatedAt time.Time `json:"createdAt"`
 	ExpiresAt time.Time `json:"expiresAt"`
-	Current   bool      `json:"current" doc:"The session of the request that asked"`
+	// LastUsedAt is kept to 10 minutes; a session from before it was kept has its CreatedAt.
+	LastUsedAt time.Time `json:"lastUsedAt" doc:"When a request last came with it, to 10 minutes"`
+	Current    bool      `json:"current" doc:"The session of the request that asked"`
 }
 
 type sessionKey struct{}
@@ -93,7 +99,9 @@ func (a *Auth) UseSessions(ctx context.Context, st SessionStore) error {
 }
 
 // newSession starts a session for host and returns its cookie's value and when it expires.
-func (a *Auth) newSession(ctx context.Context, host, userAgent string) (string, time.Time, error) {
+// replace, when set, is a session the new one takes the place of: a login link opened in a
+// browser that had one for host already, which then ends.
+func (a *Auth) newSession(ctx context.Context, host, userAgent, replace string) (string, time.Time, error) {
 	id, err := randomString(12)
 	if err != nil {
 		return "", time.Time{}, err
@@ -107,19 +115,25 @@ func (a *Auth) newSession(ctx context.Context, host, userAgent string) (string, 
 	}
 	sum := sha256.Sum256([]byte(secret))
 	now := a.now()
-	w := store.WebSession{ID: id, SecretHash: sum[:], Host: host, UserAgent: userAgent, CreatedAt: now, ExpiresAt: now.Add(sessionLifetime)}
+	w := store.WebSession{ID: id, SecretHash: sum[:], Host: host, UserAgent: userAgent, CreatedAt: now, ExpiresAt: now.Add(sessionLifetime),
+		LastUsedAt: now}
 	a.smu.Lock()
 	defer a.smu.Unlock()
 	if a.sessions == nil {
 		a.sessions = map[string]*session{}
 	}
-	// Expired sessions go, and past maxSessions the oldest.
+	// Expired sessions go, the one replaced, and past maxSessions the oldest.
 	var drop []string
+	if _, ok := a.sessions[replace]; ok && replace != "" {
+		drop = append(drop, replace)
+	}
 	var rest []*session
 	for _, s := range a.sessions {
-		if now.Before(s.ExpiresAt) {
+		switch {
+		case s.ID == replace:
+		case now.Before(s.ExpiresAt):
 			rest = append(rest, s)
-		} else {
+		default:
 			drop = append(drop, s.ID)
 		}
 	}
@@ -163,6 +177,16 @@ func (a *Auth) sessionLocked(r *http.Request, host string) *session {
 		return nil
 	}
 	return s
+}
+
+// sessionOf returns the ID of the session r carries for host, if it has a good one.
+func (a *Auth) sessionOf(r *http.Request, host string) string {
+	a.smu.Lock()
+	defer a.smu.Unlock()
+	if s := a.sessionLocked(r, host); s != nil {
+		return s.ID
+	}
+	return ""
 }
 
 // validSession reports whether r carries a session good for host.
@@ -211,17 +235,29 @@ func (a *Auth) endedReason(r *http.Request, host string) string {
 
 // track finds r's session for host and registers r as under way with it, so that ending the
 // session ends r. It returns the request to serve, with the session in its context, and the
-// function that ends the tracking; ok is false without a session.
+// function that ends the tracking; ok is false without a session. It notes the session's
+// use, written at most every touchEvery.
 func (a *Auth) track(r *http.Request, host string) (*http.Request, func(), bool) {
 	a.smu.Lock()
-	defer a.smu.Unlock()
 	s := a.sessionLocked(r, host)
 	if s == nil {
+		a.smu.Unlock()
 		return r, nil, false
 	}
 	ctx, cancel := context.WithCancel(context.WithValue(r.Context(), sessionKey{}, s.ID))
 	key := &cancel
 	s.live[key] = struct{}{}
+	now, st := a.now(), a.sessionStore
+	touch := now.Sub(s.LastUsedAt) >= touchEvery
+	if touch {
+		s.LastUsedAt = now
+	}
+	id := s.ID
+	a.smu.Unlock()
+	if touch && st != nil {
+		// Only Settings' list reads it: a failed write costs a stale line, not the request.
+		_ = st.TouchWebSession(context.WithoutCancel(r.Context()), id, now)
+	}
 	return r.WithContext(ctx), func() {
 		a.smu.Lock()
 		delete(s.live, key)
@@ -258,8 +294,19 @@ func (a *Auth) SignOutEverywhere(ctx context.Context) (int, error) {
 	return n, a.endLocked(ctx)
 }
 
-// Sessions lists the sessions that haven't expired, oldest first. current is the session of
-// the request that asks, which SessionFrom gives.
+// EndSession ends one session, as its own logout would: the host's Settings signs out one
+// browser or command this way. It reports whether there was such a session.
+func (a *Auth) EndSession(ctx context.Context, id string) (bool, error) {
+	a.smu.Lock()
+	defer a.smu.Unlock()
+	if _, ok := a.sessions[id]; !ok || id == "" {
+		return false, nil
+	}
+	return true, a.endLocked(ctx, id)
+}
+
+// Sessions lists the sessions that haven't expired: current first, the session of the request
+// that asks, which SessionFrom gives, then the others by their last use, latest first.
 func (a *Auth) Sessions(current string) []WebSession {
 	a.smu.Lock()
 	defer a.smu.Unlock()
@@ -267,11 +314,22 @@ func (a *Auth) Sessions(current string) []WebSession {
 	out := []WebSession{}
 	for _, s := range a.sessions {
 		if now.Before(s.ExpiresAt) {
-			out = append(out, WebSession{ID: s.ID, UserAgent: s.UserAgent, CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt, Current: s.ID == current})
+			used := s.LastUsedAt
+			if used.Before(s.CreatedAt) {
+				used = s.CreatedAt
+			}
+			out = append(out, WebSession{ID: s.ID, UserAgent: s.UserAgent, CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt, LastUsedAt: used,
+				Current: s.ID == current})
 		}
 	}
 	slices.SortFunc(out, func(x, y WebSession) int {
-		return cmp.Or(x.CreatedAt.Compare(y.CreatedAt), strings.Compare(x.ID, y.ID))
+		if x.Current != y.Current {
+			if x.Current {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(y.LastUsedAt.Compare(x.LastUsedAt), y.CreatedAt.Compare(x.CreatedAt), strings.Compare(x.ID, y.ID))
 	})
 	return out
 }

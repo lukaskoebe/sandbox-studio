@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -6,6 +6,7 @@ import {
   ArrowCircleUpIcon,
   ArrowClockwiseIcon,
   BellIcon,
+  CaretRightIcon,
   BroadcastIcon,
   DownloadSimpleIcon,
   ListChecksIcon,
@@ -24,6 +25,11 @@ import {
 } from "@phosphor-icons/react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { Input } from "@/components/ui/input"
 import {
   Dialog,
@@ -784,20 +790,31 @@ function AutostartSection() {
   )
 }
 
-/** A session's program, as Settings lists it: the terminal UI and studio command are Go's. */
-function describeSession(ua: string) {
-  return /^Go-http-client\//.test(ua)
-    ? "Terminal UI or studio command"
-    : describeAgent(ua)
+/**
+ * A session's program, as Settings lists it: a browser by its platform and name, and anything
+ * else as a command line program: the terminal UI and studio command are Go's, and a login
+ * link fetched with curl is curl's.
+ */
+function describeSession(ua: string): string {
+  if (/^Go-http-client\//.test(ua))
+    return "Command line · terminal UI or studio command"
+  if (!/^Mozilla\//.test(ua))
+    return `Command line · ${ua.split(/[/\s]/)[0] || "unnamed program"}`
+  return describeAgent(ua)
 }
 
+/** Sessions unused for longer than this fold under Older. */
+const sessionOldAfter = 7 * 24 * 60 * 60 * 1000
+
 /**
- * The browser sessions login links started on this computer, and Sign out everywhere, which
- * ends them all, this page's too (docs/design/remote-access.md, finding 2). Only on the host:
- * paired devices have their own list in Remote access.
+ * The browser sessions login links started on this computer, each with Sign out, and Sign out
+ * everywhere, which ends them all, this page's too (docs/design/remote-access.md, finding 2).
+ * This browser's comes first, then the others by their last use; the ones unused for a week
+ * fold under Older. Only on the host: paired devices have their own list in Remote access.
  */
 function SessionsSection() {
   const device = useOnDevice()
+  const queryClient = useQueryClient()
   const sessions = $api.useQuery(
     "get",
     "/api/system/sessions",
@@ -805,6 +822,7 @@ function SessionsSection() {
     { enabled: !device }
   )
   const [open, setOpen] = useState(false)
+  const [ending, setEnding] = useState<string>()
   const signOut = $api.useMutation(
     "post",
     "/api/system/sessions/sign-out-everywhere",
@@ -824,13 +842,72 @@ function SessionsSection() {
         }),
     }
   )
+  const signOutOne = $api.useMutation(
+    "post",
+    "/api/system/sessions/{id}/sign-out",
+    {
+      onSettled: () => {
+        setEnding(undefined)
+        void queryClient.invalidateQueries({
+          queryKey: ["get", "/api/system/sessions"],
+        })
+      },
+      onError: (err) =>
+        toast.error("Could not sign the session out", {
+          description: errorMessage(err),
+        }),
+    }
+  )
   if (device) return null
   const list = sessions.data?.sessions ?? []
+  // The fold moves with the list's refetches.
+  const now = Date.now()
+  const recent = list.filter(
+    (s) => s.current || now - Date.parse(s.lastUsedAt) <= sessionOldAfter
+  )
+  const older = list.filter((s) => !recent.includes(s))
+  const row = (s: (typeof list)[number]): ReactNode => {
+    const label = describeSession(s.userAgent)
+    const isEnding = ending === s.id
+    return (
+      <li
+        key={s.id}
+        aria-label={s.current ? `${label}, this browser` : label}
+        className="flex min-w-0 items-center gap-2 border-t border-border/60 py-1.5 first:border-t-0"
+      >
+        <span className="grid min-w-0 flex-1">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-foreground">
+            <span className="truncate">{label}</span>
+            {s.current && <Badge variant="secondary">This browser</Badge>}
+          </span>
+          <span className="text-muted-foreground">
+            signed in {ago(s.createdAt)}
+            {!s.current && <> · last used {ago(s.lastUsedAt)}</>}
+          </span>
+        </span>
+        {!s.current && (
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={isEnding}
+            aria-label={`Sign out ${label}, last used ${ago(s.lastUsedAt)}`}
+            onClick={() => {
+              setEnding(s.id)
+              signOutOne.mutate({ params: { path: { id: s.id } } })
+            }}
+          >
+            {isEnding && <Spinner />}
+            Sign out
+          </Button>
+        )}
+      </li>
+    )
+  }
   return (
     <SettingRow
       icon={SignOutIcon}
       title="Browser sessions"
-      description="Each login link starts a session on this computer: a browser's, the Studio app's, the terminal UI's. A session lasts 30 days, or until it logs out. Sign out everywhere ends them all, this one too. Paired devices stay paired."
+      description="Each login link starts a session on this computer: a browser's, the Studio app's, the terminal UI's, or a command line program's. A session lasts 30 days, or until it signs out; a login link opened again in the same browser replaces its session. Sign out everywhere ends them all, this one too. Paired devices stay paired."
       control={
         <Button
           size="sm"
@@ -842,22 +919,26 @@ function SessionsSection() {
         </Button>
       }
     >
-      {list.length > 0 && (
-        <ul
-          className="grid gap-0.5 text-muted-foreground"
-          aria-label="Browser sessions"
-        >
-          {list.map((s) => (
-            <li key={s.id}>
-              {describeSession(s.userAgent)} · signed in {ago(s.createdAt)}
-              {s.current && (
-                <Badge variant="secondary" className="ml-1.5">
-                  This one
-                </Badge>
-              )}
-            </li>
-          ))}
+      {recent.length > 0 && (
+        <ul className="grid" aria-label="Browser sessions">
+          {recent.map(row)}
         </ul>
+      )}
+      {older.length > 0 && (
+        <Collapsible className="group/older min-w-0">
+          <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
+            <CaretRightIcon className="size-3 transition-transform group-data-[open]/older:rotate-90" />
+            Older ({older.length})
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-1">
+            <ul
+              className="grid"
+              aria-label="Browser sessions unused for a week"
+            >
+              {older.map(row)}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
       )}
       {open && (
         <Dialog open onOpenChange={(o) => !signOut.isPending && setOpen(o)}>

@@ -16,11 +16,14 @@ type WebSession struct {
 	UserAgent  string
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
+	// LastUsedAt is when a request last came with it, kept at most every 10 minutes; zero
+	// for none since migration 117.
+	LastUsedAt time.Time
 }
 
 // WebSessions returns the sessions that haven't expired at now, oldest first.
 func (s *Store) WebSessions(ctx context.Context, now time.Time) ([]WebSession, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, secret_hash, host, user_agent, created_at, expires_at FROM web_sessions WHERE expires_at > ? ORDER BY created_at, id",
+	rows, err := s.db.QueryContext(ctx, "SELECT id, secret_hash, host, user_agent, created_at, expires_at, last_used_at FROM web_sessions WHERE expires_at > ? ORDER BY created_at, id",
 		now.Unix())
 	if err != nil {
 		return nil, err
@@ -29,11 +32,11 @@ func (s *Store) WebSessions(ctx context.Context, now time.Time) ([]WebSession, e
 	var out []WebSession
 	for rows.Next() {
 		var w WebSession
-		var created, expires int64
-		if err := rows.Scan(&w.ID, &w.SecretHash, &w.Host, &w.UserAgent, &created, &expires); err != nil {
+		var created, expires, used int64
+		if err := rows.Scan(&w.ID, &w.SecretHash, &w.Host, &w.UserAgent, &created, &expires, &used); err != nil {
 			return nil, err
 		}
-		w.CreatedAt, w.ExpiresAt = time.Unix(created, 0), time.Unix(expires, 0)
+		w.CreatedAt, w.ExpiresAt, w.LastUsedAt = time.Unix(created, 0), time.Unix(expires, 0), unixOrZero(used)
 		out = append(out, w)
 	}
 	return out, rows.Err()
@@ -41,8 +44,14 @@ func (s *Store) WebSessions(ctx context.Context, now time.Time) ([]WebSession, e
 
 // AddWebSession records a new session.
 func (s *Store) AddWebSession(ctx context.Context, w WebSession) error {
-	_, err := s.db.ExecContext(ctx, "INSERT INTO web_sessions (id, secret_hash, host, user_agent, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-		w.ID, w.SecretHash, w.Host, w.UserAgent, w.CreatedAt.Unix(), w.ExpiresAt.Unix())
+	_, err := s.db.ExecContext(ctx, "INSERT INTO web_sessions (id, secret_hash, host, user_agent, created_at, expires_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+		w.ID, w.SecretHash, w.Host, w.UserAgent, w.CreatedAt.Unix(), w.ExpiresAt.Unix(), zeroOrUnix(w.LastUsedAt))
+	return err
+}
+
+// TouchWebSession records that a session was used at at.
+func (s *Store) TouchWebSession(ctx context.Context, id string, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE web_sessions SET last_used_at = ? WHERE id = ?", at.Unix(), id)
 	return err
 }
 

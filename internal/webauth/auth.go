@@ -442,7 +442,9 @@ func (a *Auth) exchange(w http.ResponseWriter, r *http.Request, host string) {
 		writeAuthRequired(w, "")
 		return
 	}
-	value, expires, err := a.newSession(r.Context(), host, r.UserAgent())
+	// A browser that has a session here already gets a new one in its place: a login link
+	// opened again doesn't add to the list in Settings.
+	value, expires, err := a.newSession(r.Context(), host, r.UserAgent(), a.sessionOf(r, host))
 	if err != nil {
 		http.Error(w, "could not start a session", http.StatusInternalServerError)
 		return
