@@ -4198,6 +4198,10 @@
       "DefaultTeammateInput": {
         "additionalProperties": false,
         "properties": {
+          "allowClaude": {
+            "description": "Claude subscription (terminal) teammates only: also adds the network rules that let the teammate's computers reach api.anthropic.com and claude.ai, where Claude Code talks to Anthropic directly through a tunnel Studio can't look inside",
+            "type": "boolean"
+          },
           "harness": {
             "description": "Defaults to the provider kind's usual harness",
             "enum": [
@@ -12515,6 +12519,93 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "NewTeammateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "allowClaude": {
+            "description": "Claude subscription (terminal) teammates only: also adds the network rules that let the teammate's computers reach api.anthropic.com and claude.ai, where Claude Code talks to Anthropic directly through a tunnel Studio can't look inside",
+            "type": "boolean"
+          },
+          "approvalScope": {
+            "default": "environment",
+            "description": "The scope the approval cards for this teammate's sandboxes preselect for new rules",
+            "enum": [
+              "sandbox",
+              "teammate",
+              "environment"
+            ],
+            "type": "string"
+          },
+          "avatar": {
+            "description": "One emoji, sprite:\u003cname\u003e for a drawn sprite, shape:\u003cname\u003e for a generated shape, or initials; omitted shows a sprite picked from the name",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "gitEmail": {
+            "description": "Defaults to \u003cslug\u003e@agents.invalid",
+            "maxLength": 254,
+            "type": "string"
+          },
+          "gitName": {
+            "description": "Defaults to the name",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "harness": {
+            "enum": [
+              "opencode",
+              "claude",
+              "codex"
+            ],
+            "type": "string"
+          },
+          "model": {
+            "description": "The default model. Required for API-key providers; defaults to the model of an OpenAI-compatible provider",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "models": {
+            "description": "Models also offered in chats besides the default; each chat picks one",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "providerId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "role": {
+            "description": "A short description of what the teammate does",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "soul": {
+            "description": "Personality and working rules, as markdown",
+            "maxLength": 16384,
+            "type": "string"
+          },
+          "useHostGitIdentity": {
+            "description": "Commit with the git identity of the user Studio runs as, when the host has one",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "harness",
+          "providerId"
+        ],
         "type": "object"
       },
       "NoteInBody": {
@@ -38066,7 +38157,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TeammateInput"
+                "$ref": "#/components/schemas/NewTeammateInput"
               }
             }
           },

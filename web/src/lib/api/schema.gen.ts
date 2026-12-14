@@ -7198,6 +7198,8 @@ export interface components {
             updateCheckedOut?: boolean;
         };
         DefaultTeammateInput: {
+            /** @description Claude subscription (terminal) teammates only: also adds the network rules that let the teammate's computers reach api.anthropic.com and claude.ai, where Claude Code talks to Anthropic directly through a tunnel Studio can't look inside */
+            allowClaude?: boolean;
             /**
              * @description Defaults to the provider kind's usual harness
              * @enum {string}
@@ -10204,6 +10206,36 @@ export interface components {
             /** @description One of the models the sandbox's teammate offers; omitted for its default */
             model?: string;
             text?: string;
+        };
+        NewTeammateInput: {
+            /** @description Claude subscription (terminal) teammates only: also adds the network rules that let the teammate's computers reach api.anthropic.com and claude.ai, where Claude Code talks to Anthropic directly through a tunnel Studio can't look inside */
+            allowClaude?: boolean;
+            /**
+             * @description The scope the approval cards for this teammate's sandboxes preselect for new rules
+             * @default environment
+             * @enum {string}
+             */
+            approvalScope: "sandbox" | "teammate" | "environment";
+            /** @description One emoji, sprite:<name> for a drawn sprite, shape:<name> for a generated shape, or initials; omitted shows a sprite picked from the name */
+            avatar?: string;
+            /** @description Defaults to <slug>@agents.invalid */
+            gitEmail?: string;
+            /** @description Defaults to the name */
+            gitName?: string;
+            /** @enum {string} */
+            harness: "opencode" | "claude" | "codex";
+            /** @description The default model. Required for API-key providers; defaults to the model of an OpenAI-compatible provider */
+            model?: string;
+            /** @description Models also offered in chats besides the default; each chat picks one */
+            models?: string[] | null;
+            name: string;
+            providerId: string;
+            /** @description A short description of what the teammate does */
+            role?: string;
+            /** @description Personality and working rules, as markdown */
+            soul?: string;
+            /** @description Commit with the git identity of the user Studio runs as, when the host has one */
+            useHostGitIdentity?: boolean;
         };
         NoteInBody: {
             /** @description The note, plain text: Studio keeps it on one line, without characters a person can't see, at most 300 characters. Empty clears it */
@@ -23231,7 +23263,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TeammateInput"];
+                "application/json": components["schemas"]["NewTeammateInput"];
             };
         };
         responses: {

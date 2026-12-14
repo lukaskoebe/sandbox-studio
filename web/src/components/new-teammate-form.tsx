@@ -7,6 +7,7 @@ import {
   type ModelPick,
 } from "@/components/model-choice"
 import { TeammateAvatar } from "@/components/teammate-avatar"
+import { AllowClaudeHosts } from "@/components/terminal-only"
 import { Button } from "@/components/ui/button"
 import { DialogFooter } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
@@ -19,6 +20,7 @@ import {
   type Provider,
   type Teammate,
 } from "@/lib/api/client"
+import { isTerminalOnly } from "@/lib/teammates"
 
 /**
  * Adds a teammate with only what it needs to start: a name, what it does, and its model. Its
@@ -42,6 +44,10 @@ export function NewTeammateForm({
   // Until one is picked, the first provider's usual model; a provider added in the step
   // before may arrive after the form.
   const pick = picked ?? firstModel(providers)
+  const terminal = isTerminalOnly(
+    providers.find((p) => p.id === pick?.providerId)?.kind
+  )
+  const [allowClaude, setAllowClaude] = useState(true)
   const create = $api.useMutation("post", "/api/environments/{env}/teammates", {
     onSuccess: (teammate) => {
       queryClient.invalidateQueries({
@@ -82,6 +88,7 @@ export function NewTeammateForm({
             harness: pick.harness,
             model: pick.model || undefined,
             approvalScope: "environment",
+            allowClaude: (terminal && allowClaude) || undefined,
           },
         })
       }}
@@ -131,6 +138,9 @@ export function NewTeammateForm({
             onChange={setPicked}
           />
         </Field>
+        {terminal && (
+          <AllowClaudeHosts checked={allowClaude} onChange={setAllowClaude} />
+        )}
         <p className="text-xs/relaxed text-muted-foreground">
           Its face comes from its name. Its instructions, who it commits as and
           its approvals are in its settings, with good defaults.

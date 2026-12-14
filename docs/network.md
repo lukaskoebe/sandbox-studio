@@ -712,14 +712,26 @@ On intercepted connections (`intercept.go`):
 ### Claude Code's hosts
 
 A computer whose teammate runs Claude Code reaches `downloads.claude.ai` without asking, for its
-install ([harnesses](harnesses.md#installing-claude-code)). A terminal-only teammate's computer
-also reaches `api.anthropic.com`, `platform.claude.com` and `claude.ai` without asking, and
-those connections are spliced, never terminated, whatever rule or bound secret would open them:
-the sign-in on them stays between Claude Code and Anthropic. A deny rule still refuses them.
-`mcp-proxy.anthropic.com`, claude.ai's connectors, is refused for these computers before any
-rule. On connections the gateway does terminate, such a computer's requests to other hosts go
-through the format guard (`internal/claudesub`): one carrying something shaped like Claude
-Code's sign-in is held with a `claude.token` card until the user allows one.
+install ([harnesses](harnesses.md#installing-claude-code)), and `registry.npmjs.org` only while
+that install runs, for Claude's chat adapter. A terminal-only teammate's computer also reaches
+`platform.claude.com` without asking, where Claude Code's `/login` trades its code for the
+sign-in. `api.anthropic.com` and `claude.ai` are decided like any host: the form that adds a
+terminal-only teammate offers, checked, two allow rules for the teammate's computers on port 443
+("Claude Code talks to Anthropic directly; Studio can't look inside these connections"), which
+the Rules page lists and removes (`allowClaude` on `createTeammate` and
+`createDefaultTeammate`). Once allowed, connections to these three hosts are spliced, never
+terminated, even where a bound secret would open them: the sign-in on them stays between Claude
+Code and Anthropic. Where the user asked for their requests to be read, by a proxy or Caddy rule,
+a rule that names a method or path, or the AI reviewer's allow, the connection is refused instead
+of passed unread. A deny rule still refuses them. `mcp-proxy.anthropic.com`, claude.ai's
+connectors, is refused for these computers before any rule. On connections the gateway does
+terminate, such a computer's requests to other hosts go through the format guard
+(`internal/claudesub`): one carrying something shaped like Claude Code's sign-in is held with a
+`claude.token` card until the user allows that request once, within a minute.
+
+Allowing Anthropic's API is a channel Studio can't watch: an agent could send the computer's
+files there under another account's key, and the tunnel hides it. The rule is the user's to
+remove, and the threat model says so.
 
 ### Refused secrets
 

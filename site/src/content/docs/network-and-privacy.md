@@ -63,7 +63,7 @@ When you search the catalog of [MCP servers](../mcp-servers/), Studio searches t
 
 Besides the agents' own sessions, Studio calls a small, cheap model for a few jobs of its own: **Studio's own model**, chosen under **Settings → AI providers**. **Automatic** takes your teammates' provider; **Off** turns these calls off. The calls go from this machine to that provider, with your key or sign-in, and count against a daily budget. A Claude subscription can't be Studio's own model: it signs in on the computer, where Studio can't call it.
 
-A teammate on a Claude subscription talks to Anthropic straight from its computer: Studio passes those connections through without opening them, so neither the sign-in nor the conversation goes through Studio's interception.
+A teammate on a Claude subscription talks to Anthropic straight from its computer: Studio passes those connections through without opening them, so neither the sign-in nor the conversation goes through Studio's interception. Adding the teammate asks whether to allow `api.anthropic.com` and `claude.ai` for its computers; the two rules are on **Network**, to remove. See the [threat model](../threat-model/#anthropics-hosts-are-a-channel-studio-cant-watch).
 
 | Job | What it sends | Turn it off |
 | --- | --- | --- |

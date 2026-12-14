@@ -29,7 +29,11 @@ import { DeleteSandboxButton } from "@/components/sandbox-options-menu"
 import { SandboxProgress } from "@/components/sandbox-progress"
 import { HostLoginOffers, type HostOffer } from "@/components/host-logins"
 import { ProviderDialog } from "@/components/provider-dialog"
-import { ExceptionNote, TerminalOnlyChips } from "@/components/terminal-only"
+import {
+  AllowClaudeHosts,
+  ExceptionNote,
+  TerminalOnlyChips,
+} from "@/components/terminal-only"
 import { StatusBadge } from "@/components/status-badge"
 import {
   ModelChoice,
@@ -49,7 +53,12 @@ import {
   type Provider,
   type Teammate,
 } from "@/lib/api/client"
-import { isSubscription, kindLabels, harnessLabels } from "@/lib/teammates"
+import {
+  isSubscription,
+  isTerminalOnly,
+  kindLabels,
+  harnessLabels,
+} from "@/lib/teammates"
 import type { SetupKey } from "@/lib/setup"
 
 /**
@@ -335,6 +344,10 @@ function IrisOffer({ env, providers }: { env: string; providers: Provider[] }) {
   const [picked, setPicked] = useState<ModelPick>()
   const [changing, setChanging] = useState(false)
   const pick = picked ?? firstModel(providers)
+  const terminal = isTerminalOnly(
+    providers.find((p) => p.id === pick?.providerId)?.kind
+  )
+  const [allowClaude, setAllowClaude] = useState(true)
   const add = $api.useMutation(
     "post",
     "/api/environments/{env}/teammates/default",
@@ -361,6 +374,7 @@ function IrisOffer({ env, providers }: { env: string; providers: Provider[] }) {
                 providerId: pick.providerId,
                 harness: pick.harness,
                 model: pick.model || undefined,
+                allowClaude: (terminal && allowClaude) || undefined,
               }
             : {},
         })
@@ -402,6 +416,9 @@ function IrisOffer({ env, providers }: { env: string; providers: Provider[] }) {
             onChange={setPicked}
           />
         </Field>
+      )}
+      {terminal && (
+        <AllowClaudeHosts checked={allowClaude} onChange={setAllowClaude} />
       )}
       <Hint>
         Studio adds Iris now. Rename it or pick another face later, in its

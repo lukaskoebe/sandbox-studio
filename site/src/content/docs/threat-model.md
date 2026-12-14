@@ -28,6 +28,10 @@ The same goes for what a forge lets it fetch. A computer fetches through Studio 
 
 A teammate on a Claude subscription signs in inside its computer, and Claude Code keeps that sign-in in the computer's home, where the agent can read it. It is the one secret a computer holds ([Secrets](../secrets/#the-one-exception)). Studio never reads, copies or exports it, and holds a request that carries something shaped like it to a host other than Anthropic's, on connections Studio opens, until you allow it once. An agent determined to leak it can still get past that: through a connection Studio passes through unopened, or by encoding it. Use **Sign out on its computers** in the teammate's settings if you no longer trust a computer; the sign-in also ends on Anthropic's side when you sign out there.
 
+### Anthropic's hosts are a channel Studio can't watch
+
+Claude Code on a Claude subscription talks to `api.anthropic.com` and `claude.ai` through connections Studio passes through unopened, so that its sign-in stays between it and Anthropic. Adding such a teammate offers two network rules that allow them for its computers. While they are there, an agent talked into it could send the computer's files to an Anthropic account that isn't yours, with a key it was handed, and Studio would see only that the connection was made. Remove the two rules on **Network** to have each connection asked for; a rule that would have Studio read those requests refuses them instead.
+
 ### Data can leave through hosts you allowed
 
 Studio decides which hosts a computer reaches, not what it sends them. A host you allowed gets whatever the agent sends it, and a secret bound to a host works for any request the agent makes there, as far as the key allows. In particular:

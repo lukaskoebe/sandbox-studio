@@ -101,10 +101,13 @@ type Gateway struct {
 	// and the registry hosts it reaches without asking while its install runs, else none.
 	Broker func(ctx context.Context, sb store.Sandbox) (name string, install []string)
 	// ClaudeCode, if set, says whether computer sb's owner teammate runs Claude Code, and whether
-	// it is terminal only (teammates.TerminalOnly): such a computer reaches Claude Code's hosts
-	// without asking, and a terminal-only one tunnels Anthropic's sign-in hosts unopened
-	// (policy.ClaudeCodeHosts).
+	// it is terminal only (teammates.TerminalOnly): such a computer reaches Claude Code's install
+	// hosts without asking, and a terminal-only one its sign-in host, and it tunnels Anthropic's
+	// hosts unopened once they are allowed (policy.ClaudeCodeHosts, policy.ClaudeTunnelled).
 	ClaudeCode func(ctx context.Context, sb store.Sandbox) (runs, terminal bool)
+	// ClaudeInstalling, if set, reports whether Claude Code's install runs in computer id: npm's
+	// registry is reached without asking only then, for its chat adapter.
+	ClaudeInstalling func(id string) bool
 	// ClaudeGuard, when set, is the format guard on each request a terminal-only computer makes
 	// on a connection the gateway terminates: what to refuse the request with, or "".
 	ClaudeGuard func(r *http.Request, sb store.Sandbox, host string) string
@@ -405,9 +408,18 @@ func (g *Gateway) handle(c net.Conn) {
 	checked := rule.Action == store.ActionAllow && g.Policy.Terminates(context.Background(), policy.Request{
 		EnvironmentID: decider.EnvironmentID, SandboxID: decider.ID, Host: host, Port: port, Browser: sb.Kind == store.SandboxKindBrowser, Curated: curated,
 	})
-	// A terminal-only teammate's sign-in travels to Anthropic's hosts: those connections are
-	// spliced, whatever would terminate them, so the gateway never sees it (policy.ClaudeTunnelled).
+	// A terminal-only teammate's sign-in travels to Anthropic's hosts: those connections, once
+	// allowed, are spliced, so the gateway never sees it (policy.ClaudeTunnelled). Where the
+	// user asked for the requests to be read, by a proxy or Caddy rule, a rule that names
+	// methods or paths, or the AI reviewer, they can't be and the connection is refused rather
+	// than passed unread.
 	tunnel := terminal && policy.ClaudeTunnelled(host) && rule.Action != store.ActionDeny
+	if tunnel && (handled || checked || rule.Origin == store.OriginReviewer) {
+		verdict, problem = VerdictDenied, "Anthropic's hosts are tunnelled for terminal-only teammates; this one's requests would be read"
+		g.refuse(c, br, sb.EnvironmentID, host, proto, fmt.Sprintf("Sandbox Studio can't look inside this computer's connections to %s, as Claude Code's sign-in travels in them, "+
+			"but a network rule or the AI reviewer would have their requests read. Allow the host with a plain rule to let them through unread.", host))
+		return
+	}
 	if bound, _ := boundTo(all, host); !tunnel && (handled || checked || len(bound) > 0 && web) {
 		if !web {
 			problem = rule.Action + " rules only handle HTTP and TLS connections"
@@ -511,7 +523,7 @@ func (g *Gateway) terminalOnly(sb store.Sandbox) bool {
 }
 
 // preapproved are the hosts sb reaches on ports 80 and 443 without asking: a template build's
-// downloads, or Claude Code's install, and for a terminal-only teammate its sign-in hosts.
+// downloads, or Claude Code's install, and for a terminal-only teammate its sign-in host.
 func (g *Gateway) preapproved(sb store.Sandbox, terminal bool) []string {
 	if hosts := policy.BuildHosts(sb); hosts != nil {
 		return hosts
@@ -522,7 +534,7 @@ func (g *Gateway) preapproved(sb store.Sandbox, terminal bool) []string {
 	if runs, _ := g.ClaudeCode(context.Background(), sb); !runs && !terminal {
 		return nil
 	}
-	return policy.ClaudeCodeHosts(terminal)
+	return policy.ClaudeCodeHosts(terminal, g.ClaudeInstalling != nil && g.ClaudeInstalling(sb.ID))
 }
 
 // brokerRequest adds to req what an MCP broker VM's connections are decided with: no security

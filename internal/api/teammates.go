@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
@@ -332,7 +333,7 @@ func (s *Server) registerTeammates(api huma.API) {
 
 	type createTeammateIn struct {
 		Env  string `path:"env" doc:"Environment ID"`
-		Body TeammateInput
+		Body NewTeammateInput
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "createTeammate", Method: http.MethodPost, Path: "/api/environments/{env}/teammates", Tags: []string{"teammates"},
@@ -341,14 +342,22 @@ func (s *Server) registerTeammates(api huma.API) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
 			return nil, err
 		}
-		p, err := s.teammateFrom(ctx, in.Env, store.NewID(), in.Body)
+		p, err := s.teammateFrom(ctx, in.Env, store.NewID(), in.Body.TeammateInput)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.checkAllowClaude(ctx, in.Env, p.ProviderID, in.Body.AllowClaude); err != nil {
 			return nil, err
 		}
 		if p, err = s.Store.CreateTeammate(ctx, p); err != nil {
 			return nil, apiError(err)
 		}
 		s.publishTeammates(in.Env)
+		if in.Body.AllowClaude {
+			if err := s.allowClaudeHosts(ctx, in.Env, p.ID); err != nil {
+				return nil, err
+			}
+		}
 		return &struct{ Body store.Teammate }{p}, nil
 	})
 
@@ -369,6 +378,11 @@ func (s *Server) registerTeammates(api huma.API) {
 			return nil, err
 		}
 		s.publishTeammates(in.Env)
+		if in.Body.AllowClaude {
+			if err := s.allowClaudeHosts(ctx, in.Env, t.ID); err != nil {
+				return nil, err
+			}
+		}
 		return &struct{ Body store.Teammate }{t}, nil
 	})
 
@@ -646,9 +660,48 @@ func offeredModels(def string, in []string) ([]string, error) {
 // DefaultTeammateInput is what the default teammate runs on. Each field left out follows the
 // provider: the environment's first, its kind's usual harness and that harness's model.
 type DefaultTeammateInput struct {
-	ProviderID string `json:"providerId,omitempty" doc:"Defaults to the environment's first provider"`
-	Harness    string `json:"harness,omitempty" enum:"opencode,claude,codex" doc:"Defaults to the provider kind's usual harness"`
-	Model      string `json:"model,omitempty" maxLength:"128" doc:"Defaults to the usual model of the provider kind and harness"`
+	ProviderID  string `json:"providerId,omitempty" doc:"Defaults to the environment's first provider"`
+	Harness     string `json:"harness,omitempty" enum:"opencode,claude,codex" doc:"Defaults to the provider kind's usual harness"`
+	Model       string `json:"model,omitempty" maxLength:"128" doc:"Defaults to the usual model of the provider kind and harness"`
+	AllowClaude bool   `json:"allowClaude,omitempty" doc:"Claude subscription (terminal) teammates only: also adds the network rules that let the teammate's computers reach api.anthropic.com and claude.ai, where Claude Code talks to Anthropic directly through a tunnel Studio can't look inside"`
+}
+
+// NewTeammateInput is a teammate to create.
+type NewTeammateInput struct {
+	TeammateInput
+	AllowClaude bool `json:"allowClaude,omitempty" doc:"Claude subscription (terminal) teammates only: also adds the network rules that let the teammate's computers reach api.anthropic.com and claude.ai, where Claude Code talks to Anthropic directly through a tunnel Studio can't look inside"`
+}
+
+// claudeRuleNote is the note on the rules allowClaude adds.
+const claudeRuleNote = "Claude Code talks to Anthropic directly; Studio can't look inside these connections."
+
+// checkAllowClaude answers 422 when allow is asked for a teammate whose provider isn't terminal only.
+func (s *Server) checkAllowClaude(ctx context.Context, env, providerID string, allow bool) error {
+	if !allow {
+		return nil
+	}
+	p, err := s.Store.Provider(ctx, env, providerID)
+	if err != nil {
+		return apiError(err)
+	}
+	if !teammates.TerminalOnly(p.Kind) {
+		return huma.Error422UnprocessableEntity("allowClaude is for teammates on a Claude subscription (terminal) provider")
+	}
+	return nil
+}
+
+// allowClaudeHosts adds the rules a terminal-only teammate's Claude Code works with, for the
+// teammate's computers, as the form that adds it asked with the user's consent: Anthropic's
+// API and claude.ai, which the gateway then tunnels (policy.ClaudeTeammateHosts). They are
+// ordinary rules, listed and removable on the Rules page.
+func (s *Server) allowClaudeHosts(ctx context.Context, env, teammateID string) error {
+	for _, host := range policy.ClaudeTeammateHosts {
+		in := RuleInput{Host: host, Ports: []int{443}, Action: store.ActionAllow, TeammateID: teammateID, Note: claudeRuleNote}
+		if _, err := s.changeRule(ctx, env, ruleChange{Input: in}, nil); err != nil {
+			return httpError(err)
+		}
+	}
+	return nil
 }
 
 // createDefaultTeammate creates the default teammate (docs/teammates.md#default-teammate), which
@@ -673,6 +726,9 @@ func (s *Server) createDefaultTeammate(ctx context.Context, envID string, in Def
 			return store.Teammate{}, huma.Error422UnprocessableEntity("add a provider first: the default teammate runs on one")
 		}
 		p = list[0]
+	}
+	if err := s.checkAllowClaude(ctx, envID, p.ID, in.AllowClaude); err != nil {
+		return store.Teammate{}, err
 	}
 	harness, model := teammates.DefaultTeammateHarness(p.Kind)
 	if in.Harness != "" && in.Harness != harness {

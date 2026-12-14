@@ -277,3 +277,39 @@ test("a request carrying the sign-in to another host waits for Allow once", asyn
   expect(await send()).toBe("")
   expect(await send()).toContain("held this request")
 })
+
+test("a new terminal-only teammate's form asks before allowing Anthropic's hosts", async ({
+  page,
+  api,
+}) => {
+  const fresh = (await api.json<{ id: string }>("POST", "/api/environments", {
+    name: `Plan ${Math.random().toString(36).slice(2, 8)}`,
+  }))!
+  await api.json("POST", `/api/environments/${fresh.id}/providers`, {
+    name: "Claude",
+    kind: "claude_terminal",
+  })
+  await page.goto(`/e/${fresh.id}/teammates`)
+  await page.getByTitle("New teammate").click()
+  const dialog = page.getByRole("dialog", { name: "Add a teammate" })
+  const allow = dialog.getByRole("checkbox", {
+    name: /reach api\.anthropic\.com and claude\.ai/,
+  })
+  await expect(allow).toBeChecked()
+  await expect(
+    dialog.getByText(/Studio can't look inside these connections/)
+  ).toBeVisible()
+  await dialog.getByLabel("Name").fill("Ada")
+  await dialog.getByRole("button", { name: "Add teammate" }).click()
+  await expect(dialog).toBeHidden()
+  const rules = await api.json<{ host: string; teammateId?: string }[]>(
+    "GET",
+    `/api/environments/${fresh.id}/rules`
+  )
+  expect(
+    rules
+      ?.filter((r) => r.teammateId)
+      .map((r) => r.host)
+      .sort()
+  ).toEqual(["api.anthropic.com", "claude.ai"])
+})

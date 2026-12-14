@@ -51,32 +51,46 @@ func BuildHosts(sb store.Sandbox) []string {
 func SystemHosts(kind string) []string { return systemHosts[kind] }
 
 // Claude Code's hosts (docs/network.md, Claude Code). A computer whose teammate runs Claude Code
-// installs it on its first start from claudeInstallHosts, without anyone being asked. A
-// terminal-only teammate's computer (teammates.TerminalOnly) also reaches Anthropic's sign-in
-// and API hosts without asking, and its connections to them are tunnelled, never terminated:
-// the sign-in Claude Code keeps in the computer passes the gateway unopened, so Studio never
-// sees it. claude.ai's connectors are refused there: they would reach the user's account
-// services past Studio's MCP broker. Explicit deny rules still win. verify (spike 0): that a
-// sign-in through Claude Code's own /login needs no other host.
+// installs it on its first start from claudeInstallHosts without anyone being asked, and its
+// chat adapter from npm's registry while that install runs. A terminal-only teammate's computer
+// (teammates.TerminalOnly) also reaches platform.claude.com, where Claude Code's /login trades
+// its code for the sign-in, without asking. api.anthropic.com and claude.ai, where Claude Code
+// works and could as well send the computer's files to any account, are decided as any host
+// is: the setup's rule allows them for the teammate, visibly and removably. Once allowed, the
+// connections to all three are tunnelled, never terminated: the sign-in Claude Code keeps in
+// the computer passes the gateway unopened, so Studio never sees it. claude.ai's connectors are
+// refused there: they would reach the user's account services past Studio's MCP broker.
+// Explicit deny rules still win.
 var (
 	claudeInstallHosts = []string{"downloads.claude.ai"}
-	claudeSignInHosts  = []string{"api.anthropic.com", "platform.claude.com", "claude.ai"}
+	claudeACPHosts     = []string{"registry.npmjs.org"}
+	claudeSignInHosts  = []string{"platform.claude.com"}
+	claudeTunnelHosts  = []string{"api.anthropic.com", "platform.claude.com", "claude.ai"}
 	claudeRefusedHosts = []string{"mcp-proxy.anthropic.com"}
 )
 
+// ClaudeTeammateHosts are the hosts the setup's rule allows a terminal-only teammate's
+// computers: Claude Code talks to Anthropic there directly, through a tunnel Studio can't look
+// inside.
+var ClaudeTeammateHosts = []string{"api.anthropic.com", "claude.ai"}
+
 // ClaudeCodeHosts returns the hosts a computer that runs Claude Code reaches on ports 80 and 443
-// without asking: its install's, and for a terminal-only teammate its sign-in's. Pass them in
-// Request.Preapproved.
-func ClaudeCodeHosts(terminal bool) []string {
-	if !terminal {
-		return claudeInstallHosts
+// without asking: its install's, npm's registry while installing says an install runs, and for
+// a terminal-only teammate its sign-in's. Pass them in Request.Preapproved.
+func ClaudeCodeHosts(terminal, installing bool) []string {
+	hosts := slices.Clone(claudeInstallHosts)
+	if installing {
+		hosts = append(hosts, claudeACPHosts...)
 	}
-	return append(slices.Clone(claudeInstallHosts), claudeSignInHosts...)
+	if terminal {
+		hosts = append(hosts, claudeSignInHosts...)
+	}
+	return hosts
 }
 
-// ClaudeTunnelled reports whether a terminal-only teammate's computer reaches host through a
-// tunnel the gateway never opens, whatever rule or secret would have it terminated.
-func ClaudeTunnelled(host string) bool { return slices.Contains(claudeSignInHosts, Normalize(host)) }
+// ClaudeTunnelled reports whether a terminal-only teammate's computer reaches host, once
+// allowed, through a tunnel the gateway never opens.
+func ClaudeTunnelled(host string) bool { return slices.Contains(claudeTunnelHosts, Normalize(host)) }
 
 // ClaudeRefused reports whether a terminal-only teammate's computer is refused host.
 func ClaudeRefused(host string) bool { return slices.Contains(claudeRefusedHosts, Normalize(host)) }

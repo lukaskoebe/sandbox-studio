@@ -307,7 +307,10 @@ in `~/.claude/.credentials.json`. Its teammates are terminal only:
   server, and turns claude.ai's connectors off (`ENABLE_CLAUDEAI_MCP_SERVERS=false`, and the
   gateway refuses `mcp-proxy.anthropic.com`). Remote Control is left as Claude Code has it.
 - The gateway tunnels `api.anthropic.com`, `platform.claude.com` and `claude.ai` for these
-  computers without opening them, whatever rule would terminate them; a deny rule still wins.
+  computers without opening them, once allowed. Only `platform.claude.com` is preapproved; the
+  form that adds the teammate offers the rules for the other two
+  ([network](network.md#claude-codes-hosts)). A rule that would have the requests read refuses
+  the connection, and a deny rule wins.
 - Studio asks `claude auth status --text`, which prints no token, whether a running computer is
   signed in and when the sign-in ends; the sign-in page's address comes from the terminal Claude
   Code shows it in. **Sign out** runs `claude auth logout`.

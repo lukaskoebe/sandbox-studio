@@ -13,6 +13,7 @@ import {
 } from "@phosphor-icons/react"
 import { Notice } from "@/components/notice"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Spinner } from "@/components/ui/spinner"
 import {
   $api,
@@ -643,5 +644,35 @@ export function LegacyClaudeNotice({
         </>
       )}
     </Notice>
+  )
+}
+
+/**
+ * The consent a new terminal-only teammate's form asks for: rules that let its computers reach
+ * Anthropic's API and claude.ai, through a tunnel Studio can't look inside. They are ordinary
+ * rules, on the Rules page to remove.
+ */
+export function AllowClaudeHosts({
+  checked,
+  onChange,
+}: {
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
+  return (
+    <label className="flex items-start gap-2 text-xs/relaxed">
+      <Checkbox
+        className="mt-0.5"
+        checked={checked}
+        onCheckedChange={(c) => onChange(c === true)}
+      />
+      <span>
+        Let its computers reach api.anthropic.com and claude.ai
+        <span className="block text-muted-foreground">
+          Claude Code talks to Anthropic directly; Studio can&apos;t look inside
+          these connections. Two network rules, which you can remove.
+        </span>
+      </span>
+    </label>
   )
 }

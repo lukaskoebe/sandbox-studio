@@ -130,3 +130,43 @@ func TestSwitchProviderToTerminal(t *testing.T) {
 		t.Fatalf("switching again: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// The setup's consent adds Anthropic's API and claude.ai as rules of the teammate's computers:
+// ordinary rules, which the Rules page lists and removes. A teammate on another provider can't ask.
+func TestClaudeTerminalAllowRules(t *testing.T) {
+	h, s := newTestServer(t)
+	env := newEnvironment(t, s, "work")
+	prov := createProvider(t, h, env, `{"name":"Claude","kind":"claude_terminal"}`)
+	keyed := createProvider(t, h, env, `{"name":"Keyed","kind":"anthropic_api","apiKey":"sk-ant-api03-abcdefghijklmnopqrstuvwxyz"}`)
+	rec := do(h, "POST", testOrigin+"/api/environments/"+env.ID+"/teammates/default", `{"providerId":"`+prov.ID+`","allowClaude":true}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("default teammate: %d %s", rec.Code, rec.Body)
+	}
+	iris := decode[store.Teammate](t, rec)
+	rules, err := s.Store.Rules(context.Background(), env.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hosts []string
+	for _, r := range rules {
+		if r.TeammateID == iris.ID && r.Action == store.ActionAllow && slices.Equal(r.Ports, []int{443}) && strings.Contains(r.Note, "can't look inside") {
+			hosts = append(hosts, r.Host)
+		}
+	}
+	slices.Sort(hosts)
+	if !slices.Equal(hosts, []string{"api.anthropic.com", "claude.ai"}) {
+		t.Fatalf("rules: %+v", rules)
+	}
+
+	rec = do(h, "POST", testOrigin+"/api/environments/"+env.ID+"/teammates", `{"name":"Bo","harness":"claude","providerId":"`+keyed.ID+`","model":"claude-sonnet-4-5","allowClaude":true}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("allowClaude on an API key: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(h, "POST", testOrigin+"/api/environments/"+env.ID+"/teammates", `{"name":"Cy","harness":"claude","providerId":"`+prov.ID+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("without: %d %s", rec.Code, rec.Body)
+	}
+	if after, _ := s.Store.Rules(context.Background(), env.ID); len(after) != len(rules) {
+		t.Fatalf("rules without consent: %+v", after)
+	}
+}
