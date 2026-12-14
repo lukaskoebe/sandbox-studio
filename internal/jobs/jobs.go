@@ -157,7 +157,9 @@ func (s *Service) Start(ctx context.Context) {
 		s.resendNews(ctx)
 	})
 	if s.Bus != nil {
-		s.wg.Go(func() { s.follow(ctx) })
+		// Subscribed here, not in the goroutine: a computer that stops right after Start is heard.
+		ch, stop := s.Bus.Subscribe()
+		s.wg.Go(func() { s.follow(ctx, ch, stop) })
 	}
 }
 
@@ -165,9 +167,11 @@ func (s *Service) Start(ctx context.Context) {
 func (s *Service) Wait() { s.wg.Wait() }
 
 // follow ends the jobs of computers as they stop.
-func (s *Service) follow(ctx context.Context) {
-	for ctx.Err() == nil {
-		ch, stop := s.Bus.Subscribe()
+func (s *Service) follow(ctx context.Context, ch <-chan events.Event, stop func()) {
+	for first := true; ctx.Err() == nil; first = false {
+		if !first {
+			ch, stop = s.Bus.Subscribe()
+		}
 		for open := true; open; {
 			select {
 			case <-ctx.Done():
