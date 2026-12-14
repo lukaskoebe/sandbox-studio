@@ -53,7 +53,7 @@ var tierLists = map[remote.Tier][]string{
 		"getDoctor", "getHostDisk", "getAutostart", "getSSHAccess", "getSSHAgent", "getGitSigning", "getHostGitIdentity", "getTrackers", "getUpdates", "getCurated",
 		"getOnboarding", "getSetup", "getChatStepsSetting", "getTerminalSetting", "getPreviewSetting", "getNotifyElsewhere",
 		// remote access
-		"getRemoteAccess", "listRemoteDevices", "listRemoteLog",
+		"getRemoteAccess", "getRemoteUnticked", "listRemoteDevices", "listRemoteLog",
 	},
 	remote.Steer: {
 		// chats

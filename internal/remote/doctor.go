@@ -87,7 +87,7 @@ func (s *Server) Checks(ctx context.Context) []doctor.Check {
 			nameCheck.Message += " A .local name works on the local network only, not over a VPN."
 		}
 		if _, err := netip.ParseAddr(first); err != nil {
-			if v6 := s.lookup6(ctx, first); len(v6) > 0 {
+			if v6 := routable6(s.lookup6(ctx, first)); len(v6) > 0 {
 				nameCheck.Message += fmt.Sprintf(" %s also resolves to IPv6 addresses (%s), which remote access doesn't listen on: a client that tries those first may fail.",
 					first, joinAddrs(v6))
 			}
@@ -155,12 +155,14 @@ type UntickedNetwork struct {
 
 // Unticked lists, while remote access is on and listens nowhere, the networks this computer is
 // on now that it could listen on and that aren't ticked: a laptop on another Wi-Fi, or a
-// router that hands out another subnet. Nil otherwise.
+// router that hands out another subnet. Nil otherwise, and while the listener hasn't been
+// set up yet or rebinds. Cheap: off, it lists nothing; on, the interfaces, no DNS.
 func (s *Server) Unticked() []UntickedNetwork {
 	s.mu.Lock()
 	set, ca, off, listening, problems := s.settings, s.ca, s.Off, len(s.listeners), len(s.problems)
+	settled := s.applied && s.applying == 0
 	s.mu.Unlock()
-	if off || ca == nil || !set.on() || listening > 0 || problems > 0 {
+	if off || ca == nil || !set.on() || listening > 0 || problems > 0 || !settled {
 		return nil
 	}
 	list, err := s.interfaces()
@@ -191,6 +193,18 @@ func describeUnticked(list []UntickedNetwork) string {
 		return strings.Join(out[:len(out)-1], ", ") + " and " + out[len(out)-1]
 	}
 	return strings.Join(out, "")
+}
+
+// routable6 keeps the global and unique local IPv6 addresses: a link-local one, which Avahi
+// announces for every interface, no client on the network tries first.
+func routable6(list []netip.Addr) []netip.Addr {
+	var out []netip.Addr
+	for _, a := range list {
+		if a.Is6() && a.IsGlobalUnicast() {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 func joinAddrs(list []netip.Addr) string {

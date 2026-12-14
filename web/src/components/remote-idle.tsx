@@ -16,8 +16,10 @@ const dismissKey = "studio.remote-idle-notice"
  */
 export function RemoteIdleNotice({ env }: { env: string }) {
   const device = useOnDevice()
-  const access = $api.useQuery("get", "/api/remote", {}, { enabled: !device })
-  const unticked = access.data?.unticked ?? []
+  // A cheap call: off, Studio lists nothing; on, the interfaces, and looks up no name.
+  const unticked =
+    $api.useQuery("get", "/api/remote/unticked", {}, { enabled: !device }).data
+      ?.networks ?? []
   const key = unticked.map((n) => `${n.interface} ${n.subnet}`).join(", ")
   const [dismissed, setDismissed] = useState(() => {
     try {

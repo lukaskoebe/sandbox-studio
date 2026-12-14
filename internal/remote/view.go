@@ -42,8 +42,6 @@ type Access struct {
 	CAQR            string       `json:"caQr,omitempty" doc:"QR 1 as SVG: the address of the CA's page, for a phone's camera"`
 	OwnCert         *OwnCertView `json:"ownCert,omitempty" doc:"Your own certificate, such as tailscale cert's for a tailnet name; absent without one"`
 	Devices         int          `json:"devices"`
-	// Unticked is set while remote access is on but listens nowhere: Home says so.
-	Unticked []UntickedNetwork `json:"unticked" nullable:"false" doc:"While remote access is on but listens on no network: the networks this computer is on now that aren't ticked"`
 }
 
 // CAView is the CA as Settings shows it.
@@ -67,13 +65,9 @@ func (s *Server) View(ctx context.Context) (Access, error) {
 	if err != nil {
 		return Access{}, err
 	}
-	unticked := s.Unticked()
-	if unticked == nil {
-		unticked = []UntickedNetwork{}
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := Access{Unticked: unticked,
+	v := Access{
 		On: len(s.listeners) > 0, OffByFlag: s.Off, URL: s.urlLocked(), Names: slices.Clone(s.names), Listening: []string{}, Problems: []string{},
 		Settings: s.settings, DefaultPort: s.DefaultPort, Interfaces: ifs, Hostname: d.host, RouterName: s.routerName,
 		Domains: d.domains, Devices: len(devices),

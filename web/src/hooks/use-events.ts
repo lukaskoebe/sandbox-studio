@@ -8,6 +8,7 @@ const stale: Record<string, string[]> = {
   // A device paired, was revoked or seen from a new address, or remote access changed.
   remote: [
     "/api/remote",
+    "/api/remote/unticked",
     "/api/remote/devices",
     "/api/remote/log",
     "/api/remote/pairings/{id}",

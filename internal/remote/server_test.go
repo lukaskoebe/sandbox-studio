@@ -889,9 +889,21 @@ func TestRouterNameOutlivesItsSearchDomain(t *testing.T) {
 
 	// It stops resolving: no longer served, still remembered, as the router may answer again.
 	lookup := ts.Lookup
+	var amu sync.Mutex
 	answer := map[string][]netip.Addr{"testhost.lan": nil}
+	setAnswer := func(name string, addrs ...string) {
+		amu.Lock()
+		defer amu.Unlock()
+		answer[name] = nil
+		for _, a := range addrs {
+			answer[name] = append(answer[name], netip.MustParseAddr(a))
+		}
+	}
 	ts.Lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
-		if a, ok := answer[host]; ok {
+		amu.Lock()
+		a, ok := answer[host]
+		amu.Unlock()
+		if ok {
 			return a, nil
 		}
 		return lookup(ctx, host)
@@ -906,15 +918,76 @@ func TestRouterNameOutlivesItsSearchDomain(t *testing.T) {
 	if !slices.Equal(known, []string{"testhost.lan"}) {
 		t.Fatalf("known %v", known)
 	}
-	// It leads to another computer now: forgotten.
-	answer["testhost.lan"] = []netip.Addr{netip.MustParseAddr("10.1.2.99")}
-	ts.reresolve(t)
-	ts.mu.Lock()
-	known = slices.Clone(ts.knownNames)
-	ts.mu.Unlock()
-	if len(known) != 0 || slices.Contains(ts.listenerNames(), "testhost.lan") {
-		t.Fatalf("elsewhere: known %v, names %v", known, ts.listenerNames())
+	knownNow := func() []string {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		return slices.Clone(ts.knownNames)
 	}
+	// It leads to this computer's Docker bridge: still this computer, kept.
+	setAnswer("testhost.lan", "172.17.0.1")
+	for range forgetAfter + 1 {
+		ts.reresolve(t)
+	}
+	if !slices.Equal(knownNow(), []string{"testhost.lan"}) {
+		t.Fatalf("on another of this computer's networks: known %v", knownNow())
+	}
+	// It leads to another computer: kept through one stale answer, and an unanswered lookup
+	// between starts the count over.
+	setAnswer("testhost.lan", "10.1.2.99")
+	for range forgetAfter - 1 {
+		ts.reresolve(t)
+	}
+	setAnswer("testhost.lan")
+	ts.reresolve(t)
+	setAnswer("testhost.lan", "10.1.2.99")
+	for range forgetAfter - 1 {
+		ts.reresolve(t)
+	}
+	if !slices.Equal(knownNow(), []string{"testhost.lan"}) || slices.Contains(ts.listenerNames(), "testhost.lan") {
+		t.Fatalf("elsewhere, not long enough: known %v, names %v", knownNow(), ts.listenerNames())
+	}
+	// forgetAfter answers in a row: forgotten.
+	ts.reresolve(t)
+	if len(knownNow()) != 0 {
+		t.Fatalf("elsewhere: known %v", knownNow())
+	}
+}
+
+// A slow DNS server holds up the listener's names by lookupWithin at most, not per name.
+func TestSlowLookupsAreBounded(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ts.turnOn(t)
+	ts.mu.Lock()
+	ts.knownNames = []string{"a.lan", "b.lan", "c.lan", "d.lan"}
+	ts.mu.Unlock()
+	ts.Lookup = func(ctx context.Context, _ string) ([]netip.Addr, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	start := time.Now()
+	ts.reresolve(t)
+	if took := time.Since(start); took > lookupWithin+time.Second {
+		t.Fatalf("a round of lookups took %v", took)
+	}
+	// Meanwhile applyMu is free: an apply doesn't hold it across its lookups.
+	ts.mu.Lock()
+	ts.resolvedOn = ""
+	ts.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ts.apply(context.Background())
+	}()
+	time.Sleep(200 * time.Millisecond)
+	t0 := time.Now()
+	ts.applyMu.Lock()
+	waited := time.Since(t0)
+	ts.applyMu.Unlock()
+	if waited > time.Second {
+		t.Fatalf("applyMu waited %v on the lookups", waited)
+	}
+	<-done
 }
 
 // TestLocalNameElsewhereIsNotPreferred: <hostname>.local that resolves here to a Docker
@@ -947,7 +1020,7 @@ func TestLocalNameElsewhereIsNotPreferred(t *testing.T) {
 	// Resolving to this computer, it is the name again, and the doctor says to which address.
 	ts.Lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
 		if host == "testhost.local" {
-			return []netip.Addr{netip.MustParseAddr("10.1.2.3"), netip.MustParseAddr("fd00::3")}, nil
+			return []netip.Addr{netip.MustParseAddr("10.1.2.3"), netip.MustParseAddr("fd00::3"), netip.MustParseAddr("fe80::3")}, nil
 		}
 		return nil, nil
 	}
@@ -957,7 +1030,17 @@ func TestLocalNameElsewhereIsNotPreferred(t *testing.T) {
 	}
 	check = checkOf(ts.Checks(ctx), "remote-name")
 	if check.Status != doctor.OK || !strings.Contains(check.Message, "testhost.local resolves to 10.1.2.3, this computer.") ||
-		!strings.Contains(check.Message, "also resolves to IPv6 addresses (fd00::3), which remote access doesn't listen on") {
+		!strings.Contains(check.Message, "also resolves to IPv6 addresses (fd00::3), which remote access doesn't listen on") || strings.Contains(check.Message, "fe80") {
+		t.Fatalf("name check: %+v", check)
+	}
+	// A link-local IPv6 address only, as Avahi announces for every interface: no note.
+	ts.Lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
+		if host == "testhost.local" {
+			return []netip.Addr{netip.MustParseAddr("10.1.2.3"), netip.MustParseAddr("fe80::3")}, nil
+		}
+		return nil, nil
+	}
+	if check := checkOf(ts.Checks(ctx), "remote-name"); strings.Contains(check.Message, "IPv6") {
 		t.Fatalf("name check: %+v", check)
 	}
 	// Resolving elsewhere while it is the name the owner chose: the doctor names both sides.
@@ -983,8 +1066,8 @@ func TestDoctorNamesTheUntickedNetwork(t *testing.T) {
 	ts := newTestServer(t, app, tier)
 	ctx := context.Background()
 	ts.turnOn(t)
-	if v, _ := ts.View(ctx); len(v.Unticked) != 0 {
-		t.Fatalf("listening: unticked %v", v.Unticked)
+	if list := ts.Unticked(); len(list) != 0 {
+		t.Fatalf("listening: unticked %v", list)
 	}
 	ts.net.set("wlan0", "10.9.0.5/24")
 	ts.apply(ctx)
@@ -994,10 +1077,20 @@ func TestDoctorNamesTheUntickedNetwork(t *testing.T) {
 		!strings.Contains(check.Fix, "Tick it in Settings → Remote access") {
 		t.Fatalf("addresses check: %+v", check)
 	}
-	v, err := ts.View(ctx)
-	if err != nil || len(v.Unticked) != 1 || v.Unticked[0].Subnet != "10.9.0.0/24" || v.Unticked[0].Interface != "wlan0" {
-		t.Fatalf("unticked %+v, %v", v.Unticked, err)
+	list := ts.Unticked()
+	if len(list) != 1 || list[0].Subnet != "10.9.0.0/24" || list[0].Interface != "wlan0" {
+		t.Fatalf("unticked %+v", list)
 	}
+	// While an apply is under way, as the listener rebinds, Home hears nothing yet.
+	ts.mu.Lock()
+	ts.applying++
+	ts.mu.Unlock()
+	if list := ts.Unticked(); list != nil {
+		t.Fatalf("mid-apply: unticked %+v", list)
+	}
+	ts.mu.Lock()
+	ts.applying--
+	ts.mu.Unlock()
 	// Off the network altogether: nothing to tick.
 	ts.net.set("wlan0")
 	ts.apply(ctx)

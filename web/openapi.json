@@ -90,13 +90,6 @@
             "description": "The DNS suffix to put in a new CA: the network's domain, such as lan",
             "type": "string"
           },
-          "unticked": {
-            "description": "While remote access is on but listens on no network: the networks this computer is on now that aren't ticked",
-            "items": {
-              "$ref": "#/components/schemas/UntickedNetwork"
-            },
-            "type": "array"
-          },
           "url": {
             "description": "The address devices open, by the name they should use",
             "type": "string"
@@ -119,8 +112,7 @@
           "hostname",
           "domains",
           "suggestedSuffix",
-          "devices",
-          "unticked"
+          "devices"
         ],
         "type": "object"
       },
@@ -22177,6 +22169,22 @@
         ],
         "type": "object"
       },
+      "UntickedOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "networks": {
+            "description": "The networks this computer is on now that aren't ticked; empty while remote access is off, listens somewhere, or rebinds",
+            "items": {
+              "$ref": "#/components/schemas/UntickedNetwork"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "networks"
+        ],
+        "type": "object"
+      },
       "UpdateInBody": {
         "additionalProperties": false,
         "properties": {
@@ -43920,6 +43928,38 @@
           "remote"
         ],
         "x-studio-tier": "local"
+      }
+    },
+    "/api/remote/unticked": {
+      "get": {
+        "description": "While remote access is on but listens on no network, the networks this computer is on now that aren't ticked: Home's notice. Cheap: it lists the interfaces, and looks up no name.",
+        "operationId": "getRemoteUnticked",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UntickedOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/secret-kinds": {

@@ -623,12 +623,16 @@ Built on 2026-12-07, beside the client half above.
   2026-12-14 the router's names the listener used are kept (setting `remote-access-names`):
   a lease without a search domain (`search .`) no longer drops the name devices paired on,
   which the guard then answered with 421. A kept name is served while it resolves to a bound
-  address, left out while it resolves to nothing, and forgotten once it resolves elsewhere.
+  address, left out while it resolves to nothing or to another of the host's addresses, and
+  forgotten after 3 lookups in a row send it to an address none of the host's interfaces has.
+  The lookups of a round run at once, 3 s all told, before apply takes its lock.
   `<host>.local` that resolves only to addresses the listener doesn't bind (Avahi announcing a
   Docker bridge) goes after the addresses. The doctor's name check says which addresses the
   name resolves to, notes IPv6 ones the IPv4-only listener doesn't take, and while remote
   access listens nowhere names the unticked network the host is on; Home shows the same
-  (`unticked` on `GET /api/remote`). So with
+  (`GET /api/remote/unticked`, which lists interfaces only, and nothing while remote access is
+  off, before the listener's first apply or during one). The IPv6 note leaves out link-local
+  addresses. So with
   the Name field empty, the URL and the QR codes move to the tailnet name, and devices open
   Studio without its CA. The Name field also takes a name only the own certificate covers
   (one the CA's constraints don't), and loses it again when the certificate goes.
