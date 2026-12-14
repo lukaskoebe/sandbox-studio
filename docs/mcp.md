@@ -37,10 +37,33 @@ JSON, which is one of:
 - A `server.json` of the MCP registry with `remotes`: `streamable-http` or `sse`, and its
   `headers` and URL `variables` as fields.
 - A Claude-style `mcpServers` entry with one server of `type` `http` or `sse`, and `url` and
-  `headers`. A header's `${VAR}` becomes a secret field named `VAR`. A header with a literal
-  value becomes a secret field whose value the JSON already holds.
+  `headers`. Its header values convert as [Claude-style values](#claude-style-values) do.
 - A package: a `server.json` with `packages`, or a Claude-style entry with a `command`. These
   are [local servers](#local-servers).
+
+### Claude-style values
+
+A Claude-style entry's header and `env` values become the server.json's (`claudeValue`):
+
+- Each `${VAR}` (or `${VAR:-default}`) in a value is a field named `VAR`, secret when its name or
+  the header's or variable's looks like a secret's (`secretByName`: a word of it is key, token,
+  secret, password, auth, authorization, credential, cookie, pass or pwd).
+- An empty value is a field of the entry's name, secret by that name.
+- A value written out is the header's or variable's own, as a server.json `value` is: no field,
+  no secret, shown in the command. One whose name looks secret, or whose value has a credential's
+  shape (`Bearer …`, `ghp_…`, `sk-…`, a private key), is a secret field instead, whose value the
+  JSON holds (the parse's `given`); so is one with a `{name}` part, which a server.json would
+  read as a field, though not secret.
+
+`secretFields` (`{"FIELD": true|false}`) on `POST /mcp` and `PATCH /mcp/{id}` switches a field of
+an environment variable or a header between a secret and a plain value, whatever the server.json
+says, by rewriting the server's copy of it (`switchSecret`); a field that also goes on the
+command line or in the URL can't be secret (422). On `PATCH`, a field turning secret moves its
+value into a new studio-only secret, and one turning plain takes the value of the secret Studio
+made for it, which goes; a secret of the user's own isn't copied out of the vault, so that
+field needs its value in `values` (422). The web form and the server's Setup show the switch as
+**Value** / **Secret** next to such a field, and Setup notes a secret field whose name isn't a
+secret's (`secretName` false), as servers set up before this rule keep a host or a port.
 
 Studio refuses plain `http://`, a user name or password in the URL, and the headers Studio sets
 itself, such as `Host`. The slug comes from the name, and `studio` is taken: it is Studio's own
@@ -253,8 +276,11 @@ Towards the server:
   addresses only, as the gateway does for a computer, and follows a redirect only to the same
   origin.
 - A connection gets 30 seconds, a call 4 minutes. A result over 256 KiB is dropped, and the
-  agent gets an error asking for less. Secret values of four characters or more are masked in
-  results and errors, also as JSON escapes them.
+  agent gets an error asking for less. Secret values are masked in results and errors, also as JSON
+  escapes them, except one too weak to tell from ordinary text (`weakSecret`): shorter than 8
+  characters, a number or a boolean. Masking `true` or `993` would break a result's JSON, which
+  is then dropped whole, so Studio leaves such a value as it is and logs once per server and
+  field that it can't mask it.
 
 ## Signing in
 
@@ -353,8 +379,8 @@ and a call over a minute after the last publish `mcp`, so the page stays current
 - A Claude-style entry whose `command` is `npx` or `uvx`, with an exact version: `pkg@1.2.3`, or
   for `uvx` also `pkg==1.2.3`. `npx -p` and `uvx --from` pick a program of the package. Studio
   refuses any other command, a range or `latest`, and options it doesn't know, such as
-  `--registry`. The other `args` are the program's arguments, where `${VAR}` is a field. Each
-  `env` entry is a secret field: `${VAR}` names it, and a literal value is one the JSON holds.
+  `--registry`. The other `args` are the program's arguments, where `${VAR}` is a field, never
+  secret. Its `env` values convert as [Claude-style values](#claude-style-values) do.
 
 A secret never goes on a command line: a `server.json` argument with `isSecret` is refused. So is
 an env name the guest sets itself, such as `PATH` or `NODE_OPTIONS`.
@@ -1208,7 +1234,7 @@ Under `/api/environments/{env}`:
 |---|---|
 | `GET /mcp`, `POST /mcp` | list; set up from `json`, `template` or `registry` with `values`, `secretIds`, `assignAll`, `sandboxIds`, and for a package `package` (which one), `placeholders` and `companions` |
 | `POST /mcp/parse` | reads a source for the form: the suggested slug and title, the environment's next free ones ([Instances](#setting-a-server-up)), the remotes and packages with their fields, which fields the JSON already filled, a package's `command`, or why it can't be used (`unusable`). Echoes no value |
-| `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds`, `placeholders`, `companions` (the whole list), `scripting`, `limits` (`{reads, writes, day}`, 0 the default) and a package server's `stopIdleMinutes` ([Stop when idle for](#local-servers)). A server has `limitDefaults`, `scriptingDefaults` and `effectiveLimits`. A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts`, `installing`, `companions`, `companionStates` (each one's `state`, `code`, `error`, `restarts`, `started`, `next`, `program` and `sha256`) and `stopIdleMinutes`, and in `GET` alone `broker` (`state`, `processes`, `stopsAt`, `heldBy`) |
+| `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds`, `secretFields`, `placeholders`, `companions` (the whole list), `scripting`, `limits` (`{reads, writes, day}`, 0 the default) and a package server's `stopIdleMinutes` ([Stop when idle for](#local-servers)). A server has `limitDefaults`, `scriptingDefaults` and `effectiveLimits`. A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts`, `installing`, `companions`, `companionStates` (each one's `state`, `code`, `error`, `restarts`, `started`, `next`, `program` and `sha256`) and `stopIdleMinutes`, and in `GET` alone `broker` (`state`, `processes`, `stopsAt`, `heldBy`) |
 | `POST /mcp/{id}/install` | reinstalls a package server: 202; 409 while an install runs, 422 for a remote server |
 | `POST /mcp/{id}/stop` | **Stop now**: stops a package server's broker VM with its processes: 204; 409 while an install runs, 422 for a remote server or while a companion in `keep` mode holds the VM up |
 | `GET /mcp/{id}/log` | a package server's last install output (`install`), and its processes' stderr while the broker runs (`processes`, by computer) |
