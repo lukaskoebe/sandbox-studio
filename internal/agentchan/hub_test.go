@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,13 +22,24 @@ import (
 
 // fakeGuest dials the hub socket and answers like a minimal studio-agent. Configurations it
 // receives go to configs.
+// hangUpConn shuts its sending side before it closes, as the hub does (conn.hangUp): closing
+// a Unix socket on Windows can cancel its pending read without telling the other end.
+type hangUpConn struct{ net.Conn }
+
+func (c hangUpConn) Close() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
+	}
+	return c.Conn.Close()
+}
+
 func fakeGuest(t *testing.T, path string, configs chan<- agentproto.Config) *yamux.Session {
 	t.Helper()
 	nc, err := Dial(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sess, err := yamux.Client(nc, nil)
+	sess, err := yamux.Client(hangUpConn{nc}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -546,7 +558,7 @@ func TestHubHelloLimits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sess, err := yamux.Client(nc, nil)
+		sess, err := yamux.Client(hangUpConn{nc}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -605,7 +617,7 @@ func homeFilesGuest(t *testing.T, path, v string, comments bool, got chan<- []ag
 	if err != nil {
 		t.Fatal(err)
 	}
-	sess, err := yamux.Client(nc, nil)
+	sess, err := yamux.Client(hangUpConn{nc}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

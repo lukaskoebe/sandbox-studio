@@ -132,7 +132,7 @@ func newControlTestHarness(t *testing.T) *controlTestHarness {
 	if err != nil {
 		t.Fatalf("dial fake guest socket: %v", err)
 	}
-	session, err := yamux.Client(nc, nil)
+	session, err := yamux.Client(hangUpConn{nc}, nil)
 	if err != nil {
 		_ = nc.Close()
 		t.Fatalf("start fake guest yamux: %v", err)
