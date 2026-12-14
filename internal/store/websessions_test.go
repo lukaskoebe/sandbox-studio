@@ -28,6 +28,15 @@ func TestWebSessions(t *testing.T) {
 	if err != nil || len(list) != 3 || list[0].ID != "a" || list[0].Host != "127.0.0.1:7878" || list[0].UserAgent != "Firefox" || !list[0].ExpiresAt.Equal(now.Add(30*24*time.Hour)) {
 		t.Fatalf("sessions = %+v, %v", list, err)
 	}
+	if !list[0].LastUsedAt.IsZero() {
+		t.Fatalf("a session never used has a last use: %v", list[0].LastUsedAt)
+	}
+	if err := s.TouchWebSession(ctx, "a", now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.WebSessions(ctx, now); !list[0].LastUsedAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("last use = %v", list[0].LastUsedAt)
+	}
 	if err := s.DeleteWebSessions(ctx, "b"); err != nil {
 		t.Fatal(err)
 	}

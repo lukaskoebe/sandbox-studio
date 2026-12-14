@@ -46,6 +46,29 @@ func TestSignOutEverywhere(t *testing.T) {
 		t.Fatalf("sessions = %d %s", rec.Code, rec.Body)
 	}
 
+	// One session signs out another; a session that is gone is a 404.
+	third := login()
+	rec = call("GET", "/api/system/sessions", mine)
+	if json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list.Sessions) != 3 || !list.Sessions[0].Current {
+		t.Fatalf("sessions = %s", rec.Body)
+	}
+	theirs := list.Sessions[1].ID
+	if rec := call("POST", "/api/system/sessions/"+theirs+"/sign-out", mine); rec.Code != http.StatusNoContent {
+		t.Fatalf("sign out one = %d %s", rec.Code, rec.Body)
+	}
+	if rec := call("POST", "/api/system/sessions/"+theirs+"/sign-out", mine); rec.Code != http.StatusNotFound {
+		t.Fatalf("sign out a gone one = %d %s", rec.Code, rec.Body)
+	}
+	ok := 0
+	for _, c := range []string{other, third} {
+		if call("GET", "/api/environments", c).Code == http.StatusOK {
+			ok++
+		}
+	}
+	if ok != 1 || call("GET", "/api/environments", mine).Code != http.StatusOK {
+		t.Fatalf("after signing one out: %d of the others still on", ok)
+	}
+
 	rec = call("POST", "/api/system/sessions/sign-out-everywhere", mine)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"ended":2`) {
 		t.Fatalf("sign out everywhere = %d %s", rec.Code, rec.Body)

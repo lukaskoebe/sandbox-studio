@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -57,26 +58,41 @@ func scanReminder(row interface{ Scan(...any) error }) (Reminder, error) {
 	return r, nil
 }
 
-// SetReminder adds r, pending, in place of its chat's pending reminder, which it returns
-// cancelled (nil for none).
-func (s *Store) SetReminder(ctx context.Context, r Reminder) (Reminder, *Reminder, error) {
+// ErrReminderLimit is AddReminder's answer for a chat that holds its limit of pending
+// reminders already.
+var ErrReminderLimit = errors.New("the chat holds its limit of pending reminders")
+
+// AddReminder adds r, pending, beside its chat's pending reminders, at most limit of them (0 is
+// no limit). With replace, the chat's pending reminder of that ID ends cancelled in its place,
+// and comes back (ErrNotFound if the chat has no such pending one).
+func (s *Store) AddReminder(ctx context.Context, r Reminder, replace string, limit int) (Reminder, *Reminder, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return r, nil, err
 	}
 	defer tx.Rollback()
 	var replaced *Reminder
-	old, err := scanReminder(tx.QueryRowContext(ctx, "SELECT "+reminderCols+reminderFrom+" WHERE r.chat_id = ? AND r.state = 'pending'", r.ChatID))
-	switch {
-	case err == nil:
+	if replace != "" {
+		old, err := scanReminder(tx.QueryRowContext(ctx, "SELECT "+reminderCols+reminderFrom+" WHERE r.chat_id = ? AND r.id = ? AND r.state = 'pending'",
+			r.ChatID, replace))
+		if err != nil {
+			return r, nil, err
+		}
 		old.State, old.Reason, old.EndedAt = ReminderCancelled, "replaced by a newer one", r.CreatedAt
 		if _, err := tx.ExecContext(ctx, "UPDATE chat_reminders SET state = ?, reason = ?, ended_at = ? WHERE id = ?",
 			old.State, old.Reason, old.EndedAt.Unix(), old.ID); err != nil {
 			return r, nil, err
 		}
 		replaced = &old
-	case !errors.Is(err, ErrNotFound):
-		return r, nil, err
+	}
+	if limit > 0 {
+		var n int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM chat_reminders WHERE chat_id = ? AND state = 'pending'", r.ChatID).Scan(&n); err != nil {
+			return r, nil, err
+		}
+		if n >= limit {
+			return r, nil, ErrReminderLimit
+		}
 	}
 	r.State, r.Reason = ReminderPending, ""
 	if _, err := tx.ExecContext(ctx, `INSERT INTO chat_reminders (id, environment_id, sandbox_id, chat_id, note, created_at, due_at, state)
@@ -129,9 +145,9 @@ func (s *Store) Reminders(ctx context.Context, envID string, f ReminderFilter, l
 }
 
 // DueReminders lists the pending reminders whose time came by at, in every environment,
-// oldest first.
+// oldest first; a chat's come one after another, soonest first.
 func (s *Store) DueReminders(ctx context.Context, at time.Time) ([]Reminder, error) {
-	return s.queryReminders(ctx, "SELECT "+reminderCols+reminderFrom+" WHERE r.state = 'pending' AND r.due_at <= ? ORDER BY r.due_at", at.Unix())
+	return s.queryReminders(ctx, "SELECT "+reminderCols+reminderFrom+" WHERE r.state = 'pending' AND r.due_at <= ? ORDER BY r.due_at, r.rowid", at.Unix())
 }
 
 func (s *Store) queryReminders(ctx context.Context, q string, args ...any) ([]Reminder, error) {
@@ -185,10 +201,18 @@ func (s *Store) SetReminderReason(ctx context.Context, id, reason string) error 
 	return err
 }
 
-// SetReminderDue moves a pending reminder's time to at, for the e2e suite.
-func (s *Store) SetReminderDue(ctx context.Context, envID, id string, at time.Time) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE chat_reminders SET due_at = ? WHERE environment_id = ? AND id = ? AND state = 'pending'",
-		at.Unix(), envID, id)
+// SetRemindersDue moves pending reminders' time to at, in one statement, for the e2e suite.
+// ErrNotFound if none of them is pending.
+func (s *Store) SetRemindersDue(ctx context.Context, envID string, ids []string, at time.Time) error {
+	if len(ids) == 0 {
+		return ErrNotFound
+	}
+	args := []any{at.Unix(), envID}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE chat_reminders SET due_at = ? WHERE environment_id = ? AND id IN (?"+
+		strings.Repeat(", ?", len(ids)-1)+") AND state = 'pending'", args...)
 	if err != nil {
 		return err
 	}

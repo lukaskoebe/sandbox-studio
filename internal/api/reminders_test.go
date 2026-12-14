@@ -28,8 +28,8 @@ func TestReminders(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	r, _, err := s.Store.SetReminder(ctx, store.Reminder{ID: store.NewID(), EnvironmentID: env.ID, SandboxID: sb.ID, ChatID: c.ID,
-		Note: "check the deploy", CreatedAt: now, DueAt: now.Add(20 * time.Minute)})
+	r, _, err := s.Store.AddReminder(ctx, store.Reminder{ID: store.NewID(), EnvironmentID: env.ID, SandboxID: sb.ID, ChatID: c.ID,
+		Note: "check the deploy", CreatedAt: now, DueAt: now.Add(20 * time.Minute)}, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

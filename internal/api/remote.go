@@ -75,6 +75,25 @@ func (s *Server) registerRemote(api huma.API) {
 		return &struct{ Body remote.Access }{v}, remoteError(err)
 	})
 
+	type untickedOut struct {
+		Body struct {
+			Networks []remote.UntickedNetwork `json:"networks" nullable:"false" doc:"The networks this computer is on now that aren't ticked; empty while remote access is off, listens somewhere, or rebinds"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "getRemoteUnticked", Method: http.MethodGet, Path: "/api/remote/unticked", Tags: []string{"remote"},
+		Description: "While remote access is on but listens on no network, the networks this computer is on now that aren't ticked: Home's notice. Cheap: it lists the interfaces, and looks up no name.",
+	}, func(ctx context.Context, _ *struct{}) (*untickedOut, error) {
+		out := &untickedOut{}
+		out.Body.Networks = []remote.UntickedNetwork{}
+		if s.Remote != nil {
+			if list := s.Remote.Unticked(); list != nil {
+				out.Body.Networks = list
+			}
+		}
+		return out, nil
+	})
+
 	type updateIn struct {
 		Body struct {
 			remote.Settings

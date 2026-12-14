@@ -5209,6 +5209,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/remote/unticked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description While remote access is on but listens on no network, the networks this computer is on now that aren't ticked: Home's notice. Cheap: it lists the interfaces, and looks up no name. */
+        get: operations["getRemoteUnticked"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/secret-kinds": {
         parameters: {
             query?: never;
@@ -5570,6 +5587,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/sessions/{id}/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End one browser session on this computer
+         * @description Ends one session a login link started, as its own logout would: that browser, app or command needs a new login link. Its event streams and terminals close now. Only on the host.
+         */
+        post: operations["signOutWebSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/shutdown": {
         parameters: {
             query?: never;
@@ -5734,7 +5771,7 @@ export interface components {
             leafExpires?: string;
             /** @description The addresses listened on, with the port */
             listening: string[];
-            /** @description The names the listener answers: the one devices should use first, then <hostname>.local, each address, and your own certificate's names */
+            /** @description The names the listener answers: the one devices should use first, the router's other names for this computer, <hostname>.local, each address, and your own certificate's names */
             names: string[];
             /** @description Studio was started with -remote=off: the listener stays closed whatever the settings say */
             offByFlag: boolean;
@@ -8188,6 +8225,8 @@ export interface components {
         };
         FromReminder: {
             id: string;
+            /** @description All the reminders the message carries, when several came due together */
+            ids?: string[] | null;
             /**
              * Format: date-time
              * @description When the agent set it
@@ -12614,7 +12653,7 @@ export interface components {
             writes: number;
         };
         SessionsOutBody: {
-            /** @description The sessions that haven't expired, oldest first */
+            /** @description The sessions that haven't expired: the asking one first, then by last use, latest first */
             sessions: components["schemas"]["WebSession"][];
         };
         SetCheckpointScheduleInBody: {
@@ -13748,6 +13787,18 @@ export interface components {
             /** @description The prompt response's usage, as the agent reports it */
             tokens?: unknown;
         };
+        UntickedNetwork: {
+            /** @description The interface's name, such as wlp4s0 */
+            interface: string;
+            /** @description What it is: Wi-Fi, Ethernet, VPN and the like */
+            label: string;
+            /** @description The network, such as 192.168.1.0/24 */
+            subnet: string;
+        };
+        UntickedOutBody: {
+            /** @description The networks this computer is on now that aren't ticked; empty while remote access is off, listens somewhere, or rebinds */
+            networks: components["schemas"]["UntickedNetwork"][];
+        };
         UpdateInBody: {
             /** @description The name devices use; empty is the router's name for this computer when it has one, else <hostname>.local */
             name?: string;
@@ -14031,6 +14082,11 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
             id: string;
+            /**
+             * Format: date-time
+             * @description When a request last came with it, to 10 minutes
+             */
+            lastUsedAt: string;
             /** @description The browser or program that signed in, as it named itself */
             userAgent: string;
         };
@@ -26802,6 +26858,35 @@ export interface operations {
             };
         };
     };
+    getRemoteUnticked: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UntickedOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listSecretKinds: {
         parameters: {
             query?: never;
@@ -27515,6 +27600,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SignOutOutBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    signOutWebSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The session's ID, from the list */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

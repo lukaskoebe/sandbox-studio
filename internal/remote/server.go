@@ -15,10 +15,12 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
@@ -28,6 +30,17 @@ import (
 const (
 	// settingsKey stores Settings as JSON.
 	settingsKey = "remote-access"
+	// namesKey stores the router's names the listener has used, as a JSON list, latest first:
+	// a DHCP lease without a search domain hides the router's name from discover, while the
+	// router still resolves it and paired devices still open it.
+	namesKey = "remote-access-names"
+	// maxKnownNames bounds the router's names kept.
+	maxKnownNames = 8
+	// forgetAfter is how many lookups in a row must send a kept name to another computer
+	// before it is forgotten.
+	forgetAfter = 3
+	// lookupWithin bounds the lookups of one round of the listener's names, all told.
+	lookupWithin = 3 * time.Second
 	// watchEvery is how often the listener reads the interfaces' addresses again: a new
 	// DHCP lease rebinds it and issues a new leaf.
 	watchEvery = 30 * time.Second
@@ -132,14 +145,32 @@ type Server struct {
 	ownReach   []string // the own certificate's names that resolve to an address the listener binds
 	port       int
 	routerName string // the router's name for the host when one resolves, used or not
-	hostname   string
-	domains    []string
-	resolvedAt time.Time
-	resolvedOn string                      // the addresses and settings the names were found for
-	listeners  map[string]*trackedListener // by address:port
-	problems   map[string]string           // by address:port: why it doesn't listen
-	srv        *http.Server
-	pairs      *limiter
+	// routerAlso are the router's other names for the host that still resolve to the
+	// listener's addresses: ones it used before, served beside routerName.
+	routerAlso []string
+	// knownNames are the router's names the listener has used, latest first (namesKey).
+	knownNames []string
+	// knownMisses counts, per kept name, the lookups in a row that sent it to another
+	// computer.
+	knownMisses map[string]int
+	// applied: the listener was brought in line with the settings once; applying counts the
+	// applies under way. Until the one and during the other, Unticked says nothing, so Home
+	// doesn't flash its notice while the listener rebinds.
+	applied  bool
+	applying int
+	// published: something was published since the last apply ended.
+	published atomic.Bool
+	// localElsewhere: <hostname>.local resolves, here, only to addresses the listener doesn't
+	// bind, such as a Docker bridge's that Avahi announces; it isn't the name devices use then.
+	localElsewhere bool
+	hostname       string
+	domains        []string
+	resolvedAt     time.Time
+	resolvedOn     string                      // the addresses and settings the names were found for
+	listeners      map[string]*trackedListener // by address:port
+	problems       map[string]string           // by address:port: why it doesn't listen
+	srv            *http.Server
+	pairs          *limiter
 	// listenHook opens a socket in tests, after listen's own checks.
 	listenHook func(addrPort string) (net.Listener, error)
 }
@@ -236,8 +267,17 @@ func (s *Server) load(ctx context.Context) error {
 	if err != nil {
 		s.logger().Warn("remote access: can't read its CA; it stays off until a new one is made in Settings", "err", err)
 	}
+	var known []string
+	if raw, err := s.Store.Setting(ctx, namesKey); err == nil {
+		if err := json.Unmarshal(raw, &known); err != nil {
+			s.logger().Warn("remote access: unreadable names it used; it starts over", "err", err)
+			known = nil
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
 	s.mu.Lock()
-	s.settings, s.ca = set, ca
+	s.settings, s.ca, s.knownNames = set, ca, known
 	s.mu.Unlock()
 	return s.loadOwnCert(ctx)
 }
@@ -290,18 +330,76 @@ func (s *Server) discover(ctx context.Context) discovery {
 func (s *Server) lookup(ctx context.Context, host string) []netip.Addr {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if s.Lookup != nil {
-		list, _ := s.Lookup(ctx, host)
-		return list
+	return s.lookupNet(ctx, "ip4", host)
+}
+
+// lookupMany resolves names at once, within lookupWithin all told.
+func (s *Server) lookupMany(ctx context.Context, names []string) map[string][]netip.Addr {
+	ctx, cancel := context.WithTimeout(ctx, lookupWithin)
+	defer cancel()
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	out := map[string][]netip.Addr{}
+	for _, n := range names {
+		mu.Lock()
+		_, seen := out[n]
+		out[n] = nil
+		mu.Unlock()
+		if seen {
+			continue
+		}
+		wg.Go(func() {
+			got := s.lookup(ctx, n)
+			mu.Lock()
+			out[n] = got
+			mu.Unlock()
+		})
 	}
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
+	wg.Wait()
+	return out
+}
+
+// hostAddrs are every IPv4 address of this computer's interfaces, bound or not.
+func (s *Server) hostAddrs() []netip.Addr {
+	list, err := s.interfaces()
 	if err != nil {
 		return nil
 	}
-	for i := range ips {
-		ips[i] = ips[i].Unmap()
+	var out []netip.Addr
+	for _, i := range list {
+		for _, a := range i.Addrs {
+			if ip, err := netip.ParseAddr(a); err == nil {
+				out = append(out, ip)
+			}
+		}
 	}
-	return ips
+	return out
+}
+
+// lookup6 resolves host's IPv6 addresses, which the listener never binds: the doctor says so.
+func (s *Server) lookup6(ctx context.Context, host string) []netip.Addr {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return s.lookupNet(ctx, "ip6", host)
+}
+
+func (s *Server) lookupNet(ctx context.Context, network, host string) []netip.Addr {
+	var ips []netip.Addr
+	if s.Lookup != nil {
+		ips, _ = s.Lookup(ctx, host)
+	} else {
+		var err error
+		if ips, err = net.DefaultResolver.LookupNetIP(ctx, network, host); err != nil {
+			return nil
+		}
+	}
+	var out []netip.Addr
+	for _, ip := range ips {
+		if ip = ip.Unmap(); ip.Is4() == (network == "ip4") {
+			out = append(out, ip)
+		}
+	}
+	return out
 }
 
 // interfaces lists the interfaces, real networks first.
@@ -342,28 +440,66 @@ func (s *Server) wanted(set Settings) ([]netip.Addr, error) {
 
 // apply brings the listener in line with the settings and the interfaces: it opens and
 // closes sockets per address, and issues a new leaf when the names change or the leaf nears
-// its end.
+// its end. It looks the names up before it takes applyMu, so a slow DNS server holds up no
+// other apply; settings that changed meanwhile make it look again.
 func (s *Server) apply(ctx context.Context) {
-	s.applyMu.Lock()
-	defer s.applyMu.Unlock()
+	s.mu.Lock()
+	s.applying++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.applying--
+		last := s.applying == 0
+		s.mu.Unlock()
+		// The pages hear of it again once no apply is under way: what they read during one,
+		// such as Unticked, waits for its end.
+		if last && s.published.Swap(false) {
+			s.publishBus()
+		}
+	}()
+	for range 3 {
+		if s.applyOnce(ctx) {
+			return
+		}
+	}
+}
+
+// applyOnce is one try of apply. It reports false when the settings, the CA or -remote=off
+// changed while it looked the names up, and nothing was applied.
+func (s *Server) applyOnce(ctx context.Context) bool {
 	s.mu.Lock()
 	set, ca, off, started := s.settings, s.ca, s.Off, s.srv != nil
 	s.mu.Unlock()
 	if !started {
-		return // Run applies the settings once it starts
+		return true // Run applies the settings once it starts
 	}
 	if off || ca == nil || !set.on() {
+		s.applyMu.Lock()
+		defer s.applyMu.Unlock()
 		s.closeAll()
-		return
+		s.mu.Lock()
+		s.applied = true
+		s.mu.Unlock()
+		return true
 	}
 	addrs, err := s.wanted(set)
 	if err != nil {
 		s.logger().Warn("remote access: list the network interfaces", "err", err)
-		return
+		return true
 	}
 	now := time.Now()
+	s.applyMu.Lock()
 	s.refreshOwnCert(now)
+	s.applyMu.Unlock()
 	names, router := s.namesFor(ctx, set, ca, addrs, now)
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+	s.mu.Lock()
+	same := s.ca == ca && s.Off == off && reflect.DeepEqual(s.settings, set)
+	s.mu.Unlock()
+	if !same {
+		return false
+	}
 	// Studio's own leaf has the names its CA may sign for; the own certificate the rest.
 	var leafNames []string
 	for _, n := range names {
@@ -387,7 +523,8 @@ func (s *Server) apply(ctx context.Context) {
 			s.logger().Warn("remote access: issue the listener's certificate", "names", leafNames, "err", err)
 			s.closeAllLocked()
 			s.problems = map[string]string{"": err.Error()}
-			return
+			s.applied = true
+			return true
 		}
 		s.leaf, changed = leaf, true
 		s.logger().Info("remote access: new certificate", "names", leafNames, "until", leaf.Leaf.NotAfter.Format(time.DateOnly))
@@ -436,9 +573,11 @@ func (s *Server) apply(ctx context.Context) {
 		changed = true
 	}
 	s.problems = problems
+	s.applied = true
 	if changed {
 		s.publish()
 	}
+	return true
 }
 
 func maps(a, b map[string]string) bool {
@@ -574,10 +713,17 @@ func (c *trackedConn) Close() error {
 }
 
 // namesFor finds the listener's names for addrs: the name devices use first, then the own
-// certificate's names that resolve to addrs, the router's name, <hostname>.local, each address,
-// and the own certificate's other names. A device needs no Studio CA for the own certificate's
-// names, so those that lead here come before the leaf's. It also returns the router's name for
-// the host when one resolves to addrs, whether the CA permits it or not.
+// certificate's names that resolve to addrs, the router's names, <hostname>.local, each
+// address, and the own certificate's other names. A device needs no Studio CA for the own
+// certificate's names, so those that lead here come before the leaf's. It also returns the
+// router's name for the host when one resolves to addrs, whether the CA permits it or not.
+//
+// The router's name is <hostname>.<search domain>, for the domains the network hands out now,
+// and every router's name the listener used before (knownNames) that still resolves to addrs:
+// a lease without a search domain leaves the name devices paired on in place while the router
+// still answers it. A known name is forgotten once it resolves to other addresses.
+// <hostname>.local comes after the addresses when it resolves here to none of addrs only, as
+// on a host whose Docker bridge Avahi announces: devices would be sent there.
 func (s *Server) namesFor(ctx context.Context, set Settings, ca *CA, addrs []netip.Addr, now time.Time) ([]string, string) {
 	s.mu.Lock()
 	own := s.own
@@ -586,25 +732,96 @@ func (s *Server) namesFor(ctx context.Context, set Settings, ca *CA, addrs []net
 	key := fmt.Sprint(addrs, set.Name, exact)
 	s.mu.Lock()
 	fresh := s.resolvedOn == key && time.Since(s.resolvedAt) < resolveEvery && s.hostname != ""
-	host, router, reach := s.hostname, s.routerName, s.ownReach
+	host, router, also, reach, localElsewhere := s.hostname, s.routerName, s.routerAlso, s.ownReach, s.localElsewhere
+	known := slices.Clone(s.knownNames)
 	s.mu.Unlock()
 	if !fresh {
 		d := s.discover(ctx)
-		host, router, reach = d.host, "", nil
+		host, router, also, reach, localElsewhere = d.host, "", nil, nil, false
+		// Every name at once, within lookupWithin all told: a router slow to answer holds up
+		// the listener's names by that much at most.
+		var ask []string
+		if host != "" {
+			for _, dom := range d.domains {
+				ask = append(ask, host+"."+dom)
+			}
+		}
+		if len(addrs) > 0 {
+			ask = append(ask, known...)
+			if host != "" {
+				ask = append(ask, host+".local")
+			}
+		}
+		ask = append(ask, exact...)
+		got := s.lookupMany(ctx, ask)
 		for _, dom := range d.domains {
-			name := host + "." + dom
-			if host != "" && resolvesTo(s.lookup(ctx, name), addrs) {
+			if name := host + "." + dom; host != "" && resolvesTo(got[name], addrs) {
 				router = name
 				break
 			}
 		}
+		var keep []string
+		if router != "" {
+			keep = append(keep, router)
+		}
+		own := s.hostAddrs()
+		misses := map[string]int{}
+		s.mu.Lock()
+		for k, v := range s.knownMisses {
+			misses[k] = v
+		}
+		s.mu.Unlock()
+		for _, n := range known {
+			if n == router {
+				delete(misses, n)
+				continue
+			}
+			if len(addrs) == 0 {
+				keep = append(keep, n) // not listening: nothing to tell
+				continue
+			}
+			switch answer := got[n]; {
+			case resolvesTo(answer, addrs):
+				if router == "" {
+					router = n
+				} else {
+					also = append(also, n)
+				}
+				keep = append(keep, n)
+				delete(misses, n)
+			case len(answer) == 0 || resolvesTo(answer, own):
+				// Unanswered, or this computer on another network: it may lead here again, but
+				// isn't served now.
+				keep = append(keep, n)
+				delete(misses, n)
+			default:
+				// It leads to another computer. Forgotten after forgetAfter such answers in a
+				// row, as a router may hand out a stale answer once.
+				if misses[n]++; misses[n] < forgetAfter {
+					keep = append(keep, n)
+				} else {
+					delete(misses, n)
+				}
+			}
+		}
+		if len(keep) > maxKnownNames {
+			keep = keep[:maxKnownNames]
+		}
+		if host != "" && len(addrs) > 0 {
+			l := got[host+".local"]
+			localElsewhere = len(l) > 0 && !resolvesTo(l, addrs)
+		}
 		for _, n := range exact {
-			if resolvesTo(s.lookup(ctx, n), addrs) {
+			if resolvesTo(got[n], addrs) {
 				reach = append(reach, n)
 			}
 		}
+		if !slices.Equal(keep, known) {
+			s.saveKnownNames(ctx, keep)
+		}
 		s.mu.Lock()
-		s.hostname, s.domains, s.routerName, s.ownReach, s.resolvedOn, s.resolvedAt = host, d.domains, router, reach, key, time.Now()
+		s.hostname, s.domains, s.routerName, s.routerAlso, s.ownReach, s.localElsewhere = host, d.domains, router, also, reach, localElsewhere
+		s.knownNames, s.knownMisses, s.resolvedOn, s.resolvedAt = keep, misses, key, time.Now()
 		s.mu.Unlock()
 	}
 	var names []string
@@ -621,11 +838,17 @@ func (s *Server) namesFor(ctx context.Context, set Settings, ca *CA, addrs []net
 	if router != "" {
 		add(router)
 	}
-	if host != "" {
+	for _, n := range also {
+		add(n)
+	}
+	if host != "" && !localElsewhere {
 		add(host + ".local")
 	}
 	for _, a := range addrs {
 		add(a.String())
+	}
+	if host != "" && localElsewhere {
+		add(host + ".local")
 	}
 	// The own certificate's other names: the Host check takes them, and the certificate's
 	// holder is who controls where they lead.
@@ -633,6 +856,21 @@ func (s *Server) namesFor(ctx context.Context, set Settings, ca *CA, addrs []net
 		add(n)
 	}
 	return names, router
+}
+
+// saveKnownNames keeps the router's names the listener used. A failed write costs only the
+// memory of a name across a restart.
+func (s *Server) saveKnownNames(ctx context.Context, names []string) {
+	if s.Store == nil {
+		return
+	}
+	raw, err := json.Marshal(names)
+	if err == nil {
+		err = s.Store.SetSetting(context.WithoutCancel(ctx), namesKey, raw)
+	}
+	if err != nil {
+		s.logger().Warn("remote access: keep the router's names it used", "err", err)
+	}
 }
 
 func resolvesTo(got, addrs []netip.Addr) bool {
@@ -695,6 +933,11 @@ func (s *Server) urlLocked() string {
 }
 
 func (s *Server) publish() {
+	s.published.Store(true)
+	s.publishBus()
+}
+
+func (s *Server) publishBus() {
 	if s.Bus != nil {
 		s.Bus.Publish(events.Event{Topic: events.TopicRemote})
 	}

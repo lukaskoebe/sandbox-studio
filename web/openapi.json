@@ -50,7 +50,7 @@
             "type": "array"
           },
           "names": {
-            "description": "The names the listener answers: the one devices should use first, then \u003chostname\u003e.local, each address, and your own certificate's names",
+            "description": "The names the listener answers: the one devices should use first, the router's other names for this computer, \u003chostname\u003e.local, each address, and your own certificate's names",
             "items": {
               "type": "string"
             },
@@ -6733,6 +6733,16 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "ids": {
+            "description": "All the reminders the message carries, when several came due together",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "setAt": {
             "description": "When the agent set it",
@@ -18971,7 +18981,7 @@
         "additionalProperties": false,
         "properties": {
           "sessions": {
-            "description": "The sessions that haven't expired, oldest first",
+            "description": "The sessions that haven't expired: the asking one first, then by last use, latest first",
             "items": {
               "$ref": "#/components/schemas/WebSession"
             },
@@ -22136,6 +22146,45 @@
         },
         "type": "object"
       },
+      "UntickedNetwork": {
+        "additionalProperties": false,
+        "properties": {
+          "interface": {
+            "description": "The interface's name, such as wlp4s0",
+            "type": "string"
+          },
+          "label": {
+            "description": "What it is: Wi-Fi, Ethernet, VPN and the like",
+            "type": "string"
+          },
+          "subnet": {
+            "description": "The network, such as 192.168.1.0/24",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interface",
+          "label",
+          "subnet"
+        ],
+        "type": "object"
+      },
+      "UntickedOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "networks": {
+            "description": "The networks this computer is on now that aren't ticked; empty while remote access is off, listens somewhere, or rebinds",
+            "items": {
+              "$ref": "#/components/schemas/UntickedNetwork"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "networks"
+        ],
+        "type": "object"
+      },
       "UpdateInBody": {
         "additionalProperties": false,
         "properties": {
@@ -22935,6 +22984,11 @@
           "id": {
             "type": "string"
           },
+          "lastUsedAt": {
+            "description": "When a request last came with it, to 10 minutes",
+            "format": "date-time",
+            "type": "string"
+          },
           "userAgent": {
             "description": "The browser or program that signed in, as it named itself",
             "type": "string"
@@ -22945,6 +22999,7 @@
           "userAgent",
           "createdAt",
           "expiresAt",
+          "lastUsedAt",
           "current"
         ],
         "type": "object"
@@ -43875,6 +43930,38 @@
         "x-studio-tier": "local"
       }
     },
+    "/api/remote/unticked": {
+      "get": {
+        "description": "While remote access is on but listens on no network, the networks this computer is on now that aren't ticked: Home's notice. Cheap: it lists the interfaces, and looks up no name.",
+        "operationId": "getRemoteUnticked",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UntickedOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
     "/api/secret-kinds": {
       "get": {
         "description": "The kinds a secret can have besides a plain value. Sandboxes get short-lived credentials made from a secret with a kind, through their tools' own helpers, instead of a placeholder.",
@@ -44742,6 +44829,44 @@
           }
         },
         "summary": "End every browser session on this computer",
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/system/sessions/{id}/sign-out": {
+      "post": {
+        "description": "Ends one session a login link started, as its own logout would: that browser, app or command needs a new login link. Its event streams and terminals close now. Only on the host.",
+        "operationId": "signOutWebSession",
+        "parameters": [
+          {
+            "description": "The session's ID, from the list",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The session's ID, from the list",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "End one browser session on this computer",
         "tags": [
           "system"
         ],

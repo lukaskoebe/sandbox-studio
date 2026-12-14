@@ -53,7 +53,7 @@ var tierLists = map[remote.Tier][]string{
 		"getDoctor", "getHostDisk", "getAutostart", "getSSHAccess", "getSSHAgent", "getGitSigning", "getHostGitIdentity", "getTrackers", "getUpdates", "getCurated",
 		"getOnboarding", "getSetup", "getChatStepsSetting", "getTerminalSetting", "getPreviewSetting", "getNotifyElsewhere",
 		// remote access
-		"getRemoteAccess", "listRemoteDevices", "listRemoteLog",
+		"getRemoteAccess", "getRemoteUnticked", "listRemoteDevices", "listRemoteLog",
 	},
 	remote.Steer: {
 		// chats
@@ -147,6 +147,7 @@ var tierLists = map[remote.Tier][]string{
 		"setEnvironmentSettingsStorage", "getEnvironmentRepositoryRemote", "rotateEnvironmentRepositoryPassword",
 		// the Studio process, its log, and its own browser sessions
 		"createDiagnosticsReport", "createDiagnosticsArchive", "setAutostart", "restart", "shutdown", "listWebSessions", "signOutEverywhere",
+		"signOutWebSession",
 		// DevTools and keyed preview hosts
 		"openBrowserDevTools", "openPreview",
 		// remote access itself

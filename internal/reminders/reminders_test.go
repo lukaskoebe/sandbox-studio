@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -31,7 +32,7 @@ type fakeMessenger struct {
 	err, queueErr error
 }
 
-func (m *fakeMessenger) SendReminder(ctx context.Context, _, chatID, text string, from chat.FromReminder, claim func(context.Context) error) error {
+func (m *fakeMessenger) SendReminder(ctx context.Context, _, chatID string, claim func(context.Context) (string, chat.FromReminder, error)) error {
 	if m.starting != nil {
 		m.starting()
 	}
@@ -40,7 +41,8 @@ func (m *fakeMessenger) SendReminder(ctx context.Context, _, chatID, text string
 	if m.err != nil {
 		return m.err
 	}
-	if err := claim(ctx); err != nil {
+	text, from, err := claim(ctx)
+	if err != nil {
 		return err
 	}
 	if m.queueErr != nil {
@@ -221,31 +223,102 @@ func TestAReminderWakesItsChatOnce(t *testing.T) {
 	}
 }
 
-func TestAChatHasOneReminder(t *testing.T) {
+// A chat holds several reminders: a new one adds to them, the answer lists them, and one is
+// replaced or cancelled by its ID, or all at once.
+func TestAChatHasSeveralReminders(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.remind(t, `{"note":"first","in":"1h"}`); err != nil {
-		t.Fatal(err)
+	first := f.set(t, `{"note":"packing list","in":"1h"}`)
+	second := f.set(t, `{"note":"voucher","at":"16:00"}`)
+	if second.Replaced != "" || len(second.Pending) != 2 || second.Pending[0].Note != "packing list" || second.Pending[1].Note != "voucher" {
+		t.Fatalf("second: %+v", second)
 	}
-	out, err := f.remind(t, `{"note":"second","at":"16:00"}`)
-	if err != nil {
-		t.Fatal(err)
+	shown := f.set(t, `{}`)
+	if len(shown.Pending) != 2 || !strings.Contains(shown.Message, "2 reminders") {
+		t.Fatalf("shown: %+v", shown)
 	}
-	if !strings.Contains(out.Replaced, "first") {
-		t.Fatalf("replaced: %+v", out)
+	// --replace swaps one for a new one.
+	third := f.set(t, `{"note":"voucher, the new date","at":"17:00","replace":"`+second.Reminder+`"}`)
+	if !strings.Contains(third.Replaced, "voucher") || len(third.Pending) != 2 {
+		t.Fatalf("replace: %+v", third)
 	}
-	list := f.list(t)
-	if len(list) != 2 || list[0].Note != "second" || list[0].State != store.ReminderPending || list[1].State != store.ReminderCancelled {
-		t.Fatalf("list: %+v", list)
+	_, err := f.remind(t, `{"note":"x","in":"1h","replace":"nope"}`)
+	toolErr(t, err, "no pending reminder")
+	// An older guest's cancel: true is refused while several are pending.
+	_, err = f.remind(t, `{"cancel":true}`)
+	toolErr(t, err, "say which")
+	out := f.set(t, `{"cancel":"`+first.Reminder+`"}`)
+	if len(out.Pending) != 1 || out.Pending[0].Reminder != third.Reminder || !strings.Contains(out.Message, "Cancelled the reminder") {
+		t.Fatalf("cancel one: %+v", out)
 	}
-	shown, err := f.remind(t, `{}`)
-	if err != nil || shown.Note != "second" {
-		t.Fatalf("shown: %+v %v", shown, err)
+	_, err = f.remind(t, `{"cancel":"`+first.Reminder+`"}`)
+	toolErr(t, err, "no pending reminder")
+	// With one left, cancel: true cancels it.
+	if out := f.set(t, `{"cancel":true}`); out.Reminder != third.Reminder || len(out.Pending) != 0 {
+		t.Fatalf("cancel the only one: %+v", out)
 	}
-	if _, err := f.remind(t, `{"cancel":true}`); err != nil {
-		t.Fatal(err)
+	f.set(t, `{"note":"a","in":"1h"}`)
+	f.set(t, `{"note":"b","in":"2h"}`)
+	if out := f.set(t, `{"cancel":"all"}`); !strings.Contains(out.Message, "Cancelled 2 reminders") || len(out.Pending) != 0 {
+		t.Fatalf("cancel all: %+v", out)
 	}
-	if shown, _ := f.remind(t, `{}`); shown.Reminder != "" {
+	if shown := f.set(t, `{}`); len(shown.Pending) != 0 || !strings.Contains(shown.Message, "no reminder") {
 		t.Fatalf("still set: %+v", shown)
+	}
+	states := map[string]int{}
+	for _, r := range f.list(t) {
+		states[r.State]++
+	}
+	if states[store.ReminderCancelled] != 5 || states[store.ReminderPending] != 0 {
+		t.Fatalf("states: %v", states)
+	}
+}
+
+// A chat holds at most MaxPending reminders; beyond, a new one is refused, and nothing replaced.
+func TestAChatsRemindersHaveALimit(t *testing.T) {
+	f := newFixture(t)
+	var first string
+	for i := range MaxPending {
+		out := f.set(t, fmt.Sprintf(`{"note":"n%d","in":"%dm"}`, i, i+5))
+		if i == 0 {
+			first = out.Reminder
+		}
+	}
+	_, err := f.remind(t, `{"note":"one more","in":"1h"}`)
+	toolErr(t, err, "the most it may")
+	if out := f.set(t, `{"note":"one more","in":"1h","replace":"`+first+`"}`); len(out.Pending) != MaxPending {
+		t.Fatalf("replace at the limit: %d pending", len(out.Pending))
+	}
+}
+
+// Reminders that come due together wake their chat once, with each note; one due later wakes
+// it again with its own.
+func TestRemindersDueTogetherComeInOneMessage(t *testing.T) {
+	f := newFixture(t)
+	a := f.set(t, `{"note":"DM about the packing list","at":"16:00"}`)
+	b := f.set(t, `{"note":"DM about the voucher","at":"16:00"}`)
+	c := f.set(t, `{"note":"later one","at":"18:00"}`)
+	*f.now = f.now.Add(2 * time.Hour)
+	f.deliver(t)
+	if len(f.msgs.sent) != 1 {
+		t.Fatalf("sent %d messages", len(f.msgs.sent))
+	}
+	m := f.msgs.sent[0]
+	if !strings.Contains(m.text, "2 reminders you set came due") || !strings.Contains(m.text, "packing list") || !strings.Contains(m.text, "voucher") ||
+		strings.Contains(m.text, "later one") {
+		t.Fatalf("text: %q", m.text)
+	}
+	if m.from.ID != a.Reminder || strings.Join(m.from.IDs, ",") != a.Reminder+","+b.Reminder {
+		t.Fatalf("from: %+v", m.from)
+	}
+	*f.now = f.now.Add(2 * time.Hour)
+	f.deliver(t)
+	if len(f.msgs.sent) != 2 || f.msgs.sent[1].text != "Reminder you set at 14:05: later one" || f.msgs.sent[1].from.ID != c.Reminder || f.msgs.sent[1].from.IDs != nil {
+		t.Fatalf("second: %+v", f.msgs.sent)
+	}
+	for _, r := range f.list(t) {
+		if r.State != store.ReminderSent {
+			t.Fatalf("not sent: %+v", r)
+		}
 	}
 }
 
@@ -428,7 +501,7 @@ func TestACancelledReminderIsNotSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.spent = 0
-	f.s.send(f.msgs, due[0])
+	f.s.send(f.msgs, due[:1])
 	if b.spent != 0 || len(f.msgs.sent) != 0 {
 		t.Fatalf("a cancelled reminder spent %d turns and sent %+v", b.spent, f.msgs.sent)
 	}
@@ -464,5 +537,61 @@ func TestReminderText(t *testing.T) {
 	}
 	if got := chat.ReminderText("check", set, set.AddDate(0, 0, 2)); got != "Reminder you set on Tue 8 Dec at 14:05: check" {
 		t.Fatal(got)
+	}
+}
+
+// A guest of a release before several reminders per chat gets what its tool text says: a new
+// reminder replaces the chat's one, and a bare cancel drops the chat's reminders. A newer one
+// adds, and asks which to cancel.
+func TestAnOlderGuestKeepsOneReminderPerChat(t *testing.T) {
+	f := newFixture(t)
+	old := true
+	f.s.OldGuest = func(id string) bool { return old && id == f.sb.ID }
+	first := f.set(t, `{"note":"first","in":"1h"}`)
+	second := f.set(t, `{"note":"second","in":"2h"}`)
+	if !strings.Contains(second.Replaced, first.Reminder) || len(second.Pending) != 1 || second.Pending[0].Note != "second" {
+		t.Fatalf("an old guest's second reminder: %+v", second)
+	}
+	// Several pending, as a newer guest left them: the old guest's cancel drops them all.
+	old = false
+	f.set(t, `{"note":"third","in":"3h"}`)
+	if _, err := f.remind(t, `{"cancel":true}`); err == nil {
+		t.Fatal("a newer guest's bare cancel with several pending didn't ask which")
+	}
+	old = true
+	if out := f.set(t, `{"cancel":true}`); len(out.Pending) != 0 || !strings.Contains(out.Message, "Cancelled 2 reminders") {
+		t.Fatalf("an old guest's cancel: %+v", out)
+	}
+}
+
+// One of two reminders due together is cancelled while the computer starts: the other comes
+// once, alone, and the cancelled one stays cancelled.
+func TestAPartlyCancelledWakeSendsTheRest(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	a := f.set(t, `{"note":"packing list","at":"16:00"}`)
+	b := f.set(t, `{"note":"voucher","at":"16:00"}`)
+	f.msgs.starting = func() {
+		if _, err := f.s.Cancel(ctx, f.sb.EnvironmentID, a.Reminder); err != nil {
+			t.Error(err)
+		}
+	}
+	*f.now = f.now.Add(2 * time.Hour)
+	f.deliver(t)
+	f.msgs.starting = nil
+	f.deliver(t)
+	if len(f.msgs.sent) != 1 || f.msgs.sent[0].text != "Reminder you set at 14:05: voucher" || f.msgs.sent[0].from.ID != b.Reminder ||
+		f.msgs.sent[0].from.IDs != nil {
+		t.Fatalf("sent %+v", f.msgs.sent)
+	}
+	states := map[string]string{}
+	for _, r := range f.list(t) {
+		states[r.ID] = r.State
+	}
+	if states[a.Reminder] != store.ReminderCancelled || states[b.Reminder] != store.ReminderSent {
+		t.Fatalf("states %v", states)
+	}
+	if got := f.events(t, a.Reminder); strings.Join(got, ",") != "cancelled,set" {
+		t.Fatalf("the cancelled one's records: %v", got)
 	}
 }

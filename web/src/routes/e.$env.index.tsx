@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Notice } from "@/components/notice"
 import { DisksNotice } from "@/components/move-disks"
 import { HostDiskNotice } from "@/components/host-disk"
+import { RemoteIdleNotice } from "@/components/remote-idle"
 import { McpFailingNotice } from "@/components/mcp-failing"
 import { SkippedRunsNotice } from "@/components/routines"
 import { LowDiskAdvice, lowDiskText } from "@/components/low-disk"
@@ -92,6 +93,7 @@ function Home() {
       <NotificationsBanner />
       <PreviewsNotice env={env} />
       <HostDiskNotice />
+      <RemoteIdleNotice env={env} />
       <DisksNotice env={env} />
       <BaseNotice env={env} sandboxes={sandboxes.data ?? []} />
       <DiskNotice env={env} sandboxes={sandboxes.data ?? []} />

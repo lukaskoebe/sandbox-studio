@@ -24,7 +24,7 @@ type Access struct {
 	On          bool     `json:"on" doc:"The listener is listening on at least one address"`
 	OffByFlag   bool     `json:"offByFlag" doc:"Studio was started with -remote=off: the listener stays closed whatever the settings say"`
 	URL         string   `json:"url,omitempty" doc:"The address devices open, by the name they should use"`
-	Names       []string `json:"names" nullable:"false" doc:"The names the listener answers: the one devices should use first, then <hostname>.local, each address, and your own certificate's names"`
+	Names       []string `json:"names" nullable:"false" doc:"The names the listener answers: the one devices should use first, the router's other names for this computer, <hostname>.local, each address, and your own certificate's names"`
 	URLTrusted  bool     `json:"urlTrusted" doc:"Your own certificate covers the URL's name: devices that open it don't need Studio's CA"`
 	Listening   []string `json:"listening" nullable:"false" doc:"The addresses listened on, with the port"`
 	Problems    []string `json:"problems" nullable:"false" doc:"Why an address isn't listened on, such as a port in use"`

@@ -57,18 +57,22 @@ var TaskScheduleTool = Tool{agentproto.MethodTaskSchedule,
 		return props
 	}())}
 
-// RemindTool sets a reminder: Studio writes the note into this chat once, at its time.
+// RemindTool adds a reminder: Studio writes the note into this chat once, at its time. It
+// lists, replaces and cancels them too.
 var RemindTool = Tool{agentproto.MethodRemind,
 	"Remind yourself, in this chat, once: Studio writes the note into it at that time, as its own message (\"Reminder you set at 14:05: " +
 		"check the deploy\"), after a turn that runs then, starting the computer if it is off. Use it instead of sleeping to wait for " +
 		"something slow. Give in (20m, 2h, 1h30m, 3d) or at (RFC 3339, or HH:MM for the next such time in Studio's local time): at least a " +
-		"minute ahead, at most 7 days. A chat has one reminder: a new one replaces it. With cancel, drops it; with neither, says what is set. " +
-		"The answer gives the time in Studio's local time. A chat handed to the terminal or deleted drops its reminder.",
+		"minute ahead, at most 7 days. A chat holds up to 20 reminders, each with its own ID, time and note: a new one adds to them, and " +
+		"the answer lists the chat's pending ones; reminders due at the same time come in one message. With replace, a new one takes " +
+		"the place of that pending one; with cancel, drops the reminder of that ID, or all; with none of these, lists them. " +
+		"The answer gives the times in Studio's local time. A chat handed to the terminal or deleted drops its reminders.",
 	obj(nil, map[string]any{
-		"note":   str("What to remind yourself of, as you'd say it to yourself later", "maxLength", 1000),
-		"in":     str("How long from now: 20m, 2h, 1h30m, 3d", "maxLength", 16),
-		"at":     str("When: RFC 3339 (2026-10-19T14:30:00+02:00), or HH:MM in Studio's local time", "maxLength", 40),
-		"cancel": map[string]any{"type": "boolean", "description": "Drop this chat's reminder instead"},
+		"note":    str("What to remind yourself of, as you'd say it to yourself later", "maxLength", 1000),
+		"in":      str("How long from now: 20m, 2h, 1h30m, 3d", "maxLength", 16),
+		"at":      str("When: RFC 3339 (2026-10-19T14:30:00+02:00), or HH:MM in Studio's local time", "maxLength", 40),
+		"cancel":  str("Drop this chat's reminder of this ID instead, or all of them with all", "maxLength", 40),
+		"replace": str("The ID of this chat's pending reminder the new one replaces", "maxLength", 40),
 	})}
 
 func init() {

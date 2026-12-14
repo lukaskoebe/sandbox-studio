@@ -580,7 +580,13 @@ Built on 2026-12-07, beside the client half above.
   the login screen with "You signed out everywhere", and needs a new login link. Paired
   devices aren't touched; they have Revoke all. **Settings → General → Browser sessions**
   lists the rows (`GET /api/system/sessions`, local only): the browser and platform from the
-  User-Agent, when it signed in, and "This one".
+  User-Agent (anything else as "Command line"), when it signed in and was last used, the
+  asking one first as "This browser", then by last use, the ones unused for 7 days folded
+  under "Older". Each row but the asking one has Sign out (`POST
+  /api/system/sessions/{id}/sign-out`, local only). Added 2026-12-14: an exchange from a
+  browser whose cookie names a good session for the host ends that session (the new one
+  replaces it), and `last_used_at` (migration 117) is written at most every 10 minutes per
+  session, from the requests the middleware tracks.
 - **Cookies from before the upgrade are refused,** not turned into rows. Taking one once would
   mean trusting a cookie that can't be revoked, possibly a copy (finding 1's sniffed
   `dev:lan` cookie), and giving it a revocable row with a fresh 30 days. Refusing costs one
@@ -613,7 +619,20 @@ Built on 2026-12-07, beside the client half above.
 - **Names:** an own certificate's names join the listener's names, so the Host check takes
   them; the certificate's holder controls where they lead, so they don't open a rebinding
   hole. The order is the Name setting, then own-certificate names that resolve to a bound
-  address, the router's name, `<host>.local`, the addresses, then its other names. So with
+  address, the router's name, `<host>.local`, the addresses, then its other names. Since
+  2026-12-14 the router's names the listener used are kept (setting `remote-access-names`):
+  a lease without a search domain (`search .`) no longer drops the name devices paired on,
+  which the guard then answered with 421. A kept name is served while it resolves to a bound
+  address, left out while it resolves to nothing or to another of the host's addresses, and
+  forgotten after 3 lookups in a row send it to an address none of the host's interfaces has.
+  The lookups of a round run at once, 3 s all told, before apply takes its lock.
+  `<host>.local` that resolves only to addresses the listener doesn't bind (Avahi announcing a
+  Docker bridge) goes after the addresses. The doctor's name check says which addresses the
+  name resolves to, notes IPv6 ones the IPv4-only listener doesn't take, and while remote
+  access listens nowhere names the unticked network the host is on; Home shows the same
+  (`GET /api/remote/unticked`, which lists interfaces only, and nothing while remote access is
+  off, before the listener's first apply or during one). The IPv6 note leaves out link-local
+  addresses. So with
   the Name field empty, the URL and the QR codes move to the tailnet name, and devices open
   Studio without its CA. The Name field also takes a name only the own certificate covers
   (one the CA's constraints don't), and loses it again when the certificate goes.

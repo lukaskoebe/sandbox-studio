@@ -10,14 +10,14 @@ import (
 )
 
 // Browser sessions on the host (internal/webauth): what a login link gives a browser, the
-// desktop app, the terminal UI or the studio command. Settings → General lists them and signs
-// out everywhere. Only the host sees or ends them (tiers.go): paired devices have their own
+// desktop app, the terminal UI or the studio command. Settings → General lists them, signs one
+// out, and signs out everywhere. Only the host sees or ends them (tiers.go): paired devices have their own
 // list in Settings → Remote access.
 
 func (s *Server) registerWebSessions(api huma.API) {
 	type sessionsOut struct {
 		Body struct {
-			Sessions []webauth.WebSession `json:"sessions" nullable:"false" doc:"The sessions that haven't expired, oldest first"`
+			Sessions []webauth.WebSession `json:"sessions" nullable:"false" doc:"The sessions that haven't expired: the asking one first, then by last use, latest first"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -32,6 +32,28 @@ func (s *Server) registerWebSessions(api huma.API) {
 			out.Body.Sessions = s.Auth.Sessions(current)
 		}
 		return out, nil
+	})
+
+	type endIn struct {
+		ID string `path:"id" doc:"The session's ID, from the list"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "signOutWebSession", Method: http.MethodPost, Path: "/api/system/sessions/{id}/sign-out", Tags: []string{"system"},
+		Summary:     "End one browser session on this computer",
+		Description: "Ends one session a login link started, as its own logout would: that browser, app or command needs a new login link. Its event streams and terminals close now. Only on the host.",
+	}, func(ctx context.Context, in *endIn) (*struct{}, error) {
+		if s.Auth == nil {
+			return nil, huma.Error503ServiceUnavailable("Studio has no browser sessions here")
+		}
+		// The request's own context ends with its session, when it signs itself out.
+		ended, err := s.Auth.EndSession(context.WithoutCancel(ctx), in.ID)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		if !ended {
+			return nil, huma.Error404NotFound("no such session: it ended already")
+		}
+		return nil, nil
 	})
 
 	type signOutOut struct {

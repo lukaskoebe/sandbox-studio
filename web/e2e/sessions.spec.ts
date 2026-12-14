@@ -1,4 +1,5 @@
 import { expect, request, test } from "@playwright/test"
+import { shoot } from "./fixtures"
 import { logInTo, startStudio, studioPort } from "./studio"
 
 // Browser sessions are rows (docs/design/remote-access.md, finding 2): logging out ends a
@@ -37,15 +38,49 @@ test("logging out ends a copied cookie, and Sign out everywhere ends every brows
       ).status()
     ).toBe(401)
 
-    // Settings → General lists the two browsers' sessions, and marks this one.
+    // A login link opened again in a browser with a session replaces it: no third row.
+    await logInTo(studio, first)
+    // A command line program's session, named as one, and a third browser's.
+    const curl = await request.newContext({
+      baseURL: studio.url,
+      userAgent: "curl/8.5.0",
+    })
+    await logInTo(studio, curl)
+    const third = await browser.newContext({ baseURL: studio.url })
+    await logInTo(studio, third)
+
+    // Settings → General lists the sessions, this browser's first and marked, the others by
+    // their last use, each with Sign out.
     const page = await first.newPage()
     await page.goto(`/e/${env}/settings/general`)
     const list = page.getByRole("list", { name: "Browser sessions" })
-    await expect(list.getByRole("listitem")).toHaveCount(2)
-    await expect(list.getByText("This one")).toHaveCount(1)
+    await expect(list.getByRole("listitem")).toHaveCount(4)
+    await expect(list.getByText("This browser")).toHaveCount(1)
     await expect(list.getByRole("listitem").first()).toContainText(
-      / · Chrome · signed in just now/
+      /Chrome\s*This browser\s*signed in just now/
     )
+    await expect(list.getByRole("listitem").first()).not.toContainText(
+      "Sign out"
+    )
+    await expect(list.getByRole("listitem").nth(1)).toContainText(
+      "last used just now"
+    )
+    await expect(list).toContainText("Command line · curl")
+    await shoot(page, "browser-sessions", async () => {
+      await list.scrollIntoViewIfNeeded()
+    })
+
+    // Sign out on a row ends that session only.
+    await list
+      .getByRole("listitem")
+      .filter({ hasText: "Command line · curl" })
+      .getByRole("button", { name: /^Sign out / })
+      .click()
+    await expect(list.getByRole("listitem")).toHaveCount(3)
+    expect((await curl.get("/api/environments")).status()).toBe(401)
+    expect((await third.request.get("/api/environments")).status()).toBe(200)
+    await curl.dispose()
+    await third.close()
     const other = await second.newPage()
     await other.goto(`/e/${env}`)
     await expect(
@@ -89,7 +124,7 @@ test("logging out ends a copied cookie, and Sign out everywhere ends every brows
     await expect(page).not.toHaveURL(/studio-login/)
     await page.goto(`/e/${env}/settings/general`)
     await expect(list.getByRole("listitem")).toHaveCount(1)
-    await expect(list.getByText("This one")).toBeVisible()
+    await expect(list.getByText("This browser")).toBeVisible()
   } finally {
     await first.close()
     await second.close()

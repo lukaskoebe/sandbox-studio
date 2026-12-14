@@ -403,6 +403,12 @@ func parseArgs(ctx context.Context, cmd command, args []string, env CLIEnv) (inv
 			inv.params["threads"] = append(list, v)
 			continue
 		}
+		if cmd.tool.Name == agentproto.MethodRemind && name == "cancel" && !hasValue && (i+1 >= len(args) || strings.HasPrefix(args[i+1], "-")) {
+			// `studio remind --cancel` as it was when a chat had one reminder: Studio cancels the
+			// chat's only one, and asks which when there are several.
+			inv.params["cancel"] = true
+			continue
+		}
 		key := strings.ReplaceAll(name, "-", "_")
 		fromFile := false
 		if _, ok := props[key]; !ok && strings.HasSuffix(key, "_file") {

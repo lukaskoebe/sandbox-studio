@@ -346,7 +346,9 @@ check-ins don't count. The day is Studio's local date.
 Built 2026-12-08 (`internal/reminders`). `studio remind --in 20m "check the deploy"` (or `--at
 14:30`, `--at <RFC 3339>`) wakes the same chat once, a timed watch:
 
-- **Bounds.** One pending reminder per chat: a new one replaces it, and the answer says which.
+- **Bounds.** Up to 20 pending reminders per chat (migration 116 dropped the one-per-chat
+  index, 2026-12-14): a new one adds to them, `--replace <id>` swaps one, and the answer lists
+  the pending ones. Reminders of a chat due together go in one message, a line per note.
   At least a minute ahead, at most 7 days; a note of at most 1000 characters. `--in` takes Go
   durations with days before them (`20m`, `1h30m`, `3d`); `--at HH:MM` is the next such time.
   The answer echoes the time in Studio's local time ("14:25 (CET)").
@@ -356,10 +358,10 @@ Built 2026-12-08 (`internal/reminders`). `studio remind --in 20m "check the depl
   check the deploy". The agent reads a line before it that says the message is from Studio,
   from its own `studio remind`. The chat shows it outlined, with "Studio, from the agent's
   reminder" under it.
-- **Ends.** Sent; cancelled by the agent (`studio remind --cancel`) or the user (Cancel in the
+- **Ends.** Sent; cancelled by the agent (`studio remind --cancel <id>` or `all`) or the user (Cancel in the
   chat, the computer's Details or Activity); replaced by a newer one; dropped when the chat is
   handed to the terminal (a deleted chat takes its reminders with it); failed when the budget
-  was refused or Studio couldn't write into the chat. `studio remind` alone says what is set.
+  was refused or Studio couldn't write into the chat. `studio remind` alone lists them.
   It is marked sent right before its message is queued, only while it is still pending: one
   cancelled or replaced while its computer starts writes nothing, and one that ended before
   Studio got to it spends no turn.
