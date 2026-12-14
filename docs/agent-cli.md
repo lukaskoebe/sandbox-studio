@@ -198,7 +198,9 @@ something slow.
   cancels one and `--cancel all` all of them, even while Studio starts the computer: that note
   isn't written then. `--replace <id>` sets the new one in that one's place, and the answer
   names it (`replaced`). A bare `--cancel`, from older instructions, cancels the chat's only
-  reminder and asks which when there are several.
+  reminder and asks which when there are several. A computer whose guest is from a release
+  before this (not restarted since the update) keeps the old meaning: a new reminder replaces
+  the chat's only pending one, and `--cancel` drops all of the chat's reminders.
 - **Due together, one message.** Reminders of a chat that are due at the same time wake it
   once, with each note on its own line ("2 reminders you set came due: …").
 - **Only from a chat Studio runs.** A call from a terminal, or a chat handed to the terminal,

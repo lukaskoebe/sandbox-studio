@@ -539,3 +539,59 @@ func TestReminderText(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// A guest of a release before several reminders per chat gets what its tool text says: a new
+// reminder replaces the chat's one, and a bare cancel drops the chat's reminders. A newer one
+// adds, and asks which to cancel.
+func TestAnOlderGuestKeepsOneReminderPerChat(t *testing.T) {
+	f := newFixture(t)
+	old := true
+	f.s.OldGuest = func(id string) bool { return old && id == f.sb.ID }
+	first := f.set(t, `{"note":"first","in":"1h"}`)
+	second := f.set(t, `{"note":"second","in":"2h"}`)
+	if !strings.Contains(second.Replaced, first.Reminder) || len(second.Pending) != 1 || second.Pending[0].Note != "second" {
+		t.Fatalf("an old guest's second reminder: %+v", second)
+	}
+	// Several pending, as a newer guest left them: the old guest's cancel drops them all.
+	old = false
+	f.set(t, `{"note":"third","in":"3h"}`)
+	if _, err := f.remind(t, `{"cancel":true}`); err == nil {
+		t.Fatal("a newer guest's bare cancel with several pending didn't ask which")
+	}
+	old = true
+	if out := f.set(t, `{"cancel":true}`); len(out.Pending) != 0 || !strings.Contains(out.Message, "Cancelled 2 reminders") {
+		t.Fatalf("an old guest's cancel: %+v", out)
+	}
+}
+
+// One of two reminders due together is cancelled while the computer starts: the other comes
+// once, alone, and the cancelled one stays cancelled.
+func TestAPartlyCancelledWakeSendsTheRest(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	a := f.set(t, `{"note":"packing list","at":"16:00"}`)
+	b := f.set(t, `{"note":"voucher","at":"16:00"}`)
+	f.msgs.starting = func() {
+		if _, err := f.s.Cancel(ctx, f.sb.EnvironmentID, a.Reminder); err != nil {
+			t.Error(err)
+		}
+	}
+	*f.now = f.now.Add(2 * time.Hour)
+	f.deliver(t)
+	f.msgs.starting = nil
+	f.deliver(t)
+	if len(f.msgs.sent) != 1 || f.msgs.sent[0].text != "Reminder you set at 14:05: voucher" || f.msgs.sent[0].from.ID != b.Reminder ||
+		f.msgs.sent[0].from.IDs != nil {
+		t.Fatalf("sent %+v", f.msgs.sent)
+	}
+	states := map[string]string{}
+	for _, r := range f.list(t) {
+		states[r.ID] = r.State
+	}
+	if states[a.Reminder] != store.ReminderCancelled || states[b.Reminder] != store.ReminderSent {
+		t.Fatalf("states %v", states)
+	}
+	if got := f.events(t, a.Reminder); strings.Join(got, ",") != "cancelled,set" {
+		t.Fatalf("the cancelled one's records: %v", got)
+	}
+}

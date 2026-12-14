@@ -735,7 +735,12 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	turns := &budget.Service{Store: st, Bus: bus, Log: log}
 	integs = append(integs, turns) // settles teammate.budget approvals
 	// Reminders agents set with `studio remind` wake their chats once, at their time.
-	rem := &reminders.Service{Store: st, Bus: bus, Log: log, Budget: turns, Every: reminderEvery}
+	rem := &reminders.Service{Store: st, Bus: bus, Log: log, Budget: turns, Every: reminderEvery,
+		// A guest of a release before several reminders per chat; development builds aren't.
+		OldGuest: func(id string) bool {
+			hello, ok := hub.Connected(id)
+			return ok && updates.Newer(reminders.OldGuestsBefore, hello.Version)
+		}}
 	integs = append(integs, rem) // serves remind
 	// Changes to settings agents suggest with `studio suggest`, which the user applies or declines.
 	sug := &suggest.Service{Store: st, Bus: bus, Log: log, Proposer: gitRemote}

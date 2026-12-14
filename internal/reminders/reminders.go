@@ -50,6 +50,12 @@ const (
 	// The others are its end states: store.ReminderSent and the rest.
 )
 
+// OldGuestsBefore is the first release whose guests know a chat holds several reminders: the
+// first after v0.45.0, whatever its number. A guest of a release before it, on a computer not
+// restarted since the update, gets the old meaning of its calls: a new reminder replaces the
+// chat's only pending one, and --cancel drops the chat's reminders.
+const OldGuestsBefore = "v0.45.1"
+
 // sendFor bounds one delivery: starting the computer and the turn ahead of it.
 const sendFor = 20 * time.Minute
 
@@ -108,6 +114,10 @@ type Service struct {
 	Now func() time.Time
 	// Every is how often due reminders are looked for; 0 is 15 s.
 	Every time.Duration
+	// OldGuest reports whether a computer's guest agent is a release from before a chat held
+	// several reminders (OldGuestsBefore), whose `studio remind` still says a new reminder
+	// replaces the chat's one; nil counts none old.
+	OldGuest func(sandboxID string) bool
 
 	messenger Messenger
 	mu        sync.Mutex
@@ -225,6 +235,17 @@ func (s *Service) remind(ctx context.Context, sb store.Sandbox, params json.RawM
 	pending, err := s.Store.Reminders(ctx, c.EnvironmentID, store.ReminderFilter{ChatID: c.ID, Live: true}, MaxPending+10)
 	if err != nil {
 		return nil, err
+	}
+	// A guest from before several reminders per chat (it can only send cancel: true, and
+	// never replace) means what its tool text says: a new reminder replaces the chat's one,
+	// and cancel drops the chat's reminders.
+	if s.OldGuest != nil && s.OldGuest(sb.ID) && in.Replace == "" {
+		switch {
+		case cancel == "one":
+			cancel = "all"
+		case cancel == "" && in.Note != "" && len(pending) == 1:
+			in.Replace = pending[0].ID
+		}
 	}
 	now := s.now()
 	switch {
