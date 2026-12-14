@@ -231,6 +231,13 @@ func TestMCPListsAndHelp(t *testing.T) {
 			t.Fatal("listing made a call")
 		}
 	}
+	// The list says how to reach a server named like a subcommand.
+	named := &fakeCaller{reply: func(string, json.RawMessage) (any, error) {
+		return json.RawMessage(`{"servers":[{"slug":"propose","title":"Old","status":"ready","tools":1,"limits":{"reads":30,"writes":5,"day":1000}}]}`), nil
+	}}
+	if r := runCLI(t, named, "", nil, "mcp"); !strings.Contains(r.stdout, "`studio mcp --server propose ...`") {
+		t.Fatalf("a server named propose: %q", r.stdout)
+	}
 }
 
 func TestMCPOutcomes(t *testing.T) {

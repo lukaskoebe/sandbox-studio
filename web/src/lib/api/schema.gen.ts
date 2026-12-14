@@ -12823,6 +12823,8 @@ export interface components {
              * @enum {string}
              */
             computers: "this" | "teammate" | "all";
+            /** @description The remote's host, which its secret fields are sent to; empty for a package */
+            host?: string;
             /**
              * Format: int64
              * @description Which of the packages, instead of a remote

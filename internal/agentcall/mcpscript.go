@@ -87,6 +87,9 @@ Studio, as your MCP client's do: the same limits, the same Allow/Review/Off poli
   studio mcp propose <ref> --note N ...   propose a setup on the user's Home; studio mcp propose --help
   studio mcp --server <name> ...          a server whose name is one of these subcommands
 
+A new server's keys are the user's: a proposal leaves its secret fields to them, and they fill
+them in on its card in Studio. Never ask for a key, token or password in the chat.
+
 A call's own flags: --args, --json (print the whole result as JSON; --raw is the same),
 --wait (wait for the user's decision, then call) and --draft (raise the call as a draft on the
 user's Home, even for a tool at Allow: they fill it in or change it, then send it or decline).
@@ -253,6 +256,11 @@ func mcpServers(ctx context.Context, c Caller, asJSON bool, env CLIEnv) int {
 			Plural(s.Limits.Reads, "read"), Plural(s.Limits.Writes, "write"), Plural(s.Limits.Day, "call"))
 	}
 	w.Flush()
+	for _, s := range out.Servers {
+		if slices.Contains(MCPSubcommands, s.Slug) {
+			fmt.Fprintf(env.Stdout, "\n`studio mcp %s` is the subcommand: reach the server %s with `studio mcp --server %s ...`.", s.Slug, s.Slug, s.Slug)
+		}
+	}
 	fmt.Fprintln(env.Stdout, "\n`studio mcp <server>` lists a server's tools; `studio mcp --help` explains the rest.")
 	return ExitOK
 }

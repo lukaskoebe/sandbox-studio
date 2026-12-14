@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -212,6 +214,8 @@ func (f *fixture) propose(params map[string]any) (ConnectAnswer, string) {
 func TestAgentProposeRefuses(t *testing.T) {
 	f, up := setupFixture(t)
 	f.createAs(up, "taken", "Taken", false)
+	now := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	f.svc.clock = func() time.Time { now = now.Add(7 * time.Second); return now } // under a minute's limit
 	custom := `{"mcpServers":{"tracker":{"type":"http","url":"https://mcp.example.test/mcp","headers":{"X-Api-Key":"${TRACKER_KEY}","X-Workspace":"${WORKSPACE}"}}}}`
 	for _, c := range []struct {
 		params map[string]any
@@ -263,9 +267,27 @@ func TestAgentProposeAdd(t *testing.T) {
 		pr.Computers != "this" || !slices.Equal(pr.SandboxIDs, []string{f.sb.ID}) || pr.Way != up.url() || p.Reason != "To file the bugs I find." || p.Name != "Issues" {
 		t.Fatalf("proposal %+v", pr)
 	}
-	// The same again counts as an attempt of the first.
-	if again, _ := f.propose(map[string]any{"json": custom, "name": "issues", "note": "Again."}); again.Approval != card.ID || !strings.Contains(again.Message, "waits for the user already") {
+	if pr.Host != urlHost(up.url()) || pr.Host == "" {
+		t.Errorf("host %q of %s", pr.Host, up.url())
+	}
+	// The same again counts as an attempt of the first; another under the same name takes its
+	// place, and says so.
+	first := map[string]any{"json": custom, "name": "issues", "title": "Issues", "note": "To file the bugs I find.",
+		"values": map[string]string{"WORKSPACE": "web"}, "tool_policies": map[string]string{"create_issue": "allow", "echo": "off", "later": "review"}}
+	if again, _ := f.propose(first); again.Approval != card.ID || !strings.Contains(again.Message, "waits for the user already") {
 		t.Errorf("again: %+v", again)
+	}
+	first["tool_policies"] = map[string]string{"create_issue": "allow", "echo": "off", "later": "review", "manual": "off"}
+	instead, _ := f.propose(first)
+	if instead.Approval == card.ID || !strings.Contains(instead.Message, "takes the place of your earlier one for issues ("+card.ID+")") {
+		t.Fatalf("instead: %+v", instead)
+	}
+	if old, _ := f.st.Approval(f.ctx, f.sb.EnvironmentID, card.ID); old.Status != store.StatusDismissed {
+		t.Errorf("the replaced card: %s", old.Status)
+	}
+	card = f.pending(KindConnect)
+	if p, _ := ReadConnect(card); card.ID != instead.Approval || p.Proposal.ToolPolicies["manual"] != "off" {
+		t.Fatalf("the new card %s %+v", card.ID, p.Proposal)
 	}
 	// The user adds it, the secret pasted, and answers the card, keeping two of the policies.
 	parsed, err := ParseCustom([]byte(pr.Source.JSON))
@@ -278,7 +300,7 @@ func TestAgentProposeAdd(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.decide(KindConnect, card, Decision{Action: Allow, Options: integrations.Options(ConnectOptions{MCPID: m.ID,
-		Policies: map[string]string{"create_issue": "allow", "later": "review"}})})
+		Policies: map[string]string{"create_issue": "allow", "later": "review", "manual": "off"}})})
 	tool, err := f.st.MCPTool(f.ctx, m.ID, "create_issue")
 	if err != nil || tool.Policy != store.MCPAllow {
 		t.Errorf("create_issue: %+v %v", tool, err)
@@ -295,14 +317,56 @@ func TestAgentProposeAdd(t *testing.T) {
 	if ids, _ := f.st.MCPAssignments(f.ctx, m.ID); !slices.Equal(ids, []string{f.sb.ID}) {
 		t.Errorf("assignments %v", ids)
 	}
-	// A policy for a tool the server lists later is set once it does, unless someone set it.
+	// A policy for a tool the server lists later is set once it does, as the user's edit of the
+	// settings, unless someone set it.
 	f.svc.proposedPolicies(f.ctx, m) // no tool "later" yet: nothing happens
-	if err := f.st.PutMCPTools(f.ctx, []store.MCPTool{{MCPID: m.ID, Name: "later", Def: json.RawMessage(`{"name":"later"}`), Hash: "h", Policy: store.MCPAllow, State: store.MCPToolSeen}}); err != nil {
+	if err := f.st.PutMCPTools(f.ctx, []store.MCPTool{
+		{MCPID: m.ID, Name: "later", Def: json.RawMessage(`{"name":"later"}`), Hash: "h", Policy: store.MCPAllow, State: store.MCPToolSeen},
+		{MCPID: m.ID, Name: "manual", Def: json.RawMessage(`{"name":"manual"}`), Hash: "h2", Policy: store.MCPReview, State: store.MCPToolSeen},
+	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.st.SetMCPToolPolicy(f.ctx, m.ID, "manual", store.MCPAllow); err != nil { // a person's, since
+		t.Fatal(err)
+	}
+	edited := make(chan string, 1)
+	f.svc.EditSettings = func(ctx context.Context, env string, write func(context.Context) error) error {
+		err := write(ctx)
+		edited <- env
+		return err
+	}
 	f.svc.proposedPolicies(f.ctx, m)
-	if tool, _ := f.st.MCPTool(f.ctx, m.ID, "later"); tool.Policy != store.MCPReview {
+	select {
+	case env := <-edited:
+		if env != f.sb.EnvironmentID {
+			t.Errorf("edited %s", env)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the policies weren't set as an edit of the settings")
+	}
+	if tool, _ := f.st.MCPTool(f.ctx, m.ID, "later"); tool.Policy != store.MCPReview || tool.PolicySource != store.MCPPolicyManual {
 		t.Errorf("later: %+v", tool)
+	}
+	if tool, _ := f.st.MCPTool(f.ctx, m.ID, "manual"); tool.Policy != store.MCPAllow {
+		t.Errorf("manual, which a person set since: %+v", tool)
+	}
+}
+
+// A proposal reads its source, so it counts against the lookups' limit, refused ones too.
+func TestAgentProposeLimit(t *testing.T) {
+	f, _ := setupFixture(t)
+	now := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	f.svc.clock = func() time.Time { return now }
+	for i := range lookupsPerMinute {
+		if _, msg := f.propose(map[string]any{"ref": "template:nope", "note": "n"}); msg == "" || strings.Contains(msg, "limited") {
+			t.Fatalf("%d: %q", i, msg)
+		}
+	}
+	if _, msg := f.propose(map[string]any{"ref": "registry:test.example/acme-local", "note": "n"}); !strings.Contains(msg, "limited: at most") {
+		t.Fatalf("over the limit: %q", msg)
+	}
+	if _, _, msg := f.search("acme"); !strings.Contains(msg, "limited: at most") {
+		t.Fatalf("a search over the limit: %q", msg)
 	}
 }
 
@@ -310,7 +374,13 @@ func TestAgentProposeDecline(t *testing.T) {
 	f, _ := setupFixture(t)
 	msgr := &fakeMessenger{}
 	f.svc.SetMessenger(msgr)
-	ans, msg := f.propose(map[string]any{"ref": "registry:test.example/acme-local@0.3.1", "note": "For the tracker.", "computers": "all",
+	c, err := f.st.CreateChat(f.ctx, store.Chat{EnvironmentID: f.sb.EnvironmentID, SandboxID: f.sb.ID, Title: "Tracker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ctx = agentproto.WithCallerChat(f.ctx, c.ID)
+	// Without a version: the proposal pins the one it read.
+	ans, msg := f.propose(map[string]any{"ref": "registry:test.example/acme-local", "note": "For the tracker.", "computers": "all",
 		"secrets": []string{"ACME_TOKEN"}})
 	if msg != "" {
 		t.Fatal(msg)
@@ -318,7 +388,7 @@ func TestAgentProposeDecline(t *testing.T) {
 	card := f.pending(KindConnect)
 	p, _ := ReadConnect(card)
 	if p.Proposal.Package == nil || *p.Proposal.Package != 0 || p.Proposal.Way != "npm @acme/local-mcp 0.3.1" || p.Proposal.Computers != "all" ||
-		p.Proposal.Source.Registry == nil || p.Proposal.Source.Registry.Version != "0.3.1" {
+		p.Proposal.Source.Registry == nil || p.Proposal.Source.Registry.Version != "0.3.1" || p.Proposal.Host != "" || p.ChatID != c.ID {
 		t.Fatalf("proposal %+v", p.Proposal)
 	}
 	f.decide(KindConnect, card, Decision{Action: Deny, Note: "Not this one."})
@@ -326,5 +396,40 @@ func TestAgentProposeDecline(t *testing.T) {
 	out, _, _ := f.svc.connectResult(f.ctx, decided)
 	if out["status"] != ConnectDeclined || !strings.Contains(out["message"].(string), "declined your proposal") || out["note"] != "Not this one." {
 		t.Errorf("declined: %v", out)
+	}
+	// The note goes into the chat the agent proposed it in.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		msgr.mu.Lock()
+		sent := slices.Clone(msgr.sent)
+		msgr.mu.Unlock()
+		if len(sent) > 0 {
+			if n := sent[0]; len(sent) != 1 || n.chat != c.ID || n.text != "Not this one." || n.from.ID != ans.Approval || n.from.Event != "declined" {
+				t.Errorf("sent %+v", sent)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the note didn't reach the chat")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A server named search from before the name was Studio's: search says how to reach it. And a
+// failed lookup's text, which can quote the registries, is cleaned as results are.
+func TestAgentSearchSubcommandServer(t *testing.T) {
+	f, up := setupFixture(t)
+	m := f.createAs(up, "old-search", "Old search", true)
+	if _, err := f.st.DB().ExecContext(f.ctx, "UPDATE mcp_servers SET slug = 'search' WHERE id = ?", m.ID); err != nil {
+		t.Fatal(err)
+	}
+	ans, _, msg := f.search("acme")
+	if msg != "" || !slices.ContainsFunc(ans.Notes, func(n string) bool { return strings.Contains(n, "`studio mcp --server search ...`") }) {
+		t.Errorf("notes %v %s", ans.Notes, msg)
+	}
+	err := lookupError(fmt.Errorf("%w: the registry said: hidden\u200bword", ErrRegistry))
+	if !integrations.IsToolError(err) || strings.Contains(err.Error(), "\u200b") || !strings.Contains(err.Error(), "hiddenword") {
+		t.Errorf("cleaned: %q", err)
 	}
 }

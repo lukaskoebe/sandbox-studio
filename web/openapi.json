@@ -19493,6 +19493,10 @@
             ],
             "type": "string"
           },
+          "host": {
+            "description": "The remote's host, which its secret fields are sent to; empty for a package",
+            "type": "string"
+          },
           "package": {
             "description": "Which of the packages, instead of a remote",
             "format": "int64",

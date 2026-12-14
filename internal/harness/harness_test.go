@@ -435,12 +435,12 @@ func TestInstructionsServersAreJobs(t *testing.T) {
 // computer and never learnt a closed port is the user's to open; 8050 since long builds go to
 // jobs, as an agent ran a two-hour build in its tool's background and lost it when it was stopped;
 // 8150 since what picks a task up, as agents left work in tasks that nothing would ever start;
-// 8350 since agents help set up MCP servers, as they otherwise asked the user to paste keys into
-// the chat.
+// 8250 since agents propose MCP servers, as they otherwise asked the user to paste keys into the
+// chat (the rest is in studio mcp --help).
 // The Studio repository's section, for teammates that have one, may add up to 1200: agents with
 // a repository put everything in /workspace and never read it unless told where things go.
 func TestInstructionsStayShort(t *testing.T) {
-	const max, repo = 8350, 1200
+	const max, repo = 8250, 1200
 	p := teammate
 	p.Soul = ""
 	if n := len(instructions(p, Sandbox{Name: "api"}).Content); n > max {

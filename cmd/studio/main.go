@@ -945,6 +945,10 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 			}
 		}}
 	apiServer.EnvRepo = envRepo
+	// Tool policies a proposal's server sets once it lists its tools are the user's edit too.
+	mcpServers.EditSettings = func(ctx context.Context, envID string, write func(context.Context) error) error {
+		return envRepo.Edit(ctx, envID, nil, write)
+	}
 	gitRemote.EnvLanded, gitRemote.EnvProposal = envRepo.Landed, envRepo.Proposal
 	go envRepo.CatchUp(ctx)
 	notifier.Origin = func() string {

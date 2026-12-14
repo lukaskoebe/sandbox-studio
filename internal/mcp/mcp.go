@@ -97,6 +97,9 @@ type Service struct {
 	// ViewModel asks an environment's utility model for a tool's view (views.go) and returns
 	// its answer and the model's name; nil writes no views, and cards show the form.
 	ViewModel func(ctx context.Context, envID, system, user string, maxTokens int) (text, model string, err error)
+	// EditSettings runs write, which changes the environment's settings rows, as the user's edit
+	// of its settings (envrepo's Edit): mcp/<slug>.yaml records it. nil runs write alone.
+	EditSettings func(ctx context.Context, envID string, write func(context.Context) error) error
 
 	mu       sync.Mutex
 	brokers  brokerState
@@ -118,7 +121,7 @@ type Service struct {
 	limits limitState
 	// watches is the watches in flight and the commands waiting for them (watch.go).
 	watches watchState
-	// lookups is each computer's searches and inspects of MCP servers (agentsetup.go).
+	// lookups is each computer's searches, inspects and proposals of MCP servers (agentsetup.go).
 	lookups lookupState
 	// views is the views the utility model is writing (views.go).
 	views viewState

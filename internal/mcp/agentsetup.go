@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -43,13 +44,13 @@ const (
 	maxPackageResults   = 5
 )
 
-// lookupState is each computer's searches and inspects of the last hour.
+// lookupState is each computer's searches, inspects and proposals of the last hour.
 type lookupState struct {
 	mu sync.Mutex
 	at map[string][]time.Time
 }
 
-// lookupAllowed counts one search or inspect of sb's, or says when it may try again.
+// lookupAllowed counts one search, inspect or proposal of sb's, or says when it may try again.
 func (s *Service) lookupAllowed(sb store.Sandbox) error {
 	now := s.now()
 	s.lookups.mu.Lock()
@@ -73,7 +74,7 @@ func (s *Service) lookupAllowed(sb store.Sandbox) error {
 	}
 	if wait > 0 {
 		s.lookups.at[sb.ID] = list
-		return integrations.ToolError("limited: at most %d searches and inspects a minute and %d an hour; try again in %d seconds",
+		return integrations.ToolError("limited: at most %d searches, inspects and proposals a minute and %d an hour; try again in %d seconds",
 			lookupsPerMinute, lookupsPerHour, int(math.Ceil(wait.Seconds())))
 	}
 	s.lookups.at[sb.ID] = append(list, now)
@@ -177,17 +178,24 @@ func noMCP(sb store.Sandbox) error {
 	return nil
 }
 
-// lookupError words a failed lookup or search for the agent.
+// lookupError words a failed lookup or search for the agent, cleaned as results are: its text
+// can quote what the registries and the web answered.
 func lookupError(err error) error {
 	switch {
 	case errors.Is(err, ErrNoRegistry), errors.Is(err, ErrNoIndex):
 		return integrations.ToolError("%v", err)
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrRegistry), errors.Is(err, ErrIndex):
-		return integrations.ToolError("%s", strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
+		return integrations.ToolError("%s", plain(strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")))
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	}
-	return integrations.ToolError("%v", err)
+	return integrations.ToolError("%s", plain(err.Error()))
+}
+
+// plain is s, text from the registries or the web, without what a person can't see.
+func plain(s string) string {
+	c, _ := untrusted.Text(s)
+	return c
 }
 
 // agentSearch is `studio mcp search <query>`: the user's search of the Add dialog. A name finds
@@ -212,6 +220,9 @@ func (s *Service) agentSearch(ctx context.Context, sb store.Sandbox, params json
 	}
 	out := searchAnswer{Found: []FoundServer{}, Next: "`studio mcp inspect <ref>` shows what setting one up takes, as the user's Add form would; " +
 		"`studio mcp propose <ref> ...` proposes it to the user."}
+	if mine, err := s.Store.MCPServersFor(ctx, sb); err == nil && slices.ContainsFunc(mine, func(m store.MCPServer) bool { return m.Slug == "search" }) {
+		out.Notes = append(out.Notes, "This computer has a server named search: `studio mcp search` is Studio's search, `studio mcp --server search ...` reaches the server.")
+	}
 	if lookupLike(q) {
 		if s.Index == nil {
 			return nil, lookupError(ErrNoIndex)
@@ -397,10 +408,10 @@ func (s *Service) agentSource(ctx context.Context, ref, custom string) (SetupSou
 		if len(why) > 0 {
 			msg += " (" + strings.Join(why, "; ") + ")"
 		}
-		return SetupSource{}, integrations.ToolError("%s", msg)
+		return SetupSource{}, integrations.ToolError("%s", plain(msg))
 	}
 	if n > len(l.Drafts) {
-		return SetupSource{}, integrations.ToolError("%s has %d drafts: #1 to #%d", link, len(l.Drafts), len(l.Drafts))
+		return SetupSource{}, integrations.ToolError("%s has %d drafts: #1 to #%d", plain(link), len(l.Drafts), len(l.Drafts))
 	}
 	return SetupSource{JSON: l.Drafts[n-1].JSON}, nil
 }
@@ -521,6 +532,7 @@ type SetupProposal struct {
 	Remote       int               `json:"remote,omitempty" doc:"Which of the remotes, without package"`
 	Package      *int              `json:"package,omitempty" doc:"Which of the packages, instead of a remote"`
 	Way          string            `json:"way" doc:"How Studio reaches or runs it: the remote's URL, or the package and its exact version"`
+	Host         string            `json:"host,omitempty" doc:"The remote's host, which its secret fields are sent to; empty for a package"`
 	Slug         string            `json:"slug" doc:"The server's name the agent proposes"`
 	Title        string            `json:"title"`
 	Values       map[string]string `json:"values,omitempty" doc:"Plain values the agent filled in, by field; never a secret's"`
@@ -595,9 +607,17 @@ func (s *Service) agentPropose(ctx context.Context, sb store.Sandbox, params jso
 	if err := noMCP(sb); err != nil {
 		return nil, err
 	}
+	// A proposal reads its source as inspect does, so it counts as a lookup: refused ones too.
+	if err := s.lookupAllowed(sb); err != nil {
+		return nil, err
+	}
 	src, p, _, err := s.agentRead(ctx, sb, in.Ref, in.JSON)
 	if err != nil {
 		return nil, err
+	}
+	if src.Registry != nil && src.Registry.Version == "" {
+		// The form reads the version the agent saw, not one published since.
+		src.Registry = &RegistryVersion{Name: src.Registry.Name, Version: p.Server.Version}
 	}
 	prop := SetupProposal{Ref: strings.TrimSpace(in.Ref), Source: src, Slug: p.Slug, Title: cmpOr(in.Title, p.Title), Values: map[string]string{}}
 	if err := s.proposalName(ctx, sb, in.Name, &prop); err != nil {
@@ -674,7 +694,7 @@ func proposalWay(p Parsed, in proposeIn, prop *SetupProposal) ([]SetupField, err
 			return nil, integrations.ToolError("it has %d packages: --package 0 to %d", len(pkgs), max(len(pkgs)-1, 0))
 		}
 		if !usable(i) {
-			return nil, integrations.ToolError("Studio can't run %s: %s", pkgs[i].Identifier, p.Unusable[i])
+			return nil, integrations.ToolError("Studio can't run %s: %s", plain(pkgs[i].Identifier), plain(p.Unusable[i]))
 		}
 		target = PackageTarget(i)
 		prop.Way = pkgs[i].RegistryType + " " + pkgs[i].Identifier + " " + pkgs[i].Version
@@ -685,6 +705,7 @@ func proposalWay(p Parsed, in proposeIn, prop *SetupProposal) ([]SetupField, err
 		return nil, integrations.ToolError("it has %d remotes: --remote 0 to %d", len(remotes), len(remotes)-1)
 	default:
 		prop.Way = remotes[prop.Remote].URL
+		prop.Host = urlHost(prop.Way)
 	}
 	all := func(pp Parsed) []SetupField {
 		if prop.Package != nil {
@@ -721,6 +742,22 @@ func proposalWay(p Parsed, in proposeIn, prop *SetupProposal) ([]SetupField, err
 	return declared, nil
 }
 
+// urlHost is the host of a remote's URL, which may hold {variables}.
+func urlHost(u string) string {
+	if p, err := url.Parse(u); err == nil && p.Host != "" {
+		return p.Hostname()
+	}
+	_, rest, ok := strings.Cut(u, "://")
+	if !ok {
+		rest = u
+	}
+	host, _, _ := strings.Cut(rest, "/")
+	if i := strings.LastIndex(host, "@"); i >= 0 {
+		host = host[i+1:]
+	}
+	return host
+}
+
 // proposalValues checks the plain values the agent fills in: each a field's, never a secret's
 // or one that looks like it, and lists the secret fields it leaves to the user.
 func proposalValues(fields []SetupField, given map[string]string, in proposeIn, prop *SetupProposal) error {
@@ -739,7 +776,7 @@ func proposalValues(fields []SetupField, given map[string]string, in proposeIn, 
 		case len(v) > maxProposalValue || strings.ContainsAny(v, "\n\r"):
 			return integrations.ToolError("the value for %s takes one line of at most %d characters", name, maxProposalValue)
 		case len(fields[i].Choices) > 0 && !slices.Contains(fields[i].Choices, v):
-			return integrations.ToolError("%s is one of %s", name, strings.Join(fields[i].Choices, ", "))
+			return integrations.ToolError("%s is one of %s", name, plain(strings.Join(fields[i].Choices, ", ")))
 		}
 		if _, ok := given[name]; ok {
 			return integrations.ToolError("the JSON holds %s already", name)
@@ -808,17 +845,22 @@ func proposalPolicies(in map[string]string, prop *SetupProposal) error {
 }
 
 // raiseProposal raises the card. The same proposal again while one waits counts as an attempt
-// of it. It answers at once: the user sets up keys on their own time.
+// of it; another under the same name takes the waiting one's place, so that the card shows what
+// the user adds. It answers at once: the user sets up keys on their own time.
 func (s *Service) raiseProposal(ctx context.Context, sb store.Sandbox, note string, prop SetupProposal) (any, error) {
 	subject := "MCP server for " + sb.Name + ": proposes " + prop.Slug
 	pending, err := s.Store.Approvals(ctx, sb.EnvironmentID, store.StatusPending, 1000)
 	if err != nil {
 		return nil, err
 	}
-	n := 0
+	n, earlier := 0, ""
 	for _, a := range pending {
-		if a.Kind == KindConnect && a.SandboxID == sb.ID && a.Subject != subject {
+		switch {
+		case a.Kind != KindConnect || a.SandboxID != sb.ID:
+		case a.Subject != subject:
 			n++
+		default:
+			earlier = a.ID
 		}
 	}
 	if n >= maxConnectPending {
@@ -839,10 +881,15 @@ func (s *Service) raiseProposal(ctx context.Context, sb store.Sandbox, note stri
 	if err != nil {
 		return nil, err
 	}
-	a, created, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindConnect,
+	a, created, err := s.Store.RequestExactApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindConnect,
 		Subject: subject, Payload: raw})
 	if err != nil {
 		return nil, err
+	}
+	replaced := created && earlier != ""
+	if replaced {
+		s.publishApproval(sb.EnvironmentID, earlier, sb.ID)
+		s.waits().Changed(earlier)
 	}
 	if created {
 		s.publishApproval(sb.EnvironmentID, a.ID, sb.ID)
@@ -852,7 +899,10 @@ func (s *Service) raiseProposal(ctx context.Context, sb store.Sandbox, note stri
 	}
 	msg := fmt.Sprintf("The user sees your proposal to set up %s on Home, with the Add form prefilled: they fill in the secret fields, may change anything, "+
 		"and add it or decline. Go on with other work meanwhile; `studio wait %s` waits for the answer. Never ask for a key in the chat.", prop.Title, a.ID)
-	if !created {
+	switch {
+	case replaced:
+		msg = fmt.Sprintf("This proposal takes the place of your earlier one for %s (%s), which the user hadn't answered: they see this one only. ", prop.Slug, earlier) + msg
+	case !created:
 		msg = fmt.Sprintf("Your proposal to set up %s as %s waits for the user already; this one counts as asking again. `studio wait %s` waits for the answer.", prop.Title, prop.Slug, a.ID)
 	}
 	return ConnectAnswer{Status: "awaiting approval", Approval: a.ID, MCP: prop.Slug, Title: prop.Title, Message: msg}, nil
@@ -860,8 +910,28 @@ func (s *Service) raiseProposal(ctx context.Context, sb store.Sandbox, note stri
 
 // proposedPolicies sets the tool policies a proposal's server waited to list, once it lists
 // its first tools (a package's install, a sign-in): each tool the user kept a policy for whose
-// policy no person has set since.
+// policy no person has set since. With EditSettings it runs as the user's edit of the
+// environment's settings, in the background: an install a settings edit waits for would
+// otherwise wait for that edit's lock.
 func (s *Service) proposedPolicies(ctx context.Context, m store.MCPServer) {
+	if s.EditSettings == nil {
+		s.setProposedPolicies(ctx, m)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		err := s.EditSettings(ctx, m.EnvironmentID, func(ctx context.Context) error {
+			s.setProposedPolicies(ctx, m)
+			return nil
+		})
+		if err != nil {
+			s.log().Warn("committing a proposal's tool policies", "mcp", m.ID, "err", err)
+		}
+	}()
+}
+
+func (s *Service) setProposedPolicies(ctx context.Context, m store.MCPServer) {
 	list, err := s.Store.ApprovalsByKind(ctx, KindConnect, store.StatusApproved, 200)
 	if err != nil {
 		s.log().Warn("reading the proposals of an MCP server", "mcp", m.ID, "err", err)
