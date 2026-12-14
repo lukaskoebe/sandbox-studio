@@ -58,7 +58,7 @@ func TestReportIsAnonymized(t *testing.T) {
 	// The same value reads the same stand-in everywhere: the user's home in the checks and the
 	// log, the computer and the host on two lines each.
 	for _, re := range []string{`(?s)/home/<user-1>/\.local/bin/msb.*/home/<user-1>/\.local/share`, `(?s)sandbox=<computer-1>.*sandbox=<computer-1>`,
-		`(?s)https://<host-1>/<path-1>.*host=<host-1>`, `dir=<path-\d>/sandboxes`} {
+		`(?s)https://<host-1>/<path-1>.*host=<host-1>`, `dir=/srv/<path-\d>`} {
 		if !regexp.MustCompile(re).MatchString(text) {
 			t.Errorf("no match for %s in\n%s", re, text)
 		}

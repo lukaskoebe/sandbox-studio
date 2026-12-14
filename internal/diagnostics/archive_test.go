@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -59,7 +61,7 @@ func TestArchiveHoldsTheEndOfEachFileAnonymized(t *testing.T) {
 		Schema:    120, KnownSchema: 120, Live: true,
 		Names: []reports.Name{{Text: "checkout-service", Label: "computer"}}}
 	var buf bytes.Buffer
-	n, err := Archive(&buf, in, []File{{"logs/studio.log", big}, {"crashes/crash.log", crash}, {"logs/empty.log", empty}, {"logs/missing.log", filepath.Join(dir, "missing")}})
+	n, err := Archive(context.Background(), &buf, in, []File{{"logs/studio.log", big}, {"crashes/crash.log", crash}, {"logs/empty.log", empty}, {"logs/missing.log", filepath.Join(dir, "missing")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +70,7 @@ func TestArchiveHoldsTheEndOfEachFileAnonymized(t *testing.T) {
 		t.Fatalf("files %v, want README, report, the log and the crash", len(files))
 	}
 	got := files["logs/studio.log"]
-	if len(got) > FileBytes+100 || !strings.HasPrefix(got, "[the last 2 MiB of the file]\nlevel=INFO") || !strings.HasSuffix(got, "sandbox=<computer-1>\n") {
+	if len(got) > FileBytes+100 || !strings.HasPrefix(got, "[the last 1 MiB of the file]\nlevel=INFO") || !strings.HasSuffix(got, "sandbox=<computer-1>\n") {
 		t.Errorf("the log is %d bytes, begins %q", len(got), got[:80])
 	}
 	if !strings.Contains(files["crashes/crash.log"], "panic: <computer-1> went away") {
@@ -85,7 +87,39 @@ func TestArchiveHoldsTheEndOfEachFileAnonymized(t *testing.T) {
 			t.Errorf("the computer's name survives in %s", name)
 		}
 	}
-	if n == 0 || !strings.Contains(files["README.txt"], "crashes/crash.log") || strings.Contains(files["README.txt"], "empty.log") {
+	if n == 0 || !strings.Contains(files["README.txt"], "crashes/crash.log") || strings.Contains(files["README.txt"], "empty.log") ||
+		!strings.Contains(files["README.txt"], "WARNING: the values of Studio's secrets were NOT replaced (unknown)") {
 		t.Errorf("README (%d replaced):\n%s", n, files["README.txt"])
+	}
+
+	// With the vault's values, the README says they were replaced; and a context that ended
+	// stops the archive.
+	in.SecretValues = true
+	buf.Reset()
+	if _, err := Archive(context.Background(), &buf, in, nil); err != nil {
+		t.Fatal(err)
+	}
+	if readme := readArchive(t, buf.Bytes())["README.txt"]; strings.Contains(readme, "WARNING") || !strings.Contains(readme, "the values of the vault's secrets, wherever they appear") {
+		t.Errorf("README with the vault's values:\n%s", readme)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Archive(ctx, io.Discard, in, []File{{"logs/studio.log", big}}); !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled archive: %v", err)
+	}
+}
+
+func TestSecretValuesUnreplaced(t *testing.T) {
+	for _, replaced := range []bool{false, true} {
+		var buf bytes.Buffer
+		if _, err := Archive(context.Background(), &buf, Input{SecretValues: replaced, NoSecretValues: "the keychain is locked"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if SecretValuesUnreplaced(buf.Bytes()) == replaced {
+			t.Errorf("replaced %v: the archive says otherwise", replaced)
+		}
+	}
+	if SecretValuesUnreplaced([]byte("not an archive")) {
+		t.Error("not an archive")
 	}
 }

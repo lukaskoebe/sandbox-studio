@@ -55,7 +55,11 @@ type Input struct {
 	// Names are what Studio knows could identify the user, as for agents' reports
 	// (reports.Name): they are replaced along with hosts, paths, addresses and emails.
 	Names []reports.Name
-	At    time.Time
+	// SecretValues says whether Names hold the vault's values (SecretValues); when they don't,
+	// NoSecretValues says why, and the archive warns that they weren't replaced.
+	SecretValues   bool
+	NoSecretValues string
+	At             time.Time
 }
 
 // Text is the report, anonymized, and how many things were replaced. One replacer covers

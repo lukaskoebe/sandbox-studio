@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -43,7 +44,64 @@ var (
 	// A host under a suffix for private use names a machine on someone's network, never a
 	// public service: git.corp.internal, nas.local, printer.lan.
 	privateHostPattern = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:internal|local|localdomain|lan|home|corp|intranet)\b`)
+	// An HTTP header's credentials: the scheme stays, the value goes.
+	authPattern   = regexp.MustCompile(`(?i)\b((?:proxy-)?authorization)(\s*[:=]\s*"?)((?:basic|bearer|token|digest|negotiate)\s+)?([^\s",]+)`)
+	cookiePattern = regexp.MustCompile(`(?i)\b(set-cookie|cookie)(\s*[:=]\s*"?)([^\r\n"]+)`)
+
+	// The rules below are the Replacer's only, for logs: a report's text is the user's own,
+	// which they read before sending it, while a log holds what nobody looked at.
+
+	// A host under a public top-level domain, such as jira.example.com in "lookup
+	// jira.example.com: no such host". Lower case only, and not the ones that are also file
+	// extensions (.sh, .so, .cc, .rs, .pl, .md, .py, .zip): main.go, install.sh, studio.log
+	// stay.
+	fqdnPattern = regexp.MustCompile(`\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|org|net|io|dev|app|co|ai|de|uk|eu|fr|nl|ch|at|us|ca|au|jp|cn|ru|br|es|it|se|fi|dk|be|cz|ie|nz|xyz|tech|cloud|online|site|gg|tv|me|ly|gov|edu)\b`)
+	// A run of lower-case hex: a commit, a key's fingerprint, a token or a session ID.
+	hexPattern = regexp.MustCompile(`\b[0-9a-f]{32,}\b`)
+	// A log line's key=value naming a host, a repository, a branch or a secret.
+	keyPattern = regexp.MustCompile(`\b(host|origin|remote|repo|repository|owner|ref|branch|secret)=("(?:[^"\\]|\\.)*"|[^\s"]+)`)
+	// An absolute path, whose first segment says whether it is the system's (/usr, /tmp) or
+	// someone's (/mnt/projects/acme, /srv/customer).
+	pathPattern = regexp.MustCompile(`(^|[\s"'=(\[,])(/[A-Za-z0-9._-]+)(/[^\s"'<>,;:)\]]+)`)
 )
+
+// publicDomains are the services whose hosts, and subdomains, a log keeps: Studio, its agents
+// and the usual package registries talk to them, and they say nothing about whose project it
+// was. Go's module hosts are here for the stacks of crash files.
+var publicDomains = []string{
+	"github.com", "githubusercontent.com", "gitlab.com", "codeberg.org", "bitbucket.org",
+	"npmjs.org", "npmjs.com", "pypi.org", "pythonhosted.org", "golang.org", "go.dev", "crates.io",
+	"rubygems.org", "apache.org", "debian.org", "ubuntu.com", "docker.io", "docker.com", "ghcr.io",
+	"jdx.dev", "nodejs.org", "anthropic.com", "claude.ai", "claude.com", "openai.com", "chatgpt.com",
+	"microsandbox.dev", "googleapis.com", "google.com", "gstatic.com", "huggingface.co",
+	"modernc.org", "gopkg.in", "go.opentelemetry.io", "k8s.io", "sigs.k8s.io",
+}
+
+// publicHost is whether host is one of the publicDomains or under one.
+func publicHost(host string) bool {
+	if _, ok := publicHosts[host]; ok {
+		return true
+	}
+	for _, d := range publicDomains {
+		if host == d || strings.HasSuffix(host, "."+d) {
+			return true
+		}
+	}
+	return false
+}
+
+// systemRoots are the first segments of absolute paths a log keeps whole: the system's own
+// directories, Studio's guest paths, and the web UI's and API's routes.
+var systemRoots = map[string]bool{
+	"usr": true, "bin": true, "sbin": true, "etc": true, "proc": true, "sys": true, "dev": true,
+	"tmp": true, "var": true, "opt": true, "run": true, "lib": true, "lib32": true, "lib64": true,
+	"libx32": true, "boot": true, "home": true, "Users": true, "root": true, "nix": true, "snap": true,
+	"System": true, "Library": true, "Applications": true, "private": true, "workspace": true,
+	"api": true, "e": true, "assets": true, "ws": true, "healthz": true,
+}
+
+// commonBranches name no one's work, and "main" is in every Go file name.
+var commonBranches = map[string]bool{"main": true, "master": true, "develop": true, "dev": true, "trunk": true, "HEAD": true}
 
 // publicHosts keep their name in a report, and registries their path too: they say which
 // service misbehaved without saying whose project it was.
@@ -62,10 +120,10 @@ var publicHosts = map[string]bool{
 // Anonymize takes out of text what could tell who sent it: the names Studio knows (the
 // computer's, the teammate's, repositories and hosts), email addresses, IP addresses, the
 // user part of home folders, the names of projects under /workspace, hosts that aren't
-// public services, and secrets. It returns the text and how many things it replaced. Every
-// replacement is its kind's label, such as <host>.
+// public services, credentials in HTTP headers, and secrets. It returns the text and how many
+// things it replaced. Every replacement is its kind's label, such as <host>.
 func Anonymize(text string, names []Name) (string, int) {
-	return anonymize(text, names, func(label, _ string) string { return "<" + label + ">" })
+	return anonymize(text, names, false, func(label, _ string) string { return "<" + label + ">" })
 }
 
 // Replacer anonymizes as Anonymize does, but gives each value a stand-in of its own that
@@ -78,9 +136,12 @@ type Replacer struct {
 	next map[string]int    // label → the last number given
 }
 
-// Anonymize replaces what Anonymize would, each value by its own numbered stand-in.
+// Anonymize replaces what Anonymize would, each value by its own numbered stand-in, and what a
+// log holds besides: every host under a public top-level domain other than the publicDomains,
+// runs of 32 or more hex digits, the values of host=, repo=, ref=, branch= and secret= keys,
+// and absolute paths outside the systemRoots after their first segment.
 func (r *Replacer) Anonymize(text string, names []Name) (string, int) {
-	return anonymize(text, names, r.stand)
+	return anonymize(text, names, true, r.stand)
 }
 
 func (r *Replacer) stand(label, value string) string {
@@ -97,9 +158,20 @@ func (r *Replacer) stand(label, value string) string {
 	return s
 }
 
-// anonymize is Anonymize with stand giving the stand-in for a value of a kind (label).
-func anonymize(text string, names []Name, stand func(label, value string) string) (string, int) {
+// anonymize is Anonymize with stand giving the stand-in for a value of a kind (label), and
+// strict adding the rules for logs. Secret values go first, so no pattern takes part of one.
+func anonymize(text string, names []Name, strict bool, stand func(label, value string) string) (string, int) {
 	n := 0
+	// A pattern that needs a word the text lacks is skipped: each costs about 0.1 s a MiB.
+	lower := asciiLower(text)
+	has := func(words ...string) bool {
+		for _, w := range words {
+			if strings.Contains(lower, w) {
+				return true
+			}
+		}
+		return false
+	}
 	sub := func(re *regexp.Regexp, s string, f func(m string) string) string {
 		return re.ReplaceAllStringFunc(s, func(m string) string {
 			r := f(m)
@@ -109,29 +181,65 @@ func anonymize(text string, names []Name, stand func(label, value string) string
 			return r
 		})
 	}
-	text = sub(secretPattern, text, func(m string) string { return stand("secret", m) })
+	var secrets, others []Name
+	for _, nm := range names {
+		if nm.Label == "secret" {
+			secrets = append(secrets, nm)
+		} else {
+			others = append(others, nm)
+		}
+	}
+	text = replaceNames(text, secrets, false, &n, stand)
+	if has("sk-", "gh", "glpat-", "xox", "akia", "eyj") {
+		text = sub(secretPattern, text, func(m string) string { return stand("secret", m) })
+	}
+	if has("authorization") {
+		text = sub(authPattern, text, func(m string) string {
+			g := authPattern.FindStringSubmatch(m)
+			return g[1] + g[2] + g[3] + stand("secret", g[4])
+		})
+	}
+	if has("cookie") {
+		text = sub(cookiePattern, text, func(m string) string {
+			g := cookiePattern.FindStringSubmatch(m)
+			return g[1] + g[2] + stand("secret", g[3])
+		})
+	}
 	text = sub(tokenPattern, text, func(m string) string {
 		if looksLikeToken(m) {
 			return stand("secret", m)
 		}
 		return m
 	})
-	text = sub(urlPattern, text, func(m string) string { return anonymizeURL(m, stand) })
-	text = sub(scpPattern, text, func(m string) string {
-		g := scpPattern.FindStringSubmatch(m)
-		host := strings.ToLower(g[1])
-		if _, ok := publicHosts[host]; !ok {
-			host = stand("host", host)
-		}
-		return "git@" + host + ":" + stand("repository", m[strings.LastIndexByte(m, ':')+1:])
-	})
-	text = privateHosts(text, &n, stand)
-	text = sub(emailPattern, text, func(m string) string {
-		if strings.HasPrefix(m, "git@") {
-			return m // an SSH remote's user, kept above
-		}
-		return stand("email", m)
-	})
+	if has("://") {
+		text = sub(urlPattern, text, func(m string) string { return anonymizeURL(m, stand) })
+	}
+	if has("@") {
+		text = sub(scpPattern, text, func(m string) string {
+			g := scpPattern.FindStringSubmatch(m)
+			host := strings.ToLower(g[1])
+			if _, ok := publicHosts[host]; !ok {
+				host = stand("host", host)
+			}
+			return "git@" + host + ":" + stand("repository", m[strings.LastIndexByte(m, ':')+1:])
+		})
+	}
+	if strict {
+		text = sub(keyPattern, text, func(m string) string { return keyValue(m, stand) })
+	}
+	text = privateHosts(text, privateHostPattern, &n, stand)
+	if has("@") {
+		text = sub(emailPattern, text, func(m string) string {
+			if strings.HasPrefix(m, "git@") {
+				return m // an SSH remote's user, kept above
+			}
+			return stand("email", m)
+		})
+	}
+	if strict {
+		text = privateHosts(text, fqdnPattern, &n, stand)
+		text = sub(hexPattern, text, func(m string) string { return stand("hex", m) })
+	}
 	text = sub(ipv4Pattern, text, func(m string) string {
 		ip := net.ParseIP(strings.Split(m, "/")[0])
 		if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
@@ -146,45 +254,181 @@ func anonymize(text string, names []Name, stand func(label, value string) string
 		}
 		return stand("ip", m)
 	})
-	text = sub(homePattern, text, func(m string) string {
-		g := homePattern.FindStringSubmatch(m)
-		if g[2] == "agent" || strings.HasPrefix(g[2], "<") {
-			return m
-		}
-		return g[1] + stand("user", g[2])
-	})
+	if has("/home/", "/users/", "\\users\\") {
+		text = sub(homePattern, text, func(m string) string {
+			g := homePattern.FindStringSubmatch(m)
+			if g[2] == "agent" || strings.HasPrefix(g[2], "<") {
+				return m
+			}
+			return g[1] + stand("user", g[2])
+		})
+	}
 	text = sub(workspace, text, func(m string) string {
 		if strings.HasPrefix(m, "/workspace/<") {
 			return m
 		}
 		return "/workspace/" + stand("project", strings.TrimPrefix(m, "/workspace/"))
 	})
-	// Longest first, so a repository named after its computer is replaced whole.
-	names = slices.Clone(names)
-	slices.SortFunc(names, func(a, b Name) int { return utf8.RuneCountInString(b.Text) - utf8.RuneCountInString(a.Text) })
+	if strict {
+		text = sub(pathPattern, text, func(m string) string {
+			g := pathPattern.FindStringSubmatch(m)
+			rest := strings.TrimRight(g[3], ".")
+			if systemRoots[g[2][1:]] || strings.Trim(rest, "/") == "" {
+				return m
+			}
+			return g[1] + g[2] + "/" + stand("path", strings.TrimPrefix(rest, "/")) + g[3][len(rest):]
+		})
+	}
+	return replaceNames(text, others, true, &n, stand), n
+}
+
+// keyValue replaces the value of a log line's key=value as its key says: a host that isn't
+// public, a repository, a branch other than the usual ones, a secret's name.
+func keyValue(m string, stand func(label, value string) string) string {
+	g := keyPattern.FindStringSubmatch(m)
+	key, v, quote := g[1], g[2], ""
+	if strings.HasPrefix(v, `"`) {
+		v, quote = strings.Trim(v, `"`), `"`
+	}
+	if v == "" || strings.Contains(v, "<") {
+		return m
+	}
+	var out string
+	switch key {
+	case "host", "origin", "remote":
+		host, port := v, ""
+		if h, p, err := net.SplitHostPort(v); err == nil {
+			host, port = h, ":"+p
+		}
+		if strings.Contains(host, "/") || net.ParseIP(host) != nil || publicHost(strings.ToLower(host)) ||
+			host == "localhost" || strings.HasSuffix(strings.ToLower(host), "studio.internal") {
+			return m // a URL is the URL rule's, an IP address the IP rule's
+		}
+		out = stand("host", strings.ToLower(host)) + port
+	case "repo", "repository", "owner":
+		out = stand("repository", v)
+	case "ref", "branch":
+		b := strings.TrimPrefix(strings.TrimPrefix(v, "refs/heads/"), "refs/tags/")
+		if commonBranches[b] || hexPattern.MatchString(b) {
+			return m
+		}
+		out = strings.TrimSuffix(v, b) + stand("branch", b)
+	case "secret":
+		out = stand("secret-name", v)
+	}
+	return key + "=" + quote + out + quote
+}
+
+// replaceNames replaces each of names wherever it appears, ignoring case, the longest first so
+// that a repository named after its computer is replaced whole. Bounded, a name counts only as
+// a word of its own, and never inside a stand-in already put in (<computer-1>); unbounded, as
+// secret values are, anywhere. It searches the text once per name, with strings.Index on a
+// lower-case copy, as a log of a few MiB and a hundred names must take a moment, not minutes.
+func replaceNames(text string, names []Name, bounded bool, n *int, stand func(label, value string) string) string {
+	if len(names) == 0 || text == "" {
+		return text
+	}
+	type match struct {
+		start, end int
+		label      string
+	}
+	// One of each name, longest first.
+	seen := map[string]bool{}
+	var list []Name
 	for _, nm := range names {
 		t := strings.TrimSpace(nm.Text)
-		if utf8.RuneCountInString(t) < minName || strings.EqualFold(t, "agent") {
+		key := strings.ToLower(t)
+		if utf8.RuneCountInString(t) < minName || strings.EqualFold(t, "agent") || seen[key] {
 			continue
 		}
-		// Not inside a label already put in, as <computer> would be for a computer named so.
-		re := regexp.MustCompile(`(?i)(^|[^\pL\pN_<])` + regexp.QuoteMeta(t) + `($|[^\pL\pN_>])`)
-		label := stand(nm.Label, t)
-		for {
-			replaced := 0
-			next := re.ReplaceAllStringFunc(text, func(m string) string {
-				g := re.FindStringSubmatch(m)
-				replaced++
-				return g[1] + label + g[2]
-			})
-			if next == text {
-				break
+		seen[key] = true
+		list = append(list, Name{Text: t, Label: nm.Label})
+	}
+	slices.SortStableFunc(list, func(a, b Name) int { return len(b.Text) - len(a.Text) })
+
+	lower := asciiLower(text)
+	taken := make([]bool, len(text))
+	var found []match
+	for _, nm := range list {
+		var at [][]int
+		if isASCII(nm.Text) {
+			needle := asciiLower(nm.Text)
+			for from := 0; ; {
+				i := strings.Index(lower[from:], needle)
+				if i < 0 {
+					break
+				}
+				at = append(at, []int{from + i, from + i + len(needle)})
+				from += i + 1
 			}
-			n += replaced
-			text = next
+		} else {
+			at = regexp.MustCompile(`(?i)`+regexp.QuoteMeta(nm.Text)).FindAllStringIndex(text, -1)
+		}
+		label := ""
+		for _, m := range at {
+			if bounded && !wordAt(text, m[0], m[1]) || slices.Contains(taken[m[0]:m[1]], true) {
+				continue
+			}
+			for i := m[0]; i < m[1]; i++ {
+				taken[i] = true
+			}
+			if label == "" {
+				label = stand(nm.Label, nm.Text)
+			}
+			found = append(found, match{m[0], m[1], label})
 		}
 	}
-	return text, n
+	if len(found) == 0 {
+		return text
+	}
+	slices.SortFunc(found, func(a, b match) int { return a.start - b.start })
+	var b strings.Builder
+	last := 0
+	for _, m := range found {
+		b.WriteString(text[last:m.start])
+		b.WriteString(m.label)
+		last = m.end
+	}
+	b.WriteString(text[last:])
+	*n += len(found)
+	return b.String()
+}
+
+// wordAt is whether text[start:end] stands as a word of its own, outside a stand-in.
+func wordAt(text string, start, end int) bool {
+	if start > 0 {
+		r, _ := utf8.DecodeLastRuneInString(text[:start])
+		if r == '<' || r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return false
+		}
+	}
+	if end < len(text) {
+		r, _ := utf8.DecodeRuneInString(text[end:])
+		if r == '>' || r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// asciiLower lowers the ASCII letters of s only, so that byte offsets stay the same.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 // looksLikeToken is whether a long run of characters mixes upper case, lower case and digits,
@@ -244,14 +488,17 @@ func anonymizeURL(raw string, stand func(label, value string) string) string {
 
 // privateHosts replaces the hosts under a suffix for private use that the URL and SSH remote
 // rules left, but not Studio's own, nor a file name such as .env.local or settings.local.json.
-func privateHosts(text string, n *int, stand func(label, value string) string) string {
+// With fqdnPattern it replaces the hosts under a public top-level domain that aren't public
+// services, nor an email's domain, nor a name inside a path, which the path rule takes.
+func privateHosts(text string, pattern *regexp.Regexp, n *int, stand func(label, value string) string) string {
 	var b strings.Builder
 	last := 0
-	for _, m := range privateHostPattern.FindAllStringIndex(text, -1) {
+	for _, m := range pattern.FindAllStringIndex(text, -1) {
 		host := strings.ToLower(text[m[0]:m[1]])
 		before, after := text[:m[0]], text[m[1]:]
 		file := strings.HasSuffix(before, ".") || len(after) > 1 && after[0] == '.' && isLetter(after[1])
-		if file || host == "studio.internal" || strings.HasSuffix(host, ".studio.internal") || strings.Contains(host, "<") {
+		if file || host == "studio.internal" || strings.HasSuffix(host, ".studio.internal") || strings.Contains(host, "<") ||
+			pattern == fqdnPattern && (publicHost(host) || strings.HasSuffix(before, "@") || strings.HasSuffix(before, "/")) {
 			continue
 		}
 		b.WriteString(text[last:m[0]])

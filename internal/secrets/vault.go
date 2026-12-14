@@ -107,8 +107,12 @@ func New(ctx context.Context, st *store.Store, primary, fallback KeyStore, log *
 		return nil, err
 	}
 	v := &Vault{st: st, aead: aead, bindings: map[string][]unsealed{}}
-	if err := st.SetSetting(ctx, settingBackend, []byte(ks.Name())); err != nil {
-		return nil, err
+	// Written only when it changes, so a vault opens on a read-only catalog too, as
+	// `studio diagnostics` opens it without a running Studio.
+	if cur, err := st.Setting(ctx, settingBackend); err != nil || string(cur) != ks.Name() {
+		if err := st.SetSetting(ctx, settingBackend, []byte(ks.Name())); err != nil {
+			return nil, err
+		}
 	}
 	if err := v.checkKey(ctx); err != nil {
 		return nil, err

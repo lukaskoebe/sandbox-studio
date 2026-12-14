@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -71,6 +72,7 @@ func runDiagnostics(ctx context.Context, w io.Writer, addr, image string, args [
 		path = diagnostics.ArchiveName(now)
 	}
 	var archive []byte
+	unreplaced := "" // why the vault's values weren't replaced, if they weren't
 	from := "the running Studio on " + addr
 	if holdsData(p) {
 		if archive, err = requestArchive(ctx, addr); err != nil {
@@ -80,11 +82,15 @@ func runDiagnostics(ctx context.Context, w io.Writer, addr, image string, args [
 	} else {
 		from = "the data in " + p.Data + "; Studio isn't running"
 		var buf bytes.Buffer
-		if _, err := diagnostics.Archive(&buf, offlineDiagnostics(ctx, p, addr, image, now), archiveFiles(p.Data)); err != nil {
+		in := offlineDiagnostics(ctx, p, addr, image, now)
+		if _, err := diagnostics.Archive(ctx, &buf, in, archiveFiles(p.Data)); err != nil {
 			fmt.Fprintln(w, err)
 			return 1
 		}
 		archive = buf.Bytes()
+		if !in.SecretValues {
+			unreplaced = in.NoSecretValues
+		}
 	}
 	if err := os.WriteFile(path, archive, 0o600); err != nil {
 		fmt.Fprintln(w, err)
@@ -94,8 +100,11 @@ func runDiagnostics(ctx context.Context, w io.Writer, addr, image string, args [
 		path = abs
 	}
 	fmt.Fprintf(w, "Saved the diagnostics archive to %s (%d KB, from %s).\n", path, (len(archive)+1023)>>10, from)
-	fmt.Fprintln(w, "Names, hosts, paths, addresses and secrets are replaced, and README.txt in it says what was left out.")
-	fmt.Fprintln(w, "Look through it before you attach it to an issue: the replacing is a best effort.")
+	fmt.Fprintln(w, "Names, hosts, paths, addresses and secrets are replaced, and README.txt in it says exactly what, and what was left out.")
+	if unreplaced != "" || diagnostics.SecretValuesUnreplaced(archive) {
+		fmt.Fprintln(w, "WARNING: the values of Studio's secrets were NOT replaced: README.txt says why. Search the archive for your passwords and tokens before you share it.")
+	}
+	fmt.Fprintln(w, "Read it before you attach it to an issue: the replacing is a best effort.")
 	return 0
 }
 
@@ -136,9 +145,13 @@ func offlineDiagnostics(ctx context.Context, p paths.Paths, addr, image string, 
 			in.Notes = append(in.Notes, "Reading the names in Studio's database failed, so only their patterns are replaced: "+err.Error())
 		}
 		in.Schema, in.KnownSchema, _ = st.SchemaVersion(ctx)
+		offlineSecretValues(ctx, st, p.Data, &in)
 		_ = st.Close()
-	} else if !errors.Is(err, os.ErrNotExist) {
+	} else if errors.Is(err, os.ErrNotExist) {
+		in.NoSecretValues = "Studio has no database yet"
+	} else {
 		in.Notes = append(in.Notes, "Studio's database wasn't read, so names are replaced by their patterns only: "+err.Error())
+		in.NoSecretValues = "Studio's database wasn't read"
 	}
 	sbs, err := sandboxList(ctx)
 	if err != nil {
@@ -160,4 +173,26 @@ func offlineDiagnostics(ctx context.Context, p paths.Paths, addr, image string, 
 	in.Names = append(in.Names, reports.Name{Text: p.Data, Label: "path"})
 	in.Names = append(in.Names, reports.SystemNames()...)
 	return in
+}
+
+// offlineSecretValues adds the vault's values to in.Names, opening the vault as Studio does,
+// through the OS keychain or the key file, without writing to the catalog. A keychain known to
+// be locked isn't asked, as on Linux that prompts; one that doesn't answer gives up after the
+// keychain's own wait. Either way in says why the values weren't replaced.
+func offlineSecretValues(ctx context.Context, st *store.Store, data string, in *diagnostics.Input) {
+	if locked, ok := keychainLocked(); ok && locked {
+		in.NoSecretValues = "the OS keychain that holds the vault's key is locked: unlock it and run studio diagnostics again"
+		return
+	}
+	v, err := openSecrets(ctx, st, data, slog.New(slog.DiscardHandler))
+	if err != nil {
+		in.NoSecretValues = "the vault didn't open: " + err.Error()
+		return
+	}
+	values, err := diagnostics.SecretValues(ctx, st, v.Value)
+	if err != nil {
+		in.NoSecretValues = err.Error()
+		return
+	}
+	in.Names, in.SecretValues = append(in.Names, values...), true
 }

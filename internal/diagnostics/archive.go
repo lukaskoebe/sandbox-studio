@@ -2,7 +2,9 @@ package diagnostics
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +17,7 @@ import (
 )
 
 // FileBytes is how much of the end of a log or crash file an archive holds.
-const FileBytes = 2 << 20
+const FileBytes = 1 << 20
 
 // File is a file whose end an archive holds, anonymized: a log or a crash file.
 type File struct {
@@ -23,11 +25,12 @@ type File struct {
 	Path string
 }
 
-// readme says what an archive holds and what Studio left out of it.
+// readme says what an archive holds, what Studio left out of it and what it replaced.
 const readme = `Sandbox Studio diagnostics archive
 
-Created %s by %s. Studio sends it nowhere: look through it before you attach it to an issue.
-
+Created %s by %s. Studio sends it nowhere. Read every file in it before you share it: the
+replacing below is a best effort, and only you know which names are yours.
+%s
 What it holds
   report.txt   Studio's and microsandbox's versions, the system, the database's schema
                version, how many environments, computers, chats, teammates and MCP servers
@@ -35,25 +38,40 @@ What it holds
                (studio doctor), and the last lines of Studio's log
 %s
 What was left out
-  Secrets and their values, keys, tokens, passwords and cookies; the database itself;
-  chats, prompts, memory, files and anything else from inside the computers; the files of
-  the data directory other than the logs and crash files above.
+  The database itself; chats, prompts, memory, files and anything else from inside the
+  computers; the files of the data directory other than the logs and crash files above.
 
 What was replaced
-  Every file went through the same replacer as Settings > Diagnostics' report: the names
-  Studio knows (environments, computers, teammates and their git names and emails, MCP
-  servers, forges, hosts of the local network list), the user and machine names, the data
-  directory, email addresses, IP addresses other than loopback, the user part of home
-  folders, projects under /workspace, hosts that aren't public services, URL paths, and
-  what looks like a key or token. The same value reads the same stand-in in every file,
-  such as <host-1>. %d things were replaced. The replacing is a best effort: read it.
+  Every file went through one replacer, and the same value reads the same stand-in in
+  every file, such as <host-1>. %d things were replaced:
+  - %s
+  - names Studio knows: environments, computers, teammates and their git names and emails,
+    MCP servers, forges and their user names, the hosts of the local network list, the
+    names of secrets and browser logins' user names, the repositories and branches of the
+    last 180 days' pushes, this machine's user and host names, and the data directory;
+  - what looks like a key or token: API keys of the usual shapes, JWTs, long mixed-case
+    runs, runs of 32 or more lower-case hex digits (commits too), and the values of
+    Authorization, Cookie and Set-Cookie headers;
+  - email addresses, and IP addresses other than loopback;
+  - hosts: those in URLs and git remotes, those on private suffixes (.local, .lan,
+    .internal...), every host under a public top-level domain other than public services
+    Studio and package managers use (github.com, anthropic.com, openai.com, ghcr.io,
+    npmjs.org, pypi.org and a few more), and the values of host=, origin= and remote=;
+  - the values of repo=, owner=, ref=, branch= and secret= in log lines;
+  - URL paths, except on package registries; the user part of home folders; projects under
+    /workspace; and every absolute path outside the system's folders (/usr, /etc, /tmp,
+    /var, /opt and the like) after its first segment, such as /mnt/<path-1>.
+  Not replaced: names Studio doesn't know, in words of their own, such as a customer's
+  name in a commit message or a path under your home folder, and hosts under top-level
+  domains not listed above.
 `
 
 // Archive writes the diagnostics archive to w, a gzipped tar: README.txt, which says what it
-// holds and what was left out, report.txt (Text), and the last FileBytes of each of files that
-// exists and isn't empty, under its Name. One replacer anonymizes them all, so a value reads
-// the same stand-in in each. It returns how many things were replaced.
-func Archive(w io.Writer, in Input, files []File) (int, error) {
+// holds, what was left out and what was replaced, report.txt (Text), and the last FileBytes of
+// each of files that exists and isn't empty, under its Name. One replacer anonymizes them all,
+// so a value reads the same stand-in in each. It stops when ctx ends, and returns how many
+// things were replaced.
+func Archive(ctx context.Context, w io.Writer, in Input, files []File) (int, error) {
 	var r reports.Replacer
 	type entry struct {
 		name string
@@ -63,6 +81,9 @@ func Archive(w io.Writer, in Input, files []File) (int, error) {
 	entries := []entry{{"report.txt", report}}
 	var listed, unread strings.Builder
 	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			return n, err
+		}
 		body, cut, err := tail(f.Path, FileBytes)
 		if errors.Is(err, fs.ErrNotExist) || err == nil && body == "" {
 			continue
@@ -87,9 +108,15 @@ func Archive(w io.Writer, in Input, files []File) (int, error) {
 	if unread.Len() > 0 {
 		listed.WriteString(unread.String())
 	}
-	head, _ := r.Anonymize(fmt.Sprintf(readme, in.At.UTC().Format("2006-01-02 15:04 UTC"), by, listed.String(), n), in.Names)
+	warning, secrets := "", "the values of the vault's secrets, wherever they appear, before anything else;"
+	if !in.SecretValues {
+		why := orNone(in.NoSecretValues)
+		warning = "\n" + unreplacedWarning + " (" + oneLine(why) + ").\n" +
+			"Search the files for your passwords and tokens before you share it.\n"
+		secrets = "not the values of the vault's secrets: see the warning above;"
+	}
+	head, _ := r.Anonymize(fmt.Sprintf(readme, in.At.UTC().Format("2006-01-02 15:04 UTC"), by, warning, listed.String(), n, secrets), in.Names)
 	entries = append([]entry{{"README.txt", head}}, entries...)
-
 	gz := gzip.NewWriter(w)
 	tw := tar.NewWriter(gz)
 	for _, e := range entries {
@@ -105,6 +132,29 @@ func Archive(w io.Writer, in Input, files []File) (int, error) {
 		return n, err
 	}
 	return n, gz.Close()
+}
+
+// unreplacedWarning begins the README's warning that the vault's values weren't replaced.
+const unreplacedWarning = "WARNING: the values of Studio's secrets were NOT replaced"
+
+// SecretValuesUnreplaced says whether the archive's README warns that the vault's values
+// weren't replaced, for `studio diagnostics` to say so too.
+func SecretValuesUnreplaced(archive []byte) bool {
+	gz, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		return false
+	}
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err != nil {
+			return false
+		}
+		if strings.HasSuffix(hdr.Name, "/README.txt") {
+			b, _ := io.ReadAll(io.LimitReader(tr, 1<<20))
+			return strings.Contains(string(b), unreplacedWarning)
+		}
+	}
 }
 
 // tail reads the last max bytes of the file at path, from the start of a line, and says

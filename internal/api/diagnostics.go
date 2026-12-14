@@ -6,7 +6,6 @@ import (
 	"mime"
 	"net/http"
 	goruntime "runtime"
-	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -92,7 +91,13 @@ func (s *Server) diagnosticsInput(ctx context.Context) (diagnostics.Input, error
 		}
 		in.Computers = diagnostics.Computers(sbs, func(sb store.Sandbox) string { return status[sb.ID] })
 	}
-	in.Names = append(in.Names, s.secretValues(ctx)...)
+	if s.Vault == nil {
+		in.NoSecretValues = "Studio has no vault"
+	} else if values, err := diagnostics.SecretValues(ctx, s.Store, s.Vault.Value); err != nil {
+		in.NoSecretValues = err.Error()
+	} else {
+		in.Names, in.SecretValues = append(in.Names, values...), true
+	}
 	if s.System.DataDir != "" {
 		in.Names = append(in.Names, reports.Name{Text: s.System.DataDir, Label: "path"})
 	}
@@ -102,36 +107,6 @@ func (s *Server) diagnosticsInput(ctx context.Context) (diagnostics.Input, error
 	}
 	in.Names = append(in.Names, names()...)
 	return in, nil
-}
-
-// minSecretValue is the shortest secret value a report replaces wherever it appears: a
-// shorter one, such as a PIN, would take every number like it in the log with it.
-const minSecretValue = 8
-
-// secretValues are the vault's values, which a report replaces besides what looks like a key:
-// a password or a token of an unusual shape that reached the log.
-func (s *Server) secretValues(ctx context.Context) []reports.Name {
-	if s.Vault == nil {
-		return nil
-	}
-	envs, err := s.Store.Environments(ctx)
-	if err != nil {
-		return nil
-	}
-	var out []reports.Name
-	for _, e := range envs {
-		secs, err := s.Vault.List(ctx, e.ID)
-		if err != nil {
-			continue
-		}
-		for _, sec := range secs {
-			v, err := s.Vault.Value(ctx, e.ID, sec.ID)
-			if v = strings.TrimSpace(v); err == nil && len(v) >= minSecretValue {
-				out = append(out, reports.Name{Text: v, Label: "secret"})
-			}
-		}
-	}
-	return out
 }
 
 // diagnosticsArchive answers createDiagnosticsArchive.
@@ -146,7 +121,7 @@ func (s *Server) diagnosticsArchive(w http.ResponseWriter, r *http.Request) {
 		files = s.System.ArchiveFiles()
 	}
 	var buf bytes.Buffer
-	if _, err := diagnostics.Archive(&buf, in, files); err != nil {
+	if _, err := diagnostics.Archive(r.Context(), &buf, in, files); err != nil {
 		s.writeProblem(w, "create diagnostics archive", err)
 		return
 	}

@@ -43,12 +43,26 @@ The route is local only: it reads the host's log, so a paired device can't creat
 ## The archive
 
 `studio diagnostics` saves a gzipped tar for a bug report (`diagnostics.Archive`):
-`README.txt`, which says what it holds and what was left out; `report.txt`, the report above
-with every VM Studio keeps (kind, status, CPUs, memory, disks) and the catalog's schema version
-besides; and the last 2 MiB of `logs/studio.log`, `logs/studio-app.log`, the macOS LaunchAgent
-log and the `.1` of each, and of the crash files of runs that crashed. One `reports.Replacer`
-goes through every file, so a value reads the same stand-in in each, and the names it replaces
-include the vault's values of 8 characters or more (`secretValues`).
+`README.txt`, which says what it holds, what was left out and exactly what was replaced, and
+asks the user to read every file before sharing it; `report.txt`, the report above with every
+VM Studio keeps (kind, status, CPUs, memory, disks) and the catalog's schema version besides;
+and the last 1 MiB of `logs/studio.log`, `logs/studio-app.log`, the macOS LaunchAgent log and
+the `.1` of each, and of the crash files of runs that crashed. One `reports.Replacer` goes
+through every file, so a value reads the same stand-in in each. First the vault's values of 8
+characters or more, and the string fields of those that are JSON (`diagnostics.SecretValues`),
+anywhere; then the patterns of `reports.Anonymize`; then, for logs only, every host under a
+public top-level domain but the services in `publicDomains`, runs of 32 or more lower-case hex
+digits, the values of `host=`, `origin=`, `remote=`, `repo=`, `owner=`, `ref=`, `branch=` and
+`secret=`, the values of `Authorization`, `Cookie` and `Set-Cookie` headers, and absolute paths
+outside `systemRoots` after their first segment; and last the names Studio knows, secrets' names
+and the repositories and branches of the last 180 days' pushes among them. Names are matched
+with one `strings.Index` pass each over a lower-case copy, not a regexp each: six logs of 1 MiB
+with 300 names take about 5 seconds. `Archive` stops when its context ends.
+
+When the vault's values can't be read, the README and the command's output warn in capitals that
+they weren't replaced. Without a running Studio the command opens the vault itself, read-only,
+through the keychain (unless `KeychainLocked` says it is locked, as on Linux reading it then
+prompts) or the key file, waiting the keychain's minute at most.
 
 With a Studio running it comes from `POST /api/system/diagnostics/archive`
 (`createDiagnosticsArchive`, local only, a plain handler as huma would buffer an answer that

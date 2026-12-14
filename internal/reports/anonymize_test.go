@@ -1,6 +1,11 @@
 package reports
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestAnonymize(t *testing.T) {
 	names := []Name{{"checkout-service", "computer"}, {"Maximiliane", "teammate"}, {"acme/webshop", "repository"}, {"webshop", "repository"}, {"Al", "teammate"}, {"computer", "computer"}}
@@ -55,5 +60,58 @@ func TestReplacerGivesEachValueItsOwnStandIn(t *testing.T) {
 	// A URL's host and path each get theirs.
 	if got, _ := r.Anonymize("https://git.corp.internal/team/app and https://git.corp.internal/team/app", nil); got != "https://<host-1>/<path-1> and https://<host-1>/<path-1>" {
 		t.Errorf("URL: %q", got)
+	}
+}
+
+// A log holds what nobody read: the Replacer also takes hosts under public domains, hex runs,
+// the values of host=, repo=, ref= and secret= keys, credentials in headers, and paths under
+// roots that aren't the system's. Secret values go before every pattern.
+func TestReplacerOnLogs(t *testing.T) {
+	names := []Name{{"hunter2-but-longer", "secret"}, {"jira.example.com", "secret"}}
+	for _, c := range []struct{ in, want string }{
+		{"lookup jira.acmecorp.com: no such host", "lookup <host-1>: no such host"},
+		{"msg=\"intercepted request failed\" host=wiki.acmecorp.io:443 status=403", "msg=\"intercepted request failed\" host=<host-1>:443 status=403"},
+		{"host=api.github.com:443 and api.anthropic.com and ghcr.io/x", "host=api.github.com:443 and api.anthropic.com and ghcr.io/x"},
+		{"read main.go, install.sh, studio.log and libfoo.so", "read main.go, install.sh, studio.log and libfoo.so"},
+		{"Authorization: Basic dXNlcjpwYXNz and Cookie: session=abc; theme=dark", "Authorization: Basic <secret-1> and Cookie: <secret-2>"},
+		{"Set-Cookie: sid=xyz123; Path=/", "Set-Cookie: <secret-1>"},
+		{"key 0123456789abcdef0123456789abcdef seen", "key <hex-1> seen"},
+		{"issued credentials secret=PROD_DB_PASSWORD kind=postgres", "issued credentials secret=<secret-name-1> kind=postgres"},
+		{"git remote: fetch forge=hub repo=acme/payments ref=refs/heads/fix-invoices", "git remote: fetch forge=hub repo=<repository-1> ref=refs/heads/<branch-1>"},
+		{"ref=refs/heads/main branch=master", "ref=refs/heads/main branch=master"},
+		{"open /mnt/projects/acme/data.db: denied, /srv/customer/x and /usr/lib/x.so /tmp/a/b", "open /mnt/<path-1>: denied, /srv/<path-2> and /usr/lib/x.so /tmp/a/b"},
+		{"GET /api/environments/e1/sandboxes path=/e/e1/computers", "GET /api/environments/e1/sandboxes path=/e/e1/computers"},
+		{"value hunter2-but-longer leaked in sk_hunter2-but-longer_x", "value <secret-1> leaked in sk_<secret-1>_x"},
+		{"a secret like a host: jira.example.com", "a secret like a host: <secret-1>"},
+	} {
+		var r Replacer
+		if got, _ := r.Anonymize(c.in, names); got != c.want {
+			t.Errorf("Replacer(%q)\n got %q\nwant %q", c.in, got, c.want)
+		}
+	}
+}
+
+// Many names over a few MiB of log take seconds, not minutes: the archive is made while
+// `studio diagnostics` waits for it, two minutes at most. Six logs of 1 MiB with 150 names and
+// 150 secret values took 3 minutes with a regexp per name, and take about 5 s now.
+func TestReplacerIsFastWithManyNames(t *testing.T) {
+	var names []Name
+	for i := range 150 {
+		names = append(names, Name{Text: fmt.Sprintf("computer-%03d-name", i), Label: "computer"}, Name{Text: fmt.Sprintf("secretvalue%05d", i), Label: "secret"})
+	}
+	line := "time=2026-12-14T10:00:00Z level=INFO msg=\"sandbox status\" sandbox=computer-042-name vm=ss-abc-g1 path=/api/environments/e1 took=12ms\n"
+	text := strings.Repeat(line, (1<<20)/len(line))
+	start := time.Now()
+	var r Replacer
+	for range 6 {
+		out, n := r.Anonymize(text, names)
+		if n == 0 || strings.Contains(out, "computer-042-name") {
+			t.Fatalf("not replaced: %d", n)
+		}
+	}
+	if d := time.Since(start); d > 40*time.Second {
+		t.Fatalf("6 MiB with %d names took %s", len(names), d)
+	} else {
+		t.Logf("6 MiB with %d names took %s", len(names), d)
 	}
 }

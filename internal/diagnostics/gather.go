@@ -2,8 +2,11 @@ package diagnostics
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -19,7 +22,12 @@ type Catalog interface {
 	MCPServers(ctx context.Context, envID string) ([]store.MCPServer, error)
 	Forges(ctx context.Context, envID string) ([]store.Forge, error)
 	PrivateHosts(ctx context.Context, envID string) ([]store.PrivateHost, error)
+	Secrets(ctx context.Context, envID string) ([]store.Secret, error)
+	GitPushesIn(ctx context.Context, envID string, since, until time.Time) ([]store.GitPush, error)
 }
+
+// pushesSince is how far back the pushes go whose repositories and branches are replaced.
+const pushesSince = 180 * 24 * time.Hour
 
 // Gather adds to in how many environments, computers, chats, teammates and MCP servers there
 // are, and the names that identify the user in every environment, which the report replaces.
@@ -85,8 +93,81 @@ func Gather(ctx context.Context, c Catalog, in *Input) error {
 		for _, h := range hosts {
 			add("host", strings.TrimPrefix(h.Host, "*."))
 		}
+		secs, err := c.Secrets(ctx, e.ID)
+		if err != nil {
+			return err
+		}
+		for _, sec := range secs {
+			add("secret-name", sec.Name, sec.Username)
+		}
+		now := time.Now()
+		pushes, err := c.GitPushesIn(ctx, e.ID, now.Add(-pushesSince), now.Add(time.Hour))
+		if err != nil {
+			return err
+		}
+		for _, p := range pushes {
+			add("repository", p.Owner+"/"+p.Repo, p.Owner, p.Repo)
+			if b := strings.TrimPrefix(strings.TrimPrefix(p.Ref, "refs/heads/"), "refs/tags/"); !commonBranch(b) {
+				add("branch", b)
+			}
+		}
 	}
 	return nil
+}
+
+// commonBranch is a branch whose name tells nothing, and "main" is in every Go file name.
+func commonBranch(b string) bool {
+	switch b {
+	case "", "main", "master", "develop", "dev", "trunk", "HEAD":
+		return true
+	}
+	return false
+}
+
+// minSecretValue is the shortest secret value an archive replaces wherever it appears: a
+// shorter one, such as a PIN, would take every number like it in the logs with it.
+const minSecretValue = 8
+
+// Unsealer opens a secret's value: the vault (secrets.Vault.Value).
+type Unsealer func(ctx context.Context, envID, id string) (string, error)
+
+// SecretValues are the vault's values, which an archive replaces before anything else,
+// wherever they appear: a password or a token of an unusual shape that reached a log. A value
+// that is a JSON object, as a credential recipe's is, gives its string fields too. It fails
+// when a value can't be opened, so the archive can say they weren't replaced.
+func SecretValues(ctx context.Context, c Catalog, open Unsealer) ([]reports.Name, error) {
+	envs, err := c.Environments(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []reports.Name
+	add := func(v string) {
+		if v = strings.TrimSpace(v); len(v) >= minSecretValue {
+			out = append(out, reports.Name{Text: v, Label: "secret"})
+		}
+	}
+	for _, e := range envs {
+		secs, err := c.Secrets(ctx, e.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, sec := range secs {
+			v, err := open(ctx, e.ID, sec.ID)
+			if err != nil {
+				return nil, fmt.Errorf("secret %s: %w", sec.Name, err)
+			}
+			add(v)
+			var fields map[string]any
+			if json.Unmarshal([]byte(v), &fields) == nil {
+				for _, f := range fields {
+					if s, ok := f.(string); ok {
+						add(s)
+					}
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 // Computers lists the VMs of sbs, with the status each has: status gives it, or "" when
