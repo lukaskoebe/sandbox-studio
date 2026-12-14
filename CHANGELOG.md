@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Custom JSON keeps written-out values as values.** In an `mcpServers` entry, a value such as
+  `"993"` or `"true"` is the variable's own; only `${VAR}` becomes a field, a secret when its name
+  says so (password, token, key…). A field can be switched between **Value** and **Secret** when
+  you add a server and on its **Setup**, which flags servers that still keep a host or port as a
+  secret. A short or common secret value, such as a port, is masked only where it stands alone,
+  so it no longer drops whole tool results.
+
 ## v0.45.0 — 2026-12-14
 
 - **`studio diagnostics`** saves one archive for a bug report: versions, `studio doctor`, the
