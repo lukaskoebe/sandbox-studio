@@ -122,11 +122,9 @@ func (a *Auth) newSession(ctx context.Context, host, userAgent, replace string) 
 	if a.sessions == nil {
 		a.sessions = map[string]*session{}
 	}
-	// Expired sessions go, the one replaced, and past maxSessions the oldest.
+	// Expired sessions go, and past maxSessions the oldest; the one replaced goes once the new
+	// one is kept, below.
 	var drop []string
-	if _, ok := a.sessions[replace]; ok && replace != "" {
-		drop = append(drop, replace)
-	}
 	var rest []*session
 	for _, s := range a.sessions {
 		switch {
@@ -154,6 +152,11 @@ func (a *Auth) newSession(ctx context.Context, host, userAgent, replace string) 
 		}
 	}
 	a.sessions[id] = &session{WebSession: w, live: map[*context.CancelFunc]struct{}{}}
+	if _, ok := a.sessions[replace]; ok && replace != "" && replace != id {
+		// Only now: a store that failed above leaves the browser its old session. One that
+		// fails here leaves the old session listed, to be signed out by hand.
+		_ = a.endLocked(ctx, replace)
+	}
 	return id + "." + secret, w.ExpiresAt, nil
 }
 

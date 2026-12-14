@@ -822,7 +822,8 @@ function SessionsSection() {
     { enabled: !device }
   )
   const [open, setOpen] = useState(false)
-  const [ending, setEnding] = useState<string>()
+  // The sessions being signed out, each with its own spinner.
+  const [ending, setEnding] = useState<ReadonlySet<string>>(new Set())
   const signOut = $api.useMutation(
     "post",
     "/api/system/sessions/sign-out-everywhere",
@@ -846,8 +847,12 @@ function SessionsSection() {
     "post",
     "/api/system/sessions/{id}/sign-out",
     {
-      onSettled: () => {
-        setEnding(undefined)
+      onSettled: (_data, _err, vars) => {
+        setEnding((prev) => {
+          const next = new Set(prev)
+          next.delete(vars.params.path.id)
+          return next
+        })
         void queryClient.invalidateQueries({
           queryKey: ["get", "/api/system/sessions"],
         })
@@ -868,7 +873,7 @@ function SessionsSection() {
   const older = list.filter((s) => !recent.includes(s))
   const row = (s: (typeof list)[number]): ReactNode => {
     const label = describeSession(s.userAgent)
-    const isEnding = ending === s.id
+    const isEnding = ending.has(s.id)
     return (
       <li
         key={s.id}
@@ -892,7 +897,7 @@ function SessionsSection() {
             disabled={isEnding}
             aria-label={`Sign out ${label}, last used ${ago(s.lastUsedAt)}`}
             onClick={() => {
-              setEnding(s.id)
+              setEnding((prev) => new Set(prev).add(s.id))
               signOutOne.mutate({ params: { path: { id: s.id } } })
             }}
           >

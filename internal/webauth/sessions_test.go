@@ -369,6 +369,16 @@ func TestALoginLinkReplacesTheBrowsersSession(t *testing.T) {
 	if st.count() != 2 || len(a.Sessions("")) != 2 {
 		t.Fatalf("sessions: store %d, memory %d, want 2", st.count(), len(a.Sessions("")))
 	}
+	// A store that can't keep the new session leaves the browser its old one.
+	st.fail = true
+	headers.Set("Cookie", renewed.String())
+	rec = request(a, http.MethodPost, "http://localhost:7878/api/auth/exchange", "localhost:7878", headers, `{"token":"`+a.IssueLogin()+`"}`, downstream())
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("exchange with a failing store = %d", rec.Code)
+	}
+	if got := statusOf(t, a, renewed); got != http.StatusNoContent {
+		t.Fatalf("the session after a failed replace = %d, want 204", got)
+	}
 }
 
 // A session's last use is written at most every 10 minutes; the list puts the asking one first,
