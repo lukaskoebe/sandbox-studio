@@ -78,7 +78,7 @@ export function HostChecks({ refresh = true }: { refresh?: boolean }) {
           {report.checks?.map((c) => (
             <li key={c.id} className="flex gap-2 px-3 py-2">
               <CheckIcon status={c.status} />
-              <div className="min-w-0 space-y-0.5">
+              <div className="min-w-0 space-y-0.5 [overflow-wrap:anywhere]">
                 <p>
                   <span className="font-medium">{c.name}</span>{" "}
                   <span className="text-muted-foreground">{c.message}</span>

@@ -18,7 +18,7 @@ func TestOOMKillers(t *testing.T) {
 	}{
 		{name: "none", status: OK, msg: []string{"No out-of-memory killer"}},
 		{name: "earlyoom that ends the VMs first", killers: []OOMKiller{{Name: "earlyoom", Args: []string{"-m", "10", "--avoid", desktop, "--prefer", "^(chrome)$"}}},
-			status: Warn, msg: []string{"would end a computer first", `"libkrun VM"`, "don't name them"},
+			status: Warn, msg: []string{"would end a computer first", `"libkrun VM"`, "nor its --avoid pattern names them"},
 			fix: []string{`--ignore '^(libkrun VM)$'`, "/etc/default/earlyoom", "older than 1.8", `--avoid '^(gnome-shell|Xwayland|systemd|sshd|studio|libkrun VM)$' makes it less likely`, "oom_score_adj"}},
 		{name: "earlyoom without patterns", killers: []OOMKiller{{Name: "earlyoom", Args: []string{"-m", "5"}}},
 			status: Warn, msg: []string{"has no --ignore or --avoid pattern"}, fix: []string{`--ignore '^(libkrun VM)$'`}},

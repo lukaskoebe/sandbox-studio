@@ -90,11 +90,11 @@ func earlyoomVerdict(args []string) (msg, fix string, warn bool) {
 		return "earlyoom runs and is less likely to end the computers' VMs: its --avoid pattern names them, which lowers their score, " +
 			"but as the largest processes they may still go first.", fix, false
 	}
-	why := "has no --ignore or --avoid pattern that names them"
+	why := "it has no --ignore or --avoid pattern that names them"
 	if ignore != "" || avoid != "" {
-		why = "its --ignore and --avoid patterns don't name them"
+		why = "neither its --ignore nor its --avoid pattern names them"
 	}
-	return fmt.Sprintf("earlyoom runs and would end a computer first when memory runs low: its VMs (%q processes) are the largest processes, and it %s.", VMProcess, why),
+	return fmt.Sprintf("earlyoom runs and would end a computer first when memory runs low: its VMs (%q processes) are the largest processes, and %s.", VMProcess, why),
 		fix + " A lower oom_score_adj for the VMs makes it less likely too.", true
 }
 
