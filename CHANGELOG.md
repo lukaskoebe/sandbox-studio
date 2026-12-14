@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **`studio diagnostics`** saves one archive for a bug report: versions, `studio doctor`, the
+  logs' last lines, crash files and the computers' states. Secrets, names, hosts, repositories and
+  paths are replaced, and its README says what was and what wasn't: read it before you share it.
+  The bug report form asks for it.
+- **Crash files.** A crash leaves `logs/crash-<time>.log`; the next start and `studio doctor` say so.
+- **Log files rotate** at 10 MiB while Studio runs, keeping 3.
+- **A full disk is caught early.** Home and Computers warn when under 15 GB is free, and under 5 GB
+  Studio makes no new computers, forks, imports or template builds and grows no disks; running
+  computers keep going. On macOS, which can free purgeable space, Studio only warns.
+- **Memory.** Starting a computer that takes the computers past 90% of the machine's memory warns,
+  and `studio doctor` checks it.
+- **`studio uninstall`** also removes Studio's own keychain items and pairings.
 - **Claude subscriptions sign in on the computer.** A new **Claude subscription** provider runs
   Claude Code in the computer's terminal, and you sign in there, in Claude Code itself: Studio never
   sees, stores or forwards the sign-in. Its teammates are terminal only, without chats, check-ins
