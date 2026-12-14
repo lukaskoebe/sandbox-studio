@@ -95,7 +95,7 @@ test("Lead writes today's day from Home, the day page links its work, and the se
   await expect(crumbs.getByRole("listitem")).toHaveText(["Lead", "Settings"])
   await expect(
     page.getByRole("group", { name: "The model it calls" })
-  ).toContainText("The utility model of the Anthropic provider")
+  ).toContainText("Studio's own model, on the Anthropic provider")
   const heading = page.getByRole("switch", { name: "A heading for the day" })
   await heading.click()
   await expect(heading).not.toBeChecked()
