@@ -300,6 +300,9 @@ test("a new terminal-only teammate's form asks before allowing Anthropic's hosts
     dialog.getByText(/Studio can't look inside these connections/)
   ).toBeVisible()
   await dialog.getByLabel("Name").fill("Ada")
+  await shootStyles(page, "terminal-only-allow-anthropic", async () => {
+    await expect(allow).toBeVisible()
+  })
   await dialog.getByRole("button", { name: "Add teammate" }).click()
   await expect(dialog).toBeHidden()
   const rules = await api.json<{ host: string; teammateId?: string }[]>(
