@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Notice } from "@/components/notice"
 import { DisksNotice } from "@/components/move-disks"
+import { HostDiskNotice } from "@/components/host-disk"
 import { McpFailingNotice } from "@/components/mcp-failing"
 import { SkippedRunsNotice } from "@/components/routines"
 import { LowDiskAdvice, lowDiskText } from "@/components/low-disk"
@@ -90,6 +91,7 @@ function Home() {
       <OnboardingCard env={env} />
       <NotificationsBanner />
       <PreviewsNotice env={env} />
+      <HostDiskNotice />
       <DisksNotice env={env} />
       <BaseNotice env={env} sandboxes={sandboxes.data ?? []} />
       <DiskNotice env={env} sandboxes={sandboxes.data ?? []} />

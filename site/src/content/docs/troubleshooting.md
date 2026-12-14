@@ -13,6 +13,14 @@ On first start, Studio may need to download the runtime and base image. Check th
 
 If creating a computer or signing in says that `ghcr.io` refused the login saved on this computer, a `docker login ghcr.io` from earlier has probably expired. microsandbox pulls with a saved login when there is one and doesn't fall back to pulling without it, although Studio's images are public. Run `docker logout ghcr.io` (or `msb registry logout ghcr.io` if you logged in through msb), then try again. `studio doctor` mentions a saved login for the base image's registry while the image isn't downloaded yet.
 
+## The disk is nearly full
+
+Home and Computers say **Only … free on this machine's disk** when the disk with Studio's data or microsandbox's home has less than 15 GB free. Under 5 GB Studio doesn't create, fork or import computers, and says how much is free; the computers that run keep going, and stopped ones still start. Delete computers, forks and checkpoints you no longer need (each holds copies of its disks), empty Docker's caches inside computers with `docker system prune`, or free space elsewhere on the disk. microsandbox keeps older base images too; Studio doesn't remove those itself.
+
+## A computer may run out of memory
+
+When a computer you start, create or fork takes the running computers past 90% of this machine's memory, Studio starts it anyway and says how much they are given. If they use it, the machine runs out and its out-of-memory killer may end a computer. Stop computers you don't need, or give them less memory in their settings. `studio doctor` and **Settings → Diagnostics** show the same as **Computers' memory**.
+
 ## Report a problem
 
 Run `studio diagnostics` and attach the archive it saves to the issue, after looking at it. It holds Studio's and microsandbox's versions, the system, the host checks, your computers with their state and size, the database's schema version, and the end of Studio's logs and crash files (the last 2 MB of each). It leaves out secrets, keys, tokens, the database, chats and anything from inside your computers, and replaces names, hosts, paths, addresses, emails and the values of your secrets, each with the same stand-in in every file; `README.txt` in the archive says what it holds and what was left out. It asks the Studio running on `-addr` (127.0.0.1:7878 unless you started it with another), and reads the data directory when Studio isn't running or doesn't start. `-o` saves it elsewhere than the current directory.

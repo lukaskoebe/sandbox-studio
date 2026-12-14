@@ -34,6 +34,9 @@ func HostProbes() Probes {
 	return p
 }
 
+// HostMemory is the host's total memory in bytes.
+func HostMemory() (uint64, error) { return hostMemory() }
+
 // runTimeout bounds each program the doctor runs.
 const runTimeout = 30 * time.Second
 

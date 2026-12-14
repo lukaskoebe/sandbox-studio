@@ -21,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { NestedVirtChoice } from "@/components/nested-virt-choice"
 import { TeammateField } from "@/components/teammate-field"
 import { TemplateResources } from "@/components/template-resources"
+import { warnMemory } from "@/components/sandbox-lifecycle"
 import { $api, errorMessage } from "@/lib/api/client"
 
 const namePattern = /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/
@@ -53,6 +54,7 @@ export function CreateTemplateSandboxDialog({
     "/api/environments/{env}/templates/{id}/sandboxes",
     {
       onSuccess: (sandbox) => {
+        warnMemory(sandbox)
         queryClient.invalidateQueries({
           queryKey: ["get", "/api/environments/{env}/sandboxes"],
         })

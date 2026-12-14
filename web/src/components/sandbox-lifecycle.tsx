@@ -23,6 +23,17 @@ export function useInvalidateSandboxes() {
 }
 
 /**
+ * Warns, after a start, create or fork, when the running computers are now given more than
+ * 90% of the host's memory (memoryWarning): Studio started it anyway.
+ */
+export function warnMemory(sb?: { memoryWarning?: string }) {
+  if (sb?.memoryWarning)
+    toast.warning("This computer may run out of memory", {
+      description: sb.memoryWarning,
+    })
+}
+
+/**
  * The start, stop, suspend and resume mutations of one sandbox. Suspend pauses a running
  * sandbox in place (processes, terminals and agent TUIs freeze); resume continues it.
  */
@@ -36,7 +47,7 @@ export function useSandboxLifecycle(env: string, sb: Sandbox) {
   const start = $api.useMutation(
     "post",
     "/api/environments/{env}/sandboxes/{id}/start",
-    { onSettled: invalidate, onError: onError("start") }
+    { onSettled: invalidate, onError: onError("start"), onSuccess: warnMemory }
   )
   const stop = $api.useMutation(
     "post",
@@ -101,8 +112,9 @@ export function useWakeOnType(env: string, sandbox?: Sandbox) {
             params
           )
     )
-      .then(({ error }) => {
+      .then(({ data, error }) => {
         if (error) throw error
+        warnMemory(data)
       })
       .catch((err: unknown) => {
         toast.error(`Could not ${action} ${name}`, {

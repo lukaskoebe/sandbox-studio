@@ -87,6 +87,12 @@ type Manager struct {
 	// couldn't be asked to delete: the fork may still hold the sign-in of the computer it
 	// was made from (internal/claudesub puts a card on Home).
 	ForkSignInKept func(ctx context.Context, fork store.Sandbox, err error)
+	// HostMemory, if set, is the host's memory in bytes: starting a computer that takes the
+	// running VMs past resources.MemoryShare of it answers with a MemoryWarning.
+	HostMemory func() (uint64, error)
+	// RoomForNew, if set, refuses a new computer (a create, a fork, an import) when the host's
+	// disk is nearly full (hostdisk.Watch.RoomForNew); running computers keep going.
+	RoomForNew func() error
 	// StorageEvery is how long views trust what msb last said of the layout of the VMs' disks;
 	// 0 is 30 seconds. A move, or a start refused for the layout, asks again at once.
 	StorageEvery time.Duration
@@ -168,6 +174,7 @@ type View struct {
 	LowDisks                   []agentproto.Disk `json:"lowDisks,omitempty" doc:"The sandbox's disks that are nearly full, as its guest said within the last minute while a tab was open; absent when none is"`
 	Repairable                 bool              `json:"repairable,omitempty" doc:"With status absent: microsandbox lost the record of the sandbox's VM but its disks are still on hand, so repairSandboxVM can give it a new record and start it"`
 	OldDiskLayout              bool              `json:"oldDiskLayout,omitempty" doc:"microsandbox keeps the sandbox's disks in its layout from before 0.7.12 and won't start or copy the sandbox until moveSandboxDisks moves them; a running one runs as the older microsandbox started it"`
+	MemoryWarning              string            `json:"memoryWarning,omitempty" doc:"Set in the answer to a start, create or fork that takes the running VMs past 90% of the host's memory: how much they take. Studio starts it anyway"`
 	LocalNamesRefused          bool              `json:"localNamesRefused,omitempty" doc:"The environment's local network list has a name under .local, and the sandbox's VM can't look such names up: it was made by Studio 0.38 or older, or forked or restored from one that was. A rebase or a disk resize gives it a VM that can"`
 }
 
@@ -355,6 +362,9 @@ func (m *Manager) Create(ctx context.Context, envID string, req CreateRequest) (
 	if err := m.checkNestedVirt(ctx, req.NestedVirt); err != nil {
 		return View{}, err
 	}
+	if err := m.roomForNew(); err != nil {
+		return View{}, err
+	}
 	rec, err := m.createOwnedRecord(ctx, envID, req.Name, resolved, int(resolved.Home()), "", req.TeammateID, req.NestedVirt)
 	if err != nil {
 		return View{}, err
@@ -376,6 +386,9 @@ func (m *Manager) CreateFromTemplateWith(ctx context.Context, envID, templateID,
 		return View{}, err
 	}
 	if err := m.checkNestedVirt(ctx, nested); err != nil {
+		return View{}, err
+	}
+	if err := m.roomForNew(); err != nil {
 		return View{}, err
 	}
 	resolved, err := m.templateResources(ctx, envID, templateID)
@@ -495,6 +508,7 @@ func (m *Manager) bootSandbox(ctx context.Context, rec store.Sandbox, resolved r
 		NestedVirt: rec.NestedVirt, Image: image, Egress: egress, Progress: m.runtimeProgress(rec.ID),
 	}
 	labels := sandboxLabels(rec)
+	warning := m.memoryWarning(ctx, rec)
 	m.background(rec, createTimeout, unlock, func(ctx context.Context) error {
 		err := m.Runtime.Create(ctx, VMName(rec), spec, sock, labels)
 		if err != nil && image != nil {
@@ -512,7 +526,9 @@ func (m *Manager) bootSandbox(ctx context.Context, rec store.Sandbox, resolved r
 		m.recordEvent(ctx, eventFor(rec, store.EventCreate))
 		return nil
 	})
-	return m.acceptedView(ctx, rec), nil
+	v := m.acceptedView(ctx, rec)
+	v.MemoryWarning = warning
+	return v, nil
 }
 
 // discardRecord removes the record of a create or fork that never got a VM, and returns
@@ -647,6 +663,14 @@ func (m *Manager) List(ctx context.Context, envID string) ([]View, error) {
 	return out, nil
 }
 
+// roomForNew is RoomForNew, or nil without one.
+func (m *Manager) roomForNew() error {
+	if m.RoomForNew == nil {
+		return nil
+	}
+	return m.RoomForNew()
+}
+
 // VMState is one of Studio's VMs, of any kind, and its runtime status.
 type VMState struct {
 	store.Sandbox
@@ -722,11 +746,14 @@ func (m *Manager) Start(ctx context.Context, envID, id string) (View, error) {
 	if err := m.checkDisksMoved(ctx, rec); err != nil {
 		return View{}, err
 	}
+	warning := m.memoryWarning(ctx, rec)
 	rec, err = m.startVM(ctx, rec)
 	if err != nil {
 		return View{}, err
 	}
-	return m.view(ctx, rec)
+	v, err := m.view(ctx, rec)
+	v.MemoryWarning = warning
+	return v, err
 }
 
 // startVM starts the VM of rec, which doesn't run, with its egress and its agent's socket.

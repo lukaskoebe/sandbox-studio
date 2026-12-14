@@ -12,6 +12,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/autostart"
 	"github.com/lukaskoebe/sandbox-studio/internal/diagnostics"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
+	"github.com/lukaskoebe/sandbox-studio/internal/hostdisk"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/sshconfig"
@@ -40,6 +41,8 @@ type System struct {
 	HostNames  func() []reports.Name
 	// ArchiveFiles are the logs and crash files a diagnostics archive holds the end of.
 	ArchiveFiles func() []diagnostics.File
+	// HostDisk watches the free space of the host's disk; nil says ok.
+	HostDisk *hostdisk.Watch
 }
 
 // The API's names for the system types, so that the generated schemas say what they are.
@@ -50,6 +53,8 @@ type (
 	AutostartStatus autostart.Status
 	// UpdateState is the update check's setting and last result.
 	UpdateState updates.State
+	// HostDisk is how full the host's disk is.
+	HostDisk hostdisk.State
 )
 
 // SSHHost is the host name of a sandbox in Studio's SSH config.
@@ -100,6 +105,18 @@ func (s *Server) registerSystem(api huma.API) {
 			return nil, huma.Error503ServiceUnavailable("the doctor is not available")
 		}
 		return &struct{ Body DoctorReport }{doctorReport(s.System.Doctor(ctx))}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getHostDisk", Method: http.MethodGet, Path: "/api/system/host-disk", Tags: []string{"system"},
+		Summary: "Say how full the host's disk is",
+		Description: "The free space of the fuller of the disks Studio's data directory and microsandbox's home are on, looked at now. " +
+			"Under warnBelow Home warns; under refuseBelow Studio refuses to create, fork or import a computer (507), while running computers keep going.",
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body HostDisk }, error) {
+		if s.System.HostDisk == nil {
+			return &struct{ Body HostDisk }{HostDisk{Level: hostdisk.OK, WarnBelow: hostdisk.WarnBelow, RefuseBelow: hostdisk.RefuseBelow}}, nil
+		}
+		return &struct{ Body HostDisk }{HostDisk(s.System.HostDisk.Check())}, nil
 	})
 
 	type nestedVirt struct {

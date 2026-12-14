@@ -491,3 +491,50 @@ func TestLastRun(t *testing.T) {
 		t.Fatalf("first run: %+v", c)
 	}
 }
+
+func TestDiskThresholds(t *testing.T) {
+	p := healthy()
+	o := opts
+	o.MSBHome = "/msb"
+	for _, c := range []struct {
+		data, msb uint64
+		status    Status
+		want      string
+	}{
+		{100 << 30, 80 << 30, OK, "80.0 GB free."},
+		{100 << 30, 12 << 30, Warn, "Only 12.0 GB free under /msb; keep 15.0 GB free."},
+		{3 << 30, 80 << 30, Warn, "Only 3.0 GB free under /data: Studio makes no new computers under 5.0 GB"},
+	} {
+		p.DiskFree = func(dir string) (uint64, error) {
+			if dir == "/msb" {
+				return c.msb, nil
+			}
+			return c.data, nil
+		}
+		got := find(t, Run(context.Background(), p, o), "disk")
+		if got.Status != c.status || !strings.Contains(got.Message, c.want) {
+			t.Errorf("%d/%d GB: %+v, want %s %q", c.data>>30, c.msb>>30, got, c.status, c.want)
+		}
+	}
+	p.DiskFree = func(string) (uint64, error) { return 0, errors.New("statfs failed") }
+	if got := find(t, Run(context.Background(), p, o), "disk"); got.Status != Warn || !strings.Contains(got.Message, "statfs failed") {
+		t.Errorf("unknown: %+v", got)
+	}
+}
+
+func TestComputersMemory(t *testing.T) {
+	p := healthy()
+	p.ComputersMemory = func(context.Context) (uint64, int, uint64, error) { return 3 * 4096, 3, 13 << 30, nil }
+	if c := find(t, Run(context.Background(), p, opts), "computers-memory"); c.Status != Warn ||
+		!strings.Contains(c.Message, "The 3 running VMs are given 12.0 GB of this machine's 13.0 GB of memory, more than 90%.") || c.Fix == "" {
+		t.Fatalf("overcommitted: %+v", c)
+	}
+	p.ComputersMemory = func(context.Context) (uint64, int, uint64, error) { return 2 * 4096, 2, 32 << 30, nil }
+	if c := find(t, Run(context.Background(), p, opts), "computers-memory"); c.Status != OK || c.Message != "The 2 running VMs are given 8.0 GB of 32.0 GB." {
+		t.Fatalf("roomy: %+v", c)
+	}
+	p.ComputersMemory = func(context.Context) (uint64, int, uint64, error) { return 0, 0, 32 << 30, nil }
+	if c := find(t, Run(context.Background(), p, opts), "computers-memory"); c.Status != OK || c.Message != "No computer runs." {
+		t.Fatalf("none: %+v", c)
+	}
+}

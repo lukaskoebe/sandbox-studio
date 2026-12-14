@@ -229,6 +229,9 @@ func (m *Manager) fork(ctx context.Context, envID, id, name string, pick func(st
 	if _, err := m.PublicSandbox(ctx, envID, id); err != nil {
 		return View{}, err
 	}
+	if err := m.roomForNew(); err != nil {
+		return View{}, err
+	}
 	unlock, err := m.tryMutation(id)
 	if err != nil {
 		return View{}, err
@@ -303,6 +306,7 @@ func (m *Manager) fork(ctx context.Context, envID, id, name string, pick func(st
 		return View{}, m.discardRecord(ctx, rec, err)
 	}
 	handedOff = true
+	warning := m.memoryWarning(ctx, rec)
 	sourceRunning := status == runtime.StatusRunning
 	timeout := transferTimeout
 	if opts.Docker {
@@ -319,7 +323,9 @@ func (m *Manager) fork(ctx context.Context, envID, id, name string, pick func(st
 		m.vmsChanged()
 		return nil
 	})
-	return m.acceptedView(ctx, rec), nil
+	v := m.acceptedView(ctx, rec)
+	v.MemoryWarning = warning
+	return v, nil
 }
 
 func (m *Manager) forkInto(ctx context.Context, rt transferRuntime, sb, rec store.Sandbox, image *runtime.ImageSource, sourceRunning bool, opts store.ForkDefaults) error {

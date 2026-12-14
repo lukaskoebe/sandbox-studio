@@ -21,6 +21,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agentbin"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
 	"github.com/lukaskoebe/sandbox-studio/internal/api"
+	"github.com/lukaskoebe/sandbox-studio/internal/diskspace"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostlogins"
@@ -69,6 +70,22 @@ func (m msbVMs) remove(ctx context.Context, name string) error { return m.rt.Rem
 func (m msbVMs) removeCheckpoints(ctx context.Context, sandboxIDs []string) error {
 	return runtime.RemoveCheckpoints(ctx, sandboxIDs)
 }
+
+// hostDiskDirs are the directories whose disks the host disk watch looks at: the data
+// directory and microsandbox's home, which keeps the images and the computers' disks.
+func hostDiskDirs(data string) []string {
+	dirs := []string{data}
+	if home, err := msbdb.Home(); err == nil {
+		dirs = append(dirs, home)
+	}
+	return dirs
+}
+
+// hostMemoryTotal is the host's memory, which starting a computer warns about filling.
+func hostMemoryTotal() (uint64, error) { return doctor.HostMemory() }
+
+// hostDiskFree is the free space under a directory, for the host disk watch.
+func hostDiskFree(dir string) (uint64, error) { return diskspace.Free(dir) }
 
 func hostProbes() doctor.Probes {
 	p := doctor.HostProbes()

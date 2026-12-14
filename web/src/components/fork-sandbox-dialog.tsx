@@ -21,6 +21,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { TeammateField } from "@/components/teammate-field"
+import { warnMemory } from "@/components/sandbox-lifecycle"
 import { $api, errorMessage, type Sandbox } from "@/lib/api/client"
 
 const namePattern = /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/
@@ -44,6 +45,7 @@ export function ForkSandboxDialog({
     "/api/environments/{env}/sandboxes/{id}/fork",
     {
       onSuccess: (forked) => {
+        warnMemory(forked)
         queryClient.invalidateQueries({
           queryKey: ["get", "/api/environments/{env}/sandboxes"],
         })

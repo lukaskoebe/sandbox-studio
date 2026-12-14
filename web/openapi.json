@@ -7718,6 +7718,52 @@
         },
         "type": "object"
       },
+      "HostDisk": {
+        "additionalProperties": false,
+        "properties": {
+          "checkedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dir": {
+            "description": "The directory on that disk: Studio's data directory or microsandbox's home",
+            "type": "string"
+          },
+          "free": {
+            "description": "Bytes free on the fullest disk; 0 when unknown",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "level": {
+            "description": "ok; low under warnBelow; full under refuseBelow, when Studio makes no new computers",
+            "enum": [
+              "ok",
+              "low",
+              "full"
+            ],
+            "type": "string"
+          },
+          "refuseBelow": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "warnBelow": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "free",
+          "warnBelow",
+          "refuseBelow",
+          "checkedAt"
+        ],
+        "type": "object"
+      },
       "HostFolder": {
         "additionalProperties": false,
         "properties": {
@@ -16533,6 +16579,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "memoryWarning": {
+            "description": "Set in the answer to a start, create or fork that takes the running VMs past 90% of the host's memory: how much they take. Studio starts it anyway",
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -22556,6 +22606,10 @@
           "memoryMiB": {
             "format": "int64",
             "type": "integer"
+          },
+          "memoryWarning": {
+            "description": "Set in the answer to a start, create or fork that takes the running VMs past 90% of the host's memory: how much they take. Studio starts it anyway",
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -44257,6 +44311,39 @@
           }
         },
         "summary": "The git identity of the user Studio runs as",
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/system/host-disk": {
+      "get": {
+        "description": "The free space of the fuller of the disks Studio's data directory and microsandbox's home are on, looked at now. Under warnBelow Home warns; under refuseBelow Studio refuses to create, fork or import a computer (507), while running computers keep going.",
+        "operationId": "getHostDisk",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostDisk"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Say how full the host's disk is",
         "tags": [
           "system"
         ],

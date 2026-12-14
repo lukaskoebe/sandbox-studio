@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/hostdisk"
 	"github.com/lukaskoebe/sandbox-studio/internal/logfiles"
 	"github.com/lukaskoebe/sandbox-studio/internal/resources"
 )
@@ -132,6 +133,10 @@ type Probes struct {
 	// it and how to fix that.
 	SSHAgent func(ctx context.Context) (keys int, fix string, err error)
 
+	// ComputersMemory is the memory Studio's running VMs are given, in MiB, how many run, and
+	// the host's memory in bytes (0 when unknown).
+	ComputersMemory func(ctx context.Context) (usedMiB uint64, running int, hostBytes uint64, err error)
+
 	// LastRun is the crash file of Studio's run before this one (logfiles.LastRun); ok is
 	// false when none left one.
 	LastRun func() (c logfiles.Crash, ok bool, err error)
@@ -186,10 +191,10 @@ type Options struct {
 	// AgentForges is the number of SSH forges that sign with the host's SSH agent; with
 	// none, the agent isn't checked.
 	AgentForges int
+	// MSBHome is microsandbox's home, which keeps the images and the computers' disks: the
+	// disk check looks at the fuller of its disk and the data directory's.
+	MSBHome string
 }
-
-// LowDisk is the free-space threshold below which the disk check warns.
-const LowDisk = 5 << 30
 
 // LowMemory is the host memory below which the memory check warns: a computer takes
 // resources.DefaultMemoryMiB by default, and a teammate's browser takes more besides. A
@@ -217,9 +222,12 @@ func Run(ctx context.Context, p Probes, o Options) Report {
 	if o.Image != "" {
 		checks = append(checks, checkImage(ctx, p, o.Image))
 	}
-	checks = append(checks, checkData(p, o.DataDir)...)
+	checks = append(checks, checkData(p, o.DataDir, o.MSBHome)...)
 	if p.Memory != nil {
 		checks = append(checks, checkMemory(p))
+	}
+	if p.ComputersMemory != nil {
+		checks = append(checks, checkComputersMemory(ctx, p))
 	}
 	if p.OOMKillers != nil {
 		checks = append(checks, checkOOM(p))
@@ -673,7 +681,7 @@ func savedLogin(p Probes, ref string) string {
 	return host
 }
 
-func checkData(p Probes, dir string) []Check {
+func checkData(p Probes, dir, msbHome string) []Check {
 	if dir == "" {
 		return nil
 	}
@@ -688,19 +696,40 @@ func checkData(p Probes, dir string) []Check {
 		}
 	}
 	if p.DiskFree != nil {
-		c := Check{ID: "disk", Name: "Free disk space"}
-		free, err := p.DiskFree(dir)
-		switch {
-		case err != nil:
-			out = append(out, c.with(Warn, "Free disk space is unknown: "+err.Error(), ""))
-		case free < LowDisk:
-			out = append(out, c.with(Warn, fmt.Sprintf("Only %s free under %s.", gib(free), dir),
-				"Computers, images and checkpoints need several GB. Free some space, or move the data directory with SANDBOX_STUDIO_HOME."))
-		default:
-			out = append(out, c.with(OK, fmt.Sprintf("%s free.", gib(free)), ""))
-		}
+		out = append(out, checkDisk(p, dir, msbHome))
 	}
 	return out
+}
+
+// checkDisk reports the free space of the fuller of the disks of the data directory and
+// msb's home, with the thresholds Home and new computers go by (internal/hostdisk).
+func checkDisk(p Probes, dir, msbHome string) Check {
+	c := Check{ID: "disk", Name: "Free disk space"}
+	dirs := []string{dir}
+	if msbHome != "" {
+		dirs = append(dirs, msbHome)
+	}
+	var firstErr error
+	w := hostdisk.Watch{Dirs: dirs, Free: func(d string) (uint64, error) {
+		free, err := p.DiskFree(d)
+		if err != nil && firstErr == nil && d == dir {
+			firstErr = err
+		}
+		return free, err
+	}}
+	st := w.Check()
+	fix := "Computers, their checkpoints and microsandbox's images need room. Delete computers, forks and checkpoints you no longer need, " +
+		"free space elsewhere on the disk, or move the data directory with SANDBOX_STUDIO_HOME."
+	switch {
+	case firstErr != nil && st.Dir == "":
+		return c.with(Warn, "Free disk space is unknown: "+firstErr.Error(), "")
+	case st.Level == hostdisk.Full:
+		return c.with(Warn, fmt.Sprintf("Only %s free under %s: Studio makes no new computers under %s, and running ones stop when the disk fills.",
+			gib(st.Free), st.Dir, gib(hostdisk.RefuseBelow)), fix)
+	case st.Level == hostdisk.Low:
+		return c.with(Warn, fmt.Sprintf("Only %s free under %s; keep %s free.", gib(st.Free), st.Dir, gib(hostdisk.WarnBelow)), fix)
+	}
+	return c.with(OK, fmt.Sprintf("%s free.", gib(st.Free)), "")
 }
 
 // checkMemory reports the host's memory: under LowMemory, a computer and a browser leave the
@@ -717,6 +746,26 @@ func checkMemory(p Probes) Check {
 			"Run one computer at a time and close other programs, or give computers less memory in their settings.")
 	}
 	return c.with(OK, gib(total)+" of memory.", "")
+}
+
+// checkComputersMemory warns when the running computers are given more than
+// resources.MemoryShare of the host's memory: if they use it, the host runs out.
+func checkComputersMemory(ctx context.Context, p Probes) Check {
+	c := Check{ID: "computers-memory", Name: "Computers' memory"}
+	used, n, total, err := p.ComputersMemory(ctx)
+	switch {
+	case err != nil:
+		return c.with(Warn, "The running computers' memory is unknown: "+err.Error(), "")
+	case n == 0:
+		return c.with(OK, "No computer runs.", "")
+	case total > 0 && resources.Overcommitted(used, total):
+		return c.with(Warn, fmt.Sprintf("The %d running VMs are given %s of this machine's %s of memory, more than %d%%.",
+			n, gib(used<<20), gib(total), int(resources.MemoryShare*100)),
+			"If they use it, the host runs out and its out-of-memory killer may end a computer. Stop computers you don't need, or give them less memory in their settings.")
+	case total > 0:
+		return c.with(OK, fmt.Sprintf("The %d running VMs are given %s of %s.", n, gib(used<<20), gib(total)), "")
+	}
+	return c.with(OK, fmt.Sprintf("The %d running VMs are given %s.", n, gib(used<<20)), "")
 }
 
 func checkPort(p Probes, addr string, owned bool) Check {

@@ -111,6 +111,9 @@ func (m *Manager) Import(ctx context.Context, envID string, body io.Reader, size
 	if _, err := m.Store.Environment(ctx, envID); err != nil {
 		return store.SandboxImport{}, err
 	}
+	if err := m.roomForNew(); err != nil {
+		return store.SandboxImport{}, err
+	}
 	manifest, err := ReadExportHeader(body)
 	if err != nil {
 		return store.SandboxImport{}, err

@@ -5381,6 +5381,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/host-disk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say how full the host's disk is
+         * @description The free space of the fuller of the disks Studio's data directory and microsandbox's home are on, looked at now. Under warnBelow Home warns; under refuseBelow Studio refuses to create, fork or import a computer (507), while running computers keep going.
+         */
+        get: operations["getHostDisk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/host-logins": {
         parameters: {
             query?: never;
@@ -8526,6 +8546,26 @@ export interface components {
             /** @description The ChatGPT plan, as Codex records it: plus, pro, team… */
             plan?: string;
         };
+        HostDisk: {
+            /** Format: date-time */
+            checkedAt: string;
+            /** @description The directory on that disk: Studio's data directory or microsandbox's home */
+            dir?: string;
+            /**
+             * Format: int64
+             * @description Bytes free on the fullest disk; 0 when unknown
+             */
+            free: number;
+            /**
+             * @description ok; low under warnBelow; full under refuseBelow, when Studio makes no new computers
+             * @enum {string}
+             */
+            level: "ok" | "low" | "full";
+            /** Format: int64 */
+            refuseBelow: number;
+            /** Format: int64 */
+            warnBelow: number;
+        };
         HostFolder: {
             /** @description The subfolders, sorted by name */
             entries: components["schemas"]["HostFolderEntry"][] | null;
@@ -11638,6 +11678,8 @@ export interface components {
             maxMemoryMiB: number;
             /** Format: int64 */
             memoryMiB: number;
+            /** @description Set in the answer to a start, create or fork that takes the running VMs past 90% of the host's memory: how much they take. Studio starts it anyway */
+            memoryWarning?: string;
             name: string;
             /** @description The VM can run VMs of its own (nested virtualization); changed by a rebase */
             nestedVirt?: boolean;
@@ -13883,6 +13925,8 @@ export interface components {
             maxMemoryMiB: number;
             /** Format: int64 */
             memoryMiB: number;
+            /** @description Set in the answer to a start, create or fork that takes the running VMs past 90% of the host's memory: how much they take. Studio starts it anyway */
+            memoryWarning?: string;
             name: string;
             /** @description The VM can run VMs of its own (nested virtualization); changed by a rebase */
             nestedVirt?: boolean;
@@ -27102,6 +27146,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GitIdentity"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getHostDisk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostDisk"];
                 };
             };
             /** @description Error */

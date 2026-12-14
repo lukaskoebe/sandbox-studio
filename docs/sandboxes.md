@@ -357,6 +357,33 @@ while the guest's `MemTotal − MemAvailable` was 137 MiB and the VM process's h
 So `memoryBytes` follows the guest's own use, not the host's, but it is not exactly a
 `/proc/meminfo` figure; what msb counts in it is still taken from its metrics crate.
 
+### Host memory
+
+Starting a computer, creating, forking or importing one counts what Studio's running VMs are
+given, every kind of them (`Manager.RunningMemory`: running, starting, draining, suspended and
+being created, each its `liveMemoryMiB` or else `memoryMiB`). When the new one takes that past
+90% of the host's memory (`resources.MemoryShare`, `Manager.HostMemory` from
+`doctor.HostMemory`), Studio starts it anyway, logs a warning, and the answer's
+`memoryWarning` names the numbers; the web shows it as a toast (`warnMemory`). A computer rarely
+uses all it is given, so this warns rather than refuses. The doctor's **Computers' memory**
+check says the same of what runs now: in Studio from the manager, in `studio doctor` from the VM
+processes msb runs (`msbdb.RunningVMs`). The e2e build's host has 1 TiB unless a test sets it
+(`PUT /api/e2e/host-memory`).
+
+## Host disk
+
+`internal/hostdisk` watches the fuller of the disks of the data directory and microsandbox's
+home, every minute and on every look (`Watch.Check`, a `statfs`), and logs when its level
+changes. Under 15 GB free (`WarnBelow`, as the docs ask to keep) Home and Computers show a
+**Host disk** notice (`GET /api/system/host-disk`, `getHostDisk`, polled every 30 seconds).
+Under 5 GB (`RefuseBelow`) Studio makes no new computers: a create, a create from a template, a
+fork (a merge's scratch fork too) and an import fail with 507 and a `LowDiskError` that says how
+much is free, where, and what to remove (`Manager.RoomForNew`). Running computers keep going,
+and stopped ones still start: a computer is how its files get out. `studio doctor`'s **Free disk
+space** check uses the same thresholds. Studio doesn't remove microsandbox's older base images
+itself: one a computer was made from still backs its disk, so the message names them instead.
+The e2e build's disk has 100 GB free unless a test sets it (`PUT /api/e2e/host-disk`).
+
 ## Checkpoints
 
 - A checkpoint is a disk snapshot of the root, workspace, Docker and home disks, of a running

@@ -355,6 +355,14 @@ func (m *Manager) Wait(ctx context.Context, id string) error {
 	}
 }
 
+// creating reports whether the create or fork of sandbox id runs, so its VM is being made.
+func (m *Manager) creating(id string) bool {
+	m.opsMu.Lock()
+	defer m.opsMu.Unlock()
+	op := m.ops[id]
+	return op != nil && op.progress.State == ProgressRunning && !rebasing(op.progress.Operation)
+}
+
 // failedCreation reports whether the create or fork of sandbox id failed, so it has no VM.
 func (m *Manager) failedCreation(id string) bool {
 	m.opsMu.Lock()

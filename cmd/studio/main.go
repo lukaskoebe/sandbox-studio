@@ -61,6 +61,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/heartbeat"
+	"github.com/lukaskoebe/sandbox-studio/internal/hostdisk"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostsleep"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
@@ -689,6 +690,17 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		BaseVersion: version.Version,
 		NestedVirt:  nestedVirt,
 	}
+	// The disks of the data and of msb's home: Home warns when they fill, and no new computer
+	// is made when they are nearly full (docs/sandboxes.md#host-disk).
+	hostDisk := &hostdisk.Watch{Dirs: hostDiskDirs(p.Data), Free: hostDiskFree, Log: log}
+	mgr.RoomForNew = hostDisk.RoomForNew
+	mgr.HostMemory = hostMemoryTotal
+	liveComputersMemory = func(ctx context.Context) (uint64, int, uint64, error) {
+		used, n, err := mgr.RunningMemory(ctx, "")
+		total, _ := hostMemoryTotal()
+		return used, n, total, err
+	}
+	go hostDisk.Run(ctx)
 	// Jobs agents start with `studio job start` (docs/agent-cli.md#jobs): each computer's guest
 	// lists them once it connects, and on each change.
 	claudeSub.SignIns = mgr
@@ -853,7 +865,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	var restartAgain atomic.Bool
 	system := api.System{Shutdown: quit, Restart: func() { restartAgain.Store(true); stop() }, Updates: checker,
 		MSBVersion: runtime.MSBVersion(), Log: logLines.Lines, DataDir: p.Data,
-		ArchiveFiles: func() []diagnostics.File { return archiveFiles(p.Data) }, Doctor: func(ctx context.Context) doctor.Report {
+		ArchiveFiles: func() []diagnostics.File { return archiveFiles(p.Data) }, HostDisk: hostDisk, Doctor: func(ctx context.Context) doctor.Report {
 			agentForges, err := st.AgentForges(ctx)
 			if err != nil {
 				log.Warn("doctor: count SSH agent forges", "err", err)

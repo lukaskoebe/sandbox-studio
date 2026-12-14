@@ -28,6 +28,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/hostdisk"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostlogins"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
@@ -668,6 +669,8 @@ func apiError(err error) error {
 		errors.Is(err, agentchan.ErrHomeFull),
 		errors.Is(err, lead.ErrPlanChanged), errors.Is(err, lead.ErrPlanClosed), errors.Is(err, lead.ErrPlanBusy):
 		return huma.Error409Conflict(err.Error())
+	case errors.Is(err, hostdisk.ErrLowDisk):
+		return huma.NewError(http.StatusInsufficientStorage, err.Error())
 	case errors.Is(err, sandboxes.ErrNoNestedVirt):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, sandboxes.ErrTransferUnsupported), errors.Is(err, runtime.ErrRuntimeSlow):

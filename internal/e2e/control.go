@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
@@ -67,6 +68,29 @@ var AgeRemoteDevice func(ctx context.Context, id string, d time.Duration) error
 // MoveRemoteWifi puts remote access's fake Wi-Fi on another network, as a laptop joins a café's
 // Wi-Fi, or back home (PUT /api/e2e/remote/wifi). Studio sets it.
 var MoveRemoteWifi func(ctx context.Context, away bool)
+
+// hostDiskFree is the free space the tests gave the host's disk (PUT /api/e2e/host-disk); nil
+// leaves the real one.
+var hostDiskFree atomic.Pointer[uint64]
+
+// hostMemory is the memory the tests gave the host (PUT /api/e2e/host-memory); nil is plenty.
+var hostMemory atomic.Pointer[uint64]
+
+// HostMemory is the memory the tests gave the host, for starting computers, if they gave one.
+func HostMemory() (uint64, bool) {
+	if p := hostMemory.Load(); p != nil {
+		return *p, true
+	}
+	return 0, false
+}
+
+// HostDiskFree is the free space the tests gave the host's disk, if they gave one.
+func HostDiskFree() (uint64, bool) {
+	if p := hostDiskFree.Load(); p != nil {
+		return *p, true
+	}
+	return 0, false
+}
 
 // Control returns the control API, which Studio mounts under ControlPrefix on its API mux:
 // it gets the same login and Host and Origin checks as the rest of the API. It exists only
@@ -149,6 +173,10 @@ var MoveRemoteWifi func(ctx context.Context, away bool)
 //	                                    127.0.1.2/24; false brings it home to 127.0.0.2/24
 //	POST /api/e2e/remote/own-cert         {"dir", "names", "days"}: a certificate and key file for
 //	                                    names, as tailscale cert writes them (owncert.go)
+//	PUT  /api/e2e/host-disk               {"free": 3221225472}: the bytes free on the host's disk, as
+//	                                    the host disk watch and the doctor see it; null is plenty
+//	PUT  /api/e2e/host-memory             {"total": 8589934592}: the host's memory in bytes, as starting a
+//	                                    computer and the doctor's Computers' memory see it; null is plenty
 func (r *Runtime) Control() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/e2e/remote/own-cert", serveOwnCert)
@@ -168,6 +196,28 @@ func (r *Runtime) Control() http.Handler {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("PUT /api/e2e/host-memory", func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Total *uint64 `json:"total"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "want {total}", http.StatusBadRequest)
+			return
+		}
+		hostMemory.Store(body.Total)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("PUT /api/e2e/host-disk", func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Free *uint64 `json:"free"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "want {free}", http.StatusBadRequest)
+			return
+		}
+		hostDiskFree.Store(body.Free)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("PUT /api/e2e/remote/wifi", func(w http.ResponseWriter, req *http.Request) {

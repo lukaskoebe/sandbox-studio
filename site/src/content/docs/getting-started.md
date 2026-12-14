@@ -17,8 +17,8 @@ Studio runs each computer as a microVM on your machine, so the host needs hardwa
 
 It also needs:
 
-- **Memory:** 8 GB at least, 16 GB recommended. Each computer takes 4 GiB by default, which you can change per computer, and a teammate's browser runs in a VM of its own with 2 GiB more. `studio doctor` warns on a machine with less than 7 GiB.
-- **Disk:** 15 GB free, for the runtime, the images, and the computers' disks and checkpoints.
+- **Memory:** 8 GB at least, 16 GB recommended. Each computer takes 4 GiB by default, which you can change per computer, and a teammate's browser runs in a VM of its own with 2 GiB more. `studio doctor` warns on a machine with less than 7 GiB, and Studio warns when a computer you start takes the running ones past 90% of the machine's memory.
+- **Disk:** 15 GB free, for the runtime, the images, and the computers' disks and checkpoints. Under 15 GB Home warns, and under 5 GB Studio makes no new computers until you free some space; running computers keep going.
 - **Internet access for the first downloads**, about 2.3 GB compressed in all. Studio downloads the microsandbox runtime on its first start, the base image (about 1.3 GB) when the first computer needs it, the browser image (about 0.6 GB) the first time a teammate opens a browser, and the embedding model for memory (about 0.3 GB) the first time something is stored in memory. [Network and privacy](../network-and-privacy/) lists every connection Studio itself makes.
 
 ## Install

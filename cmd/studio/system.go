@@ -55,16 +55,58 @@ func doctorCheck(ctx context.Context, dataDir, image, addr string, owned bool, a
 		return len(st.Keys), "", nil
 	}
 	p.LastRun = func() (logfiles.Crash, bool, error) { return lastRun(dataDir, owned) }
+	if liveComputersMemory != nil {
+		p.ComputersMemory = liveComputersMemory
+	} else if sandboxList != nil {
+		p.ComputersMemory = runningComputersMemory(sandboxList)
+	}
 	ports := []string{addr}
 	if gatewayAddr, registryAddr, err := serviceAddrs(addr); err == nil {
 		ports = append(ports, gatewayAddr, registryAddr)
 	}
 	o := doctor.Options{DataDir: dataDir, Image: image, MSBVersion: runtime.MSBVersion(), Ports: ports, Owned: map[string]bool{},
 		AgentForges: agentForges}
+	if dirs := hostDiskDirs(dataDir); len(dirs) > 1 {
+		o.MSBHome = dirs[1]
+	}
 	for _, port := range ports {
 		o.Owned[port] = owned
 	}
 	return doctor.Run(ctx, p, o)
+}
+
+// liveComputersMemory is the running Studio's count of the memory its running VMs are given
+// (sandboxes.Manager.RunningMemory), set once it serves; a command such as `studio doctor`
+// counts the VMs msb runs instead (runningComputersMemory).
+var liveComputersMemory func(ctx context.Context) (uint64, int, uint64, error)
+
+// runningComputersMemory counts the memory of the VMs msb runs that the catalog knows, for a
+// doctor run outside Studio. Where processes can't be listed, it sees none.
+func runningComputersMemory(sandboxList func(context.Context) ([]store.Sandbox, error)) func(context.Context) (uint64, int, uint64, error) {
+	return func(ctx context.Context) (uint64, int, uint64, error) {
+		sbs, err := sandboxList(ctx)
+		if err != nil {
+			return 0, 0, 0, err
+		}
+		running := map[string]bool{}
+		for _, vm := range runningVMs(sandboxes.VMPrefix) {
+			running[vm.Name] = true
+		}
+		var used uint64
+		n := 0
+		for _, sb := range sbs {
+			if running[sandboxes.VMName(sb)] {
+				mib := sb.MemoryMiB
+				if sb.LiveMemoryMiB > 0 {
+					mib = sb.LiveMemoryMiB
+				}
+				used += uint64(mib)
+				n++
+			}
+		}
+		total, _ := hostMemoryTotal()
+		return used, n, total, nil
+	}
 }
 
 // logDoctor logs a summary of the first-run check; Studio starts regardless.

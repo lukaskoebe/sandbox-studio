@@ -83,8 +83,30 @@ func newRuntime(opts runtime.Options, log *slog.Logger) studioRuntime {
 
 // hostProbes leaves out msb, and reports the base image as present: the real checks would
 // run msb or reach a registry.
+// hostDiskDirs is the data directory alone: the e2e build has no microsandbox home.
+func hostDiskDirs(data string) []string { return []string{data} }
+
+// hostDiskFree is what the tests set (PUT /api/e2e/host-disk), else plenty: a CI runner's
+// small disk would put a notice on every page, as its memory would a warning.
+func hostDiskFree(string) (uint64, error) {
+	if free, ok := e2e.HostDiskFree(); ok {
+		return free, nil
+	}
+	return 100 << 30, nil
+}
+
+// hostMemoryTotal is what the tests set (PUT /api/e2e/host-memory), else plenty: the e2e
+// Studio's computers take no memory, and every test would warn of a full one.
+func hostMemoryTotal() (uint64, error) {
+	if total, ok := e2e.HostMemory(); ok {
+		return total, nil
+	}
+	return 1 << 40, nil
+}
+
 func hostProbes() doctor.Probes {
 	p := doctor.HostProbes()
+	p.DiskFree = hostDiskFree
 	p.ImageCached = func(context.Context, string) (bool, error) { return true, nil }
 	p.ImagePullable = nil
 	// The e2e Studio runs no VMs, so the host's memory doesn't matter: a small CI runner's

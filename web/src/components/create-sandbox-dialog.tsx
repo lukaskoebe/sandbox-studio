@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { TeammateField } from "@/components/teammate-field"
+import { warnMemory } from "@/components/sandbox-lifecycle"
 import { $api, errorMessage, type Sandbox } from "@/lib/api/client"
 
 const namePattern = /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/
@@ -62,6 +63,7 @@ export function CreateSandboxDialog({
   const owner = teammateId ?? base?.teammateId ?? ""
   const created = {
     onSuccess: (sb: Sandbox) => {
+      warnMemory(sb)
       queryClient.invalidateQueries({
         queryKey: ["get", "/api/environments/{env}/sandboxes"],
       })

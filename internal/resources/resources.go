@@ -110,3 +110,15 @@ func (r Resources) ValidateSize() error {
 	}
 	return nil
 }
+
+// MemoryShare is the share of the host's memory the running computers may be given before
+// Studio warns: past it, the host's own programs and the VMs' overhead leave too little, and an
+// out-of-memory killer ends a computer first. Studio warns, and doesn't refuse: a computer
+// rarely uses all it is given.
+const MemoryShare = 0.9
+
+// Overcommitted says whether computers given memoryMiB in all take more than MemoryShare of a
+// host with hostBytes of memory; false when the host's memory is unknown (0).
+func Overcommitted(memoryMiB, hostBytes uint64) bool {
+	return hostBytes > 0 && float64(memoryMiB)*(1<<20) > MemoryShare*float64(hostBytes)
+}
