@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A closed port of this computer is explained.** A computer's HTTP request to a port of this
+  computer that isn't open in **Settings → Ports and LAN** gets an answer saying so, instead of a
+  dropped connection that tools report as "socket hang up".
 - **Teammates help set up MCP servers.** `studio mcp search` finds a server the way **Add server**
   does, and `studio mcp inspect` shows what setting it up takes: its fields, which are secret, and
   a package's exact command and version. `studio mcp propose` puts a card on Home, "… proposes

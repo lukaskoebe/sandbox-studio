@@ -488,6 +488,12 @@ func (g *Gateway) handle(c net.Conn) {
 	cancel()
 	if err != nil {
 		problem = err.Error()
+		// A port of this computer the environment didn't open: say so, rather than hang up
+		// on a client that then reports only a dropped connection.
+		var closed HostPortError
+		if errors.As(err, &closed) {
+			g.refuse(c, br, sb.EnvironmentID, host, proto, fmt.Sprintf("Port %d of the computer Sandbox Studio runs on is not open to sandboxes. The user opens it in Sandbox Studio's Settings → Ports and LAN.", closed.Port))
+		}
 		return
 	}
 	defer up.Close()

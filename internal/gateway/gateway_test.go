@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"strings"
 	"sync"
@@ -551,5 +552,29 @@ func TestLANAndHostNamesAreDecidedAndDialed(t *testing.T) {
 	log := h.gw.Conns.List("sb1")
 	if len(log) != 2 || log[1].Host != "192.168.178.20" || log[0].Host != "host.studio.internal" { // newest first
 		t.Fatalf("connection log: %+v", log)
+	}
+}
+
+// TestClosedHostPortIsExplained answers an HTTP client whose connection to a port of this
+// computer the environment didn't open with a refusal that says so, not a dropped connection.
+func TestClosedHostPortIsExplained(t *testing.T) {
+	h := newHarness(t, "")
+	h.policy.rules["host.studio.internal"] = store.Rule{ID: "r6", Action: store.ActionAllow}
+	h.gw.Dial = func(context.Context, string, string) (net.Conn, error) { return nil, HostPortError{Port: 8000} }
+	c, err := h.dial(t, Password([]byte("key"), "sb1"), "host.studio.internal:8000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := io.WriteString(c, "GET /api/ HTTP/1.1\r\nHost: host.studio.internal:8000\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	if err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "Port 8000") || !strings.Contains(string(body), "Ports and LAN") {
+		t.Fatalf("got %d %q", resp.StatusCode, body)
 	}
 }
