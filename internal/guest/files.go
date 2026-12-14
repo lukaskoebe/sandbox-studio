@@ -273,6 +273,9 @@ func readRange(root int, name string, owner [2]int, offset, limit int64) (agentp
 	if fs.Mode&unix.S_IFMT != unix.S_IFREG {
 		return agentproto.FilesReply{}, errors.New("not a regular file")
 	}
+	if privateFile(fs) {
+		return agentproto.FilesReply{}, errPrivate
+	}
 	reply := agentproto.FilesReply{Size: fs.Size}
 	if !may(fs, owner, 0o4) {
 		reply.Unreadable = true
@@ -303,6 +306,9 @@ func readFile(root int, name string, owner [2]int) (agentproto.FilesReply, error
 	}
 	if fs.Mode&unix.S_IFMT != unix.S_IFREG {
 		return agentproto.FilesReply{}, errors.New("not a regular file")
+	}
+	if privateFile(fs) {
+		return agentproto.FilesReply{}, errPrivate
 	}
 	reply := agentproto.FilesReply{Size: fs.Size}
 	if !may(fs, owner, 0o4) {

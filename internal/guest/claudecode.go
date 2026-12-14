@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 )
 
@@ -116,8 +118,35 @@ func forgetClaudeSignIn(st net.Conn) error {
 var signInHome = Home
 
 // privatePath reports whether the absolute path abs is Claude Code's sign-in, which the guest
-// never hands to Studio (agentproto.ClaudeCredentials).
+// never hands to Studio (agentproto.ClaudeCredentials): the home's, or the one in
+// $CLAUDE_CONFIG_DIR where that is set. A file is also checked once open (privateFile), for
+// other names of the same file.
 func privatePath(abs string) bool {
-	rel, err := filepath.Rel(signInHome, abs)
-	return err == nil && filepath.ToSlash(rel) == agentproto.ClaudeCredentials
+	for _, cred := range credentialFiles() {
+		if filepath.Clean(abs) == cred {
+			return true
+		}
+	}
+	return false
+}
+
+// credentialFiles are where Claude Code may keep its sign-in in this computer.
+func credentialFiles() []string {
+	files := []string{filepath.Join(signInHome, filepath.FromSlash(agentproto.ClaudeCredentials))}
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(dir) {
+		files = append(files, filepath.Join(filepath.Clean(dir), filepath.Base(agentproto.ClaudeCredentials)))
+	}
+	return files
+}
+
+// privateFile reports whether the open file st describes is Claude Code's sign-in by another
+// name: a hard link to it, which privatePath's names don't catch.
+func privateFile(st unix.Stat_t) bool {
+	for _, cred := range credentialFiles() {
+		var c unix.Stat_t
+		if unix.Stat(cred, &c) == nil && c.Dev == st.Dev && c.Ino == st.Ino {
+			return true
+		}
+	}
+	return false
 }

@@ -317,7 +317,9 @@ in `~/.claude/.credentials.json`. Its teammates are terminal only:
 - One sign-in per computer: a fork starts signed out (the guest of every fork, whoever owns it,
   deletes the file unread; a fork whose guest couldn't gets a `claude.signin` card on Home with
   `kept`), a rebase keeps it, and an exported home leaves it out. The guest agent refuses to list or read
-  the file for Studio, and `cat` of it through the run channel.
+  the file for Studio, by its name or as the same file under another (a hard link, by device and
+  inode once opened), and the copy in `$CLAUDE_CONFIG_DIR` where the guest's environment sets
+  it; and `cat` of it through the run channel.
 - A request such a computer makes to a host that isn't Anthropic's, on a connection the gateway
   terminates, is held when it carries something shaped like the sign-in (`sk-ant-oat…`,
   `sk-ant-ort…`): a `claude.token` card asks, and **Allow once** lets that request through

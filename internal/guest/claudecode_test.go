@@ -80,3 +80,32 @@ func TestClaudeHomeVersion(t *testing.T) {
 		t.Fatalf("the image's copy wins: %v", got)
 	}
 }
+
+// The sign-in is refused by any name: a hard link to it, and the copy Claude Code keeps in
+// $CLAUDE_CONFIG_DIR where that is set.
+func TestClaudeSignInByAnotherName(t *testing.T) {
+	home := t.TempDir()
+	old := signInHome
+	signInHome = home
+	t.Cleanup(func() { signInHome = old })
+	config := filepath.Join(home, "elsewhere")
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	put(t, home, map[string]string{".claude/.credentials.json": `{"claudeAiOauth":{}}`, "elsewhere/.credentials.json": `{"claudeAiOauth":{}}`, "notes.txt": "hello"})
+	must(t, os.Link(filepath.Join(home, ".claude/.credentials.json"), filepath.Join(home, "linked.txt")))
+	must(t, os.Link(filepath.Join(home, "elsewhere/.credentials.json"), filepath.Join(home, "linked-too.txt")))
+	me := [2]int{os.Getuid(), os.Getgid()}
+	for _, p := range []string{"linked.txt", "linked-too.txt", "elsewhere/.credentials.json"} {
+		for _, op := range []string{agentproto.FilesRead, agentproto.FilesReadRange} {
+			if _, err := browse(home, me, agentproto.FilesRequest{Op: op, Path: p, Limit: 10}); !errors.Is(err, errPrivate) {
+				t.Errorf("%s %s: %v", op, p, err)
+			}
+		}
+	}
+	r, err := browse(home, me, agentproto.FilesRequest{Op: agentproto.FilesList, Path: "elsewhere"})
+	if err != nil || len(r.Entries) != 0 {
+		t.Fatalf("listed %+v %v", r.Entries, err)
+	}
+	if r, err := browse(home, me, agentproto.FilesRequest{Op: agentproto.FilesRead, Path: "notes.txt"}); err != nil || string(r.Data) != "hello" {
+		t.Fatalf("an ordinary file: %q %v", r.Data, err)
+	}
+}
