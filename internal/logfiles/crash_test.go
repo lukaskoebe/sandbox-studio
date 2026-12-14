@@ -27,11 +27,30 @@ func TestStartCrashFileMakesAnEmptyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = debug.SetCrashOutput(nil, debug.CrashOptions{}) })
-	if filepath.Base(path) != "crash-20261214-153000.log" {
+	if filepath.Base(path) != "crash-20261214-153000.000000000.log" {
 		t.Errorf("crash file = %s", path)
 	}
 	if info, err := os.Stat(path); err != nil || info.Size() != 0 {
 		t.Fatalf("crash file = %v, %v; want it empty", info, err)
+	}
+	// A run that starts in the same nanosecond gets a file of its own, and a file of an older
+	// Studio's, named to the second, still counts.
+	if err := os.WriteFile(path, []byte("panic: the first run\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second, err := StartCrashFile(dir, time.Date(2026, 12, 14, 15, 30, 0, 0, time.UTC))
+	if err != nil || second == path || filepath.Base(second) != "crash-20261214-153000.000000001.log" {
+		t.Fatalf("second run's file %s: %v", second, err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "panic: the first run\n" {
+		t.Errorf("the first run's file is %q", b)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "crash-20261213-090000.log"), []byte("panic: older\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	all, err := Crashes(dir)
+	if err != nil || len(all) != 3 || filepath.Base(all[0].Path) != "crash-20261213-090000.log" || !all[0].Crashed() {
+		t.Fatalf("crashes %+v: %v", all, err)
 	}
 }
 

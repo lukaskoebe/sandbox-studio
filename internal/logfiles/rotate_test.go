@@ -3,6 +3,8 @@ package logfiles
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -125,4 +127,54 @@ func TestWatchRotatesAtOnce(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// A log that can't be moved aside grows on, and isn't tried again on every write; one that
+// couldn't be opened again is opened by the next write.
+func TestWriterBacksOffAndReopens(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "studio.log")
+	// Path.1 a directory with a file in it: the old log can't be removed to make room.
+	if err := os.MkdirAll(filepath.Join(path+".1", "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w, err := OpenWriter(path, 100, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	line := []byte(strings.Repeat("x", 39) + "\n")
+	for range 10 {
+		if _, err := w.Write(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.attempts != 1 {
+		t.Errorf("%d attempts to move it aside, want 1 till rotateRetry passed", w.attempts)
+	}
+	if info, err := os.Stat(path); err != nil || info.Size() != 400 {
+		t.Errorf("the log: %v, %v", info, err)
+	}
+	// Once the way is clear and the wait over, it moves.
+	if err := os.RemoveAll(path + ".1"); err != nil {
+		t.Fatal(err)
+	}
+	w.retryAt = time.Time{}
+	if _, err := w.Write(line); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path + ".1"); err != nil || info.Size() != 400 {
+		t.Errorf("moved aside: %v, %v", info, err)
+	}
+
+	// A failed reopen: the next write opens it.
+	_ = w.f.Close()
+	w.f = nil
+	if _, err := w.Write(line); err != nil || w.f == nil {
+		t.Fatalf("write after a failed reopen: %v", err)
+	}
+	_ = w.Close()
+	if _, err := w.Write(line); !errors.Is(err, fs.ErrClosed) {
+		t.Errorf("write after Close: %v", err)
+	}
 }

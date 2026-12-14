@@ -14,11 +14,14 @@ import (
 // KeepCrashes is how many crash files stay: the newest.
 const KeepCrashes = 5
 
-// crashPrefix and crashStamp name a run's crash file: crash-20261214-153000.log, sorting by
-// when the run started.
+// crashPrefix and crashStamp name a run's crash file: crash-20261214-153000.123456789.log,
+// sorting by when the run started. Nanoseconds, as two runs can start in the same second (a
+// restart, or a second Studio that finds the first and exits); oldStamp is the seconds-only
+// name of earlier versions.
 const (
 	crashPrefix = "crash-"
-	crashStamp  = "20060102-150405"
+	crashStamp  = "20060102-150405.000000000"
+	oldStamp    = "20060102-150405"
 )
 
 // Crash is a run's crash file.
@@ -42,10 +45,20 @@ func StartCrashFile(dir string, now time.Time) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, crashPrefix+now.UTC().Format(crashStamp)+".log")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return "", err
+	// A file of its own, never another run's: one that exists is a run of the same
+	// nanosecond, and the next nanosecond is tried.
+	var f *os.File
+	var path string
+	for i := range 100 {
+		path = filepath.Join(dir, crashPrefix+now.Add(time.Duration(i)).UTC().Format(crashStamp)+".log")
+		var err error
+		f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) || i == 99 {
+			return "", err
+		}
 	}
 	// SetCrashOutput keeps a duplicate of the file, so this one can go.
 	defer f.Close()
@@ -71,9 +84,12 @@ func Crashes(dir string) ([]Crash, error) {
 		if !e.Type().IsRegular() || !strings.HasPrefix(name, crashPrefix) || !strings.HasSuffix(name, ".log") {
 			continue
 		}
-		at, err := time.Parse(crashStamp, strings.TrimSuffix(strings.TrimPrefix(name, crashPrefix), ".log"))
+		stamp := strings.TrimSuffix(strings.TrimPrefix(name, crashPrefix), ".log")
+		at, err := time.Parse(crashStamp, stamp)
 		if err != nil {
-			continue
+			if at, err = time.Parse(oldStamp, stamp); err != nil {
+				continue
+			}
 		}
 		info, err := e.Info()
 		if err != nil {

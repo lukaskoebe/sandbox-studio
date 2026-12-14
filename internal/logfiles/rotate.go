@@ -120,10 +120,18 @@ type Writer struct {
 	Max  int64
 	Keep int
 
-	mu   sync.Mutex
-	f    *os.File
-	size int64
+	mu     sync.Mutex
+	f      *os.File // nil once closed, or when opening it again failed
+	closed bool
+	size   int64
+	// retryAt is when to try moving the log aside again after it couldn't be (a program
+	// holding it on Windows), rather than closing and opening it on every write till then.
+	retryAt  time.Time
+	attempts int // moves tried, for tests
 }
+
+// rotateRetry is how long a log that couldn't be moved aside grows before the next try.
+const rotateRetry = time.Minute
 
 // OpenWriter opens the log at path for appending, moving it aside first if it is past max.
 func OpenWriter(path string, max int64, keep int) (*Writer, error) {
@@ -158,13 +166,18 @@ func (w *Writer) open() error {
 func (w *Writer) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.f == nil {
+	if w.closed {
 		return 0, fs.ErrClosed
 	}
-	if w.size > 0 && w.size+int64(len(p)) > w.Max {
-		w.rotate()
-		if w.f == nil {
-			return 0, fmt.Errorf("reopen %s after moving it aside failed", w.Path)
+	if w.f == nil {
+		// Opening it after moving it aside failed: each write tries again.
+		if err := w.open(); err != nil {
+			return 0, fmt.Errorf("reopen %s: %w", w.Path, err)
+		}
+	}
+	if w.size > 0 && w.size+int64(len(p)) > w.Max && !time.Now().Before(w.retryAt) {
+		if err := w.rotate(); err != nil {
+			return 0, fmt.Errorf("reopen %s after moving it aside: %w", w.Path, err)
 		}
 	}
 	n, err := w.f.Write(p)
@@ -173,27 +186,31 @@ func (w *Writer) Write(p []byte) (int, error) {
 }
 
 // rotate closes the log, moves it to Path.1 and opens a new one; it renames rather than copies,
-// as nothing else holds the file.
-func (w *Writer) rotate() {
+// as nothing else holds the file. A log that can't be moved grows on till rotateRetry passed.
+func (w *Writer) rotate() error {
+	w.attempts++
 	_ = w.f.Close()
 	w.f = nil
+	moved := false
 	if err := shift(w.Path, w.Keep); err == nil {
-		if err := os.Rename(w.Path, w.Path+".1"); err != nil {
+		if err := os.Rename(w.Path, w.Path+".1"); err == nil {
+			moved = true
+		} else if copyFile(w.Path, w.Path+".1") == nil {
 			// Another program has it open without letting it be renamed (Windows): copy it.
-			if copyFile(w.Path, w.Path+".1") == nil {
-				_ = os.Truncate(w.Path, 0)
-			}
+			moved = os.Truncate(w.Path, 0) == nil
 		}
 	}
-	if err := w.open(); err != nil {
-		w.f = nil
+	if !moved {
+		w.retryAt = time.Now().Add(rotateRetry)
 	}
+	return w.open()
 }
 
 // Close closes the log.
 func (w *Writer) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.closed = true
 	if w.f == nil {
 		return nil
 	}
